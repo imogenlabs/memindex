@@ -6,6 +6,7 @@ import { isConnectionRefusedError } from '../shared/connection-errors.js';
 import { expandHome } from '../shared/expand-home.js';
 import { isMemindexKey, legacyNamesOf } from '../shared/env-compat.js';
 import { withWorkerAuth } from '../shared/worker-auth.js';
+import { defaultWorkerPort } from '../shared/worker-isolation.js';
 
 const TIMEOUT_MS = 5_000;
 
@@ -25,7 +26,7 @@ export function resolveHarnessWorkerUrl(): string {
     process.env[key] || legacyNamesOf(key).map(name => process.env[name]).find(Boolean) || stored(key) || legacyNamesOf(key).map(stored).find(Boolean) || fallback;
   const configuredHost = setting('MEMINDEX_WORKER_HOST', '127.0.0.1');
   const host = configuredHost === 'localhost' ? '127.0.0.1' : configuredHost;
-  const port = setting('MEMINDEX_WORKER_PORT', String(38700 + ((process.getuid?.() ?? 77) % 100)));
+  const port = setting('MEMINDEX_WORKER_PORT', String(defaultWorkerPort()));
   return 'http://' + (host.includes(':') && !host.startsWith('[') ? '[' + host + ']' : host) + ':' + port;
 }
 

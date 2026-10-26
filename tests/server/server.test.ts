@@ -4,6 +4,9 @@ import { logger } from '../../src/utils/logger.js';
 import { Server } from '../../src/services/server/Server.js';
 import type { RouteHandler, ServerOptions } from '../../src/services/server/Server.js';
 import { listenOnEphemeralPort } from '../helpers/ephemeral-port.js';
+import { mkdtempSync, rmSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
 
 let loggerSpies: ReturnType<typeof spyOn>[] = [];
 
@@ -241,6 +244,20 @@ describe('Server', () => {
 
       const body = await response.json();
       expect(body.status).toBe('ok');
+    });
+
+    it('names the data folder a local worker writes to', async () => {
+      const dataDir = mkdtempSync(join(tmpdir(), 'server-health-data-'));
+      try {
+        server = new Server({ ...mockOptions, localWorkerDataDir: dataDir });
+        const testPort = await listenOnEphemeralPort(server);
+
+        const body = await (await fetch(`http://127.0.0.1:${testPort}/api/health`)).json();
+
+        expect(body.dataDir).toBe(dataDir);
+      } finally {
+        rmSync(dataDir, { recursive: true, force: true });
+      }
     });
 
     it('should include initialization status', async () => {

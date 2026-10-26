@@ -400,6 +400,7 @@ export class Server {
         ...(this.options.runtime ? { runtime: this.options.runtime } : {}),
         version: BUILT_IN_VERSION,
         workerPath: this.options.workerPath,
+        ...(this.options.localWorkerDataDir !== undefined ? { dataDir: this.options.localWorkerDataDir } : {}),
         uptime: getUptimeSeconds(this.startTime),
         managed: process.env.MEMINDEX_MANAGED === 'true',
         hasIpc: typeof process.send === 'function',

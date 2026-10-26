@@ -6,6 +6,7 @@ import { formatHostForUrl, getWorkerHost, getWorkerPort, resolvePluginRoot, type
 import { getBunVersion, getUvVersion, isInstallCurrent } from '../install/setup-runtime.js';
 import { isTreeSitterCliBinaryUsable, treeSitterCliBinaryPath } from '../../services/smart-file-read/tree-sitter-cli-provision.js';
 import { resolveDataDir } from '../../shared/paths.js';
+import { isTemporaryDataDir, matchWorkerDataDir } from '../../shared/worker-isolation.js';
 import { paths } from '../../shared/paths.js';
 import { findOrphanedChromaRoots, readProcessTablePosix } from '../../supervisor/orphan-chroma-sweep.js';
 import { isPidAlive } from '../../supervisor/process-registry.js';
@@ -51,19 +52,35 @@ function probeVersion(bin: 'bun' | 'uv'): string | null {
   }
 }
 
-async function probeWorkerHealth(workerHost: string, workerPort: string): Promise<{
+export async function probeWorkerHealth(workerHost: string, workerPort: string, expectedDataDir: string): Promise<{
   status: CheckStatus;
   detail: string;
   workerUrl: string;
+  foreign: boolean;
 }> {
   const workerUrl = `http://${formatHostForUrl(workerHost)}:${workerPort}`;
   const res = await fetch(`${workerUrl}/api/health`, {
     signal: AbortSignal.timeout(3000),
   });
-  if (res.ok) {
-    return { status: 'ok', detail: `healthy at ${workerUrl}`, workerUrl };
+  if (!res.ok) {
+    return { status: 'warn', detail: `reachable but unhealthy (HTTP ${res.status}) at ${workerUrl}`, workerUrl, foreign: false };
   }
-  return { status: 'warn', detail: `reachable but unhealthy (HTTP ${res.status}) at ${workerUrl}`, workerUrl };
+  const body = await res.json().catch(() => null) as { dataDir?: unknown; pid?: unknown; version?: unknown } | null;
+  if (matchWorkerDataDir(body?.dataDir, expectedDataDir) === 'foreign') {
+    const dataDir = String(body?.dataDir);
+    const pid = String(body?.pid ?? 'unknown');
+    const remedy = isTemporaryDataDir(dataDir)
+      ? 'run `npx memindex restart` to replace it'
+      : `if that is your data folder, set MEMINDEX_DATA_DIR=${dataDir} here; otherwise stop pid ${pid}, then run \`npx memindex restart\``;
+    return {
+      status: 'fail',
+      detail: `foreign worker at ${workerUrl} (pid ${pid}, version ${String(body?.version ?? 'unknown')}) writes to ${dataDir}, not ${expectedDataDir}. `
+        + `As with an unreachable worker, observations wait in the hook spool and prompts and context are not delivered; ${remedy}`,
+      workerUrl,
+      foreign: true,
+    };
+  }
+  return { status: 'ok', detail: `healthy at ${workerUrl}`, workerUrl, foreign: false };
 }
 
 function isChromaCrashState(value: unknown): value is ChromaCrashState {
@@ -281,19 +298,21 @@ export async function runDoctorCommand(): Promise<void> {
   const workerPort = String(getWorkerPort({ readOnly: true }));
   let workerStatus: CheckStatus = 'fail';
   let workerDetail = `no response at http://${formatHostForUrl(workerHost)}:${workerPort} — start with \`npx memindex start\``;
+  let workerForeign = false;
   let chromaChecks: CheckResult[] = [];
   try {
-    const worker = await probeWorkerHealth(workerHost, workerPort);
+    const worker = await probeWorkerHealth(workerHost, workerPort, dataDir);
     workerStatus = worker.status;
     workerDetail = worker.detail;
-    chromaChecks = await probeChromaDiagnostics(worker.workerUrl);
+    workerForeign = worker.foreign;
+    if (!worker.foreign) chromaChecks = await probeChromaDiagnostics(worker.workerUrl);
   } catch {
   }
   checks.push({
     name: 'Worker daemon',
     status: workerStatus,
     detail: workerDetail,
-    required: false,
+    required: workerForeign,
   });
   checks.push(...chromaChecks);
 

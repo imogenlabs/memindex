@@ -8,7 +8,7 @@ import type { Database } from 'bun:sqlite';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { formatHostForUrl, getWorkerPort, getWorkerHost, fetchWithTimeout, resolveWorkerScriptPath } from '../shared/worker-utils.js';
-import { getCurrentWorkerPid, verifyRestartedWorker } from './restart-verify.js';
+import { getCurrentWorkerPid, stopForeignWorker, stopStaleUnlabelledWorker, verifyRestartedWorker } from './restart-verify.js';
 import { runShutdownSequence, type WorkerShutdownReason } from './worker-shutdown.js';
 import { SnapshotService, acquireSnapshotLifecycleLock } from './infrastructure/SnapshotService.js';
 import { DATA_DIR, DB_PATH, USER_SETTINGS_PATH, ensureDir } from '../shared/paths.js';
@@ -43,6 +43,7 @@ import { runHistoricalBackfill } from './telemetry/backfill.js';
 import { runWorkerDependencyPreflight } from './worker/dependency-preflight.js';
 import { provisionTreeSitterCliForPluginRoot } from './worker/tree-sitter-cli-provisioning.js';
 import { IdleExitMonitor, MIN_IDLE_EXIT_MS, parseIdleExitMs } from './worker/idle-exit-monitor.js';
+import { isIsolatedHome } from '../shared/worker-isolation.js';
 import { isWorkerAutostartDisabled } from '../shared/worker-autostart.js';
 
 export { isPluginDisabledInClaudeSettings } from '../shared/plugin-state.js';
@@ -382,19 +383,21 @@ export class WorkerService implements WorkerRef {
       return;
     }
     if (configuredIdleExitMs === 0) return;
-    if (isWorkerAutostartDisabled(settings)) {
+    // A test or temporary home must not outlive its test, whatever it watches.
+    const isolated = isIsolatedHome();
+    if (!isolated && isWorkerAutostartDisabled(settings)) {
       logger.warn('SYSTEM', 'Idle exit stays off: MEMINDEX_WORKER_AUTOSTART=false, so nothing would start the worker again', {
         value: settings.MEMINDEX_IDLE_EXIT_SEC,
       });
       return;
     }
-    if (this.transcriptWatcher !== null) {
+    if (!isolated && this.transcriptWatcher !== null) {
       logger.warn('SYSTEM', 'Idle exit stays off: transcript watches are active, and only a running worker captures them', {
         value: settings.MEMINDEX_IDLE_EXIT_SEC,
       });
       return;
     }
-    if (this.memoryFileWatcher != null) {
+    if (!isolated && this.memoryFileWatcher != null) {
       logger.warn('SYSTEM', 'Idle exit stays off: memory-file watches are active, and only a running worker captures them', {
         value: settings.MEMINDEX_IDLE_EXIT_SEC,
       });
@@ -1365,8 +1368,30 @@ async function main() {
 
     case 'restart': {
       logger.info('SYSTEM', 'Restarting worker');
-      const oldPid = await getCurrentWorkerPid(port, 2000);
-      const shutdownAccepted = await httpShutdown(port, 'restart');
+      const strayStop = { portFreeTimeoutMs: getPlatformTimeout(15000) };
+      const foreign = await stopForeignWorker(port, DATA_DIR, strayStop);
+      if (foreign.foreign) {
+        if (!foreign.stopped) {
+          console.error(foreign.reason === 'not-temporary'
+            ? `Port ${port} is held by a worker (pid ${foreign.pid ?? 'unknown'}) writing to ${foreign.dataDir}, not ${DATA_DIR}. `
+              + `Restart left it running. If that is your data folder, set MEMINDEX_DATA_DIR=${foreign.dataDir} and run restart again; otherwise stop that pid first.`
+            : `A worker for another data folder (${foreign.dataDir}, pid ${foreign.pid ?? 'unknown'}) holds port ${port} and could not be stopped.`);
+          process.exit(1);
+        }
+        console.log(`Stopped a foreign worker (pid ${foreign.pid}) that was writing to ${foreign.dataDir}`);
+      }
+      const oldPid = foreign.foreign ? foreign.pid : await getCurrentWorkerPid(port, 2000);
+      const shutdownAccepted = foreign.foreign ? false : await httpShutdown(port, 'restart');
+      if (!foreign.foreign && !shutdownAccepted && oldPid !== null) {
+        const stale = await stopStaleUnlabelledWorker(port, packageVersion, strayStop);
+        if (stale.stale) {
+          if (!stale.stopped) {
+            console.error(`An older worker (pid ${stale.pid ?? 'unknown'}, version ${stale.version}) refused to shut down and could not be stopped; it still holds port ${port}.`);
+            process.exit(1);
+          }
+          console.log(`Stopped an older worker (pid ${stale.pid}, version ${stale.version}) that refused to shut down`);
+        }
+      }
 
       let handoffDetail = '';
       let handoffSawLiveWorker = false;

@@ -3,10 +3,12 @@ import { WorkerService } from '../../src/services/worker-service.js';
 import { IdleExitMonitor } from '../../src/services/worker/idle-exit-monitor.js';
 import { SessionManager } from '../../src/services/worker/SessionManager.js';
 import { logger } from '../../src/utils/logger.js';
+import * as isolation from '../../src/shared/worker-isolation.js';
 
 afterEach(() => mock.restore());
 
-function fixture(options: { shutdownSettles?: boolean } = {}) {
+function fixture(options: { shutdownSettles?: boolean; isolated?: boolean } = {}) {
+  spyOn(isolation, 'isIsolatedHome').mockReturnValue(options.isolated ?? false);
   const worker = Object.create(WorkerService.prototype) as any;
   const signals = { inFlightRequests: 0, viewerClients: 0 };
   const shutdown = mock((_reason: string) => options.shutdownSettles
@@ -90,6 +92,17 @@ describe('WorkerService.startIdleExitMonitor', () => {
     expect(h.worker.idleExitMonitor).toBeNull();
     expect(h.interval).not.toHaveBeenCalled();
     expect(warned(h.warn, 'transcript watches are active')).toBe(true);
+  });
+
+  it('still exits a test or temporary home that watches transcripts or memory folders', () => {
+    const h = fixture({ isolated: true });
+    h.worker.transcriptWatcher = { stop() {} };
+    h.worker.memoryFileWatcher = { stop() {} };
+    h.worker.startIdleExitMonitor(settings({ MEMINDEX_IDLE_EXIT_SEC: '60', MEMINDEX_WORKER_AUTOSTART: 'false' }));
+    expect(h.worker.idleExitMonitor).toBeInstanceOf(IdleExitMonitor);
+    h.advance(60_000);
+    h.tick();
+    expect(h.shutdown).toHaveBeenCalledWith('idle');
   });
 
   it('raises a window under 60 s to the 60 s minimum', () => {
