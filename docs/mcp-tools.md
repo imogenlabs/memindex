@@ -148,7 +148,8 @@ A failed call returns a normal result with `isError` set to `true`. The protocol
 
 | Condition | Result text |
 |---|---|
-| The worker answers with an HTTP error | `Worker request failed (HTTP <status>).` followed by the `error` line and the `fix` line of the worker, or `Check the arguments and retry.` when the worker sends neither. |
+| An argument does not fit the tool's input schema (wrong type, below its `minimum`, not one of its `enum` values, or not a date for a `date-time` field) | The argument is named before anything is sent, for example `Argument "limit" must be a number; got "abc".` or `Argument "offset" must be 0 or more; got -3.` A number sent as text, such as `"10"`, is accepted, and so is `"true"`/`"false"` for a boolean. A missing argument is left to the tool's own message. |
+| The worker answers with an HTTP error | `Worker request failed (HTTP <status>).` followed by the `error` line, the `message` line, one `<field>: <problem>` line for each listed validation issue, and the `fix` line of the worker, or `Check the arguments and retry.` when the worker sends none of these. |
 | The worker is not reachable | `The worker could not complete this request. Retry after checking the worker connection.` |
 | The `server` runtime is selected and the URL, key or project is missing | `The server connection is incomplete. Configure its URL, API key and project before retrying.` |
 | A server call times out | `The server request timed out. Retry the request.` |
@@ -413,7 +414,8 @@ Each entry follows one template. In every tool, a parameter that the entry does 
 
 | Condition | Result |
 |---|---|
-| `ids` is missing or not a list of whole numbers | `Worker request failed (HTTP 400).` |
+| `ids` is not a list | `Argument "ids" must be a list; got <value>.` |
+| `ids` is missing or holds something other than whole numbers | `Worker request failed (HTTP 400).` |
 | The worker is not reachable | The worker connection error (section 6). |
 
 - **Side effects:** None.
@@ -588,7 +590,8 @@ Each entry follows one template. In every tool, a parameter that the entry does 
 |---|---|
 | Work state is off | `Work state is turned off (MEMINDEX_WORK_STATE_ENABLED=false).` |
 | The project is excluded | `Not saved: this project is excluded from memindex (MEMINDEX_EXCLUDED_PROJECTS).` |
-| `fields` is empty, too long or has a bad value | `Worker request failed (HTTP 400).` |
+| `fields` has a `task` and its `status` is not `todo`, `doing`, `done` or `dropped` | `A to-do item's "status" must be one of "todo", "doing", "done", "dropped"; got <value>.` A `status` on the list itself, with no `task`, is free text. |
+| `fields` is empty, too long or has a bad value | `Worker request failed (HTTP 400).` with one `<field>: <problem>` line per issue. |
 
 - **Side effects:** One row in the work-state table of the local database.
 - **Security:** `POST` request with the worker secret. The entries appear at the start of every later session of the project, so the agent MUST NOT store secrets in them.

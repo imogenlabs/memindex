@@ -69,6 +69,10 @@ describe('purpose-specific model responses', () => {
     expect(text).not.toContain('\ufffd');
     expect(text).toContain('Response shortened');
   });
+  it('names each field a validation refusal lists', () => {
+    const error = workerFailureText('Worker API error (400): {"error":"ValidationError","issues":[{"path":["fields","status"],"message":"Invalid option","code":"invalid_value"},{"path":["list"],"message":"Required","code":"invalid_type"}]}');
+    expect(error).toBe('Worker request failed (HTTP 400).\nValidationError\nfields.status: Invalid option\nlist: Required');
+  });
   it('never passes an accidental JSON text envelope or duplicate structured content through', () => {
     const result = formatWorkerMcpResponse('save', { content: [{ type: 'text', text: '{"id":42,"title":"Receipt","metadata":"PRIVATE_METADATA"}' }], structuredContent: { metadata: 'PRIVATE_METADATA' } });
     expect(result.content[0].text).toStartWith('Saved memory #42');

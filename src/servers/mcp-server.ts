@@ -43,6 +43,9 @@ import {
 import { normalizePlatformSource } from '../shared/platform-source.js';
 import { getAdvertisedMcpToolsForRuntime, withoutDisabledWorkStateTools, WORK_STATE_TOOL_NAMES } from './mcp-tool-visibility.js';
 import { loadFromFileOnce } from '../shared/hook-settings.js';
+import { findArgumentProblem } from './mcp-argument-check.js';
+
+const TODO_STATUSES = ['todo', 'doing', 'done', 'dropped'];
 import { isWorkStateEnabled } from '../shared/work-state-setting.js';
 import { getProjectContext, type ProjectContext } from '../utils/project-name.js';
 import { withCheckoutProjects } from './checkout-search-scope.js';
@@ -553,14 +556,14 @@ Optional mem_search guided mode provides the same disclosure order with continua
       type: 'object',
       properties: {
         query: { type: 'string', description: 'Search query' },
-        limit: { type: 'number', description: 'Max results (default 20)' },
+        limit: { type: 'number', minimum: 1, description: 'Max results (default 20)' },
         project: { type: 'string', description: 'Filter by project name' },
         platformSource: { type: 'string', description: "Filter by platform source (e.g. claude, codex, cursor) — restricts results to that agent's own memory" },
         type: { type: 'string', description: "Document category to search: 'observations', 'sessions', or 'prompts' (default: all). Any other value is treated as an observation-type filter (alias for obs_type)." },
         obs_type: { type: 'string', description: 'Filter observations by their type (e.g. bugfix, feature). Comma-separated for multiple.' },
-        dateStart: { type: 'string', description: 'Start date filter (ISO)' },
-        dateEnd: { type: 'string', description: 'End date filter (ISO)' },
-        offset: { type: 'number', description: 'Pagination offset' },
+        dateStart: { type: 'string', format: 'date-time', description: 'Start date filter (ISO)' },
+        dateEnd: { type: 'string', format: 'date-time', description: 'End date filter (ISO)' },
+        offset: { type: 'number', minimum: 0, description: 'Pagination offset' },
         orderBy: { type: 'string', description: 'Sort order: date_desc or date_asc' }
       },
       additionalProperties: true
@@ -591,10 +594,10 @@ Optional mem_search guided mode provides the same disclosure order with continua
     inputSchema: {
       type: 'object',
       properties: {
-        anchor: { type: 'number', description: 'Observation ID to center the timeline around' },
+        anchor: { type: ['number', 'string'], description: 'Observation ID to center the timeline around (also a session such as S12, or an ISO time)' },
         query: { type: 'string', description: 'Query to find anchor automatically' },
-        depth_before: { type: 'number', description: 'Items before anchor (default 3)' },
-        depth_after: { type: 'number', description: 'Items after anchor (default 3)' },
+        depth_before: { type: 'number', minimum: 0, description: 'Items before anchor (default 3)' },
+        depth_after: { type: 'number', minimum: 0, description: 'Items after anchor (default 3)' },
         project: { type: 'string', description: 'Filter by project name' }
       },
       additionalProperties: true
@@ -635,7 +638,7 @@ Optional mem_search guided mode provides the same disclosure order with continua
           items: { type: ['number', 'string'] },
           description: 'Tool-use ids to fetch (required). Numeric tool_uses.id or opaque tool_use_id strings.'
         },
-        limit: { type: 'number', description: 'Max rows to return' },
+        limit: { type: 'number', minimum: 1, description: 'Max rows to return' },
         project: { type: 'string', description: 'Filter by project name' },
         contentSessionId: { type: 'string', description: 'Filter to one content session' }
       },
@@ -663,10 +666,17 @@ Optional mem_search guided mode provides the same disclosure order with continua
       required: ['list', 'fields'],
       additionalProperties: false,
     },
-    handler: async (args: any) => callWorker('/api/work-state/entries', {
-      body: { cwd: process.cwd(), list: args?.list, fields: args?.fields },
-      text: true,
-    }),
+    handler: async (args: any) => {
+      const status = args?.fields?.status;
+      // A to-do item has four states; a status on the list itself is free text.
+      if (args?.fields?.task !== undefined && status !== undefined && status !== null && !TODO_STATUSES.includes(status)) {
+        return mcpTextResult(`A to-do item's "status" must be one of ${TODO_STATUSES.map(s => `"${s}"`).join(', ')}; got ${JSON.stringify(status)}.`, true);
+      }
+      return callWorker('/api/work-state/entries', {
+        body: { cwd: process.cwd(), list: args?.list, fields: args?.fields },
+        text: true,
+      });
+    },
   },
   {
     name: 'work_state_read',
@@ -756,7 +766,7 @@ Optional mem_search guided mode provides the same disclosure order with continua
         projectId: { type: 'string' },
         query: { type: 'string', description: 'Search query (required)' },
         platformSource: { type: 'string', description: 'Optional platform source filter, e.g. claude, codex, cursor' },
-        limit: { type: 'number', description: 'Max results (default 20, max 100)' },
+        limit: { type: 'number', minimum: 1, description: 'Max results (default 20, max 100)' },
       },
       required: ['query'],
       additionalProperties: false,
@@ -773,7 +783,7 @@ Optional mem_search guided mode provides the same disclosure order with continua
         projectId: { type: 'string' },
         query: { type: 'string', description: 'Optional search query. Omit for recency-ordered recent context.' },
         platformSource: { type: 'string', description: 'Optional platform source filter, e.g. claude, codex, cursor' },
-        limit: { type: 'number', description: 'Max observations (default 10 with a query, 50 without; max 200)' },
+        limit: { type: 'number', minimum: 1, description: 'Max observations (default 10 with a query, 50 without; max 200)' },
       },
       additionalProperties: false,
     },
@@ -926,7 +936,7 @@ Optional mem_search guided mode provides the same disclosure order with continua
         query: { type: 'string', description: 'Semantic search query' },
         dateStart: { type: 'string', description: 'Start date (ISO format)' },
         dateEnd: { type: 'string', description: 'End date (ISO format)' },
-        limit: { type: 'number', description: 'Maximum observations (default 500)' }
+        limit: { type: 'number', minimum: 1, description: 'Maximum observations (default 500)' }
       },
       required: ['name'],
       additionalProperties: true
@@ -1054,8 +1064,14 @@ function registerToolHandlers(server: Server): void {
       };
     }
 
+    const args = request.params.arguments || {};
+    const problem = findArgumentProblem(tool.inputSchema, args);
+    if (problem) {
+      return { content: [{ type: 'text' as const, text: problem }], isError: true };
+    }
+
     try {
-      return await tool.handler(request.params.arguments || {});
+      return await tool.handler(args);
     } catch (error: unknown) {
       logger.error('SYSTEM', 'Tool execution failed', { tool: request.params.name }, error instanceof Error ? error : new Error(String(error)));
       return {

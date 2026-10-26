@@ -310,10 +310,42 @@ describe('get_observations', () => {
     expect((await call('get_observations', { ids: [999999] })).text).toBe('No selected observations found.');
     expect((await call('get_observations', { ids: [] })).text).toBe('No selected observations found.');
   });
-  it('surfaces the worker refusing ids that are not a list', async () => {
-    const { text, isError } = await call('get_observations', { ids: 'nope' });
-    expect(isError).toBe(true);
-    expect(text).toContain('Worker request failed (HTTP 400).');
+  it('names ids when they are not a list', async () => {
+    expect(await call('get_observations', { ids: 'nope' })).toEqual({ text: 'Argument "ids" must be a list; got "nope".', isError: true });
+  });
+});
+
+describe('a wrong argument is named, never mistaken for an empty memory', () => {
+  it('names a search limit or date that is not a number or a date, even when memories match', async () => {
+    expect(await call('search', { query: 'authentication', limit: 'abc' }))
+      .toEqual({ text: 'Argument "limit" must be a number; got "abc".', isError: true });
+    const date = await call('search', { query: 'authentication', dateStart: 'not-a-date' });
+    expect(date.isError).toBe(true);
+    expect(date.text).toContain('Argument "dateStart" must be a date');
+    expect((await call('search', { query: 'authentication', limit: '5' })).isError).toBe(false);
+  });
+
+  it('refuses a negative limit or offset', async () => {
+    expect(await call('search', { query: 'authentication', limit: -5 }))
+      .toEqual({ text: 'Argument "limit" must be 1 or more; got -5.', isError: true });
+    expect(await call('search', { query: 'authentication', offset: -3 }))
+      .toEqual({ text: 'Argument "offset" must be 0 or more; got -3.', isError: true });
+  });
+
+  it('refuses an unknown to-do status but keeps any status on the list itself', async () => {
+    const bad = await call('work_state_write', { list: 'release', fields: { task: 'ship', status: 'sideways' } });
+    expect(bad).toEqual({ text: 'A to-do item\'s "status" must be one of "todo", "doing", "done", "dropped"; got "sideways".', isError: true });
+    expect((await call('work_state_write', { list: 'release', fields: { status: 'active' } })).isError).toBe(false);
+  });
+
+  it('refuses includeClosed that is neither true nor false', async () => {
+    expect(await call('work_state_read', { includeClosed: 'maybe' }))
+      .toEqual({ text: 'Argument "includeClosed" must be a boolean; got "maybe".', isError: true });
+  });
+
+  it('still takes a session or a time as a timeline anchor', async () => {
+    const session = await call('timeline', { anchor: 'S999999' });
+    expect(session.text).not.toContain('Argument "anchor"');
   });
 });
 
