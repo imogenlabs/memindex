@@ -175,8 +175,8 @@ The `SessionStart` read budget in server runtime is the host limit minus the ove
 | `MEMINDEX_CONTEXT_SHOW_TERMINAL_OUTPUT` | `true` | Adds the colored timeline to `systemMessage`. |
 | `MEMINDEX_CONTEXT_SHOW_LAST_MESSAGE` | `false` | Adds the last message to context. Bypasses the context cache. |
 | `MEMINDEX_CONTEXT_SHOW_LAST_SUMMARY` | `true` | Adds the last summary to context. |
-| `MEMINDEX_SEMANTIC_INJECT` | `false` | Adds prompt-matched observations at `session-init`. |
-| `MEMINDEX_SEMANTIC_INJECT_LIMIT` | `5` | Number of matched observations. |
+| `MEMINDEX_SEMANTIC_INJECT` | `auto` | Adds prompt-matched memories (observations, summaries and prompts) at `session-init`. `auto` is on in personal mode and off in code mode; `true` and `false` always win. |
+| `MEMINDEX_SEMANTIC_INJECT_LIMIT` | `5` | Number of matched memories. |
 | `MEMINDEX_SEMANTIC_INJECT_FORMAT` | `narrative` | `narrative` or `index`. |
 | `MEMINDEX_SKIP_TOOLS` | `ListMcpResourcesTool,SlashCommand,Skill,TodoWrite,AskUserQuestion` | Tools that produce no observation. |
 | `MEMINDEX_SKIP_SUBAGENT_OBSERVATIONS` | `false` | When `true`, the `observation` hook drops subagent tool calls. |
@@ -259,7 +259,7 @@ All 10 events use the invocation `worker-service.cjs hook <platform> <event>`. S
   2. It does nothing for a Qwen send that has no submitted text. It detects Qwen from `QWEN_PROJECT_DIR` or a transcript path that contains `/.qwen/`.
   3. It calls `POST /api/sessions/init` with `{contentSessionId, project, prompt, platformSource, cwd, projectKeySource}`. The Codex request cap is 2 s with a 15 s startup wait.
   4. If the worker answers `skipped` with reason `private`, the hook returns no output.
-  5. When `MEMINDEX_SEMANTIC_INJECT` is `true` and the prompt has 20 or more characters, the hook calls `POST /api/context/semantic` with `{q, project, projects, limit, format, platformSource}`.
+  5. When recall is on (`MEMINDEX_SEMANTIC_INJECT` is `true`, or `auto` in personal mode) and the prompt has 20 or more characters, the hook calls `POST /api/context/semantic` with `{q, project, projects, limit, format, platformSource}`.
   6. In server runtime, it starts the session with half the budget. It then reads `/v1/context` with a query of up to 12 distinct words of 4 or more characters joined with " or". It strips `<private>` text and limits the output to 10,000 characters.
 - **Output:** `{hookSpecificOutput: {hookEventName: "UserPromptSubmit", additionalContext}}` when semantic injection returns text. A `systemMessage` with the outage notice when the outage latch is set. Otherwise nothing.
 - **Errors:**

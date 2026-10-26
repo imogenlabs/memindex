@@ -1632,7 +1632,9 @@ The answer is plain text. It starts with `mem-search step <n> of 3 — <phase>`.
 
 #### 7.9.1 Semantic injection on UserPromptSubmit
 
-When `MEMINDEX_SEMANTIC_INJECT` is `true`, the UserPromptSubmit hook adds related observations to each prompt. The default is `false`.
+When recall is on, the UserPromptSubmit hook adds related memories to each prompt: observations, session summaries and prompts, interleaved and capped at 4,000 characters in total and 700 per item. `MEMINDEX_SEMANTIC_INJECT` is `auto` by default, which means on in personal mode and off in code mode; `true` and `false` always win.
+
+Set `MEMINDEX_READ_ONLY=1` in the hook's environment to recall without writing: the hook injects related memories and calls nothing that stores a session, prompt or observation.
 
 The hook runs the injection only when all of these are true:
 
@@ -1840,8 +1842,8 @@ All settings are text values in `settings.json`. An environment variable with th
 | `MEMINDEX_CHROMA_UVX_PATH` | Empty | Path of the `uvx` binary or its folder. Empty searches the `uv` install folders, then `PATH`. |
 | `MEMINDEX_PYTHON_VERSION` | `3.13` | Python version for `uvx --python`. |
 | `MEMINDEX_SEARCH_RECENCY_DAYS` | `90` | Recency window for date-less semantic search. `0` turns it off. Read at worker start. |
-| `MEMINDEX_SEMANTIC_INJECT` | `false` | `true` adds related observations on each prompt. |
-| `MEMINDEX_SEMANTIC_INJECT_LIMIT` | `5` | Observations added per prompt. |
+| `MEMINDEX_SEMANTIC_INJECT` | `auto` | Adds related memories on each prompt. `auto` is on in personal mode and off in code mode. |
+| `MEMINDEX_SEMANTIC_INJECT_LIMIT` | `5` | Memories added per prompt. |
 | `MEMINDEX_SEMANTIC_INJECT_FORMAT` | `narrative` | `narrative` or `index`. See 7.9.1. |
 | `MEMINDEX_MEMORY_SEARCH_HOOK_ENABLED` | `true` | `false` turns off the search on native memory reads. |
 | `MEMINDEX_MEMORY_INSTRUCTIONS_ENABLED` | `true` | `false` removes the memory instruction block from SessionStart. |
