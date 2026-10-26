@@ -438,6 +438,35 @@ describe('server REST API v1 routes', () => {
     expect(body.projects.map((project: any) => project.id)).toEqual([projectA.id]);
   });
 
+  it('answers another project\'s rows exactly like rows that do not exist', async () => {
+    const { project: projectA } = await (await post('/v1/projects', { name: 'Own Project' })).json();
+    const { project: projectB } = await (await post('/v1/projects', { name: 'Other Project' })).json();
+    const { session } = await (await post('/v1/sessions/start', { projectId: projectB.id })).json();
+    const { event } = await (await post('/v1/events', { projectId: projectB.id, sourceType: 'api', eventType: 'note', occurredAtEpoch: 1, payload: { note: 'b' } })).json();
+    const { memory } = await (await post('/v1/memories', { projectId: projectB.id, kind: 'manual', type: 'note', text: 'b only' })).json();
+    const key = createServerApiKey(db, { name: 'project A member', projectId: projectA.id }).rawKey;
+    const ask = async (method: string, path: string, body?: unknown) => {
+      const response = await fetch(`http://127.0.0.1:${port}${path}`, {
+        method,
+        headers: { Authorization: `Bearer ${key}`, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      return { status: response.status, body: await response.json() };
+    };
+
+    for (const [method, real, madeUp, body] of [
+      ['GET', `/v1/sessions/${session.id}`, '/v1/sessions/no-such-session', undefined],
+      ['POST', `/v1/sessions/${session.id}/end`, '/v1/sessions/no-such-session/end', {}],
+      ['GET', `/v1/events/${event.id}`, '/v1/events/no-such-event', undefined],
+      ['GET', `/v1/memories/${memory.id}`, '/v1/memories/no-such-memory', undefined],
+      ['PATCH', `/v1/memories/${memory.id}`, '/v1/memories/no-such-memory', { text: 'changed' }],
+    ] as const) {
+      const other = await ask(method, real, body);
+      expect(other.status).toBe(404);
+      expect(other).toEqual(await ask(method, madeUp, body));
+    }
+  });
+
   it('rejects mixed-project event batches without partial writes', async () => {
     const projectAResponse = await post('/v1/projects', { name: 'Project A' });
     const projectBResponse = await post('/v1/projects', { name: 'Project B' });
