@@ -21,7 +21,9 @@ it.skipIf(process.platform === 'win32')('terminates a timed-out installer that i
   };
   const watchdog = setTimeout(cleanup, 5000);
   try {
-    writeFileSync(join(root, 'npm'), `#!${process.execPath}\nconst fs=require('fs'); process.on('SIGTERM',()=>{}); fs.writeFileSync(${JSON.stringify(pidFile)},String(process.pid)); setInterval(()=>{},100);\n`, { mode: 0o755 });
+    // A shell script, not the test runtime: it starts in milliseconds even on a
+    // busy machine, so it is running before the 1 s timeout is measured.
+    writeFileSync(join(root, 'npm'), `#!/bin/sh\ntrap '' TERM\necho $$ > '${pidFile}'\nwhile :; do sleep 0.1; done\n`, { mode: 0o755 });
     process.env.PATH = root + ':' + oldPath;
     process.env.MEMINDEX_INSTALL_TIMEOUT_MS = '1000';
     const start = performance.now();
@@ -55,7 +57,7 @@ it.skipIf(process.platform === 'win32')('reports a timeout even if the child han
   };
   const watchdog = setTimeout(cleanup, 5000);
   try {
-    writeFileSync(join(root, 'npm'), `#!${process.execPath}\nconst fs=require('fs'); process.on('SIGTERM',()=>process.exit(0)); fs.writeFileSync(${JSON.stringify(pidFile)},String(process.pid)); setInterval(()=>{},100);\n`, { mode: 0o755 });
+    writeFileSync(join(root, 'npm'), `#!/bin/sh\ntrap 'exit 0' TERM\necho $$ > '${pidFile}'\nwhile :; do sleep 0.1; done\n`, { mode: 0o755 });
     process.env.PATH = root + ':' + oldPath;
     process.env.MEMINDEX_INSTALL_TIMEOUT_MS = '1000';
     const result = await runNpmStrict(root, ['fixture']);
