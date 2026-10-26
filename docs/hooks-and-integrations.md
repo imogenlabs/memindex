@@ -143,7 +143,7 @@ When the server cannot be reached (a connection failure, a timeout, a 5xx or a 4
 | Still down | Delivery stops at the first request that fails to reach the server. Nothing is dropped. A held summary is three requests; each finished step is written back to its file, so the next hook resumes from the step that did not finish. |
 | Refused | A request the server refuses with a 4xx other than 429 moves to `rejected/` and is logged. |
 | Interrupted send | A file is renamed to `.sending` and stamped with the time while it is sent. One left behind for 2 minutes is picked up again. |
-| User notice | While anything is held, `session-init` returns this text once per session, as `systemMessage` and as `additionalContext` (Kimi, Grok and Muse pass on only the context; Cursor and Windsurf pass on neither): "MemIndex can't reach your hosted memory server. N captures from this computer are saved and will be sent automatically when it's back. Recall from hosted memory is paused until then." |
+| User notice | While anything is held, `session-init` returns this text once per session, as `systemMessage` and as `additionalContext` (Kimi, Grok and Muse pass on only the context; Cursor and Windsurf pass on neither): "MemIndex can't reach your hosted memory server. N captures from this computer are saved ("1 capture … is saved" for one) and will be sent automatically when it's back. Recall from hosted memory is paused until then." |
 
 ### 4.6 The hook spool
 

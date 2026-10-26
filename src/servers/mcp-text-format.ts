@@ -163,7 +163,15 @@ export function workerFailureText(message: string): string {
   const match = /^Worker API error \((\d+)\): ([\s\S]*)$/.exec(message);
   if (!match) return 'The worker could not complete this request. Retry after checking the worker connection.';
   const payload = record(parseStored(match[2]));
-  const details = [payload.error, payload.fix].filter((value): value is string => typeof value === 'string')
+  // A validation refusal lists its issues; name each field so the agent can fix the call.
+  const issues = Array.isArray(payload.issues)
+    ? payload.issues.map(issue => record(issue)).map(issue => {
+      const path = Array.isArray(issue.path) && issue.path.length > 0 ? issue.path.join('.') : '';
+      const message = typeof issue.message === 'string' ? issue.message : '';
+      return path ? `${path}: ${message || 'invalid'}` : message;
+    }).filter(Boolean)
+    : [];
+  const details = [payload.error, payload.message, ...issues, payload.fix].filter((value): value is string => typeof value === 'string')
     .map(value => line(value, '', 400)).filter(Boolean);
   return `Worker request failed (HTTP ${match[1]}).${details.length ? `\n${details.join('\n')}` : '\nCheck the arguments and retry.'}`;
 }
