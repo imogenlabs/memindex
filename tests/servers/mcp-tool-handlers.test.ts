@@ -336,6 +336,8 @@ describe('a wrong argument is named, never mistaken for an empty memory', () => 
     const bad = await call('work_state_write', { list: 'release', fields: { task: 'ship', status: 'sideways' } });
     expect(bad).toEqual({ text: 'A to-do item\'s "status" must be one of "todo", "doing", "done", "dropped"; got "sideways".', isError: true });
     expect((await call('work_state_write', { list: 'release', fields: { status: 'active' } })).isError).toBe(false);
+    expect((await call('work_state_write', { list: 'release', fields: { task: null, status: 'active' } })).isError).toBe(false);
+    expect((await call('work_state_write', { list: 'release', fields: { task: '', status: 'active' } })).isError).toBe(false);
   });
 
   it('refuses includeClosed that is neither true nor false', async () => {

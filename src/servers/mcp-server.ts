@@ -668,8 +668,11 @@ Optional mem_search guided mode provides the same disclosure order with continua
     },
     handler: async (args: any) => {
       const status = args?.fields?.status;
+      const task = args?.fields?.task;
       // A to-do item has four states; a status on the list itself is free text.
-      if (args?.fields?.task !== undefined && status !== undefined && status !== null && !TODO_STATUSES.includes(status)) {
+      // "Is a to-do item" is decided exactly as the work state reducer decides it.
+      const isTodoItem = task !== undefined && task !== null && task !== '';
+      if (isTodoItem && status !== undefined && status !== null && !TODO_STATUSES.includes(status)) {
         return mcpTextResult(`A to-do item's "status" must be one of ${TODO_STATUSES.map(s => `"${s}"`).join(', ')}; got ${JSON.stringify(status)}.`, true);
       }
       return callWorker('/api/work-state/entries', {
