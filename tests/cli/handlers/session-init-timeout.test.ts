@@ -174,13 +174,14 @@ describe('sessionInitHandler request timeout', () => {
     expect(result.exitCode).toBe(0);
   });
 
-  it('does not reset the full timeout budget after server fallback (#3434)', () => {
+  it('gives the server half the budget and, when it times out, holds the prompt instead of calling the worker (#3434)', () => {
     const env = { ...process.env };
     delete env.MEMINDEX_INTERNAL;
     const fallbackTimeoutMs = 8000;
     const script = `
       const workerCalls = [];
       const serverCalls = [];
+      const held = [];
       const { sessionInitHandler, setSessionInitDependenciesForTesting } = await import('./src/cli/handlers/session-init.ts');
       const { ServerClientError } = await import('./src/services/hooks/server-client.ts');
       setSessionInitDependenciesForTesting({
@@ -210,8 +211,10 @@ describe('sessionInitHandler request timeout', () => {
         },
         isWorkerFallback: () => false,
         logServerFallback: () => {},
+        holdForServer: (entry) => { held.push(entry); return '/held'; },
+        consumeServerOutageNotice: () => 'outage notice',
       });
-      await sessionInitHandler.execute({
+      const result = await sessionInitHandler.execute({
         sessionId: 'server-fallback-budget',
         cwd: '/tmp/server-fallback-budget-test',
         platform: 'claude-code',
@@ -220,11 +223,11 @@ describe('sessionInitHandler request timeout', () => {
       if (serverCalls[0].options?.timeoutMs !== Math.floor(${fallbackTimeoutMs} / 2)) {
         throw new Error('server timeout mismatch: ' + JSON.stringify(serverCalls[0].options));
       }
-      const initCall = workerCalls.find(call => call.apiPath === '/api/sessions/init');
-      if (!initCall) throw new Error('worker init call missing');
-      if (typeof initCall.options?.timeoutMs !== 'number' || initCall.options.timeoutMs <= 0 || initCall.options.timeoutMs >= ${fallbackTimeoutMs}) {
-        throw new Error('worker fallback timeout reused full budget: ' + JSON.stringify(initCall.options));
+      if (workerCalls.length !== 0) throw new Error('worker was called after a server timeout: ' + JSON.stringify(workerCalls));
+      if (held.length !== 1 || held[0].op !== 'session_start' || held[0].request.metadata?.prompt === undefined) {
+        throw new Error('prompt was not held for the server: ' + JSON.stringify(held));
       }
+      if (result.systemMessage !== 'outage notice') throw new Error('user was not told: ' + JSON.stringify(result));
     `;
 
     const result = Bun.spawnSync({

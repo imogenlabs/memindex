@@ -48,6 +48,7 @@ mock.module('../../../src/services/hooks/runtime-selector.js', () => ({
 import { logger } from '../../../src/utils/logger.js';
 import { ServerClient, ServerClientError } from '../../../src/services/hooks/server-client.js';
 import { spooledEntries, useTempHookSpoolDataDir } from '../../helpers/temp-hook-spool.js';
+import { countHeldForServer } from '../../../src/services/hooks/server-outbox.js';
 
 let loggerSpies: ReturnType<typeof spyOn>[] = [];
 let tempSpool: ReturnType<typeof useTempHookSpoolDataDir>;
@@ -140,7 +141,7 @@ describe('fileEditHandler — server runtime (data-loss fix)', () => {
     expect(spooledEntries()).toEqual([]);
   });
 
-  it('falls back to the worker spool when the server call is fallback-eligible', async () => {
+  it('holds the capture for the hosted server, not the local worker, when the server is unreachable', async () => {
     const fallbackError = new ServerClientError('transport', 'transport down');
     mockRuntime = {
       runtime: 'server',
@@ -153,7 +154,24 @@ describe('fileEditHandler — server runtime (data-loss fix)', () => {
     const result = await fileEditHandler.execute(cursorInput());
 
     expect(result.continue).toBe(true);
+    expect(spooledEntries()).toEqual([]);
+    expect(countHeldForServer()).toBe(1);
+  });
+
+  it('still falls back to the worker spool when no API key is configured', async () => {
+    const configError = new ServerClientError('missing_api_key', 'no key');
+    mockRuntime = {
+      runtime: 'server',
+      projectId: 'proj-test',
+      serverBaseUrl: 'http://127.0.0.1:0',
+      client: { recordEvent: () => Promise.reject(configError) },
+    };
+    const { fileEditHandler } = await import('../../../src/cli/handlers/file-edit.js');
+
+    await fileEditHandler.execute(cursorInput());
+
     expect(spooledEntries('file_edit')).toHaveLength(1);
+    expect(countHeldForServer()).toBe(0);
   });
 
   it('does not spool when the server call is a non-recoverable client error', async () => {

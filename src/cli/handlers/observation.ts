@@ -10,6 +10,7 @@ import { isToolSkipped } from '../../shared/is-tool-skipped.js';
 import { normalizePlatformSource } from '../../shared/platform-source.js';
 import { resolveRuntimeContext, logServerFallback } from '../../services/hooks/runtime-selector.js';
 import { isServerClientError, type ServerRecordEventRequest } from '../../services/hooks/server-client.js';
+import { drainServerOutbox, holdForServer, shouldHoldForServer } from '../../services/hooks/server-outbox.js';
 import { isRecursiveMemoryTool, isExplicitMemoryWrite } from '../../shared/memory-retrieval-tools.js';
 
 function spoolObservation(input: NormalizedHookInput, platformSource: string): HookResult {
@@ -94,8 +95,14 @@ export const observationHandler: EventHandler = {
       try {
         await runtime.client.recordEvent(event);
         logger.debug('HOOK', 'Observation sent successfully via server', { toolName });
+        await drainServerOutbox(runtime.client);
         return { continue: true, suppressOutput: true };
       } catch (error: unknown) {
+        if (shouldHoldForServer(error)) {
+          logServerFallback(error.kind, { status: error.status, message: error.message, route: '/v1/events', held: true });
+          holdForServer({ op: 'event', request: event });
+          return { continue: true, suppressOutput: true };
+        }
         if (isServerClientError(error) && error.isFallbackEligible()) {
           logServerFallback(error.kind, { status: error.status, message: error.message, route: '/v1/events' });
         } else {
