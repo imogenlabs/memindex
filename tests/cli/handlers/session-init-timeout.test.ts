@@ -228,6 +228,7 @@ describe('sessionInitHandler request timeout', () => {
         throw new Error('prompt was not held for the server: ' + JSON.stringify(held));
       }
       if (result.systemMessage !== 'outage notice') throw new Error('user was not told: ' + JSON.stringify(result));
+      if (result.hookSpecificOutput?.additionalContext !== 'outage notice') throw new Error('hosts without systemMessage are not told: ' + JSON.stringify(result));
     `;
 
     const result = Bun.spawnSync({

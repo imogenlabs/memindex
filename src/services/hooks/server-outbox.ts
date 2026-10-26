@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync,
 import { join } from 'path';
 import { writeJsonFileAtomic } from '../../shared/atomic-json.js';
 import { resolveDataDir } from '../../shared/paths.js';
+import { HOOK_TIMEOUTS } from '../../shared/hook-constants.js';
 import { logger } from '../../utils/logger.js';
 import { stripMemoryTagsFromJsonStrings } from '../../utils/tag-stripping.js';
 import {
@@ -266,7 +267,13 @@ export async function drainServerOutbox(
             // Losing the note of progress only means the next hook repeats a step the server keeps once.
           }
         };
-        await send(client, stored.entry, deadline, saveSummaryProgress);
+        // Drain only runs right after a live request reached the server, so the
+        // first held request gets the time a live one gets; a server that is up
+        // but slow still moves forward. The rest share the drain budget.
+        const entryDeadline = attempted === 1
+          ? Math.max(deadline, Date.now() + HOOK_TIMEOUTS.API_REQUEST)
+          : deadline;
+        await send(client, stored.entry, entryDeadline, saveSummaryProgress);
         unlinkSync(claimed);
         result.delivered++;
       } catch (error) {

@@ -193,11 +193,15 @@ const sessionInit = {
           const outbox = serverOutboxFor(runtime);
           dependencies.holdForServer({ op: 'session_start', request: startRequest }, outbox);
           const outageNotice = dependencies.consumeServerOutageNotice(sessionId, outbox);
+          // Hosts that show no systemMessage (Kimi, Grok, Muse) still pass context on.
           return {
             continue: true,
             suppressOutput: true,
             exitCode: HOOK_EXIT_CODES.SUCCESS,
-            ...(outageNotice ? { systemMessage: outageNotice } : {}),
+            ...(outageNotice ? {
+              systemMessage: outageNotice,
+              hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: outageNotice },
+            } : {}),
           };
         }
         if (isServerClientError(error) && error.isFallbackEligible()) {

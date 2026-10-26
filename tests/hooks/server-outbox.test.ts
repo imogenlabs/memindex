@@ -209,15 +209,24 @@ describe('review findings', () => {
     }
   });
 
-  it('gives each replay only what is left of the budget, so a stalled server cannot hold the hook', async () => {
-    holdForServer({ op: 'summarize', request: { projectId: 'proj-1', contentSessionId: 's', platformSource: 'claude-code', lastAssistantMessage: 'x', occurredAtEpoch: 1 } }, dir);
-    server.delayMs = 5_000;
+  it('gives the first held request a live request\'s time and the rest only what is left of the budget', async () => {
+    for (const n of [1, 2, 3]) holdForServer({ op: 'event', request: event(n) }, dir);
+    server.delayMs = 800;
     const patientClient = new ServerClient({ serverBaseUrl: server.url, apiKey: 'test-key', timeoutMs: 30_000 });
     const started = Date.now();
     const result = await drainServerOutbox(patientClient, dir, { budgetMs: 300 });
-    expect(Date.now() - started).toBeLessThan(2_000);
-    expect(result).toEqual({ delivered: 0, remaining: 1, rejected: 0 });
+    expect(Date.now() - started).toBeLessThan(2_500);
+    expect(result).toEqual({ delivered: 1, remaining: 2, rejected: 0 });
   });
+
+  it('keeps moving when the server stays slower than the whole drain budget', async () => {
+    for (const n of [1, 2]) holdForServer({ op: 'event', request: event(n) }, dir);
+    server.delayMs = 2_000;
+    const patientClient = new ServerClient({ serverBaseUrl: server.url, apiKey: 'test-key', timeoutMs: 30_000 });
+    expect((await drainServerOutbox(patientClient, dir, { budgetMs: 1_500 })).delivered).toBe(1);
+    expect((await drainServerOutbox(patientClient, dir, { budgetMs: 1_500 })).delivered).toBe(1);
+    expect(countHeldForServer(dir)).toBe(0);
+  }, 20_000);
 
   it('resumes a summary where the last hook stopped, so a slow server cannot block the outbox', async () => {
     holdForServer({ op: 'summarize', request: { projectId: 'proj-1', contentSessionId: 's', platformSource: 'claude-code', lastAssistantMessage: 'x', occurredAtEpoch: 1 } }, dir);
