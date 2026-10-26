@@ -118,11 +118,10 @@ export class ServerV1Routes implements RouteHandler {
       const id = this.routeParam(req.params.id);
       const repo = new ServerSessionsRepository(this.options.getDatabase());
       const existing = repo.getById(id);
-      if (!existing) {
+      if (!existing || this.isOutsideKeyProject(req, existing.projectId)) {
         res.status(404).json({ error: 'NotFound', message: 'Session not found' });
         return;
       }
-      if (!this.ensureProjectAllowed(req, res, existing.projectId)) return;
       const session = repo.markCompleted(id);
       this.audit(req, 'session.end', id, existing.projectId);
       res.json({ session });
@@ -131,11 +130,10 @@ export class ServerV1Routes implements RouteHandler {
     app.get('/v1/sessions/:id', readAuth, (req, res) => {
       const id = this.routeParam(req.params.id);
       const session = new ServerSessionsRepository(this.options.getDatabase()).getById(id);
-      if (!session) {
+      if (!session || this.isOutsideKeyProject(req, session.projectId)) {
         res.status(404).json({ error: 'NotFound', message: 'Session not found' });
         return;
       }
-      if (!this.ensureProjectAllowed(req, res, session.projectId)) return;
       this.audit(req, 'session.read', session.id, session.projectId);
       res.json({ session });
     });
@@ -164,11 +162,10 @@ export class ServerV1Routes implements RouteHandler {
     app.get('/v1/events/:id', readAuth, (req, res) => {
       const id = this.routeParam(req.params.id);
       const event = new AgentEventsRepository(this.options.getDatabase()).getById(id);
-      if (!event) {
+      if (!event || this.isOutsideKeyProject(req, event.projectId)) {
         res.status(404).json({ error: 'NotFound', message: 'Event not found' });
         return;
       }
-      if (!this.ensureProjectAllowed(req, res, event.projectId)) return;
       this.audit(req, 'event.read', event.id, event.projectId);
       res.json({ event });
     });
@@ -190,11 +187,10 @@ export class ServerV1Routes implements RouteHandler {
     app.get('/v1/memories/:id', readAuth, (req, res) => {
       const id = this.routeParam(req.params.id);
       const memory = new MemoryItemsRepository(this.options.getDatabase()).getById(id);
-      if (!memory) {
+      if (!memory || this.isOutsideKeyProject(req, memory.projectId)) {
         res.status(404).json({ error: 'NotFound', message: 'Memory not found' });
         return;
       }
-      if (!this.ensureProjectAllowed(req, res, memory.projectId)) return;
       this.audit(req, 'memory.read', memory.id, memory.projectId);
       res.json({ memory });
     });
@@ -203,11 +199,10 @@ export class ServerV1Routes implements RouteHandler {
       const id = this.routeParam(req.params.id);
       const repo = new MemoryItemsRepository(this.options.getDatabase());
       const existing = repo.getById(id);
-      if (!existing) {
+      if (!existing || this.isOutsideKeyProject(req, existing.projectId)) {
         res.status(404).json({ error: 'NotFound', message: 'Memory not found' });
         return;
       }
-      if (!this.ensureProjectAllowed(req, res, existing.projectId)) return;
       if (body.projectId && body.projectId !== existing.projectId) {
         res.status(400).json({ error: 'ValidationError', message: 'projectId cannot be changed' });
         return;
@@ -274,8 +269,13 @@ export class ServerV1Routes implements RouteHandler {
     };
   }
 
+  /** A row in another project is answered exactly like a row that does not exist. */
+  private isOutsideKeyProject(req: Request, projectId: string): boolean {
+    return !!req.authContext?.projectId && req.authContext.projectId !== projectId;
+  }
+
   private ensureProjectAllowed(req: Request, res: Response, projectId: string): boolean {
-    if (req.authContext?.projectId && req.authContext.projectId !== projectId) {
+    if (this.isOutsideKeyProject(req, projectId)) {
       res.status(403).json({ error: 'Forbidden', message: 'API key is scoped to a different project' });
       return false;
     }

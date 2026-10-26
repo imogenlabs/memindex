@@ -19,7 +19,13 @@ import {
   logServerFallback as defaultLogServerFallback,
   type ServerRuntimeContext,
 } from '../../services/hooks/runtime-selector.js';
-import { isServerClientError } from '../../services/hooks/server-client.js';
+import { isServerClientError, type ServerStartSessionRequest } from '../../services/hooks/server-client.js';
+import {
+  consumeServerOutageNotice as defaultConsumeServerOutageNotice,
+  holdForServer as defaultHoldForServer,
+  serverOutboxFor,
+  shouldHoldForServer,
+} from '../../services/hooks/server-outbox.js';
 
 interface SessionInitResponse {
   sessionDbId: number;
@@ -42,6 +48,8 @@ const defaultDependencies = {
   loadFromFileOnce: defaultLoadFromFileOnce,
   resolveRuntimeContext: defaultResolveRuntimeContext,
   logServerFallback: defaultLogServerFallback,
+  holdForServer: defaultHoldForServer,
+  consumeServerOutageNotice: defaultConsumeServerOutageNotice,
   shouldTrackProject: defaultShouldTrackProject,
   readHookEnvironment: (): NodeJS.ProcessEnv => process.env,
 };
@@ -153,14 +161,11 @@ const sessionInit = {
     const sessionInitStartedAt = Date.now();
     const sessionInitTimeoutMs = dependencies.getSessionInitRequestTimeoutMs();
     if (runtime.runtime === 'server') {
+      const startRequest = buildServerSessionStartRequest(runtime, input, sessionId, platformSource, project, prompt);
       try {
         await startServerSession(
           runtime,
-          input,
-          sessionId,
-          platformSource,
-          project,
-          prompt,
+          startRequest,
           Math.max(
             SESSION_INIT_MIN_REMAINING_TIMEOUT_MS,
             Math.floor(sessionInitTimeoutMs / SESSION_INIT_SERVER_TIMEOUT_DIVISOR),
@@ -178,6 +183,27 @@ const sessionInit = {
         }
         return { continue: true, suppressOutput: true };
       } catch (error: unknown) {
+        if (shouldHoldForServer(error)) {
+          dependencies.logServerFallback(error.kind, {
+            status: error.status,
+            message: error.message,
+            route: '/v1/sessions/start',
+            held: true,
+          });
+          const outbox = serverOutboxFor(runtime);
+          dependencies.holdForServer({ op: 'session_start', request: startRequest }, outbox);
+          const outageNotice = dependencies.consumeServerOutageNotice(sessionId, outbox);
+          // Hosts that show no systemMessage (Kimi, Grok, Muse) still pass context on.
+          return {
+            continue: true,
+            suppressOutput: true,
+            exitCode: HOOK_EXIT_CODES.SUCCESS,
+            ...(outageNotice ? {
+              systemMessage: outageNotice,
+              hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: outageNotice },
+            } : {}),
+          };
+        }
         if (isServerClientError(error) && error.isFallbackEligible()) {
           dependencies.logServerFallback(error.kind, {
             status: error.status,
@@ -283,16 +309,15 @@ const sessionInit = {
   }
 };
 
-async function startServerSession(
+function buildServerSessionStartRequest(
   runtime: ServerRuntimeContext,
   input: NormalizedHookInput,
   sessionId: string,
   platformSource: string,
   project: string,
   prompt: string,
-  timeoutMs: number,
-): Promise<void> {
-  await runtime.client.startSession({
+): ServerStartSessionRequest {
+  return {
     projectId: runtime.projectId,
     externalSessionId: sessionId,
     contentSessionId: sessionId,
@@ -300,10 +325,18 @@ async function startServerSession(
     agentType: input.agentType ?? null,
     platformSource,
     metadata: { project, prompt },
-  }, { timeoutMs });
+  };
+}
+
+async function startServerSession(
+  runtime: ServerRuntimeContext,
+  request: ServerStartSessionRequest,
+  timeoutMs: number,
+): Promise<void> {
+  await runtime.client.startSession(request, { timeoutMs });
   logger.info('HOOK', 'session-init: server session started', {
-    contentSessionId: sessionId,
-    project,
+    contentSessionId: request.contentSessionId,
+    project: request.metadata?.project,
   });
 }
 

@@ -14,6 +14,14 @@ import { clearInjected } from '../../shared/kimi-context-gate.js';
 import { resolveRuntimeContext, logServerFallback } from '../../services/hooks/runtime-selector.js';
 import type { ServerRuntimeContext } from '../../services/hooks/runtime-selector.js';
 import { isServerClientError } from '../../services/hooks/server-client.js';
+import {
+  drainServerOutbox,
+  holdForServer,
+  sendSummaryToServer,
+  serverOutboxFor,
+  shouldHoldForServer,
+  type ServerSummaryRequest,
+} from '../../services/hooks/server-outbox.js';
 import { extractAdvisorCalls } from '../../shared/advisor-transcript.js';
 import { loadFromFileOnce } from '../../shared/hook-settings.js';
 
@@ -53,32 +61,12 @@ function recordAdvisorCalls(
 
 async function summarizeViaServer(
   runtime: ServerRuntimeContext,
-  sessionId: string,
-  lastAssistantMessage: string,
-  platformSource: string,
+  request: ServerSummaryRequest,
+  onProgress: (progress: ServerSummaryRequest) => void,
 ): Promise<HookResult> {
-  const startResult = await runtime.client.startSession({
-    projectId: runtime.projectId,
-    externalSessionId: sessionId,
-    contentSessionId: sessionId,
-    platformSource,
-  });
-  const serverSessionId = startResult.session.id;
-  await runtime.client.recordEvent({
-    projectId: runtime.projectId,
-    serverSessionId,
-    contentSessionId: sessionId,
-    platformSource,
-    sourceType: 'hook',
-    eventType: 'assistant_message',
-    occurredAtEpoch: Date.now(),
-    payload: {
-      last_assistant_message: lastAssistantMessage,
-      platformSource,
-    },
-  });
-  await runtime.client.endSession({ sessionId: serverSessionId });
+  await sendSummaryToServer(runtime.client, request, undefined, onProgress);
   logger.debug('HOOK', 'Summary request queued via server');
+  await drainServerOutbox(runtime.client, serverOutboxFor(runtime));
   return { continue: true, suppressOutput: true, exitCode: HOOK_EXIT_CODES.SUCCESS };
 }
 
@@ -177,9 +165,23 @@ export const summarizeHandler: EventHandler = {
 
     const runtime = resolveRuntimeContext();
     if (runtime.runtime === 'server') {
+      const request: ServerSummaryRequest = {
+        projectId: runtime.projectId,
+        contentSessionId: sessionId,
+        platformSource,
+        lastAssistantMessage,
+        occurredAtEpoch: Date.now(),
+      };
+      let progress = request;
       try {
-        return await summarizeViaServer(runtime, sessionId, lastAssistantMessage, platformSource);
+        return await summarizeViaServer(runtime, request, done => { progress = done; });
       } catch (error: unknown) {
+        if (shouldHoldForServer(error)) {
+          logServerFallback(error.kind, { status: error.status, message: error.message, route: '/v1/sessions/end', held: true });
+          // Hold what is left to do, so a replay does not repeat steps the server already took.
+          holdForServer({ op: 'summarize', request: progress }, serverOutboxFor(runtime));
+          return { continue: true, suppressOutput: true, exitCode: HOOK_EXIT_CODES.SUCCESS };
+        }
         if (isServerClientError(error) && error.isFallbackEligible()) {
           logServerFallback(error.kind, {
             status: error.status,

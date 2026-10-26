@@ -126,7 +126,24 @@ The Claude Code hook manifest also reads each variable with one older prefix. Se
 
 `MEMINDEX_RUNTIME` is `worker` (default) or `server`. Server runtime needs three settings: `MEMINDEX_SERVER_URL`, `MEMINDEX_SERVER_API_KEY` and `MEMINDEX_SERVER_PROJECT_ID`. If one is missing, the hook uses the worker and logs `[server-fallback]`.
 
-In server runtime, hooks use the server client for these events: `context`, `session-init`, `observation`, `file-edit` and `summarize`. If the server client fails with a fallback-eligible error, the hook uses the worker spool. These cases never reach the server: `session-end` (no action), `file-context` (skipped), Endless Mode (skipped) and advisor capture (skipped).
+In server runtime, hooks use the server client for these events: `context`, `session-init`, `observation`, `file-edit` and `summarize`. These cases never reach the server: `session-end` (no action), `file-context` (skipped), Endless Mode (skipped) and advisor capture (skipped).
+
+When the server cannot be reached (a connection failure, a timeout, a 5xx or a 429), `session-init`, `observation`, `file-edit` and `summarize` hold the request on this computer instead of sending it to the local worker; the table below has the details. A missing API key is a setting problem, not an outage: those hooks still use the worker spool. A 4xx reply other than 429 is logged and the capture is not retried.
+
+**Held captures during a server outage**
+
+| Item | Value |
+|---|---|
+| Directory | `<data directory>/state/server-outbox/<key>`. The key is a hash of the server URL and the project, so a held capture is only ever sent to the server and project it was made for. |
+| Held requests | The prompt (`/v1/sessions/start`), each tool use (`/v1/events`) and the turn summary (start, assistant message, end), exactly as they would have been sent. |
+| File name | `<time held>-<op>-<hash>.json`, so the oldest sorts first. Each write is atomic. |
+| Delivery | The next `observation`, `file-edit` or `summarize` hook that reaches the server sends held requests, oldest first: at most 20, within 1.5 seconds. The first held request gets the same 30-second timeout as a live request, so a server that is up but slow still moves forward; the rest get only the time left in the budget. The rest wait for the next hook. There is no background process. |
+| Repeats | The request is sent unchanged. The hosted server keys each event on its session, type, time and payload, and each session on its external ID, so a repeat is stored once. A self-hosted SQLite server has no such key: a request it saved whose reply timed out is stored twice. A kept duplicate was chosen over a lost capture. |
+| Privacy | Text inside `<private>` tags is removed before a request is written, as it is before a request is sent. |
+| Still down | Delivery stops at the first request that fails to reach the server. Nothing is dropped. A held summary is three requests; each finished step is written back to its file, so the next hook resumes from the step that did not finish. |
+| Refused | A request the server refuses with a 4xx other than 429 moves to `rejected/` and is logged. |
+| Interrupted send | A file is renamed to `.sending` and stamped with the time while it is sent. One left behind for 2 minutes is picked up again. |
+| User notice | While anything is held, `session-init` returns this text once per session, as `systemMessage` and as `additionalContext` (Kimi, Grok and Muse pass on only the context; Cursor and Windsurf pass on neither): "MemIndex can't reach your hosted memory server. N captures from this computer are saved and will be sent automatically when it's back. Recall from hosted memory is paused until then." |
 
 ### 4.6 The hook spool
 
@@ -267,7 +284,8 @@ All 10 events use the invocation `worker-service.cjs hook <platform> <event>`. S
 | Condition | Result |
 |---|---|
 | Worker unreachable | No-op envelope, failure counted. |
-| Server error that is fallback-eligible | The hook uses the worker. |
+| Server unreachable | The prompt is held for the server (4.5) and the user gets the outage notice once per session. The worker is not called. |
+| Server API key missing | The hook uses the worker. |
 | Init not recorded (transcript watcher use) | `SessionPromptNotRecordedError`, so the watcher retries. |
 
 - **Side effects:** Creates or updates a session row on the worker.
@@ -322,9 +340,10 @@ All 10 events use the invocation `worker-service.cjs hook <platform> <event>`. S
 | Condition | Result |
 |---|---|
 | `cwd` missing | The hook throws. The command writes a no-op envelope and sends `hook_failed`. |
+| Server unreachable | The event is held for the server (4.5). |
 | Server event fails and is not fallback-eligible | The hook returns without recording. |
 
-- **Side effects:** One file in the spool. In server runtime, one HTTP request.
+- **Side effects:** One file in the spool. In server runtime, one HTTP request, then up to 20 held requests (4.5).
 - **Security:** Log lines pass through a redaction function. A command line or URL that holds a secret is not logged in clear text.
 - **Example:** Claude Code registration: `PostToolUse` and `PostToolUseFailure`, matcher `*`, timeout 120 s, asynchronous.
 - **Related:** 4.6, 5.8.
@@ -348,7 +367,7 @@ All 10 events use the invocation `worker-service.cjs hook <platform> <event>`. S
   2. It reads the last assistant message from the input, or from the transcript tail.
   3. It records the observed model and billing as telemetry.
   4. When `MEMINDEX_CAPTURE_ADVISOR_CALLS` is `true` (worker runtime), it spools the advisor tool calls of the current turn as `advisor_calls` entries of up to 50 calls each.
-  5. It writes a `summarize` spool entry. Claude Code gets a generated turn ID when none is present. In server runtime it starts the session, sends an `assistant_message` event and ends the session.
+  5. It writes a `summarize` spool entry. Claude Code gets a generated turn ID when none is present. In server runtime it starts the session, sends an `assistant_message` event and ends the session. When the server is unreachable the summary is held (4.5).
   6. For Claude Code with `hook_event_name` `PreCompact`, it calls `/api/spool/nudge` with `waitForSummary` and waits up to the limit in 4.6.
 - **Output:** `{continue: true, suppressOutput: true}`.
 - **Errors:** As 4.3. A missing transcript gives a no-op envelope.
@@ -405,7 +424,7 @@ All 10 events use the invocation `worker-service.cjs hook <platform> <event>`. S
 
 - **Behavior:**
   1. The hook records the tool name `write_file` with `{filePath, edits}`.
-  2. In server runtime it posts to `/v1/events`. Otherwise it writes a `file_edit` spool entry.
+  2. In server runtime it posts to `/v1/events`, or holds the event when the server is unreachable (4.5). Otherwise it writes a `file_edit` spool entry.
 - **Output:** `{continue: true, suppressOutput: true}`.
 - **Errors:** As 4.3.
 - **Side effects:** One spool file or one server request.

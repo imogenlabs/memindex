@@ -16,6 +16,7 @@ const realRuntimeSelectorSnapshot = { ...realRuntimeSelector };
 
 let captureSetting = 'false';
 let runtimeMode: 'worker' | 'server' = 'worker';
+let endSessionError: Error | null = null;
 
 mock.module('../../../src/shared/SettingsDefaultsManager.js', () => ({
   SettingsDefaultsManager: {
@@ -62,7 +63,7 @@ mock.module('../../../src/services/hooks/runtime-selector.js', () => ({
         client: {
           startSession: async () => ({ session: { id: 'server-session' } }),
           recordEvent: async (event: unknown) => { serverEvents.push(event); return {}; },
-          endSession: async () => ({}),
+          endSession: async () => { if (endSessionError) throw endSessionError; return {}; },
         },
       }
     : { runtime: 'worker' },
@@ -70,6 +71,9 @@ mock.module('../../../src/services/hooks/runtime-selector.js', () => ({
 
 import { logger } from '../../../src/utils/logger.js';
 import { spooledEntries, useTempHookSpoolDataDir } from '../../helpers/temp-hook-spool.js';
+import { readdirSync, readFileSync } from 'fs';
+import { ServerClientError } from '../../../src/services/hooks/server-client.js';
+import { serverOutboxFor } from '../../../src/services/hooks/server-outbox.js';
 
 const { summarizeHandler } = await import('../../../src/cli/handlers/summarize.js');
 
@@ -84,6 +88,7 @@ beforeEach(() => {
   serverEvents.length = 0;
   captureSetting = 'false';
   runtimeMode = 'worker';
+  endSessionError = null;
   loggerSpies = (['info', 'debug', 'warn', 'error', 'failure', 'dataIn'] as const)
     .map(level => spyOn(logger, level).mockImplementation(() => {}));
 
@@ -173,6 +178,21 @@ describe('Stop hook advisor-call capture', () => {
 
     expect(workerCalls).toHaveLength(0);
     expect(spooledEntries()).toHaveLength(0);
+    expect(serverEvents).toHaveLength(1);
+  });
+
+  it('holds only the step that failed when the server goes away part way through a summary', async () => {
+    runtimeMode = 'server';
+    endSessionError = new ServerClientError('transport', 'connection refused');
+
+    await summarizeHandler.execute(stopInput());
+
+    const outbox = serverOutboxFor({ serverBaseUrl: 'http://server.test', projectId: 'server-project' });
+    const held = readdirSync(outbox).filter(name => name.endsWith('.json') && name !== 'outage.json');
+    expect(held).toHaveLength(1);
+    const { entry } = JSON.parse(readFileSync(join(outbox, held[0]), 'utf-8'));
+    expect(entry.op).toBe('summarize');
+    expect(entry.request).toMatchObject({ serverSessionId: 'server-session', eventRecorded: true });
     expect(serverEvents).toHaveLength(1);
   });
 });
