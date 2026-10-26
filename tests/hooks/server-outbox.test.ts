@@ -219,6 +219,20 @@ describe('review findings', () => {
     expect(result).toEqual({ delivered: 0, remaining: 1, rejected: 0 });
   });
 
+  it('resumes a summary where the last hook stopped, so a slow server cannot block the outbox', async () => {
+    holdForServer({ op: 'summarize', request: { projectId: 'proj-1', contentSessionId: 's', platformSource: 'claude-code', lastAssistantMessage: 'x', occurredAtEpoch: 1 } }, dir);
+    holdForServer({ op: 'event', request: event(9) }, dir);
+    server.delayMs = 400;
+    const patientClient = new ServerClient({ serverBaseUrl: server.url, apiKey: 'test-key', timeoutMs: 30_000 });
+    let delivered = 0;
+    for (let hook = 0; hook < 4 && delivered < 2; hook++) {
+      delivered += (await drainServerOutbox(patientClient, dir, { budgetMs: 1_000 })).delivered;
+    }
+    expect(delivered).toBe(2);
+    expect(server.received.filter(r => r.path === '/v1/sessions/start')).toHaveLength(1);
+    expect(server.received.filter(r => r.path.endsWith('/end')).length).toBeGreaterThanOrEqual(1);
+  });
+
   it('does not let a second hook take back a capture that is being sent, however old the capture is', async () => {
     const path = holdForServer({ op: 'event', request: event(1) }, dir);
     const old = new Date(Date.now() - 10 * 60 * 1000);

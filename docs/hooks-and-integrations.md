@@ -140,7 +140,7 @@ When the server cannot be reached (a connection failure, a timeout, a 5xx or a 4
 | Delivery | The next `observation`, `file-edit` or `summarize` hook that reaches the server sends held requests, oldest first: at most 20, within 1.5 seconds. Each request gets only the time left in that budget. The rest wait for the next hook. There is no background process. |
 | Repeats | The request is sent unchanged. The hosted server keys each event on its session, type, time and payload, and each session on its external ID, so a repeat is stored once. A self-hosted SQLite server has no such key: a request it saved whose reply timed out is stored twice. A kept duplicate was chosen over a lost capture. |
 | Privacy | Text inside `<private>` tags is removed before a request is written, as it is before a request is sent. |
-| Still down | Delivery stops at the first request that fails to reach the server. Nothing is dropped. |
+| Still down | Delivery stops at the first request that fails to reach the server. Nothing is dropped. A held summary is three requests; each finished step is written back to its file, so the next hook resumes from the step that did not finish. |
 | Refused | A request the server refuses with a 4xx other than 429 moves to `rejected/` and is logged. |
 | Interrupted send | A file is renamed to `.sending` and stamped with the time while it is sent. One left behind for 2 minutes is picked up again. |
 | User notice | While anything is held, `session-init` returns this `systemMessage` once per session: "MemIndex can't reach your hosted memory server. N captures from this computer are saved and will be sent automatically when it's back. Recall from hosted memory is paused until then." |

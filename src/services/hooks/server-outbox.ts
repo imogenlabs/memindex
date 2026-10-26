@@ -31,6 +31,9 @@ export interface ServerSummaryRequest {
   platformSource: string;
   lastAssistantMessage: string;
   occurredAtEpoch: number;
+  /** Set once a replay has started the session, so a later hook resumes from there. */
+  serverSessionId?: string;
+  eventRecorded?: boolean;
 }
 
 export type ServerOutboxEntry =
@@ -143,31 +146,46 @@ export async function sendSummaryToServer(
   client: ServerClient,
   request: ServerSummaryRequest,
   requestOptions: () => ServerRequestOptions = () => ({}),
+  onProgress: (progress: ServerSummaryRequest) => void = () => {},
 ): Promise<void> {
-  const started = await client.startSession({
-    projectId: request.projectId,
-    externalSessionId: request.contentSessionId,
-    contentSessionId: request.contentSessionId,
-    platformSource: request.platformSource,
-  }, requestOptions());
-  const serverSessionId = started.session.id;
-  await client.recordEvent({
-    projectId: request.projectId,
-    serverSessionId,
-    contentSessionId: request.contentSessionId,
-    platformSource: request.platformSource,
-    sourceType: 'hook',
-    eventType: 'assistant_message',
-    occurredAtEpoch: request.occurredAtEpoch,
-    payload: {
-      last_assistant_message: request.lastAssistantMessage,
+  let progress = request;
+  if (!progress.serverSessionId) {
+    const started = await client.startSession({
+      projectId: request.projectId,
+      externalSessionId: request.contentSessionId,
+      contentSessionId: request.contentSessionId,
       platformSource: request.platformSource,
-    },
-  }, requestOptions());
+    }, requestOptions());
+    progress = { ...progress, serverSessionId: started.session.id };
+    onProgress(progress);
+  }
+  const serverSessionId = progress.serverSessionId!;
+  if (!progress.eventRecorded) {
+    await client.recordEvent({
+      projectId: request.projectId,
+      serverSessionId,
+      contentSessionId: request.contentSessionId,
+      platformSource: request.platformSource,
+      sourceType: 'hook',
+      eventType: 'assistant_message',
+      occurredAtEpoch: request.occurredAtEpoch,
+      payload: {
+        last_assistant_message: request.lastAssistantMessage,
+        platformSource: request.platformSource,
+      },
+    }, requestOptions());
+    progress = { ...progress, eventRecorded: true };
+    onProgress(progress);
+  }
   await client.endSession({ sessionId: serverSessionId }, requestOptions());
 }
 
-async function send(client: ServerClient, entry: ServerOutboxEntry, deadline: number): Promise<void> {
+async function send(
+  client: ServerClient,
+  entry: ServerOutboxEntry,
+  deadline: number,
+  saveSummaryProgress: (progress: ServerSummaryRequest) => void,
+): Promise<void> {
   // Every request gets only what is left of the drain budget, so one stalled
   // replay cannot hold the hook for the client's full timeout.
   const remaining = (): ServerRequestOptions => ({ timeoutMs: Math.max(1, deadline - Date.now()) });
@@ -176,7 +194,7 @@ async function send(client: ServerClient, entry: ServerOutboxEntry, deadline: nu
   } else if (entry.op === 'session_start') {
     await client.startSession(entry.request, remaining());
   } else {
-    await sendSummaryToServer(client, entry.request, remaining);
+    await sendSummaryToServer(client, entry.request, remaining, saveSummaryProgress);
   }
 }
 
@@ -239,7 +257,16 @@ export async function drainServerOutbox(
       }
 
       try {
-        await send(client, stored.entry, deadline);
+        // A summary is three requests; each finished step is written back so a
+        // slow server cannot make every hook start the same summary over.
+        const saveSummaryProgress = (progress: ServerSummaryRequest): void => {
+          try {
+            writeJsonFileAtomic(claimed, { ...stored, entry: { op: 'summarize', request: progress } });
+          } catch {
+            // Losing the note of progress only means the next hook repeats a step the server keeps once.
+          }
+        };
+        await send(client, stored.entry, deadline, saveSummaryProgress);
         unlinkSync(claimed);
         result.delivered++;
       } catch (error) {
