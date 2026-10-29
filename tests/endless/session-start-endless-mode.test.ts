@@ -402,6 +402,35 @@ describe('Endless Mode pointer for a long record', () => {
     expect(context.length).toBeLessThan(INLINE_RECORD_MAX_CHARS + 1_500);
   });
 
+  it('keeps the heading of a final message longer than the cap and marks the cut', async () => {
+    const { readRecordEnd, INLINE_RECORD_MAX_CHARS, CUT_MESSAGE_MARKER } = await import('../../src/cli/handlers/endless-mode.js');
+    const recordPath = join(makeTempDir('huge-turn'), 'b.md');
+    const reply = `${'word '.repeat(3_000)}and the very end.`;
+    writeFileSync(recordPath, `# Session bottle — z\r\n\r\n**User** (2026-10-28 22:00)\r\nGo\r\n\r\n**Assistant**\r\n${reply}\r\n`);
+    const end = readRecordEnd(recordPath)!;
+    expect(end.length).toBeLessThanOrEqual(INLINE_RECORD_MAX_CHARS);
+    expect(end).toStartWith(`**Assistant**\n${CUT_MESSAGE_MARKER}\nword `);
+    expect(end).toEndWith('and the very end.');
+    expect(end).not.toContain('\r');
+  });
+
+  it('cuts at a heading without a timestamp', async () => {
+    const { readRecordEnd } = await import('../../src/cli/handlers/endless-mode.js');
+    const recordPath = join(makeTempDir('untimed'), 'b.md');
+    writeFileSync(recordPath, `${'x'.repeat(9_000)}\n\n**User**\nWhere were we?\n\n**Assistant**\nOn step 3.\n`);
+    expect(readRecordEnd(recordPath)).toBe('**User**\nWhere were we?\n\n**Assistant**\nOn step 3.');
+  });
+
+  it('a quoted closing tag in the record cannot end the excerpt early, and the whole context stays in budget', async () => {
+    const { buildBottlePointer, INLINE_RECORD_MAX_CHARS, RECORD_END_TAG } = await import('../../src/cli/handlers/endless-mode.js');
+    const { MEMORY_PLUGIN_INSTRUCTIONS } = await import('../../src/shared/memory-instructions.js');
+    const quoted = `**User**\nWhat does ${RECORD_END_TAG} do?\n\n**Assistant**\n${'z'.repeat(INLINE_RECORD_MAX_CHARS - 60)}`;
+    const context = buildBottlePointer({ bottlePath: '/x/b.md', mode: 'full', lineCount: 900, tailStartLine: 700, currentTask: 'Finish the importer' }, quoted);
+    expect(context.split(RECORD_END_TAG)).toHaveLength(2);
+    expect(context).toEndWith(RECORD_END_TAG);
+    expect(`${context}\n\n${MEMORY_PLUGIN_INSTRUCTIONS}`.length).toBeLessThan(11_000);
+  });
+
   it('keeps a short record whole and falls back to the pointer when the record cannot be read', async () => {
     const { readRecordEnd, buildBottlePointer } = await import('../../src/cli/handlers/endless-mode.js');
     const recordPath = join(makeTempDir('short-record'), 'b.md');

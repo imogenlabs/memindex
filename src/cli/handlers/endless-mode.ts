@@ -10,22 +10,41 @@ export const RENDER_BOTTLE_PATH = '/api/sessions/render-bottle';
 
 export const RENDER_BOTTLE_TIMEOUT_MS = 10_000;
 
-export const INLINE_RECORD_MAX_CHARS = 8_000;
+export const INLINE_RECORD_MAX_CHARS = 7_000;
 
-const TURN_START = /\n\*\*(User|Assistant)\*\* \(/;
+export const RECORD_END_TAG = '</session-record-end>';
+
+export const CUT_MESSAGE_MARKER = '[… the start of this message is in the full record]';
+
+const TURN_START = /\n\*\*(?:User|Assistant)\*\*(?: \(|\n)/g;
+
+function lastTurnHeading(text: string): { index: number; line: string } | null {
+  let last: RegExpExecArray | null = null;
+  for (const match of text.matchAll(TURN_START)) last = match as RegExpExecArray;
+  if (!last) return null;
+  const index = last.index + 1;
+  const lineEnd = text.indexOf('\n', index);
+  return { index, line: text.slice(index, lineEnd === -1 ? undefined : lineEnd) };
+}
 
 export function readRecordEnd(bottlePath: string, maxChars = INLINE_RECORD_MAX_CHARS): string | null {
   let text: string;
   try {
-    text = readFileSync(bottlePath, 'utf8');
+    text = readFileSync(bottlePath, 'utf8').replace(/\r\n/g, '\n');
   } catch {
     return null;
   }
   if (text.length <= maxChars) return text.trim() || null;
   const tail = text.slice(-maxChars);
-  const turn = tail.search(TURN_START);
-  const start = turn >= 0 ? turn + 1 : tail.indexOf('\n') + 1;
-  return tail.slice(start).trim() || null;
+  const turn = tail.search(new RegExp(TURN_START.source));
+  if (turn >= 0) return tail.slice(turn + 1).trim() || null;
+
+  const heading = lastTurnHeading(text);
+  const room = maxChars - (heading ? heading.line.length + 1 : 0) - CUT_MESSAGE_MARKER.length - 1;
+  const end = text.slice(-room);
+  const space = end.search(/\s/);
+  const body = (space >= 0 ? end.slice(space) : end).trim();
+  return [heading?.line, CUT_MESSAGE_MARKER, body].filter(Boolean).join('\n') || null;
 }
 
 interface RenderedBottleResponse {
@@ -123,7 +142,7 @@ function buildInlineRecord(bottle: PointerBottle, size: string, recordEnd: strin
     `    ${bottle.bottlePath}${size}`,
   ];
   if (bottle.currentTask) lines.push('', `Current task: ${bottle.currentTask}`);
-  lines.push('', '<session-record-end>', recordEnd, '</session-record-end>');
+  lines.push('', '<session-record-end>', recordEnd.replaceAll(RECORD_END_TAG, '<\\/session-record-end>'), RECORD_END_TAG);
   return lines.join('\n');
 }
 
