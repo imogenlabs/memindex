@@ -32,7 +32,7 @@ This Code of Conduct applies in all project spaces, and when a person represents
 
 ## Reporting
 
-Report unacceptable behavior to hello@memindex.ai. Maintainers review every report promptly and fairly, and they keep the reporter's identity private.
+Report unacceptable behavior to support@memindex.ai. Maintainers review every report promptly and fairly, and they keep the reporter's identity private.
 
 ## Enforcement
 
