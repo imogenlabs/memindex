@@ -67,6 +67,17 @@ jobs:
             exit 1
           fi
 
+      - name: Release notes check fires on known-bad changelogs
+        run: node scripts/release-notes.cjs --self-test
+
+      - name: The changelog has notes for this version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          if ! node scripts/release-notes.cjs "$(node -p "require('./package.json').version")" > /dev/null; then
+            echo "::error::Write the CHANGELOG.md section for this version before tagging."
+            exit 1
+          fi
+
       - name: Clean-room dependency closure
         run: npm run smoke:clean-room
 
@@ -188,6 +199,37 @@ jobs:
 
       - name: Install the published release from the registry and start it
         run: node scripts/release-install-proof.cjs "memindex@${{ needs.release.outputs.version }}" "${{ needs.release.outputs.version }}"
+
+  github-release:
+    name: GitHub release with the changelog notes
+    needs: [release, publish, verify]
+    # Only after a verified publish, so GitHub never lists a release npm does not serve.
+    if: (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (needs.release.outputs.publish == 'true')
+    runs-on: [self-hosted, linux, x64, t320]
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      - name: Publish or update the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.release.outputs.version }}
+        run: |
+          notes="$RUNNER_TEMP/release-notes.md"
+          node scripts/release-notes.cjs "$VERSION" > "$notes"
+          case "$VERSION" in *-*) kind=--prerelease ;; *) kind=--latest ;; esac
+          if gh release view "v${VERSION}" > /dev/null 2>&1; then
+            gh release edit "v${VERSION}" --title "MemIndex ${VERSION}" --notes-file "$notes" "$kind"
+          else
+            gh release create "v${VERSION}" --verify-tag --title "MemIndex ${VERSION}" --notes-file "$notes" "$kind"
+          fi
+          gh release view "v${VERSION}" --json url,isPrerelease,tagName
 
   cleanup:
     name: drop the handoff release
