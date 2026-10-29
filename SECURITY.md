@@ -11,7 +11,7 @@ Do not open a public issue, pull request or discussion for a security problem.
 Report it in one of two ways:
 
 - Use **Report a vulnerability** on the Security tab of this repository. This opens a private advisory.
-- Email **security@imogenlabs.ai**.
+- Email **security@memindex.ai**.
 
 Include the affected version, the steps to reproduce the problem, what an attacker gains and, if you have one, a suggested fix.
 
