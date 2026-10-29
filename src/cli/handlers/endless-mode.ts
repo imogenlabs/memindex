@@ -1,3 +1,4 @@
+import { readFileSync } from 'fs';
 import type { NormalizedHookInput } from '../types.js';
 import { executeWithWorkerFallback, isWorkerFallback } from '../../shared/worker-utils.js';
 import { archiveBottle, isSafeBottleSessionId } from '../../shared/bottle-files.js';
@@ -8,6 +9,24 @@ import { logger } from '../../utils/logger.js';
 export const RENDER_BOTTLE_PATH = '/api/sessions/render-bottle';
 
 export const RENDER_BOTTLE_TIMEOUT_MS = 10_000;
+
+export const INLINE_RECORD_MAX_CHARS = 8_000;
+
+const TURN_START = /\n\*\*(User|Assistant)\*\* \(/;
+
+export function readRecordEnd(bottlePath: string, maxChars = INLINE_RECORD_MAX_CHARS): string | null {
+  let text: string;
+  try {
+    text = readFileSync(bottlePath, 'utf8');
+  } catch {
+    return null;
+  }
+  if (text.length <= maxChars) return text.trim() || null;
+  const tail = text.slice(-maxChars);
+  const turn = tail.search(TURN_START);
+  const start = turn >= 0 ? turn + 1 : tail.indexOf('\n') + 1;
+  return tail.slice(start).trim() || null;
+}
 
 interface RenderedBottleResponse {
   status: 'rendered';
@@ -38,8 +57,9 @@ type PointerBottle = {
   currentTask?: string | null;
 };
 
-export function buildBottlePointer(bottle: PointerBottle): string {
+export function buildBottlePointer(bottle: PointerBottle, recordEnd: string | null = null): string {
   const size = bottle.lineCount ? `  (${bottle.lineCount} lines)` : '';
+  if (recordEnd) return buildInlineRecord(bottle, size, recordEnd);
   const howToRead = bottle.tailStartLine && bottle.tailStartLine > 1
     ? `- It is long. Read from line ${bottle.tailStartLine} to the end first (offset ${bottle.tailStartLine}), then earlier parts only when you need something from them; the original request is at the top.`
     : '- It is short enough to read in one go.';
@@ -76,6 +96,37 @@ export function buildBottlePointer(bottle: PointerBottle): string {
   return lines.join('\n');
 }
 
+function buildInlineRecord(bottle: PointerBottle, size: string, recordEnd: string): string {
+  const bullets = bottle.mode === 'full'
+    ? [
+        '- It is the conversation word for word, with observations in place of tool',
+        '  activity. Where it conflicts with the summary above, this record wins.',
+        '- The final assistant message in it was already delivered to the user.',
+        '  Do not repeat it or redo work it describes as done — continue from its',
+        '  end state.',
+      ]
+    : [
+        '- It is a partial reconstruction: only the user\'s messages are word for word.',
+        '  Your own replies were not preserved — do not assume prior phrasings.',
+        '  Session summary blocks are generated, not your words.',
+        '- The last session summary describes where you left off; continue from there.',
+      ];
+  const lines = [
+    '# [memindex] Endless Mode — session continuation',
+    '',
+    'The end of this session\'s record is below. Continue from where it ends.',
+    '',
+    ...bullets,
+    '- The full record, with the original request and earlier turns, is here;',
+    '  Read it only when you need something from before this excerpt:',
+    '',
+    `    ${bottle.bottlePath}${size}`,
+  ];
+  if (bottle.currentTask) lines.push('', `Current task: ${bottle.currentTask}`);
+  lines.push('', '<session-record-end>', recordEnd, '</session-record-end>');
+  return lines.join('\n');
+}
+
 export async function endlessModePointer(
   input: NormalizedHookInput,
   cwd: string,
@@ -105,7 +156,7 @@ export async function endlessModePointer(
       });
       return null;
     }
-    return buildBottlePointer(result);
+    return buildBottlePointer(result, readRecordEnd(result.bottlePath));
   } catch (error) {
     logger.debug('HOOK', 'Endless Mode: render request failed, using the usual SessionStart context', {
       sessionId: input.sessionId,

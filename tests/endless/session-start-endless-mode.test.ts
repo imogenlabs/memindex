@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, mock } from 'bun
 import express from 'express';
 import { once } from 'events';
 import type { Server } from 'http';
-import { existsSync, readdirSync, readFileSync, renameSync } from 'fs';
+import { existsSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { randomUUID } from 'crypto';
 
@@ -138,6 +138,9 @@ describe('Endless Mode end to end: compact → render → pointer', () => {
     expect(context).toContain('Current task: Good. Now move the tokenizer into tokenizer.ts');
     expect(context).not.toContain(TIMELINE);
     expect(result.exitCode ?? 0).toBe(0);
+    expect(context).toContain('<session-record-end>');
+    expect(context).toContain('Moving the tokenizer now — creating tokenizer.ts with the scan loop.');
+    expect(context).not.toContain('Before doing anything else, Read this file');
 
     const bottle = readFileSync(bottlePath, 'utf8');
     expect(bottle).toContain('mode: full');
@@ -376,6 +379,39 @@ describe('Endless Mode pointer for a long record', () => {
     const short = buildBottlePointer({ bottlePath: '/x/b.md', mode: 'full', lineCount: 40, tailStartLine: 1 });
     expect(short).toContain('short enough to read in one go');
     expect(short).not.toContain('offset');
+  });
+
+  it('puts the end of a long record inline, cut at a turn and under the cap', async () => {
+    const { readRecordEnd, buildBottlePointer, INLINE_RECORD_MAX_CHARS } = await import('../../src/cli/handlers/endless-mode.js');
+    const turns = Array.from({ length: 400 }, (_, i) =>
+      `**${i % 2 ? 'Assistant' : 'User'}** (2026-10-28 22:${String(i % 60).padStart(2, '0')})\nTurn ${i}: ${'w'.repeat(120)}\n`);
+    const recordPath = join(makeTempDir('long-record'), 'b.md');
+    writeFileSync(recordPath, `# Session bottle — x\nmode: full\n\n${turns.join('\n')}\n**Assistant** (2026-10-28 23:06)\nThe last thing said.\n\n---\n`);
+
+    const end = readRecordEnd(recordPath)!;
+    expect(end.length).toBeLessThanOrEqual(INLINE_RECORD_MAX_CHARS);
+    expect(end).toMatch(/^\*\*(User|Assistant)\*\* \(/);
+    expect(end).toContain('The last thing said.');
+    expect(end).not.toContain('Turn 0:');
+
+    const context = buildBottlePointer({ bottlePath: recordPath, mode: 'full', lineCount: 1200, tailStartLine: 900 }, end);
+    expect(context).toStartWith('# [memindex] Endless Mode — session continuation');
+    expect(context).toContain(`    ${recordPath}  (1200 lines)`);
+    expect(context).toContain('Do not repeat it or redo work it describes as done');
+    expect(context).toEndWith('The last thing said.\n\n---\n</session-record-end>');
+    expect(context.length).toBeLessThan(INLINE_RECORD_MAX_CHARS + 1_500);
+  });
+
+  it('keeps a short record whole and falls back to the pointer when the record cannot be read', async () => {
+    const { readRecordEnd, buildBottlePointer } = await import('../../src/cli/handlers/endless-mode.js');
+    const recordPath = join(makeTempDir('short-record'), 'b.md');
+    writeFileSync(recordPath, '# Session bottle — y\n\n**User** (2026-10-28 22:00)\nHello\n');
+    expect(readRecordEnd(recordPath)).toBe('# Session bottle — y\n\n**User** (2026-10-28 22:00)\nHello');
+
+    const missing = readRecordEnd(join(makeTempDir('no-record'), 'gone.md'));
+    expect(missing).toBeNull();
+    expect(buildBottlePointer({ bottlePath: '/x/gone.md', mode: 'full', lineCount: 40, tailStartLine: 1 }, missing))
+      .toContain('Before doing anything else, Read this file');
   });
 
   it('starts the first read where the last 60,000 characters begin', async () => {
