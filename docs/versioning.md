@@ -46,9 +46,9 @@ Commits and pull request titles use Conventional Commits, as described in [CONTR
 
 1. Confirm the checks on `main` pass.
 2. Set the new version in `package.json` and run `npm run build`, which updates the plugin manifests.
-3. Update `CHANGELOG.md`.
+3. Add a `## [X.Y.Z]` section to `CHANGELOG.md`. The release workflow refuses to publish a release without one; a pre-release does not need one.
 4. Commit with the title `chore(release): vX.Y.Z` and merge it.
-5. Tag the merge commit and publish a GitHub release. The release workflow publishes the npm package.
+5. Tag the merge commit with `vX.Y.Z` and push the tag. The release workflow publishes the npm package, checks that the registry serves it, and then publishes the GitHub release with the changelog section as its notes. Do not create the GitHub release by hand.
 
 ## 6. Support
 
