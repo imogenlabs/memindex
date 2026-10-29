@@ -223,11 +223,16 @@ jobs:
         run: |
           notes="$RUNNER_TEMP/release-notes.md"
           node scripts/release-notes.cjs "$VERSION" > "$notes"
-          case "$VERSION" in *-*) kind=--prerelease ;; *) kind=--latest ;; esac
+          case "$VERSION" in *-*) kind=(--prerelease) ;; *) kind=(--prerelease=false --latest) ;; esac
           if gh release view "v${VERSION}" > /dev/null 2>&1; then
-            gh release edit "v${VERSION}" --title "MemIndex ${VERSION}" --notes-file "$notes" "$kind"
+            # A draft left by an earlier run is published here, not left behind.
+            gh release edit "v${VERSION}" --title "MemIndex ${VERSION}" --notes-file "$notes" --draft=false "${kind[@]}"
           else
-            gh release create "v${VERSION}" --verify-tag --title "MemIndex ${VERSION}" --notes-file "$notes" "$kind"
+            gh release create "v${VERSION}" --verify-tag --title "MemIndex ${VERSION}" --notes-file "$notes" "${kind[@]}"
+          fi
+          if [ "$(gh release view "v${VERSION}" --json isDraft -q .isDraft)" != "false" ]; then
+            echo "::error::GitHub release v${VERSION} is still a draft"
+            exit 1
           fi
           gh release view "v${VERSION}" --json url,isPrerelease,tagName
 
