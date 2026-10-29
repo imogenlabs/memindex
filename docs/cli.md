@@ -362,7 +362,7 @@ npx memindex version
 1. Read `version` from `plugin/.claude-plugin/plugin.json`. When the file is absent or has no version, read `package.json`.
 2. Print it.
 
-**Output:** One line with the version, for example `1.1.0`.
+**Output:** One line with the version, for example `1.1.1`.
 
 **Errors:** None.
 
@@ -370,7 +370,7 @@ npx memindex version
 
 **Security:** None.
 
-**Example:** `npx memindex version` prints `1.1.0`.
+**Example:** `npx memindex version` prints `1.1.1`.
 
 **Related:** 5.6.
 
@@ -400,7 +400,7 @@ npx memindex help
 
 **Security:** None.
 
-**Example:** `npx memindex --help` prints a header line `memindex v1.1.0 — persistent memory for AI coding assistants`, then the command groups.
+**Example:** `npx memindex --help` prints a header line `memindex v1.1.1 — persistent memory for AI coding assistants`, then the command groups.
 
 **Related:** 5.5.
 
@@ -527,7 +527,7 @@ npx memindex restart
 
 **Security:** None.
 
-**Example:** `npx memindex restart` prints `Worker restart verified (pid: 12345, version: 1.1.0)`.
+**Example:** `npx memindex restart` prints `Worker restart verified (pid: 12345, version: 1.1.1)`.
 
 **Related:** 5.7, 5.8.
 

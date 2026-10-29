@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.1.1] — Endless Mode actually picks up where you were
+
+### Fixed
+
+- **Endless Mode now works after a compaction.** MemIndex wrote the session
+  record and asked Claude to read it, but Claude Code tells the model to resume
+  straight away, and the request lost every time: in real sessions the record
+  was never opened. The start of the next turn now carries the end of the
+  record itself, up to about 7,000 characters cut at the start of a turn, with
+  the path to the full record for anything earlier.
+
 ## [1.1.0] — Recall before every message, Cloud Sync, and four more agents
 
 Your agent now gets related memories before each message without having to
