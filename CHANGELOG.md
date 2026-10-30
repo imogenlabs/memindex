@@ -5,6 +5,8 @@
 ### Changed
 
 - The Community link now opens the MemIndex channel in the Imogen Labs Discord.
+- The hosting offer now describes the trial the way memindex.ai does: "from $30 a
+  month, with a 30-day trial", instead of "first 30 days free".
 - **The hosting offer is easier to spot.** At the start of a Claude Code
   session it now sits right under the "View Observations Live" link, marked
   with a sparkle and in bold yellow, instead of as a plain line at the very

@@ -1,4 +1,4 @@
-const HOSTING_OFFER_TEXT = 'MemIndex hosting: we run it for you, from $30 a month, first 30 days free.';
+const HOSTING_OFFER_TEXT = 'MemIndex hosting: we run it for you, from $30 a month, with a 30-day trial.';
 const HOSTING_OFFER_URL = 'https://memindex.ai/pricing';
 
 export const HOSTING_OFFER_LINE = `${HOSTING_OFFER_TEXT} ${HOSTING_OFFER_URL}`;
