@@ -61,16 +61,21 @@ describe('MemIndex hosting offer', () => {
   it('is one line with the price and the pricing link when it is on', () => {
     for (const value of ['true', 'TRUE', ' 1 ', 'yes', 'on']) {
       expect(hostingOfferLines(value)).toEqual([
-        'MemIndex hosting: we run it for you, from $30 a month, first 30 days free. https://memindex.ai/pricing',
+        'MemIndex hosting: we run it for you, from $30 a month, with a 30-day trial. https://memindex.ai/pricing',
       ]);
     }
   });
 
   it('quotes the cheapest plan, billed monthly, with no yearly wording', () => {
     expect(HOSTING_OFFER_LINE).toContain('$30 a month');
-    expect(HOSTING_OFFER_LINE).toMatch(/30 days free/);
+    expect(HOSTING_OFFER_LINE).toContain('30-day trial');
     expect(HOSTING_OFFER_LINE).not.toMatch(/per year|\/yr|\/mo\b|annual/i);
     expect(HOSTING_OFFER_LINE.includes('\n')).toBe(false);
+  });
+
+  it('describes the trial the way memindex.ai/pricing does, without calling it free', () => {
+    expect(HOSTING_OFFER_LINE).toContain('30-day trial');
+    expect(HOSTING_OFFER_LINE).not.toMatch(/\bfree\b/i);
   });
 
   it('never mentions the upstream service', () => {
@@ -99,7 +104,7 @@ describe('session start offer line', () => {
   it('puts the words in bold yellow where the terminal shows colour, and leaves the link plain', () => {
     const line = sessionStartOfferLine('true', true);
     expect(line).toBe(
-      '\u2728 \x1b[1m\x1b[33mMemIndex hosting: we run it for you, from $30 a month, first 30 days free.\x1b[0m https://memindex.ai/pricing',
+      '\u2728 \x1b[1m\x1b[33mMemIndex hosting: we run it for you, from $30 a month, with a 30-day trial.\x1b[0m https://memindex.ai/pricing',
     );
   });
 
