@@ -79,4 +79,16 @@ describe('userMessageHandler excluded-project gate', () => {
     expect(result.systemMessage).toContain('MemIndex Context Loaded');
     expect(result.systemMessage).toContain('injected context');
   });
+
+  it('links the MemIndex channel in the Imogen Labs Discord, not the upstream server', async () => {
+    const { userMessageHandler } = await import('../../../src/cli/handlers/user-message.js');
+    const result = await userMessageHandler.execute({
+      sessionId: 'session-community',
+      cwd: '/home/user/home-project',
+      platform: 'claude-code',
+    });
+
+    expect(result.systemMessage).toContain(`${String.fromCodePoint(0x1F4AC)} Community https://discord.gg/QPnuBhjDsp`);
+    expect(result.systemMessage).not.toContain('J4wttp9vDu');
+  });
 });

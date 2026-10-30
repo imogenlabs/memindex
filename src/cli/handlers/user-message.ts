@@ -43,7 +43,7 @@ export const userMessageHandler: EventHandler = {
       "\n\n" + String.fromCodePoint(0x1F4DD) + " MemIndex Context Loaded\n\n" +
       output.replace(workerRestartUrl(), authenticatedViewerUrl(workerRestartUrl())) +
       "\n\n" + String.fromCodePoint(0x1F4A1) + " Wrap any message with <private> ... </private> to prevent storing sensitive information.\n" +
-      "\n" + String.fromCodePoint(0x1F4AC) + " Community https://discord.gg/J4wttp9vDu" +
+      "\n" + String.fromCodePoint(0x1F4AC) + " Community https://discord.gg/QPnuBhjDsp" +
       `\n` + String.fromCodePoint(0x1F4FA) + ` Watch live in browser ${authenticatedViewerUrl(getViewerBaseUrl(port))}\n` +
       (tunnelHint ? `   ${tunnelHint}\n` : '');
 
