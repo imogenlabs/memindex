@@ -73,6 +73,10 @@ function textOfContent(content: unknown): string {
 
 const LOCAL_COMMAND_PREFIXES = ['<command-name>', '<command-message>', '<local-command-stdout>', '<local-command-stderr>', '<local-command-caveat>'];
 
+// Prompts a person wrote, when the line has no origin: typed or queued in the
+// terminal, or passed to `claude -p` (written as "sdk", with no origin).
+const PERSON_PROMPT_SOURCES = new Set(['typed', 'queued', 'sdk']);
+
 export function promptTextOf(line: JsonRecord): string | null {
   if (line.type !== 'user' || line.isSidechain === true || line.isMeta === true || line.isCompactSummary === true) return null;
   const message = isRecord(line.message) ? line.message : null;
@@ -82,7 +86,7 @@ export function promptTextOf(line: JsonRecord): string | null {
   const origin = isRecord(line.origin) ? line.origin : null;
   if (origin) {
     if (origin.kind !== 'human') return null;
-  } else if (typeof line.promptSource === 'string' && line.promptSource !== 'typed' && line.promptSource !== 'queued') {
+  } else if (typeof line.promptSource === 'string' && !PERSON_PROMPT_SOURCES.has(line.promptSource)) {
     return null;
   }
   const text = textOfContent(content);

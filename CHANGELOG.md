@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Fixed
+
+- **Endless Mode keeps your messages when you drive Claude Code with `claude -p`.**
+  The session record kept only the agent's replies for sessions started or
+  resumed with `claude -p`, so after a compaction the agent saw its own answers
+  but not what you asked. Every message you send that way is now kept word for
+  word.
+
 ### Changed
 
 - The Community link now opens the MemIndex channel in the Imogen Labs Discord.
