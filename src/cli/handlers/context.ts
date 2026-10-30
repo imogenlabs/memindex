@@ -22,7 +22,7 @@ import type { ContextInput } from '../../services/context/types.js';
 import { serverSessionStartBudgetMs } from '../../shared/host-hook-limits.js';
 import { contextCacheKeys, fillContextPlaceholders, readContextCache } from '../../shared/context-cache.js';
 import { endlessModePointer } from './endless-mode.js';
-import { hostingOfferLines } from '../../npx-cli/install/hosting-offer.js';
+import { sessionStartOfferLine } from '../../npx-cli/install/hosting-offer.js';
 
 async function renderSessionStartFromServer(
   runtime: ServerRuntimeContext,
@@ -187,13 +187,14 @@ export const contextHandler: EventHandler = {
 
     const viewerUrl = serverRuntime ? serverRuntime.serverBaseUrl : authenticatedViewerUrl(getViewerBaseUrl(port));
     const tunnelHint = serverRuntime ? '' : getViewerSshTunnelHint(port);
-    const viewerMessage = showTerminalOutput && displayContent
-      ? `${serverRuntime ? displayContent : displayContent.replace(workerRestartUrl(), authenticatedViewerUrl(workerRestartUrl()))}\n\nView Observations Live @ ${viewerUrl}${tunnelHint ? `\n${tunnelHint}` : ''}`
-      : undefined;
+    // The hosting offer sits right under the live-view link, where people read.
     const hostingOffer = showTerminalOutput && !serverRuntime
-      ? hostingOfferLines(settings.MEMINDEX_HOSTING_OFFER).join('\n')
+      ? sessionStartOfferLine(settings.MEMINDEX_HOSTING_OFFER, platform === 'claude-code')
       : '';
-    const systemMessage = [viewerMessage, hostingOffer].filter(Boolean).join('\n\n') || undefined;
+    const viewerMessage = showTerminalOutput && displayContent
+      ? `${serverRuntime ? displayContent : displayContent.replace(workerRestartUrl(), authenticatedViewerUrl(workerRestartUrl()))}\n\nView Observations Live @ ${viewerUrl}${hostingOffer ? `\n${hostingOffer}` : ''}${tunnelHint ? `\n${tunnelHint}` : ''}`
+      : undefined;
+    const systemMessage = viewerMessage ?? (hostingOffer || undefined);
 
     return {
       hookSpecificOutput: {

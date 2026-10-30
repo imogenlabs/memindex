@@ -7,6 +7,7 @@ import {
   HOSTING_OFFER_SETTING,
   hostingOfferLines,
   isHostingOfferOn,
+  sessionStartOfferLine,
 } from '../../src/npx-cli/install/hosting-offer.js';
 import { PROVIDER_PROMPT_MESSAGE, buildProviderOptions } from '../../src/npx-cli/install/provider-choice.js';
 
@@ -85,6 +86,28 @@ describe('MemIndex hosting offer', () => {
     const install = readFileSync(join(repoRoot, 'src/npx-cli/commands/install.ts'), 'utf-8');
     expect(install).toContain("hostingOfferLines(getSetting('MEMINDEX_HOSTING_OFFER'))");
     expect(install).not.toMatch(/oauth|sign[- ]?in\b|\bpairing\b/i);
+  });
+});
+
+describe('session start offer line', () => {
+  it('leads with a sparkle and keeps the same words and link', () => {
+    const line = sessionStartOfferLine('true', false);
+    expect(line).toBe(`\u2728 ${HOSTING_OFFER_LINE}`);
+    expect(line.includes('\n')).toBe(false);
+  });
+
+  it('puts the words in bold yellow where the terminal shows colour, and leaves the link plain', () => {
+    const line = sessionStartOfferLine('true', true);
+    expect(line).toBe(
+      '\u2728 \x1b[1m\x1b[33mMemIndex hosting: we run it for you, from $30 a month, first 30 days free.\x1b[0m https://memindex.ai/pricing',
+    );
+  });
+
+  it('is empty when the offer is switched off', () => {
+    for (const value of ['false', '', undefined]) {
+      expect(sessionStartOfferLine(value, true)).toBe('');
+      expect(sessionStartOfferLine(value, false)).toBe('');
+    }
   });
 });
 
