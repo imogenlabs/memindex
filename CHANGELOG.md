@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **The hosting offer is easier to spot.** At the start of a Claude Code
+  session it now sits right under the "View Observations Live" link, marked
+  with a sparkle and in bold yellow, instead of as a plain line at the very
+  end. It is still one line, and `MEMINDEX_HOSTING_OFFER=false` still turns it
+  off.
+
 ## [1.1.1] — Endless Mode actually picks up where you were
 
 ### Fixed

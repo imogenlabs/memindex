@@ -254,10 +254,39 @@ describe('contextHandler SessionStart path', () => {
       const { contextHandler } = await import('../../../src/cli/handlers/context.js');
       const { HOSTING_OFFER_LINE } = await import('../../../src/npx-cli/install/hosting-offer.js');
       const result = await contextHandler.execute({ sessionId: 's-offer', cwd: '/tmp/repo', platform: 'claude-code' });
-      expect(result.systemMessage).toContain(HOSTING_OFFER_LINE);
+      expect((result.systemMessage ?? '').replace(/\x1b\[[0-9;]*m/g, '')).toContain(HOSTING_OFFER_LINE);
       expect(HOSTING_OFFER_LINE).toContain('$30 a month');
       expect(HOSTING_OFFER_LINE).toContain('https://memindex.ai/pricing');
       expect(result.hookSpecificOutput?.additionalContext ?? '').not.toContain(HOSTING_OFFER_LINE);
+    } finally {
+      showTerminalOutput = false;
+    }
+  });
+
+  it('puts the offer right under the live-view link, marked and in colour, for Claude Code', async () => {
+    showTerminalOutput = true;
+    try {
+      const { contextHandler } = await import('../../../src/cli/handlers/context.js');
+      const { sessionStartOfferLine } = await import('../../../src/npx-cli/install/hosting-offer.js');
+      const result = await contextHandler.execute({ sessionId: 's-offer-placed', cwd: '/tmp/repo', platform: 'claude-code' });
+      const lines = (result.systemMessage ?? '').split('\n');
+      const viewIndex = lines.findIndex(line => line.startsWith('View Observations Live @ '));
+      expect(viewIndex).toBeGreaterThan(-1);
+      expect(lines[viewIndex + 1]).toBe(sessionStartOfferLine('true', true));
+      expect(lines[viewIndex + 1]).toContain('\x1b[1m');
+    } finally {
+      showTerminalOutput = false;
+    }
+  });
+
+  it('shows no offer at session start when it is switched off', async () => {
+    showTerminalOutput = true;
+    hostingOffer = 'false';
+    try {
+      const { contextHandler } = await import('../../../src/cli/handlers/context.js');
+      const result = await contextHandler.execute({ sessionId: 's-offer-off', cwd: '/tmp/repo', platform: 'claude-code' });
+      expect(result.systemMessage ?? '').not.toContain('memindex.ai/pricing');
+      expect(result.systemMessage ?? '').not.toContain('\u2728');
     } finally {
       showTerminalOutput = false;
     }
