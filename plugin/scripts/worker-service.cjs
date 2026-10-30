@@ -1669,7 +1669,7 @@ ${fe}`:""}`:void 0)??(oe||void 0);return{hookSpecificOutput:{hookEventName:"Sess
 
 `+String.fromCodePoint(128161)+` Wrap any message with <private> ... </private> to prevent storing sensitive information.
 
-`+String.fromCodePoint(128172)+` Community https://discord.gg/J4wttp9vDu
+`+String.fromCodePoint(128172)+` Community https://discord.gg/QPnuBhjDsp
 `+String.fromCodePoint(128250)+` Watch live in browser ${Rh(sg(r))}
 `+(c?`   ${c}
 `:"");return{exitCode:De.SUCCESS,systemMessage:u}}}});function I$e(t){return t instanceof Error?t.message:String(t)}function x$e(t){return t!=null&&typeof t=="object"&&"code"in t&&(t.code==="SQLITE_BUSY"||t.code==="SQLITE_LOCKED")}function C$e(t){try{t.close()}catch{}}function Plr(){let t=dc();if(pp?.path===t)return pp.db;pp&&(C$e(pp.db),pp=null);let e=null;try{return(0,A$e.mkdirSync)((0,R$e.dirname)(t),{recursive:!0}),e=new O$e.Database(t),Ec(e,{busyTimeoutMs:0}),e.run(Rlr),pp={path:t,db:e},pp.db}catch(r){if(x$e(r))throw r;return m.debug("HOOK","file-context gate database unavailable, skipping dedupe",{dbPath:t,error:I$e(r)}),null}finally{e&&pp?.db!==e&&C$e(e)}}function Llr(t,e,r){t.query(xlr).get(e)==null&&t.query(klr).run(r-Nlr)}function k$e(t,e,r){if(!t)return!0;try{let n=Plr();if(!n)return!0;let s=Date.now();return Llr(n,t,s),n.query(Ilr).get(t,e,r,s)!=null}catch(n){return x$e(n)?(m.debug("HOOK","file-context gate busy, skipping supplementary history"),!1):(m.debug("HOOK","file-context gate claim failed, injecting without dedupe",{error:I$e(n)}),!0)}}var O$e,A$e,R$e,Rlr,Ilr,xlr,klr,Mlr,Dlr,Nlr,pp,M$e=N(()=>{"use strict";O$e=require("bun:sqlite"),A$e=require("fs"),R$e=require("path");le();ci();W();Rlr=`
