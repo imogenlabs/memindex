@@ -10,8 +10,17 @@
   but not what you asked. Every message you send that way is now kept word for
   word.
 
+### Security
+
+- **The plugin now requires a Zod release with a security fix.** It installed
+  Zod 4.4.3, which could run out of memory validating oversized input
+  (GHSA-mrhx-c7xc-m3w5). It now installs 4.6.7.
+
 ### Changed
 
+- Dependencies updated: TypeScript 7 for type checking, tree-sitter 0.27.1 for
+  code reading (with checksums for every platform), OpenTelemetry API 1.10 and
+  unist-util-visit 5.2. The unused tsup build tool was removed.
 - The Community link now opens the MemIndex channel in the Imogen Labs Discord.
 - The hosting offer now describes the trial the way memindex.ai does: "from $30 a
   month, with a 30-day trial", instead of "first 30 days free".

@@ -272,7 +272,7 @@ async function buildHooks() {
       type: 'module',
       dependencies: {
         'zod': '^4.6.6',
-        'tree-sitter-cli': '0.26.9',
+        'tree-sitter-cli': '0.27.1',
         'tree-sitter-c': '^0.24.1',
         'tree-sitter-cpp': '^0.23.4',
         'tree-sitter-go': '^0.25.0',
