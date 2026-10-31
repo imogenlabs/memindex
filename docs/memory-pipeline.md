@@ -2946,14 +2946,14 @@ The worker skips provisioning when the plugin root has no `tree-sitter-cli/insta
 
 The download steps are these:
 
-1. Read the version from `tree-sitter-cli/package.json`. The plugin pins version `0.26.9`.
+1. Read the version from `tree-sitter-cli/package.json`. The plugin pins version `0.27.1`.
 2. Find the pinned SHA-256 for that version and `<platform>-<arch>`. If none exists, stop with an error. Nothing is downloaded.
 3. Run the package's own `install.js` in a new `.provision-*` folder inside the package. It downloads from `https://github.com/tree-sitter/tree-sitter/releases/download/v<version>`. It honors `HTTPS_PROXY`.
 4. Compare the SHA-256 of the downloaded program with the pinned value. On a mismatch, stop. The program is never run.
 5. Run `tree-sitter --version` (10,000 milliseconds). The output MUST match `tree-sitter <major>.<minor>.<patch>`.
 6. Rename the program into the package folder. Remove the staging folder.
 
-Pinned platforms for `0.26.9`: `darwin-arm64`, `darwin-x64`, `linux-arm`, `linux-arm64`, `linux-ppc64`, `linux-x64`, `win32-arm64`, `win32-ia32`, `win32-x64`. Source: `src/services/smart-file-read/tree-sitter-cli-checksums.ts`, `src/services/smart-file-read/tree-sitter-cli-provision.ts`.
+Pinned platforms for `0.27.1`: `darwin-arm64`, `darwin-x64`, `linux-arm`, `linux-arm64`, `linux-ppc64`, `linux-x64`, `win32-arm64`, `win32-ia32`, `win32-x64`. Source: `src/services/smart-file-read/tree-sitter-cli-checksums.ts`, `src/services/smart-file-read/tree-sitter-cli-provision.ts`.
 
 **NOTE:** `npx memindex doctor` shows a `tree-sitter CLI` row. A missing program shows `warn` and the advice to run `npx memindex repair`. Source: `src/npx-cli/commands/doctor.ts`.
 
