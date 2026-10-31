@@ -271,7 +271,7 @@ async function buildHooks() {
       description: 'Runtime dependencies for memindex bundled hooks',
       type: 'module',
       dependencies: {
-        'zod': '^4.4.3',
+        'zod': '^4.6.6',
         'tree-sitter-cli': '0.26.9',
         'tree-sitter-c': '^0.24.1',
         'tree-sitter-cpp': '^0.23.4',
