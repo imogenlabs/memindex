@@ -162,6 +162,16 @@ describe('built-in vector store', () => {
     expect(await store.isHealthy()).toBe(false);
   });
 
+  it('saves the notes it can read and then reports the ones it cannot, so they are tried again', async () => {
+    setExtractorForTesting(fakeExtractor({ failOn: text => text.includes('poison') }));
+    await expect(store.call('chroma_add_documents', {
+      collection_name: COLLECTION, ids: ['a', 'b', 'c'], documents: ['fine one', 'poison pill', 'fine two'],
+      metadatas: [{ sqlite_id: 1 }, { sqlite_id: 2 }, { sqlite_id: 3 }],
+    })).rejects.toThrow('could not read 1 of 3');
+    const saved = await store.call('chroma_get_documents', { collection_name: COLLECTION, include: [] }) as { ids: string[] };
+    expect(saved.ids.sort()).toEqual(['a', 'c']);
+  });
+
   it('rejects tools it does not implement', async () => {
     await expect(store.call('chroma_peek_collection', {})).rejects.toThrow('does not support');
   });

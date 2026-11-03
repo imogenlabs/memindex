@@ -50,14 +50,21 @@ function userHasOptedOutOfVectorSearch(): boolean {
 }
 
 function builtInSearchApplies(): boolean {
+  let settings: Record<string, unknown> = {};
   try {
-    if (!existsSync(USER_SETTINGS_PATH)) return true;
-    const raw = readJsonFileWithBom(USER_SETTINGS_PATH);
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return true;
-    return usesBuiltInVectorSearch(withLegacySettingKeys(settingsTarget(raw as Record<string, unknown>)));
+    if (existsSync(USER_SETTINGS_PATH)) {
+      const raw = readJsonFileWithBom(USER_SETTINGS_PATH);
+      if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+        settings = withLegacySettingKeys(settingsTarget(raw as Record<string, unknown>));
+      }
+    }
   } catch {
-    return true;
+    settings = {};
   }
+  for (const key of ['MEMINDEX_CHROMA_ENABLED', 'MEMINDEX_CHROMA_MODE', 'MEMINDEX_CHROMA_EMBEDDING_FUNCTION']) {
+    if (process.env[key] !== undefined) settings[key] = process.env[key];
+  }
+  return usesBuiltInVectorSearch(settings);
 }
 
 export function bunCommonPaths(env: NodeJS.ProcessEnv = process.env): string[] {

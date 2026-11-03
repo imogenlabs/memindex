@@ -114,8 +114,8 @@ describe('moving existing notes into the built-in search', () => {
       expect(result.noneCount).toBe(0);
       expect(result.queryCalls).toEqual([
         { n: 5, where: null },
-        { n: 5, where: { doc_type: 'observation' } },
-        { n: 5, where: { project: 'no-such-project' } },
+        { n: 100, where: { doc_type: 'observation' } },
+        { n: 100, where: { project: 'no-such-project' } },
       ]);
       expect(result.wanted.every((title: string) => title.startsWith('tree sitter parsing'))).toBe(true);
 

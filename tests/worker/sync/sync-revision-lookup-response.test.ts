@@ -11,6 +11,8 @@ const fixture = String.raw`
   import { ChromaSync } from './src/services/sync/ChromaSync.ts';
   import { ChromaSyncState } from './src/services/sync/ChromaSyncState.ts';
   import { ChromaMcpManager } from './src/services/sync/ChromaMcpManager.ts';
+  import { forceBuiltInVectorSearchForTesting } from './src/services/sync/native-vector/backend.ts';
+  forceBuiltInVectorSearchForTesting(false);
   const store = new SessionStore(':memory:');
   const chroma = new ChromaSync('lookup-response-fixture');
   const docs = new Map(), deleted = [];

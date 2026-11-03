@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } fro
 import { join } from 'path';
 import { tmpdir } from 'os';
 import { ChromaSyncState } from '../../../src/services/sync/ChromaSyncState.js';
+import { forceBuiltInVectorSearchForTesting } from '../../../src/services/sync/native-vector/backend.js';
 
 const project = 'atomic-project';
 
@@ -15,6 +16,7 @@ describe('ChromaSyncState atomic persistence', () => {
   let previousDataDir: string | undefined;
 
   beforeEach(() => {
+    forceBuiltInVectorSearchForTesting(false);
     previousDataDir = process.env.MEMINDEX_DATA_DIR;
     dataDir = mkdtempSync(join(tmpdir(), 'memindex-state-atomic-'));
     process.env.MEMINDEX_DATA_DIR = dataDir;
@@ -22,6 +24,7 @@ describe('ChromaSyncState atomic persistence', () => {
   });
 
   afterEach(() => {
+    forceBuiltInVectorSearchForTesting(null);
     ChromaSyncState.resetCacheForTests();
     if (previousDataDir === undefined) {
       delete process.env.MEMINDEX_DATA_DIR;

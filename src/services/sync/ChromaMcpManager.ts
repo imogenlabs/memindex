@@ -168,7 +168,7 @@ export class ChromaMcpManager {
   private static uvxAvailabilityProbe: ((command: string, env: Record<string, string>, platform: NodeJS.Platform) => boolean) | null = null;
   private static memoryReaderForTesting: ((rootPid: number) => Promise<number | null>) | null = null;
   private readonly memoryWatchdog: ChromaMemoryWatchdog | null;
-  private readonly builtInStore: NativeVectorStore | null;
+  private builtIn: { store: NativeVectorStore | null } | null = null;
 
   private constructor() {
     const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
@@ -184,9 +184,8 @@ export class ChromaMcpManager {
         )
       : DEFAULT_CHROMA_MUTATION_TIMEOUT_MS;
     this.serializeMutations = (settings.MEMINDEX_CHROMA_MODE || 'local') !== 'remote';
-    this.builtInStore = usesBuiltInVectorSearch(settings) ? new NativeVectorStore() : null;
     const memoryLimitBytes = parseChromaMemoryLimitBytes(settings.MEMINDEX_CHROMA_MEMORY_LIMIT_MB);
-    this.memoryWatchdog = !this.builtInStore && this.serializeMutations && memoryLimitBytes !== null
+    this.memoryWatchdog = this.serializeMutations && memoryLimitBytes !== null
       ? new ChromaMemoryWatchdog({
           limitBytes: memoryLimitBytes,
           getRootPid: () => (this.connected
@@ -1143,6 +1142,13 @@ export class ChromaMcpManager {
     }
   }
 
+  private get builtInStore(): NativeVectorStore | null {
+    this.builtIn ??= {
+      store: usesBuiltInVectorSearch(SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH)) ? new NativeVectorStore() : null,
+    };
+    return this.builtIn.store;
+  }
+
   usesBuiltInSearch(): boolean {
     return this.builtInStore !== null;
   }
@@ -1599,8 +1605,8 @@ export class ChromaMcpManager {
     this.memoryWatchdog?.stop();
     this.acceptingLocalMutations = false;
     this.connectionGeneration += 1;
-    if (this.builtInStore) {
-      this.builtInStore.close();
+    if (this.builtIn?.store) {
+      this.builtIn.store.close();
       await releaseEmbedder();
       return;
     }

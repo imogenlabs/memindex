@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterAll, mock } from 'bun:test';
+import { forceBuiltInVectorSearchForTesting } from '../../../src/services/sync/native-vector/backend.js';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
@@ -309,7 +310,10 @@ import {
   resetDependencyStatusesForTesting,
 } from '../../../src/shared/dependency-health.js';
 
+forceBuiltInVectorSearchForTesting(false);
+
 afterAll(() => {
+  forceBuiltInVectorSearchForTesting(null);
   ChromaMcpManager.setUvxAvailabilityProbeForTesting(null);
   process.kill = realProcessKill;
   if (originalPrewarmTimeout === undefined) {

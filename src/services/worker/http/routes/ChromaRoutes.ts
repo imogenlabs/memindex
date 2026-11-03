@@ -34,7 +34,8 @@ export class ChromaRoutes extends BaseRouteHandler {
 
     const chromaMcp = ChromaMcpManager.getInstance();
     const isHealthy = await chromaMcp.isHealthy();
-    const engine = chromaMcp.usesBuiltInSearch() ? 'built-in search' : 'chroma-mcp';
+    const builtIn = chromaMcp.usesBuiltInSearch();
+    const engine = builtIn ? 'built-in search' : 'chroma-mcp';
 
     if (!deepEnabled) {
       res.json({
@@ -55,7 +56,7 @@ export class ChromaRoutes extends BaseRouteHandler {
       connected: isHealthy,
       timestamp: new Date().toISOString(),
       details: probe.ok
-        ? `${engine} semantic search round-trip succeeded`
+        ? (builtIn ? 'built-in search round-trip succeeded' : 'chroma-mcp semantic search round-trip succeeded')
         : `${engine} deep probe failed at stage '${probe.stage}'`,
       deep: true,
       probe

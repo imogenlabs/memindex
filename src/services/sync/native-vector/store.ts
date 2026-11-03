@@ -180,6 +180,7 @@ export class NativeVectorStore {
     if (!documents) return { written: this.mergeMetadata(collection, ids, metadatas ?? []) };
 
     let written = 0;
+    const unreadable: string[] = [];
     for (let start = 0; start < ids.length; start += WRITE_BATCH) {
       const slice = ids.slice(start, start + WRITE_BATCH);
       const vectors = await embedTexts(documents.slice(start, start + WRITE_BATCH));
@@ -199,7 +200,7 @@ export class NativeVectorStore {
         slice.forEach((id, offset) => {
           const vector = vectors[offset];
           if (!vector) {
-            logger.warn('CHROMA_SYNC', 'A note could not be read by the search model and was skipped', { id });
+            unreadable.push(id);
             return;
           }
           const supplied = metadatas?.[start + offset];
@@ -211,6 +212,9 @@ export class NativeVectorStore {
           written++;
         });
       })();
+    }
+    if (unreadable.length > 0) {
+      throw new Error(`The search model could not read ${unreadable.length} of ${ids.length} notes (${unreadable.slice(0, 3).join(', ')}); the rest were saved`);
     }
     return { written };
   }
@@ -293,8 +297,17 @@ export class NativeVectorStore {
     for (const row of scan.iterate(args.collection_name, ...where.params) as Iterable<{ rowid: number; vec: Uint8Array }>) {
       if (++scanned % SCAN_SLICE === 0) await new Promise(resolve => setImmediate(resolve));
       const stored = new Int8Array(row.vec.buffer, row.vec.byteOffset, EMBEDDING_DIMENSIONS);
-      let dot = 0;
-      for (let i = 0; i < EMBEDDING_DIMENSIONS; i++) dot += stored[i] * probe[i];
+      let a = 0;
+      let b = 0;
+      let c = 0;
+      let d = 0;
+      for (let i = 0; i < EMBEDDING_DIMENSIONS; i += 4) {
+        a += stored[i] * probe[i];
+        b += stored[i + 1] * probe[i + 1];
+        c += stored[i + 2] * probe[i + 2];
+        d += stored[i + 3] * probe[i + 3];
+      }
+      const dot = a + b + c + d;
       if (best.length === limit && dot <= best[best.length - 1].score) continue;
       let low = 0;
       let high = best.length;

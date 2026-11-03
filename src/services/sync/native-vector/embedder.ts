@@ -25,6 +25,7 @@ let failedAt = 0;
 let idleTimer: ReturnType<typeof setTimeout> | null = null;
 let override: Extractor | null | undefined;
 let queue: Promise<unknown> = Promise.resolve();
+let active = 0;
 
 export function modelsDir(): string {
   return join(resolveDataDir(), 'models');
@@ -71,9 +72,15 @@ function getExtractor(): Promise<Extractor | null> {
   return loading;
 }
 
-function scheduleUnload(): void {
+function cancelUnload(): void {
   if (idleTimer) clearTimeout(idleTimer);
-  idleTimer = setTimeout(() => { void releaseEmbedder(); }, IDLE_UNLOAD_MS);
+  idleTimer = null;
+}
+
+function scheduleUnload(): void {
+  cancelUnload();
+  if (active > 0) return;
+  idleTimer = setTimeout(() => { if (active === 0) void releaseEmbedder(); }, IDLE_UNLOAD_MS);
   idleTimer.unref?.();
 }
 
@@ -105,26 +112,33 @@ export function embedTexts(texts: string[], options: { urgent?: boolean } = {}):
 }
 
 async function embedNow(texts: string[]): Promise<Array<Float32Array | null> | null> {
+  active++;
+  cancelUnload();
+  try {
+    return await embedWithModel(texts);
+  } finally {
+    active--;
+    if (override === undefined) scheduleUnload();
+  }
+}
+
+async function embedWithModel(texts: string[]): Promise<Array<Float32Array | null> | null> {
   const extractor = await getExtractor();
   if (!extractor) return null;
   const run = async (batch: string[]): Promise<Float32Array[]> => {
     const output = await extractor(batch.map(text => text.slice(0, MAX_CHARS)), { pooling: 'mean', normalize: true });
     return batch.map((_, row) => output.data.slice(row * EMBEDDING_DIMENSIONS, (row + 1) * EMBEDDING_DIMENSIONS));
   };
-  try {
-    const vectors: Array<Float32Array | null> = [];
-    for (let start = 0; start < texts.length; start += BATCH_SIZE) {
-      const batch = texts.slice(start, start + BATCH_SIZE);
-      try {
-        vectors.push(...await run(batch));
-      } catch {
-        for (const text of batch) vectors.push(await run([text]).then(([vector]) => vector, () => null));
-      }
+  const vectors: Array<Float32Array | null> = [];
+  for (let start = 0; start < texts.length; start += BATCH_SIZE) {
+    const batch = texts.slice(start, start + BATCH_SIZE);
+    try {
+      vectors.push(...await run(batch));
+    } catch {
+      for (const text of batch) vectors.push(await run([text]).then(([vector]) => vector, () => null));
     }
-    return vectors;
-  } finally {
-    if (override === undefined) scheduleUnload();
   }
+  return vectors;
 }
 
 export function setExtractorForTesting(extractor: Extractor | null | undefined): void {

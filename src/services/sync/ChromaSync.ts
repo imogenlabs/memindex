@@ -1527,6 +1527,18 @@ export class ChromaSync {
         this.selectiveFilters.set(filterKey, filtered.ids.length);
       }
 
+      if (builtIn && whereFilter && limit > 0) {
+        const overfetch = Math.min(Math.max(limit * CHROMA_OVERFETCH_FACTOR, limit), CHROMA_OVERFETCH_CAP);
+        const wide: any = await runQuery(overfetch, whereFilter, ['metadatas', 'distances']);
+        const deduped = this.deduplicateQueryResults(wide);
+        if (progress) progress.exhausted = (wide?.ids?.[0]?.length ?? 0) < overfetch && deduped.ids.length <= limit;
+        return {
+          ids: deduped.ids.slice(0, limit),
+          distances: deduped.distances.slice(0, limit),
+          metadatas: deduped.metadatas.slice(0, limit)
+        };
+      }
+
       results = await runQuery(limit, whereFilter, ['documents', 'metadatas', 'distances']);
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error);

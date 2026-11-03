@@ -117,8 +117,12 @@ mock.module('child_process', () => {
 });
 
 import { ChromaMcpManager } from '../../../src/services/sync/ChromaMcpManager.js';
+import { forceBuiltInVectorSearchForTesting } from '../../../src/services/sync/native-vector/backend.js';
+
+forceBuiltInVectorSearchForTesting(false);
 
 afterAll(async () => {
+  forceBuiltInVectorSearchForTesting(null);
   await ChromaMcpManager.reset();
   await ChromaMcpManager.waitForUvBuildsScratchSweepForTesting();
   ChromaMcpManager.setUvxAvailabilityProbeForTesting(null);
