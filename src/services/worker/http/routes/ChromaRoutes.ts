@@ -34,13 +34,14 @@ export class ChromaRoutes extends BaseRouteHandler {
 
     const chromaMcp = ChromaMcpManager.getInstance();
     const isHealthy = await chromaMcp.isHealthy();
+    const engine = chromaMcp.usesBuiltInSearch() ? 'built-in search' : 'chroma-mcp';
 
     if (!deepEnabled) {
       res.json({
         status: isHealthy ? 'healthy' : 'unhealthy',
         connected: isHealthy,
         timestamp: new Date().toISOString(),
-        details: isHealthy ? 'chroma-mcp is responding to tool calls' : 'chroma-mcp health check failed',
+        details: isHealthy ? `${engine} is responding to tool calls` : `${engine} health check failed`,
         deep: false
       });
       return;
@@ -54,8 +55,8 @@ export class ChromaRoutes extends BaseRouteHandler {
       connected: isHealthy,
       timestamp: new Date().toISOString(),
       details: probe.ok
-        ? 'chroma-mcp semantic search round-trip succeeded'
-        : `chroma-mcp deep probe failed at stage '${probe.stage}'`,
+        ? `${engine} semantic search round-trip succeeded`
+        : `${engine} deep probe failed at stage '${probe.stage}'`,
       deep: true,
       probe
     });

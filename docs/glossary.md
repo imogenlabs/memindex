@@ -43,7 +43,7 @@ This glossary defines each term that the other documents in this folder use. A t
 | API key | A secret that starts with `mi_`. A client sends it as a bearer token (`Authorization: Bearer <key>`) to prove who it is. | cli.md, mcp-tools.md |
 | Bottle | The Markdown record of one session that Endless Mode writes before a compaction. | memory-pipeline.md |
 | Checkout | The working directory in which the agent runs. | mcp-tools.md |
-| Chroma | The vector database that gives search by meaning. The worker runs it through `chroma-mcp`. | features.md, memory-pipeline.md |
+| Chroma | The vector database that gave search by meaning before it moved inside the worker. Still used through `chroma-mcp` for a Chroma server of your own or another embedding function. | features.md, memory-pipeline.md |
 | Circuit breaker | A guard in a plugin that stops requests to the worker for 30 seconds after 3 failures. | hooks-and-integrations.md |
 | Content session ID | The agent's own session ID, sent to the worker as `contentSessionId`. | hooks-and-integrations.md |
 | Context | The timeline text that MemIndex gives an agent at the start of a session. | hooks-and-integrations.md |

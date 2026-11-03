@@ -3,6 +3,8 @@ import { join } from 'path';
 import { readJsonFileWithBom, writeJsonFileAtomic } from '../../shared/atomic-json.js';
 import { SettingsDefaultsManager } from '../../shared/SettingsDefaultsManager.js';
 import { logger } from '../../utils/logger.js';
+import { USER_SETTINGS_PATH } from '../../shared/paths.js';
+import { usesBuiltInVectorSearch } from './native-vector/backend.js';
 
 export type DocKind = 'observations' | 'summaries' | 'prompts';
 export const CHROMA_RESTORE_MARKER = '.chroma-restore-pending';
@@ -21,9 +23,13 @@ export interface ProjectWatermarks {
 
 const ZERO: ProjectWatermarks = { observations: 0, summaries: 0, prompts: 0 };
 
+let stateFile: string | null = null;
+
 function statePath(): string {
-  const dataDir = SettingsDefaultsManager.get('MEMINDEX_DATA_DIR');
-  return join(dataDir, 'chroma-sync-state.json');
+  stateFile ??= usesBuiltInVectorSearch(SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH, true, { readOnly: true }))
+    ? 'vector-sync-state.json'
+    : 'chroma-sync-state.json';
+  return join(SettingsDefaultsManager.get('MEMINDEX_DATA_DIR'), stateFile);
 }
 
 let cache: Record<string, ProjectWatermarks> | null = null;
@@ -116,6 +122,7 @@ export const ChromaSyncState = {
 
   resetCacheForTests(): void {
     cache = null;
+    stateFile = null;
   },
 
   exists(): boolean {

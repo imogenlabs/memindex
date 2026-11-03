@@ -53,7 +53,7 @@ Reference: [worker-api.md](worker-api.md), [local-worker-security.md](local-work
 
 1. All data is in `~/.memindex`, unless `MEMINDEX_DATA_DIR` names another folder.
 2. The folder holds a SQLite database and `settings.json`.
-3. Search by meaning uses Chroma. It is on unless `MEMINDEX_CHROMA_ENABLED` is `false`.
+3. Search by meaning runs inside the worker, with no Python and no second program. It is on unless `MEMINDEX_CHROMA_ENABLED` is `false`. The vectors live in `<data directory>/vectors.db`.
 
 Reference: [memory-pipeline.md](memory-pipeline.md), [settings.md](settings.md).
 

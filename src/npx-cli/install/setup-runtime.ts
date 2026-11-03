@@ -13,6 +13,7 @@ import { withLegacySettingKeys } from '../../shared/env-compat.js';
 import { settingsTarget } from '../../shared/settings-document.js';
 import { getUvxBinDirs } from '../../shared/uvx-bin-dirs.js';
 import { ensureTreeSitterCliBinary } from '../../services/smart-file-read/tree-sitter-cli-provision.js';
+import { usesBuiltInVectorSearch } from '../../services/sync/native-vector/backend.js';
 
 const INSTALL_TIMEOUT_MS = (() => {
   const override = process.env.MEMINDEX_INSTALL_TIMEOUT_MS;
@@ -46,6 +47,17 @@ function userHasOptedOutOfVectorSearch(): boolean {
   if (Array.isArray(raw)) return false;
   const value = withLegacySettingKeys(settingsTarget(raw as Record<string, unknown>)).MEMINDEX_DISABLE_VECTOR_SEARCH;
   return value === true || value === 'true' || value === '1';
+}
+
+function builtInSearchApplies(): boolean {
+  try {
+    if (!existsSync(USER_SETTINGS_PATH)) return true;
+    const raw = readJsonFileWithBom(USER_SETTINGS_PATH);
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return true;
+    return usesBuiltInVectorSearch(withLegacySettingKeys(settingsTarget(raw as Record<string, unknown>)));
+  } catch {
+    return true;
+  }
 }
 
 export function bunCommonPaths(env: NodeJS.ProcessEnv = process.env): string[] {
@@ -335,6 +347,9 @@ export async function ensureUv(
   options: { allowVectorSearchOptOut?: boolean } = {},
 ): Promise<{ uvPath: string; version: string }> {
   const sum = summaryOrEphemeral(summary);
+  if (builtInSearchApplies()) {
+    return { uvPath: getUvPath() ?? '', version: getUvVersion() ?? 'not needed' };
+  }
   if (!isUvInstalled()) {
     try {
       installUv();

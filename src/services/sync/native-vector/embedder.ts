@@ -1,0 +1,133 @@
+import { createRequire } from 'module';
+import { existsSync } from 'fs';
+import { cpus } from 'os';
+import { join } from 'path';
+import { logger } from '../../../utils/logger.js';
+import { resolveDataDir } from '../../../shared/paths.js';
+
+export const EMBEDDING_MODEL = 'Xenova/all-MiniLM-L6-v2';
+export const EMBEDDING_DIMENSIONS = 384;
+
+const MAX_TOKENS = 256;
+const MAX_CHARS = 1_200;
+const BATCH_SIZE = 8;
+const IDLE_UNLOAD_MS = 120_000;
+const RETRY_AFTER_FAILURE_MS = 60_000;
+
+export interface Extractor {
+  (texts: string[], options: Record<string, unknown>): Promise<{ data: Float32Array; dims: number[] }>;
+  tokenizer: { model_max_length: number };
+  dispose?: () => Promise<void>;
+}
+
+let loading: Promise<Extractor | null> | null = null;
+let failedAt = 0;
+let idleTimer: ReturnType<typeof setTimeout> | null = null;
+let override: Extractor | null | undefined;
+let queue: Promise<unknown> = Promise.resolve();
+
+export function modelsDir(): string {
+  return join(resolveDataDir(), 'models');
+}
+
+function modelIsCached(): boolean {
+  return existsSync(join(modelsDir(), ...EMBEDDING_MODEL.split('/'), 'onnx', 'model_quantized.onnx'));
+}
+
+async function loadExtractor(): Promise<Extractor | null> {
+  try {
+    const req = createRequire(import.meta.url);
+    const transformers = req('@huggingface/transformers');
+    transformers.env.cacheDir = modelsDir();
+    transformers.env.allowLocalModels = false;
+    transformers.env.allowRemoteModels = !modelIsCached();
+    const threads = Math.max(1, Math.min(4, Math.floor(cpus().length / 2)));
+    const extractor = await transformers.pipeline('feature-extraction', EMBEDDING_MODEL, {
+      dtype: 'q8',
+      session_options: { intra_op_num_threads: threads, inter_op_num_threads: 1 },
+    }) as Extractor;
+    extractor.tokenizer.model_max_length = MAX_TOKENS;
+    logger.info('CHROMA_SYNC', 'Search by meaning is ready', { model: EMBEDDING_MODEL });
+    return extractor;
+  } catch (error) {
+    logger.warn('CHROMA_SYNC', 'The meaning-search model could not be loaded; search stays word-only until it can', {
+      cacheDir: modelsDir(),
+    }, error instanceof Error ? error : new Error(String(error)));
+    return null;
+  }
+}
+
+function getExtractor(): Promise<Extractor | null> {
+  if (override !== undefined) return Promise.resolve(override);
+  if (loading) return loading;
+  if (failedAt && Date.now() - failedAt < RETRY_AFTER_FAILURE_MS) return Promise.resolve(null);
+  loading = loadExtractor().then(extractor => {
+    if (!extractor) {
+      failedAt = Date.now();
+      loading = null;
+    }
+    return extractor;
+  });
+  return loading;
+}
+
+function scheduleUnload(): void {
+  if (idleTimer) clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => { void releaseEmbedder(); }, IDLE_UNLOAD_MS);
+  idleTimer.unref?.();
+}
+
+export async function releaseEmbedder(): Promise<void> {
+  if (idleTimer) clearTimeout(idleTimer);
+  idleTimer = null;
+  const pending = loading;
+  loading = null;
+  const extractor = pending ? await pending.catch(() => null) : null;
+  await extractor?.dispose?.().catch(() => undefined);
+}
+
+export async function isEmbedderAvailable(): Promise<boolean> {
+  const extractor = await getExtractor();
+  if (extractor && override === undefined) scheduleUnload();
+  return extractor !== null;
+}
+
+/**
+ * Vectors are unit length, so a dot product is the cosine. Returns null when the model cannot be
+ * loaded. Writes take turns so only one batch is in the model at a time; a search question (urgent)
+ * does not wait behind them. A note the model cannot read comes back as null in its slot instead of failing the rest.
+ */
+export function embedTexts(texts: string[], options: { urgent?: boolean } = {}): Promise<Array<Float32Array | null> | null> {
+  if (options.urgent) return embedNow(texts);
+  const turn = queue.then(() => embedNow(texts));
+  queue = turn.catch(() => undefined);
+  return turn;
+}
+
+async function embedNow(texts: string[]): Promise<Array<Float32Array | null> | null> {
+  const extractor = await getExtractor();
+  if (!extractor) return null;
+  const run = async (batch: string[]): Promise<Float32Array[]> => {
+    const output = await extractor(batch.map(text => text.slice(0, MAX_CHARS)), { pooling: 'mean', normalize: true });
+    return batch.map((_, row) => output.data.slice(row * EMBEDDING_DIMENSIONS, (row + 1) * EMBEDDING_DIMENSIONS));
+  };
+  try {
+    const vectors: Array<Float32Array | null> = [];
+    for (let start = 0; start < texts.length; start += BATCH_SIZE) {
+      const batch = texts.slice(start, start + BATCH_SIZE);
+      try {
+        vectors.push(...await run(batch));
+      } catch {
+        for (const text of batch) vectors.push(await run([text]).then(([vector]) => vector, () => null));
+      }
+    }
+    return vectors;
+  } finally {
+    if (override === undefined) scheduleUnload();
+  }
+}
+
+export function setExtractorForTesting(extractor: Extractor | null | undefined): void {
+  override = extractor;
+  failedAt = 0;
+}

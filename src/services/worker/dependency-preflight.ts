@@ -14,10 +14,13 @@ import {
   type DependencyHealthSnapshot,
 } from '../../shared/dependency-health.js';
 import { clearClaudeCliSelfHealAttempts } from './stale-spawn-recovery.js';
+import { usesBuiltInVectorSearch } from '../sync/native-vector/backend.js';
 
 interface DependencyPreflightSettings {
   MEMINDEX_PROVIDER?: string;
   MEMINDEX_CHROMA_ENABLED?: string;
+  MEMINDEX_CHROMA_MODE?: string;
+  MEMINDEX_CHROMA_EMBEDDING_FUNCTION?: string;
   MEMINDEX_CHROMA_UVX_PATH?: string;
 }
 
@@ -155,7 +158,8 @@ function resolveUvxCommand(options: WorkerDependencyPreflightOptions): string {
 
 export function runWorkerDependencyPreflight(options: WorkerDependencyPreflightOptions): DependencyHealthSnapshot {
   const provider = options.settings.MEMINDEX_PROVIDER || 'claude';
-  const chromaEnabled = options.settings.MEMINDEX_CHROMA_ENABLED !== 'false';
+  const chromaEnabled = options.settings.MEMINDEX_CHROMA_ENABLED !== 'false'
+    && !usesBuiltInVectorSearch(options.settings);
 
   if (provider === 'claude') {
     const findClaudeExecutable = options.findClaudeExecutable ?? (() => defaultFindClaudeExecutable('WORKER'));

@@ -192,6 +192,7 @@ export class ChromaSync {
   private static readonly SELECTIVE_FILTER_MEMO_CAP = 256;
   private collectionCreation: Promise<void> | null = null;
   private readonly BATCH_SIZE = 100;
+  private static readonly BACKFILL_ROW_CHUNK = 100;
   private readonly MAX_CONSECUTIVE_BATCH_FAILURES = 3;
 
   private static collectionGeneration = 0;
@@ -1090,6 +1091,33 @@ export class ChromaSync {
     return writeFailures ? 'rows_pending' : 'completed';
   }
 
+  private async backfillInChunks<T extends { id: number }>(
+    pendingRows: T[],
+    loadAfter: (afterId: number) => T[],
+    watermark: number,
+    run: (rows: T[]) => Promise<BackfillKindResult>
+  ): Promise<BackfillKindResult> {
+    const total: BackfillKindResult = { writtenDocs: 0, emptyRows: 0, abortReason: null, writeFailures: false };
+    const waiting = [...pendingRows].sort((a, b) => a.id - b.id);
+    let cursor = watermark;
+    for (;;) {
+      const chunk = loadAfter(cursor);
+      const lastId = chunk.length > 0 ? chunk[chunk.length - 1].id : Number.POSITIVE_INFINITY;
+      const due: T[] = [];
+      while (waiting.length > 0 && waiting[0].id <= lastId) due.push(waiting.shift()!);
+      const rows = this.mergeRowsById(chunk, due);
+      if (rows.length === 0) return total;
+
+      const result = await run(rows);
+      total.writtenDocs += result.writtenDocs;
+      total.emptyRows += result.emptyRows;
+      total.writeFailures ||= result.writeFailures;
+      if (result.abortReason) return { ...total, abortReason: result.abortReason };
+      if (chunk.length === 0) return total;
+      cursor = lastId;
+    }
+  }
+
   private async backfillKind<T extends { id: number }>(
     rows: T[],
     formatDocs: (row: T) => ChromaDocument[],
@@ -1264,7 +1292,7 @@ export class ChromaSync {
   ): Promise<BackfillKindResult> {
     this.requeueTitleOnlyObservationsOnce(db, backfillProject, watermark);
     const pendingIds = ChromaSyncState.getPending(backfillProject, 'observations');
-    const observations = db.db.prepare(`
+    const loadChunk = db.db.prepare(`
       SELECT
         o.*,
         COALESCE(NULLIF(s.platform_source, ''), 'claude') as platform_source
@@ -1272,7 +1300,8 @@ export class ChromaSync {
       LEFT JOIN sdk_sessions s ON s.memory_session_id = o.memory_session_id
       WHERE o.project = ? AND o.id > ?
       ORDER BY o.id ASC
-    `).all(backfillProject, watermark) as StoredObservation[];
+      LIMIT ?
+    `);
     let pendingRows: StoredObservation[] = [];
     if (pendingIds.length > 0) {
       pendingRows = selectInChunks(pendingIds, chunk => db.db.prepare(`
@@ -1290,9 +1319,7 @@ export class ChromaSync {
         ChromaSyncState.clearPending(backfillProject, 'observations', missingPendingIds);
       }
     }
-    const rows = this.mergeRowsById(observations, pendingRows);
-
-    if (rows.length === 0) {
+    if (!loadChunk.get(backfillProject, watermark, 1) && pendingRows.length === 0) {
       return { writtenDocs: 0, emptyRows: 0, abortReason: null, writeFailures: false };
     }
 
@@ -1302,13 +1329,17 @@ export class ChromaSync {
 
     logger.info('CHROMA_SYNC', 'Backfilling observations', {
       project: backfillProject,
-      missing: rows.length,
       pending: pendingIds.length,
       watermark,
       total: totalObsCount.count
     });
 
-    return this.backfillKind(rows, obs => this.formatObservationDocs(obs), 'observations', backfillProject);
+    return this.backfillInChunks(
+      pendingRows,
+      afterId => loadChunk.all(backfillProject, afterId, ChromaSync.BACKFILL_ROW_CHUNK) as StoredObservation[],
+      watermark,
+      rows => this.backfillKind(rows, obs => this.formatObservationDocs(obs), 'observations', backfillProject)
+    );
   }
 
   private async backfillSummaries(
@@ -1317,7 +1348,7 @@ export class ChromaSync {
     watermark: number
   ): Promise<BackfillKindResult> {
     const pendingIds = ChromaSyncState.getPending(backfillProject, 'summaries');
-    const summaries = db.db.prepare(`
+    const loadChunk = db.db.prepare(`
       SELECT
         ss.*,
         COALESCE(NULLIF(s.platform_source, ''), 'claude') as platform_source
@@ -1325,7 +1356,8 @@ export class ChromaSync {
       LEFT JOIN sdk_sessions s ON s.memory_session_id = ss.memory_session_id
       WHERE ss.project = ? AND ss.id > ?
       ORDER BY ss.id ASC
-    `).all(backfillProject, watermark) as StoredSummary[];
+      LIMIT ?
+    `);
     let pendingRows: StoredSummary[] = [];
     if (pendingIds.length > 0) {
       pendingRows = selectInChunks(pendingIds, chunk => db.db.prepare(`
@@ -1343,9 +1375,7 @@ export class ChromaSync {
         ChromaSyncState.clearPending(backfillProject, 'summaries', missingPendingIds);
       }
     }
-    const rows = this.mergeRowsById(summaries, pendingRows);
-
-    if (rows.length === 0) {
+    if (!loadChunk.get(backfillProject, watermark, 1) && pendingRows.length === 0) {
       return { writtenDocs: 0, emptyRows: 0, abortReason: null, writeFailures: false };
     }
 
@@ -1355,13 +1385,17 @@ export class ChromaSync {
 
     logger.info('CHROMA_SYNC', 'Backfilling summaries', {
       project: backfillProject,
-      missing: rows.length,
       pending: pendingIds.length,
       watermark,
       total: totalSummaryCount.count
     });
 
-    return this.backfillKind(rows, summary => this.formatSummaryDocs(summary), 'summaries', backfillProject);
+    return this.backfillInChunks(
+      pendingRows,
+      afterId => loadChunk.all(backfillProject, afterId, ChromaSync.BACKFILL_ROW_CHUNK) as StoredSummary[],
+      watermark,
+      rows => this.backfillKind(rows, summary => this.formatSummaryDocs(summary), 'summaries', backfillProject)
+    );
   }
 
   private async backfillPrompts(
@@ -1370,7 +1404,7 @@ export class ChromaSync {
     watermark: number
   ): Promise<BackfillKindResult> {
     const pendingIds = ChromaSyncState.getPending(backfillProject, 'prompts');
-    const prompts = db.db.prepare(`
+    const loadChunk = db.db.prepare(`
       SELECT
         up.*,
         s.project,
@@ -1380,7 +1414,8 @@ export class ChromaSync {
       JOIN sdk_sessions s ON up.session_db_id = s.id
       WHERE s.project = ? AND up.id > ?
       ORDER BY up.id ASC
-    `).all(backfillProject, watermark) as StoredUserPrompt[];
+      LIMIT ?
+    `);
     let pendingRows: StoredUserPrompt[] = [];
     if (pendingIds.length > 0) {
       pendingRows = selectInChunks(pendingIds, chunk => db.db.prepare(`
@@ -1400,9 +1435,7 @@ export class ChromaSync {
         ChromaSyncState.clearPending(backfillProject, 'prompts', missingPendingIds);
       }
     }
-    const rows = this.mergeRowsById(prompts, pendingRows);
-
-    if (rows.length === 0) {
+    if (!loadChunk.get(backfillProject, watermark, 1) && pendingRows.length === 0) {
       return { writtenDocs: 0, emptyRows: 0, abortReason: null, writeFailures: false };
     }
 
@@ -1415,13 +1448,17 @@ export class ChromaSync {
 
     logger.info('CHROMA_SYNC', 'Backfilling user prompts', {
       project: backfillProject,
-      missing: rows.length,
       pending: pendingIds.length,
       watermark,
       total: totalPromptCount.count
     });
 
-    return this.backfillKind(rows, prompt => [this.formatUserPromptDoc(prompt)], 'prompts', backfillProject);
+    return this.backfillInChunks(
+      pendingRows,
+      afterId => loadChunk.all(backfillProject, afterId, ChromaSync.BACKFILL_ROW_CHUNK) as StoredUserPrompt[],
+      watermark,
+      rows => this.backfillKind(rows, prompt => [this.formatUserPromptDoc(prompt)], 'prompts', backfillProject)
+    );
   }
 
   async queryChroma(
@@ -1446,7 +1483,8 @@ export class ChromaSync {
     };
 
     try {
-      const predicate = whereFilter && limit > 0 ? buildClientSidePredicate(whereFilter) : null;
+      const builtIn = ChromaMcpManager.getInstance().usesBuiltInSearch?.() === true;
+      const predicate = whereFilter && limit > 0 && !builtIn ? buildClientSidePredicate(whereFilter) : null;
       const filterKey = whereFilter ? JSON.stringify(whereFilter) : '';
       const knownSurvivors = this.selectiveFilters.get(filterKey);
       if (predicate && (knownSurvivors === undefined || knownSurvivors >= limit)) {
@@ -1586,6 +1624,7 @@ export class ChromaSync {
     const sync = new ChromaSync('memindex');
     const completed: string[] = [];
     const incomplete: string[] = [];
+    const abandoned: string[] = [];
 
     const projects = store.db.prepare(`
       SELECT DISTINCT project FROM (
@@ -1644,6 +1683,7 @@ export class ChromaSync {
         const result = chunkResults[j];
         if (result.status === 'rejected') {
           incomplete.push(project);
+          abandoned.push(project);
           const error = result.reason;
           if (error instanceof Error) {
             logger.error('CHROMA_SYNC', `Backfill failed for project: ${project}`, {}, error);
@@ -1652,6 +1692,7 @@ export class ChromaSync {
           }
         } else if (result.value !== 'completed') {
           incomplete.push(project);
+          if (result.value !== 'rows_pending') abandoned.push(project);
         } else {
           completed.push(project);
         }
@@ -1663,6 +1704,9 @@ export class ChromaSync {
         incomplete,
         completed: completed.length
       });
+    }
+    if (abandoned.length === 0) {
+      ChromaMcpManager.getInstance().markSearchReady?.(sync.getCollectionName());
     }
     return incomplete.length === 0;
   }

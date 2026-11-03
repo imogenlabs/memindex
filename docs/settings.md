@@ -16,7 +16,7 @@ This document lists all 145 MemIndex user settings. For each setting it gives th
 ## 2. Terms used in this document
 
 - **Settings file**: the JSON file `settings.json` in the data directory.
-- **Data directory**: the folder that holds the settings file, the database, the logs and the Chroma data. The default is `~/.memindex`.
+- **Data directory**: the folder that holds the settings file, the database, the logs, the search vectors and the old Chroma data. The default is `~/.memindex`.
 - **Worker**: the local background process that stores observations and serves the local HTTP API.
 - **Server runtime**: the multi-user MemIndex service that uses API keys and a queue.
 - **Hook**: a command that a host agent runs on an event, such as a prompt or a tool call.
@@ -27,7 +27,7 @@ This document lists all 145 MemIndex user settings. For each setting it gives th
 - **Project**: the name that groups observations, derived from a folder or a Git remote.
 - **Boolean setting**: a setting that holds the text `true` or `false`. A JSON boolean in the file is stored as that text.
 - **Mode**: a profile in `plugin/modes/*.json` that lists the observation types and concepts.
-- **Chroma**: the vector database that MemIndex uses for semantic search.
+- **Chroma**: the vector database MemIndex used for semantic search before it moved inside the worker. It is still used when you point MemIndex at your own Chroma server or pick another embedding function.
 - **Context injection**: the text that MemIndex adds to a session at start.
 - **Folder context file**: a `CLAUDE.md` or `CLAUDE.local.md` file that MemIndex writes into a project folder.
 
@@ -59,7 +59,7 @@ Settings resolution.
 
 1. The data directory is the first of these that is set: the environment variable `MEMINDEX_DATA_DIR` (a leading `~` is expanded); the key `MEMINDEX_DATA_DIR` in `~/.memindex/settings.json`; the folder `~/.memindex`.
 2. The settings file is `<data directory>/settings.json`.
-3. The database is `<data directory>/memindex.db`. The logs are `<data directory>/logs/memindex-<date>.log`. The Chroma data is `<data directory>/chroma`.
+3. The database is `<data directory>/memindex.db`. The logs are `<data directory>/logs/memindex-<date>.log`. The search vectors are `<data directory>/vectors.db`. The old Chroma data is `<data directory>/chroma`.
 4. The credentials file is `~/.memindex/.env`. It MAY hold these names only: `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`, `GEMINI_API_KEY`, `GEMINI_API_KEYS`, `OPENROUTER_API_KEY`, `OPENROUTER_API_KEYS`, `OPENAI_COMPAT_API_KEY`, `OPENAI_COMPAT_API_KEYS`. MemIndex writes it with mode 0600.
 
 ### 4.3 Precedence
@@ -268,29 +268,33 @@ Presets (id, base URL, default model): `nvidia-nim` (`https://integrate.api.nvid
 
 ## 8. Search and Chroma settings
 
-**Synopsis**: These keys set up the vector database and the recency window for semantic search.
+**Synopsis**: These keys set up search by meaning and the recency window.
+
+Search by meaning runs inside the worker. It needs no Python, no `uv` and no `chroma-mcp` process. It uses the all-MiniLM-L6-v2 model, the same model Chroma used by default. The model (23 MB) downloads once, the first time the worker needs it, into `<data directory>/models`, and works offline after that. Vectors are stored in `<data directory>/vectors.db`. MemIndex falls back to `chroma-mcp` only when `MEMINDEX_CHROMA_MODE` is `remote` or `MEMINDEX_CHROMA_EMBEDDING_FUNCTION` is not `default`. The keys marked "chroma-mcp only" do nothing otherwise.
 **Syntax**: `MEMINDEX_CHROMA_*` keys and `MEMINDEX_SEARCH_RECENCY_DAYS`.
 
 | Name | Type | Required | Default | Constraints |
 |---|---|---|---|---|
-| `MEMINDEX_CHROMA_ENABLED` | boolean | No | `true` | `false` means search uses SQLite only and MemIndex starts no Chroma server. |
-| `MEMINDEX_CHROMA_MODE` | string | No | `local` | `local` starts a persistent `chroma-mcp==0.2.6` through `uvx` with data in `<data directory>/chroma`. `remote` uses an HTTP client. |
+| `MEMINDEX_CHROMA_ENABLED` | boolean | No | `true` | `false` means search uses SQLite word search only. It turns off search by meaning, built in or not. |
+| `MEMINDEX_CHROMA_MODE` | string | No | `local` | `local` uses the built-in search (with `default` embeddings) or, with another embedding function, starts a persistent `chroma-mcp==0.2.6` through `uvx` with data in `<data directory>/chroma`. `remote` uses an HTTP client to your Chroma server. |
 | `MEMINDEX_CHROMA_HOST` | string | No | `127.0.0.1` | Remote mode only. |
 | `MEMINDEX_CHROMA_PORT` | number | No | `8000` | Remote mode only. |
 | `MEMINDEX_CHROMA_SSL` | boolean | No | `false` | Remote mode only. |
 | `MEMINDEX_CHROMA_TENANT` | string | No | `default_tenant` | Remote mode only. |
 | `MEMINDEX_CHROMA_DATABASE` | string | No | `default_database` | Remote mode only. MemIndex passes it only when it differs from the default. |
 | `MEMINDEX_CHROMA_API_KEY` | secret | No | empty | Remote mode only. Set it in the file or the environment. |
-| `MEMINDEX_CHROMA_PREWARM_TIMEOUT_MS` | number | No | `120000` | 1 to 600000. The environment is read first. An invalid value gives a warning. |
-| `MEMINDEX_CHROMA_MUTATION_TIMEOUT_MS` | number | No | `600000` | Clamped to 60000 to 3600000. |
-| `MEMINDEX_CHROMA_MAX_PENDING_MUTATIONS` | number | No | `5000` | A positive integer. |
-| `MEMINDEX_CHROMA_MEMORY_LIMIT_MB` | number | No | `2048` | `0` turns the cap off. The minimum is 256. Local mode only. MemIndex checks every 60 seconds and restarts the process at most once per 15 minutes. A value that is not an integer gives `2048`. |
-| `MEMINDEX_CHROMA_EMBEDDING_FUNCTION` | string | No | `default` | `default` (all-MiniLM-L6-v2, local), `openai`, `cohere`, `jina`, `voyageai` or `roboflow`. It applies to new collections only. Another value gives an error when a collection is created. |
-| `MEMINDEX_CHROMA_UVX_PATH` | path | No | empty | The `uvx` program or its folder. File or environment only. Empty searches `UV_INSTALL_DIR`, `XDG_BIN_HOME`, `~/.local/bin`, `~/.cargo/bin`, the macOS Homebrew folders and then `PATH`. |
+| `MEMINDEX_CHROMA_PREWARM_TIMEOUT_MS` | number | No | `120000` | chroma-mcp only. 1 to 600000. The environment is read first. An invalid value gives a warning. |
+| `MEMINDEX_CHROMA_MUTATION_TIMEOUT_MS` | number | No | `600000` | chroma-mcp only. Clamped to 60000 to 3600000. |
+| `MEMINDEX_CHROMA_MAX_PENDING_MUTATIONS` | number | No | `5000` | chroma-mcp only. A positive integer. |
+| `MEMINDEX_CHROMA_MEMORY_LIMIT_MB` | number | No | `2048` | chroma-mcp only. `0` turns the cap off. The minimum is 256. Local mode only. MemIndex checks every 60 seconds and restarts the process at most once per 15 minutes. A value that is not an integer gives `2048`. |
+| `MEMINDEX_CHROMA_EMBEDDING_FUNCTION` | string | No | `default` | `default` (all-MiniLM-L6-v2, local, built in), `openai`, `cohere`, `jina`, `voyageai` or `roboflow`. Any value but `default` uses `chroma-mcp`. It applies to new collections only. Another value gives an error when a collection is created. |
+| `MEMINDEX_CHROMA_UVX_PATH` | path | No | empty | chroma-mcp only. The `uvx` program or its folder. File or environment only. Empty searches `UV_INSTALL_DIR`, `XDG_BIN_HOME`, `~/.local/bin`, `~/.cargo/bin`, the macOS Homebrew folders and then `PATH`. |
 | `MEMINDEX_SEARCH_RECENCY_DAYS` | number | No | `90` | A search without dates ranks only matches from the last N days. `0` turns the window off. An explicit `dateStart` or `dateEnd` wins. A malformed value keeps `90` with a warning. Restart the worker after a change. |
 
 **WARNING**: The embedding functions `openai`, `cohere`, `jina`, `voyageai` and `roboflow` send observation text to the vendor. They need the vendor key in the environment. Re-index after you change the function.
-**Side effects**: local mode starts a child process and writes the Chroma folder.
+**Side effects**: built-in search writes `<data directory>/vectors.db` and `<data directory>/models`, and keeps the model in memory only while it works (it unloads after two minutes idle). The `chroma-mcp` modes start a child process and write the Chroma folder.
+
+**Moving from Chroma**: the first start after an update gives every note a vector again, in the background, in the order of the notes' ids, eight at a time. Search keeps working while it runs: notes that have no vector yet are found by word search. The progress is saved in `<data directory>/vector-sync-state.json`, so a restart carries on where it stopped. The old `chroma/` folder and `chroma-sync-state.json` are left untouched; delete them yourself when you no longer need them. Remote mode and other embedding functions keep using them.
 **Related**: [memory-pipeline.md](memory-pipeline.md), [mcp-tools.md](mcp-tools.md).
 
 ## 9. Context injection settings
