@@ -1395,6 +1395,22 @@ export class ChromaMcpManager {
   }> {
     let collections: number | undefined;
 
+    if (this.builtInStore) {
+      const startedAt = Date.now();
+      try {
+        const status = await this.builtInStore.probe('cm__memindex');
+        return {
+          ok: true,
+          stage: 'done',
+          collections: status.collections,
+          queryLatencyMs: Date.now() - startedAt,
+          ...(status.ready ? {} : { error: 'the index is still being built; searches use words until it is' }),
+        };
+      } catch (error) {
+        return { ok: false, stage: 'query', error: error instanceof Error ? error.message : String(error), queryLatencyMs: Date.now() - startedAt };
+      }
+    }
+
     try {
       const listResult: any = await this.callTool('chroma_list_collections', { limit: 100 });
       if (Array.isArray(listResult)) {

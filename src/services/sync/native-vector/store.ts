@@ -121,6 +121,13 @@ export class NativeVectorStore {
     this.db = null;
   }
 
+  async probe(collection: string): Promise<{ collections: number; ready: boolean }> {
+    this.open();
+    const embedded = await embedTexts(['ping'], { urgent: true });
+    if (!embedded) throw new ChromaUnavailableError('The search-by-meaning model is not available yet');
+    return { collections: this.listCollections().length, ready: this.isReady(collection) };
+  }
+
   async isHealthy(): Promise<boolean> {
     this.open();
     return isEmbedderAvailable();
@@ -274,6 +281,42 @@ export class NativeVectorStore {
     return { deleted };
   }
 
+  private async nearest(collection: string, filter: unknown, probe: Int8Array, limit: number) {
+    const where = buildWhere(filter);
+    const best: Array<{ rowid: number; score: number }> = [];
+    const scan = this.open().prepare(`SELECT rowid, vec FROM vec_docs WHERE collection = ? AND ${where.sql}`);
+    try {
+      let scanned = 0;
+      for (const row of scan.iterate(collection, ...where.params) as Iterable<{ rowid: number; vec: Uint8Array }>) {
+        if (++scanned % SCAN_SLICE === 0) await new Promise(resolve => setImmediate(resolve));
+        const stored = new Int8Array(row.vec.buffer, row.vec.byteOffset, EMBEDDING_DIMENSIONS);
+        let a = 0;
+        let b = 0;
+        let c = 0;
+        let d = 0;
+        for (let i = 0; i < EMBEDDING_DIMENSIONS; i += 4) {
+          a += stored[i] * probe[i];
+          b += stored[i + 1] * probe[i + 1];
+          c += stored[i + 2] * probe[i + 2];
+          d += stored[i + 3] * probe[i + 3];
+        }
+        const dot = a + b + c + d;
+        if (best.length === limit && dot <= best[best.length - 1].score) continue;
+        let low = 0;
+        let high = best.length;
+        while (low < high) {
+          const mid = (low + high) >> 1;
+          if (best[mid].score >= dot) low = mid + 1; else high = mid;
+        }
+        best.splice(low, 0, { rowid: row.rowid, score: dot });
+        if (best.length > limit) best.pop();
+      }
+    } finally {
+      scan.finalize();
+    }
+    return best;
+  }
+
   private async query(args: QueryArgs) {
     const db = this.open();
     const limit = Math.max(1, Math.floor(args.n_results ?? 10));
@@ -289,35 +332,7 @@ export class NativeVectorStore {
     const queryVector = embedded[0];
     if (!queryVector) return { ids: [[]], documents: [[]], metadatas: [[]], distances: [[]] };
 
-    const probe = quantize(queryVector);
-    const where = buildWhere(args.where);
-    const best: Array<{ rowid: number; score: number }> = [];
-    const scan = db.query(`SELECT rowid, vec FROM vec_docs WHERE collection = ? AND ${where.sql}`);
-    let scanned = 0;
-    for (const row of scan.iterate(args.collection_name, ...where.params) as Iterable<{ rowid: number; vec: Uint8Array }>) {
-      if (++scanned % SCAN_SLICE === 0) await new Promise(resolve => setImmediate(resolve));
-      const stored = new Int8Array(row.vec.buffer, row.vec.byteOffset, EMBEDDING_DIMENSIONS);
-      let a = 0;
-      let b = 0;
-      let c = 0;
-      let d = 0;
-      for (let i = 0; i < EMBEDDING_DIMENSIONS; i += 4) {
-        a += stored[i] * probe[i];
-        b += stored[i + 1] * probe[i + 1];
-        c += stored[i + 2] * probe[i + 2];
-        d += stored[i + 3] * probe[i + 3];
-      }
-      const dot = a + b + c + d;
-      if (best.length === limit && dot <= best[best.length - 1].score) continue;
-      let low = 0;
-      let high = best.length;
-      while (low < high) {
-        const mid = (low + high) >> 1;
-        if (best[mid].score >= dot) low = mid + 1; else high = mid;
-      }
-      best.splice(low, 0, { rowid: row.rowid, score: dot });
-      if (best.length > limit) best.pop();
-    }
+    const best = await this.nearest(args.collection_name, args.where, quantize(queryVector), limit);
 
     const found = new Map<number, { id: string; meta: string }>();
     for (let start = 0; start < best.length; start += 500) {

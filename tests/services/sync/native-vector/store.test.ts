@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { Database } from 'bun:sqlite';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -151,6 +152,32 @@ describe('built-in vector store', () => {
     } finally {
       reopened.close();
     }
+  });
+
+  it('lets two searches over a large index run at the same time', async () => {
+    await seed();
+    const raw = new Database(join(dir, 'vectors.db'));
+    const insert = raw.query("INSERT INTO vec_docs (collection, id, sqlite_id, doc_type, project, meta, vec) VALUES (?, ?, ?, 'observation', 'bulk', '{}', ?)");
+    raw.transaction(() => {
+      for (let i = 0; i < 41_000; i++) {
+        const blob = new Int8Array(384).fill(-127);
+        insert.run(COLLECTION, `obs_${100 + i}_fact_0`, 100 + i, new Uint8Array(blob.buffer));
+      }
+    })();
+    raw.close();
+    const [first, second] = await Promise.all([search('sqlite database locked', { n_results: 3 }), search('react viewer timeline', { n_results: 3 })]);
+    expect(first.ids).toHaveLength(3);
+    expect(second.ids).toHaveLength(3);
+    expect(first.ids[0]).toMatch(/obs_(1|3)_narrative/);
+    expect(second.ids[0]).toBe('obs_2_narrative');
+  });
+
+  it('says whether the deep health probe can really search', async () => {
+    await expect(store.probe(COLLECTION)).resolves.toEqual({ collections: 0, ready: false });
+    await seed();
+    await expect(store.probe(COLLECTION)).resolves.toEqual({ collections: 1, ready: true });
+    setExtractorForTesting(null);
+    await expect(store.probe(COLLECTION)).rejects.toBeInstanceOf(ChromaUnavailableError);
   });
 
   it('reports the model as unavailable instead of pretending to write', async () => {
