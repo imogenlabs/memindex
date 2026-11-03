@@ -11,6 +11,7 @@ import {
 } from '../../shared/context-cache.js';
 import { writeJsonFileAtomic } from '../../shared/atomic-json.js';
 import { GLOBAL_PROJECT } from '../../shared/global-project.js';
+import { currentContextFreshness } from '../../shared/context-freshness.js';
 import { onContextInvalidation, type ContextInvalidation } from '../../shared/context-invalidation.js';
 import { logger } from '../../utils/logger.js';
 
@@ -99,6 +100,7 @@ export class ContextCacheService {
     render: ContextVariantRender,
     renderedAtEpochMs: number,
     removalGenerationAtRenderStart?: number,
+    freshness?: string,
   ): void {
     if (this.stopped) return;
     const variantId = contextCacheVariantId(keys);
@@ -113,7 +115,7 @@ export class ContextCacheService {
       this.requeueAfterRemoval(variantId);
       return;
     }
-    this.persistRender(keys, render, renderedAtEpochMs);
+    this.persistRender(keys, render, renderedAtEpochMs, freshness);
   }
 
   warmVariant(keys: ContextCacheKeys): void {
@@ -212,6 +214,7 @@ export class ContextCacheService {
       }
       const renderedAtEpochMs = this.now();
       const removalGenerationAtStart = this.removalGeneration;
+      const freshness = currentContextFreshness(variant.keys.projects);
       this.activeVariantIds.add(variantId);
       try {
         this.refreshReadKeys(variantId);
@@ -221,7 +224,7 @@ export class ContextCacheService {
           this.requeueAfterRemoval(variantId);
           continue;
         }
-        this.persistRender(variant.keys, render, renderedAtEpochMs);
+        this.persistRender(variant.keys, render, renderedAtEpochMs, freshness);
       } catch (error) {
         logger.error('CONTEXT_CACHE', 'Context re-render failed; removing the cached block', { variantId, keys: variant.keys },
           error instanceof Error ? error : new Error(String(error)));
@@ -232,13 +235,13 @@ export class ContextCacheService {
     }
   }
 
-  private persistRender(keys: ContextCacheKeys, render: ContextVariantRender, renderedAtEpochMs: number): void {
+  private persistRender(keys: ContextCacheKeys, render: ContextVariantRender, renderedAtEpochMs: number, freshness?: string): void {
     if (!render.cacheable || !this.servable) {
       this.removeFile(keys);
       return;
     }
     try {
-      writeContextCache(keys, render.body, renderedAtEpochMs);
+      writeContextCache(keys, render.body, renderedAtEpochMs, freshness);
     } catch (error) {
       logger.error('CONTEXT_CACHE', 'Failed to write the cached context block', { keys },
         error instanceof Error ? error : new Error(String(error)));

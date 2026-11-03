@@ -33,6 +33,7 @@ import { SettingsDefaultsManager } from '../../../../shared/SettingsDefaultsMana
 import { getViewerBaseUrl } from '../../../../shared/worker-utils.js';
 import { USER_SETTINGS_PATH } from '../../../../shared/paths.js';
 import { GLOBAL_PROJECT } from '../../../../shared/global-project.js';
+import { currentContextFreshness } from '../../../../shared/context-freshness.js';
 import { currentUserSettingsSaveCount } from '../../../../shared/context-invalidation.js';
 import { getProjectContextAsync } from '../../../../utils/project-name.js';
 import { isProjectExcluded } from '../../../../utils/project-filter.js';
@@ -352,6 +353,7 @@ export class SearchRoutes extends BaseRouteHandler {
       void this.syncClient.pullOnce();
     }
     const removalGenerationAtRenderStart = this.contextCache?.removalGenerationNow();
+    const freshnessAtRenderStart = currentContextFreshness(projects);
     let rendered: ContextInjectRender;
     try {
       rendered = await this.renderContextInjectBody({ projects, platformSource, forHuman, full, cwd: hostCwd || undefined, sessionId: hostSessionId, includePriorMessage: showLastMessage });
@@ -387,6 +389,7 @@ export class SearchRoutes extends BaseRouteHandler {
           { body: rendered.body, cacheable: rendered.cacheable },
           respondedAtEpochMs,
           removalGenerationAtRenderStart,
+          freshnessAtRenderStart,
         );
       }
     }

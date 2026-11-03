@@ -62,7 +62,7 @@ Install command form: `npx memindex install --ide <id>`. Valid ids: `claude-code
 | Grok Bot | `grok-bot` | Transcript watch | MCP, optional memory files | Transcript watch config |
 | Cowork | none | Hooks to a configured HTTP server | Injected context, search skill | None (package) |
 | Qoder | none | Hooks (5 events) | `context` hook, MCP | None (plugin manifest) |
-| Copilot CLI | `copilot-cli` | None | MCP | `~/.github/copilot/mcp.json` |
+| Copilot CLI | `copilot-cli` | Lifecycle hooks (6 events) | `context` hook, MCP | `~/.copilot/hooks/memindex.json`, `~/.github/copilot/mcp.json` |
 | Roo Code | `roo-code` | None | MCP | `<cwd>/.roo/mcp.json` |
 | Warp | `warp` | None | MCP | `~/.warp/mcp.json` |
 | Goose | `goose` | None | MCP | `~/.config/goose/config.yaml` |
@@ -241,7 +241,7 @@ All 10 events use the invocation `worker-service.cjs hook <platform> <event>`. S
   1. The hook returns empty context when the project is excluded by `MEMINDEX_EXCLUDED_PROJECTS`.
   2. With Endless Mode on, for Claude Code with `source` `compact` or `resume`, on worker runtime, the hook calls `POST /api/sessions/render-bottle` with a 10 s budget and `wait: true`. For `resume` it adds `requireCompaction`. It returns a pointer text that starts "# [memindex] Endless Mode — session continuation", followed by the memory instruction block. The text tells the model to read the session record file. A long file is read from `tailStartLine`. If the worker call fails, the hook continues with step 3.
   3. The hook returns empty context for Claude Code when `source` is `resume` (the agent restores its own conversation).
-  4. The hook tries a precomputed context cache on disk. It skips the cache when `MEMINDEX_CONTEXT_SHOW_LAST_MESSAGE` is `true` or `source` is `compact`.
+  4. The hook tries a precomputed context cache on disk. It skips the cache when `MEMINDEX_CONTEXT_SHOW_LAST_MESSAGE` is `true` or `source` is `compact`. A cached block is also skipped when the `MEMINDEX_CONTEXT_*` settings (or the mode) changed since it was rendered, or when the notes or summaries stored for the project, or for the `global` project, changed. A skipped block means the worker renders a new one, and that render is cached again.
   5. Otherwise it calls `GET /api/context/inject?projects=<projects>&platformSource=<source>&cwd=<cwd>`. It adds `&sessionId=` when show-last-message is on and `&colors=true` for Claude Code. It omits `platformSource` when `MEMINDEX_SESSION_START_INCLUDE_ALL_SOURCES` is `true`.
   6. In server runtime it reads `/v1/context` directly with a 10,000-character budget. It never starts a worker.
   7. It builds `additionalContext` from the timeline and the memory instruction block. It adds a hint first when the Claude provider token is stale.
@@ -1157,13 +1157,14 @@ Each entry describes one agent. Section 8 gives the install steps. Entry 7.1 des
 ### 7.18 Copilot CLI
 
 - **Name:** `copilot-cli`
-- **Synopsis:** Registers the MemIndex MCP server for Copilot CLI.
+- **Synopsis:** Installs the MemIndex lifecycle hooks and registers the MemIndex MCP server for Copilot CLI.
 - **Syntax:** `npx memindex install --ide copilot-cli`
 - **Parameters:** None beyond 7.1.
 - **Behavior:**
-  1. The installer writes the server `memindex` (command: the installing `node`; argument: the `mcp-server.cjs` path) under the key `servers` in `~/.github/copilot/mcp.json`.
-  2. It writes a placeholder `<cwd>/.github/copilot-instructions.md` ("memindex: Cross-Session Memory ... No context yet"). The file is written once and never refreshed.
-- **Output:** "Copilot CLI: MCP integration installed OK".
+  1. The installer writes `$COPILOT_HOME/hooks/memindex.json` (`~/.copilot/hooks/memindex.json` by default), a file MemIndex owns, with `"version": 1` and one `bash` and `powershell` command per event: `sessionStart` runs `hook copilot-cli context`, `userPromptSubmitted` runs `session-init`, `postToolUse` and `postToolUseFailure` run `observation`, `agentStop` runs `summarize`, `sessionEnd` runs `session-end`. The adapter reads both the camelCase payloads of these events and the snake_case payloads of the PascalCase names. `sessionStart` answers with `{"additionalContext": "..."}`. An existing `memindex.json` that is not MemIndex's own is never overwritten.
+  2. The installer writes the server `memindex` (command: the installing `node`; argument: the `mcp-server.cjs` path) under the key `servers` in `~/.github/copilot/mcp.json`.
+  3. It writes a placeholder `<cwd>/.github/copilot-instructions.md` ("memindex: Cross-Session Memory ... No context yet"). The file is written once and never refreshed.
+- **Output:** "Copilot CLI: hooks + MCP installed OK".
 - **Errors:**
 
 | Condition | Result |
@@ -1174,8 +1175,8 @@ Each entry describes one agent. Section 8 gives the install steps. Entry 7.1 des
 - **Security:** None.
 - **Example:**
   - Command: `npx memindex install --ide copilot-cli`
-  - Capture: none. The installer states that transcript capture is not available.
-  - Recall: MCP search tools only.
+  - Capture: each Copilot tool call (success or failure) becomes an observation from the `copilot-cli` source.
+  - Recall: `sessionStart` context and MCP search tools.
 - **Related:** 8.18.
 
 ### 7.19 Roo Code
@@ -1438,10 +1439,10 @@ Postconditions: Qoder runs the five hooks in 6.3.
 
 Preconditions: `copilot` is on the PATH (detection hint).
 
-1. Run `npx memindex install --ide copilot-cli`. The command prints "Copilot CLI: MCP integration installed OK".
+1. Run `npx memindex install --ide copilot-cli`. The command prints "Copilot CLI: hooks + MCP installed OK".
 2. Restart Copilot CLI.
 
-Postconditions: `~/.github/copilot/mcp.json` holds the server `memindex`.
+Postconditions: `~/.copilot/hooks/memindex.json` holds the six hooks and `~/.github/copilot/mcp.json` holds the server `memindex`.
 
 ### 8.19 Install for Roo Code
 
