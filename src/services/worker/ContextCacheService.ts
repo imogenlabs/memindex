@@ -10,6 +10,7 @@ import {
   type ContextCacheKeys,
 } from '../../shared/context-cache.js';
 import { writeJsonFileAtomic } from '../../shared/atomic-json.js';
+import { GLOBAL_PROJECT } from '../../shared/global-project.js';
 import { onContextInvalidation, type ContextInvalidation } from '../../shared/context-invalidation.js';
 import { logger } from '../../utils/logger.js';
 
@@ -258,7 +259,7 @@ export class ContextCacheService {
     const variant = this.variants.get(variantId);
     if (!variant) return;
     variant.readKeys = new Set(
-      [...variant.keys.projects, ...this.options.expandProjectReadKeys(variant.keys.projects)]
+      [...variant.keys.projects, GLOBAL_PROJECT, ...this.options.expandProjectReadKeys(variant.keys.projects)]
         .map(project => project.toLowerCase())
     );
   }

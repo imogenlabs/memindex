@@ -9,6 +9,7 @@ import { getProjectContextAsync } from '../../utils/project-name.js';
 import { normalizePlatformSource } from '../../shared/platform-source.js';
 import { SQLITE_BUSY_TIMEOUT_MS } from '../sqlite/connection.js';
 import { projectReadKeys } from '../sqlite/project-read-keys.js';
+import { GLOBAL_PROJECT, globalNotesCap } from '../../shared/global-project.js';
 
 import type { ContextInput, ContextConfig, Observation, SessionSummary } from './types.js';
 import { colors } from './types.js';
@@ -17,6 +18,8 @@ import { fitContextToBudget, CONTEXT_OUTPUT_LIMIT } from './ContextBudget.js';
 import { calculateTokenEconomics } from './TokenCalculator.js';
 import {
   queryObservationsMulti,
+  queryGlobalObservations,
+  mergeByShare,
   querySummariesMulti,
   getPriorSessionMessages,
   prepareSummariesForTimeline,
@@ -129,7 +132,11 @@ function buildContextOutput(
   const timelineEnd = output.join('\n').length;
 
   const mostRecentSummary = summaries[0];
-  const mostRecentObservation = observations[0];
+  // A global note must not stand in for the project's own latest work when deciding
+  // whether the last summary is still current.
+  const mostRecentObservation = project.toLowerCase() === GLOBAL_PROJECT
+    ? observations[0]
+    : observations.find(obs => obs.project?.toLowerCase() !== GLOBAL_PROJECT);
 
   if (shouldShowSummary(config, mostRecentSummary, mostRecentObservation)) {
     output.push(...renderSummaryFields(mostRecentSummary, forHuman));
@@ -332,6 +339,10 @@ export function fitContextForDelivery(
   };
 }
 
+function isGlobalScope(projects: string[]): boolean {
+  return projects.some(project => project.toLowerCase() === GLOBAL_PROJECT);
+}
+
 interface ContextScope {
   config: ContextConfig;
   cwd: string;
@@ -460,7 +471,14 @@ export async function generateContextWithStats(
   try {
     const db = { db: rawDb };
     const queryProjects = projectReadKeys(rawDb, scope.projects.length > 1 ? scope.projects : [scope.project]);
-    const observations = queryObservationsMulti(db, queryProjects, scope.config, scope.platformSource);
+    const total = scope.config.totalObservationCount;
+    const globalScope = isGlobalScope(queryProjects);
+    const globalNotes = queryGlobalObservations(db, scope.config, globalScope ? total : globalNotesCap(total), scope.config.mainAgentOnly);
+    const projectConfig = { ...scope.config, totalObservationCount: globalScope ? total : total - globalNotes.length };
+    const observations = mergeByShare(
+      queryObservationsMulti(db, queryProjects, projectConfig, scope.platformSource),
+      globalNotes,
+    ).slice(0, total);
     const summaries = querySummariesMulti(db, queryProjects, scope.config, scope.platformSource);
     return renderContextFromRows({ observations, summaries }, input, forHuman, scope);
   } finally {
