@@ -31,8 +31,11 @@ export function modelsDir(): string {
   return join(resolveDataDir(), 'models');
 }
 
+const MODEL_FILES = ['config.json', 'tokenizer.json', 'tokenizer_config.json', join('onnx', 'model_quantized.onnx')];
+
 function modelIsCached(): boolean {
-  return existsSync(join(modelsDir(), ...EMBEDDING_MODEL.split('/'), 'onnx', 'model_quantized.onnx'));
+  const root = join(modelsDir(), ...EMBEDDING_MODEL.split('/'));
+  return MODEL_FILES.every(file => existsSync(join(root, file)));
 }
 
 async function loadExtractor(): Promise<Extractor | null> {

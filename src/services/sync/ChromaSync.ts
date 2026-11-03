@@ -599,6 +599,14 @@ export class ChromaSync {
         written += batch.length;
         ChromaSync.corruptSegmentBatches.delete(this.collectionName);
       } catch (error) {
+        if (error instanceof ChromaUnavailableError) {
+          logger.warn('CHROMA_SYNC', 'Search by meaning is not available yet; leaving documents unsynced for a later pass', {
+            collection: this.collectionName,
+            requested: documents.length,
+            error: error.message
+          });
+          return written;
+        }
         const errMsg = error instanceof Error ? error.message : String(error);
         if (errMsg.includes('already exist')) {
           try {

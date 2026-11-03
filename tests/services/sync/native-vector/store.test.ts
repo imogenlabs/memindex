@@ -182,11 +182,18 @@ describe('built-in vector store', () => {
 
   it('reports the model as unavailable instead of pretending to write', async () => {
     setExtractorForTesting(null);
+    await store.call('chroma_create_collection', { collection_name: COLLECTION });
     store.markReady(COLLECTION);
-    await expect(store.call('chroma_create_collection', { collection_name: COLLECTION })).rejects.toBeInstanceOf(ChromaUnavailableError);
     await expect(store.call('chroma_query_documents', { collection_name: COLLECTION, query_texts: ['x'], n_results: 1 })).rejects.toBeInstanceOf(ChromaUnavailableError);
     await expect(store.call('chroma_add_documents', { collection_name: COLLECTION, ids: ['a'], documents: ['b'], metadatas: [{}] })).rejects.toBeInstanceOf(ChromaUnavailableError);
     expect(await store.isHealthy()).toBe(false);
+  });
+
+  it('answers a search at once while the index is building, without waiting for the model', async () => {
+    setExtractorForTesting(null);
+    await store.call('chroma_create_collection', { collection_name: COLLECTION });
+    const result = await store.call('chroma_query_documents', { collection_name: COLLECTION, query_texts: ['x'], n_results: 1 }) as { ids: string[][] };
+    expect(result.ids).toEqual([[]]);
   });
 
   it('saves the notes it can read and then reports the ones it cannot, so they are tried again', async () => {

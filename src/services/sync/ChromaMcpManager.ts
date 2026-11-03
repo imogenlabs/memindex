@@ -1166,7 +1166,10 @@ export class ChromaMcpManager {
       if (ChromaMcpManager.isMutationTool(toolName) && !this.acceptingLocalMutations) {
         throw new ChromaUnavailableError('Search by meaning is unavailable after shutdown begins');
       }
-      return this.builtInStore.call(toolName, toolArguments);
+      const store = this.builtInStore;
+      return ChromaMcpManager.isMutationTool(toolName)
+        ? this.enqueueMutation(() => store.call(toolName, toolArguments), toolName)
+        : store.call(toolName, toolArguments);
     }
     if (!this.serializeMutations || !ChromaMcpManager.isMutationTool(toolName)) {
       return this.callToolUnqueued(toolName, toolArguments);

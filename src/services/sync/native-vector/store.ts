@@ -148,12 +148,8 @@ export class NativeVectorStore {
     }
   }
 
-  private async createCollection(name: string): Promise<string> {
-    const db = this.open();
-    if (!(await isEmbedderAvailable())) {
-      throw new ChromaUnavailableError('The search-by-meaning model is not available yet');
-    }
-    db.query('INSERT OR IGNORE INTO vec_collections (name, created_at) VALUES (?, ?)').run(name, Date.now());
+  private createCollection(name: string): string {
+    this.open().query('INSERT OR IGNORE INTO vec_collections (name, created_at) VALUES (?, ?)').run(name, Date.now());
     return name;
   }
 

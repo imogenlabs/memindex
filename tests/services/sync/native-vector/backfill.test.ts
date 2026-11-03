@@ -42,6 +42,11 @@ const fixture = String.raw`
   const sync = new ChromaSync('memindex');
   const countDocs = () => manager.callTool('chroma_get_collection_count', { collection_name: sync.getCollectionName() });
 
+  setExtractorForTesting(null);
+  const noModel = await sync.ensureBackfilled('p', store);
+  const docsWithoutModel = await countDocs();
+  const watermarkWithoutModel = ChromaSyncState.get('p').observations;
+
   let budget = 150;
   const flaky = fakeExtractor();
   const flakyCall = Object.assign(async (texts, options) => {
@@ -69,7 +74,7 @@ const fixture = String.raw`
   const none = await sync.queryChroma('tree sitter parsing', 5, { project: 'no-such-project' });
   const wanted = hit.metadatas.map((meta) => meta.title);
   console.log(JSON.stringify({
-    first, second, afterFirst, afterSecond, watermarkAfterFirst,
+    noModel, docsWithoutModel, watermarkWithoutModel, first, second, afterFirst, afterSecond, watermarkAfterFirst,
     finalWatermark: ChromaSyncState.get('p').observations, lastId: ids[ids.length - 1],
     chunkQueries: chunkQueries.length, largestChunk: Math.max(...chunkQueries),
     largestModelBatch: Math.max(...healthy.batchSizes, ...flaky.batchSizes),
@@ -98,6 +103,9 @@ describe('moving existing notes into the built-in search', () => {
       if (run.exitCode !== 0) throw new Error(new TextDecoder().decode(run.stderr));
       const result = JSON.parse(new TextDecoder().decode(run.stdout).trim().split('\n').at(-1)!);
 
+      expect(result.noModel).toBe('write_failures');
+      expect(result.docsWithoutModel).toBe(0);
+      expect(result.watermarkWithoutModel).toBe(0);
       expect(result.first).not.toBe('completed');
       expect(result.afterFirst).toBeGreaterThan(0);
       expect(result.afterFirst).toBeLessThan(690);
