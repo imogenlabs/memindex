@@ -39,9 +39,11 @@ async function loadExtractor(): Promise<Extractor | null> {
   try {
     const req = createRequire(import.meta.url);
     const transformers = req('@huggingface/transformers');
+    const cached = modelIsCached();
     transformers.env.cacheDir = modelsDir();
-    transformers.env.allowLocalModels = false;
-    transformers.env.allowRemoteModels = !modelIsCached();
+    transformers.env.localModelPath = modelsDir();
+    transformers.env.allowLocalModels = cached;
+    transformers.env.allowRemoteModels = !cached;
     const threads = Math.max(1, Math.min(4, Math.floor(cpus().length / 2)));
     const extractor = await transformers.pipeline('feature-extraction', EMBEDDING_MODEL, {
       dtype: 'q8',
