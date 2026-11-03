@@ -32,6 +32,9 @@
     "@tree-sitter-grammars/tree-sitter-markdown": "^0.3.2",
     "shell-quote": "1.11.0"
   },
+  "optionalDependencies": {
+    "@huggingface/transformers": "3.8.1"
+  },
   "overrides": {
     "tree-sitter": "^0.25.0",
     "shell-quote": "$shell-quote"
