@@ -13,6 +13,8 @@
   folder is left where it is. A Chroma server of your own
   (`MEMINDEX_CHROMA_MODE=remote`) or another embedding function still use
   `chroma-mcp`.
+  The install keeps the search engine files for your own computer only and
+  deletes the ones for other systems, about 175 MB less on disk.
 
 ### Fixed
 

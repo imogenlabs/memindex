@@ -699,6 +699,11 @@ async function buildHooks() {
     fs.copyFileSync(onboardingExplainerSrc, onboardingExplainerDst);
     console.log(`✓ Copied ${onboardingExplainerSrc} → ${onboardingExplainerDst}`);
 
+    // The Setup hook (plugin/scripts/version-check.js) is a standalone script, so
+    // it carries the product's guarded delete as a plain copy.
+    fs.copyFileSync('scripts/safe-remove.cjs', 'plugin/scripts/safe-remove.cjs');
+    console.log('✓ Copied scripts/safe-remove.cjs → plugin/scripts/safe-remove.cjs');
+
     console.log('\n📋 Verifying distribution files...');
     const validCodexHookEvents = new Set([
       'SessionStart',
@@ -725,6 +730,7 @@ async function buildHooks() {
       'plugin/hooks/qoder-repo-hooks.json',
       'plugin/scripts/bun-runner.js',
       'plugin/scripts/windows-hook-launcher.cjs',
+      'plugin/scripts/safe-remove.cjs',
       'plugin/sqlite/SessionStore.js',
       'plugin/sqlite/observations/files.js',
       'plugin/.claude-plugin/plugin.json',
