@@ -51,7 +51,7 @@ async function loadExtractor(): Promise<Extractor | null> {
     const threads = Math.max(1, Math.min(4, Math.floor(cpus().length / 2)));
     const extractor = await transformers.pipeline('feature-extraction', EMBEDDING_MODEL, {
       dtype: 'q8',
-      session_options: { intra_op_num_threads: threads, inter_op_num_threads: 1 },
+      session_options: { intraOpNumThreads: threads, interOpNumThreads: 1 },
     }) as Extractor;
     extractor.tokenizer.model_max_length = MAX_TOKENS;
     logger.info('CHROMA_SYNC', 'Search by meaning is ready', { model: EMBEDDING_MODEL });
