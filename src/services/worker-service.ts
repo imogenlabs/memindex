@@ -713,7 +713,9 @@ export class WorkerService implements WorkerRef {
       const chromaEnabled = settings.MEMINDEX_CHROMA_ENABLED !== 'false';
       if (chromaEnabled) {
         this.chromaMcpManager = ChromaMcpManager.getInstance();
-        logger.info('SYSTEM', 'ChromaMcpManager initialized (lazy - connects on first use)');
+        logger.info('SYSTEM', this.chromaMcpManager.usesBuiltInSearch()
+          ? 'Search by meaning runs inside the worker (no chroma-mcp, no Python)'
+          : 'ChromaMcpManager initialized (lazy - connects on first use)');
       } else {
         logger.info('SYSTEM', 'Chroma disabled via MEMINDEX_CHROMA_ENABLED=false, skipping ChromaMcpManager');
       }

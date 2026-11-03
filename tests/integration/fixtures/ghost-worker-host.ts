@@ -1,6 +1,7 @@
 import http from 'http';
 import fs from 'fs';
 import { ChromaMcpManager } from '../../../src/services/sync/ChromaMcpManager.js';
+import { forceBuiltInVectorSearchForTesting } from '../../../src/services/sync/native-vector/backend.js';
 import { getSupervisor } from '../../../src/supervisor/index.js';
 import { getWorkerPort, getWorkerHost } from '../../../src/shared/worker-utils.js';
 import { paths } from '../../../src/shared/paths.js';
@@ -53,6 +54,7 @@ async function main(): Promise<void> {
 
   progress('port-bound');
 
+  forceBuiltInVectorSearchForTesting(false);
   const manager = ChromaMcpManager.getInstance();
   const collection = `ghost_fixture_${Date.now()}`;
   progress('create-collection-start');

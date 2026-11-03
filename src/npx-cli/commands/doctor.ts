@@ -1,11 +1,14 @@
 import { existsSync, readFileSync } from 'fs';
+import { createRequire } from 'module';
 import { join } from 'path';
 import { styleText } from 'node:util';
 import { IS_WINDOWS, marketplaceDirectory, readPluginVersion } from '../utils/paths.js';
 import { formatHostForUrl, getWorkerHost, getWorkerPort, resolvePluginRoot, type PluginRootResolution } from '../../shared/worker-utils.js';
 import { getBunVersion, getUvVersion, isInstallCurrent } from '../install/setup-runtime.js';
 import { isTreeSitterCliBinaryUsable, treeSitterCliBinaryPath } from '../../services/smart-file-read/tree-sitter-cli-provision.js';
-import { resolveDataDir } from '../../shared/paths.js';
+import { USER_SETTINGS_PATH, resolveDataDir } from '../../shared/paths.js';
+import { SettingsDefaultsManager } from '../../shared/SettingsDefaultsManager.js';
+import { usesBuiltInVectorSearch } from '../../services/sync/native-vector/backend.js';
 import { isTemporaryDataDir, matchWorkerDataDir } from '../../shared/worker-isolation.js';
 import { paths } from '../../shared/paths.js';
 import { findOrphanedChromaRoots, readProcessTablePosix } from '../../supervisor/orphan-chroma-sweep.js';
@@ -238,6 +241,19 @@ export function marketplaceManifestCheck(marketplaceDir: string): CheckResult {
       };
 }
 
+function builtInSearchCheck(pluginRoot: string, dataDir: string): CheckResult {
+  const name = 'Search by meaning';
+  try {
+    createRequire(join(pluginRoot, 'package.json')).resolve('@huggingface/transformers');
+  } catch {
+    return { name, status: 'warn', detail: 'search model library missing — word search only; run `npx memindex repair`', required: false };
+  }
+  const modelFile = join(dataDir, 'models', 'Xenova', 'all-MiniLM-L6-v2', 'onnx', 'model_quantized.onnx');
+  return existsSync(modelFile)
+    ? { name, status: 'ok', detail: 'built in, model cached; no Python or uv needed', required: false }
+    : { name, status: 'ok', detail: 'built in; the 23 MB model downloads once, the first time the worker needs it', required: false };
+}
+
 export async function runDoctorCommand(): Promise<void> {
   const checks: CheckResult[] = [];
   const dataDir = resolveDataDir();
@@ -250,17 +266,22 @@ export async function runDoctorCommand(): Promise<void> {
     required: true,
   });
 
-  const uvVersion = probeVersion('uv');
-  checks.push({
-    name: 'uv (vector search)',
-    status: uvVersion ? 'ok' : 'warn',
-    detail: uvVersion ? uvVersion : 'not found — vector/semantic search disabled until installed',
-    required: false,
-  });
+  const builtInSearch = usesBuiltInVectorSearch(SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH, true, { readOnly: true }));
+  if (!builtInSearch) {
+    const uvVersion = probeVersion('uv');
+    checks.push({
+      name: 'uv (vector search)',
+      status: uvVersion ? 'ok' : 'warn',
+      detail: uvVersion ? uvVersion : 'not found — vector/semantic search disabled until installed',
+      required: false,
+    });
+  }
 
   const pluginRoot = resolvePluginRoot();
   const installed = pluginRoot !== null;
   checks.push(pluginRootCheck(pluginRoot));
+
+  if (builtInSearch && pluginRoot) checks.push(builtInSearchCheck(pluginRoot.root, dataDir));
 
   if (pluginRoot) checks.push(await treeSitterCliCheck(pluginRoot.root));
 

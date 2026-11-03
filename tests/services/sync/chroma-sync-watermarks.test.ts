@@ -59,8 +59,12 @@ import { ChromaSync } from '../../../src/services/sync/ChromaSync.js';
 import { ChromaSyncState } from '../../../src/services/sync/ChromaSyncState.js';
 import { SessionStore } from '../../../src/services/sqlite/SessionStore.js';
 import { logger } from '../../../src/utils/logger.js';
+import { forceBuiltInVectorSearchForTesting } from '../../../src/services/sync/native-vector/backend.js';
+
+forceBuiltInVectorSearchForTesting(false);
 
 afterAll(() => {
+  forceBuiltInVectorSearchForTesting(null);
   mock.module('../../../src/services/sync/ChromaMcpManager.js', () => realChromaMcpManagerSnapshot);
 });
 

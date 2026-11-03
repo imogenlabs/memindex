@@ -23,6 +23,9 @@ import { ChromaUnavailableError } from '../worker/search/errors.js';
 import type { ChromaCollectionDrop } from './ChromaSync.js';
 import { removeTreeAsync } from '../../shared/safe-remove.js';
 import { ChromaMemoryWatchdog, parseChromaMemoryLimitBytes } from './chroma-memory-cap.js';
+import { usesBuiltInVectorSearch } from './native-vector/backend.js';
+import { releaseEmbedder } from './native-vector/embedder.js';
+import { NativeVectorStore } from './native-vector/store.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -165,6 +168,7 @@ export class ChromaMcpManager {
   private static uvxAvailabilityProbe: ((command: string, env: Record<string, string>, platform: NodeJS.Platform) => boolean) | null = null;
   private static memoryReaderForTesting: ((rootPid: number) => Promise<number | null>) | null = null;
   private readonly memoryWatchdog: ChromaMemoryWatchdog | null;
+  private builtIn: { store: NativeVectorStore | null } | null = null;
 
   private constructor() {
     const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
@@ -1138,11 +1142,35 @@ export class ChromaMcpManager {
     }
   }
 
+  private get builtInStore(): NativeVectorStore | null {
+    this.builtIn ??= {
+      store: usesBuiltInVectorSearch(SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH)) ? new NativeVectorStore() : null,
+    };
+    return this.builtIn.store;
+  }
+
+  usesBuiltInSearch(): boolean {
+    return this.builtInStore !== null;
+  }
+
+  markSearchReady(collection: string): void {
+    this.builtInStore?.markReady(collection);
+  }
+
   acceptsMutations(): boolean {
     return !this.serializeMutations || this.acceptingLocalMutations;
   }
 
   async callTool(toolName: string, toolArguments: Record<string, unknown>): Promise<unknown> {
+    if (this.builtInStore) {
+      if (ChromaMcpManager.isMutationTool(toolName) && !this.acceptingLocalMutations) {
+        throw new ChromaUnavailableError('Search by meaning is unavailable after shutdown begins');
+      }
+      const store = this.builtInStore;
+      return ChromaMcpManager.isMutationTool(toolName)
+        ? this.enqueueMutation(() => store.call(toolName, toolArguments), toolName)
+        : store.call(toolName, toolArguments);
+    }
     if (!this.serializeMutations || !ChromaMcpManager.isMutationTool(toolName)) {
       return this.callToolUnqueued(toolName, toolArguments);
     }
@@ -1349,6 +1377,7 @@ export class ChromaMcpManager {
   }
 
   async isHealthy(): Promise<boolean> {
+    if (this.builtInStore) return this.builtInStore.isHealthy();
     try {
       await this.callTool('chroma_list_collections', { limit: 1 });
       return true;
@@ -1368,6 +1397,22 @@ export class ChromaMcpManager {
     queryLatencyMs?: number;
   }> {
     let collections: number | undefined;
+
+    if (this.builtInStore) {
+      const startedAt = Date.now();
+      try {
+        const status = await this.builtInStore.probe('cm__memindex');
+        return {
+          ok: true,
+          stage: 'done',
+          collections: status.collections,
+          queryLatencyMs: Date.now() - startedAt,
+          ...(status.ready ? {} : { error: 'the index is still being built; searches use words until it is' }),
+        };
+      } catch (error) {
+        return { ok: false, stage: 'query', error: error instanceof Error ? error.message : String(error), queryLatencyMs: Date.now() - startedAt };
+      }
+    }
 
     try {
       const listResult: any = await this.callTool('chroma_list_collections', { limit: 100 });
@@ -1579,6 +1624,11 @@ export class ChromaMcpManager {
     this.memoryWatchdog?.stop();
     this.acceptingLocalMutations = false;
     this.connectionGeneration += 1;
+    if (this.builtIn?.store) {
+      this.builtIn.store.close();
+      await releaseEmbedder();
+      return;
+    }
     await this.waitForUnexpectedCloseCleanup();
 
     if (!this.client && !this.transport && !this.activePrewarmChild) {

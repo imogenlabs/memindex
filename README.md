@@ -57,7 +57,6 @@ The key is stored with owner-only permissions. This protects the HTTP interface;
 
 - Node.js 20.12 or newer
 - Bun (installed automatically if missing)
-- uv, for the vector store (installed automatically if missing)
 - Claude Code with plugin support, Codex, Grok Build, or Muse Code
 
 ## Development

@@ -393,7 +393,7 @@ These paths are exempt: `/chroma/status`, `/health`, `/readiness`, `/ready`, `/v
 ### 4.11 GET /api/chroma/status
 
 - **Name:** `GET /api/chroma/status`
-- **Synopsis:** Reports the state of the Chroma vector store.
+- **Synopsis:** Reports the state of search by meaning (the built-in store, or Chroma in the `chroma-mcp` modes).
 - **Syntax:** `GET /api/chroma/status?deep=<value>`
 - **Parameters:**
 
@@ -411,7 +411,7 @@ These paths are exempt: `/chroma/status`, `/health`, `/readiness`, `/ready`, `/v
 |-----------|--------|
 | Probe fails | `probe.ok` is false and `probe.error` names the cause. |
 
-- **Side effects:** The deep probe opens a Chroma connection and runs one query.
+- **Side effects:** The deep probe runs one query. In the `chroma-mcp` modes it opens a Chroma connection first.
 - **Security:** No write secret. Exempt from the initialization gate.
 - **Example:** `curl "$WORKER/api/chroma/status?deep=true"`.
 - **Related:** 10.3.

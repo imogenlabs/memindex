@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Changed
+
+- **Search by meaning now runs inside MemIndex.** It no longer needs `uv`, Python
+  or a separate `chroma-mcp` process, the part of an install that broke most
+  often. It uses the same model Chroma used (all-MiniLM-L6-v2). The model is a
+  23 MB download the first time it is needed, and works offline after that.
+  Your notes get vectors again in the background after the update, a few at a
+  time, and search keeps working by word until they are ready. The old `chroma/`
+  folder is left where it is. A Chroma server of your own
+  (`MEMINDEX_CHROMA_MODE=remote`) or another embedding function still use
+  `chroma-mcp`.
+
 ### Fixed
 
 - **Endless Mode keeps your messages when you drive Claude Code with `claude -p`.**

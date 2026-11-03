@@ -32,7 +32,7 @@ This document describes the parts of MemIndex that a person uses or operates and
 | export file | A JSON Lines file that `export` writes and `import` reads. |
 | server runtime | The mode in which hooks and commands talk to a MemIndex server (MemIndex hosting) instead of the local worker. |
 | Server-Sent Events (SSE) | A one-way HTTP stream from the worker to a browser. |
-| Chroma | The vector store that gives semantic search. |
+| Vector store | The built-in store (`vectors.db`) that gives semantic search. Chroma is used only for your own Chroma server or another embedding function. |
 
 ## 3. Web viewer
 
@@ -369,7 +369,7 @@ The background steps run in this order:
 2. Run the dependency preflight (section 7.2).
 3. Provision the tree-sitter CLI, without waiting.
 4. Remap working folders.
-5. Start Chroma, unless `MEMINDEX_CHROMA_ENABLED` is `false`.
+5. Prepare search by meaning, unless `MEMINDEX_CHROMA_ENABLED` is `false`. It runs inside the worker; `chroma-mcp` starts only in remote mode or with another embedding function.
 6. Open the database (phase `db_ready`).
 7. Start the hook spool drain.
 8. Reclaim full-text index space.
@@ -381,7 +381,7 @@ The background steps run in this order:
 14. Send the telemetry `worker_started` event and start the telemetry buffer and backfill.
 15. Start the transcript watcher.
 16. Start the memory-file watcher (`MEMINDEX_MEMORY_WATCH_ROOTS`).
-17. Run the Chroma backfill.
+17. Run the vector backfill. It gives every note a vector in small steps and saves its progress.
 18. Run the MCP self-check.
 19. Arm the idle exit.
 
@@ -547,7 +547,7 @@ The backfill runs once. It sends one `historical_activity` event for each active
 | Check | Required | Result |
 |---|---|---|
 | Bun runtime | Yes | Fail if `bun --version` fails. |
-| uv (vector search) | No | Warn if missing. Vector search stays off. |
+| Search by meaning | No | Built in: checks that the model library is installed and says whether the model is cached. With a Chroma server of your own or another embedding function, it checks for uv and warns if missing. |
 | Plugin installed | Yes | Fail if not installed, or if dependencies are missing (the check lists 5 names). |
 | tree-sitter CLI | No | Warn if missing. `smart_search` and `smart_outline` stay off. |
 | Marketplace runtime | When it is the active root | Checks `node_modules` and the install marker. |
@@ -567,7 +567,7 @@ The worker runs the preflight at boot. It records problems in a table that `GET 
 | `claude_cli` | `MEMINDEX_PROVIDER` is `claude` (default). | `setup_required` | Install or update Claude Code, or set `CLAUDE_CODE_PATH`. If the path is the Codex command, set the provider to `codex`. Recheck cooldown: 30 seconds. |
 | `codex_cli` | The provider is `codex`. | `setup_required` | Install the Codex CLI and log in, or set `MEMINDEX_CODEX_PATH`. Recheck cooldown: 5 minutes. |
 | `observer_dir` | An event is captured. | `setup_required` | Make the data folder a writable folder. |
-| `uvx` | `MEMINDEX_CHROMA_ENABLED` is not `false`. | `vector_search_unavailable` | Install uv and put `uvx` on the worker `PATH`. `MEMINDEX_CHROMA_UVX_PATH` adds a folder. |
+| `uvx` | `MEMINDEX_CHROMA_ENABLED` is not `false` and search uses `chroma-mcp` (remote mode or another embedding function). | `vector_search_unavailable` | Install uv and put `uvx` on the worker `PATH`. `MEMINDEX_CHROMA_UVX_PATH` adds a folder. |
 | `chroma` | A second worker uses the same Chroma folder. | `vector_search_unavailable` | Stop the other worker, or set a different `MEMINDEX_DATA_DIR`. |
 
 ### 7.3 Install statistics
@@ -640,7 +640,9 @@ The default data folder is `~/.memindex`. The environment variable `MEMINDEX_DAT
 | `transcript-watch.json` | Transcript watch configuration. | Back up. |
 | `telemetry.json` | Consent and install id. | Back up if the consent choice matters. |
 | `corpora/` | Built corpora. | Back up. |
-| `chroma/` | The vector store. The worker rebuilds a damaged collection from the database. | Safe to delete while the worker is stopped. |
+| `vectors.db` | The search vectors. The worker rebuilds them from the database. | Safe to delete while the worker is stopped, with `vector-sync-state.json`. Search is word-only until the rebuild ends. |
+| `models/` | The search model, downloaded once. | Safe to delete; it downloads again. |
+| `chroma/` | The old vector store, kept after the move to built-in search. | Safe to delete while the worker is stopped. |
 | `logs/` | Worker logs. | Safe to delete. |
 | `observer-sessions/` | Working folder of the observer. | Not user data. |
 | `observer-audit.log` | Denied observer tool calls. | Safe to delete. |
@@ -658,7 +660,7 @@ The default data folder is `~/.memindex`. The environment variable `MEMINDEX_DAT
 | `backfill.json` | Telemetry backfill marker. | Deleting allows the backfill to run again. |
 | `last-install-error.json` | Last install failure. | Safe to delete. |
 | `observer-health.json`, `quota-cooldown.json`, `api-key-cooldown.json`, `oauth-stale.marker`, `oauth-token-meta.json` | Provider health and cooldown state. | The code does not specify the effect of deleting them in `shared/paths.ts`. Delete only while the worker is stopped. |
-| `chroma-sync-state.json`, `bottles/`, `modes/`, `tree-sitter-libs/` | Search sync state, bottle files, mode overrides, parser libraries. | The code does not specify the effect of deleting them in `shared/paths.ts`. |
+| `chroma-sync-state.json`, `vector-sync-state.json`, `bottles/`, `modes/`, `tree-sitter-libs/` | Search sync state, bottle files, mode overrides, parser libraries. | The code does not specify the effect of deleting them in `shared/paths.ts`. |
 | `cursor-projects.json`, `windsurf-projects.json`, `integrations/dsh.json` | Registries that the integration installers write. | Back up. |
 | `combined_certs.pem` | Certificate bundle. | The code does not specify the effect of deleting it in `shared/paths.ts`. |
 
@@ -775,7 +777,7 @@ Preconditions:
 1. Run `npx memindex stop`. The port is free.
 2. Rename the current `memindex.db`, `memindex.db-wal` and `memindex.db-shm` to keep them.
 3. Copy the backup files into the data folder. Keep the file names.
-4. Delete the folder `chroma/` if you want the vector store rebuilt from the database.
+4. Delete `vectors.db` and `vector-sync-state.json` (or the folder `chroma/` in the `chroma-mcp` modes) if you want the vector store rebuilt from the database.
 5. Run `npx memindex start`. The worker starts.
 6. Run `npx memindex doctor`. The worker check MUST show ok.
 

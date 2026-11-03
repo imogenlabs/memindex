@@ -28,6 +28,7 @@ describe('worker dependency preflight', () => {
       settings: {
         MEMINDEX_PROVIDER: 'gemini',
         MEMINDEX_CHROMA_ENABLED: 'true',
+        MEMINDEX_CHROMA_EMBEDDING_FUNCTION: 'openai',
       },
       classifyClaudeError: classifier,
       findClaudeExecutable: () => {
@@ -50,6 +51,26 @@ describe('worker dependency preflight', () => {
     expect(getDependencyStatus('uvx')?.remediation).toContain('uv/uvx');
   });
 
+  it('does not ask for uvx when search by meaning runs inside the worker', () => {
+    const snapshot = runWorkerDependencyPreflight({
+      settings: {
+        MEMINDEX_PROVIDER: 'gemini',
+        MEMINDEX_CHROMA_ENABLED: 'true',
+        MEMINDEX_CHROMA_MODE: 'local',
+        MEMINDEX_CHROMA_EMBEDDING_FUNCTION: 'default',
+      },
+      classifyClaudeError: classifier,
+      env: { PATH: '/tmp/no-uvx' },
+      platform: 'linux',
+      homedir: () => '/tmp/home',
+      pathExists: () => false,
+      isFile: () => false,
+    });
+
+    expect(snapshot.degraded).toBe(false);
+    expect(getDependencyStatus('uvx')).toBeNull();
+  });
+
   it('recognizes a Homebrew-only uvx install on darwin', () => {
     let claudeChecked = false;
 
@@ -57,6 +78,7 @@ describe('worker dependency preflight', () => {
       settings: {
         MEMINDEX_PROVIDER: 'gemini',
         MEMINDEX_CHROMA_ENABLED: 'true',
+        MEMINDEX_CHROMA_EMBEDDING_FUNCTION: 'openai',
       },
       classifyClaudeError: classifier,
       findClaudeExecutable: () => {
@@ -82,6 +104,7 @@ describe('worker dependency preflight', () => {
       settings: {
         MEMINDEX_PROVIDER: 'gemini',
         MEMINDEX_CHROMA_ENABLED: 'true',
+        MEMINDEX_CHROMA_EMBEDDING_FUNCTION: 'openai',
         MEMINDEX_CHROMA_UVX_PATH: settingsUvx,
       },
       classifyClaudeError: classifier,

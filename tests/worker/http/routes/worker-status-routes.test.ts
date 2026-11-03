@@ -66,7 +66,7 @@ describe('GET /api/chroma/status', () => {
     const isHealthy = mock(async () => true);
     const probe = { ok: false, stage: 'query', message: 'fixture query failure' };
     const probeSemanticSearch = mock(async () => probe);
-    spies.push(spyOn(ChromaMcpManager, 'getInstance').mockReturnValue({ isHealthy, probeSemanticSearch } as any));
+    spies.push(spyOn(ChromaMcpManager, 'getInstance').mockReturnValue({ isHealthy, probeSemanticSearch, usesBuiltInSearch: () => false } as any));
     const shallow = await fetch(`${endpoint}/api/chroma/status`);
     expect(shallow.status).toBe(200);
     expect(await shallow.json()).toEqual({
@@ -83,6 +83,17 @@ describe('GET /api/chroma/status', () => {
     });
     expect(isHealthy).toHaveBeenCalledTimes(2);
     expect(probeSemanticSearch).toHaveBeenCalledTimes(1);
+  });
+
+  it('names the built-in search when that is what answers', async () => {
+    process.env.MEMINDEX_CHROMA_ENABLED = 'true';
+    spies.push(spyOn(ChromaMcpManager, 'getInstance').mockReturnValue({
+      isHealthy: async () => true, probeSemanticSearch: async () => ({ ok: true, stage: 'done' }), usesBuiltInSearch: () => true,
+    } as any));
+    const shallow = await fetch(`${endpoint}/api/chroma/status`);
+    expect((await shallow.json() as any).details).toBe('built-in search is responding to tool calls');
+    const deep = await fetch(`${endpoint}/api/chroma/status?deep=1`);
+    expect((await deep.json() as any).details).toBe('built-in search round-trip succeeded');
   });
 });
 

@@ -21,7 +21,9 @@ function assertIsolatedDataDir(): void {
 async function roundTrip(label: string): Promise<{ ids: string[]; documentId: string; rootPid: number | undefined }> {
   const { ChromaMcpManager } = await import('../../src/services/sync/ChromaMcpManager.js');
   const { getSupervisor } = await import('../../src/supervisor/index.js');
+  const { forceBuiltInVectorSearchForTesting } = await import('../../src/services/sync/native-vector/backend.js');
 
+  forceBuiltInVectorSearchForTesting(false);
   await ChromaMcpManager.reset();
   const manager = ChromaMcpManager.getInstance();
   const collection = `winlifecycle_${label}_${Date.now()}`;
@@ -77,11 +79,13 @@ describe.if(RUN_CHROMA)('ChromaMcpManager teardown reaps the whole tree', () => 
   it('leaves no orphaned descendants after stop()', async () => {
     const { ChromaMcpManager } = await import('../../src/services/sync/ChromaMcpManager.js');
     const { getSupervisor } = await import('../../src/supervisor/index.js');
+    const { forceBuiltInVectorSearchForTesting } = await import('../../src/services/sync/native-vector/backend.js');
     const { collectDescendantPids } = await import('../../src/shared/kill-process-tree.js');
     const { snapshotDescendants, survivingProcesses, describeProcesses } = await import(
       './helpers/process-tree.js'
     );
 
+    forceBuiltInVectorSearchForTesting(false);
     await ChromaMcpManager.reset();
     const manager = ChromaMcpManager.getInstance();
     const collection = `teardown_${Date.now()}`;
