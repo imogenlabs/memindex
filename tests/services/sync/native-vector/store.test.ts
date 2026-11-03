@@ -172,6 +172,26 @@ describe('built-in vector store', () => {
     expect(second.ids[0]).toBe('obs_2_narrative');
   });
 
+  it('returns every match when a lookup sets no limit', async () => {
+    await seed();
+    const raw = new Database(join(dir, 'vectors.db'));
+    const insert = raw.query("INSERT INTO vec_docs (collection, id, sqlite_id, doc_type, project, meta, vec) VALUES (?, ?, ?, 'observation', 'bulk', '{}', ?)");
+    raw.transaction(() => {
+      for (let i = 0; i < 10_050; i++) insert.run(COLLECTION, `obs_${500 + i}_fact_0`, 500 + i, new Uint8Array(384));
+    })();
+    raw.close();
+    const all = await store.call('chroma_get_documents', { collection_name: COLLECTION, where: { project: 'bulk' }, include: [] }) as { ids: string[] };
+    expect(all.ids).toHaveLength(10_050);
+  });
+
+  it('fails the deep health probe when stored vectors cannot be read', async () => {
+    await seed();
+    const raw = new Database(join(dir, 'vectors.db'));
+    raw.query("UPDATE vec_docs SET vec = X'0102' WHERE id = 'obs_1_narrative'").run();
+    raw.close();
+    await expect(store.probe(COLLECTION)).rejects.toThrow();
+  });
+
   it('says whether the deep health probe can really search', async () => {
     await expect(store.probe(COLLECTION)).resolves.toEqual({ collections: 0, ready: false });
     await seed();

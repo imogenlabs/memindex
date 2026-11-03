@@ -13,6 +13,7 @@ const MAX_CHARS = 1_200;
 const BATCH_SIZE = 8;
 const IDLE_UNLOAD_MS = 120_000;
 const RETRY_AFTER_FAILURE_MS = 60_000;
+const RELEASE_WAIT_MS = 3_000;
 
 export interface Extractor {
   (texts: string[], options: Record<string, unknown>): Promise<{ data: Float32Array; dims: number[] }>;
@@ -94,8 +95,13 @@ export async function releaseEmbedder(): Promise<void> {
   idleTimer = null;
   const pending = loading;
   loading = null;
-  const extractor = pending ? await pending.catch(() => null) : null;
-  await extractor?.dispose?.().catch(() => undefined);
+  if (!pending) return;
+  const settled = pending.catch(() => null);
+  const extractor = await Promise.race([settled, new Promise<null>(resolve => {
+    setTimeout(() => resolve(null), RELEASE_WAIT_MS).unref?.();
+  })]);
+  if (extractor) await extractor.dispose?.().catch(() => undefined);
+  else void settled.then(late => late?.dispose?.()).catch(() => undefined);
 }
 
 export async function isEmbedderAvailable(): Promise<boolean> {

@@ -10,7 +10,6 @@ import { buildWhere } from './where.js';
 const SCHEMA_VERSION = 1;
 const SCALE = 127;
 const WRITE_BATCH = 8;
-const GET_PAGE_LIMIT = 10_000;
 const SCAN_SLICE = 40_000;
 
 type Metadata = Record<string, string | number>;
@@ -124,7 +123,9 @@ export class NativeVectorStore {
   async probe(collection: string): Promise<{ collections: number; ready: boolean }> {
     this.open();
     const embedded = await embedTexts(['ping'], { urgent: true });
-    if (!embedded) throw new ChromaUnavailableError('The search-by-meaning model is not available yet');
+    const vector = embedded?.[0];
+    if (!vector) throw new ChromaUnavailableError('The search-by-meaning model is not available yet');
+    await this.searchVectors(collection, undefined, vector, 1);
     return { collections: this.listCollections().length, ready: this.isReady(collection) };
   }
 
@@ -255,7 +256,7 @@ export class NativeVectorStore {
       clauses.push(`id IN (${args.ids.map(() => '?').join(', ')})`);
       params.push(...args.ids);
     }
-    const limit = Math.min(args.limit ?? GET_PAGE_LIMIT, GET_PAGE_LIMIT);
+    const limit = args.limit ?? -1;
     const rows = db.query(
       `SELECT id, meta FROM vec_docs WHERE ${clauses.join(' AND ')} ORDER BY rowid LIMIT ? OFFSET ?`,
     ).all(...params, limit, args.offset ?? 0) as Array<{ id: string; meta: string }>;
@@ -314,7 +315,6 @@ export class NativeVectorStore {
   }
 
   private async query(args: QueryArgs) {
-    const db = this.open();
     const limit = Math.max(1, Math.floor(args.n_results ?? 10));
     if (!this.isReady(args.collection_name)) {
       if (!this.warnedNotReady) {
@@ -328,7 +328,12 @@ export class NativeVectorStore {
     const queryVector = embedded[0];
     if (!queryVector) return { ids: [[]], documents: [[]], metadatas: [[]], distances: [[]] };
 
-    const best = await this.nearest(args.collection_name, args.where, quantize(queryVector), limit);
+    return this.searchVectors(args.collection_name, args.where, queryVector, limit);
+  }
+
+  private async searchVectors(collection: string, filter: unknown, queryVector: Float32Array, limit: number) {
+    const db = this.open();
+    const best = await this.nearest(collection, filter, quantize(queryVector), limit);
 
     const found = new Map<number, { id: string; meta: string }>();
     for (let start = 0; start < best.length; start += 500) {
