@@ -595,7 +595,34 @@ export function makeIDETask(ideId: string, summary: InstallSummary, dshProfile?:
       };
     }
 
-    case 'copilot-cli':
+    case 'copilot-cli': {
+      return {
+        title: 'Copilot CLI: installing hooks + MCP',
+        task: async (message) => {
+          message('Loading MCP installer…');
+          const { MCP_IDE_INSTALLERS } = await import('../../services/integrations/McpIntegrations.js');
+          const mcpInstaller = MCP_IDE_INSTALLERS['copilot-cli'];
+          if (!mcpInstaller) {
+            return `Copilot CLI: MCP installer not found ${styleText('yellow', '!')}`;
+          }
+          message('Installing Copilot CLI hooks…');
+          const { installCopilotCliHooks } = await import('../../services/integrations/CopilotCliHooksInstaller.js');
+          const { result: hooksResult, output: hooksOutput } = await bufferConsole(async () => installCopilotCliHooks());
+          if (hooksResult !== 0) {
+            recordFailure('Copilot CLI: hook installation failed', hooksOutput);
+            return `Copilot CLI: hook installation failed ${styleText('red', 'FAIL')}`;
+          }
+          message('Configuring Copilot CLI MCP…');
+          const { result: mcpResult, output: mcpOutput } = await bufferConsole(() => mcpInstaller());
+          if (mcpResult !== 0) {
+            recordFailure('Copilot CLI: MCP integration failed', mcpOutput);
+            return `Copilot CLI: hooks installed; MCP integration failed ${styleText('red', 'FAIL')}`;
+          }
+          return `Copilot CLI: hooks + MCP installed ${styleText('green', 'OK')}`;
+        },
+      };
+    }
+
     case 'goose':
     case 'roo-code':
     case 'warp': {

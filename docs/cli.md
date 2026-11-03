@@ -116,6 +116,7 @@ These aliases map to an identifier: `claude` to `claude-code`; `t3` and `t3-code
 | `pi` | Manage the Pi extension. | 5.29 |
 | `grok` | Manage hooks and MCP search for Grok Build. | 5.30 |
 | `muse` | Manage hooks and MCP search for Muse Code. | 5.31 |
+| `copilot-cli` | Manage hooks for Copilot CLI. | 5.31.1 |
 
 ## 5. Command reference
 
@@ -955,7 +956,7 @@ npx memindex hook <platform> <event>
 
 | Name | Type | Required | Default | Constraints |
 |---|---|---|---|---|
-| `<platform>` | string | Yes | None | `claude-code` (or `claude`), `codex`, `cursor`, `kimi`, `grok`, `muse`, `windsurf`, `antigravity-cli` (or `antigravity`), `raw`. An unknown value is handled as `raw`. |
+| `<platform>` | string | Yes | None | `claude-code` (or `claude`), `codex`, `cursor`, `kimi`, `grok`, `muse`, `copilot-cli`, `windsurf`, `antigravity-cli` (or `antigravity`), `raw`. An unknown value is handled as `raw`. |
 | `<event>` | string | Yes | None | `context`, `session-init`, `session-init-context`, `observation`, `summarize`, `session-end`, `user-message`, `file-edit`, `file-context`, `subagent-context`. An unknown event does nothing and succeeds. |
 
 **Behavior:**
@@ -1654,6 +1655,36 @@ The settings file is `$XDG_CONFIG_HOME/muse/settings.json`, or `~/.config/muse/s
 
 **Related:** [Muse Code setup](public/muse-code/setup.mdx), [verified contract and live-session checks](muse-code-contract.md), 5.1.
 
+### 5.31.1 copilot-cli
+
+**Name:** `copilot-cli`
+
+**Synopsis:** Manages the Copilot CLI hooks file. `npx memindex install --ide copilot-cli` installs these hooks and the MCP server together.
+
+**Syntax:**
+
+```sh
+npx memindex copilot-cli install|status|uninstall
+```
+
+The hooks file is `$COPILOT_HOME/hooks/memindex.json`, or `~/.copilot/hooks/memindex.json` when `COPILOT_HOME` is not set. MemIndex owns this file outright; Copilot CLI loads every `*.json` file in that folder.
+
+**Behavior:**
+
+1. `install`: write six hooks: `sessionStart` for context, `userPromptSubmitted` for session initialization, `postToolUse` and `postToolUseFailure` for tool capture, `agentStop` for summary and `sessionEnd` for session completion. Each entry carries a `bash` and a `powershell` command and a 120-second timeout.
+2. `status`: exit 0 only when the file matches what `install` would write.
+3. `uninstall`: delete the file. Preserve MemIndex data.
+
+**Output:** Installation, status or removal lines naming the hooks file.
+
+**Errors:** A missing runtime script, unreadable JSON, or an existing `memindex.json` that is not MemIndex's own makes `install` fail with exit 1 and leaves the file untouched. `uninstall` refuses the same foreign file. No or unknown subcommand prints usage and exits 1.
+
+**Side effects:** Writes one file. Restart Copilot CLI after a change.
+
+**Security:** Hook commands use the installed runtime paths, quoted for each shell.
+
+**Related:** 5.1.
+
 ### 5.32 sync
 
 **Name:** `sync`
@@ -1724,3 +1755,4 @@ npx memindex sync disconnect
 | 5.29 | `src/services/integrations/PiInstaller.ts` |
 | 5.30 | `src/services/integrations/GrokHooksInstaller.ts`, `src/servers/mcp-server.ts` |
 | 5.31 | `src/services/integrations/MuseHooksInstaller.ts`, `src/shared/muse-paths.ts` |
+| 5.31.1 | `src/services/integrations/CopilotCliHooksInstaller.ts`, `src/shared/copilot-paths.ts` |

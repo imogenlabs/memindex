@@ -1825,8 +1825,9 @@ Shared search parameters:
 - **Behavior:**
   1. The worker resolves the projects and checks the exclusion list.
   2. The worker prepends work state unless `MEMINDEX_WORK_STATE_ENABLED` is `false`.
-  3. The worker shows a welcome hint when `MEMINDEX_WELCOME_HINT_ENABLED` is `true` (default) and the project has no observations.
-  4. The worker records the render in the context cache, unless `full` is set.
+  3. The worker adds notes saved under the project `global`, whatever folder the session starts in. They take at most a quarter of the `MEMINDEX_CONTEXT_OBSERVATIONS` slots (at least one when there are two or more), newest first, and the current project keeps the rest. Global notes ignore the platform source filter, so every agent sees them.
+  4. The worker shows a welcome hint when `MEMINDEX_WELCOME_HINT_ENABLED` is `true` (default) and the project has no observations.
+  5. The worker records the render in the context cache, unless `full` is set. The cached file carries a fingerprint of the context settings and of the stored notes it was rendered from; the hook ignores a file whose fingerprint no longer matches.
 - **Output:** `text/plain`.
 - **Errors:**
 

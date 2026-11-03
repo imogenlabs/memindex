@@ -59,6 +59,7 @@ ${styleText('bold', 'Runtime Commands')} (requires Bun, delegates to installed p
   ${styleText('cyan', 'npx memindex kimi install|status|uninstall')}   Manage Kimi Code CLI hooks + MCP config
   ${styleText('cyan', 'npx memindex grok install|status|uninstall')}   Manage Grok Build hooks + MCP config
   ${styleText('cyan', 'npx memindex muse install|status|uninstall')}   Manage Muse Code hooks + MCP config
+  ${styleText('cyan', 'npx memindex copilot-cli install|status|uninstall')}   Manage Copilot CLI hooks
   ${styleText('cyan', 'npx memindex t3code status|uninstall [--settings <path>]')}   Inspect or disable T3 Code provider plugins
   ${styleText('cyan', 'npx memindex pi install|status|uninstall')}   Manage the native Pi extension
 
@@ -253,6 +254,15 @@ async function main(): Promise<void> {
     case 'kimi': {
       const { handleKimiCommand } = await import('../services/integrations/KimiHooksInstaller.js');
       const exitCode = await handleKimiCommand(args[1]?.toLowerCase(), args.slice(2));
+      if (typeof exitCode === 'number') {
+        process.exit(exitCode);
+      }
+      break;
+    }
+
+    case 'copilot-cli': {
+      const { handleCopilotCliCommand } = await import('../services/integrations/CopilotCliHooksInstaller.js');
+      const exitCode = await handleCopilotCliCommand(args[1]?.toLowerCase(), args.slice(2));
       if (typeof exitCode === 'number') {
         process.exit(exitCode);
       }

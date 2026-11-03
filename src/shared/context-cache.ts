@@ -6,6 +6,7 @@ import { writeJsonFileAtomic } from './atomic-json.js';
 import { formatHeaderDateTime } from './timeline-formatting.js';
 import { describeDuration } from './observer-health.js';
 import { logger } from '../utils/logger.js';
+import { currentContextFreshness } from './context-freshness.js';
 
 export const CONTEXT_CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
@@ -88,10 +89,18 @@ export interface CachedContextFile {
   renderedAtEpochMs: number;
   keys: ContextCacheKeys;
   placeholderNonce: string;
+  freshness?: string;
 }
 
-export function writeContextCache(keys: ContextCacheKeys, body: string, renderedAtEpochMs: number): void {
-  const file: CachedContextFile = { body, renderedAtEpochMs, keys, placeholderNonce: CONTEXT_PLACEHOLDER_NONCE };
+/** `freshness` is what the render started from; omit it only when nothing could have changed since. */
+export function writeContextCache(keys: ContextCacheKeys, body: string, renderedAtEpochMs: number, freshness?: string): void {
+  const file: CachedContextFile = {
+    body,
+    renderedAtEpochMs,
+    keys,
+    placeholderNonce: CONTEXT_PLACEHOLDER_NONCE,
+    freshness: freshness ?? currentContextFreshness(keys.projects),
+  };
   writeJsonFileAtomic(contextCacheFilePath(keys), file);
 }
 
@@ -121,6 +130,10 @@ export function readContextCache(keys: ContextCacheKeys, nowEpochMs: number): Ca
       filePath,
       renderedAtEpochMs: parsed.renderedAtEpochMs,
     });
+    return null;
+  }
+  if (parsed.freshness !== currentContextFreshness(keys.projects)) {
+    logger.debug('HOOK', 'Context cache rendered before the settings or notes changed; using the live path', { filePath });
     return null;
   }
   if (contextCacheVariantId(parsed.keys) !== contextCacheVariantId(keys)) {
