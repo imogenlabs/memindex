@@ -188,6 +188,12 @@ const ANTIGRAVITY_TYPE_TO_ROLE: Record<string, 'user' | 'assistant'> = {
   PLANNER_RESPONSE: 'assistant',
 };
 
+// Copilot CLI session events: {"type":"assistant.message","data":{"content":"..."}}
+const COPILOT_TYPE_TO_ROLE: Record<string, 'user' | 'assistant'> = {
+  'user.message': 'user',
+  'assistant.message': 'assistant',
+};
+
 function contentToText(msgContent: unknown): string | null {
   if (typeof msgContent === 'string') return msgContent;
   if (Array.isArray(msgContent)) {
@@ -269,7 +275,8 @@ export function findLastMessageInJsonl(
     const antigravityRole = typeof line.type === 'string'
       ? ANTIGRAVITY_TYPE_TO_ROLE[line.type]
       : undefined;
-    const lineRole = kimiRole ?? antigravityRole ?? line.type ?? line.role;
+    const copilotRole = typeof line.type === 'string' ? COPILOT_TYPE_TO_ROLE[line.type] : undefined;
+    const lineRole = kimiRole ?? antigravityRole ?? copilotRole ?? line.type ?? line.role;
     if (lineRole !== role) continue;
     foundMatchingRole = true;
 
@@ -277,6 +284,8 @@ export function findLastMessageInJsonl(
     let msgContent: unknown;
     if (kimiRole !== undefined) {
       text = kimiWireText(line, role);
+    } else if (copilotRole !== undefined) {
+      text = typeof line.data?.content === 'string' ? line.data.content : '';
     } else {
       msgContent = antigravityRole !== undefined ? line.content : line.message?.content;
       if (msgContent === undefined || msgContent === null) continue;

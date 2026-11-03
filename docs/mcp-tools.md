@@ -541,7 +541,7 @@ Each entry follows one template. In every tool, a parameter that the entry does 
 |---|---|---|---|---|
 | `text` | string | Yes | None | Not empty after trimming. |
 | `title` | string | No | The first 60 characters of the text, plus `...` if the text is longer | A short title. |
-| `project` | string | No | The primary project key of the checkout | The project that receives the note. |
+| `project` | string | No | The primary project key of the checkout | The project that receives the note. The project `global` is recalled at the start of every session, in any folder. |
 | `metadata` | object | No | None | Free-form. `metadata.project` also names the project. `metadata.platformSource` sets the platform. `metadata.sourceFingerprint` identifies the source for replay detection. |
 
 - **Behavior:**

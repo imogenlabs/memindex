@@ -5,6 +5,7 @@ import type { Database } from 'bun:sqlite';
 import { logger } from '../../utils/logger.js';
 import { SYSTEM_REMINDER_REGEX } from '../../utils/tag-stripping.js';
 import { CLAUDE_CONFIG_DIR } from '../../shared/paths.js';
+import { GLOBAL_PROJECT } from '../../shared/global-project.js';
 import { mainAgentRowSql } from '../../shared/subagent-predicate.js';
 import { poolSize, rankByStrength } from '../reinforcement/rank.js';
 import type {
@@ -82,6 +83,45 @@ export function queryObservationsMulti(
     withReinforcementDates: alpha > 0,
   });
   return rankByStrength(pool, config.totalObservationCount, alpha);
+}
+
+/**
+ * Newest notes saved under the global project. They are manual saves with no
+ * concepts, so the type/concept filter would drop every one of them, and they
+ * belong to every agent, so the platform filter is skipped too.
+ */
+export function queryGlobalObservations(
+  db: DatabaseOwner,
+  config: ContextConfig,
+  limit: number,
+  excludeSubagents: boolean,
+): LocalObservation[] {
+  if (limit <= 0) return [];
+  return queryObservationsNewest(db, config, {
+    limit,
+    projects: [GLOBAL_PROJECT],
+    includeManualSaves: true,
+    excludeSubagents,
+  });
+}
+
+/**
+ * Project notes first, one global note after every three, each list newest first.
+ * The context budget trims from the end, so a trimmed panel keeps the same
+ * project/global split instead of whichever side happens to be newer.
+ */
+export function mergeByShare(projectNotes: LocalObservation[], globalNotes: LocalObservation[]): LocalObservation[] {
+  const projectIds = new Set(projectNotes.map(note => note.id));
+  const globals = globalNotes.filter(note => !projectIds.has(note.id));
+  if (globals.length === 0) return projectNotes;
+  const merged: LocalObservation[] = [];
+  let p = 0;
+  let g = 0;
+  while (p < projectNotes.length || g < globals.length) {
+    for (let take = 0; take < 3 && p < projectNotes.length; take++) merged.push(projectNotes[p++]);
+    if (g < globals.length) merged.push(globals[g++]);
+  }
+  return merged;
 }
 
 export function queryObservationsNewest(

@@ -165,7 +165,7 @@ describe('context database ownership', () => {
       for (const [index, render] of result.renders.entries()) {
         expect(render.text).toContain('NATIVE_READONLY_RECORD');
         expect(render.text).toContain('ADOPTED_READONLY_RECORD');
-        expect(render.queries).toBe((index + 1) * 3);
+        expect(render.queries).toBe((index + 1) * 4);
         expect(render.unfinalized).toBe(0);
       }
     } finally {
