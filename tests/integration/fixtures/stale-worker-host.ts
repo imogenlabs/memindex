@@ -1,6 +1,7 @@
 import http from 'http';
 import fs from 'fs';
 import { ChromaMcpManager } from '../../../src/services/sync/ChromaMcpManager.js';
+import { forceBuiltInVectorSearchForTesting } from '../../../src/services/sync/native-vector/backend.js';
 import { getSupervisor } from '../../../src/supervisor/index.js';
 import { captureProcessStartToken } from '../../../src/supervisor/process-registry.js';
 import { getWorkerPort, getWorkerHost } from '../../../src/shared/worker-utils.js';
@@ -16,6 +17,7 @@ async function main(): Promise<void> {
   const port = getWorkerPort();
   const host = getWorkerHost();
 
+  forceBuiltInVectorSearchForTesting(false);
   const manager = ChromaMcpManager.getInstance();
   const collection = `recycle_fixture_${Date.now()}`;
   await manager.callTool('chroma_create_collection', { collection_name: collection });

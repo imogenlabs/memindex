@@ -1,6 +1,7 @@
 
 import { describe, it, expect, beforeEach, afterEach, beforeAll, afterAll, spyOn } from 'bun:test';
 import { logger } from '../../src/utils/logger.js';
+import { forceBuiltInVectorSearchForTesting } from '../../src/services/sync/native-vector/backend.js';
 import path from 'path';
 import os from 'os';
 import fs from 'fs';
@@ -33,6 +34,7 @@ describe('ChromaSync Vector Sync Integration', () => {
   const testVectorDbDir = path.join(os.tmpdir(), `chroma-test-${Date.now()}`);
 
   beforeAll(async () => {
+    forceBuiltInVectorSearchForTesting(false);
     const check = await checkChromaAvailability();
     chromaAvailable = check.available;
     skipReason = check.reason;
@@ -43,6 +45,7 @@ describe('ChromaSync Vector Sync Integration', () => {
   });
 
   afterAll(async () => {
+    forceBuiltInVectorSearchForTesting(null);
     try {
       if (fs.existsSync(testVectorDbDir)) {
         fs.rmSync(testVectorDbDir, { recursive: true, force: true });
