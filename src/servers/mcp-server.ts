@@ -421,6 +421,7 @@ async function handleSessionStartContext(
       ...(args.platformSource !== undefined ? { platformSource: normalizeMcpPlatformSource(args.platformSource) } : {}),
       ...(args.full !== undefined ? { full: args.full } : {}),
       ...(args.colors !== undefined ? { colors: args.colors } : {}),
+      ...callerBranch(),
     },
     text: true,
   });

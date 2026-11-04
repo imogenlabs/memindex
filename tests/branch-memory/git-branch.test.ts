@@ -167,5 +167,9 @@ describe('with a real repository', () => {
     expect(result?.merged).toContain('feature/done');
     expect(result?.merged).not.toContain('feature/fresh');
     expect(result?.merged).not.toContain('main');
+
+    const onlyPinned = await mergedBranches(repo, ['feature/done', 'feature/fresh']);
+    expect(onlyPinned?.merged).toEqual(['feature/done']);
+    expect((await mergedBranches(repo, ['fix/unrelated']))?.merged).toEqual([]);
   });
 });

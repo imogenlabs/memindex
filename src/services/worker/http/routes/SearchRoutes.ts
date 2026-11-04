@@ -29,7 +29,7 @@ interface ContextInjectRender {
 }
 import { buildWorkStateContextSection } from '../../../context/sections/WorkStateRenderer.js';
 import { isWorkStateEnabled } from '../../../../shared/work-state-setting.js';
-import { currentBranch } from '../../../../shared/git-branch.js';
+import { BRANCH_NAME_MAX_LENGTH, currentBranch } from '../../../../shared/git-branch.js';
 import { hasBranchScopedPins, promoteMergedBranchPins } from '../../branch-promotion.js';
 import { SettingsDefaultsManager } from '../../../../shared/SettingsDefaultsManager.js';
 import { getViewerBaseUrl } from '../../../../shared/worker-utils.js';
@@ -338,7 +338,8 @@ export class SearchRoutes extends BaseRouteHandler {
     const full = req.query.full === 'true';
     const platformSource = this.getOptionalPlatformSourceFromRequest(req);
     const source = SearchRoutes.sessionSourceFrom(req.query.source);
-    const branch = this.branchMemoryEnabled() && hostCwd.trim() ? currentBranch(hostCwd) : null;
+    const requestedBranch = typeof req.query.branch === 'string' && req.query.branch.trim() ? req.query.branch.trim().slice(0, BRANCH_NAME_MAX_LENGTH) : null;
+    const branch = !this.branchMemoryEnabled() ? null : requestedBranch ?? (hostCwd.trim() ? currentBranch(hostCwd) : null);
 
     if (!projectsParam) {
       this.badRequest(res, 'Project(s) parameter is required');

@@ -187,7 +187,7 @@ async function hasMovedSinceCreation(cwd: string, branch: string, tipSha: string
  * also after the default branch moves on; it only counts once its tip differs from the
  * commit it was created at.
  */
-export async function mergedBranches(cwd: string): Promise<{ defaultBranch: string; merged: string[] } | null> {
+export async function mergedBranches(cwd: string, only?: string[]): Promise<{ defaultBranch: string; merged: string[] } | null> {
   const base = await defaultBranch(cwd);
   if (!base) return null;
   const listed = await gitRun(cwd, ['branch', '--merged', base, '--format=%(refname:short)'], 5_000);
@@ -195,8 +195,9 @@ export async function mergedBranches(cwd: string): Promise<{ defaultBranch: stri
 
   const baseSha = await refSha(cwd, base);
   const merged: string[] = [];
+  const wanted = only ? new Set(only) : null;
   for (const name of listed.stdout.split('\n').map(line => line.trim()).filter(Boolean)) {
-    if (name === base) continue;
+    if (name === base || (wanted && !wanted.has(name))) continue;
     const sha = await refSha(cwd, name);
     if (!sha || !(await hasMovedSinceCreation(cwd, name, sha, baseSha))) continue;
     merged.push(name);
