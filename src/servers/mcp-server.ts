@@ -55,7 +55,7 @@ import { progressiveSearchToolError } from '../shared/progressive-search.js';
 import { formatMcpPayload, formatWorkerMcpResponse, mcpTextResult, workerFailureText, serverFailureText, type McpTextPurpose } from './mcp-text-format.js';
 import { grokStartupInstructions } from './grok-startup-context.js';
 import { currentBranch } from '../shared/git-branch.js';
-import { branchMemoryEnabled } from '../shared/event-branch.js';
+import { branchMemoryEnabled, sendBranchToHosting } from '../shared/event-branch.js';
 
 function workspaceDir(): string {
   return process.env.CLAUDE_PROJECT_DIR?.trim() || process.cwd();
@@ -320,7 +320,7 @@ const handleObservationRecordEvent = wrapHandler('observation_record_event', asy
 });
 
 function callerBranch(): { branch?: string } {
-  const branch = branchMemoryEnabled() ? currentBranch(workspaceDir()) : null;
+  const branch = sendBranchToHosting() ? currentBranch(workspaceDir()) : null;
   return branch ? { branch } : {};
 }
 
@@ -505,7 +505,7 @@ async function handlePinMemory(args: any) {
     ? null
     : typeof args?.branch === 'string' && args.branch.trim() ? args.branch.trim() : currentBranch(workspaceDir());
   try {
-    const { ok, json } = await pinRequest('POST', '/api/pins', { observationId: id, branch, ...(typeof args?.why === 'string' ? { why: args.why } : {}) });
+    const { ok, json } = await pinRequest('POST', '/api/pins', { observationId: id, branch, cwd: workspaceDir(), ...(typeof args?.why === 'string' ? { why: args.why } : {}) });
     if (!ok) return mcpTextResult(`Could not pin #${id}: ${json?.message ?? json?.error ?? 'the worker refused the request'}`, true);
     const scope = branch === null ? 'for the whole project' : `on branch ${branch}`;
     return mcpTextResult(`${json.created ? 'Pinned' : 'Already pinned'} #${id} ${scope}.${json.pin?.why ? ` Why: ${json.pin.why}` : ''}`);
@@ -518,9 +518,16 @@ async function handleUnpinMemory(args: any) {
   if (selectRuntime() === 'server') return mcpTextResult(PIN_UNAVAILABLE_ON_SERVER, true);
   const id = noteId(args);
   if (id === null) return mcpTextResult('unpin_memory needs the numeric id of a note.', true);
-  const branch = typeof args?.branch === 'string' && args.branch.trim() ? `?branch=${encodeURIComponent(args.branch.trim())}` : '';
+  let selector: string;
+  if (args?.all === true) selector = 'all=true';
+  else if (args?.projectWide === true) selector = 'projectWide=true';
+  else {
+    const branch = typeof args?.branch === 'string' && args.branch.trim() ? args.branch.trim() : currentBranch(workspaceDir());
+    if (!branch) return mcpTextResult('unpin_memory could not tell which branch to unpin. Pass branch, projectWide or all.', true);
+    selector = `branch=${encodeURIComponent(branch)}`;
+  }
   try {
-    const { ok, json } = await pinRequest('DELETE', `/api/pins/${id}${branch}`);
+    const { ok, json } = await pinRequest('DELETE', `/api/pins/${id}?${selector}`);
     if (!ok) return mcpTextResult(`Could not unpin #${id}: ${json?.message ?? json?.error ?? 'the worker refused the request'}`, true);
     return mcpTextResult(json.removed > 0 ? `Unpinned #${id}.` : `#${id} had no matching pin.`);
   } catch (error) {
@@ -609,12 +616,14 @@ const tools = [
   },
   {
     name: 'unpin_memory',
-    description: 'Remove a pin from a note. Without branch, every pin on the note goes; with branch, only the pin scoped to that branch. Worker runtime only.',
+    description: 'Remove a pin from a note. By default removes the pin on the current git branch; pass branch for another branch, projectWide for the project-wide pin, or all to remove every pin on the note. Worker runtime only.',
     inputSchema: {
       type: 'object',
       properties: {
         id: { type: 'integer', minimum: 1, description: 'Note id to unpin.' },
         branch: { type: 'string', description: 'Remove only the pin scoped to this branch.' },
+        projectWide: { type: 'boolean', description: 'Remove the project-wide pin.' },
+        all: { type: 'boolean', description: 'Remove every pin on the note, on any branch.' },
       },
       required: ['id'],
       additionalProperties: false,

@@ -67,6 +67,8 @@ export interface PanelPin {
   title: string | null;
   why: string | null;
   shared: boolean;
+  /** The branch this pin was made on when that branch no longer exists. */
+  gone?: string;
 }
 
 export interface BranchPanel {

@@ -1,7 +1,9 @@
 import { emitContextInvalidation } from '../../shared/context-invalidation.js';
 import { Database, type SQLQueryBindings, type Statement } from 'bun:sqlite';
 import { createHash, randomUUID } from 'crypto';
-import { DATA_DIR, DB_PATH, ensureDir, OBSERVER_SESSIONS_PROJECT, USER_SETTINGS_PATH } from '../../shared/paths.js';
+import path from 'path';
+import { SnapshotService } from '../infrastructure/SnapshotService.js';
+import { DATA_DIR, DB_FILENAME, DB_PATH, ensureDir, OBSERVER_SESSIONS_PROJECT, USER_SETTINGS_PATH } from '../../shared/paths.js';
 import { logger } from '../../utils/logger.js';
 import type { ProjectKeySource } from '../../utils/project-name.js';
 import { projectReadKeys, projectScopeSql, scopedProjects } from './project-read-keys.js';
@@ -55,7 +57,7 @@ import { isSubagentEvent } from '../../shared/subagent-predicate.js';
 import { findRecentDuplicateUserPrompt as findRecentDuplicateUserPromptRecord } from './prompts/get.js';
 import { normalizeStoredPromptText, MEDIA_PROMPT_PLACEHOLDER } from './prompt-storage.js';
 import { stripMemoryTags } from '../../utils/tag-stripping.js';
-import { applySqliteConnectionPragmas, assertSchemaWriterCompatible, claimSchemaWriter, LATEST_SCHEMA_VERSION } from './connection.js';
+import { applySqliteConnectionPragmas, assertSchemaWriterCompatible, BASE_SCHEMA_VERSION, claimSchemaWriter, LATEST_SCHEMA_VERSION, readSchemaWriterStamp } from './connection.js';
 import { streamRows } from './stream-rows.js';
 import { OBSERVATIONS_FTS_TRIGGERS_SQL, SESSION_SUMMARIES_FTS_TRIGGERS_SQL } from './SessionSearch.js';
 import {
@@ -195,7 +197,10 @@ export class SessionStore {
 
     applySqliteConnectionPragmas(this.db);
 
-    claimSchemaWriter(this.db, LATEST_SCHEMA_VERSION);
+    const snapshotBeforeBranchSchema = readSchemaWriterStamp(this.db) < LATEST_SCHEMA_VERSION;
+    if (snapshotBeforeBranchSchema && typeof dbPathOrDb === 'string') this.snapshotBeforeBranchSchema(dbPathOrDb);
+
+    claimSchemaWriter(this.db, BASE_SCHEMA_VERSION);
 
     this.initializeSchema();
 
@@ -249,8 +254,7 @@ export class SessionStore {
     this.ensureProjectRecencyIndexes();
     this.ensureMergedIntoProjectCoveringIndexes();
     this.ensureNativePromptIdentity();
-    this.ensureObservationBranchColumn();
-    this.ensurePinsTables();
+    this.migrateBranchSchema();
   }
 
   private ensureNativePromptIdentity(): void {
@@ -1804,14 +1808,37 @@ export class SessionStore {
     this.db.prepare('INSERT OR IGNORE INTO schema_versions (version, applied_at) VALUES (?, ?)').run(61, new Date().toISOString());
   }
 
-  private ensureObservationBranchColumn(): void {
-    createBranchColumn(this.db);
-    this.db.prepare('INSERT OR IGNORE INTO schema_versions (version, applied_at) VALUES (?, ?)').run(67, new Date().toISOString());
+  /**
+   * Adds the branch column and the pin tables (schema v67 and v68) in one transaction and
+   * only then raises the writer stamp. If any step throws, everything rolls back and the
+   * database stays at its old stamp, so the previous release can still open it.
+   */
+  private migrateBranchSchema(): void {
+    this.db.transaction(() => {
+      createBranchColumn(this.db);
+      createPinsSchema(this.db);
+      const insertVersion = this.db.prepare('INSERT OR IGNORE INTO schema_versions (version, applied_at) VALUES (?, ?)');
+      try {
+        const appliedAt = new Date().toISOString();
+        insertVersion.run(67, appliedAt);
+        insertVersion.run(68, appliedAt);
+      } finally {
+        insertVersion.finalize();
+      }
+      if (readSchemaWriterStamp(this.db) < LATEST_SCHEMA_VERSION) this.db.run(`PRAGMA user_version = ${LATEST_SCHEMA_VERSION}`);
+    }).immediate();
   }
 
-  private ensurePinsTables(): void {
-    createPinsSchema(this.db);
-    this.db.prepare('INSERT OR IGNORE INTO schema_versions (version, applied_at) VALUES (?, ?)').run(68, new Date().toISOString());
+  /** A copy of the memory file taken before the first v67/v68 migration touches it. */
+  private snapshotBeforeBranchSchema(dbPath: string): void {
+    if (dbPath === ':memory:' || path.basename(dbPath) !== DB_FILENAME) return;
+    try {
+      const hasMemory = this.db.prepare("SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'observations'").get();
+      if (!hasMemory) return;
+      new SnapshotService({ dataDir: path.dirname(path.resolve(dbPath)), enabled: true }).takeSnapshot();
+    } catch (error) {
+      logger.warn('DB', 'Could not snapshot memory before the branch schema migration; continuing', {}, error instanceof Error ? error : new Error(String(error)));
+    }
   }
 
   private ensureProjectRecencyIndexes(): void {

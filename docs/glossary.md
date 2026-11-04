@@ -70,7 +70,7 @@ This glossary defines each term that the other documents in this folder use. A t
 | NDJSON | Newline-delimited JSON. One JSON value on each line. | features.md |
 | Observation | One stored note about work an agent did in a session. It has a type, a title, facts and a narrative. A model writes most observations from captured events. A client MAY write one directly. | cli.md, features.md, hooks-and-integrations.md, mcp-tools.md, memory-pipeline.md |
 | Observer | The model conversation that reads captured tool calls and writes observations about them. | features.md, memory-pipeline.md |
-| Pin | A note kept at the top of the session-start panel, on one git branch or for the whole project, with an optional one-line reason. A pin on a merged branch becomes project-wide. | mcp-tools.md |
+| Pin | A note kept at the top of the session-start panel, on one git branch or for the whole project, with an optional one-line reason. A pin on a merged branch becomes project-wide (and can be put back with `unpromote`); a pin whose branch was deleted stays listed as gone. | mcp-tools.md |
 | Platform source | The name of the agent that produced a record, for example `claude`, `codex` or `cursor`. | features.md, hooks-and-integrations.md, mcp-tools.md |
 | plugin | The MemIndex package that Claude Code loads. The installer copies it to the plugin directory. | cli.md |
 | Priming | Starting a model session that holds the text of a corpus. | mcp-tools.md |

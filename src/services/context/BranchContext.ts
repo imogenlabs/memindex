@@ -21,6 +21,7 @@ export function readBranchPanel(db: Database, projects: string[], branch: string
         title: pin.title,
         why: pin.why,
         shared: pin.scope === 'project',
+        ...(pin.scope === 'orphaned' && pin.branch ? { gone: pin.branch } : {}),
       })),
     };
   } catch (error) {

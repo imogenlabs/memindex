@@ -2485,12 +2485,13 @@ Notes record the git branch they were written on. A pin keeps a note at the top 
 | observationId | integer | Yes | None | The id of an existing note. |
 | branch | string or null | No | null | At most 255 characters. Null or absent pins for the whole project. |
 | why | string or null | No | None | One line. Line breaks become spaces. At most 200 characters after trimming. |
+| cwd | string | No | None | Absolute folder of the session. The worker records which repository it belongs to; a pin without it is never promoted automatically. |
 
 The schema is strict. An unknown field causes a validation error.
 
 - **Behavior:**
   1. The worker finds the note and takes the project from it.
-  2. If the note is already pinned in that scope, the worker updates the reason when one is given and reports `created: false`.
+  2. The row is inserted with `INSERT ... ON CONFLICT DO NOTHING` semantics. If the note is already pinned in that scope, the worker updates the reason when one is given and reports `created: false`; two requests at once never produce an error.
   3. The worker tells the session-start cache that the project changed.
 - **Output:** `{"success":true,"created":boolean,"pin":{"id","observationId","project","branch","why","createdAtEpoch"}}`.
 - **Errors:**
@@ -2511,13 +2512,15 @@ The schema is strict. An unknown field causes a validation error.
 
 - **Name:** `DELETE /api/pins/:observationId`
 - **Synopsis:** Removes the pins on a note.
-- **Syntax:** `DELETE /api/pins/:observationId[?branch=<name>]`
+- **Syntax:** `DELETE /api/pins/:observationId?branch=<name>` or `?projectWide=true` or `?all=true`
 - **Parameters:**
 
 | Name | Type | Required | Default | Constraints |
 |------|------|----------|---------|-------------|
 | observationId | integer | Yes | None | In the path. |
-| branch | string | No | None | In the query. Without it every pin on the note goes; with it only the pin scoped to that branch. |
+| branch | string | One of three | None | In the query. Removes only the pin scoped to that branch. A blank value is a 400. |
+| projectWide | boolean | One of three | None | `true` removes only the project-wide pin. |
+| all | boolean | One of three | None | `true` removes every pin on the note. |
 
 - **Behavior:** The worker deletes the matching pins and tells the session-start cache.
 - **Output:** `{"success":true,"removed":number}`.
@@ -2526,6 +2529,7 @@ The schema is strict. An unknown field causes a validation error.
 | Condition | Result |
 |-----------|--------|
 | Id is not a whole number | 400 |
+| No target, a blank branch, or more than one target | 400 |
 | Secret missing | 401 |
 
 - **Side effects:** Rows removed from `memory_pins`.
@@ -2545,7 +2549,7 @@ The schema is strict. An unknown field causes a validation error.
 | project | string | Yes | None | Or `projects`, a comma-separated list. |
 | branch | string | No | None | Pins scoped to this branch come first, then the project-wide pins. |
 
-- **Output:** `{"pins":[{"id","observationId","project","branch","why","createdAtEpoch","type","title","scope"}]}`. `scope` is `branch` or `project`.
+- **Output:** `{"pins":[{"id","observationId","project","branch","why","createdAtEpoch","type","title","scope"}]}`. `scope` is `branch`, `project` or `orphaned` (the pin's branch no longer exists).
 - **Errors:**
 
 | Condition | Result |
@@ -2557,18 +2561,30 @@ The schema is strict. An unknown field causes a validation error.
 - **Example:** `curl "$WORKER/api/pins?project=shop&branch=feature/payment"`.
 - **Related:** 14.1.
 
-### 14.4 POST /api/branches/backfill
+### 14.4 POST /api/pins/unpromote
+
+- **Name:** `POST /api/pins/unpromote`
+- **Synopsis:** Puts pins that were promoted to the whole project back on their original branch.
+- **Syntax:** `POST /api/pins/unpromote` with `{"projects":["shop"],"branch":"feature/payment"}`
+- **Parameters:** `projects` (array of project names, required), `branch` (string, optional; without it every promoted pin of those projects). The schema is strict.
+- **Output:** `{"success":true,"restored":number}`.
+- **Errors:** Body invalid: 400. Secret missing: 401.
+- **Side effects:** Pins get their branch back; the session-start cache is told.
+- **Security:** Write secret required.
+- **Related:** 14.1.
+
+### 14.5 POST /api/branches/backfill
 
 - **Name:** `POST /api/branches/backfill`
 - **Synopsis:** Tags notes that predate branch tracking.
 - **Syntax:** `POST /api/branches/backfill`
 - **Parameters:** None.
 - **Behavior:**
-  1. For each project that has untagged notes and has not been backfilled, the worker reads the git reflog of the folder each note's session ran in.
-  2. It gives each note the branch that was checked out at the time. A note older than the first checkout, or from a folder that is gone or not in git, stays untagged.
-  3. It marks the project done. Running it again changes nothing.
+  1. For each checkout (project and folder) with untagged notes that is not yet done, the worker reads the git reflog of the folder.
+  2. It gives each note the branch that was checked out at the time. A note older than the first checkout stays untagged.
+  3. It marks the checkout done only when the reflog was read. A missing folder, an unmounted drive, no git program or a git error leaves it pending. Running it again changes nothing for finished checkouts.
   The worker runs this once in the background when it starts.
-- **Output:** `{"success":true,"projects","tagged","left"}`.
+- **Output:** `{"success":true,"projects","tagged","left","pending"}`. `pending` counts checkouts that could not be read and will be retried.
 - **Errors:** None specific.
 - **Side effects:** Sets the `branch` column on untagged notes.
 - **Security:** Write secret required.

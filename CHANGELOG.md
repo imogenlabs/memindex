@@ -5,14 +5,23 @@
 ### Added
 
 - **Memory knows your git branch.** Every new note records the branch it was written on, and the first time the worker starts after the update, earlier notes get a branch from your `git reflog` where one can be found. Notes from the branch you are on rank first in the session-start panel and in search; notes from other branches rank lower and are never hidden.
-- **Pins.** Pin a note so every session start shows it first, with an optional one-line reason: `npx memindex pin <id> --why "..."`, `npx memindex unpin <id>`, or the `pin_memory` and `unpin_memory` tools. A pin belongs to the branch you made it on, or to the whole project with `--project-wide`. When that branch has been merged into your default branch, its pins become project-wide at the next session start.
+- **Pins.** Pin a note so every session start shows it first, with an optional one-line reason: `npx memindex pin <id> --why "..."`, `npx memindex unpin <id>` (this branch's pin; `--project-wide` or `--all` for the others), or the `pin_memory` and `unpin_memory` tools. A pin belongs to the branch you made it on, or to the whole project with `--project-wide`. When that branch has been merged into your default branch, its pins become project-wide at the next session start.
 - **A new session-start panel.** The header now reads `[memindex] recent context · <branch> · <project> · <time>`, followed by how many notes are tagged on the branch and in the project, and a `📌 Pinned on this branch` block with each pin's reason. Notes from another branch carry a `⎇ <branch>` mark.
 - **MemIndex hosting ranks the same way.** Hooks send the branch with each event; the server keeps it with the note, ranks search and session-start context by it, and returns the branch counts. Pins are not on hosting yet.
 - New setting `MEMINDEX_BRANCH_MEMORY_ENABLED` (default `true`).
+- New setting `MEMINDEX_SEND_BRANCH_TO_HOSTING` (default `true`). Set it to `false` to keep branch names on this machine: ranking by branch still works locally, and MemIndex hosting receives no branch.
+- `npx memindex unpromote [--branch <name>]` puts pins that moved to the whole project back on the branch they came from.
+- A pin on a branch that was deleted, or squash-merged and then deleted, stays in the panel marked `[branch gone: <name>]` instead of disappearing.
 
 ### Changed
 
 - The session-start header changed from `# [<project>] recent context, <time>` to the panel header above. Set `MEMINDEX_BRANCH_MEMORY_ENABLED` to `false` to keep the old header.
+- A branch counts as merged only on proof: its last commit is in the default branch and either a merge commit brought it in or it had commits of its own. Pins are promoted only when the folder belongs to the same repository the pin was made in, and the move is recorded so it can be undone.
+- Removing a pin now names what goes. `DELETE /api/pins/:id` with a blank branch, or with nothing, is a 400; `?branch=`, `?projectWide=true` or `?all=true` choose. `unpin_memory` and `npx memindex unpin` default to the current branch.
+- The first-start branch backfill is tracked per checkout and only counts as done when the reflog was read. A folder that is missing or unmounted, or a git error, is retried at the next start.
+- Branch names and pin reasons in the panel are shown as plain quoted text: control characters and new lines are removed and long values are cut.
+- Session start spends at most about 1.5 seconds on git, caches the answer until the default branch moves, and keeps the rendered-panel cache. Without git installed, branch features are off and everything else works.
+- The database moves to schema version 68, stamped only after the whole migration succeeds, and MemIndex takes a snapshot first. A failed migration leaves the database at its old version and openable by the previous release.
 - The database moves to schema version 68. An older MemIndex refuses to open it, so update every machine that shares one data folder.
 
 ## [1.2.0] — Search by meaning without Python, notes for every session

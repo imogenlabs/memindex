@@ -193,6 +193,7 @@ export class ServerClient {
   private readonly baseUrl: string;
   private readonly apiKey: string;
   private readonly timeoutMs: number;
+  private branchRejected = false;
 
   constructor(config: ServerClientConfig) {
     this.baseUrl = stripTrailingSlash(config.serverBaseUrl);
@@ -354,6 +355,12 @@ export class ServerClient {
       );
     }
 
+    const hasBranch = typeof body === 'object' && body !== null && 'branch' in body;
+    if (hasBranch && this.branchRejected) {
+      const { branch: _omitted, ...rest } = body as Record<string, unknown>;
+      body = rest;
+    }
+
     const url = `${this.baseUrl}${path}`;
     const init: RequestInit = {
       method,
@@ -386,6 +393,12 @@ export class ServerClient {
 
     if (!response.ok) {
       const text = await response.text().catch(() => '');
+      // An older server that validates strictly refuses the branch field. Drop it for this
+      // client from now on and retry once, so branch names never break hosting.
+      if (hasBranch && !this.branchRejected && (response.status === 400 || response.status === 422) && /branch/i.test(text)) {
+        this.branchRejected = true;
+        return this.request<T>(method, path, body, options);
+      }
       throw new ServerClientError(
         'http_error',
         `Server ${method} ${path} returned ${response.status}: ${truncate(text, 200)}`,

@@ -6,6 +6,13 @@ export const SQLITE_JOURNAL_SIZE_LIMIT_BYTES = 4194304;
 
 export const LATEST_SCHEMA_VERSION = 68;
 
+/**
+ * What the writer stamp says while the older migrations run. The stamp moves up to
+ * LATEST_SCHEMA_VERSION only inside the transaction that applies the v67/v68 steps, so a
+ * migration that fails leaves the database at 66 and still openable by the previous release.
+ */
+export const BASE_SCHEMA_VERSION = 66;
+
 export function readSchemaWriterStamp(db: Database): number {
   return (db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version;
 }

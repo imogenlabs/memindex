@@ -579,7 +579,7 @@ Each entry follows one template. In every tool, a parameter that the entry does 
 | `branch` | string | No | The current git branch | Pins to this branch instead. |
 | `projectWide` | boolean | No | `false` | Pins for the whole project. Outside a git repository a pin is project-wide anyway. |
 
-- **Behavior:** The tool sends `POST /api/pins` to the worker. A pin on a branch becomes project-wide when the session-start check finds that branch merged into the default branch.
+- **Behavior:** The tool sends `POST /api/pins` to the worker with the folder, so the pin is tied to its repository. A pin on a branch becomes project-wide when the session-start check finds proof that the branch was merged into the default branch in that repository (`npx memindex unpromote` reverses it).
 - **Output:** Text: `Pinned #<id> on branch <branch>.` or `... for the whole project.`, with ` Why: <reason>` when there is one. A pin that already exists reads `Already pinned`.
 - **Errors:** On the `server` runtime the tool returns `Pins are not available on MemIndex hosting yet.` An unknown id, or a reason over 200 characters, returns the worker's refusal.
 - **Side effects:** One row in `memory_pins`.
@@ -589,14 +589,16 @@ Each entry follows one template. In every tool, a parameter that the entry does 
 #### 10.2.1.2 `unpin_memory`
 
 - **Name:** `unpin_memory`
-- **Synopsis:** Removes a pin from a note.
+- **Synopsis:** Removes a pin from a note. By default it removes the pin on the current git branch; it never removes all pins unless `all` is `true`.
 - **Syntax:** `unpin_memory({ "id": 411 })`
 - **Parameters:** The schema sets `additionalProperties` to `false`.
 
 | Name | Type | Required | Default | Constraints |
 |---|---|---|---|---|
 | `id` | integer | Yes | None | The id of a pinned note. |
-| `branch` | string | No | None | Removes only the pin scoped to this branch. Without it every pin on the note goes. |
+| `branch` | string | No | The current git branch | Removes only the pin scoped to this branch. |
+| `projectWide` | boolean | No | `false` | Removes the project-wide pin. |
+| `all` | boolean | No | `false` | Removes every pin on the note. |
 
 - **Output:** Text: `Unpinned #<id>.` or `#<id> had no matching pin.`
 - **Errors:** On the `server` runtime the tool returns `Pins are not available on MemIndex hosting yet.`

@@ -68,6 +68,36 @@ describe('pin routes', () => {
     stop();
   });
 
+  it('removes pins only when told what to remove: a blank branch or no target is a 400 and deletes nothing', async () => {
+    const call = routes();
+    const id = seedNote();
+    await call('POST /api/pins', { body: { observationId: id, branch: null } });
+    await call('POST /api/pins', { body: { observationId: id, branch: 'feature/payment' } });
+    const params = { observationId: String(id) };
+    const count = () => (store!.db.query('SELECT COUNT(*) AS n FROM memory_pins').get() as { n: number }).n;
+
+    expect((await call('DELETE /api/pins/:observationId', { params, query: {} })).status).toBe(400);
+    expect((await call('DELETE /api/pins/:observationId', { params, query: { branch: '' } })).status).toBe(400);
+    expect((await call('DELETE /api/pins/:observationId', { params, query: { branch: '   ' } })).status).toBe(400);
+    expect((await call('DELETE /api/pins/:observationId', { params, query: { branch: 'a', all: 'true' } })).status).toBe(400);
+    expect(count()).toBe(2);
+
+    expect((await call('DELETE /api/pins/:observationId', { params, query: { projectWide: 'true' } })).payload).toEqual({ success: true, removed: 1 });
+    expect(count()).toBe(1);
+    expect((await call('DELETE /api/pins/:observationId', { params, query: { all: 'true' } })).payload).toEqual({ success: true, removed: 1 });
+    expect(count()).toBe(0);
+  });
+
+  it('puts promoted pins back through the unpromote route', async () => {
+    const call = routes();
+    const id = seedNote();
+    await call('POST /api/pins', { body: { observationId: id, branch: 'feature/payment' } });
+    store!.db.run("UPDATE memory_pins SET original_branch = branch, branch = NULL");
+    const restored = await call('POST /api/pins/unpromote', { body: { projects: ['shop'], branch: 'feature/payment' } });
+    expect(restored.payload).toEqual({ success: true, restored: 1 });
+    expect(store!.db.query('SELECT branch FROM memory_pins').get()).toEqual({ branch: 'feature/payment' });
+  });
+
   it('answers 404 for a note that does not exist and 400 for a reason that is too long', async () => {
     const call = routes();
     const id = seedNote();

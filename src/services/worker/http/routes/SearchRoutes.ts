@@ -29,8 +29,8 @@ interface ContextInjectRender {
 }
 import { buildWorkStateContextSection } from '../../../context/sections/WorkStateRenderer.js';
 import { isWorkStateEnabled } from '../../../../shared/work-state-setting.js';
-import { BRANCH_NAME_MAX_LENGTH, currentBranch } from '../../../../shared/git-branch.js';
-import { hasBranchScopedPins, promoteMergedBranchPins } from '../../branch-promotion.js';
+import { BRANCH_NAME_MAX_LENGTH, currentBranch, mergeStateToken } from '../../../../shared/git-branch.js';
+import { promoteMergedBranchPins } from '../../branch-promotion.js';
 import { SettingsDefaultsManager } from '../../../../shared/SettingsDefaultsManager.js';
 import { getViewerBaseUrl } from '../../../../shared/worker-utils.js';
 import { USER_SETTINGS_PATH } from '../../../../shared/paths.js';
@@ -385,7 +385,7 @@ export class SearchRoutes extends BaseRouteHandler {
 
     const respondedAtEpochMs = Date.now();
     if (!full && this.contextCache) {
-      const keys = contextCacheKeys(projects, platformSource, forHuman, hostCwd || undefined, branch);
+      const keys = contextCacheKeys(projects, platformSource, forHuman, hostCwd || undefined, branch, branch ? mergeStateToken(hostCwd) : null);
       if (showLastMessage) {
         this.contextCache.warmVariant(keys);
       } else {
@@ -429,8 +429,7 @@ export class SearchRoutes extends BaseRouteHandler {
     const { projects, platformSource, forHuman, full } = request;
     const sessionDb = this.searchManager.getSessionStore().db;
     if (this.branchMemoryEnabled()) await promoteMergedBranchPins(sessionDb, projects, request.cwd);
-    const cacheable = !request.includePriorMessage && observerHealthWarning(false) === ''
-      && !hasBranchScopedPins(sessionDb, projects);
+    const cacheable = !request.includePriorMessage && observerHealthWarning(false) === '';
 
     const settings = this.getCachedSettings();
     const workStateEnabled = isWorkStateEnabled(

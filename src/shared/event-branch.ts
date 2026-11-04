@@ -7,8 +7,13 @@ export function branchMemoryEnabled(): boolean {
   return loadFromFileOnce().MEMINDEX_BRANCH_MEMORY_ENABLED !== 'false';
 }
 
+/** Branch names go to MemIndex hosting only while this is on (the default). Local memory is unaffected. */
+export function sendBranchToHosting(settings: { MEMINDEX_BRANCH_MEMORY_ENABLED?: string; MEMINDEX_SEND_BRANCH_TO_HOSTING?: string } = loadFromFileOnce()): boolean {
+  return settings.MEMINDEX_BRANCH_MEMORY_ENABLED !== 'false' && settings.MEMINDEX_SEND_BRANCH_TO_HOSTING !== 'false';
+}
+
 export function hookEventBranch(cwd: string | undefined): { branch?: string } {
-  if (!branchMemoryEnabled()) return {};
+  if (!sendBranchToHosting()) return {};
   const branch = currentBranch(cwd);
   return branch ? { branch } : {};
 }

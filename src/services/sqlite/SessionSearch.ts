@@ -18,6 +18,7 @@ import {
   applySqliteConnectionPragmas,
   assertSchemaWriterCompatible,
   checkAndRaiseSchemaWriterStampInTransaction,
+  BASE_SCHEMA_VERSION,
   LATEST_SCHEMA_VERSION,
   SchemaNewerThanBinaryError,
 } from './connection.js';
@@ -120,7 +121,7 @@ export class SessionSearch {
 
     try {
       this.db.transaction(() => {
-        checkAndRaiseSchemaWriterStampInTransaction(this.db, LATEST_SCHEMA_VERSION);
+        checkAndRaiseSchemaWriterStampInTransaction(this.db, BASE_SCHEMA_VERSION);
         const currentTables = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE '%_fts'").all() as TableNameRow[];
         const createObservations = !currentTables.some(t => t.name === 'observations_fts');
         const createSummaries = !currentTables.some(t => t.name === 'session_summaries_fts');

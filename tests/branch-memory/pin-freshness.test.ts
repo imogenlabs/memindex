@@ -13,11 +13,11 @@ const script = `
     type: 'decision', title: 'A decision', subtitle: null, facts: [], narrative: 'n', concepts: [], files_read: [], files_modified: [],
   }, 1, 0, 1000, undefined, { branch: 'feat/x' }).id;
   const seen = [currentContextFreshness(['shop'])];
-  addPin(store.db, { observationId: id, branch: 'feat/x' });
+  addPin(store.db, { observationId: id, branch: 'feat/x', repoId: 'r' });
   seen.push(currentContextFreshness(['shop']));
   addPin(store.db, { observationId: id, branch: 'feat/x', why: 'because' });
   seen.push(currentContextFreshness(['shop']));
-  promoteBranchPins(store.db, ['shop'], ['feat/x']);
+  promoteBranchPins(store.db, ['shop'], ['feat/x'], 'r');
   seen.push(currentContextFreshness(['shop']));
   store.db.run('DELETE FROM memory_pins');
   seen.push(currentContextFreshness(['shop']));

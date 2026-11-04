@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, statSync } from 'fs';
 import path from 'path';
-import { gitRun, gitRunSync } from '../utils/git-run.js';
+import { gitRun, isGitTimeout, gitRunSync } from '../utils/git-run.js';
 
 export const BRANCH_NAME_MAX_LENGTH = 255;
 
@@ -110,10 +110,27 @@ export function parseHeadReflog(raw: string): BranchTransition[] {
   return transitions.sort((a, b) => a.atEpochSeconds - b.atEpochSeconds);
 }
 
-export async function readHeadReflog(cwd: string): Promise<BranchTransition[]> {
-  if (!gitDirFor(cwd)) return [];
+let gitAvailability: Promise<boolean> | null = null;
+
+/** False when there is no git binary; branch features that need git stay off and nothing else is affected. */
+export function gitAvailable(): Promise<boolean> {
+  gitAvailability ??= gitRun(process.cwd(), ['--version'], BRANCH_GIT_TIMEOUT_MS * 3).then(result => {
+    // A timeout says nothing about whether git is installed, so it is asked again next time.
+    if (result.error && isGitTimeout(result)) gitAvailability = null;
+    return result.status === 0 && !result.error;
+  });
+  return gitAvailability;
+}
+
+export function resetGitAvailability(): void {
+  gitAvailability = null;
+}
+
+/** Null when the reflog could not be read (no git, git failed, not a repository); an empty list is a real, empty history. */
+export async function readHeadReflog(cwd: string): Promise<BranchTransition[] | null> {
+  if (!gitDirFor(cwd) || !(await gitAvailable())) return null;
   const result = await gitRun(cwd, ['reflog', 'show', 'HEAD', '--date=unix', '--pretty=format:%gd|%gs'], 15_000);
-  if (result.status !== 0) return [];
+  if (result.status !== 0 || result.error) return null;
   return parseHeadReflog(result.stdout);
 }
 
@@ -147,7 +164,7 @@ function headChangedAfter(cwd: string, epochMs: number): boolean {
 export async function branchAtTime(cwd: string | null | undefined, epochMs: number): Promise<string | null> {
   if (!cwd || !path.isAbsolute(cwd)) return null;
   if (!headChangedAfter(cwd, epochMs)) return currentBranch(cwd);
-  return branchAtEpochMs(await readHeadReflog(cwd), epochMs, true);
+  return branchAtEpochMs((await readHeadReflog(cwd)) ?? [], epochMs, true);
 }
 
 const DEFAULT_BRANCH_CANDIDATES = ['main', 'master', 'trunk', 'develop'];
@@ -174,33 +191,79 @@ async function refSha(cwd: string, ref: string): Promise<string | null> {
   return result.status === 0 && result.stdout ? result.stdout : null;
 }
 
-async function hasMovedSinceCreation(cwd: string, branch: string, tipSha: string, baseSha: string | null): Promise<boolean> {
-  const reflog = await gitRun(cwd, ['reflog', 'show', '--format=%H', `refs/heads/${branch}`], BRANCH_GIT_TIMEOUT_MS * 3);
-  const shas = reflog.status === 0 ? reflog.stdout.split('\n').map(line => line.trim()).filter(Boolean) : [];
-  if (shas.length === 0) return tipSha !== baseSha;
-  return tipSha !== shas[shas.length - 1];
+async function isAncestor(cwd: string, ancestor: string, descendant: string): Promise<boolean> {
+  const result = await gitRun(cwd, ['merge-base', '--is-ancestor', ancestor, descendant], BRANCH_GIT_TIMEOUT_MS * 3);
+  return result.status === 0 && !result.error;
 }
 
+const FIRST_PARENT_WINDOW = '5000';
+
 /**
- * Local branches that were merged into the default branch and carry work of their own.
- * A branch cut from the default branch and never committed to is listed by `--merged` too,
- * also after the default branch moves on; it only counts once its tip differs from the
- * commit it was created at.
+ * True only on positive evidence that the branch's own work reached `base`: the branch tip is a second
+ * parent of a merge commit on base's first-parent line, or it is an ancestor of base and differs from
+ * the commit it was created at (read from its reflog). A branch that merely sits behind base, and a
+ * branch whose reflog is gone, are not merged.
  */
+async function ownWorkIsIn(cwd: string, branch: string, tipSha: string, base: string): Promise<boolean> {
+  if (!(await isAncestor(cwd, tipSha, `refs/heads/${base}`))) return false;
+  const merges = await gitRun(cwd, ['rev-list', '--first-parent', '--merges', '--parents', '-n', FIRST_PARENT_WINDOW, `refs/heads/${base}`], 5_000);
+  if (merges.status === 0 && merges.stdout.split('\n').some(line => line.trim().split(' ').slice(2).includes(tipSha))) return true;
+  const reflog = await gitRun(cwd, ['reflog', 'show', '--format=%H', `refs/heads/${branch}`], BRANCH_GIT_TIMEOUT_MS * 3);
+  const shas = reflog.status === 0 ? reflog.stdout.split('\n').map(line => line.trim()).filter(Boolean) : [];
+  return shas.length > 0 && tipSha !== shas[shas.length - 1];
+}
+
+/** Local branch names, or null when git could not list them. */
+export async function localBranches(cwd: string): Promise<string[] | null> {
+  if (!(await gitAvailable())) return null;
+  const result = await gitRun(cwd, ['for-each-ref', '--format=%(refname:short)', 'refs/heads'], 5_000);
+  if (result.status !== 0 || result.error) return null;
+  return result.stdout.split('\n').map(line => line.trim()).filter(Boolean);
+}
+
+/** Who the repository is: its remote url when it has one, else its top-level folder. Null outside git. */
+export async function repoIdentity(cwd: string): Promise<string | null> {
+  if (!(await gitAvailable())) return null;
+  const top = await gitRun(cwd, ['rev-parse', '--show-toplevel'], BRANCH_GIT_TIMEOUT_MS * 3);
+  if (top.status !== 0 || !top.stdout) return null;
+  const remote = await gitRun(cwd, ['config', '--get', 'remote.origin.url'], BRANCH_GIT_TIMEOUT_MS * 3);
+  const url = remote.status === 0 ? remote.stdout.trim() : '';
+  return url ? `remote:${url}` : `path:${top.stdout}`;
+}
+
+/** Local branches whose own commits are in the default branch, checked only for the names asked about. */
 export async function mergedBranches(cwd: string, only?: string[]): Promise<{ defaultBranch: string; merged: string[] } | null> {
+  if (!(await gitAvailable())) return null;
   const base = await defaultBranch(cwd);
   if (!base) return null;
-  const listed = await gitRun(cwd, ['branch', '--merged', base, '--format=%(refname:short)'], 5_000);
-  if (listed.status !== 0) return null;
-
-  const baseSha = await refSha(cwd, base);
   const merged: string[] = [];
-  const wanted = only ? new Set(only) : null;
-  for (const name of listed.stdout.split('\n').map(line => line.trim()).filter(Boolean)) {
-    if (name === base || (wanted && !wanted.has(name))) continue;
+  for (const name of only ?? (await localBranches(cwd)) ?? []) {
+    if (name === base) continue;
     const sha = await refSha(cwd, name);
-    if (!sha || !(await hasMovedSinceCreation(cwd, name, sha, baseSha))) continue;
-    merged.push(name);
+    if (sha && (await ownWorkIsIn(cwd, name, sha, base))) merged.push(name);
   }
   return { defaultBranch: base, merged };
+}
+
+/** Changes whenever the files that decide whether a branch counts as merged change; no git process needed. */
+export function mergeStateToken(cwd: string | null | undefined): string | null {
+  if (!cwd || !path.isAbsolute(cwd)) return null;
+  const gitDir = gitDirFor(cwd);
+  if (!gitDir) return null;
+  const stamp = (file: string): string => {
+    try {
+      return String(Math.trunc(statSync(file).mtimeMs));
+    } catch {
+      return '-';
+    }
+  };
+  const common = (() => {
+    try {
+      const pointer = readFileSync(path.join(gitDir, 'commondir'), 'utf8').trim();
+      return path.resolve(gitDir, pointer);
+    } catch {
+      return gitDir;
+    }
+  })();
+  return [stamp(path.join(common, 'packed-refs')), ...DEFAULT_BRANCH_CANDIDATES.map(name => stamp(path.join(common, 'refs', 'heads', name)))].join('.');
 }

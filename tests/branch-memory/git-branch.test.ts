@@ -9,8 +9,12 @@ import {
   currentBranch,
   mergedBranches,
   parseHeadFile,
+  localBranches,
+  mergeStateToken,
   parseHeadReflog,
   readHeadReflog,
+  repoIdentity,
+  resetGitAvailability,
 } from '../../src/shared/git-branch.js';
 
 function git(cwd: string, ...args: string[]): string {
@@ -146,8 +150,8 @@ describe('with a real repository', () => {
 
   it('reads the checkout history from the reflog', async () => {
     const transitions = await readHeadReflog(repo);
-    expect(transitions.map(transition => transition.toBranch)).toContain('feature/payment');
-    expect(await readHeadReflog(join(root, 'plain'))).toEqual([]);
+    expect(transitions?.map(transition => transition.toBranch)).toContain('feature/payment');
+    expect(await readHeadReflog(join(root, 'plain'))).toBeNull();
   });
 
   it('lists merged branches that carry their own work, and skips an untouched branch even after the default branch moves on', async () => {
@@ -171,5 +175,77 @@ describe('with a real repository', () => {
     const onlyPinned = await mergedBranches(repo, ['feature/done', 'feature/fresh']);
     expect(onlyPinned?.merged).toEqual(['feature/done']);
     expect((await mergedBranches(repo, ['fix/unrelated']))?.merged).toEqual([]);
+  });
+
+  it('counts a fast-forwarded branch as merged, but not a branch that never had its own commit', async () => {
+    git(repo, 'checkout', '-q', 'main');
+    git(repo, 'checkout', '-q', '-b', 'feat/ff');
+    writeFileSync(join(repo, 'ff.txt'), 'ff');
+    git(repo, 'add', '.');
+    git(repo, 'commit', '-q', '-m', 'ff work');
+    git(repo, 'checkout', '-q', 'main');
+    git(repo, 'merge', '-q', '--ff-only', 'feat/ff');
+    git(repo, 'branch', 'feat/never-touched');
+    const result = await mergedBranches(repo, ['feat/ff', 'feat/never-touched']);
+    expect(result?.merged).toEqual(['feat/ff']);
+  });
+
+  it('does not count a squash-merged branch as merged, and lists it as gone once it is deleted', async () => {
+    git(repo, 'checkout', '-q', '-b', 'feat/squash');
+    writeFileSync(join(repo, 'sq.txt'), 'sq');
+    git(repo, 'add', '.');
+    git(repo, 'commit', '-q', '-m', 'squash me');
+    git(repo, 'checkout', '-q', 'main');
+    git(repo, 'merge', '-q', '--squash', 'feat/squash');
+    git(repo, 'commit', '-q', '-m', 'squashed');
+    expect((await mergedBranches(repo, ['feat/squash']))?.merged).toEqual([]);
+    expect(await localBranches(repo)).toContain('feat/squash');
+    git(repo, 'branch', '-D', 'feat/squash');
+    expect(await localBranches(repo)).not.toContain('feat/squash');
+  });
+
+  it('passes branch names to git as arguments, never through a shell', async () => {
+    const marker = join(root, 'shell-ran');
+    const nasty = `fix/x;touch-${marker.replaceAll('/', '_')}`;
+    git(repo, 'branch', nasty);
+    git(repo, 'branch', 'fix/$(id)');
+    const result = await mergedBranches(repo, [nasty, 'fix/$(id)', `'; touch ${marker} #`]);
+    expect(result?.merged).toEqual([]);
+    expect(await Bun.file(marker).exists()).toBe(false);
+  });
+
+  it('names the repository by its origin when there is one, by its folder when not, and nothing outside git', async () => {
+    const plain = join(root, 'plain');
+    mkdirSync(plain, { recursive: true });
+    expect(await repoIdentity(plain)).toBeNull();
+    expect(await repoIdentity(repo)).toBe(`path:${repo}`);
+    git(repo, 'remote', 'add', 'origin', 'git@example.com:shop/shop.git');
+    expect(await repoIdentity(join(repo, 'src'))).toBe('remote:git@example.com:shop/shop.git');
+    git(repo, 'remote', 'remove', 'origin');
+  });
+
+  it('changes the merge-state token when the default branch moves, without spawning git', () => {
+    const before = mergeStateToken(repo);
+    expect(before).toBeTruthy();
+    writeFileSync(join(repo, 'moves.txt'), 'm');
+    git(repo, 'add', '.');
+    git(repo, 'commit', '-q', '-m', 'main moves');
+    expect(mergeStateToken(repo)).not.toBe(before);
+    expect(mergeStateToken(join(root, 'plain'))).toBeNull();
+  });
+
+  it('switches branch features off without git: no reflog, no merged list, no error', async () => {
+    const oldPath = process.env.PATH;
+    process.env.PATH = '';
+    resetGitAvailability();
+    try {
+      expect(await readHeadReflog(repo)).toBeNull();
+      expect(await mergedBranches(repo)).toBeNull();
+      expect(await localBranches(repo)).toBeNull();
+      expect(currentBranch(repo)).toBe('main');
+    } finally {
+      process.env.PATH = oldPath;
+      resetGitAvailability();
+    }
   });
 });

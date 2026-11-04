@@ -1,39 +1,78 @@
 import path from 'path';
 import type { Database } from 'bun:sqlite';
 import { logger } from '../../utils/logger.js';
-import { mergedBranches } from '../../shared/git-branch.js';
+import { gitAvailable, localBranches, mergedBranches, mergeStateToken, repoIdentity } from '../../shared/git-branch.js';
 import { emitContextInvalidation } from '../../shared/context-invalidation.js';
 import { projectReadKeys } from '../sqlite/project-read-keys.js';
-import { promoteBranchPins, queryAll } from '../sqlite/branch-memory.js';
+import { markOrphanedPins, promoteBranchPins, queryAll } from '../sqlite/branch-memory.js';
 
-export function branchScopedPinBranches(db: Database, projects: string[]): string[] {
+export function branchScopedPinBranches(db: Database, projects: string[], repoId?: string): string[] {
   try {
     const keys = projectReadKeys(db, projects);
     if (keys.length === 0) return [];
-    const rows = queryAll<{ branch: string }>(db, `SELECT DISTINCT branch FROM memory_pins WHERE branch IS NOT NULL AND project COLLATE NOCASE IN (${keys.map(() => '?').join(',')})`, ...keys);
+    const repoClause = repoId ? ' AND repo_id = ?' : '';
+    const rows = queryAll<{ branch: string }>(
+      db,
+      `SELECT DISTINCT branch FROM memory_pins WHERE branch IS NOT NULL AND project COLLATE NOCASE IN (${keys.map(() => '?').join(',')})${repoClause}`,
+      ...keys,
+      ...(repoId ? [repoId] : []),
+    );
     return rows.map(row => row.branch);
   } catch {
     return [];
   }
 }
 
-export function hasBranchScopedPins(db: Database, projects: string[]): boolean {
-  return branchScopedPinBranches(db, projects).length > 0;
+/** Total time one session start may spend on git for pins. Past this the panel simply skips the check. */
+export const PROMOTION_BUDGET_MS = 1500;
+const PROMOTION_TTL_MS = 30_000;
+const checked = new Map<string, number>();
+
+export function resetPromotionCache(): void {
+  checked.clear();
 }
 
-/** A branch that has been merged into the default branch hands its pins to the whole project. */
+function withBudget<T>(work: Promise<T>, ms: number): Promise<T | null> {
+  return new Promise(resolve => {
+    const timer = setTimeout(() => resolve(null), ms);
+    work.then(value => { clearTimeout(timer); resolve(value); }, () => { clearTimeout(timer); resolve(null); });
+  });
+}
+
+async function evaluate(db: Database, projects: string[], cwd: string, repoId: string, pinned: string[]): Promise<number> {
+  const local = await localBranches(cwd);
+  const merged = await mergedBranches(cwd, pinned);
+  let moved = 0;
+  if (merged && merged.merged.length > 0) {
+    moved = promoteBranchPins(db, projects, merged.merged, repoId);
+    if (moved > 0) logger.info('DB', 'Pins on merged branches are now project-wide', { moved, defaultBranch: merged.defaultBranch });
+  }
+  // A branch list that could not be read must never mark anything orphaned.
+  const orphaned = local ? markOrphanedPins(db, projects, local, repoId) : 0;
+  if (moved > 0 || orphaned > 0) emitContextInvalidation({ projects }, 'branch pins promoted');
+  return moved;
+}
+
+/**
+ * A branch that is positively merged into the default branch hands its pins to the whole
+ * project, and pins whose branch no longer exists are flagged as orphaned. Both only happen
+ * for pins recorded in the repository this folder belongs to, and the whole check stays
+ * within PROMOTION_BUDGET_MS; if git is slow or missing the panel just skips it.
+ */
 export async function promoteMergedBranchPins(db: Database, projects: string[], cwd: string | undefined): Promise<number> {
   if (!cwd || !path.isAbsolute(cwd)) return 0;
-  const pinned = branchScopedPinBranches(db, projects);
-  if (pinned.length === 0) return 0;
   try {
-    const merged = await mergedBranches(cwd, pinned);
-    if (!merged || merged.merged.length === 0) return 0;
-    const moved = promoteBranchPins(db, projects, merged.merged);
-    if (moved > 0) {
-      emitContextInvalidation({ projects }, 'branch pins promoted');
-      logger.info('DB', 'Pins on merged branches are now project-wide', { moved, defaultBranch: merged.defaultBranch });
-    }
+    if (!(await gitAvailable())) return 0;
+    const repoId = await repoIdentity(cwd);
+    if (!repoId) return 0;
+    const pinned = branchScopedPinBranches(db, projects, repoId);
+    if (pinned.length === 0) return 0;
+    const key = `${repoId}\u0000${mergeStateToken(cwd)}\u0000${[...pinned].sort().join('\u0001')}`;
+    const last = checked.get(key);
+    if (last !== undefined && Date.now() - last < PROMOTION_TTL_MS) return 0;
+    const moved = await withBudget(evaluate(db, projects, cwd, repoId, pinned), PROMOTION_BUDGET_MS);
+    if (moved === null) return 0;
+    checked.set(key, Date.now());
     return moved;
   } catch (error) {
     logger.warn('DB', 'Could not check for merged branches', { cwd }, error instanceof Error ? error : new Error(String(error)));
