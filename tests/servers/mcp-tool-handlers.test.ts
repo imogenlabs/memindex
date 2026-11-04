@@ -14,6 +14,7 @@ import { TimelineService } from '../../src/services/worker/TimelineService.js';
 import { SearchRoutes } from '../../src/services/worker/http/routes/SearchRoutes.js';
 import { MemoryRoutes } from '../../src/services/worker/http/routes/MemoryRoutes.js';
 import { WorkStateRoutes } from '../../src/services/worker/http/routes/WorkStateRoutes.js';
+import { PinRoutes } from '../../src/services/worker/http/routes/PinRoutes.js';
 import { DataRoutes } from '../../src/services/worker/http/routes/DataRoutes.js';
 import { CorpusRoutes } from '../../src/services/worker/http/routes/CorpusRoutes.js';
 import type { DatabaseManager } from '../../src/services/worker/DatabaseManager.js';
@@ -99,6 +100,7 @@ beforeAll(async () => {
   new SearchRoutes(new SearchManager(new SessionSearch(db), store, null, new FormattingService(), new TimelineService())).setupRoutes(app);
   new MemoryRoutes(dbManager, PROJECT).setupRoutes(app);
   new WorkStateRoutes(dbManager).setupRoutes(app);
+  new PinRoutes(dbManager).setupRoutes(app);
   new DataRoutes({} as never, dbManager, {} as never, {} as never, {} as never, Date.now()).setupRoutes(app);
   new CorpusRoutes(corpusStore as never, corpusBuilder as never, knowledgeAgent as never).setupRoutes(app);
   app.use('/v1', (req, _res, next) => { serverRequests.push({ path: req.path, body: req.body }); next(); });
@@ -202,6 +204,42 @@ describe('mem_search', () => {
     const { text, isError } = await call('mem_search', { query: 'authentication', limit: 1000 });
     expect(isError).toBe(true);
     expect(text).toContain('limit must be an integer from 1 to 20.');
+  });
+});
+
+describe('pin_memory and unpin_memory', () => {
+  it('pin a note on a branch with a reason, say so when it is already pinned, and unpin it', async () => {
+    const pinned = await call('pin_memory', { id: saved.id, branch: 'feat/payment', why: 'Charges must be retry-safe' });
+    expect(pinned.isError).toBe(false);
+    expect(pinned.text).toBe(`Pinned #${saved.id} on branch feat/payment. Why: Charges must be retry-safe`);
+    expect((await call('pin_memory', { id: saved.id, branch: 'feat/payment' })).text).toContain('Already pinned');
+
+    const removed = await call('unpin_memory', { id: saved.id, branch: 'feat/payment' });
+    expect(removed.text).toBe(`Unpinned #${saved.id}.`);
+    expect((await call('unpin_memory', { id: saved.id })).text).toBe(`#${saved.id} had no matching pin.`);
+  });
+  it('pin for the whole project when asked to', async () => {
+    const pinned = await call('pin_memory', { id: saved.id, projectWide: true });
+    expect(pinned.text).toBe(`Pinned #${saved.id} for the whole project.`);
+    expect((await call('unpin_memory', { id: saved.id })).text).toBe(`Unpinned #${saved.id}.`);
+  });
+  it('report a note that does not exist and a reason that is too long', async () => {
+    const missing = await call('pin_memory', { id: 999999, projectWide: true });
+    expect(missing.isError).toBe(true);
+    expect(missing.text).toContain('Could not pin #999999');
+    const long = await call('pin_memory', { id: saved.id, projectWide: true, why: 'x'.repeat(201) });
+    expect(long.isError).toBe(true);
+    expect(long.text).toContain('Could not pin');
+  });
+  it('say pins are not on hosting yet on the server runtime', async () => {
+    useServerRuntime();
+    try {
+      for (const name of ['pin_memory', 'unpin_memory']) {
+        const { text, isError } = await call(name, { id: saved.id });
+        expect(isError).toBe(true);
+        expect(text).toContain('not available on MemIndex hosting');
+      }
+    } finally { useWorkerRuntime(); }
   });
 });
 
