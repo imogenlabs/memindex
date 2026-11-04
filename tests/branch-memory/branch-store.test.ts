@@ -129,8 +129,8 @@ describe('counts', () => {
 
 describe('the one-time backfill', () => {
   const transitions: BranchTransition[] = [
-    { atEpochSeconds: 1_000, toBranch: 'feature/a' },
-    { atEpochSeconds: 2_000, toBranch: 'main' },
+    { atEpochSeconds: 1_000, fromBranch: 'main', toBranch: 'feature/a' },
+    { atEpochSeconds: 2_000, fromBranch: 'feature/a', toBranch: 'main' },
   ];
   const deps = (reads: string[]) => ({
     readReflog: async (cwd: string) => { reads.push(cwd); return transitions; },

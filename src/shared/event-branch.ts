@@ -1,4 +1,4 @@
-import { currentBranch } from './git-branch.js';
+import { branchAtTime, currentBranch } from './git-branch.js';
 import { loadFromFileOnce } from './hook-settings.js';
 import { SettingsDefaultsManager } from './SettingsDefaultsManager.js';
 import { USER_SETTINGS_PATH } from './paths.js';
@@ -26,4 +26,8 @@ export function workerBranchMemoryEnabled(now: number = Date.now()): boolean {
 
 export function noteBranchFor(cwd: string | null | undefined): string | null {
   return workerBranchMemoryEnabled() ? currentBranch(cwd) : null;
+}
+
+export async function noteBranchAt(cwd: string | null | undefined, epochMs: number): Promise<string | null> {
+  return workerBranchMemoryEnabled() ? branchAtTime(cwd, epochMs) : null;
 }

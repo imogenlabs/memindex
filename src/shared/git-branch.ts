@@ -85,10 +85,11 @@ export function currentBranch(cwd: string | null | undefined, now: number = Date
 
 export interface BranchTransition {
   atEpochSeconds: number;
+  fromBranch: string;
   toBranch: string;
 }
 
-const CHECKOUT_SUBJECT = /^checkout: moving from .+ to (.+)$/;
+const CHECKOUT_SUBJECT = /^checkout: moving from (.+) to (.+)$/;
 const SELECTOR_EPOCH = /@\{(\d+)\}/;
 
 export function parseHeadReflog(raw: string): BranchTransition[] {
@@ -99,7 +100,7 @@ export function parseHeadReflog(raw: string): BranchTransition[] {
     const epoch = SELECTOR_EPOCH.exec(line.slice(0, pipe));
     const checkout = CHECKOUT_SUBJECT.exec(line.slice(pipe + 1).trim());
     if (!epoch || !checkout) continue;
-    transitions.push({ atEpochSeconds: Number.parseInt(epoch[1], 10), toBranch: checkout[1] });
+    transitions.push({ atEpochSeconds: Number.parseInt(epoch[1], 10), fromBranch: checkout[1], toBranch: checkout[2] });
   }
   return transitions.sort((a, b) => a.atEpochSeconds - b.atEpochSeconds);
 }
@@ -111,15 +112,37 @@ export async function readHeadReflog(cwd: string): Promise<BranchTransition[]> {
   return parseHeadReflog(result.stdout);
 }
 
-/** `transitions` must be sorted oldest first; notes older than the first checkout stay unresolved. */
-export function branchAtEpochMs(transitions: BranchTransition[], epochMs: number): string | null {
+/**
+ * `transitions` must be sorted oldest first. A note older than the first checkout is
+ * unresolved, unless `assumeInitial` says the branch left at the first checkout was the one
+ * before it.
+ */
+export function branchAtEpochMs(transitions: BranchTransition[], epochMs: number, assumeInitial = false): string | null {
   const seconds = Math.floor(epochMs / 1000);
   let found: string | null = null;
   for (const transition of transitions) {
     if (transition.atEpochSeconds > seconds) break;
     found = transition.toBranch;
   }
+  if (found === null && assumeInitial && transitions.length > 0) found = transitions[0].fromBranch;
   return cleanBranch(found);
+}
+
+function headChangedAfter(cwd: string, epochMs: number): boolean {
+  const gitDir = gitDirFor(cwd);
+  if (!gitDir) return false;
+  try {
+    return statSync(path.join(gitDir, 'HEAD')).mtimeMs > epochMs;
+  } catch {
+    return false;
+  }
+}
+
+/** The branch checked out when something happened, which is not the current one if HEAD has moved since. */
+export async function branchAtTime(cwd: string | null | undefined, epochMs: number): Promise<string | null> {
+  if (!cwd || !path.isAbsolute(cwd)) return null;
+  if (!headChangedAfter(cwd, epochMs)) return currentBranch(cwd);
+  return branchAtEpochMs(await readHeadReflog(cwd), epochMs, true);
 }
 
 const DEFAULT_BRANCH_CANDIDATES = ['main', 'master', 'trunk', 'develop'];

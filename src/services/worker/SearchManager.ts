@@ -475,7 +475,7 @@ export class SearchManager {
     const page = { offset: Number(options.offset ?? 0) || 0, limit: Number(options.limit ?? SEARCH_CONSTANTS.DEFAULT_LIMIT) || SEARCH_CONSTANTS.DEFAULT_LIMIT };
     if (rankByCurrentBranch) {
       options.offset = 0;
-      options.limit = Math.min(Math.max((page.offset + page.limit) * BRANCH_CANDIDATE_MULTIPLE, page.offset + page.limit), BRANCH_CANDIDATE_CAP);
+      options.limit = Math.max(page.offset + page.limit, Math.min((page.offset + page.limit) * BRANCH_CANDIDATE_MULTIPLE, BRANCH_CANDIDATE_CAP));
     }
     if (projectReadKeys.length > 0) {
       options.projects = projectReadKeys;
@@ -631,6 +631,7 @@ export class SearchManager {
       sessions = sessions.slice(page.offset, pageEnd);
       prompts = prompts.slice(page.offset, pageEnd);
       totalResults = observations.length + sessions.length + prompts.length;
+      options.limit = page.limit;
     }
 
     if (telemetryOut) {
@@ -988,7 +989,7 @@ export class SearchManager {
     const page = { offset: Number(options.offset ?? 0) || 0, limit: Number(options.limit ?? SEARCH_CONSTANTS.DEFAULT_LIMIT) || SEARCH_CONSTANTS.DEFAULT_LIMIT };
     if (rankByCurrentBranch) {
       options.offset = 0;
-      options.limit = Math.min(Math.max((page.offset + page.limit) * BRANCH_CANDIDATE_MULTIPLE, page.offset + page.limit), BRANCH_CANDIDATE_CAP);
+      options.limit = Math.max(page.offset + page.limit, Math.min((page.offset + page.limit) * BRANCH_CANDIDATE_MULTIPLE, BRANCH_CANDIDATE_CAP));
     }
 
     if (this.chromaSync) {

@@ -4,6 +4,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import {
   branchAtEpochMs,
+  branchAtTime,
   clearBranchCache,
   currentBranch,
   mergedBranches,
@@ -39,14 +40,15 @@ describe('parseHeadReflog and branchAtEpochMs', () => {
 
   it('keeps only checkouts, oldest first', () => {
     expect(parseHeadReflog(raw)).toEqual([
-      { atEpochSeconds: 1700000100, toBranch: 'feature/pay' },
-      { atEpochSeconds: 1700000300, toBranch: 'main' },
+      { atEpochSeconds: 1700000100, fromBranch: 'main', toBranch: 'feature/pay' },
+      { atEpochSeconds: 1700000300, fromBranch: 'feature/pay', toBranch: 'main' },
     ]);
   });
 
   it('matches a note in milliseconds against reflog seconds', () => {
     const transitions = parseHeadReflog(raw);
     expect(branchAtEpochMs(transitions, 1_700_000_050_000)).toBeNull();
+    expect(branchAtEpochMs(transitions, 1_700_000_050_000, true)).toBe('main');
     expect(branchAtEpochMs(transitions, 1_700_000_150_000)).toBe('feature/pay');
     expect(branchAtEpochMs(transitions, 1_700_000_299_999)).toBe('feature/pay');
     expect(branchAtEpochMs(transitions, 1_700_000_300_000)).toBe('main');
@@ -107,6 +109,16 @@ describe('with a real repository', () => {
     const tree = join(root, 'shop-tree');
     git(repo, 'worktree', 'add', '-q', '-b', 'fix/tree', tree);
     expect(currentBranch(tree)).toBe('fix/tree');
+  });
+
+  it('names the branch that was checked out when something happened, not the one checked out now', async () => {
+    git(repo, 'checkout', '-q', 'main');
+    const before = Date.now();
+    await Bun.sleep(1500);
+    git(repo, 'checkout', '-q', '-b', 'fix/later');
+    expect(await branchAtTime(repo, before)).toBe('main');
+    expect(await branchAtTime(repo, Date.now())).toBe('fix/later');
+    git(repo, 'checkout', '-q', 'main');
   });
 
   it('reads the checkout history from the reflog', async () => {
