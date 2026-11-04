@@ -49,6 +49,21 @@ export function claimSchemaWriter(db: Database, latestKnownSchemaVersion: number
   db.transaction(() => checkAndRaiseSchemaWriterStampInTransaction(db, latestKnownSchemaVersion)).immediate();
 }
 
+/**
+ * Refuses a database newer than this build (latestKnownSchemaVersion) but only raises an older
+ * stamp as far as `baseline`; the last steps raise it the rest of the way inside their own transaction.
+ */
+export function raiseSchemaWriterStampToBaselineInTransaction(db: Database, latestKnownSchemaVersion: number, baseline: number): void {
+  assertSchemaWriterCompatible(db, latestKnownSchemaVersion);
+  if (readSchemaWriterStamp(db) < baseline) {
+    db.run(`PRAGMA user_version = ${baseline}`);
+  }
+}
+
+export function claimSchemaWriterAtBaseline(db: Database, latestKnownSchemaVersion: number, baseline: number): void {
+  db.transaction(() => raiseSchemaWriterStampToBaselineInTransaction(db, latestKnownSchemaVersion, baseline)).immediate();
+}
+
 type DatabaseOptions = NonNullable<ConstructorParameters<typeof Database>[1]>;
 
 export interface SqlitePragmaOptions {

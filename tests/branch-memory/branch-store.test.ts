@@ -172,6 +172,8 @@ describe('pins under review fixes', () => {
     expect(unpromotePins(store.db, ['shop'], 'feat/other')).toBe(0);
     expect(unpromotePins(store.db, ['shop'])).toBe(1);
     expect(row(mine)).toEqual({ branch: 'feat/done', original_branch: null });
+    expect(promoteBranchPins(store.db, ['shop'], ['feat/done'], REPO)).toBe(0);
+    expect(row(mine)).toEqual({ branch: 'feat/done', original_branch: null });
   });
 
   it('list a pin whose branch is gone as orphaned instead of dropping it, and clear that when the branch returns', () => {

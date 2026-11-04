@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, statSync } from 'fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'fs';
 import path from 'path';
 import { gitRun, isGitTimeout, gitRunSync } from '../utils/git-run.js';
 
@@ -245,7 +245,13 @@ export async function mergedBranches(cwd: string, only?: string[]): Promise<{ de
   return { defaultBranch: base, merged };
 }
 
-/** Changes whenever the files that decide whether a branch counts as merged change; no git process needed. */
+const BRANCH_DIR_SCAN_LIMIT = 64;
+
+/**
+ * Changes whenever what decides "merged" or "gone" changes: the packed refs, the default branch
+ * (the one origin/HEAD names, else the usual candidates) and the folders that hold loose branch
+ * refs, whose modification time moves when a branch is created or deleted. No git process runs.
+ */
 export function mergeStateToken(cwd: string | null | undefined): string | null {
   if (!cwd || !path.isAbsolute(cwd)) return null;
   const gitDir = gitDirFor(cwd);
@@ -265,5 +271,25 @@ export function mergeStateToken(cwd: string | null | undefined): string | null {
       return gitDir;
     }
   })();
-  return [stamp(path.join(common, 'packed-refs')), ...DEFAULT_BRANCH_CANDIDATES.map(name => stamp(path.join(common, 'refs', 'heads', name)))].join('.');
+  const heads = path.join(common, 'refs', 'heads');
+  const defaults = new Set<string>(DEFAULT_BRANCH_CANDIDATES);
+  try {
+    const originHead = readFileSync(path.join(common, 'refs', 'remotes', 'origin', 'HEAD'), 'utf8').trim();
+    const named = /^ref:\s*refs\/remotes\/origin\/(.+)$/.exec(originHead)?.[1];
+    if (named) defaults.add(named);
+  } catch {
+  }
+  const folders: string[] = [heads];
+  try {
+    for (const entry of readdirSync(heads, { withFileTypes: true })) {
+      if (entry.isDirectory() && folders.length < BRANCH_DIR_SCAN_LIMIT) folders.push(path.join(heads, entry.name));
+    }
+  } catch {
+  }
+  return [
+    stamp(path.join(common, 'packed-refs')),
+    stamp(path.join(common, 'refs', 'remotes', 'origin', 'HEAD')),
+    ...[...defaults].map(name => stamp(path.join(heads, name))),
+    ...folders.map(stamp),
+  ].join('.');
 }

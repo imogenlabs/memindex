@@ -57,7 +57,7 @@ import { isSubagentEvent } from '../../shared/subagent-predicate.js';
 import { findRecentDuplicateUserPrompt as findRecentDuplicateUserPromptRecord } from './prompts/get.js';
 import { normalizeStoredPromptText, MEDIA_PROMPT_PLACEHOLDER } from './prompt-storage.js';
 import { stripMemoryTags } from '../../utils/tag-stripping.js';
-import { applySqliteConnectionPragmas, assertSchemaWriterCompatible, BASE_SCHEMA_VERSION, claimSchemaWriter, LATEST_SCHEMA_VERSION, readSchemaWriterStamp } from './connection.js';
+import { applySqliteConnectionPragmas, assertSchemaWriterCompatible, BASE_SCHEMA_VERSION, claimSchemaWriterAtBaseline, LATEST_SCHEMA_VERSION, readSchemaWriterStamp } from './connection.js';
 import { streamRows } from './stream-rows.js';
 import { OBSERVATIONS_FTS_TRIGGERS_SQL, SESSION_SUMMARIES_FTS_TRIGGERS_SQL } from './SessionSearch.js';
 import {
@@ -198,9 +198,9 @@ export class SessionStore {
     applySqliteConnectionPragmas(this.db);
 
     const snapshotBeforeBranchSchema = readSchemaWriterStamp(this.db) < LATEST_SCHEMA_VERSION;
-    if (snapshotBeforeBranchSchema && typeof dbPathOrDb === 'string') this.snapshotBeforeBranchSchema(dbPathOrDb);
+    if (snapshotBeforeBranchSchema) this.snapshotBeforeBranchSchema();
 
-    claimSchemaWriter(this.db, BASE_SCHEMA_VERSION);
+    claimSchemaWriterAtBaseline(this.db, LATEST_SCHEMA_VERSION, BASE_SCHEMA_VERSION);
 
     this.initializeSchema();
 
@@ -1830,11 +1830,13 @@ export class SessionStore {
   }
 
   /** A copy of the memory file taken before the first v67/v68 migration touches it. */
-  private snapshotBeforeBranchSchema(dbPath: string): void {
-    if (dbPath === ':memory:' || path.basename(dbPath) !== DB_FILENAME) return;
+  private snapshotBeforeBranchSchema(): void {
     try {
-      const hasMemory = this.db.prepare("SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'observations'").get();
+      const hasMemory = this.db.query("SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'observations'").get();
       if (!hasMemory) return;
+      const main = (this.db.query('PRAGMA database_list').all() as Array<{ name: string; file: string }>).find(row => row.name === 'main');
+      const dbPath = main?.file;
+      if (!dbPath || path.basename(dbPath) !== DB_FILENAME) return;
       new SnapshotService({ dataDir: path.dirname(path.resolve(dbPath)), enabled: true }).takeSnapshot();
     } catch (error) {
       logger.warn('DB', 'Could not snapshot memory before the branch schema migration; continuing', {}, error instanceof Error ? error : new Error(String(error)));

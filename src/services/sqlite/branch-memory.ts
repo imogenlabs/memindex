@@ -66,6 +66,7 @@ export function createPinsSchema(db: Database): void {
     ['repo_id', 'ALTER TABLE memory_pins ADD COLUMN repo_id TEXT'],
     ['original_branch', 'ALTER TABLE memory_pins ADD COLUMN original_branch TEXT'],
     ['orphaned', 'ALTER TABLE memory_pins ADD COLUMN orphaned INTEGER NOT NULL DEFAULT 0'],
+    ['keep_on_branch', 'ALTER TABLE memory_pins ADD COLUMN keep_on_branch INTEGER NOT NULL DEFAULT 0'],
   ] as const) {
     if (!pinColumns.some(column => column.name === name)) db.run(ddl);
   }
@@ -227,7 +228,7 @@ export function promoteBranchPins(db: Database, projects: string[], mergedBranch
   const branchPlaceholders = mergedBranches.map(() => '?').join(',');
   const pending = queryAll<Parameters<typeof rowToPin>[0]>(
     db,
-    `SELECT * FROM memory_pins WHERE project COLLATE NOCASE IN (${projectPlaceholders}) AND branch IN (${branchPlaceholders}) AND repo_id = ?`,
+    `SELECT * FROM memory_pins WHERE project COLLATE NOCASE IN (${projectPlaceholders}) AND branch IN (${branchPlaceholders}) AND repo_id = ? AND keep_on_branch = 0`,
     ...keys,
     ...mergedBranches,
     repoId,
@@ -251,7 +252,10 @@ export function promoteBranchPins(db: Database, projects: string[], mergedBranch
   return promote();
 }
 
-/** Puts promoted pins back on the branch they came from. Pass a branch to restore one, or none for all. */
+/**
+ * Puts promoted pins back on the branch they came from, and keeps them there: an explicit
+ * restore is never undone by the automatic merge check. Pass a branch to restore one, or none for all.
+ */
 export function unpromotePins(db: Database, projects: string[], branch?: string | null): number {
   const keys = projectReadKeys(db, projects);
   if (keys.length === 0) return 0;
@@ -271,7 +275,7 @@ export function unpromotePins(db: Database, projects: string[], branch?: string 
         execute(db, 'UPDATE memory_pins SET original_branch = NULL WHERE id = ?', row.id);
         continue;
       }
-      execute(db, 'UPDATE memory_pins SET branch = original_branch, original_branch = NULL WHERE id = ?', row.id);
+      execute(db, 'UPDATE memory_pins SET branch = original_branch, original_branch = NULL, keep_on_branch = 1 WHERE id = ?', row.id);
       restored++;
     }
     return restored;

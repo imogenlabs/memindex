@@ -39,7 +39,16 @@ function withBudget<T>(work: Promise<T>, ms: number): Promise<T | null> {
   });
 }
 
-async function evaluate(db: Database, projects: string[], cwd: string, repoId: string, pinned: string[]): Promise<number> {
+async function evaluate(db: Database, projects: string[], cwd: string): Promise<number> {
+  if (!(await gitAvailable())) return 0;
+  const repoId = await repoIdentity(cwd);
+  if (!repoId) return 0;
+  const pinned = branchScopedPinBranches(db, projects, repoId);
+  if (pinned.length === 0) return 0;
+  const key = `${repoId}\u0000${mergeStateToken(cwd)}\u0000${[...pinned].sort().join('\u0001')}`;
+  const last = checked.get(key);
+  if (last !== undefined && Date.now() - last < PROMOTION_TTL_MS) return 0;
+
   const local = await localBranches(cwd);
   const merged = await mergedBranches(cwd, pinned);
   let moved = 0;
@@ -50,30 +59,22 @@ async function evaluate(db: Database, projects: string[], cwd: string, repoId: s
   // A branch list that could not be read must never mark anything orphaned.
   const orphaned = local ? markOrphanedPins(db, projects, local, repoId) : 0;
   if (moved > 0 || orphaned > 0) emitContextInvalidation({ projects }, 'branch pins promoted');
+  checked.set(key, Date.now());
   return moved;
 }
 
 /**
  * A branch that is positively merged into the default branch hands its pins to the whole
  * project, and pins whose branch no longer exists are flagged as orphaned. Both only happen
- * for pins recorded in the repository this folder belongs to, and the whole check stays
- * within PROMOTION_BUDGET_MS; if git is slow or missing the panel just skips it.
+ * for pins recorded in the repository this folder belongs to. Nothing runs when the project
+ * has no branch pins, and every git step together stays within PROMOTION_BUDGET_MS; if git
+ * is slow or missing the panel just skips the check.
  */
 export async function promoteMergedBranchPins(db: Database, projects: string[], cwd: string | undefined): Promise<number> {
   if (!cwd || !path.isAbsolute(cwd)) return 0;
+  if (branchScopedPinBranches(db, projects).length === 0) return 0;
   try {
-    if (!(await gitAvailable())) return 0;
-    const repoId = await repoIdentity(cwd);
-    if (!repoId) return 0;
-    const pinned = branchScopedPinBranches(db, projects, repoId);
-    if (pinned.length === 0) return 0;
-    const key = `${repoId}\u0000${mergeStateToken(cwd)}\u0000${[...pinned].sort().join('\u0001')}`;
-    const last = checked.get(key);
-    if (last !== undefined && Date.now() - last < PROMOTION_TTL_MS) return 0;
-    const moved = await withBudget(evaluate(db, projects, cwd, repoId, pinned), PROMOTION_BUDGET_MS);
-    if (moved === null) return 0;
-    checked.set(key, Date.now());
-    return moved;
+    return (await withBudget(evaluate(db, projects, cwd), PROMOTION_BUDGET_MS)) ?? 0;
   } catch (error) {
     logger.warn('DB', 'Could not check for merged branches', { cwd }, error instanceof Error ? error : new Error(String(error)));
     return 0;

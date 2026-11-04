@@ -234,6 +234,17 @@ describe('with a real repository', () => {
     expect(mergeStateToken(join(root, 'plain'))).toBeNull();
   });
 
+  it('changes the merge-state token when a feature branch is created or deleted too', async () => {
+    const start = mergeStateToken(repo);
+    await Bun.sleep(20);
+    git(repo, 'branch', 'feat/token-a/deep');
+    const created = mergeStateToken(repo);
+    expect(created).not.toBe(start);
+    await Bun.sleep(20);
+    git(repo, 'branch', '-D', 'feat/token-a/deep');
+    expect(mergeStateToken(repo)).not.toBe(created);
+  });
+
   it('switches branch features off without git: no reflog, no merged list, no error', async () => {
     const oldPath = process.env.PATH;
     process.env.PATH = '';

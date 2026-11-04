@@ -10,7 +10,7 @@
 - **MemIndex hosting ranks the same way.** Hooks send the branch with each event; the server keeps it with the note, ranks search and session-start context by it, and returns the branch counts. Pins are not on hosting yet.
 - New setting `MEMINDEX_BRANCH_MEMORY_ENABLED` (default `true`).
 - New setting `MEMINDEX_SEND_BRANCH_TO_HOSTING` (default `true`). Set it to `false` to keep branch names on this machine: ranking by branch still works locally, and MemIndex hosting receives no branch.
-- `npx memindex unpromote [--branch <name>]` puts pins that moved to the whole project back on the branch they came from.
+- `npx memindex unpromote [--branch <name>]` puts pins that moved to the whole project back on the branch they came from, and they stay there.
 - A pin on a branch that was deleted, or squash-merged and then deleted, stays in the panel marked `[branch gone: <name>]` instead of disappearing.
 
 ### Changed

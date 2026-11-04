@@ -46,13 +46,14 @@ const migrationScript = `
   };
 
   let failure = null;
-  try { new SessionStore(file); } catch (error) { failure = String(error.message); }
+  try { new SessionStore(new Database(file)); } catch (error) { failure = String(error.message); }
   const afterFailure = read();
   const snapshots = existsSync(dir + '/snapshots') ? readdirSync(dir + '/snapshots').filter(name => name.endsWith('.db')).length : 0;
 
   const fixer = new Database(file);
   fixer.run('DROP INDEX memory_pins');
   fixer.close();
+  new SessionStore(file).close();
   new SessionStore(file).close();
   console.log(JSON.stringify({ failure, afterFailure, snapshots, afterRepair: read() }));
 `;
@@ -202,4 +203,33 @@ describe('sending branch names to hosting', () => {
       server.stop(true);
     }
   });
+});
+
+const cacheScript = `
+  import { ContextCacheService } from './src/services/worker/ContextCacheService.ts';
+  import { contextCacheKeys, listContextCacheFiles, readContextCache } from './src/shared/context-cache.ts';
+  const first = contextCacheKeys(['shop'], 'claude', true, '/work/shop', 'main', 'state-1');
+  const second = contextCacheKeys(['shop'], 'claude', true, '/work/shop', 'main', 'state-2');
+  const service = new ContextCacheService({ debounceMs: 60000, expandProjectReadKeys: projects => projects, renderVariant: async () => ({ body: 'x', cacheable: true }) });
+  service.start();
+  service.recordLiveRender(first, { body: 'PANEL ONE', cacheable: true });
+  service.recordLiveRender(second, { body: 'PANEL TWO', cacheable: true });
+  console.log(JSON.stringify({ one: readContextCache(first, Date.now())?.body ?? null, two: readContextCache(second, Date.now())?.body ?? null, files: listContextCacheFiles().length }));
+  service.stop();
+`;
+
+describe('cache variants for old merge states', () => {
+  it('are removed when the merge state moves on, so files do not pile up', () => {
+    const dir = mkdtempSync(join(import.meta.dir, '.cache-'));
+    try {
+      const child = Bun.spawnSync([process.execPath, '-e', cacheScript], {
+        cwd: process.cwd(),
+        env: { ...process.env, MEMINDEX_DATA_DIR: join(dir, 'data'), CLAUDE_CONFIG_DIR: join(dir, 'config') },
+      });
+      if (child.exitCode !== 0) throw new Error(child.stderr.toString());
+      expect(JSON.parse(child.stdout.toString().trim().split('\n').pop()!)).toEqual({ one: null, two: 'PANEL TWO', files: 1 });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
 });
