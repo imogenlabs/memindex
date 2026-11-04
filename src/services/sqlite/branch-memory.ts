@@ -79,6 +79,20 @@ export function createPinsSchema(db: Database): void {
       PRIMARY KEY (project, cwd)
     )
   `);
+  createPinGeneration(db);
+}
+
+/**
+ * A counter that moves on every change to memory_pins, kept by triggers. The cached panel's
+ * freshness fingerprint reads it, so a pin that is changed and then changed back (promoted and
+ * restored, orphaned and cleared) still invalidates a panel rendered in between.
+ */
+function createPinGeneration(db: Database): void {
+  db.run('CREATE TABLE IF NOT EXISTS pin_generation (id INTEGER PRIMARY KEY CHECK (id = 1), n INTEGER NOT NULL)');
+  db.run('INSERT OR IGNORE INTO pin_generation (id, n) VALUES (1, 0)');
+  for (const event of ['INSERT', 'UPDATE', 'DELETE']) {
+    db.run(`CREATE TRIGGER IF NOT EXISTS memory_pins_generation_${event.toLowerCase()} AFTER ${event} ON memory_pins BEGIN UPDATE pin_generation SET n = n + 1 WHERE id = 1; END`);
+  }
 }
 
 export class PinError extends Error {
