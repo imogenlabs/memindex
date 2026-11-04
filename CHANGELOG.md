@@ -1,6 +1,19 @@
 # Changelog
 
-## Unreleased
+## [1.2.0] — Search by meaning without Python, notes for every session
+
+### Added
+
+- **Notes you save under the project `global` now show up in every session.**
+  They appear in the session-start panel whatever folder you open, including a
+  folder with no notes of its own. They take at most a quarter of the slots, so
+  your project's own notes still lead, and a new global note never pushes out
+  the project's last summary.
+- **Copilot CLI capture.** `npx memindex install --ide copilot-cli` now sets up
+  hooks in `~/.copilot/hooks/memindex.json` (it follows `COPILOT_HOME`). Copilot
+  CLI sessions are recalled at the start, recorded as you work, and summarized
+  at the end. `memindex copilot-cli install`, `status` and `uninstall` manage
+  it, and a hooks file that is not MemIndex's is never overwritten.
 
 ### Changed
 
@@ -13,8 +26,22 @@
   folder is left where it is. A Chroma server of your own
   (`MEMINDEX_CHROMA_MODE=remote`) or another embedding function still use
   `chroma-mcp`.
-  The install keeps the search engine files for your own computer only and
-  deletes the ones for other systems, about 175 MB less on disk.
+- **The install is about 175 MB smaller.** The search library ships its engine
+  for every operating system and chip; the install now keeps only the files for
+  your own computer.
+- **The session-start panel stays current.** It is rebuilt when you change a
+  context setting or when the notes it was built from change, instead of being
+  served from an older copy.
+- **The hosting offer is easier to spot.** At the start of a Claude Code
+  session it now sits right under the "View Observations Live" link, marked
+  with a sparkle and in bold yellow, instead of as a plain line at the very
+  end. It is still one line, and `MEMINDEX_HOSTING_OFFER=false` still turns it
+  off. It now describes the trial the way memindex.ai does: "from $30 a month,
+  with a 30-day trial".
+- The Community link now opens the MemIndex channel in the Imogen Labs Discord.
+- Dependencies updated: TypeScript 7 for type checking, tree-sitter 0.27.1 for
+  code reading (with checksums for every platform), OpenTelemetry API 1.10 and
+  unist-util-visit 5.2. The unused tsup build tool was removed.
 
 ### Fixed
 
@@ -29,20 +56,6 @@
 - **The plugin now requires a Zod release with a security fix.** It installed
   Zod 4.4.3, which could run out of memory validating oversized input
   (GHSA-mrhx-c7xc-m3w5). It now installs 4.6.7.
-
-### Changed
-
-- Dependencies updated: TypeScript 7 for type checking, tree-sitter 0.27.1 for
-  code reading (with checksums for every platform), OpenTelemetry API 1.10 and
-  unist-util-visit 5.2. The unused tsup build tool was removed.
-- The Community link now opens the MemIndex channel in the Imogen Labs Discord.
-- The hosting offer now describes the trial the way memindex.ai does: "from $30 a
-  month, with a 30-day trial", instead of "first 30 days free".
-- **The hosting offer is easier to spot.** At the start of a Claude Code
-  session it now sits right under the "View Observations Live" link, marked
-  with a sparkle and in bold yellow, instead of as a plain line at the very
-  end. It is still one line, and `MEMINDEX_HOSTING_OFFER=false` still turns it
-  off.
 
 ## [1.1.1] — Endless Mode actually picks up where you were
 
