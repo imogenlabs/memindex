@@ -4,3 +4,4 @@ self-hosted-runner:
     - visual-baselines
     - r730xd
     - t320
+    - pr-review

@@ -1,0 +1,91 @@
+name: PR Agent
+
+# One PR-Agent review when a PR opens (or leaves draft), on our own runner.
+# The model is ChatGPT, signed in once on the runner labelled pr-review
+# (gitrunner1, login in ~/.config/pr-agent-chatgpt). No API key exists.
+# A later push does not start another review. Comment /review or /improve
+# on the PR to ask again.
+#
+# PR-Agent runs on uv's bundled Python: Cloudflare in front of ChatGPT
+# refuses the Debian Python in PR-Agent's own image from this network.
+#
+# pull_request_target runs this file from the base branch, never the PR's
+# copy, so a PR cannot rewrite the job that holds the ChatGPT login. The job
+# never checks out or runs PR code; PR-Agent reads the diff over the API.
+#
+# Only our own work is reviewed. A PR must come from a branch of this repo (not
+# a fork) and be opened by an owner, member or collaborator; a /review or
+# /improve comment counts only from those same people. The org runner group
+# also refuses public repositories, so a public copy of this repo can never
+# reach our runners.
+
+on:
+  pull_request_target:
+    types: [opened, reopened, ready_for_review]
+  issue_comment:
+    types: [created]
+
+concurrency:
+  group: pr-agent-${{ github.event.pull_request.number || github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  pr-agent:
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (
+      github.event.sender.type != 'Bot' && (
+        (github.event_name == 'pull_request_target' && !github.event.pull_request.draft &&
+         github.event.pull_request.head.repo.full_name == github.repository &&
+         contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.pull_request.author_association)) ||
+        (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
+         (startsWith(github.event.comment.body, '/review') || startsWith(github.event.comment.body, '/improve')) &&
+         contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association))
+      ))
+    runs-on: [self-hosted, pr-review]
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Refuse pull requests from forks
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+        run: |
+          head=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" -q .head.repo.full_name)
+          if [ "$head" != "$GITHUB_REPOSITORY" ]; then
+            echo "::error::PR #$PR_NUMBER comes from $head, not this repository; it is not reviewed here."
+            exit 1
+          fi
+
+      - name: Review with PR-Agent
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          UV_IMAGE: ghcr.io/astral-sh/uv:debian@sha256:b3bb6cbe20e27b91e47d190c1d6ddb912a8c2b0efa20a75496fd8de64ddda977
+          PR_AGENT_SRC: https://github.com/The-PR-Agent/pr-agent/archive/10f6429f22c2fafb54d54600085e299efbc8190e.tar.gz
+        run: |
+          test -s "$HOME/.config/pr-agent-chatgpt/auth.json" || { echo "::error::ChatGPT login missing on $(hostname)"; exit 1; }
+          mkdir -p "$HOME/.cache/pr-agent-uv"
+          docker run --rm --network host --user "$(id -u):$(id -g)" \
+            -v "$HOME/.config/pr-agent-chatgpt:/auth" \
+            -v "$HOME/.cache/pr-agent-uv:/uvcache" \
+            -v "$GITHUB_EVENT_PATH:/event.json:ro" \
+            -e HOME=/tmp -e UV_CACHE_DIR=/uvcache -e UV_PYTHON_INSTALL_DIR=/uvcache/python \
+            -e UV_PYTHON_PREFERENCE=only-managed \
+            -e CHATGPT_TOKEN_DIR=/auth \
+            -e GITHUB_EVENT_NAME -e GITHUB_EVENT_PATH=/event.json -e GITHUB_TOKEN -e GITHUB_REPOSITORY \
+            -e CONFIG__MODEL=chatgpt/gpt-6.1-sol \
+            -e 'CONFIG__FALLBACK_MODELS=[]' \
+            -e 'CONFIG__NO_TEMPERATURE_MODELS=["gpt-6.1-sol","chatgpt/gpt-6.1-sol"]' \
+            -e CONFIG__MAX_MODEL_TOKENS=200000 \
+            -e CONFIG__ALLOW_DYNAMIC_CONTEXT=true \
+            -e GITHUB_ACTION_CONFIG__AUTO_REVIEW=true \
+            -e GITHUB_ACTION_CONFIG__AUTO_IMPROVE=true \
+            -e GITHUB_ACTION_CONFIG__AUTO_DESCRIBE=false \
+            -e GITHUB_ACTION_CONFIG__ENABLE_OUTPUT=false \
+            -e PR_REVIEWER__NUM_MAX_FINDINGS=10 \
+            -e PR_CODE_SUGGESTIONS__COMMITTABLE_CODE_SUGGESTIONS=true \
+            "$UV_IMAGE" \
+            uv run -q --python 3.12 --with "pr-agent[github] @ $PR_AGENT_SRC" \
+              python -m pr_agent.servers.github_action_runner
