@@ -105,7 +105,9 @@ describe('pins', () => {
     const onMain = listPinnedNotes(store.db, ['shop'], 'main');
     expect(onMain.map(pin => pin.observationId).sort()).toEqual([one, three].sort());
     expect(onMain.find(pin => pin.observationId === one)?.why).toBe('why one');
-    expect(listPinnedNotes(store.db, ['shop'], 'feature/open').map(pin => pin.observationId)).toEqual([two]);
+    const onOpen = listPinnedNotes(store.db, ['shop'], 'feature/open');
+    expect(onOpen[0].observationId).toBe(two);
+    expect(onOpen.map(pin => pin.observationId).sort()).toEqual([one, two, three].sort());
     expect(store.db.query('SELECT COUNT(*) AS n FROM memory_pins').get()).toEqual({ n: 3 });
   });
 });

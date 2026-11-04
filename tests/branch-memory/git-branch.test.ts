@@ -116,7 +116,7 @@ describe('with a real repository', () => {
     expect(await readHeadReflog(join(root, 'plain'))).toEqual([]);
   });
 
-  it('lists merged branches that carry their own work, and skips a branch with none', async () => {
+  it('lists merged branches that carry their own work, and skips an untouched branch even after the default branch moves on', async () => {
     git(repo, 'checkout', '-q', '-b', 'feature/done');
     writeFileSync(join(repo, 'b.txt'), 'b');
     git(repo, 'add', '.');
@@ -124,6 +124,9 @@ describe('with a real repository', () => {
     git(repo, 'checkout', '-q', 'main');
     git(repo, 'merge', '-q', '--no-edit', 'feature/done');
     git(repo, 'branch', 'feature/fresh');
+    writeFileSync(join(repo, 'c.txt'), 'c');
+    git(repo, 'add', '.');
+    git(repo, 'commit', '-q', '-m', 'main moves on');
 
     const result = await mergedBranches(repo);
     expect(result?.defaultBranch).toBe('main');

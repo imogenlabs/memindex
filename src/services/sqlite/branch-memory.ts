@@ -2,6 +2,7 @@ import type { Database } from 'bun:sqlite';
 import { existsSync } from 'fs';
 import path from 'path';
 import { logger } from '../../utils/logger.js';
+import { emitContextInvalidation } from '../../shared/context-invalidation.js';
 import { branchAtEpochMs, readHeadReflog, type BranchTransition } from '../../shared/git-branch.js';
 import { projectReadKeys } from './project-read-keys.js';
 import { PIN_WHY_MAX_LENGTH } from '../../shared/pin-limits.js';
@@ -279,6 +280,7 @@ export async function backfillBranches(
     db.prepare('INSERT OR REPLACE INTO branch_backfill_state (project, completed_at_epoch, tagged) VALUES (?, ?, ?)')
       .run(project, now(), assignments.length);
     totalTagged += assignments.length;
+    if (assignments.length > 0) emitContextInvalidation({ projects: [project] }, 'branch backfill');
     logger.debug('DB', 'Branch backfill finished for a project', { project, tagged: assignments.length, notes: rows.length });
   }
 

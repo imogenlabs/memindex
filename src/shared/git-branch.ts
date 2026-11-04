@@ -146,16 +146,18 @@ async function refSha(cwd: string, ref: string): Promise<string | null> {
   return result.status === 0 && result.stdout ? result.stdout : null;
 }
 
-async function hasOwnCommits(cwd: string, branch: string): Promise<boolean> {
-  const reflog = await gitRun(cwd, ['reflog', 'show', '--format=%gs', `refs/heads/${branch}`], BRANCH_GIT_TIMEOUT_MS * 3);
-  if (reflog.status !== 0) return false;
-  return reflog.stdout.split('\n').some(subject => subject.trim() && !subject.startsWith('branch: Created from'));
+async function hasMovedSinceCreation(cwd: string, branch: string, tipSha: string, baseSha: string | null): Promise<boolean> {
+  const reflog = await gitRun(cwd, ['reflog', 'show', '--format=%H', `refs/heads/${branch}`], BRANCH_GIT_TIMEOUT_MS * 3);
+  const shas = reflog.status === 0 ? reflog.stdout.split('\n').map(line => line.trim()).filter(Boolean) : [];
+  if (shas.length === 0) return tipSha !== baseSha;
+  return tipSha !== shas[shas.length - 1];
 }
 
 /**
  * Local branches that were merged into the default branch and carry work of their own.
- * A branch freshly cut from the default branch sits at the same commit, which `--merged`
- * also lists; it only counts once its tip differs or its reflog shows commits made on it.
+ * A branch cut from the default branch and never committed to is listed by `--merged` too,
+ * also after the default branch moves on; it only counts once its tip differs from the
+ * commit it was created at.
  */
 export async function mergedBranches(cwd: string): Promise<{ defaultBranch: string; merged: string[] } | null> {
   const base = await defaultBranch(cwd);
@@ -168,7 +170,7 @@ export async function mergedBranches(cwd: string): Promise<{ defaultBranch: stri
   for (const name of listed.stdout.split('\n').map(line => line.trim()).filter(Boolean)) {
     if (name === base) continue;
     const sha = await refSha(cwd, name);
-    if (sha && sha === baseSha && !(await hasOwnCommits(cwd, name))) continue;
+    if (!sha || !(await hasMovedSinceCreation(cwd, name, sha, baseSha))) continue;
     merged.push(name);
   }
   return { defaultBranch: base, merged };

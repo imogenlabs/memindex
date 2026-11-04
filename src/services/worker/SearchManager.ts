@@ -26,6 +26,9 @@ import { buildProjectWhereFilter, projectReadKeysFor } from './search/project-wh
 import { rankObservationsForBranch } from './search/branch-ranking.js';
 import { workerBranchMemoryEnabled } from '../../shared/event-branch.js';
 
+const BRANCH_CANDIDATE_MULTIPLE = 3;
+const BRANCH_CANDIDATE_CAP = 100;
+
 export interface SearchTelemetryEnvelope {
   result_count?: number;
   search_strategy?: 'chroma' | 'fts' | 'hybrid' | 'filter_only';
@@ -468,6 +471,12 @@ export class SearchManager {
     const normalized = this.normalizeParams(args);
     const { query, type, obs_type, concepts, files, format, branch, ...options } = normalized;
     const projectReadKeys = projectReadKeysFor(this.sessionStore, options.project, options.projects);
+    const rankByCurrentBranch = typeof branch === 'string' && branch !== '' && !options.orderBy && workerBranchMemoryEnabled();
+    const page = { offset: Number(options.offset ?? 0) || 0, limit: Number(options.limit ?? SEARCH_CONSTANTS.DEFAULT_LIMIT) || SEARCH_CONSTANTS.DEFAULT_LIMIT };
+    if (rankByCurrentBranch) {
+      options.offset = 0;
+      options.limit = Math.min(Math.max((page.offset + page.limit) * BRANCH_CANDIDATE_MULTIPLE, page.offset + page.limit), BRANCH_CANDIDATE_CAP);
+    }
     if (projectReadKeys.length > 0) {
       options.projects = projectReadKeys;
     } else {
@@ -615,7 +624,14 @@ export class SearchManager {
       }
     }
 
-    const totalResults = observations.length + sessions.length + prompts.length;
+    let totalResults = observations.length + sessions.length + prompts.length;
+    if (rankByCurrentBranch) {
+      const pageEnd = page.offset + page.limit;
+      observations = rankObservationsForBranch(this.sessionStore.db, observations, branch, projectReadKeys).slice(page.offset, pageEnd);
+      sessions = sessions.slice(page.offset, pageEnd);
+      prompts = prompts.slice(page.offset, pageEnd);
+      totalResults = observations.length + sessions.length + prompts.length;
+    }
 
     if (telemetryOut) {
       let searchStrategy: SearchTelemetryEnvelope['search_strategy'];
@@ -647,9 +663,6 @@ export class SearchManager {
       telemetryOut.fallback_reason = fallbackReason;
     }
 
-    if (typeof branch === 'string' && branch && !options.orderBy && workerBranchMemoryEnabled()) {
-      observations = rankObservationsForBranch(this.sessionStore.db, observations, branch, projectReadKeys);
-    }
 
     if (format === 'json') {
       return {
@@ -971,6 +984,12 @@ export class SearchManager {
     const { query, branch, ...options } = normalized;
     let results: ObservationSearchResult[] = [];
     const semanticWork = { budgetReached: false };
+    const rankByCurrentBranch = typeof branch === 'string' && branch !== '' && workerBranchMemoryEnabled();
+    const page = { offset: Number(options.offset ?? 0) || 0, limit: Number(options.limit ?? SEARCH_CONSTANTS.DEFAULT_LIMIT) || SEARCH_CONSTANTS.DEFAULT_LIMIT };
+    if (rankByCurrentBranch) {
+      options.offset = 0;
+      options.limit = Math.min(Math.max((page.offset + page.limit) * BRANCH_CANDIDATE_MULTIPLE, page.offset + page.limit), BRANCH_CANDIDATE_CAP);
+    }
 
     if (this.chromaSync) {
       logger.debug('SEARCH', 'Using hybrid semantic search (Chroma + SQLite)', {});
@@ -1014,8 +1033,9 @@ export class SearchManager {
       };
     }
 
-    if (typeof branch === 'string' && branch && workerBranchMemoryEnabled()) {
-      results = rankObservationsForBranch(this.sessionStore.db, results, branch, projectReadKeysFor(this.sessionStore, options.project, options.projects));
+    if (rankByCurrentBranch) {
+      results = rankObservationsForBranch(this.sessionStore.db, results, branch, projectReadKeysFor(this.sessionStore, options.project, options.projects))
+        .slice(page.offset, page.offset + page.limit);
     }
 
     const resultsByDate = groupByDate(results, obs => obs.created_at, { order: 'first-seen' });

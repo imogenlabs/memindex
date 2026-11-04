@@ -1916,7 +1916,7 @@ The model copy of the block has these parts, in this order.
 - **Order.** Pinned notes come first. Then notes from the current branch, then notes from other branches, then notes with no branch, newest first inside each group. Nothing is hidden: the context query reads three times as many notes as it shows and keeps the best ranked. Search applies the same rule to its results, as a bonus worth about three places so a clearly better match from another branch still wins.
 - **Pins.** `pin_memory`, `unpin_memory`, `npx memindex pin <id> [--why "<line>"] [--branch <name> | --project-wide]` and `npx memindex unpin <id> [--branch <name>]` manage them. A pin belongs to a project and, by default, to the branch it was made on.
 - **Merged branches.** At session start the worker finds the default branch (`origin/HEAD`, else `main`, `master`, `trunk` or `develop`), lists `git branch --merged` for it and makes the pins of those branches project-wide. A branch with no commits of its own does not count as merged. This check runs only when the project has branch pins, and a project with branch pins skips the rendered-panel cache so the check runs on every start.
-- **Hosting.** The server ranks search and context with the same rule and returns the branch counts. Pins are not on hosting yet.
+- **Hosting.** The server ranks search and context with the same rule and returns the branch counts. Pins are not on hosting yet. Device sync (`npx memindex sync`) does not carry the branch: a note that arrives from another machine has none.
 - **Switch.** `MEMINDEX_BRANCH_MEMORY_ENABLED=false` stops tagging, ranking and the new panel.
 
 Timeline rows have two forms:
