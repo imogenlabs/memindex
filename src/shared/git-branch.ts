@@ -99,7 +99,7 @@ const SELECTOR_EPOCH = /@\{(\d+)\}/;
 
 export function parseHeadReflog(raw: string): BranchTransition[] {
   const transitions: BranchTransition[] = [];
-  for (const line of raw.split('\n')) {
+  for (const line of raw.split('\n').reverse()) {
     const pipe = line.indexOf('|');
     if (pipe === -1) continue;
     const epoch = SELECTOR_EPOCH.exec(line.slice(0, pipe));

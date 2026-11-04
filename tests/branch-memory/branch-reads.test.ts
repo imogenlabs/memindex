@@ -64,6 +64,17 @@ describe('search ranking', () => {
   });
 });
 
+describe('search paging', () => {
+  it('re-ranks only the best hundred matches, so a later page cuts the same ordering', () => {
+    const ids = seed(Array.from({ length: 120 }, (_, i) => ({ title: `Match ${i}`, branch: i === 105 ? 'feature/payment' : 'main' })));
+    const results = ids.map(id => ({ id }));
+    const ranked = rankObservationsForBranch(store!.db, results, 'feature/payment', ['shop']);
+    expect(ranked).toHaveLength(120);
+    expect(ranked.slice(100).map(result => result.id)).toEqual(ids.slice(100));
+    expect(ranked.slice(0, 100).map(result => result.id).sort()).toEqual(ids.slice(0, 100).sort());
+  });
+});
+
 describe('hosted context', () => {
   const config = {
     totalObservationCount: 10, sessionCount: 1, mainAgentOnly: true, branchMemory: true,

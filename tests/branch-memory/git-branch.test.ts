@@ -31,6 +31,18 @@ describe('parseHeadFile', () => {
   });
 });
 
+describe('parseHeadReflog order', () => {
+  it('puts same-second checkouts in the order they happened, so the last one wins', () => {
+    const raw = [
+      'HEAD@{1700000100}|checkout: moving from b to c',
+      'HEAD@{1700000100}|checkout: moving from a to b',
+    ].join('\n');
+    const transitions = parseHeadReflog(raw);
+    expect(transitions.map(transition => transition.toBranch)).toEqual(['b', 'c']);
+    expect(branchAtEpochMs(transitions, 1_700_000_200_000)).toBe('c');
+  });
+});
+
 describe('parseHeadReflog commit ids', () => {
   it('shortens a commit id the way a detached HEAD is named', () => {
     const sha = '0123456789abcdef0123456789abcdef01234567';

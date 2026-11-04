@@ -57,6 +57,10 @@ import { grokStartupInstructions } from './grok-startup-context.js';
 import { currentBranch } from '../shared/git-branch.js';
 import { branchMemoryEnabled } from '../shared/event-branch.js';
 
+function workspaceDir(): string {
+  return process.env.CLAUDE_PROJECT_DIR?.trim() || process.cwd();
+}
+
 let workspaceCheckout: ProjectContext | null = null;
 function currentCheckout(): ProjectContext {
   workspaceCheckout ??= getProjectContext(process.cwd());
@@ -316,7 +320,7 @@ const handleObservationRecordEvent = wrapHandler('observation_record_event', asy
 });
 
 function callerBranch(): { branch?: string } {
-  const branch = branchMemoryEnabled() ? currentBranch(process.cwd()) : null;
+  const branch = branchMemoryEnabled() ? currentBranch(workspaceDir()) : null;
   return branch ? { branch } : {};
 }
 
@@ -498,7 +502,7 @@ async function handlePinMemory(args: any) {
   if (id === null) return mcpTextResult('pin_memory needs the numeric id of a note.', true);
   const branch = args?.projectWide === true
     ? null
-    : typeof args?.branch === 'string' && args.branch.trim() ? args.branch.trim() : currentBranch(process.cwd());
+    : typeof args?.branch === 'string' && args.branch.trim() ? args.branch.trim() : currentBranch(workspaceDir());
   try {
     const { ok, json } = await pinRequest('POST', '/api/pins', { observationId: id, branch, ...(typeof args?.why === 'string' ? { why: args.why } : {}) });
     if (!ok) return mcpTextResult(`Could not pin #${id}: ${json?.message ?? json?.error ?? 'the worker refused the request'}`, true);
@@ -582,7 +586,7 @@ const tools = [
     },
     handler: async (args: any) => {
       if (selectRuntime() === 'server') return mcpTextResult('save_memory requires worker runtime. To save a note in the selected server, use observation_add with content and optional projectId.', true);
-      const branch = branchMemoryEnabled() ? currentBranch(process.cwd()) : null;
+      const branch = branchMemoryEnabled() ? currentBranch(workspaceDir()) : null;
       return callWorker('/api/memory/save', { body: { ...args, project: args?.project || currentCheckout().primary, ...(branch ? { branch } : {}) } });
     },
   },
@@ -678,7 +682,7 @@ Optional mem_search guided mode provides the same disclosure order with continua
         };
         return formatMcpPayload('server-search', await sb.client.searchObservations(request));
       }
-      const branch = branchMemoryEnabled() ? currentBranch(process.cwd()) : null;
+      const branch = branchMemoryEnabled() ? currentBranch(workspaceDir()) : null;
       return await callWorker('/api/search', { query: { ...withCheckoutProjects(args ?? {}, currentCheckout()), ...(branch && args?.branch === undefined ? { branch } : {}) } });
     }
   },

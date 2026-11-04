@@ -23,10 +23,9 @@ import { isCategoryRequested, buildCategoryWhereFilter } from './search/types.js
 import { ResultFormatter } from './search/ResultFormatter.js';
 import { ChromaUnavailableError } from './search/errors.js';
 import { buildProjectWhereFilter, projectReadKeysFor } from './search/project-where-filter.js';
-import { rankObservationsForBranch } from './search/branch-ranking.js';
+import { BRANCH_RANK_POOL, rankObservationsForBranch } from './search/branch-ranking.js';
 import { workerBranchMemoryEnabled } from '../../shared/event-branch.js';
 
-const BRANCH_CANDIDATE_POOL = 100;
 
 export interface SearchTelemetryEnvelope {
   result_count?: number;
@@ -474,7 +473,7 @@ export class SearchManager {
     const page = { offset: Number(options.offset ?? 0) || 0, limit: Number(options.limit ?? SEARCH_CONSTANTS.DEFAULT_LIMIT) || SEARCH_CONSTANTS.DEFAULT_LIMIT };
     if (rankByCurrentBranch) {
       options.offset = 0;
-      options.limit = Math.max(page.offset + page.limit, BRANCH_CANDIDATE_POOL);
+      options.limit = Math.max(page.offset + page.limit, BRANCH_RANK_POOL);
     }
     if (projectReadKeys.length > 0) {
       options.projects = projectReadKeys;
@@ -988,7 +987,7 @@ export class SearchManager {
     const page = { offset: Number(options.offset ?? 0) || 0, limit: Number(options.limit ?? SEARCH_CONSTANTS.DEFAULT_LIMIT) || SEARCH_CONSTANTS.DEFAULT_LIMIT };
     if (rankByCurrentBranch) {
       options.offset = 0;
-      options.limit = Math.max(page.offset + page.limit, BRANCH_CANDIDATE_POOL);
+      options.limit = Math.max(page.offset + page.limit, BRANCH_RANK_POOL);
     }
 
     if (this.chromaSync) {

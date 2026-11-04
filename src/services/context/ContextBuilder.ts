@@ -484,15 +484,16 @@ export async function generateContextWithStats(
     const queryProjects = projectReadKeys(rawDb, scope.projects.length > 1 ? scope.projects : [scope.project]);
     const total = scope.config.totalObservationCount;
     const globalScope = isGlobalScope(queryProjects);
-    const globalNotes = queryGlobalObservations(db, scope.config, globalScope ? total : globalNotesCap(total), scope.config.mainAgentOnly);
-    const projectTotal = globalScope ? total : total - globalNotes.length;
     const branchOn = scope.config.branchMemory !== false;
     const branch = !branchOn ? null : input?.branch !== undefined ? input.branch : currentBranch(scope.cwd);
-    const panel = branchOn ? readBranchPanel(rawDb, queryProjects, branch) : null;
+    const panel = branchOn ? readBranchPanel(rawDb, queryProjects, branch, globalScope ? queryProjects : [...queryProjects, GLOBAL_PROJECT]) : null;
+    const pinned = new Set(panel?.pins.map(pin => pin.id) ?? []);
+    const globalNotes = queryGlobalObservations(db, scope.config, globalScope ? total : globalNotesCap(total), scope.config.mainAgentOnly)
+      .filter(note => !pinned.has(note.id));
+    const projectTotal = globalScope ? total : total - globalNotes.length;
     const poolConfig = { ...scope.config, totalObservationCount: branchPoolSize(projectTotal, branch) };
     let projectNotes = queryObservationsMulti(db, queryProjects, poolConfig, scope.platformSource);
     if (panel) {
-      const pinned = new Set(panel.pins.map(pin => pin.id));
       const branches = readNoteBranches(rawDb, projectNotes.map(note => note.id));
       projectNotes = rankByBranch(
         withBranches(projectNotes.filter(note => !pinned.has(note.id)), branches),

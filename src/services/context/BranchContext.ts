@@ -7,9 +7,9 @@ export const PANEL_PIN_LIMIT = 6;
 export const BRANCH_POOL_MULTIPLIER = 3;
 export const BRANCH_POOL_CAP = 300;
 
-export function readBranchPanel(db: Database, projects: string[], branch: string | null): BranchPanel | null {
+export function readBranchPanel(db: Database, projects: string[], branch: string | null, pinProjects: string[] = projects): BranchPanel | null {
   try {
-    const pins = listPinnedNotes(db, projects, branch).slice(0, PANEL_PIN_LIMIT);
+    const pins = listPinnedNotes(db, pinProjects, branch).slice(0, PANEL_PIN_LIMIT);
     const counts = countBranchNotes(db, projects, branch);
     return {
       branch,
