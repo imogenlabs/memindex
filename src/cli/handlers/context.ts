@@ -77,6 +77,7 @@ export const contextHandler: EventHandler = {
     const context = getProjectContext(cwd);
     const port = getWorkerPort();
     const sessionSource = input.sessionSource ?? 'startup';
+    const sourceParam = sessionSource === 'startup' ? '' : `&source=${sessionSource}`;
     const branch = settings.MEMINDEX_BRANCH_MEMORY_ENABLED === 'false' ? null : currentBranch(cwd);
 
     emptyResult.hookSpecificOutput!.additionalContext = memoryInstructions;
@@ -93,7 +94,7 @@ export const contextHandler: EventHandler = {
       : '';
     const showLastMessage = settings.MEMINDEX_CONTEXT_SHOW_LAST_MESSAGE === 'true';
     const sessionParam = showLastMessage && input.sessionId ? `&sessionId=${encodeURIComponent(input.sessionId)}` : '';
-    const apiPath = `/api/context/inject?projects=${encodeURIComponent(projectsParam)}${platformSourceParam}&cwd=${encodeURIComponent(cwd)}&source=${sessionSource}${sessionParam}`;
+    const apiPath = `/api/context/inject?projects=${encodeURIComponent(projectsParam)}${platformSourceParam}&cwd=${encodeURIComponent(cwd)}${sourceParam}${sessionParam}`;
     const colorApiPath = input.platform === 'claude-code' ? `${apiPath}&colors=true` : apiPath;
 
     const runtime = resolveRuntimeContext();

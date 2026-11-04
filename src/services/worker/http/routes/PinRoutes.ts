@@ -5,6 +5,7 @@ import { validateBody } from '../middleware/validateBody.js';
 import type { DatabaseManager } from '../../DatabaseManager.js';
 import { addPin, backfillBranches, listPinnedNotes, PinError, PIN_WHY_MAX_LENGTH, queryFirst, removePins } from '../../../sqlite/branch-memory.js';
 import { emitContextInvalidation } from '../../../../shared/context-invalidation.js';
+import { logger } from '../../../../utils/logger.js';
 
 const pinSchema = z.object({
   observationId: z.number().int().positive(),
@@ -30,6 +31,7 @@ export class PinRoutes extends BaseRouteHandler {
     try {
       const { pin, created } = addPin(db, body);
       emitContextInvalidation({ projects: [pin.project] }, 'pin changed');
+      logger.debug('HTTP', 'Note pinned', { observationId: pin.observationId, branch: pin.branch, created });
       res.json({ success: true, created, pin });
     } catch (error) {
       if (error instanceof PinError) {
