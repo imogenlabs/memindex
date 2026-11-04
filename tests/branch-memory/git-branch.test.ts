@@ -214,6 +214,12 @@ describe('with a real repository', () => {
     expect(await Bun.file(marker).exists()).toBe(false);
   });
 
+  it('stops checking branches once told to, instead of finishing the list', async () => {
+    let calls = 0;
+    const result = await mergedBranches(repo, ['feat/ff', 'feat/never-touched'], () => ++calls > 1);
+    expect(result).toBeNull();
+  });
+
   it('names the repository by its origin when there is one, by its folder when not, and nothing outside git', async () => {
     const plain = join(root, 'plain');
     mkdirSync(plain, { recursive: true });

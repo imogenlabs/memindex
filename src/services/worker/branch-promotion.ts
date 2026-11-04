@@ -13,7 +13,7 @@ export function branchScopedPinBranches(db: Database, projects: string[], repoId
     const repoClause = repoId ? ' AND repo_id = ?' : '';
     const rows = queryAll<{ branch: string }>(
       db,
-      `SELECT DISTINCT branch FROM memory_pins WHERE branch IS NOT NULL AND project COLLATE NOCASE IN (${keys.map(() => '?').join(',')})${repoClause}`,
+      `SELECT DISTINCT branch FROM memory_pins WHERE branch IS NOT NULL AND promoted = 0 AND project COLLATE NOCASE IN (${keys.map(() => '?').join(',')})${repoClause}`,
       ...keys,
       ...(repoId ? [repoId] : []),
     );
@@ -39,10 +39,14 @@ function withBudget<T>(work: Promise<T>, ms: number): Promise<T | null> {
   });
 }
 
-async function evaluate(db: Database, projects: string[], cwd: string): Promise<number> {
-  if (!(await gitAvailable())) return 0;
+const inFlight = new Map<string, Promise<number>>();
+
+/** Stops starting new git commands and stops writing once the deadline has passed. */
+async function evaluate(db: Database, projects: string[], cwd: string, deadline: number): Promise<number> {
+  const late = (): boolean => Date.now() > deadline;
+  if (!(await gitAvailable()) || late()) return 0;
   const repoId = await repoIdentity(cwd);
-  if (!repoId) return 0;
+  if (!repoId || late()) return 0;
   const pinned = branchScopedPinBranches(db, projects, repoId);
   if (pinned.length === 0) return 0;
   const key = `${repoId}\u0000${[...projects].sort().join(',')}\u0000${mergeStateToken(cwd)}\u0000${[...pinned].sort().join('\u0001')}`;
@@ -50,7 +54,9 @@ async function evaluate(db: Database, projects: string[], cwd: string): Promise<
   if (last !== undefined && Date.now() - last < PROMOTION_TTL_MS) return 0;
 
   const local = await localBranches(cwd);
-  const merged = await mergedBranches(cwd, pinned);
+  if (late()) return 0;
+  const merged = await mergedBranches(cwd, pinned, late);
+  if (late()) return 0;
   let moved = 0;
   if (merged && merged.merged.length > 0) {
     moved = promoteBranchPins(db, projects, merged.merged, repoId);
@@ -74,7 +80,13 @@ export async function promoteMergedBranchPins(db: Database, projects: string[], 
   if (!cwd || !path.isAbsolute(cwd)) return 0;
   if (branchScopedPinBranches(db, projects).length === 0) return 0;
   try {
-    return (await withBudget(evaluate(db, projects, cwd), PROMOTION_BUDGET_MS)) ?? 0;
+    const flightKey = `${cwd}\u0000${[...projects].sort().join(',')}`;
+    let run = inFlight.get(flightKey);
+    if (!run) {
+      run = evaluate(db, projects, cwd, Date.now() + PROMOTION_BUDGET_MS).finally(() => inFlight.delete(flightKey));
+      inFlight.set(flightKey, run);
+    }
+    return (await withBudget(run, PROMOTION_BUDGET_MS)) ?? 0;
   } catch (error) {
     logger.warn('DB', 'Could not check for merged branches', { cwd }, error instanceof Error ? error : new Error(String(error)));
     return 0;

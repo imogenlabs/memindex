@@ -92,7 +92,7 @@ describe('pin routes', () => {
     const call = routes();
     const id = seedNote();
     await call('POST /api/pins', { body: { observationId: id, branch: 'feature/payment' } });
-    store!.db.run("UPDATE memory_pins SET original_branch = branch, branch = NULL");
+    store!.db.run("UPDATE memory_pins SET promoted = 1");
     const restored = await call('POST /api/pins/unpromote', { body: { projects: ['shop'], branch: 'feature/payment' } });
     expect(restored.payload).toEqual({ success: true, restored: 1 });
     expect(store!.db.query('SELECT branch FROM memory_pins').get()).toEqual({ branch: 'feature/payment' });

@@ -16,7 +16,7 @@
 ### Changed
 
 - The session-start header changed from `# [<project>] recent context, <time>` to the panel header above. Set `MEMINDEX_BRANCH_MEMORY_ENABLED` to `false` to keep the old header.
-- A branch counts as merged only on proof: its last commit is in the default branch and either a merge commit brought it in or it had commits of its own. Pins are promoted only when the folder belongs to the same repository the pin was made in, and the move is recorded so it can be undone.
+- A branch counts as merged only on proof: its last commit is in the default branch and either a merge commit brought it in or it had commits of its own. Pins are promoted only when the folder belongs to the same repository the pin was made in, and the move is recorded so it can be undone, for each branch on its own.
 - Removing a pin now names what goes. `DELETE /api/pins/:id` with a blank branch, or with nothing, is a 400; `?branch=`, `?projectWide=true` or `?all=true` choose. `unpin_memory` and `npx memindex unpin` default to the current branch.
 - The first-start branch backfill is tracked per checkout and only counts as done when the reflog was read. A folder that is missing or unmounted, or a git error, is retried at the next start.
 - Branch names and pin reasons in the panel are shown as plain quoted text: control characters and new lines are removed and long values are cut.

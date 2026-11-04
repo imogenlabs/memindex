@@ -523,7 +523,10 @@ async function handleUnpinMemory(args: any) {
   if (args?.all === true) selector = 'all=true';
   else if (args?.projectWide === true) selector = 'projectWide=true';
   else {
-    const branch = typeof args?.branch === 'string' && args.branch.trim() ? args.branch.trim() : currentBranch(workspaceDir());
+    if (args?.branch !== undefined && (typeof args.branch !== 'string' || !args.branch.trim())) {
+      return mcpTextResult('unpin_memory was given a blank branch. Pass a branch name, projectWide or all.', true);
+    }
+    const branch = typeof args?.branch === 'string' ? args.branch.trim() : currentBranch(workspaceDir());
     if (!branch) return mcpTextResult('unpin_memory could not tell which branch to unpin. Pass branch, projectWide or all.', true);
     selector = `branch=${encodeURIComponent(branch)}`;
   }

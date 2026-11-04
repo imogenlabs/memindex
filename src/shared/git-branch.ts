@@ -239,12 +239,13 @@ export async function repoIdentity(cwd: string): Promise<string | null> {
 }
 
 /** Local branches whose own commits are in the default branch, checked only for the names asked about. */
-export async function mergedBranches(cwd: string, only?: string[]): Promise<{ defaultBranch: string; merged: string[] } | null> {
+export async function mergedBranches(cwd: string, only?: string[], shouldStop: () => boolean = () => false): Promise<{ defaultBranch: string; merged: string[] } | null> {
   if (!(await gitAvailable())) return null;
   const base = await defaultBranch(cwd);
   if (!base) return null;
   const merged: string[] = [];
   for (const name of only ?? (await localBranches(cwd)) ?? []) {
+    if (shouldStop()) return null;
     if (name === base) continue;
     const sha = await refSha(cwd, name);
     if (sha && (await ownWorkIsIn(cwd, name, sha, base))) merged.push(name);

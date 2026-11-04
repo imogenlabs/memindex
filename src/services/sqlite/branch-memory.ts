@@ -64,7 +64,7 @@ export function createPinsSchema(db: Database): void {
   const pinColumns = db.query('PRAGMA table_info(memory_pins)').all() as TableColumn[];
   for (const [name, ddl] of [
     ['repo_id', 'ALTER TABLE memory_pins ADD COLUMN repo_id TEXT'],
-    ['original_branch', 'ALTER TABLE memory_pins ADD COLUMN original_branch TEXT'],
+    ['promoted', 'ALTER TABLE memory_pins ADD COLUMN promoted INTEGER NOT NULL DEFAULT 0'],
     ['orphaned', 'ALTER TABLE memory_pins ADD COLUMN orphaned INTEGER NOT NULL DEFAULT 0'],
     ['keep_on_branch', 'ALTER TABLE memory_pins ADD COLUMN keep_on_branch INTEGER NOT NULL DEFAULT 0'],
   ] as const) {
@@ -95,7 +95,7 @@ export interface Pin {
   branch: string | null;
   why: string | null;
   createdAtEpoch: number;
-  originalBranch?: string | null;
+  promoted?: boolean;
   repoId?: string | null;
   orphaned?: boolean;
 }
@@ -138,7 +138,7 @@ export function addPin(
   return { pin: { ...pin, why: why ?? pin.why }, created: false };
 }
 
-function rowToPin(row: { id: number; observation_id: number; project: string; branch: string | null; why: string | null; created_at_epoch: number; original_branch?: string | null; repo_id?: string | null; orphaned?: number | null }): Pin {
+function rowToPin(row: { id: number; observation_id: number; project: string; branch: string | null; why: string | null; created_at_epoch: number; promoted?: number | null; repo_id?: string | null; orphaned?: number | null }): Pin {
   return {
     id: row.id,
     observationId: row.observation_id,
@@ -146,7 +146,7 @@ function rowToPin(row: { id: number; observation_id: number; project: string; br
     branch: row.branch,
     why: row.why,
     createdAtEpoch: row.created_at_epoch,
-    originalBranch: row.original_branch ?? null,
+    promoted: Boolean(row.promoted),
     repoId: row.repo_id ?? null,
     orphaned: Boolean(row.orphaned),
   };
@@ -166,7 +166,7 @@ export function removePins(db: Database, input: PinRemoval): number {
     if (!branch) throw new PinError('blank_branch', 'The branch name is blank.');
     return execute(db, 'DELETE FROM memory_pins WHERE observation_id = ? AND branch = ?', input.observationId, branch).changes;
   }
-  if ('projectWide' in input) return execute(db, 'DELETE FROM memory_pins WHERE observation_id = ? AND branch IS NULL', input.observationId).changes;
+  if ('projectWide' in input) return execute(db, 'DELETE FROM memory_pins WHERE observation_id = ? AND (branch IS NULL OR promoted = 1)', input.observationId).changes;
   return execute(db, 'DELETE FROM memory_pins WHERE observation_id = ?', input.observationId).changes;
 }
 
@@ -181,15 +181,16 @@ export function listPinnedNotes(db: Database, projects: string[], branch: string
   const keys = projectReadKeys(db, projects);
   if (keys.length === 0) return [];
   const placeholders = keys.map(() => '?').join(',');
-  const branchClause = branch === null ? '(p.branch IS NULL OR p.orphaned = 1)' : '(p.branch IS NULL OR p.branch = ? OR p.orphaned = 1)';
+  const wide = '(p.branch IS NULL OR p.promoted = 1)';
+  const branchClause = branch === null ? `(${wide} OR p.orphaned = 1)` : `(${wide} OR p.branch = ? OR p.orphaned = 1)`;
   const rows = queryAll<Parameters<typeof rowToPin>[0] & { type: string; title: string | null }>(
     db,
     `
-      SELECT p.id, p.observation_id, p.project, p.branch, p.why, p.created_at_epoch, p.original_branch, p.repo_id, p.orphaned, o.type, o.title
+      SELECT p.id, p.observation_id, p.project, p.branch, p.why, p.created_at_epoch, p.promoted, p.repo_id, p.orphaned, o.type, o.title
       FROM memory_pins p
       JOIN observations o ON o.id = p.observation_id
       WHERE p.project COLLATE NOCASE IN (${placeholders}) AND ${branchClause}
-      ORDER BY (p.branch IS NULL) ASC, p.orphaned ASC, p.created_at_epoch DESC, p.id DESC
+      ORDER BY (p.branch IS NULL OR p.promoted = 1) ASC, p.orphaned ASC, p.created_at_epoch DESC, p.id DESC
     `,
     ...keys,
     ...(branch === null ? [] : [branch]),
@@ -201,7 +202,7 @@ export function listPinnedNotes(db: Database, projects: string[], branch: string
       ...rowToPin(row),
       type: row.type,
       title: row.title,
-      scope: row.orphaned && row.branch !== branch ? 'orphaned' as const : row.branch === null ? 'project' as const : 'branch' as const,
+      scope: row.promoted || row.branch === null ? 'project' as const : row.orphaned && row.branch !== branch ? 'orphaned' as const : 'branch' as const,
     }));
 }
 
@@ -215,76 +216,42 @@ export function pinnedObservationIds(db: Database, projects: string[], branch: s
   return new Set(listPinnedNotes(db, projects, branch).map(note => note.observationId));
 }
 
-/** Branch pins on branches that have been merged become project-wide; returns how many moved. */
 /**
- * Moves branch pins of merged branches to the whole project. Only pins recorded in this
- * same repository (repoId) move, and the branch is kept in original_branch so
- * unpromotePins can put it back.
+ * Makes the pins of merged branches count for the whole project. Only pins recorded in this same
+ * repository (repoId) move. The pin keeps its branch and gets promoted = 1, so unpromotePins can
+ * put every one back, however many branches pinned the same note.
  */
 export function promoteBranchPins(db: Database, projects: string[], mergedBranches: string[], repoId: string | null): number {
   const keys = projectReadKeys(db, projects);
   if (keys.length === 0 || mergedBranches.length === 0 || !repoId) return 0;
   const projectPlaceholders = keys.map(() => '?').join(',');
   const branchPlaceholders = mergedBranches.map(() => '?').join(',');
-  const pending = queryAll<Parameters<typeof rowToPin>[0]>(
+  return execute(
     db,
-    `SELECT * FROM memory_pins WHERE project COLLATE NOCASE IN (${projectPlaceholders}) AND branch IN (${branchPlaceholders}) AND repo_id = ? AND keep_on_branch = 0`,
+    `UPDATE memory_pins SET promoted = 1, orphaned = 0
+     WHERE project COLLATE NOCASE IN (${projectPlaceholders}) AND branch IN (${branchPlaceholders})
+       AND repo_id = ? AND keep_on_branch = 0 AND promoted = 0`,
     ...keys,
     ...mergedBranches,
     repoId,
-  );
-  if (pending.length === 0) return 0;
-
-  const promote = db.transaction(() => {
-    let moved = 0;
-    for (const row of pending) {
-      const alreadyWide = findPin(db, row.project, row.observation_id, null);
-      if (alreadyWide) {
-        if (row.why && !alreadyWide.why) execute(db, 'UPDATE memory_pins SET why = ? WHERE id = ?', row.why, alreadyWide.id);
-        execute(db, 'DELETE FROM memory_pins WHERE id = ?', row.id);
-      } else {
-        execute(db, 'UPDATE memory_pins SET original_branch = branch, branch = NULL, orphaned = 0 WHERE id = ?', row.id);
-      }
-      moved++;
-    }
-    return moved;
-  });
-  return promote();
+  ).changes;
 }
 
 /**
- * Puts promoted pins back on the branch they came from, and keeps them there: an explicit
- * restore is never undone by the automatic merge check. Pass a branch to restore one, or none for all.
+ * Puts promoted pins back on their branch, and keeps them there: an explicit restore is never
+ * undone by the automatic merge check. Pass a branch to restore one, or none for all.
  */
 export function unpromotePins(db: Database, projects: string[], branch?: string | null): number {
   const keys = projectReadKeys(db, projects);
   if (keys.length === 0) return 0;
   const placeholders = keys.map(() => '?').join(',');
-  const branchClause = branch ? ' AND original_branch = ?' : '';
-  const rows = queryAll<{ id: number; project: string; observation_id: number; original_branch: string }>(
+  return execute(
     db,
-    `SELECT id, project, observation_id, original_branch FROM memory_pins
-     WHERE project COLLATE NOCASE IN (${placeholders}) AND branch IS NULL AND original_branch IS NOT NULL${branchClause}`,
+    `UPDATE memory_pins SET promoted = 0, keep_on_branch = 1
+     WHERE project COLLATE NOCASE IN (${placeholders}) AND promoted = 1${branch ? ' AND branch = ?' : ''}`,
     ...keys,
     ...(branch ? [branch] : []),
-  );
-  return db.transaction(() => {
-    let restored = 0;
-    for (const row of rows) {
-      const existing = findPin(db, row.project, row.observation_id, row.original_branch);
-      if (existing) {
-        const why = queryFirst<{ why: string | null }>(db, 'SELECT why FROM memory_pins WHERE id = ?', row.id)?.why;
-        if (why && !existing.why) execute(db, 'UPDATE memory_pins SET why = ? WHERE id = ?', why, existing.id);
-        execute(db, 'UPDATE memory_pins SET keep_on_branch = 1 WHERE id = ?', existing.id);
-        execute(db, 'DELETE FROM memory_pins WHERE id = ?', row.id);
-        restored++;
-        continue;
-      }
-      execute(db, 'UPDATE memory_pins SET branch = original_branch, original_branch = NULL, keep_on_branch = 1 WHERE id = ?', row.id);
-      restored++;
-    }
-    return restored;
-  })();
+  ).changes;
 }
 
 /**
@@ -297,7 +264,7 @@ export function markOrphanedPins(db: Database, projects: string[], localBranches
   const projectPlaceholders = keys.map(() => '?').join(',');
   const rows = queryAll<{ id: number; branch: string; orphaned: number }>(
     db,
-    `SELECT id, branch, orphaned FROM memory_pins WHERE project COLLATE NOCASE IN (${projectPlaceholders}) AND branch IS NOT NULL AND repo_id = ?`,
+    `SELECT id, branch, orphaned FROM memory_pins WHERE project COLLATE NOCASE IN (${projectPlaceholders}) AND branch IS NOT NULL AND promoted = 0 AND repo_id = ?`,
     ...keys,
     repoId,
   );

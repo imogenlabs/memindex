@@ -164,28 +164,34 @@ describe('pins under review fixes', () => {
 
     expect(promoteBranchPins(store.db, ['shop'], ['feat/done'], null)).toBe(0);
     expect(promoteBranchPins(store.db, ['shop'], ['feat/done'], REPO)).toBe(1);
-    const row = (id: number) => store!.db.query('SELECT branch, original_branch FROM memory_pins WHERE observation_id = ?').get(id);
-    expect(row(mine)).toEqual({ branch: null, original_branch: 'feat/done' });
-    expect(row(theirs)).toEqual({ branch: 'feat/done', original_branch: null });
-    expect(row(legacy)).toEqual({ branch: 'feat/done', original_branch: null });
+    const row = (id: number) => store!.db.query('SELECT branch, promoted FROM memory_pins WHERE observation_id = ?').get(id);
+    expect(row(mine)).toEqual({ branch: 'feat/done', promoted: 1 });
+    expect(row(theirs)).toEqual({ branch: 'feat/done', promoted: 0 });
+    expect(row(legacy)).toEqual({ branch: 'feat/done', promoted: 0 });
+    expect(listPinnedNotes(store.db, ['shop'], 'main').map(pin => [pin.observationId, pin.scope])).toEqual([[mine, 'project']]);
 
     expect(unpromotePins(store.db, ['shop'], 'feat/other')).toBe(0);
     expect(unpromotePins(store.db, ['shop'])).toBe(1);
-    expect(row(mine)).toEqual({ branch: 'feat/done', original_branch: null });
+    expect(row(mine)).toEqual({ branch: 'feat/done', promoted: 0 });
+    expect(listPinnedNotes(store.db, ['shop'], 'main')).toEqual([]);
     expect(promoteBranchPins(store.db, ['shop'], ['feat/done'], REPO)).toBe(0);
-    expect(row(mine)).toEqual({ branch: 'feat/done', original_branch: null });
   });
 
-  it('finish an unpromote when the note was pinned again on its branch, keeping that branch pin', () => {
+  it('keep every branch of a note pinned on two merged branches, so each can be restored on its own', () => {
     store = new SessionStore(':memory:');
-    const [id] = seed('shop', null, [{ title: 'Pinned twice over', epoch: 1_000, branch: 'feat/done' }]);
-    addPin(store.db, { observationId: id, branch: 'feat/done', repoId: REPO });
-    promoteBranchPins(store.db, ['shop'], ['feat/done'], REPO);
-    addPin(store.db, { observationId: id, branch: 'feat/done', repoId: REPO, why: 'again' });
-    expect(unpromotePins(store.db, ['shop'])).toBe(1);
-    const rows = store.db.query('SELECT branch, why, keep_on_branch FROM memory_pins').all();
-    expect(rows).toEqual([{ branch: 'feat/done', why: 'again', keep_on_branch: 1 }]);
-    expect(promoteBranchPins(store.db, ['shop'], ['feat/done'], REPO)).toBe(0);
+    const [id] = seed('shop', null, [{ title: 'Pinned on two branches', epoch: 1_000, branch: 'feat/a' }]);
+    addPin(store.db, { observationId: id, branch: 'feat/a', repoId: REPO });
+    addPin(store.db, { observationId: id, branch: 'feat/b', repoId: REPO });
+    addPin(store.db, { observationId: id, branch: null });
+    expect(promoteBranchPins(store.db, ['shop'], ['feat/a', 'feat/b'], REPO)).toBe(2);
+    expect(listPinnedNotes(store.db, ['shop'], 'main')).toHaveLength(1);
+    expect(unpromotePins(store.db, ['shop'], 'feat/b')).toBe(1);
+    expect(store.db.query('SELECT branch, promoted, keep_on_branch FROM memory_pins WHERE branch IS NOT NULL ORDER BY branch').all()).toEqual([
+      { branch: 'feat/a', promoted: 1, keep_on_branch: 0 },
+      { branch: 'feat/b', promoted: 0, keep_on_branch: 1 },
+    ]);
+    expect(removePins(store.db, { observationId: id, projectWide: true })).toBe(2);
+    expect(store.db.query('SELECT branch FROM memory_pins').all()).toEqual([{ branch: 'feat/b' }]);
   });
 
   it('list a pin whose branch is gone as orphaned instead of dropping it, and clear that when the branch returns', () => {

@@ -218,6 +218,13 @@ describe('pin_memory and unpin_memory', () => {
     expect(removed.text).toBe(`Unpinned #${saved.id}.`);
     expect((await call('unpin_memory', { id: saved.id })).text).toBe(`#${saved.id} had no matching pin.`);
   });
+  it('refuse a blank branch on unpin instead of falling back to the current branch', async () => {
+    await call('pin_memory', { id: saved.id, projectWide: true });
+    const blank = await call('unpin_memory', { id: saved.id, branch: '  ' });
+    expect(blank.isError).toBe(true);
+    expect(blank.text).toContain('blank branch');
+    expect((await call('unpin_memory', { id: saved.id, all: true })).text).toBe(`Unpinned #${saved.id}.`);
+  });
   it('pin for the whole project when asked to', async () => {
     const pinned = await call('pin_memory', { id: saved.id, projectWide: true });
     expect(pinned.text).toBe(`Pinned #${saved.id} for the whole project.`);
