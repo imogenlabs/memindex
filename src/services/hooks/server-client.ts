@@ -82,6 +82,7 @@ export interface ServerRecordEventRequest {
   payload?: unknown;
   occurredAtEpoch: number;
   generate?: boolean;
+  branch?: string | null;
 }
 
 export interface ServerRecordEventResponse {
@@ -124,6 +125,7 @@ export interface ServerAddObservationRequest {
   metadata?: Record<string, unknown>;
   generationKey?: string;
   createdAtEpoch?: number;
+  branch?: string | null;
 }
 
 export interface ServerAddObservationResponse {
@@ -145,6 +147,7 @@ export interface ServerSearchObservationsRequest {
   query: string;
   limit?: number;
   platformSource?: string | null;
+  branch?: string | null;
 }
 
 export interface ServerSearchObservationsResponse {
@@ -164,6 +167,7 @@ export interface ServerContextObservationsRequest {
   platformSource?: string | null;
   folderProjects?: string[];
   excludeSubagents?: boolean;
+  branch?: string | null;
 }
 
 export interface ServerContextObservationsResponse {
@@ -174,6 +178,7 @@ export interface ServerContextObservationsResponse {
     [key: string]: unknown;
   }>;
   context: string;
+  branchCounts?: { onBranch: number; onProject: number };
 }
 
 export interface ServerJobStatusResponse {
@@ -262,6 +267,7 @@ export class ServerClient {
       payload.folderProjects = input.folderProjects;
     }
     if (input.excludeSubagents !== undefined) payload.excludeSubagents = input.excludeSubagents;
+    if (input.branch) payload.branch = input.branch;
     return this.request<ServerContextObservationsResponse>('POST', '/v1/context', payload, options);
   }
 
@@ -292,15 +298,17 @@ export class ServerClient {
       ...(input.metadata !== undefined ? { metadata: input.metadata } : {}),
       ...(input.generationKey !== undefined ? { generationKey: input.generationKey } : {}),
       ...(input.createdAtEpoch !== undefined ? { createdAtEpoch: input.createdAtEpoch } : {}),
+      ...(input.branch ? { branch: input.branch } : {}),
     };
   }
 
   buildSearchPayload(
-    input: { projectId: string; query: string; limit?: number; platformSource?: string | null },
+    input: { projectId: string; query: string; limit?: number; platformSource?: string | null; branch?: string | null },
   ): Record<string, unknown> {
     return {
       projectId: input.projectId,
       query: input.query,
+      ...(input.branch ? { branch: input.branch } : {}),
       ...(input.limit !== undefined ? { limit: input.limit } : {}),
       ...(input.platformSource !== undefined ? { platformSource: normalizePlatformSourceField(input.platformSource) } : {}),
     };
@@ -329,6 +337,7 @@ export class ServerClient {
       ...(input.memorySessionId !== undefined ? { memorySessionId: input.memorySessionId } : {}),
       ...(input.platformSource !== undefined ? { platformSource: normalizePlatformSourceField(input.platformSource) } : {}),
       ...(input.payload !== undefined ? { payload: stripMemoryTagsFromJsonStrings(input.payload) } : {}),
+      ...(input.branch ? { branch: input.branch } : {}),
     };
   }
 

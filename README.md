@@ -112,6 +112,7 @@ Root files are kept for these purposes:
 - `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md` and `SUPPORT.md` — How to contribute, the community rules and where to get help.
 - `.editorconfig` — Editor settings shared by every contributor.
 - `LICENSE` and `NOTICE` — License terms and required attribution.
+- `THIRD_PARTY_LICENSES` — The MIT license of the project that some of the branch handling is adapted from.
 - `package.json` and `package-lock.json` — Package metadata, commands and pinned dependencies.
 - `tsconfig.json`, `bunfig.toml` and `vitest.config.ts` — Compiler and test runner configuration.
 - `.gitignore`, `.gitattributes` and `.npmignore` — Source and package file boundaries.

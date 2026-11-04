@@ -208,7 +208,8 @@ describe('SessionStart in server runtime (plan-24 step 4)', () => {
 
     const output = parseHookOutput(result.stdout);
     const additionalContext = output.hookSpecificOutput?.additionalContext ?? '';
-    expect(additionalContext).toContain(`# [${projectName}] recent context`);
+    expect(additionalContext).toContain('# [memindex] recent context');
+    expect(additionalContext).toContain(` · ${projectName} · `);
     expect(additionalContext).toContain('Import no longer aborts on a bad row');
     expect(additionalContext).toContain('Stop one bad row from aborting the restore');
     expect(additionalContext).not.toContain('Fixed the import batch abort\n\nsummary body');

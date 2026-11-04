@@ -225,6 +225,7 @@ export class SettingsRoutes extends BaseRouteHandler {
       'MEMINDEX_FILE_READ_GATE_ENABLED',
       'MEMINDEX_ENDLESS_MODE_ENABLED',
       'MEMINDEX_CONTEXT_MAIN_AGENT_ONLY',
+      'MEMINDEX_BRANCH_MEMORY_ENABLED',
       'MEMINDEX_FOLDER_CLAUDEMD_ENABLED',
     ];
 
@@ -391,6 +392,7 @@ export class SettingsRoutes extends BaseRouteHandler {
       'MEMINDEX_FILE_READ_GATE_ENABLED',
       'MEMINDEX_ENDLESS_MODE_ENABLED',
       'MEMINDEX_CONTEXT_MAIN_AGENT_ONLY',
+      'MEMINDEX_BRANCH_MEMORY_ENABLED',
     ];
 
     for (const key of booleanSettings) {

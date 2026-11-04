@@ -6,6 +6,7 @@ import { HOOK_EXIT_CODES } from '../../shared/hook-constants.js';
 import { shouldTrackProject } from '../../shared/should-track-project.js';
 import { shouldSkipAgentObservation } from '../../shared/should-skip-agent-observation.js';
 import { loadFromFileOnce } from '../../shared/hook-settings.js';
+import { hookEventBranch } from '../../shared/event-branch.js';
 import { isToolSkipped } from '../../shared/is-tool-skipped.js';
 import { normalizePlatformSource } from '../../shared/platform-source.js';
 import { resolveRuntimeContext, logServerFallback } from '../../services/hooks/runtime-selector.js';
@@ -91,6 +92,7 @@ export const observationHandler: EventHandler = {
           platformSource,
           tool_use_id: input.toolUseId,
         },
+        ...hookEventBranch(cwd),
       };
       try {
         await runtime.client.recordEvent(event);

@@ -1897,16 +1897,27 @@ The memory instructions tell the agent how to use the memory tools. They describ
 
 The model copy of the block has these parts, in this order.
 
-1. Header line: `# [<project>] recent context, <date> <time> <zone>`. The date and time format is `2026-10-03 12:45pm GMT+10:30`. When the project name is a named environment, the header reads `<project> (environment)`.
+1. Header line: `# [memindex] recent context · <branch> · <project> · <date> <time> <zone>`. The branch is left out when the folder is not in a git repository. The date and time format is `2026-10-03 12:45pm GMT+10:30`. When the project name is a named environment, the project reads `<project> (environment)`. With `MEMINDEX_BRANCH_MEMORY_ENABLED` set to `false` the header is the plain `# [<project>] recent context, <date> <time> <zone>`.
 2. Mode line: `Mode: <mode name> (<mode id>)`, for example `Mode: Code Development (code)`.
 3. Legend line: `Legend: 🎯session` followed by each observation type of the active mode as `<icon><type id>`.
 4. Format line: `Format: ID TIME TYPE TITLE`.
+   Directly after the legend, with branch memory on, come the counts line `tagged: <n> on branch · <n> on project · source: <startup|clear|compact>` (`notes: <n> on project` outside git) and, when there are pins, a `📌 Pinned on this branch` block of up to six pins. Each pin shows `#<id> <icon> <title>`, `[shared]` when it applies to the whole project, and `   ↳ <why>` when it has a reason. Pinned notes are left out of the timeline below. The block is part of the 10,000 character budget.
 5. Fetch line: `Fetch details: get_observations([IDs]) | Search: mem-search skill`. In server runtime it reads `Fetch details: observation_search by title (short refs are display-only)`.
 6. Stats line, when any of the four token display settings is `true`: `Stats: <n> obs (<n>t read) | <n>t work`, plus `| <n>% savings` or `| <n>t saved`.
 7. Timeline, grouped by day. Each day starts with `### <Mon D, YYYY>`. Items inside a day run oldest first.
 8. Last session summary fields, when shown (section 8.6).
 9. Previously section, when shown: a `---` rule, `**Previously**`, and `A: <last assistant message>`.
 10. Footer: `Access <n>k tokens of past work via get_observations([IDs]) or mem-search skill.` In server runtime the footer names `observation_search`.
+
+### 8.4.1 Branch memory
+
+- **Tagging.** When the worker stores a note it reads the branch checked out in the session's folder (`HEAD` of the repository, a detached HEAD gives the short sha, outside git there is no branch) and saves it in `observations.branch`. A manual `save_memory` uses the folder of the MCP server. In server runtime the hooks send the branch with each event and the server keeps it in the note's metadata.
+- **Backfill.** Once per project, the first time the worker starts after the update, notes with no branch are matched by time against the checkouts in `git reflog` for the folder their session ran in. A note older than the first checkout, from a folder that is gone, or from outside git, stays untagged. Running it again changes nothing. `POST /api/branches/backfill` runs it by hand.
+- **Order.** Pinned notes come first. Then notes from the current branch, then notes from other branches, then notes with no branch, newest first inside each group. Nothing is hidden: the context query reads three times as many notes as it shows and keeps the best ranked. Search applies the same rule to its results, as a bonus worth about three places so a clearly better match from another branch still wins.
+- **Pins.** `pin_memory`, `unpin_memory`, `npx memindex pin <id> [--why "<line>"] [--branch <name> | --project-wide]` and `npx memindex unpin <id> [--branch <name>]` manage them. A pin belongs to a project and, by default, to the branch it was made on.
+- **Merged branches.** At session start the worker finds the default branch (`origin/HEAD`, else `main`, `master`, `trunk` or `develop`), lists `git branch --merged` for it and makes the pins of those branches project-wide. A branch with no commits of its own does not count as merged. This check runs only when the project has branch pins, and a project with branch pins skips the rendered-panel cache so the check runs on every start.
+- **Hosting.** The server ranks search and context with the same rule and returns the branch counts. Pins are not on hosting yet.
+- **Switch.** `MEMINDEX_BRANCH_MEMORY_ENABLED=false` stops tagging, ranking and the new panel.
 
 Timeline rows have two forms:
 

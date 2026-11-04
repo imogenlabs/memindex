@@ -1,11 +1,12 @@
 import { logger } from '../../utils/logger.js';
 import { SERVER_CONTEXT_MAX_LIMIT } from '../../shared/server-context-limits.js';
 import type { ServerRuntimeContext } from '../hooks/runtime-selector.js';
-import { SUMMARY_LOOKAHEAD, type ContextConfig, type Observation, type SessionSummary } from './types.js';
+import { SUMMARY_LOOKAHEAD, type BranchPanel, type ContextConfig, type Observation, type SessionSummary } from './types.js';
 
 export interface ServerContextRows {
   observations: Observation[];
   summaries: SessionSummary[];
+  panel?: BranchPanel | null;
 }
 
 type ServerRow = Record<string, unknown>;
@@ -18,9 +19,10 @@ export async function fetchServerContextRows(
     folderProjects: string[];
     platformSource: string | undefined;
     timeoutMs?: number;
+    branch?: string | null;
   },
 ): Promise<ServerContextRows | null> {
-  const { config, project, folderProjects, platformSource, timeoutMs } = request;
+  const { config, project, folderProjects, platformSource, timeoutMs, branch = null } = request;
   const wanted = config.totalObservationCount + config.sessionCount + SUMMARY_LOOKAHEAD;
   const limit = Math.max(1, Math.min(SERVER_CONTEXT_MAX_LIMIT, wanted));
   if (wanted > SERVER_CONTEXT_MAX_LIMIT) {
@@ -31,6 +33,7 @@ export async function fetchServerContextRows(
   }
 
   let rows: ServerRow[];
+  let counts: { onBranch: number; onProject: number } | undefined;
   try {
     const result = await runtime.client.contextObservations({
       projectId: runtime.projectId,
@@ -41,8 +44,10 @@ export async function fetchServerContextRows(
       folderProjects,
       excludeSubagents: config.mainAgentOnly,
       ...(platformSource ? { platformSource } : {}),
+      ...(branch ? { branch } : {}),
     }, timeoutMs === undefined ? {} : { timeoutMs });
     rows = Array.isArray(result?.observations) ? result.observations : [];
+    counts = result?.branchCounts;
   } catch (error) {
     logger.warn('HOOK', '[server-fallback] session-start context unavailable from the server', {
       error: error instanceof Error ? error.message : String(error),
@@ -52,13 +57,17 @@ export async function fetchServerContextRows(
 
   const summaryRows = rows.filter(row => row.kind === 'summary');
   const observationRows = rows.filter(row => row.kind !== 'summary');
+  const observations = observationRows
+    .slice(0, config.totalObservationCount)
+    .map(row => toLocalObservationShape(row, project, platformSource));
   return {
-    observations: observationRows
-      .slice(0, config.totalObservationCount)
-      .map(row => toLocalObservationShape(row, project, platformSource)),
+    observations,
     summaries: summaryRows
       .slice(0, config.sessionCount + SUMMARY_LOOKAHEAD)
       .map(row => toLocalSummaryShape(row, project, platformSource)),
+    panel: config.branchMemory === false
+      ? null
+      : { branch, onBranch: counts?.onBranch ?? 0, onProject: counts?.onProject ?? observations.length, pins: [] },
   };
 }
 
@@ -115,6 +124,7 @@ export function toLocalObservationShape(
     created_at: new Date(epoch).toISOString(),
     created_at_epoch: epoch,
     project: asText(pick(row, 'project')) ?? project,
+    branch: asText(pick(row, 'branch')),
   };
 }
 

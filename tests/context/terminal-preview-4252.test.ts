@@ -112,7 +112,7 @@ describe('terminal preview shares the model selection (#4252)', () => {
     expect(preview.text).toContain('Loading: 3 observations');
     expect(records(preview.text)).toEqual(records(model.text));
     expect(records(preview.text)).toHaveLength(3);
-    const withoutRenderTime = (text: string) => text.replace(/(\[preview-test\] recent context, )[^\n]+/, '$1<rendered-at>');
+    const withoutRenderTime = (text: string) => text.replace(/(\[memindex\] recent context · (?:[^\n·]+ · )?preview-test · )[^\n]+/, '$1<rendered-at>');
     expect(withoutRenderTime(preview.text)).toBe(withoutRenderTime(fullPreview.text));
     expect(preview.text).not.toContain('Terminal preview truncated');
   }, 15_000);

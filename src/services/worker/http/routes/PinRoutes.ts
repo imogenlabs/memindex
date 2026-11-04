@@ -1,0 +1,70 @@
+import express, { Request, Response } from 'express';
+import { z } from 'zod';
+import { BaseRouteHandler } from '../BaseRouteHandler.js';
+import { validateBody } from '../middleware/validateBody.js';
+import type { DatabaseManager } from '../../DatabaseManager.js';
+import { addPin, backfillBranches, listPinnedNotes, PinError, PIN_WHY_MAX_LENGTH, removePins } from '../../../sqlite/branch-memory.js';
+import { emitContextInvalidation } from '../../../../shared/context-invalidation.js';
+
+const pinSchema = z.object({
+  observationId: z.number().int().positive(),
+  branch: z.string().trim().max(255).nullable().optional(),
+  why: z.string().max(2000).nullable().optional(),
+}).strict();
+
+export class PinRoutes extends BaseRouteHandler {
+  constructor(private dbManager: DatabaseManager) {
+    super();
+  }
+
+  setupRoutes(app: express.Application): void {
+    app.post('/api/pins', validateBody(pinSchema), this.handlePin.bind(this));
+    app.delete('/api/pins/:observationId', this.handleUnpin.bind(this));
+    app.get('/api/pins', this.handleList.bind(this));
+    app.post('/api/branches/backfill', this.handleBackfill.bind(this));
+  }
+
+  private handlePin = this.wrapHandler(async (req: Request, res: Response): Promise<void> => {
+    const body = req.body as z.infer<typeof pinSchema>;
+    const db = this.dbManager.getSessionStore().db;
+    try {
+      const { pin, created } = addPin(db, body);
+      emitContextInvalidation({ projects: [pin.project] }, 'pin changed');
+      res.json({ success: true, created, pin });
+    } catch (error) {
+      if (error instanceof PinError) {
+        if (error.reason === 'not_found') this.notFound(res, error.message);
+        else this.badRequest(res, `${error.message} Keep the reason under ${PIN_WHY_MAX_LENGTH} characters.`);
+        return;
+      }
+      throw error;
+    }
+  });
+
+  private handleUnpin = this.wrapHandler(async (req: Request, res: Response): Promise<void> => {
+    const observationId = this.parseIntParam(req, res, 'observationId');
+    if (observationId === null) return;
+    const branch = typeof req.query.branch === 'string' ? req.query.branch : null;
+    const db = this.dbManager.getSessionStore().db;
+    const project = (db.prepare('SELECT project FROM observations WHERE id = ?').get(observationId) as { project: string } | undefined)?.project;
+    const removed = removePins(db, { observationId, branch });
+    if (project && removed > 0) emitContextInvalidation({ projects: [project] }, 'pin changed', 'removal');
+    res.json({ success: true, removed });
+  });
+
+  private handleList = this.wrapHandler(async (req: Request, res: Response): Promise<void> => {
+    const projects = typeof req.query.projects === 'string' && req.query.projects
+      ? req.query.projects.split(',').map(project => project.trim()).filter(Boolean)
+      : typeof req.query.project === 'string' && req.query.project ? [req.query.project] : [];
+    if (projects.length === 0) {
+      this.badRequest(res, 'project is required');
+      return;
+    }
+    const branch = typeof req.query.branch === 'string' && req.query.branch ? req.query.branch : null;
+    res.json({ pins: listPinnedNotes(this.dbManager.getSessionStore().db, projects, branch) });
+  });
+
+  private handleBackfill = this.wrapHandler(async (_req: Request, res: Response): Promise<void> => {
+    res.json({ success: true, ...(await backfillBranches(this.dbManager.getSessionStore().db)) });
+  });
+}

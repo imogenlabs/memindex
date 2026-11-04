@@ -54,6 +54,8 @@ import { withWorkerRestartOnRefusedConnection } from './worker-restart.js';
 import { progressiveSearchToolError } from '../shared/progressive-search.js';
 import { formatMcpPayload, formatWorkerMcpResponse, mcpTextResult, workerFailureText, serverFailureText, type McpTextPurpose } from './mcp-text-format.js';
 import { grokStartupInstructions } from './grok-startup-context.js';
+import { currentBranch } from '../shared/git-branch.js';
+import { branchMemoryEnabled } from '../shared/event-branch.js';
 
 let workspaceCheckout: ProjectContext | null = null;
 function currentCheckout(): ProjectContext {
@@ -313,6 +315,11 @@ const handleObservationRecordEvent = wrapHandler('observation_record_event', asy
   return formatMcpPayload('event', response);
 });
 
+function callerBranch(): { branch?: string } {
+  const branch = branchMemoryEnabled() ? currentBranch(process.cwd()) : null;
+  return branch ? { branch } : {};
+}
+
 interface ObservationSearchArgs {
   projectId?: string;
   query: string;
@@ -331,6 +338,7 @@ const handleObservationSearch = wrapHandler('observation_search', async (args: O
     query: args.query,
     ...(args.limit !== undefined ? { limit: args.limit } : {}),
     ...(args.platformSource !== undefined ? { platformSource: normalizeMcpPlatformSource(args.platformSource) } : {}),
+    ...callerBranch(),
   };
   const response = await ctx.client.searchObservations(request);
   return formatMcpPayload('server-search', response);
@@ -352,6 +360,7 @@ const handleObservationContext = wrapHandler('observation_context', async (args:
     ...(hasQuery ? { query: args.query } : {}),
     ...(args.limit !== undefined ? { limit: args.limit } : {}),
     ...(args.platformSource !== undefined ? { platformSource: normalizeMcpPlatformSource(args.platformSource) } : {}),
+    ...callerBranch(),
   };
   const response = await ctx.client.contextObservations(request);
   return formatMcpPayload('context', response);
@@ -462,6 +471,58 @@ function treeSitterUnavailableResult(toolName: string) {
   };
 }
 
+const PIN_UNAVAILABLE_ON_SERVER = 'Pins are not available on MemIndex hosting yet. Pin and unpin work with the local worker runtime.';
+
+async function pinRequest(method: 'POST' | 'DELETE', endpoint: string, body?: Record<string, unknown>): Promise<{ ok: boolean; status: number; json: any }> {
+  const response = await withWorkerRestartOnRefusedConnection(
+    () => workerHttpRequest(endpoint, {
+      method,
+      ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}),
+    }),
+    startWorkerAfterRefusedConnection,
+  );
+  const text = await response.text();
+  let json: any = null;
+  try { json = JSON.parse(text); } catch { json = { message: text }; }
+  return { ok: response.ok, status: response.status, json };
+}
+
+function noteId(args: any): number | null {
+  const id = Number(args?.id);
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
+async function handlePinMemory(args: any) {
+  if (selectRuntime() === 'server') return mcpTextResult(PIN_UNAVAILABLE_ON_SERVER, true);
+  const id = noteId(args);
+  if (id === null) return mcpTextResult('pin_memory needs the numeric id of a note.', true);
+  const branch = args?.projectWide === true
+    ? null
+    : typeof args?.branch === 'string' && args.branch.trim() ? args.branch.trim() : currentBranch(process.cwd());
+  try {
+    const { ok, json } = await pinRequest('POST', '/api/pins', { observationId: id, branch, ...(typeof args?.why === 'string' ? { why: args.why } : {}) });
+    if (!ok) return mcpTextResult(`Could not pin #${id}: ${json?.message ?? json?.error ?? 'the worker refused the request'}`, true);
+    const scope = branch === null ? 'for the whole project' : `on branch ${branch}`;
+    return mcpTextResult(`${json.created ? 'Pinned' : 'Already pinned'} #${id} ${scope}.${json.pin?.why ? ` Why: ${json.pin.why}` : ''}`);
+  } catch (error) {
+    return mcpTextResult(workerFailureText(error instanceof Error ? error.message : ''), true);
+  }
+}
+
+async function handleUnpinMemory(args: any) {
+  if (selectRuntime() === 'server') return mcpTextResult(PIN_UNAVAILABLE_ON_SERVER, true);
+  const id = noteId(args);
+  if (id === null) return mcpTextResult('unpin_memory needs the numeric id of a note.', true);
+  const branch = typeof args?.branch === 'string' && args.branch.trim() ? `?branch=${encodeURIComponent(args.branch.trim())}` : '';
+  try {
+    const { ok, json } = await pinRequest('DELETE', `/api/pins/${id}${branch}`);
+    if (!ok) return mcpTextResult(`Could not unpin #${id}: ${json?.message ?? json?.error ?? 'the worker refused the request'}`, true);
+    return mcpTextResult(json.removed > 0 ? `Unpinned #${id}.` : `#${id} had no matching pin.`);
+  } catch (error) {
+    return mcpTextResult(workerFailureText(error instanceof Error ? error.message : ''), true);
+  }
+}
+
 const READ_ONLY_TOOL_ANNOTATIONS = { readOnlyHint: true } as const;
 
 const tools = [
@@ -521,8 +582,39 @@ const tools = [
     },
     handler: async (args: any) => {
       if (selectRuntime() === 'server') return mcpTextResult('save_memory requires worker runtime. To save a note in the selected server, use observation_add with content and optional projectId.', true);
-      return callWorker('/api/memory/save', { body: { ...args, project: args?.project || currentCheckout().primary } });
+      const branch = branchMemoryEnabled() ? currentBranch(process.cwd()) : null;
+      return callWorker('/api/memory/save', { body: { ...args, project: args?.project || currentCheckout().primary, ...(branch ? { branch } : {}) } });
     },
+  },
+  {
+    name: 'pin_memory',
+    description: 'Pin a note so every session start shows it first. Pass the note id from search or the session-start panel. By default the pin belongs to the current git branch and becomes project-wide once that branch is merged; set projectWide to true to pin it for the whole project now. Add a short "why" (up to 200 characters) so the reason shows beside the note. Worker runtime only.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'integer', minimum: 1, description: 'Note id to pin.' },
+        why: { type: 'string', maxLength: 200, description: 'One line on why this note matters.' },
+        branch: { type: 'string', description: 'Pin to this branch instead of the current one.' },
+        projectWide: { type: 'boolean', description: 'Pin for the whole project, not one branch.' },
+      },
+      required: ['id'],
+      additionalProperties: false,
+    },
+    handler: async (args: any) => handlePinMemory(args),
+  },
+  {
+    name: 'unpin_memory',
+    description: 'Remove a pin from a note. Without branch, every pin on the note goes; with branch, only the pin scoped to that branch. Worker runtime only.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'integer', minimum: 1, description: 'Note id to unpin.' },
+        branch: { type: 'string', description: 'Remove only the pin scoped to this branch.' },
+      },
+      required: ['id'],
+      additionalProperties: false,
+    },
+    handler: async (args: any) => handleUnpinMemory(args),
   },
   {
     name: 'important_workflow',
@@ -582,10 +674,12 @@ Optional mem_search guided mode provides the same disclosure order with continua
           projectId: sb.projectId,
           query: args.query,
           ...(args.limit !== undefined ? { limit: args.limit } : {}),
+          ...callerBranch(),
         };
         return formatMcpPayload('server-search', await sb.client.searchObservations(request));
       }
-      return await callWorker('/api/search', { query: withCheckoutProjects(args ?? {}, currentCheckout()) });
+      const branch = branchMemoryEnabled() ? currentBranch(process.cwd()) : null;
+      return await callWorker('/api/search', { query: { ...withCheckoutProjects(args ?? {}, currentCheckout()), ...(branch && args?.branch === undefined ? { branch } : {}) } });
     }
   },
   {

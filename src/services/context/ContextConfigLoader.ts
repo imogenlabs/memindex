@@ -74,5 +74,6 @@ export function loadContextConfig(): ContextConfig {
     showLastMessage: settings.MEMINDEX_CONTEXT_SHOW_LAST_MESSAGE === 'true',
     mainAgentOnly: settings.MEMINDEX_CONTEXT_MAIN_AGENT_ONLY !== 'false',
     reinforcementAlpha: parseReinforcementAlpha(settings.MEMINDEX_REINFORCE_ALPHA),
+    branchMemory: settings.MEMINDEX_BRANCH_MEMORY_ENABLED !== 'false',
   };
 }

@@ -23,6 +23,8 @@ import { isCategoryRequested, buildCategoryWhereFilter } from './search/types.js
 import { ResultFormatter } from './search/ResultFormatter.js';
 import { ChromaUnavailableError } from './search/errors.js';
 import { buildProjectWhereFilter, projectReadKeysFor } from './search/project-where-filter.js';
+import { rankObservationsForBranch } from './search/branch-ranking.js';
+import { workerBranchMemoryEnabled } from '../../shared/event-branch.js';
 
 export interface SearchTelemetryEnvelope {
   result_count?: number;
@@ -464,7 +466,7 @@ export class SearchManager {
 
   async search(args: any, telemetryOut?: SearchTelemetryEnvelope): Promise<any> {
     const normalized = this.normalizeParams(args);
-    const { query, type, obs_type, concepts, files, format, ...options } = normalized;
+    const { query, type, obs_type, concepts, files, format, branch, ...options } = normalized;
     const projectReadKeys = projectReadKeysFor(this.sessionStore, options.project, options.projects);
     if (projectReadKeys.length > 0) {
       options.projects = projectReadKeys;
@@ -643,6 +645,10 @@ export class SearchManager {
       telemetryOut.search_strategy = searchStrategy;
       telemetryOut.chroma_available = this.chromaSync !== null && !chromaFailed;
       telemetryOut.fallback_reason = fallbackReason;
+    }
+
+    if (typeof branch === 'string' && branch && !options.orderBy && workerBranchMemoryEnabled()) {
+      observations = rankObservationsForBranch(this.sessionStore.db, observations, branch, projectReadKeys);
     }
 
     if (format === 'json') {
@@ -962,7 +968,7 @@ export class SearchManager {
 
   async searchObservations(args: any): Promise<any> {
     const normalized = this.normalizeParams(args);
-    const { query, ...options } = normalized;
+    const { query, branch, ...options } = normalized;
     let results: ObservationSearchResult[] = [];
     const semanticWork = { budgetReached: false };
 
@@ -1006,6 +1012,10 @@ export class SearchManager {
           text: `No observations found matching "${query}"`
         }]
       };
+    }
+
+    if (typeof branch === 'string' && branch && workerBranchMemoryEnabled()) {
+      results = rankObservationsForBranch(this.sessionStore.db, results, branch, projectReadKeysFor(this.sessionStore, options.project, options.projects));
     }
 
     const resultsByDate = groupByDate(results, obs => obs.created_at, { order: 'first-seen' });

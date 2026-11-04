@@ -166,7 +166,7 @@ async function call(name: string, args: Record<string, unknown> = {}): Promise<{
 describe('the MCP server lists its tools', () => {
   it('advertises every worker tool, and the server tools only on the server runtime', async () => {
     const worker = (await client.listTools()).tools.map(tool => tool.name);
-    expect(worker).toEqual(['mem_search', 'save_memory', 'important_workflow', 'search', 'timeline', 'get_observations',
+    expect(worker).toEqual(['mem_search', 'save_memory', 'pin_memory', 'unpin_memory', 'important_workflow', 'search', 'timeline', 'get_observations',
       'get_tool_uses', 'work_state_write', 'work_state_read', 'session_start_context', 'smart_search', 'smart_unfold',
       'smart_outline', 'build_corpus', 'list_corpora', 'prime_corpus', 'query_corpus', 'rebuild_corpus', 'reprime_corpus']);
     useServerRuntime();
@@ -175,7 +175,7 @@ describe('the MCP server lists its tools', () => {
       for (const name of ['observation_add', 'observation_record_event', 'observation_search', 'observation_context', 'observation_generation_status']) {
         expect(server).toContain(name);
       }
-      expect(new Set([...worker, ...server]).size).toBe(24);
+      expect(new Set([...worker, ...server]).size).toBe(26);
     } finally { useWorkerRuntime(); }
   });
 

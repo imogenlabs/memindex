@@ -1,5 +1,6 @@
 
 import type {
+  BranchPanel,
   ContextConfig,
   Observation,
   TokenEconomics,
@@ -10,6 +11,7 @@ import { ModeManager } from '../../domain/ModeManager.js';
 import { formatObservationTokenDisplay } from '../TokenCalculator.js';
 import { formatHeaderDateTime } from '../../../shared/timeline-formatting.js';
 import { formatContextReferenceId } from './id-display.js';
+import { otherBranchSuffix, panelTitle } from '../sections/BranchPanelRenderer.js';
 
 function formatActiveMode(): string {
   const manager = ModeManager.getInstance();
@@ -17,10 +19,11 @@ function formatActiveMode(): string {
   return `${mode.name} (${manager.getActiveModeId()})`;
 }
 
-export function renderHumanHeader(project: string, headerTime: string = formatHeaderDateTime()): string[] {
+export function renderHumanHeader(project: string, headerTime: string = formatHeaderDateTime(), panel?: BranchPanel | null): string[] {
+  const title = panel ? panelTitle(project, panel.branch, headerTime) : `[${project}] recent context, ${headerTime}`;
   return [
     '',
-    `${colors.bright}${colors.cyan}[${project}] recent context, ${headerTime}${colors.reset}`,
+    `${colors.bright}${colors.cyan}${title}${colors.reset}`,
     `${colors.dim}Mode: ${formatActiveMode()}${colors.reset}`,
     `${colors.gray}${'─'.repeat(60)}${colors.reset}`,
     ''
@@ -118,7 +121,7 @@ export function renderHumanTableRow(
   const readPart = (config.showReadTokens && readTokens > 0) ? `${colors.dim}(~${readTokens}t)${colors.reset}` : '';
   const discoveryPart = (config.showWorkTokens && discoveryTokens > 0) ? `${colors.dim}(${workEmoji} ${discoveryTokens.toLocaleString()}t)${colors.reset}` : '';
 
-  return `  ${colors.dim}#${formatContextReferenceId(obs.id, config)}${colors.reset}  ${timePart}  ${icon}  ${title} ${readPart} ${discoveryPart}`;
+  return `  ${colors.dim}#${formatContextReferenceId(obs.id, config)}${colors.reset}  ${timePart}  ${icon}  ${title}${otherBranchSuffix(obs.branch, config.currentBranch)} ${readPart} ${discoveryPart}`;
 }
 
 export function renderHumanFullObservation(
@@ -188,6 +191,7 @@ export function renderHumanFooter(totalDiscoveryTokens: number, totalReadTokens:
   ];
 }
 
-export function renderHumanEmptyState(project: string, headerTime: string = formatHeaderDateTime()): string {
-  return `\n${colors.bright}${colors.cyan}[${project}] recent context, ${headerTime}${colors.reset}\n${colors.dim}Mode: ${formatActiveMode()}${colors.reset}\n${colors.gray}${'─'.repeat(60)}${colors.reset}\n\n${colors.dim}No previous sessions found for this project yet.${colors.reset}\n`;
+export function renderHumanEmptyState(project: string, headerTime: string = formatHeaderDateTime(), panel?: BranchPanel | null): string {
+  const title = panel ? panelTitle(project, panel.branch, headerTime) : `[${project}] recent context, ${headerTime}`;
+  return `\n${colors.bright}${colors.cyan}${title}${colors.reset}\n${colors.dim}Mode: ${formatActiveMode()}${colors.reset}\n${colors.gray}${'─'.repeat(60)}${colors.reset}\n\n${colors.dim}No previous sessions found for this project yet.${colors.reset}\n`;
 }

@@ -154,7 +154,8 @@ These paths are exempt: `/chroma/status`, `/health`, `/readiness`, `/ready`, `/v
 | 10 Settings and integration | 5 |
 | 11 Deduplication | 3 |
 | 12 Viewer and streams | 4 |
-| Total | 83 |
+| 14 Pins and branch tags | 4 |
+| Total | 87 |
 
 ## 4. Health and administration
 
@@ -1397,6 +1398,7 @@ All routes in this section fail with 503 (section 3.6) before initialization.
 | project | string | No | From `cwd` | None |
 | metadata | object | No | None | `metadata.sourceFingerprint` sets the replay key. |
 | cwd | string | No | None | None |
+| branch | string | No | From `cwd` | At most 255 characters. The git branch recorded on the note. |
 
 The schema is strict. An unknown field causes a validation error.
 
@@ -2467,6 +2469,112 @@ The dedup routes work only when `MEMINDEX_DEDUP_ENABLED` is `true`. The default 
 - **Example:** `curl -N $WORKER/stream`.
 - **Related:** 12.2, 4.12.
 
+## 14. Pins and branch tags
+
+Notes record the git branch they were written on. A pin keeps a note at the top of the session-start panel, either on one branch or for the whole project.
+
+### 14.1 POST /api/pins
+
+- **Name:** `POST /api/pins`
+- **Synopsis:** Pins a note on a branch, or for the whole project.
+- **Syntax:** `POST /api/pins`
+- **Parameters:**
+
+| Name | Type | Required | Default | Constraints |
+|------|------|----------|---------|-------------|
+| observationId | integer | Yes | None | The id of an existing note. |
+| branch | string or null | No | null | At most 255 characters. Null or absent pins for the whole project. |
+| why | string or null | No | None | One line. Line breaks become spaces. At most 200 characters after trimming. |
+
+The schema is strict. An unknown field causes a validation error.
+
+- **Behavior:**
+  1. The worker finds the note and takes the project from it.
+  2. If the note is already pinned in that scope, the worker updates the reason when one is given and reports `created: false`.
+  3. The worker tells the session-start cache that the project changed.
+- **Output:** `{"success":true,"created":boolean,"pin":{"id","observationId","project","branch","why","createdAtEpoch"}}`.
+- **Errors:**
+
+| Condition | Result |
+|-----------|--------|
+| Body invalid | 400 `ValidationError` |
+| Reason longer than 200 characters | 400 |
+| No note with that id | 404 |
+| Secret missing | 401 |
+
+- **Side effects:** One row in `memory_pins`.
+- **Security:** Write secret required.
+- **Example:** `curl -X POST -H "X-Memindex-Secret: $SECRET" -H "Content-Type: application/json" -d '{"observationId":411,"branch":"feature/payment","why":"Rounding bugs in v1"}' $WORKER/api/pins`.
+- **Related:** 14.2, 14.3.
+
+### 14.2 DELETE /api/pins/:observationId
+
+- **Name:** `DELETE /api/pins/:observationId`
+- **Synopsis:** Removes the pins on a note.
+- **Syntax:** `DELETE /api/pins/:observationId[?branch=<name>]`
+- **Parameters:**
+
+| Name | Type | Required | Default | Constraints |
+|------|------|----------|---------|-------------|
+| observationId | integer | Yes | None | In the path. |
+| branch | string | No | None | In the query. Without it every pin on the note goes; with it only the pin scoped to that branch. |
+
+- **Behavior:** The worker deletes the matching pins and tells the session-start cache.
+- **Output:** `{"success":true,"removed":number}`.
+- **Errors:**
+
+| Condition | Result |
+|-----------|--------|
+| Id is not a whole number | 400 |
+| Secret missing | 401 |
+
+- **Side effects:** Rows removed from `memory_pins`.
+- **Security:** Write secret required.
+- **Example:** `curl -X DELETE -H "X-Memindex-Secret: $SECRET" "$WORKER/api/pins/411?branch=feature/payment"`.
+- **Related:** 14.1.
+
+### 14.3 GET /api/pins
+
+- **Name:** `GET /api/pins`
+- **Synopsis:** Lists the pins that apply on a branch.
+- **Syntax:** `GET /api/pins?project=<name>[&branch=<name>]`
+- **Parameters:**
+
+| Name | Type | Required | Default | Constraints |
+|------|------|----------|---------|-------------|
+| project | string | Yes | None | Or `projects`, a comma-separated list. |
+| branch | string | No | None | Pins scoped to this branch come first, then the project-wide pins. |
+
+- **Output:** `{"pins":[{"id","observationId","project","branch","why","createdAtEpoch","type","title","scope"}]}`. `scope` is `branch` or `project`.
+- **Errors:**
+
+| Condition | Result |
+|-----------|--------|
+| No project | 400 |
+
+- **Side effects:** None.
+- **Security:** No write secret.
+- **Example:** `curl "$WORKER/api/pins?project=shop&branch=feature/payment"`.
+- **Related:** 14.1.
+
+### 14.4 POST /api/branches/backfill
+
+- **Name:** `POST /api/branches/backfill`
+- **Synopsis:** Tags notes that predate branch tracking.
+- **Syntax:** `POST /api/branches/backfill`
+- **Parameters:** None.
+- **Behavior:**
+  1. For each project that has untagged notes and has not been backfilled, the worker reads the git reflog of the folder each note's session ran in.
+  2. It gives each note the branch that was checked out at the time. A note older than the first checkout, or from a folder that is gone or not in git, stays untagged.
+  3. It marks the project done. Running it again changes nothing.
+  The worker runs this once in the background when it starts.
+- **Output:** `{"success":true,"projects","tagged","left"}`.
+- **Errors:** None specific.
+- **Side effects:** Sets the `branch` column on untagged notes.
+- **Security:** Write secret required.
+- **Example:** `curl -X POST -H "X-Memindex-Secret: $SECRET" $WORKER/api/branches/backfill`.
+- **Related:** 14.1.
+
 ## 13. Source
 
 This document was written from these repository paths.
@@ -2481,3 +2589,4 @@ This document was written from these repository paths.
 - Section 10: `src/services/worker/http/routes/SettingsRoutes.ts`, `src/shared/SettingsDefaultsManager.ts`.
 - Section 11: `src/services/worker/http/routes/DedupRoutes.ts`, `src/services/sqlite/dedup-store.ts`.
 - Section 12: `src/services/worker/http/routes/ViewerRoutes.ts`, `src/services/worker/SSEBroadcaster.ts`.
+- Section 14: `src/services/worker/http/routes/PinRoutes.ts`, `src/services/sqlite/branch-memory.ts`.

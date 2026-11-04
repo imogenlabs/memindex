@@ -1,5 +1,20 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- **Memory knows your git branch.** Every new note records the branch it was written on, and the first time the worker starts after the update, earlier notes get a branch from your `git reflog` where one can be found. Notes from the branch you are on rank first in the session-start panel and in search; notes from other branches rank lower and are never hidden.
+- **Pins.** Pin a note so every session start shows it first, with an optional one-line reason: `npx memindex pin <id> --why "..."`, `npx memindex unpin <id>`, or the `pin_memory` and `unpin_memory` tools. A pin belongs to the branch you made it on, or to the whole project with `--project-wide`. When that branch has been merged into your default branch, its pins become project-wide at the next session start.
+- **A new session-start panel.** The header now reads `[memindex] recent context · <branch> · <project> · <time>`, followed by how many notes are tagged on the branch and in the project, and a `📌 Pinned on this branch` block with each pin's reason. Notes from another branch carry a `⎇ <branch>` mark.
+- **MemIndex hosting ranks the same way.** Hooks send the branch with each event; the server keeps it with the note, ranks search and session-start context by it, and returns the branch counts. Pins are not on hosting yet.
+- New setting `MEMINDEX_BRANCH_MEMORY_ENABLED` (default `true`).
+
+### Changed
+
+- The session-start header changed from `# [<project>] recent context, <time>` to the panel header above. Set `MEMINDEX_BRANCH_MEMORY_ENABLED` to `false` to keep the old header.
+- The database moves to schema version 68. An older MemIndex refuses to open it, so update every machine that shares one data folder.
+
 ## [1.2.0] — Search by meaning without Python, notes for every session
 
 ### Added

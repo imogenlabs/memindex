@@ -4,7 +4,7 @@ import { logger } from '../../utils/logger.js';
 export const SQLITE_BUSY_TIMEOUT_MS = 5000;
 export const SQLITE_JOURNAL_SIZE_LIMIT_BYTES = 4194304;
 
-export const LATEST_SCHEMA_VERSION = 66;
+export const LATEST_SCHEMA_VERSION = 68;
 
 export function readSchemaWriterStamp(db: Database): number {
   return (db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version;

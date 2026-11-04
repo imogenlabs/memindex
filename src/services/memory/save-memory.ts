@@ -7,6 +7,7 @@ export interface SaveMemoryInput {
   title?: string;
   project?: string;
   metadata?: Record<string, unknown>;
+  branch?: string;
 }
 
 export function saveMemory(dbManager: DatabaseManager, defaultProject: string, input: SaveMemoryInput) {
@@ -37,7 +38,7 @@ function persistMemory(dbManager: DatabaseManager, defaultProject: string, input
     subtitle: 'Manual memory', facts: [] as string[], narrative: text, concepts: [] as string[],
     files_read: [] as string[], files_modified: [] as string[], metadata: metadata ? JSON.stringify(metadata) : null,
   };
-  const result = store.storeObservation(sessionId, project, observation, 0, 0);
+  const result = store.storeObservation(sessionId, project, observation, 0, 0, undefined, undefined, { branch: input.branch ?? null });
   logger.info('HTTP', 'Manual observation saved', { id: result.id, project, title: observation.title });
   dbManager.getCloudSync()?.notify();
   if (!result.mergedIntoExisting) dbManager.getChromaSync()?.syncObservation(result.id, sessionId, project, observation, 0, result.createdAtEpoch, platformSource).catch(error => {

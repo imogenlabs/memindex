@@ -9,6 +9,7 @@ import { resolveRuntimeContext, logServerFallback } from '../../services/hooks/r
 import { isServerClientError, type ServerRecordEventRequest } from '../../services/hooks/server-client.js';
 import { drainServerOutbox, holdForServer, serverOutboxFor, shouldHoldForServer } from '../../services/hooks/server-outbox.js';
 import { loadFromFileOnce } from '../../shared/hook-settings.js';
+import { hookEventBranch } from '../../shared/event-branch.js';
 import { isToolSkipped } from '../../shared/is-tool-skipped.js';
 
 const FILE_EDIT_TOOL_NAME = 'write_file';
@@ -58,6 +59,7 @@ export const fileEditHandler: EventHandler = {
           cwd,
           platformSource,
         },
+        ...hookEventBranch(cwd),
       };
       try {
         await runtime.client.recordEvent(event);
