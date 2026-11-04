@@ -39,24 +39,33 @@ function withBudget<T>(work: Promise<T>, ms: number): Promise<T | null> {
   });
 }
 
-const inFlight = new Map<string, Promise<number>>();
+/** `complete` is false when the check could not finish in time, so the panel it produced must not be cached. */
+export interface PromotionOutcome {
+  moved: number;
+  complete: boolean;
+}
+
+const DONE: PromotionOutcome = { moved: 0, complete: true };
+const INCOMPLETE: PromotionOutcome = { moved: 0, complete: false };
+const inFlight = new Map<string, Promise<PromotionOutcome>>();
 
 /** Stops starting new git commands and stops writing once the deadline has passed. */
-async function evaluate(db: Database, projects: string[], cwd: string, deadline: number): Promise<number> {
+async function evaluate(db: Database, projects: string[], cwd: string, deadline: number): Promise<PromotionOutcome> {
   const late = (): boolean => Date.now() > deadline;
-  if (!(await gitAvailable()) || late()) return 0;
+  if (!(await gitAvailable())) return DONE;
+  if (late()) return INCOMPLETE;
   const repoId = await repoIdentity(cwd);
-  if (!repoId || late()) return 0;
+  if (!repoId) return late() ? INCOMPLETE : DONE;
   const pinned = branchScopedPinBranches(db, projects, repoId);
-  if (pinned.length === 0) return 0;
+  if (pinned.length === 0) return DONE;
   const key = `${repoId}\u0000${[...projects].sort().join(',')}\u0000${mergeStateToken(cwd)}\u0000${[...pinned].sort().join('\u0001')}`;
   const last = checked.get(key);
-  if (last !== undefined && Date.now() - last < PROMOTION_TTL_MS) return 0;
+  if (last !== undefined && Date.now() - last < PROMOTION_TTL_MS) return DONE;
 
   const local = await localBranches(cwd);
-  if (late()) return 0;
+  if (late()) return INCOMPLETE;
   const merged = await mergedBranches(cwd, pinned, late);
-  if (late()) return 0;
+  if (late()) return INCOMPLETE;
   let moved = 0;
   if (merged && merged.merged.length > 0) {
     moved = promoteBranchPins(db, projects, merged.merged, repoId);
@@ -66,7 +75,7 @@ async function evaluate(db: Database, projects: string[], cwd: string, deadline:
   const orphaned = local ? markOrphanedPins(db, projects, local, repoId) : 0;
   if (moved > 0 || orphaned > 0) emitContextInvalidation({ projects }, 'branch pins promoted');
   checked.set(key, Date.now());
-  return moved;
+  return { moved, complete: true };
 }
 
 /**
@@ -76,9 +85,9 @@ async function evaluate(db: Database, projects: string[], cwd: string, deadline:
  * has no branch pins, and every git step together stays within PROMOTION_BUDGET_MS; if git
  * is slow or missing the panel just skips the check.
  */
-export async function promoteMergedBranchPins(db: Database, projects: string[], cwd: string | undefined): Promise<number> {
-  if (!cwd || !path.isAbsolute(cwd)) return 0;
-  if (branchScopedPinBranches(db, projects).length === 0) return 0;
+export async function promoteMergedBranchPins(db: Database, projects: string[], cwd: string | undefined): Promise<PromotionOutcome> {
+  if (!cwd || !path.isAbsolute(cwd)) return DONE;
+  if (branchScopedPinBranches(db, projects).length === 0) return DONE;
   try {
     const flightKey = `${cwd}\u0000${[...projects].sort().join(',')}`;
     let run = inFlight.get(flightKey);
@@ -86,9 +95,9 @@ export async function promoteMergedBranchPins(db: Database, projects: string[], 
       run = evaluate(db, projects, cwd, Date.now() + PROMOTION_BUDGET_MS).finally(() => inFlight.delete(flightKey));
       inFlight.set(flightKey, run);
     }
-    return (await withBudget(run, PROMOTION_BUDGET_MS)) ?? 0;
+    return (await withBudget(run, PROMOTION_BUDGET_MS)) ?? INCOMPLETE;
   } catch (error) {
     logger.warn('DB', 'Could not check for merged branches', { cwd }, error instanceof Error ? error : new Error(String(error)));
-    return 0;
+    return INCOMPLETE;
   }
 }

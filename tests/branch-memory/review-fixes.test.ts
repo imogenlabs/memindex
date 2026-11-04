@@ -78,6 +78,10 @@ describe('the v68 migration', () => {
   }, 60_000);
 });
 
+async function movedBy(...args: Parameters<typeof promoteMergedBranchPins>): Promise<number> {
+  return (await promoteMergedBranchPins(...args)).moved;
+}
+
 describe('promoting pins from a session start', () => {
   let root: string;
   let repo: string;
@@ -126,16 +130,16 @@ describe('promoting pins from a session start', () => {
 
   it('promotes only from a folder in the pin\'s own repository, and only after a real merge', async () => {
     addPin(store.db, { observationId: noteId, branch: 'feat/pay', repoId });
-    expect(await promoteMergedBranchPins(store.db, ['shop'], repo)).toBe(0);
+    expect(await movedBy(store.db, ['shop'], repo)).toBe(0);
 
     mergeFeature();
     resetPromotionCache();
-    expect(await promoteMergedBranchPins(store.db, ['shop'], elsewhere)).toBe(0);
-    expect(await promoteMergedBranchPins(store.db, ['shop'], join(root, 'not-a-repo'))).toBe(0);
-    expect(await promoteMergedBranchPins(store.db, ['shop'], undefined)).toBe(0);
+    expect(await movedBy(store.db, ['shop'], elsewhere)).toBe(0);
+    expect(await movedBy(store.db, ['shop'], join(root, 'not-a-repo'))).toBe(0);
+    expect(await movedBy(store.db, ['shop'], undefined)).toBe(0);
     expect(listPinnedNotes(store.db, ['shop'], 'main')).toEqual([]);
 
-    expect(await promoteMergedBranchPins(store.db, ['shop'], repo)).toBe(1);
+    expect(await movedBy(store.db, ['shop'], repo)).toBe(1);
     const pins = listPinnedNotes(store.db, ['shop'], 'main');
     expect(pins.map(pin => [pin.observationId, pin.scope])).toEqual([[noteId, 'project']]);
   });
@@ -143,7 +147,7 @@ describe('promoting pins from a session start', () => {
   it('flags a pin on a deleted branch as orphaned instead of dropping it', async () => {
     addPin(store.db, { observationId: noteId, branch: 'feat/vanished', repoId });
     resetPromotionCache();
-    expect(await promoteMergedBranchPins(store.db, ['shop'], repo)).toBe(0);
+    expect(await movedBy(store.db, ['shop'], repo)).toBe(0);
     const listed = listPinnedNotes(store.db, ['shop'], 'main');
     expect(listed.map(pin => [pin.observationId, pin.scope])).toEqual([[noteId, 'orphaned']]);
   });
@@ -158,8 +162,8 @@ describe('promoting pins from a session start', () => {
     addPin(store.db, { observationId: other, branch: 'feat/pay', repoId });
     mergeFeature();
     resetPromotionCache();
-    expect(await promoteMergedBranchPins(store.db, ['shop'], repo)).toBe(1);
-    expect(await promoteMergedBranchPins(store.db, ['shop-api'], repo)).toBe(1);
+    expect(await movedBy(store.db, ['shop'], repo)).toBe(1);
+    expect(await movedBy(store.db, ['shop-api'], repo)).toBe(1);
   });
 
   it('does nothing without git, and says nothing', async () => {
@@ -168,7 +172,7 @@ describe('promoting pins from a session start', () => {
     process.env.PATH = '';
     resetGitAvailability();
     try {
-      expect(await promoteMergedBranchPins(store.db, ['shop'], repo)).toBe(0);
+      expect(await promoteMergedBranchPins(store.db, ['shop'], repo)).toEqual({ moved: 0, complete: true });
     } finally {
       process.env.PATH = oldPath;
       resetGitAvailability();

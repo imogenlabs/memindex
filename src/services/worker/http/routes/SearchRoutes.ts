@@ -428,8 +428,8 @@ export class SearchRoutes extends BaseRouteHandler {
   }): Promise<ContextInjectRender> {
     const { projects, platformSource, forHuman, full } = request;
     const sessionDb = this.searchManager.getSessionStore().db;
-    if (this.branchMemoryEnabled()) await promoteMergedBranchPins(sessionDb, projects, request.cwd);
-    const cacheable = !request.includePriorMessage && observerHealthWarning(false) === '';
+    const promotion = this.branchMemoryEnabled() ? await promoteMergedBranchPins(sessionDb, projects, request.cwd) : { moved: 0, complete: true };
+    const cacheable = !request.includePriorMessage && observerHealthWarning(false) === '' && promotion.complete;
 
     const settings = this.getCachedSettings();
     const workStateEnabled = isWorkStateEnabled(
