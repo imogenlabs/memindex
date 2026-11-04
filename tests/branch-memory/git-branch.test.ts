@@ -31,6 +31,17 @@ describe('parseHeadFile', () => {
   });
 });
 
+describe('parseHeadReflog commit ids', () => {
+  it('shortens a commit id the way a detached HEAD is named', () => {
+    const sha = '0123456789abcdef0123456789abcdef01234567';
+    const raw = `HEAD@{1700000100}|checkout: moving from main to ${sha}\nHEAD@{1700000200}|checkout: moving from ${sha} to main`;
+    expect(parseHeadReflog(raw)).toEqual([
+      { atEpochSeconds: 1700000100, fromBranch: 'main', toBranch: '0123456' },
+      { atEpochSeconds: 1700000200, fromBranch: '0123456', toBranch: 'main' },
+    ]);
+  });
+});
+
 describe('parseHeadReflog and branchAtEpochMs', () => {
   const raw = [
     'HEAD@{1700000300}|checkout: moving from feature/pay to main',

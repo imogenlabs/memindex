@@ -148,12 +148,15 @@ export function listPinnedNotes(db: Database, projects: string[], branch: string
       ORDER BY (p.branch IS NULL) ASC, p.created_at_epoch DESC, p.id DESC
     `)
     .all(...keys, ...(branch === null ? [] : [branch])) as Array<Parameters<typeof rowToPin>[0] & { type: string; title: string | null }>;
-  return rows.map(row => ({
-    ...rowToPin(row),
-    type: row.type,
-    title: row.title,
-    scope: row.branch === null ? 'project' as const : 'branch' as const,
-  }));
+  const seen = new Set<number>();
+  return rows
+    .filter(row => !seen.has(row.observation_id) && seen.add(row.observation_id))
+    .map(row => ({
+      ...rowToPin(row),
+      type: row.type,
+      title: row.title,
+      scope: row.branch === null ? 'project' as const : 'branch' as const,
+    }));
 }
 
 export function listAllPins(db: Database, projects?: string[]): Pin[] {

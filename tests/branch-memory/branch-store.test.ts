@@ -79,6 +79,16 @@ describe('pins', () => {
     expect(removePins(store.db, { observationId: two })).toBe(1);
   });
 
+  it('list a note once when it is pinned both on the branch and for the project', () => {
+    store = new SessionStore(':memory:');
+    const [id] = seed('shop', null, [{ title: 'Pinned twice', epoch: 1_000, branch: 'feat/x' }]);
+    addPin(store.db, { observationId: id, branch: null, why: 'whole project' });
+    addPin(store.db, { observationId: id, branch: 'feat/x', why: 'this branch' });
+    const listed = listPinnedNotes(store.db, ['shop'], 'feat/x');
+    expect(listed).toHaveLength(1);
+    expect([listed[0].scope, listed[0].why]).toEqual(['branch', 'this branch']);
+  });
+
   it('refuse a missing note and a reason over 200 characters', () => {
     store = new SessionStore(':memory:');
     const [id] = seed('shop', null, [{ title: 'A note', epoch: 1_000 }]);

@@ -140,10 +140,11 @@ function buildContextOutput(
   const mostRecentSummary = summaries[0];
   // A global note must not stand in for the project's own latest work when deciding
   // whether the last summary is still current.
+  const newestOf = (notes: Observation[]): Observation | undefined =>
+    notes.reduce<Observation | undefined>((newest, note) => (!newest || note.created_at_epoch > newest.created_at_epoch ? note : newest), undefined);
   const mostRecentObservation = project.toLowerCase() === GLOBAL_PROJECT
-    ? observations[0]
-    : observations.find(obs => obs.project?.toLowerCase() !== GLOBAL_PROJECT);
-
+    ? newestOf(observations)
+    : newestOf(observations.filter(obs => obs.project?.toLowerCase() !== GLOBAL_PROJECT));
   if (shouldShowSummary(config, mostRecentSummary, mostRecentObservation)) {
     output.push(...renderSummaryFields(mostRecentSummary, forHuman));
   }

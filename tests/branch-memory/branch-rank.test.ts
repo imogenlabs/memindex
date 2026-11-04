@@ -29,6 +29,13 @@ describe('rankByBranch', () => {
     expect(ids(rankByBranch(near, { ...options, bonus: SEARCH_BRANCH_BONUS }))).toEqual([2, 1]);
   });
 
+  it('scores an item the same on a short list and a long one, so pages agree', () => {
+    const long = Array.from({ length: 100 }, (_, i) => note(i + 1, i % 7 === 3 ? 'feature/pay' : 'main'));
+    const short = long.slice(0, 40);
+    const rankedLong = ids(rankByBranch(long, { ...options, bonus: SEARCH_BRANCH_BONUS })).filter(id => id <= 40);
+    expect(rankedLong).toEqual(ids(rankByBranch(short, { ...options, bonus: SEARCH_BRANCH_BONUS })));
+  });
+
   it('puts pinned notes first and drops nothing', () => {
     const notes = [note(1, 'feature/pay'), note(2, 'main'), note(3, null)];
     const ranked = rankByBranch(notes, { ...options, isPinned: n => n.id === 3, bonus: CONTEXT_BRANCH_BONUS });

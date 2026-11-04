@@ -90,6 +90,11 @@ export interface BranchTransition {
 }
 
 const CHECKOUT_SUBJECT = /^checkout: moving from (.+) to (.+)$/;
+const COMMIT_ID = /^[0-9a-f]{7,64}$/;
+
+function branchFromReflogName(name: string): string {
+  return COMMIT_ID.test(name) ? name.slice(0, SHORT_SHA_LENGTH) : name;
+}
 const SELECTOR_EPOCH = /@\{(\d+)\}/;
 
 export function parseHeadReflog(raw: string): BranchTransition[] {
@@ -100,7 +105,7 @@ export function parseHeadReflog(raw: string): BranchTransition[] {
     const epoch = SELECTOR_EPOCH.exec(line.slice(0, pipe));
     const checkout = CHECKOUT_SUBJECT.exec(line.slice(pipe + 1).trim());
     if (!epoch || !checkout) continue;
-    transitions.push({ atEpochSeconds: Number.parseInt(epoch[1], 10), fromBranch: checkout[1], toBranch: checkout[2] });
+    transitions.push({ atEpochSeconds: Number.parseInt(epoch[1], 10), fromBranch: branchFromReflogName(checkout[1]), toBranch: branchFromReflogName(checkout[2]) });
   }
   return transitions.sort((a, b) => a.atEpochSeconds - b.atEpochSeconds);
 }

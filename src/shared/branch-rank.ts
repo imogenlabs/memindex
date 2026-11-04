@@ -19,24 +19,24 @@ export interface BranchRankOptions<T> {
   bonus?: Record<BranchTier, number>;
 }
 
-const RELEVANCE_SPAN = 20;
+const RELEVANCE_HALF_LIFE = 20;
 
 /**
- * Items arrive best match first. Relevance is the position in that list, scaled to 0..1
- * over at least 20 places, so being on the current branch is worth about three places
- * whatever the length of the list. Equally relevant notes keep the order current branch,
- * other branch, no branch; pinned notes lead. Nothing is dropped.
+ * Items arrive best match first. Relevance falls with the position in that list (one half at
+ * the 20th place) and does not depend on how long the list is, so the same item scores the
+ * same on every page. Being on the current branch adds a bonus worth a few places near the top;
+ * equally relevant notes keep the order current branch, other branch, no branch; pinned notes
+ * lead. Nothing is dropped.
  */
 export function rankByBranch<T>(items: T[], options: BranchRankOptions<T>): T[] {
   const { current, branchOf, isPinned, bonus = SEARCH_BRANCH_BONUS } = options;
   if (items.length < 2 || (!current && !isPinned)) return items;
-  const span = Math.max(items.length, RELEVANCE_SPAN);
   return items
     .map((item, index) => ({
       item,
       index,
       pinned: isPinned?.(item) ? 1 : 0,
-      score: (span - index) / span + bonus[branchTier(branchOf(item), current)],
+      score: 1 / (1 + index / RELEVANCE_HALF_LIFE) + bonus[branchTier(branchOf(item), current)],
     }))
     .sort((a, b) => b.pinned - a.pinned || b.score - a.score || a.index - b.index)
     .map(entry => entry.item);
