@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, statSync } from 'fs';
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'fs';
 import path from 'path';
 import { gitRun, isGitTimeout, gitRunSync } from '../utils/git-run.js';
 
@@ -224,11 +224,18 @@ export async function localBranches(cwd: string): Promise<string[] | null> {
 /** Who the repository is: its remote url when it has one, else its top-level folder. Null outside git. */
 export async function repoIdentity(cwd: string): Promise<string | null> {
   if (!(await gitAvailable())) return null;
-  const top = await gitRun(cwd, ['rev-parse', '--show-toplevel'], BRANCH_GIT_TIMEOUT_MS * 3);
-  if (top.status !== 0 || !top.stdout) return null;
+  const common = await gitRun(cwd, ['rev-parse', '--git-common-dir'], BRANCH_GIT_TIMEOUT_MS * 3);
+  if (common.status !== 0 || !common.stdout) return null;
   const remote = await gitRun(cwd, ['config', '--get', 'remote.origin.url'], BRANCH_GIT_TIMEOUT_MS * 3);
   const url = remote.status === 0 ? remote.stdout.trim() : '';
-  return url ? `remote:${url}` : `path:${top.stdout}`;
+  if (url) return `remote:${url}`;
+  // Every linked worktree of a repository shares one common git directory.
+  const commonDir = path.resolve(cwd, common.stdout);
+  try {
+    return `path:${realpathSync(commonDir)}`;
+  } catch {
+    return `path:${commonDir}`;
+  }
 }
 
 /** Local branches whose own commits are in the default branch, checked only for the names asked about. */
@@ -245,7 +252,7 @@ export async function mergedBranches(cwd: string, only?: string[]): Promise<{ de
   return { defaultBranch: base, merged };
 }
 
-const BRANCH_DIR_SCAN_LIMIT = 64;
+const BRANCH_DIR_SCAN_LIMIT = 200;
 
 /**
  * Changes whenever what decides "merged" or "gone" changes: the packed refs, the default branch
@@ -280,11 +287,13 @@ export function mergeStateToken(cwd: string | null | undefined): string | null {
   } catch {
   }
   const folders: string[] = [heads];
-  try {
-    for (const entry of readdirSync(heads, { withFileTypes: true })) {
-      if (entry.isDirectory() && folders.length < BRANCH_DIR_SCAN_LIMIT) folders.push(path.join(heads, entry.name));
+  for (let next = 0; next < folders.length && folders.length < BRANCH_DIR_SCAN_LIMIT; next++) {
+    try {
+      for (const entry of readdirSync(folders[next], { withFileTypes: true })) {
+        if (entry.isDirectory() && folders.length < BRANCH_DIR_SCAN_LIMIT) folders.push(path.join(folders[next], entry.name));
+      }
+    } catch {
     }
-  } catch {
   }
   return [
     stamp(path.join(common, 'packed-refs')),

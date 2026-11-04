@@ -115,6 +115,7 @@ describe('promoting pins from a session start', () => {
   afterEach(() => store.close());
 
   function mergeFeature(): void {
+    if (git(repo, 'branch', '--list', 'feat/pay')) return;
     git(repo, 'checkout', '-q', '-b', 'feat/pay');
     writeFileSync(join(repo, 'pay.txt'), 'pay');
     git(repo, 'add', '.');
@@ -145,6 +146,20 @@ describe('promoting pins from a session start', () => {
     expect(await promoteMergedBranchPins(store.db, ['shop'], repo)).toBe(0);
     const listed = listPinnedNotes(store.db, ['shop'], 'main');
     expect(listed.map(pin => [pin.observationId, pin.scope])).toEqual([[noteId, 'orphaned']]);
+  });
+
+  it('checks each project in the repository on its own, even with the same branch names', async () => {
+    const session = store.createSDKSession('c2', 'shop-api', 'prompt');
+    store.ensureMemorySessionIdRegistered(session, 'm2');
+    const other = store.storeObservation('m2', 'shop-api', {
+      type: 'decision', title: 'API note', subtitle: null, facts: [], narrative: 'n', concepts: [], files_read: [], files_modified: [],
+    }, 1, 0, 2_000, undefined, { branch: 'feat/pay' }).id;
+    addPin(store.db, { observationId: noteId, branch: 'feat/pay', repoId });
+    addPin(store.db, { observationId: other, branch: 'feat/pay', repoId });
+    mergeFeature();
+    resetPromotionCache();
+    expect(await promoteMergedBranchPins(store.db, ['shop'], repo)).toBe(1);
+    expect(await promoteMergedBranchPins(store.db, ['shop-api'], repo)).toBe(1);
   });
 
   it('does nothing without git, and says nothing', async () => {

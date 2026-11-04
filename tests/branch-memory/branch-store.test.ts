@@ -176,6 +176,18 @@ describe('pins under review fixes', () => {
     expect(row(mine)).toEqual({ branch: 'feat/done', original_branch: null });
   });
 
+  it('finish an unpromote when the note was pinned again on its branch, keeping that branch pin', () => {
+    store = new SessionStore(':memory:');
+    const [id] = seed('shop', null, [{ title: 'Pinned twice over', epoch: 1_000, branch: 'feat/done' }]);
+    addPin(store.db, { observationId: id, branch: 'feat/done', repoId: REPO });
+    promoteBranchPins(store.db, ['shop'], ['feat/done'], REPO);
+    addPin(store.db, { observationId: id, branch: 'feat/done', repoId: REPO, why: 'again' });
+    expect(unpromotePins(store.db, ['shop'])).toBe(1);
+    const rows = store.db.query('SELECT branch, why, keep_on_branch FROM memory_pins').all();
+    expect(rows).toEqual([{ branch: 'feat/done', why: 'again', keep_on_branch: 1 }]);
+    expect(promoteBranchPins(store.db, ['shop'], ['feat/done'], REPO)).toBe(0);
+  });
+
   it('list a pin whose branch is gone as orphaned instead of dropping it, and clear that when the branch returns', () => {
     store = new SessionStore(':memory:');
     const [id] = seed('shop', null, [{ title: 'Squash-merged work', epoch: 1_000, branch: 'feat/squashed' }]);

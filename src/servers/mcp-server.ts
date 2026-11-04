@@ -319,8 +319,9 @@ const handleObservationRecordEvent = wrapHandler('observation_record_event', asy
   return formatMcpPayload('event', response);
 });
 
-function callerBranch(): { branch?: string } {
-  const branch = sendBranchToHosting() ? currentBranch(workspaceDir()) : null;
+function callerBranch(toHosting = true): { branch?: string } {
+  const allowed = toHosting ? sendBranchToHosting() : branchMemoryEnabled();
+  const branch = allowed ? currentBranch(workspaceDir()) : null;
   return branch ? { branch } : {};
 }
 
@@ -421,7 +422,7 @@ async function handleSessionStartContext(
       ...(args.platformSource !== undefined ? { platformSource: normalizeMcpPlatformSource(args.platformSource) } : {}),
       ...(args.full !== undefined ? { full: args.full } : {}),
       ...(args.colors !== undefined ? { colors: args.colors } : {}),
-      ...callerBranch(),
+      ...callerBranch(false),
     },
     text: true,
   });

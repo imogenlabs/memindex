@@ -271,8 +271,13 @@ export function unpromotePins(db: Database, projects: string[], branch?: string 
   return db.transaction(() => {
     let restored = 0;
     for (const row of rows) {
-      if (findPin(db, row.project, row.observation_id, row.original_branch)) {
-        execute(db, 'UPDATE memory_pins SET original_branch = NULL WHERE id = ?', row.id);
+      const existing = findPin(db, row.project, row.observation_id, row.original_branch);
+      if (existing) {
+        const why = queryFirst<{ why: string | null }>(db, 'SELECT why FROM memory_pins WHERE id = ?', row.id)?.why;
+        if (why && !existing.why) execute(db, 'UPDATE memory_pins SET why = ? WHERE id = ?', why, existing.id);
+        execute(db, 'UPDATE memory_pins SET keep_on_branch = 1 WHERE id = ?', existing.id);
+        execute(db, 'DELETE FROM memory_pins WHERE id = ?', row.id);
+        restored++;
         continue;
       }
       execute(db, 'UPDATE memory_pins SET branch = original_branch, original_branch = NULL, keep_on_branch = 1 WHERE id = ?', row.id);

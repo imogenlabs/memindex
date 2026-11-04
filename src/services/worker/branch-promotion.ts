@@ -45,7 +45,7 @@ async function evaluate(db: Database, projects: string[], cwd: string): Promise<
   if (!repoId) return 0;
   const pinned = branchScopedPinBranches(db, projects, repoId);
   if (pinned.length === 0) return 0;
-  const key = `${repoId}\u0000${mergeStateToken(cwd)}\u0000${[...pinned].sort().join('\u0001')}`;
+  const key = `${repoId}\u0000${[...projects].sort().join(',')}\u0000${mergeStateToken(cwd)}\u0000${[...pinned].sort().join('\u0001')}`;
   const last = checked.get(key);
   if (last !== undefined && Date.now() - last < PROMOTION_TTL_MS) return 0;
 

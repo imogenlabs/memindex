@@ -218,7 +218,7 @@ describe('with a real repository', () => {
     const plain = join(root, 'plain');
     mkdirSync(plain, { recursive: true });
     expect(await repoIdentity(plain)).toBeNull();
-    expect(await repoIdentity(repo)).toBe(`path:${repo}`);
+    expect(await repoIdentity(repo)).toBe(`path:${join(repo, '.git')}`);
     git(repo, 'remote', 'add', 'origin', 'git@example.com:shop/shop.git');
     expect(await repoIdentity(join(repo, 'src'))).toBe('remote:git@example.com:shop/shop.git');
     git(repo, 'remote', 'remove', 'origin');
@@ -243,6 +243,22 @@ describe('with a real repository', () => {
     await Bun.sleep(20);
     git(repo, 'branch', '-D', 'feat/token-a/deep');
     expect(mergeStateToken(repo)).not.toBe(created);
+  });
+
+  it('notices a sibling branch deleted inside a shared nested folder', async () => {
+    git(repo, 'branch', 'feat/team/one');
+    git(repo, 'branch', 'feat/team/two');
+    await Bun.sleep(20);
+    const before = mergeStateToken(repo);
+    git(repo, 'branch', '-D', 'feat/team/one');
+    expect(mergeStateToken(repo)).not.toBe(before);
+    git(repo, 'branch', '-D', 'feat/team/two');
+  });
+
+  it('gives linked worktrees of one repository the same identity', async () => {
+    const tree = join(root, 'shop-identity-tree');
+    git(repo, 'worktree', 'add', '-q', '-b', 'fix/identity-tree', tree);
+    expect(await repoIdentity(tree)).toBe(await repoIdentity(repo));
   });
 
   it('switches branch features off without git: no reflog, no merged list, no error', async () => {
