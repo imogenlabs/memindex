@@ -41,6 +41,7 @@ This glossary defines each term that the other documents in this folder use. A t
 | Agent | A coding assistant program, such as Claude Code or Cursor, that MemIndex connects to. | hooks-and-integrations.md |
 | Anchor | The record around which a timeline or a context step is built. | mcp-tools.md |
 | API key | A secret that starts with `mi_`. A client sends it as a bearer token (`Authorization: Bearer <key>`) to prove who it is. | cli.md, mcp-tools.md |
+| Branch tag | The git branch recorded on a note when it is written, in the `branch` column. Notes from outside git, and notes that predate the feature and could not be matched in the reflog, have none. | memory-pipeline.md |
 | Bottle | The Markdown record of one session that Endless Mode writes before a compaction. | memory-pipeline.md |
 | Checkout | The working directory in which the agent runs. | mcp-tools.md |
 | Chroma | The vector database that gave search by meaning before it moved inside the worker. Still used through `chroma-mcp` for a Chroma server of your own or another embedding function. | features.md, memory-pipeline.md |
@@ -69,6 +70,7 @@ This glossary defines each term that the other documents in this folder use. A t
 | NDJSON | Newline-delimited JSON. One JSON value on each line. | features.md |
 | Observation | One stored note about work an agent did in a session. It has a type, a title, facts and a narrative. A model writes most observations from captured events. A client MAY write one directly. | cli.md, features.md, hooks-and-integrations.md, mcp-tools.md, memory-pipeline.md |
 | Observer | The model conversation that reads captured tool calls and writes observations about them. | features.md, memory-pipeline.md |
+| Pin | A note kept at the top of the session-start panel, on one git branch or for the whole project, with an optional one-line reason. A pin on a merged branch becomes project-wide. | mcp-tools.md |
 | Platform source | The name of the agent that produced a record, for example `claude`, `codex` or `cursor`. | features.md, hooks-and-integrations.md, mcp-tools.md |
 | plugin | The MemIndex package that Claude Code loads. The installer copies it to the plugin directory. | cli.md |
 | Priming | Starting a model session that holds the text of a corpus. | mcp-tools.md |
