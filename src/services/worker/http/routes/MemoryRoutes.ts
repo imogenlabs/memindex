@@ -9,6 +9,7 @@ import { getProjectContextAsync } from '../../../../utils/project-name.js';
 import { isProjectExcluded } from '../../../../utils/project-filter.js';
 import { SettingsDefaultsManager } from '../../../../shared/SettingsDefaultsManager.js';
 import { USER_SETTINGS_PATH } from '../../../../shared/paths.js';
+import { noteBranchFor } from '../../../../shared/event-branch.js';
 
 const saveMemorySchema = z.object({
   text: z.string().trim().min(1),
@@ -16,6 +17,7 @@ const saveMemorySchema = z.object({
   project: z.string().optional(),
   metadata: z.record(z.string(), z.unknown()).optional(),
   cwd: z.string().optional(),
+  branch: z.string().max(255).optional(),
 }).strict();
 
 export class MemoryRoutes extends BaseRouteHandler {
@@ -31,7 +33,7 @@ export class MemoryRoutes extends BaseRouteHandler {
   }
 
   private handleSaveMemory = this.wrapHandler(async (req: Request, res: Response): Promise<void> => {
-    const { cwd, ...input } = req.body as { cwd?: string; project?: string; metadata?: Record<string, unknown> };
+    const { cwd, ...input } = req.body as { cwd?: string; project?: string; branch?: string; metadata?: Record<string, unknown> };
     const checkout = typeof cwd === 'string' ? cwd.trim() : '';
     if (checkout) {
       const excluded = process.env.MEMINDEX_EXCLUDED_PROJECTS
@@ -43,6 +45,7 @@ export class MemoryRoutes extends BaseRouteHandler {
       const named = input.project?.trim() || (typeof input.metadata?.project === 'string' && input.metadata.project.trim());
       if (!named) input.project = (await getProjectContextAsync(checkout)).primary;
     }
+    if (!input.branch && checkout) input.branch = noteBranchFor(checkout) ?? undefined;
     const result = saveMemory(this.dbManager, this.defaultProject, input as Parameters<typeof saveMemory>[2]);
     logger.debug('HTTP', 'Explicit memory request completed', { id: result.id });
     res.json(result);

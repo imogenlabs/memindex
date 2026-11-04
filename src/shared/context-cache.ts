@@ -19,6 +19,12 @@ function headerTimePlaceholderFor(nonce: string): string {
 
 export const CONTEXT_HEADER_TIME_PLACEHOLDER = headerTimePlaceholderFor(CONTEXT_PLACEHOLDER_NONCE);
 
+function sourcePlaceholderFor(nonce: string): string {
+  return `⟦MEMINDEX_SOURCE:${nonce}⟧`;
+}
+
+export const CONTEXT_SOURCE_PLACEHOLDER = sourcePlaceholderFor(CONTEXT_PLACEHOLDER_NONCE);
+
 export const HEADER_TIME_MAX_FILLED_CHARS = 40;
 
 export const HEADER_TIME_EXPANSION_RESERVE_CHARS =
@@ -35,6 +41,7 @@ export function fillContextPlaceholders(
   body: string,
   nowEpochMs: number,
   placeholderNonce: string = CONTEXT_PLACEHOLDER_NONCE,
+  source: string = 'startup',
 ): string {
   if (!PLACEHOLDER_NONCE_PATTERN.test(placeholderNonce)) {
     throw new Error(`Invalid context placeholder nonce: ${JSON.stringify(placeholderNonce)}`);
@@ -43,6 +50,7 @@ export function fillContextPlaceholders(
   const relativeTimePattern = new RegExp(`⟦MEMINDEX_AGO:${placeholderNonce}:(\\d{${RELATIVE_TIME_EPOCH_DIGITS}})⟧`, 'g');
   return body
     .replaceAll(headerTimePlaceholderFor(placeholderNonce), () => headerTime)
+    .replaceAll(sourcePlaceholderFor(placeholderNonce), () => source)
     .replace(relativeTimePattern, (_match, epochDigits: string) =>
       describeDuration(nowEpochMs - Number(epochDigits)));
 }
@@ -52,6 +60,7 @@ export interface ContextCacheKeys {
   platformSource: string;
   colors: boolean;
   cwd?: string;
+  branch?: string;
 }
 
 export const ALL_PLATFORM_SOURCES_CACHE_KEY = 'all';
@@ -61,12 +70,14 @@ export function contextCacheKeys(
   platformSource: string | undefined,
   colors: boolean,
   cwd?: string,
+  branch?: string | null,
 ): ContextCacheKeys {
   return {
     projects: projects.map(project => project.trim()).filter(Boolean),
     platformSource: platformSource || ALL_PLATFORM_SOURCES_CACHE_KEY,
     colors,
     ...(colors && cwd ? { cwd } : {}),
+    ...(branch ? { branch } : {}),
   };
 }
 
@@ -76,7 +87,7 @@ export function contextCacheDir(): string {
 
 export function contextCacheVariantId(keys: ContextCacheKeys): string {
   return createHash('sha256')
-    .update(JSON.stringify([keys.projects.join(','), keys.platformSource, keys.colors, ...(keys.colors && keys.cwd ? [keys.cwd] : [])]))
+    .update(JSON.stringify([keys.projects.join(','), keys.platformSource, keys.colors, ...(keys.colors && keys.cwd ? [keys.cwd] : []), ...(keys.branch ? [`branch:${keys.branch}`] : [])]))
     .digest('hex');
 }
 

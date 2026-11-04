@@ -19,6 +19,7 @@ import { clearQuotaCooldown, routeAroundUnservableProviderIfLoaded } from '../..
 import { recycleObserverConversation } from '../session/recycle-conversation.js';
 import { clearRejectedOutput, recordRejectedOutput } from '../session/OutputRecovery.js';
 import { SettingsDefaultsManager } from '../../../shared/SettingsDefaultsManager.js';
+import { noteBranchAt } from '../../../shared/event-branch.js';
 import { USER_SETTINGS_PATH } from '../../../shared/paths.js';
 import type { ActiveSession, PendingMessage } from '../../worker-types.js';
 import type { DatabaseManager } from '../DatabaseManager.js';
@@ -608,7 +609,8 @@ export async function processAgentResponse(
       context.promptNumber,
       discoveryTokens,
       originalTimestamp ?? undefined,
-      modelId
+      modelId,
+      { branch: await branchOfSession(sessionStore, session.sessionDbId, originalTimestamp ?? Date.now()) }
     );
   } finally {
     session.pendingAgentId = null;
@@ -978,4 +980,17 @@ async function syncAndBroadcastSummary(
   updateCursorContextForProject(context.project).catch(error => {
     logger.warn('CURSOR', 'Context update failed (non-critical)', { project: context.project }, error as Error);
   });
+}
+
+async function branchOfSession(
+  store: { getSessionCwd(sessionDbId: number): string | null },
+  sessionDbId: number,
+  eventEpochMs: number,
+): Promise<string | null> {
+  try {
+    return await noteBranchAt(store.getSessionCwd(sessionDbId), eventEpochMs);
+  } catch (error) {
+    logger.debug('DB', 'Could not read the session branch; saving the note without one', { sessionDbId }, error instanceof Error ? error : new Error(String(error)));
+    return null;
+  }
 }

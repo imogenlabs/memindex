@@ -67,7 +67,7 @@ describe.each([4, 10, 66] as FixtureVersion[])('importing a database file at sch
     const preview = await run({ dryRun: true });
     expect(preview.dryRun).toBe(true);
     expect(preview.sourceKind).toBe('database');
-    expect(preview.sourceVersion).toBe(version);
+    expect(preview.sourceVersion).toBe(version === 66 ? LATEST_SCHEMA_VERSION : version);
     for (const kind of ['sessions', 'prompts', 'observations', 'summaries'] as const) {
       expect(preview[kind]).toEqual({ found: found[kind], imported: found[kind], alreadyPresent: 0, rejected: 0 });
     }

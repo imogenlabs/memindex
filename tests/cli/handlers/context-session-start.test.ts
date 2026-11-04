@@ -168,9 +168,10 @@ describe('contextHandler SessionStart path', () => {
 
         expect(result.hookSpecificOutput?.additionalContext).toBe('context from worker');
         expect(result.systemMessage).toContain('context from worker');
+        const source = sessionSource === 'startup' ? '' : `&source=${sessionSource}`;
         expect(calls.map(call => call[0])).toEqual([
-          '/api/context/inject?projects=parent-project%2Crepo-project&platformSource=claude&cwd=%2Ftmp%2Frepo',
-          '/api/context/inject?projects=parent-project%2Crepo-project&platformSource=claude&cwd=%2Ftmp%2Frepo&colors=true',
+          `/api/context/inject?projects=parent-project%2Crepo-project&platformSource=claude&cwd=%2Ftmp%2Frepo${source}`,
+          `/api/context/inject?projects=parent-project%2Crepo-project&platformSource=claude&cwd=%2Ftmp%2Frepo${source}&colors=true`,
         ]);
       } finally {
         showTerminalOutput = false;

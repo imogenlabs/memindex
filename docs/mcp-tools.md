@@ -565,6 +565,45 @@ Each entry follows one template. In every tool, a parameter that the entry does 
 - **Example:** Input `save_memory({ "text": "Use the cookie scope fix for the redirect loop.", "title": "Redirect loop fix" })`. Output `Saved memory #<id>: Redirect loop fix. Project: <project>.`
 - **Related:** 10.5.1 `observation_add`, 10.1.2 `search`.
 
+#### 10.2.1.1 `pin_memory`
+
+- **Name:** `pin_memory`
+- **Synopsis:** Pins a note so that every session start shows it first.
+- **Syntax:** `pin_memory({ "id": 411, "why": "Rounding bugs in v1" })`
+- **Parameters:** The schema sets `additionalProperties` to `false`.
+
+| Name | Type | Required | Default | Constraints |
+|---|---|---|---|---|
+| `id` | integer | Yes | None | The id of a note, from a search or from the session-start panel. |
+| `why` | string | No | None | One line, at most 200 characters. It shows under the note in the panel. |
+| `branch` | string | No | The current git branch | Pins to this branch instead. |
+| `projectWide` | boolean | No | `false` | Pins for the whole project. Outside a git repository a pin is project-wide anyway. |
+
+- **Behavior:** The tool sends `POST /api/pins` to the worker. A pin on a branch becomes project-wide when the session-start check finds that branch merged into the default branch.
+- **Output:** Text: `Pinned #<id> on branch <branch>.` or `... for the whole project.`, with ` Why: <reason>` when there is one. A pin that already exists reads `Already pinned`.
+- **Errors:** On the `server` runtime the tool returns `Pins are not available on MemIndex hosting yet.` An unknown id, or a reason over 200 characters, returns the worker's refusal.
+- **Side effects:** One row in `memory_pins`.
+- **Security:** `POST` request with the worker secret.
+- **Related:** 10.2.1.2 `unpin_memory`.
+
+#### 10.2.1.2 `unpin_memory`
+
+- **Name:** `unpin_memory`
+- **Synopsis:** Removes a pin from a note.
+- **Syntax:** `unpin_memory({ "id": 411 })`
+- **Parameters:** The schema sets `additionalProperties` to `false`.
+
+| Name | Type | Required | Default | Constraints |
+|---|---|---|---|---|
+| `id` | integer | Yes | None | The id of a pinned note. |
+| `branch` | string | No | None | Removes only the pin scoped to this branch. Without it every pin on the note goes. |
+
+- **Output:** Text: `Unpinned #<id>.` or `#<id> had no matching pin.`
+- **Errors:** On the `server` runtime the tool returns `Pins are not available on MemIndex hosting yet.`
+- **Side effects:** Rows removed from `memory_pins`.
+- **Security:** `DELETE` request with the worker secret.
+- **Related:** 10.2.1.1 `pin_memory`.
+
 #### 10.2.2 `work_state_write`
 
 - **Name:** `work_state_write`

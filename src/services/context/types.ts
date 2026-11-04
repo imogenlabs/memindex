@@ -12,6 +12,7 @@ export interface ContextInput {
   includePriorMessage?: boolean;
   reserveChars?: number;
   timePlaceholders?: boolean;
+  branch?: string | null;
   [key: string]: any;
 }
 
@@ -33,6 +34,8 @@ export interface ContextConfig {
   showLastMessage: boolean;
   mainAgentOnly: boolean;
   reinforcementAlpha?: number;
+  branchMemory?: boolean;
+  currentBranch?: string | null;
 
   fetchByIdSupported?: boolean;
 }
@@ -55,6 +58,22 @@ export interface Observation {
   created_at_epoch: number;
   project?: string;
   reinforcement_dates?: string | null;
+  branch?: string | null;
+}
+
+export interface PanelPin {
+  id: number | string;
+  type: string;
+  title: string | null;
+  why: string | null;
+  shared: boolean;
+}
+
+export interface BranchPanel {
+  branch: string | null;
+  onBranch: number;
+  onProject: number;
+  pins: PanelPin[];
 }
 
 export interface SessionSummary {

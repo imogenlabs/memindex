@@ -43,6 +43,7 @@ import {
   type WorkStateEntry,
   type WorkStateFields,
 } from './work-state.js';
+import { createBranchColumn, createPinsSchema } from './branch-memory.js';
 import { SettingsDefaultsManager, type SettingsDefaults } from '../../shared/SettingsDefaultsManager.js';
 import {
   computeTitleNormKey, findTier0Canonical, bumpTokenDf, isFuzzyReady, recordTier1Candidates,
@@ -248,6 +249,8 @@ export class SessionStore {
     this.ensureProjectRecencyIndexes();
     this.ensureMergedIntoProjectCoveringIndexes();
     this.ensureNativePromptIdentity();
+    this.ensureObservationBranchColumn();
+    this.ensurePinsTables();
   }
 
   private ensureNativePromptIdentity(): void {
@@ -1801,6 +1804,16 @@ export class SessionStore {
     this.db.prepare('INSERT OR IGNORE INTO schema_versions (version, applied_at) VALUES (?, ?)').run(61, new Date().toISOString());
   }
 
+  private ensureObservationBranchColumn(): void {
+    createBranchColumn(this.db);
+    this.db.prepare('INSERT OR IGNORE INTO schema_versions (version, applied_at) VALUES (?, ?)').run(67, new Date().toISOString());
+  }
+
+  private ensurePinsTables(): void {
+    createPinsSchema(this.db);
+    this.db.prepare('INSERT OR IGNORE INTO schema_versions (version, applied_at) VALUES (?, ?)').run(68, new Date().toISOString());
+  }
+
   private ensureProjectRecencyIndexes(): void {
     this.db.run('CREATE INDEX IF NOT EXISTS idx_observations_project_nocase_recent ON observations(project COLLATE NOCASE, created_at_epoch DESC)');
     this.db.run('CREATE INDEX IF NOT EXISTS idx_observations_merged_into_nocase_recent ON observations(merged_into_project COLLATE NOCASE, created_at_epoch DESC)');
@@ -3268,7 +3281,7 @@ export class SessionStore {
     discoveryTokens: number = 0,
     overrideTimestampEpoch?: number,
     generatedByModel?: string,
-    options: { skipTitleDedup?: boolean } = {}
+    options: { skipTitleDedup?: boolean; branch?: string | null } = {}
   ): { id: number; createdAtEpoch: number; mergedIntoExisting: boolean } {
     if (!hasStorableTitle(observation.title)) {
       throw new Error('storeObservation requires a non-empty title');
@@ -3374,7 +3387,7 @@ export class SessionStore {
     discoveryTokens: number = 0,
     overrideTimestampEpoch?: number,
     generatedByModel?: string,
-    options: { skipTitleDedup?: boolean } = {}
+    options: { skipTitleDedup?: boolean; branch?: string | null } = {}
   ): {
     observationIds: number[];
     mergedIntoExisting: boolean[];
@@ -3401,8 +3414,8 @@ export class SessionStore {
         INSERT INTO observations
         (memory_session_id, project, type, title, subtitle, facts, narrative, concepts,
          files_read, files_modified, prompt_number, discovery_tokens, agent_type, agent_id, content_hash, created_at, created_at_epoch,
-         generated_by_model, metadata, title_norm_key, reinforcement_dates, last_reinforced)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         generated_by_model, metadata, title_norm_key, reinforcement_dates, last_reinforced, branch)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(memory_session_id, content_hash) DO NOTHING
         RETURNING id
       `);
@@ -3465,7 +3478,8 @@ export class SessionStore {
           observation.metadata ?? null,
           titleNormKey,
           reinforcementSeed.dates,
-          reinforcementSeed.lastReinforced
+          reinforcementSeed.lastReinforced,
+          options.branch ?? null
         ) as { id: number } | null;
 
         if (inserted) {

@@ -29,6 +29,8 @@ interface ContextInjectRender {
 }
 import { buildWorkStateContextSection } from '../../../context/sections/WorkStateRenderer.js';
 import { isWorkStateEnabled } from '../../../../shared/work-state-setting.js';
+import { BRANCH_NAME_MAX_LENGTH, currentBranch } from '../../../../shared/git-branch.js';
+import { hasBranchScopedPins, promoteMergedBranchPins } from '../../branch-promotion.js';
 import { SettingsDefaultsManager } from '../../../../shared/SettingsDefaultsManager.js';
 import { getViewerBaseUrl } from '../../../../shared/worker-utils.js';
 import { USER_SETTINGS_PATH } from '../../../../shared/paths.js';
@@ -335,6 +337,9 @@ export class SearchRoutes extends BaseRouteHandler {
     const forHuman = req.query.colors === 'true';
     const full = req.query.full === 'true';
     const platformSource = this.getOptionalPlatformSourceFromRequest(req);
+    const source = SearchRoutes.sessionSourceFrom(req.query.source);
+    const requestedBranch = typeof req.query.branch === 'string' && req.query.branch.trim() ? req.query.branch.trim().slice(0, BRANCH_NAME_MAX_LENGTH) : null;
+    const branch = !this.branchMemoryEnabled() ? null : requestedBranch ?? (hostCwd.trim() ? currentBranch(hostCwd) : null);
 
     if (!projectsParam) {
       this.badRequest(res, 'Project(s) parameter is required');
@@ -356,7 +361,7 @@ export class SearchRoutes extends BaseRouteHandler {
     const freshnessAtRenderStart = currentContextFreshness(projects);
     let rendered: ContextInjectRender;
     try {
-      rendered = await this.renderContextInjectBody({ projects, platformSource, forHuman, full, cwd: hostCwd || undefined, sessionId: hostSessionId, includePriorMessage: showLastMessage });
+      rendered = await this.renderContextInjectBody({ projects, platformSource, forHuman, full, cwd: hostCwd || undefined, sessionId: hostSessionId, includePriorMessage: showLastMessage, branch });
     } catch (error) {
       const normalizedError = error instanceof Error ? error : new Error(String(error));
       telemetryBuffer.record('context_injected', null, {
@@ -380,7 +385,7 @@ export class SearchRoutes extends BaseRouteHandler {
 
     const respondedAtEpochMs = Date.now();
     if (!full && this.contextCache) {
-      const keys = contextCacheKeys(projects, platformSource, forHuman, hostCwd || undefined);
+      const keys = contextCacheKeys(projects, platformSource, forHuman, hostCwd || undefined, branch);
       if (showLastMessage) {
         this.contextCache.warmVariant(keys);
       } else {
@@ -395,7 +400,7 @@ export class SearchRoutes extends BaseRouteHandler {
     }
 
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-    res.send(fillContextPlaceholders(rendered.body, respondedAtEpochMs));
+    res.send(fillContextPlaceholders(rendered.body, respondedAtEpochMs, undefined, source));
   });
 
   async renderContextVariant(keys: ContextCacheKeys): Promise<ContextVariantRender> {
@@ -406,6 +411,7 @@ export class SearchRoutes extends BaseRouteHandler {
       forHuman: keys.colors,
       full: false,
       includePriorMessage: false,
+      branch: keys.branch ?? null,
     });
     return { body: rendered.body, cacheable: rendered.cacheable };
   }
@@ -418,9 +424,13 @@ export class SearchRoutes extends BaseRouteHandler {
     cwd?: string;
     sessionId?: string;
     includePriorMessage: boolean;
+    branch?: string | null;
   }): Promise<ContextInjectRender> {
     const { projects, platformSource, forHuman, full } = request;
-    const cacheable = !request.includePriorMessage && observerHealthWarning(false) === '';
+    const sessionDb = this.searchManager.getSessionStore().db;
+    if (this.branchMemoryEnabled()) await promoteMergedBranchPins(sessionDb, projects, request.cwd);
+    const cacheable = !request.includePriorMessage && observerHealthWarning(false) === ''
+      && !hasBranchScopedPins(sessionDb, projects);
 
     const settings = this.getCachedSettings();
     const workStateEnabled = isWorkStateEnabled(
@@ -459,8 +469,17 @@ export class SearchRoutes extends BaseRouteHandler {
       reserveChars: workStateSection ? workStateSection.length + 2 : 0,
       timePlaceholders: true,
       includePriorMessage: request.includePriorMessage,
+      ...(request.branch !== undefined ? { branch: request.branch } : {}),
     }, forHuman);
     return { body: withWorkState(contextResult.text), stats: contextResult.stats, cacheable };
+  }
+
+  private static sessionSourceFrom(value: unknown): string {
+    return value === 'resume' || value === 'clear' || value === 'compact' ? value : 'startup';
+  }
+
+  private branchMemoryEnabled(): boolean {
+    return (process.env.MEMINDEX_BRANCH_MEMORY_ENABLED ?? this.getCachedSettings().MEMINDEX_BRANCH_MEMORY_ENABLED) !== 'false';
   }
 
   private handleSemanticContext = this.wrapHandler(async (req: Request, res: Response): Promise<void> => {

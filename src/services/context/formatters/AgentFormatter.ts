@@ -1,5 +1,6 @@
 
 import type {
+  BranchPanel,
   ContextConfig,
   Observation,
   SessionSummary,
@@ -10,6 +11,7 @@ import { ModeManager } from '../../domain/ModeManager.js';
 import { formatObservationTokenDisplay } from '../TokenCalculator.js';
 import { formatHeaderDateTime } from '../../../shared/timeline-formatting.js';
 import { formatContextReferenceId } from './id-display.js';
+import { otherBranchSuffix, panelTitle } from '../sections/BranchPanelRenderer.js';
 
 function formatActiveMode(): string {
   const manager = ModeManager.getInstance();
@@ -17,9 +19,10 @@ function formatActiveMode(): string {
   return `${mode.name} (${manager.getActiveModeId()})`;
 }
 
-export function renderAgentHeader(project: string, headerTime: string = formatHeaderDateTime()): string[] {
+export function renderAgentHeader(project: string, headerTime: string = formatHeaderDateTime(), panel?: BranchPanel | null): string[] {
+  const title = panel ? panelTitle(project, panel.branch, headerTime) : `[${project}] recent context, ${headerTime}`;
   return [
-    `# [${project}] recent context, ${headerTime}`,
+    `# ${title}`,
     `Mode: ${formatActiveMode()}`,
     ''
   ];
@@ -86,7 +89,7 @@ export function renderAgentTableRow(
   const time = timeDisplay ? compactTime(timeDisplay) : '"';
   const refId = formatContextReferenceId(obs.id, config);
 
-  return `${refId} ${time} ${icon} ${title}`;
+  return `${refId} ${time} ${icon} ${title}${otherBranchSuffix(obs.branch, config.currentBranch)}`;
 }
 
 export function renderAgentFullObservation(
@@ -166,6 +169,7 @@ export function renderAgentFooter(
   ];
 }
 
-export function renderAgentEmptyState(project: string, headerTime: string = formatHeaderDateTime()): string {
-  return `# [${project}] recent context, ${headerTime}\nMode: ${formatActiveMode()}\n\nNo previous sessions found.`;
+export function renderAgentEmptyState(project: string, headerTime: string = formatHeaderDateTime(), panel?: BranchPanel | null): string {
+  const title = panel ? panelTitle(project, panel.branch, headerTime) : `[${project}] recent context, ${headerTime}`;
+  return `# ${title}\nMode: ${formatActiveMode()}\n\nNo previous sessions found.`;
 }

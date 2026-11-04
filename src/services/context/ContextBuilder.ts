@@ -11,7 +11,7 @@ import { SQLITE_BUSY_TIMEOUT_MS } from '../sqlite/connection.js';
 import { projectReadKeys } from '../sqlite/project-read-keys.js';
 import { GLOBAL_PROJECT, globalNotesCap } from '../../shared/global-project.js';
 
-import type { ContextInput, ContextConfig, Observation, SessionSummary } from './types.js';
+import type { ContextInput, ContextConfig, Observation, SessionSummary, BranchPanel } from './types.js';
 import { colors } from './types.js';
 import { loadContextConfig } from './ContextConfigLoader.js';
 import { fitContextToBudget, CONTEXT_OUTPUT_LIMIT } from './ContextBudget.js';
@@ -51,8 +51,12 @@ import { fetchServerContextRows, type ServerContextRows } from './ServerContextR
 import { formatHeaderDateTime } from '../../shared/timeline-formatting.js';
 import {
   CONTEXT_HEADER_TIME_PLACEHOLDER,
+  CONTEXT_SOURCE_PLACEHOLDER,
   HEADER_TIME_EXPANSION_RESERVE_CHARS,
 } from '../../shared/context-cache.js';
+import { currentBranch } from '../../shared/git-branch.js';
+import { CONTEXT_BRANCH_BONUS, rankByBranch } from '../../shared/branch-rank.js';
+import { branchPoolSize, readBranchPanel, readNoteBranches, withBranches } from './BranchContext.js';
 
 const VERSION_MARKER_PATH = path.join(
   homedir(),
@@ -92,8 +96,8 @@ function initializeDatabase(): Database | null {
   }
 }
 
-function renderEmptyState(project: string, forHuman: boolean, headerTime: string): string {
-  return forHuman ? renderHumanEmptyState(project, headerTime) : renderAgentEmptyState(project, headerTime);
+function renderEmptyState(project: string, forHuman: boolean, headerTime: string, panel: BranchPanel | null): string {
+  return forHuman ? renderHumanEmptyState(project, headerTime, panel) : renderAgentEmptyState(project, headerTime, panel);
 }
 
 interface RenderedContext {
@@ -113,13 +117,15 @@ function buildContextOutput(
   cwd: string,
   sessionId: string | undefined,
   forHuman: boolean,
-  headerTime: string
+  headerTime: string,
+  panel: BranchPanel | null,
+  source: string
 ): RenderedContext {
   const output: string[] = [];
 
   const economics = calculateTokenEconomics(observations);
 
-  output.push(...renderHeader(project, economics, config, forHuman, headerTime));
+  output.push(...renderHeader(project, economics, config, forHuman, headerTime, panel, source));
 
   const displaySummaries = summaries.slice(0, config.sessionCount);
   const summariesForTimeline = prepareSummariesForTimeline(displaySummaries, summaries);
@@ -134,10 +140,11 @@ function buildContextOutput(
   const mostRecentSummary = summaries[0];
   // A global note must not stand in for the project's own latest work when deciding
   // whether the last summary is still current.
+  const newestOf = (notes: Observation[]): Observation | undefined =>
+    notes.reduce<Observation | undefined>((newest, note) => (!newest || note.created_at_epoch > newest.created_at_epoch ? note : newest), undefined);
   const mostRecentObservation = project.toLowerCase() === GLOBAL_PROJECT
-    ? observations[0]
-    : observations.find(obs => obs.project?.toLowerCase() !== GLOBAL_PROJECT);
-
+    ? newestOf(observations)
+    : newestOf(observations.filter(obs => obs.project?.toLowerCase() !== GLOBAL_PROJECT));
   if (shouldShowSummary(config, mostRecentSummary, mostRecentObservation)) {
     output.push(...renderSummaryFields(mostRecentSummary, forHuman));
   }
@@ -370,18 +377,21 @@ async function resolveContextScope(input: ContextInput | undefined): Promise<Con
 }
 
 export function renderContextFromRows(
-  rows: { observations: Observation[]; summaries: SessionSummary[] },
+  rows: { observations: Observation[]; summaries: SessionSummary[]; panel?: BranchPanel | null },
   input: ContextInput | undefined,
   forHuman: boolean,
   scope: Pick<ContextScope, 'config' | 'cwd' | 'project'>,
 ): { text: string; stats: ContextInjectStats | null } {
   const { observations, summaries } = rows;
-  const { config, cwd, project } = scope;
+  const panel = rows.panel ?? null;
+  const config = panel ? { ...scope.config, currentBranch: panel.branch } : scope.config;
+  const { cwd, project } = scope;
+  const source = input?.timePlaceholders ? CONTEXT_SOURCE_PLACEHOLDER : (input?.source ?? 'startup');
   const headerTime = input?.timePlaceholders ? CONTEXT_HEADER_TIME_PLACEHOLDER : formatHeaderDateTime();
   const headerTimeReserveChars = input?.timePlaceholders ? HEADER_TIME_EXPANSION_RESERVE_CHARS : 0;
 
-  if (observations.length === 0 && summaries.length === 0) {
-    return { text: appendObserverHealthWarning(healthWarningForContext(input, forHuman), renderEmptyState(project, forHuman, headerTime)), stats: null };
+  if (observations.length === 0 && summaries.length === 0 && !panel?.pins.length) {
+    return { text: appendObserverHealthWarning(healthWarningForContext(input, forHuman), renderEmptyState(project, forHuman, headerTime, panel)), stats: null };
   }
 
   return fitContextForDelivery(
@@ -390,13 +400,13 @@ export function renderContextFromRows(
     config,
     healthWarningForContext(input),
     (items, cfg) =>
-      buildContextOutput(project, items, summaries, cfg, cwd, input?.session_id, false, headerTime).text,
+      buildContextOutput(project, items, summaries, cfg, cwd, input?.session_id, false, headerTime, panel, source).text,
     input?.full
       ? Number.POSITIVE_INFINITY
       : CONTEXT_OUTPUT_LIMIT - (input?.reserveChars ?? 0) - headerTimeReserveChars,
     Boolean(input?.full),
     forHuman ? (items, cfg) =>
-      buildContextOutput(project, items, summaries, cfg, cwd, input?.session_id, true, headerTime) : undefined
+      buildContextOutput(project, items, summaries, cfg, cwd, input?.session_id, true, headerTime, panel, source) : undefined
   );
 }
 
@@ -417,6 +427,7 @@ async function readServerContext(
     project: scope.project,
     folderProjects: scope.projects,
     platformSource: scope.platformSource,
+    branch: scope.config.branchMemory === false ? null : input?.branch !== undefined ? input.branch : currentBranch(scope.cwd),
     ...(timeoutMs === undefined ? {} : { timeoutMs }),
   });
   return { scope, rows };
@@ -473,14 +484,25 @@ export async function generateContextWithStats(
     const queryProjects = projectReadKeys(rawDb, scope.projects.length > 1 ? scope.projects : [scope.project]);
     const total = scope.config.totalObservationCount;
     const globalScope = isGlobalScope(queryProjects);
-    const globalNotes = queryGlobalObservations(db, scope.config, globalScope ? total : globalNotesCap(total), scope.config.mainAgentOnly);
-    const projectConfig = { ...scope.config, totalObservationCount: globalScope ? total : total - globalNotes.length };
-    const observations = mergeByShare(
-      queryObservationsMulti(db, queryProjects, projectConfig, scope.platformSource),
-      globalNotes,
-    ).slice(0, total);
+    const branchOn = scope.config.branchMemory !== false;
+    const branch = !branchOn ? null : input?.branch !== undefined ? input.branch : currentBranch(scope.cwd);
+    const panel = branchOn ? readBranchPanel(rawDb, queryProjects, branch, globalScope ? queryProjects : [...queryProjects, GLOBAL_PROJECT]) : null;
+    const pinned = new Set(panel?.pins.map(pin => pin.id) ?? []);
+    const globalNotes = queryGlobalObservations(db, scope.config, globalScope ? total : globalNotesCap(total), scope.config.mainAgentOnly)
+      .filter(note => !pinned.has(note.id));
+    const projectTotal = globalScope ? total : total - globalNotes.length;
+    const poolConfig = { ...scope.config, totalObservationCount: branchPoolSize(projectTotal, branch) };
+    let projectNotes = queryObservationsMulti(db, queryProjects, poolConfig, scope.platformSource);
+    if (panel) {
+      const branches = readNoteBranches(rawDb, projectNotes.map(note => note.id));
+      projectNotes = rankByBranch(
+        withBranches(projectNotes.filter(note => !pinned.has(note.id)), branches),
+        { current: branch, branchOf: note => note.branch, bonus: CONTEXT_BRANCH_BONUS },
+      );
+    }
+    const observations = mergeByShare(projectNotes.slice(0, projectTotal), globalNotes).slice(0, total);
     const summaries = querySummariesMulti(db, queryProjects, scope.config, scope.platformSource);
-    return renderContextFromRows({ observations, summaries }, input, forHuman, scope);
+    return renderContextFromRows({ observations, summaries, panel }, input, forHuman, scope);
   } finally {
     rawDb.close();
   }

@@ -151,6 +151,9 @@ import { SearchRoutes } from './worker/http/routes/SearchRoutes.js';
 import { SettingsRoutes } from './worker/http/routes/SettingsRoutes.js';
 import { LogsRoutes } from './worker/http/routes/LogsRoutes.js';
 import { MemoryRoutes } from './worker/http/routes/MemoryRoutes.js';
+import { PinRoutes } from './worker/http/routes/PinRoutes.js';
+import { backfillBranches } from './sqlite/branch-memory.js';
+import { workerBranchMemoryEnabled } from '../shared/event-branch.js';
 import { MemoryFileWatcher } from './memory/file-watcher.js';
 import { parseMemoryWatchRoots } from './memory/config.js';
 import { saveMemory } from './memory/save-memory.js';
@@ -522,6 +525,7 @@ export class WorkerService implements WorkerRef {
     this.server.registerRoutes(new LogsRoutes());
     this.server.registerRoutes(new MemoryRoutes(this.dbManager, 'memindex'));
     this.server.registerRoutes(new MemoryIngestRoutes(this.dbManager));
+    this.server.registerRoutes(new PinRoutes(this.dbManager));
     this.server.registerRoutes(new DedupRoutes(this.dbManager));
     this.server.registerRoutes(new ServerV1Routes({
       getDatabase: () => this.dbManager.getConnection(),
@@ -901,6 +905,14 @@ export class WorkerService implements WorkerRef {
         }
       } catch (error) {
         logger.warn('HOOK', 'Memory folder bridge configuration unavailable', { error: error instanceof Error ? error.message : String(error) });
+      }
+
+      if (workerBranchMemoryEnabled()) {
+        backfillBranches(this.dbManager.getSessionStore().db).then(result => {
+          if (result.tagged > 0) logger.info('DB', 'Tagged earlier notes with the branch they were written on', result);
+        }).catch(error => {
+          logger.warn('DB', 'Branch backfill failed (non-blocking)', {}, error as Error);
+        });
       }
 
       if (this.chromaMcpManager) {

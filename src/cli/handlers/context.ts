@@ -21,6 +21,7 @@ import { resolveRuntimeContext, type ServerRuntimeContext } from '../../services
 import type { ContextInput } from '../../services/context/types.js';
 import { serverSessionStartBudgetMs } from '../../shared/host-hook-limits.js';
 import { contextCacheKeys, fillContextPlaceholders, readContextCache } from '../../shared/context-cache.js';
+import { currentBranch } from '../../shared/git-branch.js';
 import { endlessModePointer } from './endless-mode.js';
 import { sessionStartOfferLine } from '../../npx-cli/install/hosting-offer.js';
 
@@ -75,6 +76,9 @@ export const contextHandler: EventHandler = {
 
     const context = getProjectContext(cwd);
     const port = getWorkerPort();
+    const sessionSource = input.sessionSource ?? 'startup';
+    const sourceParam = sessionSource === 'startup' ? '' : `&source=${sessionSource}`;
+    const branch = settings.MEMINDEX_BRANCH_MEMORY_ENABLED === 'false' ? null : currentBranch(cwd);
 
     emptyResult.hookSpecificOutput!.additionalContext = memoryInstructions;
     const showTerminalOutput =
@@ -90,7 +94,7 @@ export const contextHandler: EventHandler = {
       : '';
     const showLastMessage = settings.MEMINDEX_CONTEXT_SHOW_LAST_MESSAGE === 'true';
     const sessionParam = showLastMessage && input.sessionId ? `&sessionId=${encodeURIComponent(input.sessionId)}` : '';
-    const apiPath = `/api/context/inject?projects=${encodeURIComponent(projectsParam)}${platformSourceParam}&cwd=${encodeURIComponent(cwd)}${sessionParam}`;
+    const apiPath = `/api/context/inject?projects=${encodeURIComponent(projectsParam)}${platformSourceParam}&cwd=${encodeURIComponent(cwd)}${sourceParam}${sessionParam}`;
     const colorApiPath = input.platform === 'claude-code' ? `${apiPath}&colors=true` : apiPath;
 
     const runtime = resolveRuntimeContext();
@@ -102,6 +106,8 @@ export const contextHandler: EventHandler = {
             session_id: input.sessionId,
             cwd,
             projects: context.allProjects,
+            source: sessionSource,
+            branch,
             ...(platformSourceParam ? { platformSource: normalizedPlatformSource } : {}),
           },
           showTerminalOutput && input.platform === 'claude-code',
@@ -113,14 +119,14 @@ export const contextHandler: EventHandler = {
     const cacheNowEpochMs = Date.now();
     const readCachedRender = (colors: boolean): string | null => {
       if (serverRuntime) return null;
-      const keys = contextCacheKeys(context.allProjects, platformSourceParam ? normalizedPlatformSource : undefined, colors, cwd);
+      const keys = contextCacheKeys(context.allProjects, platformSourceParam ? normalizedPlatformSource : undefined, colors, cwd, branch);
       const cached = readContextCache(keys, cacheNowEpochMs);
       if (!cached) return null;
       logger.debug('HOOK', 'SessionStart context served from the context cache', {
         colors,
         renderedAgoMs: cacheNowEpochMs - cached.renderedAtEpochMs,
       });
-      return fillContextPlaceholders(cached.body, cacheNowEpochMs, cached.placeholderNonce);
+      return fillContextPlaceholders(cached.body, cacheNowEpochMs, cached.placeholderNonce, sessionSource);
     };
     const preferLiveContext = showLastMessage
       || (input.platform === 'claude-code' && input.sessionSource === 'compact');

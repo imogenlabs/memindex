@@ -12,7 +12,10 @@ const OTHER_RENDER_SETTINGS = [
   'MEMINDEX_REINFORCE_ALPHA',
   'MEMINDEX_WORK_STATE_ENABLED',
   'MEMINDEX_WELCOME_HINT_ENABLED',
+  'MEMINDEX_BRANCH_MEMORY_ENABLED',
 ];
+
+const PANEL_FORMAT = 'branch-panel-1';
 
 function settingsStamp(): string {
   const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH, false, { readOnly: true }) as unknown as Record<string, unknown>;
@@ -21,6 +24,25 @@ function settingsStamp(): string {
     .sort()
     .map(key => [key, settings[key]]);
   return JSON.stringify(relevant);
+}
+
+// What the panel shows about branches: how many notes carry one, and the pins (count,
+// newest id, how many are branch-scoped, and the length of their reasons, which changes
+// when a reason is edited in place). Older databases have neither column nor table.
+function branchStamp(db: Database, names: string[], marks: string): string {
+  try {
+    const notes = db.query(
+      `SELECT COUNT(branch) AS tagged FROM observations
+       WHERE project COLLATE NOCASE IN (${marks}) OR merged_into_project COLLATE NOCASE IN (${marks})`,
+    ).get(...names, ...names) as { tagged: number };
+    const pins = db.query(
+      `SELECT COUNT(*) AS n, COALESCE(MAX(id), 0) AS newest, COUNT(branch) AS scoped, COALESCE(SUM(LENGTH(COALESCE(why, ''))), 0) AS reasons
+       FROM memory_pins WHERE project COLLATE NOCASE IN (${marks})`,
+    ).get(...names) as { n: number; newest: number; scoped: number; reasons: number };
+    return `branches:${notes.tagged}:${pins.n}:${pins.newest}:${pins.scoped}:${pins.reasons}`;
+  } catch {
+    return 'branches:none';
+  }
 }
 
 // Row count and newest id for the rows the panel reads (the project names the
@@ -35,13 +57,14 @@ function dataStamp(projects: string[]): string {
     db = new Database(DB_PATH, { readonly: true, create: false });
     const names = [...new Set(projectReadKeys(db, [...projects, GLOBAL_PROJECT]).map(project => project.toLowerCase()))].sort();
     const marks = names.map(() => '?').join(',');
-    return ['observations', 'session_summaries'].map(table => {
+    const tables = ['observations', 'session_summaries'].map(table => {
       const row = db!.query(
         `SELECT COUNT(*) AS n, COALESCE(MAX(id), 0) AS newest FROM ${table}
          WHERE project COLLATE NOCASE IN (${marks}) OR merged_into_project COLLATE NOCASE IN (${marks})`,
       ).get(...names, ...names) as { n: number; newest: number };
       return `${table}:${row.n}:${row.newest}`;
-    }).join('|');
+    });
+    return [...tables, branchStamp(db, names, marks)].join('|');
   } catch {
     return 'unreadable';
   } finally {
@@ -55,5 +78,5 @@ function dataStamp(projects: string[]): string {
  * A cached panel is only served while this still matches what it was rendered from.
  */
 export function currentContextFreshness(projects: string[]): string {
-  return createHash('sha256').update(`${settingsStamp()}\n${dataStamp(projects)}`).digest('hex');
+  return createHash('sha256').update(`${PANEL_FORMAT}\n${settingsStamp()}\n${dataStamp(projects)}`).digest('hex');
 }

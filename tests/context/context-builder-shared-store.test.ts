@@ -150,7 +150,7 @@ describe('the shared store as a row source', () => {
   it('treats an empty answer as authoritative, not as a reason to fall back', async () => {
     respond = async () => ({ observations: [] });
     expect(await fetchServerContextRows(serverRuntime(), rowsRequest()))
-      .toEqual({ observations: [], summaries: [] });
+      .toEqual({ observations: [], summaries: [], panel: { branch: null, onBranch: 0, onProject: 0, pins: [] } });
   });
 });
 
@@ -206,7 +206,8 @@ describe('session-start context from the shared store', () => {
     respond = async () => ({ observations: Array.from({ length: 200 }, (_, index) => observationRow(index)) });
     const { text, stats } = await generateServerContextWithStats(serverRuntime(), input);
     expect(text.length).toBeLessThanOrEqual(CONTEXT_OUTPUT_LIMIT);
-    expect(text).toContain('# [demo] recent context');
+    expect(text).toContain('# [memindex] recent context');
+    expect(text).toContain(' · demo · ');
     expect(text).toContain('Observation 0');
     expect(stats!.observation_count).toBeGreaterThan(0);
   });

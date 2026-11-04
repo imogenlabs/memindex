@@ -23,6 +23,9 @@ import { isCategoryRequested, buildCategoryWhereFilter } from './search/types.js
 import { ResultFormatter } from './search/ResultFormatter.js';
 import { ChromaUnavailableError } from './search/errors.js';
 import { buildProjectWhereFilter, projectReadKeysFor } from './search/project-where-filter.js';
+import { BRANCH_RANK_POOL, rankObservationsForBranch } from './search/branch-ranking.js';
+import { workerBranchMemoryEnabled } from '../../shared/event-branch.js';
+
 
 export interface SearchTelemetryEnvelope {
   result_count?: number;
@@ -464,8 +467,14 @@ export class SearchManager {
 
   async search(args: any, telemetryOut?: SearchTelemetryEnvelope): Promise<any> {
     const normalized = this.normalizeParams(args);
-    const { query, type, obs_type, concepts, files, format, ...options } = normalized;
+    const { query, type, obs_type, concepts, files, format, branch, ...options } = normalized;
     const projectReadKeys = projectReadKeysFor(this.sessionStore, options.project, options.projects);
+    const rankByCurrentBranch = typeof branch === 'string' && branch !== '' && !options.orderBy && workerBranchMemoryEnabled();
+    const page = { offset: Number(options.offset ?? 0) || 0, limit: Number(options.limit ?? SEARCH_CONSTANTS.DEFAULT_LIMIT) || SEARCH_CONSTANTS.DEFAULT_LIMIT };
+    if (rankByCurrentBranch) {
+      options.offset = 0;
+      options.limit = Math.max(page.offset + page.limit, BRANCH_RANK_POOL);
+    }
     if (projectReadKeys.length > 0) {
       options.projects = projectReadKeys;
     } else {
@@ -613,7 +622,15 @@ export class SearchManager {
       }
     }
 
-    const totalResults = observations.length + sessions.length + prompts.length;
+    let totalResults = observations.length + sessions.length + prompts.length;
+    if (rankByCurrentBranch) {
+      const pageEnd = page.offset + page.limit;
+      observations = rankObservationsForBranch(this.sessionStore.db, observations, branch, projectReadKeys).slice(page.offset, pageEnd);
+      sessions = sessions.slice(page.offset, pageEnd);
+      prompts = prompts.slice(page.offset, pageEnd);
+      totalResults = observations.length + sessions.length + prompts.length;
+      options.limit = page.limit;
+    }
 
     if (telemetryOut) {
       let searchStrategy: SearchTelemetryEnvelope['search_strategy'];
@@ -644,6 +661,7 @@ export class SearchManager {
       telemetryOut.chroma_available = this.chromaSync !== null && !chromaFailed;
       telemetryOut.fallback_reason = fallbackReason;
     }
+
 
     if (format === 'json') {
       return {
@@ -962,9 +980,15 @@ export class SearchManager {
 
   async searchObservations(args: any): Promise<any> {
     const normalized = this.normalizeParams(args);
-    const { query, ...options } = normalized;
+    const { query, branch, ...options } = normalized;
     let results: ObservationSearchResult[] = [];
     const semanticWork = { budgetReached: false };
+    const rankByCurrentBranch = typeof branch === 'string' && branch !== '' && workerBranchMemoryEnabled();
+    const page = { offset: Number(options.offset ?? 0) || 0, limit: Number(options.limit ?? SEARCH_CONSTANTS.DEFAULT_LIMIT) || SEARCH_CONSTANTS.DEFAULT_LIMIT };
+    if (rankByCurrentBranch) {
+      options.offset = 0;
+      options.limit = Math.max(page.offset + page.limit, BRANCH_RANK_POOL);
+    }
 
     if (this.chromaSync) {
       logger.debug('SEARCH', 'Using hybrid semantic search (Chroma + SQLite)', {});
@@ -1006,6 +1030,11 @@ export class SearchManager {
           text: `No observations found matching "${query}"`
         }]
       };
+    }
+
+    if (rankByCurrentBranch) {
+      results = rankObservationsForBranch(this.sessionStore.db, results, branch, projectReadKeysFor(this.sessionStore, options.project, options.projects))
+        .slice(page.offset, page.offset + page.limit);
     }
 
     const resultsByDate = groupByDate(results, obs => obs.created_at, { order: 'first-seen' });

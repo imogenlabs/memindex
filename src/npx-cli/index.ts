@@ -44,6 +44,8 @@ ${styleText('bold', 'Runtime Commands')} (requires Bun, delegates to installed p
   ${styleText('cyan', 'npx memindex server api-key create|list|revoke')}   Manage local REST API keys
   ${styleText('cyan', 'npx memindex worker start|stop|restart|status')}    Worker compatibility aliases
   ${styleText('cyan', 'npx memindex search <query>')}       Search observations
+  ${styleText('cyan', 'npx memindex pin <id> [--why "<line>"] [--branch <name> | --project-wide]')}   Pin a note so every session start shows it (default: this git branch)
+  ${styleText('cyan', 'npx memindex unpin <id> [--branch <name>]')}   Remove a pin
   ${styleText('cyan', 'npx memindex mcp')}                    Start the stdio MCP server
   ${styleText('cyan', 'npx memindex hook cursor <event>')}    Run Cursor hook forwarding
   ${styleText('cyan', 'npx memindex adopt [--dry-run] [--branch <name>]')}    Stamp merged worktrees into parent project
@@ -287,6 +289,18 @@ async function main(): Promise<void> {
     case 'search': {
       const { runSearchCommand } = await import('./commands/runtime.js');
       await runSearchCommand(args.slice(1));
+      break;
+    }
+
+    case 'pin': {
+      const { runPinCommand } = await import('./commands/pins.js');
+      await runPinCommand(args.slice(1));
+      break;
+    }
+
+    case 'unpin': {
+      const { runUnpinCommand } = await import('./commands/pins.js');
+      await runUnpinCommand(args.slice(1));
       break;
     }
 

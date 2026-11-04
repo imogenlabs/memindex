@@ -47,7 +47,7 @@ describe('memory search guidance contract', () => {
       const home = mkdtempSync(join(tmpdir(), 'memindex-search-guidance-'));
       const data = join(home, 'data');
       mkdirSync(data);
-      writeFileSync(join(data, 'settings.json'), JSON.stringify({ MEMINDEX_WORKER_AUTOSTART: 'false' }));
+      writeFileSync(join(data, 'settings.json'), JSON.stringify({ MEMINDEX_WORKER_AUTOSTART: 'false', MEMINDEX_BRANCH_MEMORY_ENABLED: 'false' }));
       const requests: Array<{ path: string; body: Record<string, unknown> }> = [];
       const server = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(request) {
         const path = new URL(request.url).pathname;
