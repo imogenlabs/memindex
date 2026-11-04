@@ -47,6 +47,17 @@ jobs:
       issues: write
       pull-requests: write
     steps:
+      - name: Refuse pull requests from forks
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+        run: |
+          head=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" -q .head.repo.full_name)
+          if [ "$head" != "$GITHUB_REPOSITORY" ]; then
+            echo "::error::PR #$PR_NUMBER comes from $head, not this repository; it is not reviewed here."
+            exit 1
+          fi
+
       - name: Review with PR-Agent
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
