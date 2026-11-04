@@ -72,12 +72,12 @@ function branchFromGit(cwd: string): string | null {
 
 export function currentBranch(cwd: string | null | undefined, now: number = Date.now()): string | null {
   if (!cwd || !path.isAbsolute(cwd)) return null;
+  const fromFile = branchFromHeadFile(cwd);
+  if (fromFile !== undefined) return fromFile;
+
   const cached = branchCache.get(cwd);
   if (cached && now - cached.at < BRANCH_CACHE_TTL_MS) return cached.branch;
-
-  const fromFile = branchFromHeadFile(cwd);
-  const branch = fromFile !== undefined ? fromFile : branchFromGit(cwd);
-
+  const branch = branchFromGit(cwd);
   if (branchCache.size >= BRANCH_CACHE_MAX_ENTRIES) branchCache.clear();
   branchCache.set(cwd, { at: now, branch });
   return branch;

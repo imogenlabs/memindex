@@ -81,12 +81,11 @@ describe('with a real repository', () => {
     expect(currentBranch(join(repo, 'src'))).toBe('main');
   });
 
-  it('follows a checkout, and caches within the time to live', () => {
+  it('follows a checkout at once, so a long-running worker never reports the previous branch', () => {
     git(repo, 'checkout', '-q', '-b', 'feature/payment');
-    expect(currentBranch(repo, Date.now())).toBe('feature/payment');
+    expect(currentBranch(repo)).toBe('feature/payment');
     git(repo, 'checkout', '-q', 'main');
-    expect(currentBranch(repo, Date.now())).toBe('feature/payment');
-    expect(currentBranch(repo, Date.now() + 10_000)).toBe('main');
+    expect(currentBranch(repo)).toBe('main');
   });
 
   it('gives the short sha on a detached HEAD', () => {
