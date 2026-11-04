@@ -137,6 +137,7 @@ describe('promoting pins from a session start', () => {
     expect(await movedBy(store.db, ['shop'], elsewhere)).toBe(0);
     expect(await movedBy(store.db, ['shop'], join(root, 'not-a-repo'))).toBe(0);
     expect(await movedBy(store.db, ['shop'], undefined)).toBe(0);
+    expect((await promoteMergedBranchPins(store.db, ['shop'], undefined)).complete).toBe(false);
     expect(listPinnedNotes(store.db, ['shop'], 'main')).toEqual([]);
 
     expect(await movedBy(store.db, ['shop'], repo)).toBe(1);

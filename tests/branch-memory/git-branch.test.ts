@@ -190,6 +190,18 @@ describe('with a real repository', () => {
     expect(result?.merged).toEqual(['feat/ff']);
   });
 
+  it('does not count a new branch made at the tip of an already merged branch', async () => {
+    git(repo, 'checkout', '-q', '-b', 'feat/reuse-base');
+    writeFileSync(join(repo, 'reuse.txt'), 'r');
+    git(repo, 'add', '.');
+    git(repo, 'commit', '-q', '-m', 'reuse work');
+    git(repo, 'checkout', '-q', 'main');
+    git(repo, 'merge', '-q', '--no-ff', '--no-edit', 'feat/reuse-base');
+    git(repo, 'branch', 'feat/reused-tip', 'feat/reuse-base');
+    const result = await mergedBranches(repo, ['feat/reuse-base', 'feat/reused-tip']);
+    expect(result?.merged).toEqual(['feat/reuse-base']);
+  });
+
   it('does not count a squash-merged branch as merged, and lists it as gone once it is deleted', async () => {
     git(repo, 'checkout', '-q', '-b', 'feat/squash');
     writeFileSync(join(repo, 'sq.txt'), 'sq');

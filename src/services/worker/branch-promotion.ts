@@ -47,6 +47,20 @@ export interface PromotionOutcome {
 
 const DONE: PromotionOutcome = { moved: 0, complete: true };
 const INCOMPLETE: PromotionOutcome = { moved: 0, complete: false };
+/** Changes when a pin is added, removed, promoted, restored or flagged, so a remembered check never hides new pin state. */
+function pinStamp(db: Database, projects: string[]): string {
+  const keys = projectReadKeys(db, projects);
+  if (keys.length === 0) return '-';
+  const row = queryAll<Record<string, number>>(
+    db,
+    `SELECT COUNT(*) AS n, COALESCE(MAX(id), 0) AS newest, COALESCE(SUM(orphaned), 0) AS orphaned,
+            COALESCE(SUM(promoted), 0) AS promoted, COALESCE(SUM(keep_on_branch), 0) AS kept
+     FROM memory_pins WHERE project COLLATE NOCASE IN (${keys.map(() => '?').join(',')})`,
+    ...keys,
+  )[0];
+  return row ? `${row.n}.${row.newest}.${row.orphaned}.${row.promoted}.${row.kept}` : '-';
+}
+
 const inFlight = new Map<string, Promise<PromotionOutcome>>();
 
 /** Stops starting new git commands and stops writing once the deadline has passed. */
@@ -58,7 +72,7 @@ async function evaluate(db: Database, projects: string[], cwd: string, deadline:
   if (!repoId) return late() ? INCOMPLETE : DONE;
   const pinned = branchScopedPinBranches(db, projects, repoId);
   if (pinned.length === 0) return DONE;
-  const key = `${repoId}\u0000${[...projects].sort().join(',')}\u0000${mergeStateToken(cwd)}\u0000${[...pinned].sort().join('\u0001')}`;
+  const key = `${repoId}\u0000${[...projects].sort().join(',')}\u0000${mergeStateToken(cwd)}\u0000${pinStamp(db, projects)}\u0000${[...pinned].sort().join('\u0001')}`;
   const last = checked.get(key);
   if (last !== undefined && Date.now() - last < PROMOTION_TTL_MS) return DONE;
 
@@ -86,8 +100,9 @@ async function evaluate(db: Database, projects: string[], cwd: string, deadline:
  * is slow or missing the panel just skips the check.
  */
 export async function promoteMergedBranchPins(db: Database, projects: string[], cwd: string | undefined): Promise<PromotionOutcome> {
-  if (!cwd || !path.isAbsolute(cwd)) return DONE;
   if (branchScopedPinBranches(db, projects).length === 0) return DONE;
+  // Branch pins exist but there is no checkout to check them against (a refresh without a folder): leave the panel uncached.
+  if (!cwd || !path.isAbsolute(cwd)) return INCOMPLETE;
   try {
     const flightKey = `${cwd}\u0000${[...projects].sort().join(',')}`;
     let run = inFlight.get(flightKey);

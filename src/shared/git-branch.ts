@@ -199,18 +199,20 @@ async function isAncestor(cwd: string, ancestor: string, descendant: string): Pr
 const FIRST_PARENT_WINDOW = '5000';
 
 /**
- * True only on positive evidence that the branch's own work reached `base`: the branch tip is a second
- * parent of a merge commit on base's first-parent line, or it is an ancestor of base and differs from
- * the commit it was created at (read from its reflog). A branch that merely sits behind base, and a
- * branch whose reflog is gone, are not merged.
+ * True only on positive evidence that the branch's own work reached `base`: the branch tip is in base,
+ * the branch has moved since it was created (its reflog starts at a different commit, so a new branch
+ * made at an already merged commit does not count), and either a merge commit on base's first-parent
+ * line took the tip in as a second parent, or the branch was fast-forwarded in. A branch that merely
+ * sits behind base, and a branch whose reflog is gone, are not merged.
  */
 async function ownWorkIsIn(cwd: string, branch: string, tipSha: string, base: string): Promise<boolean> {
   if (!(await isAncestor(cwd, tipSha, `refs/heads/${base}`))) return false;
-  const merges = await gitRun(cwd, ['rev-list', '--first-parent', '--merges', '--parents', '-n', FIRST_PARENT_WINDOW, `refs/heads/${base}`], 5_000);
-  if (merges.status === 0 && merges.stdout.split('\n').some(line => line.trim().split(' ').slice(2).includes(tipSha))) return true;
   const reflog = await gitRun(cwd, ['reflog', 'show', '--format=%H', `refs/heads/${branch}`], BRANCH_GIT_TIMEOUT_MS * 3);
   const shas = reflog.status === 0 ? reflog.stdout.split('\n').map(line => line.trim()).filter(Boolean) : [];
-  return shas.length > 0 && tipSha !== shas[shas.length - 1];
+  if (shas.length > 0 && tipSha === shas[shas.length - 1]) return false;
+  const merges = await gitRun(cwd, ['rev-list', '--first-parent', '--merges', '--parents', '-n', FIRST_PARENT_WINDOW, `refs/heads/${base}`], 5_000);
+  if (merges.status === 0 && merges.stdout.split('\n').some(line => line.trim().split(' ').slice(2).includes(tipSha))) return true;
+  return shas.length > 0;
 }
 
 /** Local branch names, or null when git could not list them. */
