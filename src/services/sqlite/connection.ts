@@ -60,6 +60,28 @@ export function raiseSchemaWriterStampToBaselineInTransaction(db: Database, late
   }
 }
 
+/**
+ * For code that only repairs side tables (the search indexes): raises the stamp to the newest
+ * version the schema_versions table says was fully applied, never past it and never below `baseline`.
+ */
+export function raiseSchemaWriterStampToAppliedInTransaction(db: Database, latestKnownSchemaVersion: number, baseline: number): void {
+  assertSchemaWriterCompatible(db, latestKnownSchemaVersion);
+  let applied = baseline;
+  try {
+    const statement = db.prepare('SELECT MAX(version) AS newest FROM schema_versions');
+    try {
+      const row = statement.get() as { newest: number | null } | null;
+      if (row?.newest) applied = Math.max(baseline, Math.min(row.newest, latestKnownSchemaVersion));
+    } finally {
+      statement.finalize();
+    }
+  } catch {
+  }
+  if (readSchemaWriterStamp(db) < applied) {
+    db.run(`PRAGMA user_version = ${applied}`);
+  }
+}
+
 export function claimSchemaWriterAtBaseline(db: Database, latestKnownSchemaVersion: number, baseline: number): void {
   db.transaction(() => raiseSchemaWriterStampToBaselineInTransaction(db, latestKnownSchemaVersion, baseline)).immediate();
 }

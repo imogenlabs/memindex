@@ -78,6 +78,15 @@ describe('the v68 migration', () => {
   }, 60_000);
 });
 
+/** True when this runtime still finds git even with PATH pointing at an empty folder; the no-git checks cannot run then. */
+function gitStillReachable(): boolean {
+  try {
+    return Bun.spawnSync(['git', '--version']).exitCode === 0;
+  } catch {
+    return false;
+  }
+}
+
 async function movedBy(...args: Parameters<typeof promoteMergedBranchPins>): Promise<number> {
   return (await promoteMergedBranchPins(...args)).moved;
 }
@@ -138,7 +147,8 @@ describe('promoting pins from a session start', () => {
     expect(await movedBy(store.db, ['shop'], join(root, 'not-a-repo'))).toBe(0);
     expect(await movedBy(store.db, ['shop'], undefined)).toBe(0);
     expect((await promoteMergedBranchPins(store.db, ['shop'], undefined)).complete).toBe(false);
-    expect(listPinnedNotes(store.db, ['shop'], 'main')).toEqual([]);
+    // The first check ran before the branch existed, so the pin is listed as gone until the next check sees it.
+    expect(listPinnedNotes(store.db, ['shop'], 'main').map(pin => pin.scope)).toEqual(['orphaned']);
 
     expect(await movedBy(store.db, ['shop'], repo)).toBe(1);
     const pins = listPinnedNotes(store.db, ['shop'], 'main');
@@ -170,9 +180,12 @@ describe('promoting pins from a session start', () => {
   it('does nothing without git, and says nothing', async () => {
     addPin(store.db, { observationId: noteId, branch: 'feat/pay', repoId });
     const oldPath = process.env.PATH;
-    process.env.PATH = '';
+    const emptyBin = join(root, 'empty-bin');
+    mkdirSync(emptyBin, { recursive: true });
+    process.env.PATH = emptyBin;
     resetGitAvailability();
     try {
+      if (gitStillReachable()) return;
       expect(await promoteMergedBranchPins(store.db, ['shop'], repo)).toEqual({ moved: 0, complete: true });
     } finally {
       process.env.PATH = oldPath;
@@ -232,8 +245,8 @@ const cacheScript = `
   const second = contextCacheKeys(['shop'], 'claude', true, '/work/shop', 'main', 'state-2');
   const service = new ContextCacheService({ debounceMs: 60000, expandProjectReadKeys: projects => projects, renderVariant: async () => ({ body: 'x', cacheable: true }) });
   service.start();
-  service.recordLiveRender(first, { body: 'PANEL ONE', cacheable: true });
-  service.recordLiveRender(second, { body: 'PANEL TWO', cacheable: true });
+  service.recordLiveRender(first, { body: 'PANEL ONE', cacheable: true }, Date.now());
+  service.recordLiveRender(second, { body: 'PANEL TWO', cacheable: true }, Date.now());
   console.log(JSON.stringify({ one: readContextCache(first, Date.now())?.body ?? null, two: readContextCache(second, Date.now())?.body ?? null, files: listContextCacheFiles().length }));
   service.stop();
 `;

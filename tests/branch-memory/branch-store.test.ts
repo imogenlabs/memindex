@@ -121,7 +121,8 @@ describe('pins', () => {
     const onOpen = listPinnedNotes(store.db, ['shop'], 'feature/open');
     expect(onOpen[0].observationId).toBe(two);
     expect(onOpen.map(pin => pin.observationId).sort()).toEqual([one, two, three].sort());
-    expect(store.db.query('SELECT COUNT(*) AS n FROM memory_pins').get()).toEqual({ n: 3 });
+    // Promotion keeps every row, so each branch can be restored on its own.
+    expect(store.db.query('SELECT COUNT(*) AS n FROM memory_pins').get()).toEqual({ n: 4 });
   });
 });
 

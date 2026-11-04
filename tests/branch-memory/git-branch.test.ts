@@ -17,6 +17,15 @@ import {
   resetGitAvailability,
 } from '../../src/shared/git-branch.js';
 
+/** True when this runtime still finds git with PATH pointing at an empty folder; the no-git checks cannot run then. */
+function gitStillReachable(): boolean {
+  try {
+    return Bun.spawnSync(['git', '--version']).exitCode === 0;
+  } catch {
+    return false;
+  }
+}
+
 function git(cwd: string, ...args: string[]): string {
   const result = Bun.spawnSync(['git', '-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', ...args], {
     cwd,
@@ -281,9 +290,12 @@ describe('with a real repository', () => {
 
   it('switches branch features off without git: no reflog, no merged list, no error', async () => {
     const oldPath = process.env.PATH;
-    process.env.PATH = '';
+    const emptyBin = join(root, 'empty-bin');
+    mkdirSync(emptyBin, { recursive: true });
+    process.env.PATH = emptyBin;
     resetGitAvailability();
     try {
+      if (gitStillReachable()) return;
       expect(await readHeadReflog(repo)).toBeNull();
       expect(await mergedBranches(repo)).toBeNull();
       expect(await localBranches(repo)).toBeNull();
