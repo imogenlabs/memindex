@@ -205,11 +205,13 @@ const FIRST_PARENT_WINDOW = '5000';
  * line took the tip in as a second parent, or the branch was fast-forwarded in. A branch that merely
  * sits behind base, and a branch whose reflog is gone, are not merged.
  */
-async function ownWorkIsIn(cwd: string, branch: string, tipSha: string, base: string): Promise<boolean> {
+async function ownWorkIsIn(cwd: string, branch: string, tipSha: string, base: string, shouldStop: () => boolean): Promise<boolean | null> {
   if (!(await isAncestor(cwd, tipSha, `refs/heads/${base}`))) return false;
+  if (shouldStop()) return null;
   const reflog = await gitRun(cwd, ['reflog', 'show', '--format=%H', `refs/heads/${branch}`], BRANCH_GIT_TIMEOUT_MS * 3);
   const shas = reflog.status === 0 ? reflog.stdout.split('\n').map(line => line.trim()).filter(Boolean) : [];
   if (shas.length > 0 && tipSha === shas[shas.length - 1]) return false;
+  if (shouldStop()) return null;
   const merges = await gitRun(cwd, ['rev-list', '--first-parent', '--merges', '--parents', '-n', FIRST_PARENT_WINDOW, `refs/heads/${base}`], 5_000);
   if (merges.status === 0 && merges.stdout.split('\n').some(line => line.trim().split(' ').slice(2).includes(tipSha))) return true;
   return shas.length > 0;
@@ -250,7 +252,10 @@ export async function mergedBranches(cwd: string, only?: string[], shouldStop: (
     if (shouldStop()) return null;
     if (name === base) continue;
     const sha = await refSha(cwd, name);
-    if (sha && (await ownWorkIsIn(cwd, name, sha, base))) merged.push(name);
+    if (!sha) continue;
+    const own = await ownWorkIsIn(cwd, name, sha, base, shouldStop);
+    if (own === null) return null;
+    if (own) merged.push(name);
   }
   return { defaultBranch: base, merged };
 }

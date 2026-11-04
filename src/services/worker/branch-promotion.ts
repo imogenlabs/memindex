@@ -77,16 +77,15 @@ async function evaluate(db: Database, projects: string[], cwd: string, deadline:
   if (last !== undefined && Date.now() - last < PROMOTION_TTL_MS) return DONE;
 
   const local = await localBranches(cwd);
-  if (late()) return INCOMPLETE;
+  if (late() || local === null) return INCOMPLETE;
   const merged = await mergedBranches(cwd, pinned, late);
-  if (late()) return INCOMPLETE;
+  if (late() || merged === null) return INCOMPLETE;
   let moved = 0;
-  if (merged && merged.merged.length > 0) {
+  if (merged.merged.length > 0) {
     moved = promoteBranchPins(db, projects, merged.merged, repoId);
     if (moved > 0) logger.info('DB', 'Pins on merged branches are now project-wide', { moved, defaultBranch: merged.defaultBranch });
   }
-  // A branch list that could not be read must never mark anything orphaned.
-  const orphaned = local ? markOrphanedPins(db, projects, local, repoId) : 0;
+  const orphaned = markOrphanedPins(db, projects, local, repoId);
   if (moved > 0 || orphaned > 0) emitContextInvalidation({ projects }, 'branch pins promoted');
   checked.set(key, Date.now());
   return { moved, complete: true };
