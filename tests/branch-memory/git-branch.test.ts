@@ -9,9 +9,22 @@ import {
   currentBranch,
   mergedBranches,
   parseHeadFile,
+  localBranches,
+  mergeStateToken,
   parseHeadReflog,
   readHeadReflog,
+  repoIdentity,
+  resetGitAvailability,
 } from '../../src/shared/git-branch.js';
+
+/** True when this runtime still finds git with PATH pointing at an empty folder; the no-git checks cannot run then. */
+function gitStillReachable(): boolean {
+  try {
+    return Bun.spawnSync(['git', '--version']).exitCode === 0;
+  } catch {
+    return false;
+  }
+}
 
 function git(cwd: string, ...args: string[]): string {
   const result = Bun.spawnSync(['git', '-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', ...args], {
@@ -146,8 +159,8 @@ describe('with a real repository', () => {
 
   it('reads the checkout history from the reflog', async () => {
     const transitions = await readHeadReflog(repo);
-    expect(transitions.map(transition => transition.toBranch)).toContain('feature/payment');
-    expect(await readHeadReflog(join(root, 'plain'))).toEqual([]);
+    expect(transitions?.map(transition => transition.toBranch)).toContain('feature/payment');
+    expect(await readHeadReflog(join(root, 'plain'))).toBeNull();
   });
 
   it('lists merged branches that carry their own work, and skips an untouched branch even after the default branch moves on', async () => {
@@ -171,5 +184,125 @@ describe('with a real repository', () => {
     const onlyPinned = await mergedBranches(repo, ['feature/done', 'feature/fresh']);
     expect(onlyPinned?.merged).toEqual(['feature/done']);
     expect((await mergedBranches(repo, ['fix/unrelated']))?.merged).toEqual([]);
+  });
+
+  it('counts a fast-forwarded branch as merged, but not a branch that never had its own commit', async () => {
+    git(repo, 'checkout', '-q', 'main');
+    git(repo, 'checkout', '-q', '-b', 'feat/ff');
+    writeFileSync(join(repo, 'ff.txt'), 'ff');
+    git(repo, 'add', '.');
+    git(repo, 'commit', '-q', '-m', 'ff work');
+    git(repo, 'checkout', '-q', 'main');
+    git(repo, 'merge', '-q', '--ff-only', 'feat/ff');
+    git(repo, 'branch', 'feat/never-touched');
+    const result = await mergedBranches(repo, ['feat/ff', 'feat/never-touched']);
+    expect(result?.merged).toEqual(['feat/ff']);
+  });
+
+  it('does not count a new branch made at the tip of an already merged branch', async () => {
+    git(repo, 'checkout', '-q', '-b', 'feat/reuse-base');
+    writeFileSync(join(repo, 'reuse.txt'), 'r');
+    git(repo, 'add', '.');
+    git(repo, 'commit', '-q', '-m', 'reuse work');
+    git(repo, 'checkout', '-q', 'main');
+    git(repo, 'merge', '-q', '--no-ff', '--no-edit', 'feat/reuse-base');
+    git(repo, 'branch', 'feat/reused-tip', 'feat/reuse-base');
+    const result = await mergedBranches(repo, ['feat/reuse-base', 'feat/reused-tip']);
+    expect(result?.merged).toEqual(['feat/reuse-base']);
+  });
+
+  it('does not count a squash-merged branch as merged, and lists it as gone once it is deleted', async () => {
+    git(repo, 'checkout', '-q', '-b', 'feat/squash');
+    writeFileSync(join(repo, 'sq.txt'), 'sq');
+    git(repo, 'add', '.');
+    git(repo, 'commit', '-q', '-m', 'squash me');
+    git(repo, 'checkout', '-q', 'main');
+    git(repo, 'merge', '-q', '--squash', 'feat/squash');
+    git(repo, 'commit', '-q', '-m', 'squashed');
+    expect((await mergedBranches(repo, ['feat/squash']))?.merged).toEqual([]);
+    expect(await localBranches(repo)).toContain('feat/squash');
+    git(repo, 'branch', '-D', 'feat/squash');
+    expect(await localBranches(repo)).not.toContain('feat/squash');
+  });
+
+  it('passes branch names to git as arguments, never through a shell', async () => {
+    const marker = join(root, 'shell-ran');
+    const nasty = `fix/x;touch-${marker.replaceAll('/', '_')}`;
+    git(repo, 'branch', nasty);
+    git(repo, 'branch', 'fix/$(id)');
+    const result = await mergedBranches(repo, [nasty, 'fix/$(id)', `'; touch ${marker} #`]);
+    expect(result?.merged).toEqual([]);
+    expect(await Bun.file(marker).exists()).toBe(false);
+  });
+
+  it('stops checking branches once told to, instead of finishing the list', async () => {
+    let calls = 0;
+    const result = await mergedBranches(repo, ['feat/ff', 'feat/never-touched'], () => ++calls > 1);
+    expect(result).toBeNull();
+  });
+
+  it('names the repository by its origin when there is one, by its folder when not, and nothing outside git', async () => {
+    const plain = join(root, 'plain');
+    mkdirSync(plain, { recursive: true });
+    expect(await repoIdentity(plain)).toBeNull();
+    expect(await repoIdentity(repo)).toBe(`path:${join(repo, '.git')}`);
+    git(repo, 'remote', 'add', 'origin', 'git@example.com:shop/shop.git');
+    expect(await repoIdentity(join(repo, 'src'))).toBe('remote:git@example.com:shop/shop.git');
+    git(repo, 'remote', 'remove', 'origin');
+  });
+
+  it('changes the merge-state token when the default branch moves, without spawning git', () => {
+    const before = mergeStateToken(repo);
+    expect(before).toBeTruthy();
+    writeFileSync(join(repo, 'moves.txt'), 'm');
+    git(repo, 'add', '.');
+    git(repo, 'commit', '-q', '-m', 'main moves');
+    expect(mergeStateToken(repo)).not.toBe(before);
+    expect(mergeStateToken(join(root, 'plain'))).toBeNull();
+  });
+
+  it('changes the merge-state token when a feature branch is created or deleted too', async () => {
+    const start = mergeStateToken(repo);
+    await Bun.sleep(20);
+    git(repo, 'branch', 'feat/token-a/deep');
+    const created = mergeStateToken(repo);
+    expect(created).not.toBe(start);
+    await Bun.sleep(20);
+    git(repo, 'branch', '-D', 'feat/token-a/deep');
+    expect(mergeStateToken(repo)).not.toBe(created);
+  });
+
+  it('notices a sibling branch deleted inside a shared nested folder', async () => {
+    git(repo, 'branch', 'feat/team/one');
+    git(repo, 'branch', 'feat/team/two');
+    await Bun.sleep(20);
+    const before = mergeStateToken(repo);
+    git(repo, 'branch', '-D', 'feat/team/one');
+    expect(mergeStateToken(repo)).not.toBe(before);
+    git(repo, 'branch', '-D', 'feat/team/two');
+  });
+
+  it('gives linked worktrees of one repository the same identity', async () => {
+    const tree = join(root, 'shop-identity-tree');
+    git(repo, 'worktree', 'add', '-q', '-b', 'fix/identity-tree', tree);
+    expect(await repoIdentity(tree)).toBe(await repoIdentity(repo));
+  });
+
+  it('switches branch features off without git: no reflog, no merged list, no error', async () => {
+    const oldPath = process.env.PATH;
+    const emptyBin = join(root, 'empty-bin');
+    mkdirSync(emptyBin, { recursive: true });
+    process.env.PATH = emptyBin;
+    resetGitAvailability();
+    try {
+      if (gitStillReachable()) return;
+      expect(await readHeadReflog(repo)).toBeNull();
+      expect(await mergedBranches(repo)).toBeNull();
+      expect(await localBranches(repo)).toBeNull();
+      expect(currentBranch(repo)).toBe('main');
+    } finally {
+      process.env.PATH = oldPath;
+      resetGitAvailability();
+    }
   });
 });

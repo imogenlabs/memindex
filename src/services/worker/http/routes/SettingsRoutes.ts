@@ -226,6 +226,7 @@ export class SettingsRoutes extends BaseRouteHandler {
       'MEMINDEX_ENDLESS_MODE_ENABLED',
       'MEMINDEX_CONTEXT_MAIN_AGENT_ONLY',
       'MEMINDEX_BRANCH_MEMORY_ENABLED',
+      'MEMINDEX_SEND_BRANCH_TO_HOSTING',
       'MEMINDEX_FOLDER_CLAUDEMD_ENABLED',
     ];
 
@@ -393,6 +394,7 @@ export class SettingsRoutes extends BaseRouteHandler {
       'MEMINDEX_ENDLESS_MODE_ENABLED',
       'MEMINDEX_CONTEXT_MAIN_AGENT_ONLY',
       'MEMINDEX_BRANCH_MEMORY_ENABLED',
+      'MEMINDEX_SEND_BRANCH_TO_HOSTING',
     ];
 
     for (const key of booleanSettings) {

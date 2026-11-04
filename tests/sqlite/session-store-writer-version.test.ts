@@ -6,6 +6,7 @@ import path from 'path';
 import { SessionStore } from '../../src/services/sqlite/SessionStore.js';
 import { SessionSearch } from '../../src/services/sqlite/SessionSearch.js';
 import {
+  BASE_SCHEMA_VERSION,
   LATEST_SCHEMA_VERSION,
   SchemaNewerThanBinaryError,
   assertSchemaWriterCompatible,
@@ -200,7 +201,7 @@ describe('schema writer-version stamp', () => {
     db.close();
   });
 
-  it('stamps before the migration chain, so a mid-chain failure still refuses older binaries', () => {
+  it('stamps the baseline before the migration chain, so a mid-chain failure still refuses older binaries, and raises to latest only after the branch steps', () => {
     const dir = makeTempDir();
     const dbPath = createLegacyDbFile(dir);
 
@@ -216,10 +217,10 @@ describe('schema writer-version stamp', () => {
     }
 
     const probe = new Database(dbPath, { readonly: true });
-    expect(readSchemaWriterStamp(probe)).toBe(LATEST_SCHEMA_VERSION);
+    expect(readSchemaWriterStamp(probe)).toBe(BASE_SCHEMA_VERSION);
     probe.close();
     const older = new Database(dbPath);
-    expect(() => assertSchemaWriterCompatible(older, LATEST_SCHEMA_VERSION - 1)).toThrow(SchemaNewerThanBinaryError);
+    expect(() => assertSchemaWriterCompatible(older, BASE_SCHEMA_VERSION - 1)).toThrow(SchemaNewerThanBinaryError);
     older.close();
 
     const retried = new SessionStore(dbPath);

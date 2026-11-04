@@ -21,7 +21,8 @@ import { resolveRuntimeContext, type ServerRuntimeContext } from '../../services
 import type { ContextInput } from '../../services/context/types.js';
 import { serverSessionStartBudgetMs } from '../../shared/host-hook-limits.js';
 import { contextCacheKeys, fillContextPlaceholders, readContextCache } from '../../shared/context-cache.js';
-import { currentBranch } from '../../shared/git-branch.js';
+import { sendBranchToHosting } from '../../shared/event-branch.js';
+import { currentBranch, mergeStateToken } from '../../shared/git-branch.js';
 import { endlessModePointer } from './endless-mode.js';
 import { sessionStartOfferLine } from '../../npx-cli/install/hosting-offer.js';
 
@@ -107,7 +108,7 @@ export const contextHandler: EventHandler = {
             cwd,
             projects: context.allProjects,
             source: sessionSource,
-            branch,
+            branch: sendBranchToHosting(settings) ? branch : null,
             ...(platformSourceParam ? { platformSource: normalizedPlatformSource } : {}),
           },
           showTerminalOutput && input.platform === 'claude-code',
@@ -119,7 +120,7 @@ export const contextHandler: EventHandler = {
     const cacheNowEpochMs = Date.now();
     const readCachedRender = (colors: boolean): string | null => {
       if (serverRuntime) return null;
-      const keys = contextCacheKeys(context.allProjects, platformSourceParam ? normalizedPlatformSource : undefined, colors, cwd, branch);
+      const keys = contextCacheKeys(context.allProjects, platformSourceParam ? normalizedPlatformSource : undefined, colors, cwd, branch, branch ? mergeStateToken(cwd) : null);
       const cached = readContextCache(keys, cacheNowEpochMs);
       if (!cached) return null;
       logger.debug('HOOK', 'SessionStart context served from the context cache', {

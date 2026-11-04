@@ -6,11 +6,14 @@ import {
   countBranchNotes,
   listPinnedNotes,
   PinError,
+  markOrphanedPins,
   promoteBranchPins,
   removePins,
+  unpromotePins,
 } from '../../src/services/sqlite/branch-memory.js';
 import type { BranchTransition } from '../../src/shared/git-branch.js';
 
+const REPO = 'remote:git@example.com:shop/shop.git';
 let store: SessionStore | null = null;
 afterEach(() => {
   store?.close();
@@ -76,7 +79,7 @@ describe('pins', () => {
     expect(removePins(store.db, { observationId: one, branch: 'main' })).toBe(0);
     expect(removePins(store.db, { observationId: one, branch: 'feature/payment' })).toBe(1);
     expect(listPinnedNotes(store.db, ['shop'], 'feature/payment').map(pin => pin.observationId)).toEqual([two]);
-    expect(removePins(store.db, { observationId: two })).toBe(1);
+    expect(removePins(store.db, { observationId: two, projectWide: true })).toBe(1);
   });
 
   it('list a note once when it is pinned both on the branch and for the project', () => {
@@ -104,13 +107,13 @@ describe('pins', () => {
       { title: 'Still open', epoch: 2_000, branch: 'feature/open' },
       { title: 'Already wide', epoch: 3_000, branch: 'feature/done' },
     ]);
-    addPin(store.db, { observationId: one, branch: 'feature/done', why: 'why one' });
-    addPin(store.db, { observationId: two, branch: 'feature/open' });
-    addPin(store.db, { observationId: three, branch: 'feature/done' });
+    addPin(store.db, { observationId: one, branch: 'feature/done', why: 'why one', repoId: REPO });
+    addPin(store.db, { observationId: two, branch: 'feature/open', repoId: REPO });
+    addPin(store.db, { observationId: three, branch: 'feature/done', repoId: REPO });
     addPin(store.db, { observationId: three, branch: null });
 
-    expect(promoteBranchPins(store.db, ['shop'], ['feature/done'])).toBe(2);
-    expect(promoteBranchPins(store.db, ['shop'], ['feature/done'])).toBe(0);
+    expect(promoteBranchPins(store.db, ['shop'], ['feature/done'], REPO)).toBe(2);
+    expect(promoteBranchPins(store.db, ['shop'], ['feature/done'], REPO)).toBe(0);
 
     const onMain = listPinnedNotes(store.db, ['shop'], 'main');
     expect(onMain.map(pin => pin.observationId).sort()).toEqual([one, three].sort());
@@ -118,7 +121,94 @@ describe('pins', () => {
     const onOpen = listPinnedNotes(store.db, ['shop'], 'feature/open');
     expect(onOpen[0].observationId).toBe(two);
     expect(onOpen.map(pin => pin.observationId).sort()).toEqual([one, two, three].sort());
-    expect(store.db.query('SELECT COUNT(*) AS n FROM memory_pins').get()).toEqual({ n: 3 });
+    // Promotion keeps every row, so each branch can be restored on its own.
+    expect(store.db.query('SELECT COUNT(*) AS n FROM memory_pins').get()).toEqual({ n: 4 });
+  });
+});
+
+describe('pins under review fixes', () => {
+  it('never throw when the same pin is added twice, and keep a single row', () => {
+    store = new SessionStore(':memory:');
+    const [id] = seed('shop', null, [{ title: 'A note', epoch: 1_000 }]);
+    const first = addPin(store.db, { observationId: id, branch: null, why: 'one' });
+    const second = addPin(store.db, { observationId: id, branch: null });
+    expect([first.created, second.created]).toEqual([true, false]);
+    expect(second.pin.id).toBe(first.pin.id);
+    expect(second.pin.why).toBe('one');
+    expect(store.db.query('SELECT COUNT(*) AS n FROM memory_pins').get()).toEqual({ n: 1 });
+  });
+
+  it('removePins needs a named target: a blank branch throws, and a branch removes only that branch', () => {
+    store = new SessionStore(':memory:');
+    const [id] = seed('shop', null, [{ title: 'A note', epoch: 1_000 }]);
+    addPin(store.db, { observationId: id, branch: null });
+    addPin(store.db, { observationId: id, branch: 'feat/x' });
+    expect(() => removePins(store!.db, { observationId: id, branch: '   ' })).toThrow(PinError);
+    expect(store.db.query('SELECT COUNT(*) AS n FROM memory_pins').get()).toEqual({ n: 2 });
+    expect(removePins(store.db, { observationId: id, branch: 'feat/x' })).toBe(1);
+    expect(removePins(store.db, { observationId: id, projectWide: true })).toBe(1);
+    addPin(store.db, { observationId: id, branch: null });
+    addPin(store.db, { observationId: id, branch: 'feat/x' });
+    expect(removePins(store.db, { observationId: id, all: true })).toBe(2);
+  });
+
+  it('only promote pins recorded in the same repository, and promotion can be undone', () => {
+    store = new SessionStore(':memory:');
+    const [mine, theirs, legacy] = seed('shop', null, [
+      { title: 'Mine', epoch: 1_000, branch: 'feat/done' },
+      { title: 'Other repo', epoch: 2_000, branch: 'feat/done' },
+      { title: 'Recorded before repos were tracked', epoch: 3_000, branch: 'feat/done' },
+    ]);
+    addPin(store.db, { observationId: mine, branch: 'feat/done', repoId: REPO });
+    addPin(store.db, { observationId: theirs, branch: 'feat/done', repoId: 'remote:git@example.com:other/other.git' });
+    addPin(store.db, { observationId: legacy, branch: 'feat/done' });
+
+    expect(promoteBranchPins(store.db, ['shop'], ['feat/done'], null)).toBe(0);
+    expect(promoteBranchPins(store.db, ['shop'], ['feat/done'], REPO)).toBe(1);
+    const row = (id: number) => store!.db.query('SELECT branch, promoted FROM memory_pins WHERE observation_id = ?').get(id);
+    expect(row(mine)).toEqual({ branch: 'feat/done', promoted: 1 });
+    expect(row(theirs)).toEqual({ branch: 'feat/done', promoted: 0 });
+    expect(row(legacy)).toEqual({ branch: 'feat/done', promoted: 0 });
+    expect(listPinnedNotes(store.db, ['shop'], 'main').map(pin => [pin.observationId, pin.scope])).toEqual([[mine, 'project']]);
+
+    expect(unpromotePins(store.db, ['shop'], 'feat/other')).toBe(0);
+    expect(unpromotePins(store.db, ['shop'])).toBe(1);
+    expect(row(mine)).toEqual({ branch: 'feat/done', promoted: 0 });
+    expect(listPinnedNotes(store.db, ['shop'], 'main')).toEqual([]);
+    expect(promoteBranchPins(store.db, ['shop'], ['feat/done'], REPO)).toBe(0);
+  });
+
+  it('keep every branch of a note pinned on two merged branches, so each can be restored on its own', () => {
+    store = new SessionStore(':memory:');
+    const [id] = seed('shop', null, [{ title: 'Pinned on two branches', epoch: 1_000, branch: 'feat/a' }]);
+    addPin(store.db, { observationId: id, branch: 'feat/a', repoId: REPO });
+    addPin(store.db, { observationId: id, branch: 'feat/b', repoId: REPO });
+    addPin(store.db, { observationId: id, branch: null });
+    expect(promoteBranchPins(store.db, ['shop'], ['feat/a', 'feat/b'], REPO)).toBe(2);
+    expect(listPinnedNotes(store.db, ['shop'], 'main')).toHaveLength(1);
+    expect(unpromotePins(store.db, ['shop'], 'feat/b')).toBe(1);
+    expect(store.db.query('SELECT branch, promoted, keep_on_branch FROM memory_pins WHERE branch IS NOT NULL ORDER BY branch').all()).toEqual([
+      { branch: 'feat/a', promoted: 1, keep_on_branch: 0 },
+      { branch: 'feat/b', promoted: 0, keep_on_branch: 1 },
+    ]);
+    expect(removePins(store.db, { observationId: id, projectWide: true })).toBe(2);
+    expect(store.db.query('SELECT branch FROM memory_pins').all()).toEqual([{ branch: 'feat/b' }]);
+  });
+
+  it('list a pin whose branch is gone as orphaned instead of dropping it, and clear that when the branch returns', () => {
+    store = new SessionStore(':memory:');
+    const [id] = seed('shop', null, [{ title: 'Squash-merged work', epoch: 1_000, branch: 'feat/squashed' }]);
+    addPin(store.db, { observationId: id, branch: 'feat/squashed', why: 'still matters', repoId: REPO });
+
+    expect(markOrphanedPins(store.db, ['shop'], ['main'], REPO)).toBe(1);
+    const listed = listPinnedNotes(store.db, ['shop'], 'main');
+    expect(listed.map(pin => [pin.observationId, pin.scope, pin.branch])).toEqual([[id, 'orphaned', 'feat/squashed']]);
+    expect(markOrphanedPins(store.db, ['shop'], ['main'], REPO)).toBe(0);
+    expect(markOrphanedPins(store.db, ['shop'], ['main'], 'remote:somewhere-else')).toBe(0);
+
+    expect(markOrphanedPins(store.db, ['shop'], ['main', 'feat/squashed'], REPO)).toBe(1);
+    expect(listPinnedNotes(store.db, ['shop'], 'main')).toEqual([]);
+    expect(listPinnedNotes(store.db, ['shop'], 'feat/squashed').map(pin => pin.scope)).toEqual(['branch']);
   });
 });
 
@@ -161,7 +251,7 @@ describe('the one-time backfill', () => {
     const reads: string[] = [];
 
     const first = await backfillBranches(store.db, deps(reads));
-    expect(first).toEqual({ projects: 1, tagged: 2, left: 2 });
+    expect(first).toEqual({ projects: 1, tagged: 2, left: 2, pending: 0 });
     expect([branchOf(early), branchOf(onA), branchOf(onMain), branchOf(noCwd)]).toEqual([null, 'feature/a', 'main', null]);
     expect(reads).toEqual(['/work/shop']);
 
@@ -179,12 +269,38 @@ describe('the one-time backfill', () => {
     expect(branchOf(id)).toBe('feature/live');
   });
 
-  it('skips a folder that is gone', async () => {
+  it('leaves a folder that is gone pending, and tags it once the folder is back', async () => {
     store = new SessionStore(':memory:');
     const [id] = seed('shop', '/work/gone', [{ title: 'Orphan', epoch: 1_500_000 }]);
     const reads: string[] = [];
-    await backfillBranches(store.db, { ...deps(reads), directoryExists: () => false });
+    const missing = await backfillBranches(store.db, { ...deps(reads), directoryExists: () => false });
     expect(branchOf(id)).toBeNull();
     expect(reads).toEqual([]);
+    expect(missing.pending).toBe(1);
+    const back = await backfillBranches(store.db, deps(reads));
+    expect(branchOf(id)).toBe('feature/a');
+    expect(back).toMatchObject({ tagged: 1, pending: 0 });
+  });
+
+  it('leaves a checkout pending when git could not be read, and retries it next time', async () => {
+    store = new SessionStore(':memory:');
+    const [id] = seed('shop', '/work/shop', [{ title: 'Needs git', epoch: 1_500_000 }]);
+    const failed = await backfillBranches(store.db, { ...deps([]), readReflog: async () => null });
+    expect(failed).toMatchObject({ tagged: 0, pending: 1 });
+    expect(store.db.query('SELECT COUNT(*) AS n FROM branch_backfill_checkouts').get()).toEqual({ n: 0 });
+    const retried = await backfillBranches(store.db, deps([]));
+    expect(retried.tagged).toBe(1);
+    expect(branchOf(id)).toBe('feature/a');
+  });
+
+  it('tracks completion per checkout, so a second checkout of the same project is still read', async () => {
+    store = new SessionStore(':memory:');
+    seed('shop', '/work/shop', [{ title: 'First checkout', epoch: 1_500_000 }]);
+    const reads: string[] = [];
+    await backfillBranches(store.db, deps(reads));
+    const [later] = seed('shop', '/work/shop-copy', [{ title: 'Second checkout', epoch: 1_500_000 }]);
+    await backfillBranches(store.db, deps(reads));
+    expect(reads).toEqual(['/work/shop', '/work/shop-copy']);
+    expect(branchOf(later)).toBe('feature/a');
   });
 });

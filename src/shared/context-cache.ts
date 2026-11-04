@@ -61,6 +61,8 @@ export interface ContextCacheKeys {
   colors: boolean;
   cwd?: string;
   branch?: string;
+  /** Merge-state token of the checkout: when it moves, pins may need promoting, so the cached panel is stale. */
+  facts?: string;
 }
 
 export const ALL_PLATFORM_SOURCES_CACHE_KEY = 'all';
@@ -71,6 +73,7 @@ export function contextCacheKeys(
   colors: boolean,
   cwd?: string,
   branch?: string | null,
+  facts?: string | null,
 ): ContextCacheKeys {
   return {
     projects: projects.map(project => project.trim()).filter(Boolean),
@@ -78,6 +81,7 @@ export function contextCacheKeys(
     colors,
     ...(colors && cwd ? { cwd } : {}),
     ...(branch ? { branch } : {}),
+    ...(facts ? { facts } : {}),
   };
 }
 
@@ -87,7 +91,7 @@ export function contextCacheDir(): string {
 
 export function contextCacheVariantId(keys: ContextCacheKeys): string {
   return createHash('sha256')
-    .update(JSON.stringify([keys.projects.join(','), keys.platformSource, keys.colors, ...(keys.colors && keys.cwd ? [keys.cwd] : []), ...(keys.branch ? [`branch:${keys.branch}`] : [])]))
+    .update(JSON.stringify([keys.projects.join(','), keys.platformSource, keys.colors, ...(keys.colors && keys.cwd ? [keys.cwd] : []), ...(keys.branch ? [`branch:${keys.branch}`] : []), ...(keys.facts ? [`facts:${keys.facts}`] : [])]))
     .digest('hex');
 }
 

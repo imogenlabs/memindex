@@ -36,7 +36,7 @@ describe('CLI pin', () => {
     expect(result.code).toBe(0);
     expect(result.stdout).toContain('Pinned #411 for the whole project. Why: Rounding bugs in v1');
     expect(seen).toHaveLength(1);
-    expect(seen[0]).toMatchObject({ method: 'POST', path: '/api/pins', body: { observationId: 411, branch: null, why: 'Rounding bugs in v1' } });
+    expect(seen[0]).toMatchObject({ method: 'POST', path: '/api/pins', body: { observationId: 411, branch: null, why: 'Rounding bugs in v1', cwd: expect.any(String) } });
     expect(seen[0].secret).toBeTruthy();
   });
 
@@ -44,7 +44,7 @@ describe('CLI pin', () => {
     const result = await run(['pin', '7', '--branch', 'feature/payment']);
     expect(result.code).toBe(0);
     expect(result.stdout).toContain('Pinned #7 on branch feature/payment.');
-    expect(seen[0].body).toEqual({ observationId: 7, branch: 'feature/payment' });
+    expect(seen[0].body).toMatchObject({ observationId: 7, branch: 'feature/payment' });
   });
 
   it('refuses a missing id, both scopes at once, and a long reason, before calling the worker', async () => {
@@ -67,16 +67,45 @@ describe('CLI pin', () => {
 });
 
 describe('CLI unpin', () => {
-  it('removes every pin on a note, or only one branch\'s', async () => {
-    const all = await run(['unpin', '411']);
-    expect(all.stdout).toContain('Unpinned #411.');
+  it('removes one branch\'s pin, the project-wide pin, or every pin, only when told which', async () => {
     const one = await run(['unpin', '411', '--branch', 'feature/payment']);
     expect(one.code).toBe(0);
-    expect(seen.map(call => `${call.method} ${call.path}`)).toEqual(['DELETE /api/pins/411', 'DELETE /api/pins/411?branch=feature%2Fpayment']);
+    expect(one.stdout).toContain('Unpinned #411.');
+    await run(['unpin', '411', '--project-wide']);
+    await run(['unpin', '411', '--all']);
+    expect(seen.map(call => `${call.method} ${call.path}`)).toEqual([
+      'DELETE /api/pins/411?branch=feature%2Fpayment',
+      'DELETE /api/pins/411?projectWide=true',
+      'DELETE /api/pins/411?all=true',
+    ]);
+  });
+
+  it('refuses to guess outside git, a blank branch, and two targets at once, before calling the worker', async () => {
+    const outside = await run(['unpin', '411']);
+    expect(outside.code).toBe(1);
+    expect(outside.stderr).toContain('Could not tell which branch');
+    expect((await run(['unpin', '411', '--branch', ' '])).code).toBe(1);
+    expect((await run(['unpin', '411', '--all', '--project-wide'])).code).toBe(1);
+    expect(seen).toHaveLength(0);
   });
 
   it('says so when there was nothing to remove', async () => {
     reply.body = { success: true, removed: 0 };
-    expect((await run(['unpin', '5'])).stdout).toContain('#5 had no matching pin.');
+    expect((await run(['unpin', '5', '--all'])).stdout).toContain('#5 had no matching pin.');
+  });
+});
+
+describe('CLI unpromote', () => {
+  it('asks the worker to put promoted pins back, for this folder\'s projects', async () => {
+    reply.body = { success: true, restored: 2 };
+    const result = await run(['unpromote', '--branch', 'feature/payment']);
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain('Put 2 pins back on their branch.');
+    expect(seen[0]).toMatchObject({ method: 'POST', path: '/api/pins/unpromote', body: { branch: 'feature/payment', projects: expect.any(Array) } });
+  });
+
+  it('says so when nothing was promoted', async () => {
+    reply.body = { success: true, restored: 0 };
+    expect((await run(['unpromote'])).stdout).toContain('No promoted pins to restore.');
   });
 });

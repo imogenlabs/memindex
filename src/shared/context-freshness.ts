@@ -36,10 +36,12 @@ function branchStamp(db: Database, names: string[], marks: string): string {
        WHERE project COLLATE NOCASE IN (${marks}) OR merged_into_project COLLATE NOCASE IN (${marks})`,
     ).get(...names, ...names) as { tagged: number };
     const pins = db.query(
-      `SELECT COUNT(*) AS n, COALESCE(MAX(id), 0) AS newest, COUNT(branch) AS scoped, COALESCE(SUM(LENGTH(COALESCE(why, ''))), 0) AS reasons
+      `SELECT COUNT(*) AS n, COALESCE(MAX(id), 0) AS newest, COUNT(branch) AS scoped, COALESCE(SUM(LENGTH(COALESCE(why, ''))), 0) AS reasons,
+              COALESCE(SUM(promoted), 0) AS promoted, COALESCE(SUM(orphaned), 0) AS orphaned
        FROM memory_pins WHERE project COLLATE NOCASE IN (${marks})`,
-    ).get(...names) as { n: number; newest: number; scoped: number; reasons: number };
-    return `branches:${notes.tagged}:${pins.n}:${pins.newest}:${pins.scoped}:${pins.reasons}`;
+    ).get(...names) as { n: number; newest: number; scoped: number; reasons: number; promoted: number; orphaned: number };
+    const generation = (db.query('SELECT n FROM pin_generation WHERE id = 1').get() as { n: number } | null)?.n ?? 0;
+    return `branches:${notes.tagged}:${pins.n}:${pins.newest}:${pins.scoped}:${pins.reasons}:${pins.promoted}:${pins.orphaned}:${generation}`;
   } catch {
     return 'branches:none';
   }

@@ -105,6 +105,7 @@ export class ContextCacheService {
     if (this.stopped) return;
     const variantId = contextCacheVariantId(keys);
     if (!this.variants.has(variantId)) {
+      this.dropSupersededVariants(keys);
       this.variants.set(variantId, { keys, learnedAtEpochMs: this.now(), readKeys: new Set() });
       this.evictOldestVariants();
       this.writeIndex();
@@ -265,6 +266,18 @@ export class ContextCacheService {
       [...variant.keys.projects, GLOBAL_PROJECT, ...this.options.expandProjectReadKeys(variant.keys.projects)]
         .map(project => project.toLowerCase())
     );
+  }
+
+  /** The same panel for an earlier merge state (`facts`) can never be served again: remove it now, not at eviction. */
+  private dropSupersededVariants(keys: ContextCacheKeys): void {
+    if (!keys.facts) return;
+    const familyId = contextCacheVariantId({ ...keys, facts: undefined });
+    for (const [variantId, variant] of this.variants) {
+      if (!variant.keys.facts || contextCacheVariantId({ ...variant.keys, facts: undefined }) !== familyId) continue;
+      this.variants.delete(variantId);
+      this.pendingVariantIds.delete(variantId);
+      this.removeFile(variant.keys);
+    }
   }
 
   private evictOldestVariants(): void {

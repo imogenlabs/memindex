@@ -3,10 +3,12 @@ import { buildWorkerUrl, resolvePluginRoot } from '../../shared/worker-utils.js'
 import { withWorkerAuth } from '../../shared/worker-auth.js';
 import { isConnectionRefusedError } from '../../shared/connection-errors.js';
 import { currentBranch } from '../../shared/git-branch.js';
+import { getProjectContext } from '../../utils/project-name.js';
 import { PIN_WHY_MAX_LENGTH } from '../../shared/pin-limits.js';
 
 const PIN_USAGE = 'Usage: npx memindex pin <id> [--why "<one line>"] [--branch <name> | --project-wide]';
-const UNPIN_USAGE = 'Usage: npx memindex unpin <id> [--branch <name>]';
+const UNPIN_USAGE = 'Usage: npx memindex unpin <id> [--branch <name> | --project-wide | --all]  (default: this git branch)';
+const UNPROMOTE_USAGE = 'Usage: npx memindex unpromote [--branch <name>]';
 
 function fail(message: string, usage: string): never {
   console.error(styleText('red', message));
@@ -63,7 +65,7 @@ export async function runPinCommand(argv: string[]): Promise<void> {
   if (values.branch && values['project-wide']) fail('Use --branch or --project-wide, not both.', PIN_USAGE);
 
   const branch = values['project-wide'] ? null : values.branch?.trim() || currentBranch(process.cwd());
-  const { status, json } = await callWorker('POST', '/api/pins', { observationId: id, branch, ...(why ? { why } : {}) });
+  const { status, json } = await callWorker('POST', '/api/pins', { observationId: id, branch, cwd: process.cwd(), ...(why ? { why } : {}) });
   if (status >= 400) fail(`Could not pin #${id}: ${describeFailure(status, json)}`, PIN_USAGE);
   const scope = branch === null ? 'for the whole project' : `on branch ${branch}`;
   console.log(`${json.created ? 'Pinned' : 'Already pinned'} #${id} ${scope}.${json.pin?.why ? ` Why: ${json.pin.why}` : ''}`);
@@ -72,13 +74,31 @@ export async function runPinCommand(argv: string[]): Promise<void> {
 export async function runUnpinCommand(argv: string[]): Promise<void> {
   const { values, positionals } = parseArgs({
     args: argv,
-    options: { branch: { type: 'string' } },
+    options: { branch: { type: 'string' }, 'project-wide': { type: 'boolean' }, all: { type: 'boolean' } },
     allowPositionals: true,
     strict: true,
   });
   const id = noteIdFrom(positionals, UNPIN_USAGE);
-  const query = values.branch?.trim() ? `?branch=${encodeURIComponent(values.branch.trim())}` : '';
-  const { status, json } = await callWorker('DELETE', `/api/pins/${id}${query}`);
+  const chosen = [values.branch !== undefined, values['project-wide'], values.all].filter(Boolean).length;
+  if (chosen > 1) fail('Use only one of --branch, --project-wide or --all.', UNPIN_USAGE);
+  let query: string;
+  if (values.all) query = 'all=true';
+  else if (values['project-wide']) query = 'projectWide=true';
+  else {
+    const branch = values.branch !== undefined ? values.branch.trim() : currentBranch(process.cwd());
+    if (!branch) fail('Could not tell which branch to unpin. Pass --branch, --project-wide or --all.', UNPIN_USAGE);
+    query = `branch=${encodeURIComponent(branch)}`;
+  }
+  const { status, json } = await callWorker('DELETE', `/api/pins/${id}?${query}`);
   if (status >= 400) fail(`Could not unpin #${id}: ${describeFailure(status, json)}`, UNPIN_USAGE);
   console.log(json.removed > 0 ? `Unpinned #${id}.` : `#${id} had no matching pin.`);
+}
+
+export async function runUnpromoteCommand(argv: string[]): Promise<void> {
+  const { values } = parseArgs({ args: argv, options: { branch: { type: 'string' } }, allowPositionals: false, strict: true });
+  if (values.branch !== undefined && !values.branch.trim()) fail('The branch name is blank.', UNPROMOTE_USAGE);
+  const projects = getProjectContext(process.cwd()).allProjects;
+  const { status, json } = await callWorker('POST', '/api/pins/unpromote', { projects, ...(values.branch ? { branch: values.branch.trim() } : {}) });
+  if (status >= 400) fail(`Could not restore pins: ${describeFailure(status, json)}`, UNPROMOTE_USAGE);
+  console.log(json.restored > 0 ? `Put ${json.restored} pin${json.restored === 1 ? '' : 's'} back on their branch.` : 'No promoted pins to restore.');
 }
