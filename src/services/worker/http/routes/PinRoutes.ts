@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { BaseRouteHandler } from '../BaseRouteHandler.js';
 import { validateBody } from '../middleware/validateBody.js';
 import type { DatabaseManager } from '../../DatabaseManager.js';
-import { addPin, backfillBranches, listPinnedNotes, PinError, PIN_WHY_MAX_LENGTH, removePins } from '../../../sqlite/branch-memory.js';
+import { addPin, backfillBranches, listPinnedNotes, PinError, PIN_WHY_MAX_LENGTH, queryFirst, removePins } from '../../../sqlite/branch-memory.js';
 import { emitContextInvalidation } from '../../../../shared/context-invalidation.js';
 
 const pinSchema = z.object({
@@ -46,7 +46,7 @@ export class PinRoutes extends BaseRouteHandler {
     if (observationId === null) return;
     const branch = typeof req.query.branch === 'string' ? req.query.branch : null;
     const db = this.dbManager.getSessionStore().db;
-    const project = (db.prepare('SELECT project FROM observations WHERE id = ?').get(observationId) as { project: string } | undefined)?.project;
+    const project = queryFirst<{ project: string }>(db, 'SELECT project FROM observations WHERE id = ?', observationId)?.project;
     const removed = removePins(db, { observationId, branch });
     if (project && removed > 0) emitContextInvalidation({ projects: [project] }, 'pin changed', 'removal');
     res.json({ success: true, removed });

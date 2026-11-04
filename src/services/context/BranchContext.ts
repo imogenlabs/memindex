@@ -1,6 +1,6 @@
 import type { Database } from 'bun:sqlite';
 import { logger } from '../../utils/logger.js';
-import { countBranchNotes, listPinnedNotes } from '../sqlite/branch-memory.js';
+import { countBranchNotes, listPinnedNotes, queryAll } from '../sqlite/branch-memory.js';
 import type { BranchPanel, LocalObservation } from './types.js';
 
 export const PANEL_PIN_LIMIT = 6;
@@ -35,9 +35,7 @@ export function readNoteBranches(db: Database, ids: number[]): Map<number, strin
   try {
     for (let offset = 0; offset < ids.length; offset += 500) {
       const chunk = ids.slice(offset, offset + 500);
-      const rows = db
-        .prepare(`SELECT id, branch FROM observations WHERE id IN (${chunk.map(() => '?').join(',')})`)
-        .all(...chunk) as Array<{ id: number; branch: string | null }>;
+      const rows = queryAll<{ id: number; branch: string | null }>(db, `SELECT id, branch FROM observations WHERE id IN (${chunk.map(() => '?').join(',')})`, ...chunk);
       for (const row of rows) branches.set(row.id, row.branch);
     }
   } catch (error) {

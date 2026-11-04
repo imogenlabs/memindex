@@ -4,15 +4,13 @@ import { logger } from '../../utils/logger.js';
 import { mergedBranches } from '../../shared/git-branch.js';
 import { emitContextInvalidation } from '../../shared/context-invalidation.js';
 import { projectReadKeys } from '../sqlite/project-read-keys.js';
-import { promoteBranchPins } from '../sqlite/branch-memory.js';
+import { promoteBranchPins, queryAll } from '../sqlite/branch-memory.js';
 
 export function branchScopedPinBranches(db: Database, projects: string[]): string[] {
   try {
     const keys = projectReadKeys(db, projects);
     if (keys.length === 0) return [];
-    const rows = db
-      .prepare(`SELECT DISTINCT branch FROM memory_pins WHERE branch IS NOT NULL AND project COLLATE NOCASE IN (${keys.map(() => '?').join(',')})`)
-      .all(...keys) as Array<{ branch: string }>;
+    const rows = queryAll<{ branch: string }>(db, `SELECT DISTINCT branch FROM memory_pins WHERE branch IS NOT NULL AND project COLLATE NOCASE IN (${keys.map(() => '?').join(',')})`, ...keys);
     return rows.map(row => row.branch);
   } catch {
     return [];

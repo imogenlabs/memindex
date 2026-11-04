@@ -150,7 +150,7 @@ describe('the shared store as a row source', () => {
   it('treats an empty answer as authoritative, not as a reason to fall back', async () => {
     respond = async () => ({ observations: [] });
     expect(await fetchServerContextRows(serverRuntime(), rowsRequest()))
-      .toEqual({ observations: [], summaries: [] });
+      .toEqual({ observations: [], summaries: [], panel: { branch: null, onBranch: 0, onProject: 0, pins: [] } });
   });
 });
 
