@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 for (const p of ['AGENT_MEM_']) for (const k of Object.keys(process.env)) { const n = 'MEMINDEX_' + k.slice(p.length); if (k.startsWith(p) && process.env[n] === undefined) process.env[n] = process.env[k]; }
 import { spawnSync } from 'child_process';
-import { existsSync, readFileSync, realpathSync, writeFileSync } from 'fs';
+import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'fs';
 import { createRequire } from 'module';
 import { homedir } from 'os';
 import { join, dirname, relative, isAbsolute } from 'path';
@@ -184,6 +184,53 @@ function formatMissing(missing) {
   return missing.slice(0, MISSING_DEPS_LOG_LIMIT).join(', ') + ', +' + (missing.length - MISSING_DEPS_LOG_LIMIT) + ' more';
 }
 
+// onnxruntime-node ships its native engine for every platform and CPU; only the
+// folder for this machine is ever loaded. Delete the rest after an install.
+// Mirrors trimOnnxruntimeBinaries in src/npx-cli/install/trim-onnxruntime.ts,
+// which has the full explanation; keep the two in step. Deletion goes through
+// safe-remove.cjs, the build's copy of scripts/safe-remove.cjs, the same guard
+// the product uses: nothing outside the plugin folder, nothing that holds the
+// home or data folders, links unlinked rather than followed.
+// keepArches: every CPU architecture a program that loads the engine runs as
+// (this script's own, and Bun's, which runs the worker); null keeps them all.
+function trimOnnxruntimeBinaries(pluginRoot, keepArches = [process.arch], platform = process.platform) {
+  try {
+    const { removeTree } = createRequire(import.meta.url)('./safe-remove.cjs');
+    const binRoot = join(pluginRoot, NODE_MODULES_DIRNAME, 'onnxruntime-node', 'bin');
+    if (!existsSync(binRoot)) return;
+    const keep = (arch) => keepArches === null || keepArches.includes(arch);
+    for (const napi of readdirSync(binRoot)) {
+      const napiDir = join(binRoot, napi);
+      const ownDir = join(napiDir, platform);
+      if (!existsSync(ownDir) || !readdirSync(ownDir).some(keep)) continue;
+      for (const plat of readdirSync(napiDir)) {
+        const platDir = join(napiDir, plat);
+        const doomed = plat === platform
+          ? readdirSync(platDir).filter((arch) => !keep(arch)).map((arch) => join(platDir, arch))
+          : [platDir];
+        for (const target of doomed) removeTree(target, pluginRoot);
+      }
+    }
+  } catch {
+    // best effort: an untrimmed tree is only bigger
+  }
+}
+
+function bunArch(bunPath) {
+  try {
+    const result = spawnSync(bunPath, ['-p', 'process.arch'], {
+      encoding: 'utf-8',
+      stdio: ['pipe', 'pipe', 'pipe'],
+      timeout: 10_000,
+      windowsHide: true,
+    });
+    const arch = result.status === 0 ? String(result.stdout || '').trim() : '';
+    return arch || null;
+  } catch {
+    return null;
+  }
+}
+
 // Setup-phase auto-install of plugin runtime dependencies.
 //
 // The plugin marketplace extracts files into ~/.claude/plugins/cache/...
@@ -283,6 +330,8 @@ function ensurePluginDependencies(pluginRoot) {
     // lookups process-wide, so running this file under bun would make the
     // re-check cry wolf on every successful fresh install. Keep the hook on node.
     const missingAfter = findMissingDependencies(pluginRoot);
+    const workerArch = bunArch(bunPath);
+    trimOnnxruntimeBinaries(pluginRoot, workerArch ? [...new Set([process.arch, workerArch])] : null);
     if (missingAfter.length === 0) {
       // Close the diagnostic loop: a Setup hook that can block for up to
       // 120s needs an explicit completion line so users can distinguish a

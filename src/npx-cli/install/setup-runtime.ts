@@ -14,6 +14,7 @@ import { settingsTarget } from '../../shared/settings-document.js';
 import { getUvxBinDirs } from '../../shared/uvx-bin-dirs.js';
 import { ensureTreeSitterCliBinary } from '../../services/smart-file-read/tree-sitter-cli-provision.js';
 import { usesBuiltInVectorSearch } from '../../services/sync/native-vector/backend.js';
+import { trimOnnxruntimeBinaries } from './trim-onnxruntime.js';
 
 const INSTALL_TIMEOUT_MS = (() => {
   const override = process.env.MEMINDEX_INSTALL_TIMEOUT_MS;
@@ -417,10 +418,25 @@ export async function ensureUv(
   return { uvPath, version };
 }
 
+// The CPU architectures the engine may be loaded under: this installer's own,
+// and Bun's, which runs the worker. They differ for Node under Rosetta next to
+// a native Bun. Unknown (null) keeps every architecture of the platform.
+function runtimeArches(bunPath: string): string[] | null {
+  try {
+    const result = spawnVersionProbe(bunPath, ['-p', 'process.arch']);
+    const bunArch = result.status === 0 ? String(result.stdout).trim() : '';
+    return bunArch ? [...new Set([process.arch, bunArch])] : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function installPluginDependencies(targetDir: string, bunPath: string): Promise<void> {
   if (!existsSync(join(targetDir, 'package.json'))) {
     throw new Error(`installPluginDependencies: no package.json at ${targetDir}`);
   }
+
+  const arches = runtimeArches(bunPath);
 
   const runBunInstall = (): Promise<void> =>
     new Promise<void>((resolve, reject) => {
@@ -441,6 +457,7 @@ export async function installPluginDependencies(targetDir: string, bunPath: stri
   }
 
   verifyCriticalModules(targetDir);
+  trimOnnxruntimeBinaries(targetDir, arches);
 }
 
 export async function provisionTreeSitterCli(
