@@ -120,7 +120,7 @@ jobs:
   test:
     name: test suite (shard ${{ matrix.shard }}/4)
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, linux, x64, r730xd]
+    runs-on: [self-hosted, linux, x64, t320, docker-build]
     timeout-minutes: 25
     strategy:
       fail-fast: false
@@ -188,7 +188,7 @@ jobs:
     name: coverage floor gate
     needs: [build, test]
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, linux, x64, r730xd]
+    runs-on: [self-hosted, linux, x64, t320, docker-build]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
