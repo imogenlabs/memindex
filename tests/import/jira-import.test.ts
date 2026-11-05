@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
+import { removeTree } from '../../src/shared/safe-remove.js';
 import { join } from 'path';
 import { adfToText } from '../../src/services/jira-import/adf.js';
 import { buildJql, CONFIRM_ABOVE, ImportDeclinedError, importJiraTickets, SinkRefusedError, validateSince, type NoteSink, type WriteOutcome } from '../../src/services/jira-import/importer.js';
@@ -46,7 +47,7 @@ function memorySink() {
 
 let dataDir: string;
 beforeEach(() => { dataDir = mkdtempSync(join(tmpdir(), 'memindex-jira-')); });
-afterEach(() => { rmSync(dataDir, { recursive: true, force: true }); });
+afterEach(() => { removeTree(dataDir, tmpdir()); });
 
 describe('adfToText', () => {
   it('turns a recorded Jira document into plain text', () => {
@@ -492,6 +493,24 @@ describe('where notes go', () => {
     expect(s.add.mock.calls[0][0]).toMatchObject({ projectId: 'proj-1', kind: 'manual' });
     expect(String(s.add.mock.calls[0][0].generationKey)).toContain('DEMO-2:2026-11-01');
     expect(String(s.add.mock.calls[0][0].generationKey).startsWith('generation:')).toBe(false);
+  });
+
+  it('a temporary edit failure keeps the note as it is instead of replacing it', async () => {
+    const s = fakeServer({ patch: async () => { throw new ServerClientError('http_error', 'bad gateway', { status: 400 }); } });
+    await expect(serverSink(s.api, 'p').write(noteFor(2), { id: 'old-1', updated: 'x' })).rejects.toThrow();
+    expect(s.add).not.toHaveBeenCalled();
+    expect(s.del).not.toHaveBeenCalled();
+  });
+
+  it('declining a large import changes nothing at the destination, not even cleanup of superseded notes', async () => {
+    const many = Array.from({ length: CONFIRM_ABOVE + 1 }, (_, i) => issue(i + 1, '2026-10-01T10:00:00.000+0000'));
+    const { client } = fakeJira(() => json({ issues: many, isLast: true }));
+    const s = fakeServer();
+    const state = JiraImportState.open(dataDir, 'server:u|p|x');
+    state.set('DEMO-1', { id: 'new-1', updated: 'older', superseded: ['old-1'] });
+    await expect(importJiraTickets(client, serverSink(s.api, 'p'), state, { projectKey: 'DEMO', dryRun: false, confirm: async () => false })).rejects.toBeInstanceOf(ImportDeclinedError);
+    expect(s.del).not.toHaveBeenCalled();
+    expect(s.add).not.toHaveBeenCalled();
   });
 
   it('a failed server write keeps the old note: nothing is deleted', async () => {

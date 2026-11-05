@@ -112,8 +112,6 @@ export async function importJiraTickets(
   };
 
   try {
-    if (sink && !options.dryRun) await retireSuperseded(sink, state);
-
     // A ticket is current only if its recorded note is still there and still that ticket's.
     const unchanged = issues.filter(issue => state.get(issue.key)?.updated === (issue.fields.updated ?? ''));
     const unchangedKeys = new Set(unchanged.map(issue => issue.key));
@@ -128,6 +126,9 @@ export async function importJiraTickets(
     if (!options.dryRun && options.limit === undefined && todo.length > CONFIRM_ABOVE && options.confirm && !(await options.confirm(todo.length))) {
       throw new ImportDeclinedError(`Nothing was written. ${todo.length} notes were waiting; pass --limit, or --yes to go ahead.`);
     }
+
+    // Only now, with the run confirmed, does anything at the destination change.
+    if (sink && !options.dryRun) await retireSuperseded(sink, state);
 
     let done = result.unchanged;
     for (const issue of todo) {

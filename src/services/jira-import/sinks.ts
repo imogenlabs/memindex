@@ -109,10 +109,12 @@ export function serverSink(client: ServerApi, projectId: string): NoteSink {
   return {
     async write(note, previous): Promise<WriteOutcome> {
       if (previous) {
-        // Fall back to store-then-delete only when the server has no PATCH or no such note; a refused key stops the run.
+        // Fall back to store-then-delete only when the server has no PATCH or no such note; a refused key stops the run and any other failure keeps the note as it is.
         const edited = await withRetry(() => client.updateObservation(previous.id, { title: note.title, text: note.text, narrative: note.text, metadata: note.metadata })).then(() => true, error => {
           if (error instanceof SinkRefusedError) throw error;
-          return false;
+          // No PATCH route, or no such note: replace it. Any other failure leaves the note untouched.
+          if (error instanceof ServerClientError && [404, 405, 501].includes(error.status ?? 0)) return false;
+          throw error;
         });
         if (edited) return { id: previous.id, status: 'updated', superseded: previous.superseded };
       }
