@@ -67,6 +67,13 @@ describe('buildSavingsReport', () => {
     expect(priceForModel('some-local-model').known).toBe(false);
   });
 
+  it('prices by exact model version, never by family alone', () => {
+    expect(priceForModel('claude-opus-5-5-20260101')).toEqual({ inputPerMillion: 15, known: true });
+    expect(priceForModel('anthropic/claude-opus-5.5').inputPerMillion).toBe(15);
+    expect(priceForModel('claude-opus-4-5').known).toBe(false);
+    expect(priceForModel('claude-sonnet-4-50').known).toBe(false);
+  });
+
   it('counts notes with no recorded work separately instead of showing them as zero savings', () => {
     const report = buildSavingsReport([row(), row({ id: 2, discovery_tokens: 0 }), row({ id: 3, discovery_tokens: null })], 30);
     expect(report.unmeasuredObservations).toBe(2);

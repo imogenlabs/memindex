@@ -98,7 +98,7 @@ export function buildSavingsReport(rows: SavingsRow[], days: number): SavingsRep
     unmeasuredObservations,
     isEstimate,
     explanation: isEstimate
-      ? `${SAVINGS_EXPLANATION} Where a note did not record its model, the price of ${DEFAULT_MODEL_LABEL} is used.`
+      ? `${SAVINGS_EXPLANATION} Where a note did not record its model, or its price is not known, the price of ${DEFAULT_MODEL_LABEL} is used.`
       : SAVINGS_EXPLANATION,
   };
 }

@@ -4,7 +4,7 @@
 
 ### Added
 
-- **See what your memory saves you.** A new Savings tab in the viewer and `npx memindex savings` show the tokens saved and an estimated dollar value per day, per project and in total (last 30 days; `--days`, `--project`, `--here` and `--json` change what is shown). Both read the same worker answer, `GET /api/savings`, so they always print the same numbers. The saving for a note is the work tokens it recorded minus the tokens it costs to read back, the same figure the session-start panel shows as a percentage. Dollars use the input price of the model that did the work, and say "estimate"; notes without a recorded model use the Claude Sonnet price and the page says so. Notes that recorded no work tokens are counted separately and left out.
+- **See what your memory saves you.** A new Savings tab in the viewer and `npx memindex savings` show the tokens saved and an estimated dollar value per day, per project and in total (last 30 days; `--days`, `--project`, `--here` and `--json` change what is shown). Both read the same worker answer, `GET /api/savings`, so they always print the same numbers. The saving for a note is the work tokens it recorded minus the tokens it costs to read back, the same figure the session-start panel shows as a percentage. Dollars use the input price of the model that did the work, and say "estimate"; notes without a recorded or priced model use the Claude Sonnet price and the page says so. Notes that recorded no work tokens are counted separately and left out.
 
 ## [1.3.0] — Memory that knows your branch, pins, and Jira import
 

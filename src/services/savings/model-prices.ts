@@ -1,11 +1,11 @@
 // Dollars per million input tokens. The values come from the OpenRouter price
 // list the agent-cost-report skill ships (prices_sample.json, fetched
 // 2026-09-25). Update both together.
-const PRICE_BY_FAMILY: Array<{ family: string; inputPerMillion: number }> = [
-  { family: 'fable', inputPerMillion: 10 },
-  { family: 'opus', inputPerMillion: 15 },
-  { family: 'sonnet', inputPerMillion: 3 },
-];
+const PRICE_BY_MODEL: Record<string, number> = {
+  'fable-5-1': 10,
+  'opus-5-5': 15,
+  'sonnet-4-5': 3,
+};
 
 // Used when a note carries no model, or one we have no price for.
 export const DEFAULT_MODEL_LABEL = 'Claude Sonnet';
@@ -17,10 +17,14 @@ export interface ModelPrice {
   known: boolean;
 }
 
+// Matches a model by its exact version, so 'claude-opus-5-5-20260101' and
+// 'anthropic/claude-opus-5.5' find 'opus-5-5' while 'claude-opus-4-5' does not:
+// prices differ between versions of one family.
 export function priceForModel(model: string | null | undefined): ModelPrice {
-  const name = (model ?? '').toLowerCase();
-  const match = PRICE_BY_FAMILY.find(entry => name.includes(entry.family));
-  return match
-    ? { inputPerMillion: match.inputPerMillion, known: true }
-    : { inputPerMillion: DEFAULT_INPUT_PRICE_PER_MILLION, known: false };
+  const name = (model ?? '').toLowerCase().replace(/\./g, '-');
+  const match = /(fable|opus|sonnet|haiku)-(\d+)-(\d+)(?!\d)/.exec(name);
+  const price = match ? PRICE_BY_MODEL[`${match[1]}-${match[2]}-${match[3]}`] : undefined;
+  return price === undefined
+    ? { inputPerMillion: DEFAULT_INPUT_PRICE_PER_MILLION, known: false }
+    : { inputPerMillion: price, known: true };
 }
