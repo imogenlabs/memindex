@@ -132,6 +132,19 @@ describe('SettingsRoutes — credential redaction and host bind (#3861)', () => 
     expect(persisted.MEMINDEX_GEMINI_API_KEY).toBe('gemini-secret-1234');
   });
 
+  it('the Jira token shows only that it is set, not even its last characters, and survives a round trip', () => {
+    writeFileSync(settingsPath, JSON.stringify({ MEMINDEX_JIRA_API_TOKEN: 'ATATT-jira-token-wxyz9', MEMINDEX_MODEL: 'claude-haiku-4-5-20251001' }));
+    const { res, jsonSpy } = createMockRes();
+    handlers.get({ body: {}, path: '/api/settings', params: {}, query: {} } as Request, res as Response);
+    const body = jsonSpy.mock.calls[0][0] as Record<string, string>;
+    expect(body.MEMINDEX_JIRA_API_TOKEN).toBe('[set]');
+    expect(JSON.stringify(body)).not.toContain('wxyz9');
+
+    const { res: postRes } = createMockRes();
+    handlers.post({ body: { ...body, MEMINDEX_MODEL: 'claude-haiku-4-5-20251001' }, path: '/api/settings', params: {}, query: {} } as Request, postRes as Response);
+    expect(JSON.parse(readFileSync(settingsPath, 'utf-8')).MEMINDEX_JIRA_API_TOKEN).toBe('ATATT-jira-token-wxyz9');
+  });
+
   it('POST of an unmodified GET body keeps the real Gemini key on disk', () => {
     writeFileSync(settingsPath, JSON.stringify({
       MEMINDEX_GEMINI_API_KEY: 'keep-this-real-key',

@@ -1399,6 +1399,7 @@ All routes in this section fail with 503 (section 3.6) before initialization.
 | metadata | object | No | None | `metadata.sourceFingerprint` sets the replay key. |
 | cwd | string | No | None | None |
 | branch | string | No | From `cwd` | At most 255 characters. The git branch recorded on the note. |
+| upsert | boolean | No | `false` | With `metadata.sourceFingerprint`: rewrite the note that already carries it, in place (same id, pins kept), instead of returning it as a duplicate. A note from another device is left as it is and returned with `duplicate` and `foreign`. |
 
 The schema is strict. An unknown field causes a validation error.
 
@@ -1407,7 +1408,7 @@ The schema is strict. An unknown field causes a validation error.
   2. The worker returns the existing observation when the `sourceFingerprint` matches.
   3. The worker stores the observation with type `discovery` and subtitle `Manual memory`.
   4. The worker syncs the observation to Chroma.
-- **Output:** `{"success","id","title","project","message","duplicate"?}`, or `{"success":false,"skipped":true,"reason":"project_excluded"}`.
+- **Output:** `{"success","id","title","project","message","duplicate"?,"updated"?,"foreign"?}`, or `{"success":false,"skipped":true,"reason":"project_excluded"}`.
 - **Errors:**
 
 | Condition | Result |
@@ -2165,7 +2166,7 @@ A missing corpus returns 404 `{"error":"Corpus \"x\" not found","fix","available
 - **Behavior:**
   1. The worker creates `settings.json` with defaults if the file is missing.
   2. The worker masks secret values. All but the last 4 characters become `*`. A value of 4 characters or fewer becomes all `*`.
-- **Output:** The settings object. The masked keys are `MEMINDEX_GEMINI_API_KEY`, `MEMINDEX_GEMINI_API_KEYS`, `MEMINDEX_OPENROUTER_API_KEY`, `MEMINDEX_OPENROUTER_API_KEYS`, `MEMINDEX_OPENAI_COMPAT_API_KEY`, `MEMINDEX_OPENAI_COMPAT_API_KEYS`, `MEMINDEX_CHROMA_API_KEY`, `MEMINDEX_CLOUD_SYNC_TOKEN`, `MEMINDEX_SERVER_API_KEY`, the second server API key setting, `MEMINDEX_TV_TOKEN`, `MEMINDEX_JIRA_API_TOKEN` and `MEMINDEX_REDIS_URL`. An array value is masked entry by entry. A value of another type becomes `****`. An empty value stays empty.
+- **Output:** The settings object. The masked keys are `MEMINDEX_GEMINI_API_KEY`, `MEMINDEX_GEMINI_API_KEYS`, `MEMINDEX_OPENROUTER_API_KEY`, `MEMINDEX_OPENROUTER_API_KEYS`, `MEMINDEX_OPENAI_COMPAT_API_KEY`, `MEMINDEX_OPENAI_COMPAT_API_KEYS`, `MEMINDEX_CHROMA_API_KEY`, `MEMINDEX_CLOUD_SYNC_TOKEN`, `MEMINDEX_SERVER_API_KEY`, the second server API key setting, `MEMINDEX_TV_TOKEN` and `MEMINDEX_REDIS_URL`. `MEMINDEX_JIRA_API_TOKEN` is shown only as `[set]`. An array value is masked entry by entry. A value of another type becomes `****`. An empty value stays empty.
 - **Errors:**
 
 | Condition | Result |

@@ -2,14 +2,18 @@ import { isConnectionRefusedError } from '../../shared/connection-errors.js';
 import { withWorkerAuth } from '../../shared/worker-auth.js';
 import { buildWorkerUrl } from '../../shared/worker-utils.js';
 import { ServerClientError, type ServerClient } from '../hooks/server-client.js';
-import { SinkRefusedError, type NoteSink } from './importer.js';
+import { SinkRefusedError, type NoteSink, type WriteOutcome } from './importer.js';
 import type { JiraNote } from './note.js';
 
 type WorkerRequest = (path: string, init: RequestInit) => Promise<Response>;
 
 const defaultWorkerRequest: WorkerRequest = (path, init) => fetch(buildWorkerUrl(path), withWorkerAuth(init));
+const VERIFY_BATCH = 200;
 
-/** The local worker: POST /api/memory/save, DELETE /api/observation/:id. */
+/**
+ * The local worker. A changed ticket is rewritten in place (POST /api/memory/save with
+ * upsert), so its id, pins and links stay, and nothing is deleted.
+ */
 export function workerSink(request: WorkerRequest = defaultWorkerRequest): NoteSink {
   const send = async (path: string, init: RequestInit): Promise<Response> => {
     try {
@@ -21,35 +25,42 @@ export function workerSink(request: WorkerRequest = defaultWorkerRequest): NoteS
       throw error;
     }
   };
+  const post = (path: string, body: unknown) => send(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   return {
-    async save(note: JiraNote) {
-      const response = await send('/api/memory/save', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          text: note.text,
-          title: note.title,
-          project: note.metadata.project,
-          metadata: note.metadata,
-        }),
+    async write(note: JiraNote): Promise<WriteOutcome> {
+      const response = await post('/api/memory/save', {
+        text: note.text, title: note.title, project: note.metadata.project, metadata: note.metadata, upsert: true,
       });
       if (response.status === 401 || response.status === 403) {
         throw new SinkRefusedError(`The worker refused the write (${response.status}).`);
       }
-      const body = await response.json().catch(() => ({})) as { id?: number | string; duplicate?: boolean; skipped?: boolean; reason?: string; message?: string };
+      const body = await response.json().catch(() => ({})) as { id?: number | string; updated?: boolean; foreign?: boolean; reason?: string; message?: string; error?: string };
+      if (response.status === 400 && /upsert|unrecognized/i.test(JSON.stringify(body))) {
+        throw new SinkRefusedError('The running worker is older than this command. Restart it with: npx memindex restart');
+      }
       if (!response.ok || body.id === undefined) {
         throw new Error(body.message ?? body.reason ?? `the worker answered ${response.status}`);
       }
-      return { id: String(body.id), duplicate: body.duplicate === true };
+      const id = String(body.id);
+      if (body.foreign) return { id, status: 'pending', reason: 'this note came from another device, so only that device can update it' };
+      return { id, status: body.updated ? 'updated' : 'created' };
     },
-    async remove(id: string) {
-      const response = await send(`/api/observation/${encodeURIComponent(id)}`, { method: 'DELETE' });
-      if (response.status === 404) return false;
-      if (response.status === 401 || response.status === 403) {
-        throw new SinkRefusedError(`The worker refused the delete (${response.status}).`);
+    async verify(recorded) {
+      const bad = new Set<string>();
+      for (let offset = 0; offset < recorded.length; offset += VERIFY_BATCH) {
+        const chunk = recorded.slice(offset, offset + VERIFY_BATCH);
+        const response = await post('/api/observations/batch', { ids: chunk.map(entry => Number(entry.id)) });
+        if (response.status === 401 || response.status === 403) throw new SinkRefusedError(`The worker refused the request (${response.status}).`);
+        if (!response.ok) throw new Error(`the worker could not check earlier notes (${response.status})`);
+        const rows = (await response.json()) as Array<{ id: number | string; project?: string; title?: string }>;
+        const byId = new Map(rows.map(row => [String(row.id), row]));
+        for (const entry of chunk) {
+          const row = byId.get(entry.id);
+          // After a restore or reset, ids point at other notes (or none). Only this ticket's own note counts.
+          if (!row || row.project !== entry.area || !String(row.title ?? '').startsWith(`${entry.key}:`)) bad.add(entry.key);
+        }
       }
-      if (!response.ok) throw new Error(`the worker could not replace the old note (${response.status})`);
-      return true;
+      return bad;
     },
   };
 }
@@ -72,27 +83,46 @@ async function withRetry<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
-/** MemIndex hosting: the same save and forget calls through the configured server and key. */
-export function serverSink(client: Pick<ServerClient, 'addObservation' | 'deleteObservation'>, projectId: string): NoteSink {
+type ServerApi = Pick<ServerClient, 'addObservation' | 'deleteObservation' | 'updateObservation'>;
+
+/**
+ * Fields for POST /v1/memories that satisfy both servers: the hosted one reads `content`
+ * and `generationKey`; the bundled one needs `type` and the text under `text`/`narrative`.
+ * Each strips what it does not know.
+ */
+export function serverNoteFields(note: JiraNote): Record<string, unknown> {
+  return { type: 'discovery', text: note.text, narrative: note.text, title: note.title };
+}
+
+/**
+ * MemIndex hosting. Edits in place where the server has PATCH; otherwise stores the new
+ * version first (its own idempotency key) and deletes the old one only afterwards. A failed
+ * delete keeps both and is retried on the next run.
+ */
+export function serverSink(client: ServerApi, projectId: string): NoteSink {
   return {
-    async save(note: JiraNote) {
-      const reply = await withRetry(() => client.addObservation({
-        projectId,
-        kind: 'manual',
-        content: note.text,
-        metadata: note.metadata,
-        generationKey: String(note.metadata.sourceFingerprint),
-      }));
-      return { id: String(reply.memory.id), duplicate: reply.existing === true };
-    },
-    async remove(id: string) {
-      try {
-        await withRetry(() => client.deleteObservation(id));
-        return true;
-      } catch (error) {
-        if (error instanceof ServerClientError && error.status === 404) return false;
-        throw error;
+    async write(note, previous): Promise<WriteOutcome> {
+      if (previous) {
+        const edited = await withRetry(() => client.updateObservation(previous.id, { title: note.title, text: note.text, narrative: note.text, metadata: note.metadata })).then(() => true, () => false);
+        if (edited) return { id: previous.id, status: 'updated', superseded: previous.superseded };
       }
+      const version = `${note.metadata.sourceFingerprint}:${note.metadata.jiraUpdated ?? ''}`.slice(0, 200);
+      const reply = await withRetry(() => client.addObservation({
+        projectId, kind: 'manual', content: note.text, metadata: note.metadata, generationKey: version, fields: serverNoteFields(note),
+      }));
+      const id = String(reply.memory.id);
+      const superseded = [...(previous?.superseded ?? [])];
+      if (previous && previous.id !== id) superseded.push(previous.id);
+      const stillThere: string[] = [];
+      for (const old of superseded) {
+        if (old === id) continue;
+        const gone = await withRetry(() => client.deleteObservation(old)).then(() => true, error => error instanceof ServerClientError && error.status === 404);
+        if (!gone) stillThere.push(old);
+      }
+      return { id, status: previous ? 'updated' : 'created', superseded: stillThere };
+    },
+    async retire(id) {
+      return withRetry(() => client.deleteObservation(id)).then(() => true, error => error instanceof ServerClientError && error.status === 404);
     },
   };
 }

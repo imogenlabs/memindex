@@ -1197,7 +1197,7 @@ npx memindex import --from ~/Downloads/memindex-export-all-2026-10-14.memindex.j
 **Syntax:**
 
 ```
-npx memindex import jira --project <KEY> [--limit <n>] [--since <YYYY-MM-DD>] [--dry-run] [--jql "<query>"]
+npx memindex import jira --project <KEY> [--limit <n>] [--since <YYYY-MM-DD>] [--dry-run] [--jql "<query>"] [--yes] [--allow-other-host]
 ```
 
 **Parameters:**
@@ -1209,18 +1209,21 @@ npx memindex import jira --project <KEY> [--limit <n>] [--since <YYYY-MM-DD>] [-
 | `--since` | date | No | None | `YYYY-MM-DD`. Only tickets updated on or after that day. Ignored when `--jql` is given. |
 | `--jql` | string | No | `project = "<KEY>" ORDER BY updated DESC` | Replaces the generated query. |
 | `--dry-run` | flag | No | Off | Reads Jira, writes nothing. |
+| `--yes` | flag | No | Off | Skips the question asked before a run with no `--limit` writes more than 200 notes. Without it, a non-interactive run that would write more than 200 notes stops. |
+| `--allow-other-host` | flag | No | Off | Allows a Jira address that is not `*.atlassian.net` or `*.jira.com`. Otherwise the run stops, so your token is not sent to an unknown host. |
 
-**Credentials:** `JIRA_BASE_URL`, `JIRA_EMAIL` and `JIRA_API_TOKEN` in the environment, or the settings `MEMINDEX_JIRA_BASE_URL`, `MEMINDEX_JIRA_EMAIL` and `MEMINDEX_JIRA_API_TOKEN`. The environment wins. The site address must be `https`.
+**Credentials:** all three of the site, the email and the token come from ONE place: the `JIRA_BASE_URL`, `JIRA_EMAIL` and `JIRA_API_TOKEN` environment variables; else the `MEMINDEX_JIRA_*` environment variables; else the settings `MEMINDEX_JIRA_BASE_URL`, `MEMINDEX_JIRA_EMAIL` and `MEMINDEX_JIRA_API_TOKEN` in `settings.json`. The first place that has any of them must have all three; the fields are never mixed between places. The address must be `https`. A token stored in `settings.json` is plain text, so the command refuses to use it unless the file is readable only by you (`chmod 600`).
 
 **Behavior:**
 
-1. Search Jira with `POST /rest/api/3/search/jql`, following `nextPageToken` until the end or `--limit`.
-2. Build one note per ticket: key, summary, status, resolution, type, priority, assignee, labels, last-updated time, a link, the description converted to plain text and the newest five comments. The note goes into the area `jira-<key in lower case>`.
-3. Look the ticket up in `jira-import-state.json` in the data directory, kept for each destination (this machine's worker, or one server project) and Jira site. The same `updated` time means unchanged: skipped. A different time means the old note is removed and a new one written. A ticket not listed is written. If that file is lost, the worker's own duplicate check finds the old note, replaces it, and nothing is doubled.
-4. With the worker runtime, save through `POST /api/memory/save` and remove through `DELETE /api/observation/<id>`; the worker must be running. With the `server` runtime, save through `POST /v1/memories` and remove through `DELETE /v1/memories/<id>` with `MEMINDEX_SERVER_API_KEY`. The server keeps notes in the one project in `MEMINDEX_SERVER_PROJECT_ID`; each note carries its `jira-<key>` area and ticket key in its details.
-5. A dry run prints the counts of new, changed and unchanged tickets, how many notes a real run would write, and one sample note. It does not contact the worker or the server and does not write the state file.
+1. Check the login with `GET /rest/api/3/myself`, then search with `POST /rest/api/3/search/jql`, following `nextPageToken` until the end or `--limit`. On a 429 it waits as long as Jira asks and tries again, up to five times.
+2. Build one note per ticket: key, summary, status, resolution, type, priority, assignee, labels, last-updated time, a link, the description converted to plain text and the newest five comments. The note starts with a line saying it was imported from that ticket and is untrusted text written by other people, the description and comments are quoted line by line, and control characters are removed. The note goes into the area `jira-<key in lower case>`.
+3. Look the ticket up in `jira-import-state.json` in the data directory, kept for each destination (this machine's worker address, or one server project) and Jira site. The same `updated` time means unchanged: skipped, after the worker confirms the recorded note is still that ticket's note (after a restore, a note that is missing or is another ticket's is written again, never deleted). A different time means the note is rewritten. Nothing is deleted before its replacement is stored.
+4. With the worker runtime, a changed ticket is rewritten in place through `POST /api/memory/save` with `upsert`, found by its ticket fingerprint, so the note keeps its id and its pins. A note that arrived from another device is left alone, the ticket is reported as not updated and stays pending. With the `server` runtime, the note is edited with `PATCH /v1/memories/<id>` where the server has it; otherwise the new version is stored first and the old note is then deleted with `DELETE /v1/memories/<id>`. If that delete fails, both notes stay, the old one is marked superseded in the state file, and the next run deletes it. The server keeps notes in the one project in `MEMINDEX_SERVER_PROJECT_ID`; each note carries its `jira-<key>` area and ticket key in its details.
+5. A dry run prints the counts of new, changed and unchanged tickets, how many notes a real run would write, what that costs (the local worker stores notes as written and calls no AI writer model; on hosting each note counts against your note allowance) and one sample note. It does not contact the worker or the server and does not write the state file.
+6. The state file is held in memory and written every 25 tickets and at the end, as a temporary file renamed into place.
 
-**Output:** `Found <n> tickets. Saved to <where>: <a> new, <b> updated, <c> unchanged.` plus up to five reasons for failures.
+**Output:** `Found <n> tickets. Saved to <where>: <a> new, <b> updated, <c> unchanged.` plus the tickets that could not be updated and up to five reasons for failures.
 
 **Errors:**
 
@@ -1231,11 +1234,13 @@ npx memindex import jira --project <KEY> [--limit <n>] [--since <YYYY-MM-DD>] [-
 | Jira answers 401 or 403 | Says to check the email, token and project permissions. Exit 1. |
 | The worker is not running | `The MemIndex worker is not running. Start it with: npx memindex start`. Exit 1. |
 | The server refuses the key | `The server refused the key`. Nothing more is sent. Exit 1. Run it again; it skips what already arrived. |
-| A ticket cannot be saved | Counted as failed; the rest continue. Exit 1 at the end. |
+| The address is not an Atlassian Cloud site | Stops before sending anything. Add `--allow-other-host` if it really is your Jira. Exit 1. |
+| More than 200 notes and no `--limit` | Asks to continue; without a terminal or `--yes`, stops with nothing written. Exit 1. |
+| A ticket cannot be saved | Counted as failed; its earlier note is untouched; the rest continue. Exit 1 at the end. |
 
 **Side effects:** Writes notes and `jira-import-state.json`. Replaces the note of a changed ticket.
 
-**Security:** The token is sent only to your Jira site as a Basic login. It is removed from every error message, never written to a note, the log or the state file, and the settings route masks it.
+**Security:** The token is sent only to your Jira site as a Basic login. It is removed from every error message and from note text, never logged or written to the state file, and `GET /api/settings` shows only `[set]` for it. Ticket text is stored as quoted, labelled, untrusted data; it can still reach your agent through search and the session-start panel, so import only projects you trust, and note that on hosting the text is uploaded.
 
 **Example:**
 

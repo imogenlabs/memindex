@@ -11,7 +11,7 @@
 
 ## 1. Purpose and scope
 
-This document lists all 145 MemIndex user settings. For each setting it gives the default, the accepted values and the effect. It also describes how MemIndex resolves a setting from the settings file and the environment. It does not describe the HTTP routes, the command line or the hooks in detail. See [worker-api.md](worker-api.md), [cli.md](cli.md) and [hooks-and-integrations.md](hooks-and-integrations.md) for those.
+This document lists all 158 MemIndex user settings. For each setting it gives the default, the accepted values and the effect. It also describes how MemIndex resolves a setting from the settings file and the environment. It does not describe the HTTP routes, the command line or the hooks in detail. See [worker-api.md](worker-api.md), [cli.md](cli.md) and [hooks-and-integrations.md](hooks-and-integrations.md) for those.
 
 ## 2. Terms used in this document
 
@@ -85,7 +85,7 @@ Notes:
 
 ### 4.4 Settings route
 
-- `GET /api/settings` needs no authentication. It returns the effective settings. It masks these secret keys with `*` characters and shows the last 4 characters: `MEMINDEX_GEMINI_API_KEY`, `MEMINDEX_GEMINI_API_KEYS`, `MEMINDEX_OPENROUTER_API_KEY`, `MEMINDEX_OPENROUTER_API_KEYS`, `MEMINDEX_OPENAI_COMPAT_API_KEY`, `MEMINDEX_OPENAI_COMPAT_API_KEYS`, `MEMINDEX_CHROMA_API_KEY`, `MEMINDEX_SERVER_API_KEY`, `MEMINDEX_SERVER_BETA_API_KEY`, `MEMINDEX_TV_TOKEN`, `MEMINDEX_JIRA_API_TOKEN`, `MEMINDEX_REDIS_URL`. A list is masked entry by entry.
+- `GET /api/settings` needs no authentication. It returns the effective settings. It masks these secret keys with `*` characters and shows the last 4 characters: `MEMINDEX_GEMINI_API_KEY`, `MEMINDEX_GEMINI_API_KEYS`, `MEMINDEX_OPENROUTER_API_KEY`, `MEMINDEX_OPENROUTER_API_KEYS`, `MEMINDEX_OPENAI_COMPAT_API_KEY`, `MEMINDEX_OPENAI_COMPAT_API_KEYS`, `MEMINDEX_CHROMA_API_KEY`, `MEMINDEX_SERVER_API_KEY`, `MEMINDEX_SERVER_BETA_API_KEY`, `MEMINDEX_TV_TOKEN`, `MEMINDEX_REDIS_URL`. A list is masked entry by entry. `MEMINDEX_JIRA_API_TOKEN` is shown only as `[set]` (or empty), never with its last characters.
 - `POST /api/settings` rejects a browser request from a foreign localhost origin with status 403. It drops echoed values that come from environment overrides. It keeps a stored secret when the request returns the masked value unchanged. It validates only the values that changed.
 - Section 4.5 lists the only keys that `POST /api/settings` writes. Every other key is set in the settings file or the environment.
 
@@ -425,7 +425,7 @@ Search by meaning runs inside the worker. It needs no Python, no `uv` and no `ch
 
 ## 14. Telemetry settings
 
-The code defines no telemetry setting among the 145 keys. The file checked is `src/shared/SettingsDefaultsManager.ts`.
+The code defines no telemetry setting among the 158 keys. The file checked is `src/shared/SettingsDefaultsManager.ts`.
 
 ## 15. MemIndex hosting settings
 
@@ -454,7 +454,7 @@ The code reads the alias keys `MEMINDEX_SERVER_BETA_*` as identifiers. New insta
 |---|---|---|---|---|
 | `MEMINDEX_JIRA_BASE_URL` | URL | No | empty | Your Jira Cloud site, such as `https://yourteam.atlassian.net`. Must be `https` (a loopback address may use `http`). |
 | `MEMINDEX_JIRA_EMAIL` | string | No | empty | The email of the Atlassian account that owns the API token. |
-| `MEMINDEX_JIRA_API_TOKEN` | secret | No | empty | An Atlassian API token. Masked by `GET /api/settings`. Never printed, logged or saved in a note. |
+| `MEMINDEX_JIRA_API_TOKEN` | secret | No | empty | An Atlassian API token. It is stored in plain text in `settings.json`, which MemIndex creates readable only by you (mode 0600); the import refuses to use it if the file is more open. `GET /api/settings` shows only `[set]`. Never printed, logged or saved in a note. Set all three Jira keys together: the import does not mix them with the `JIRA_*` environment variables. |
 
 ## 16. Source
 

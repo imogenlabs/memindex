@@ -15,9 +15,12 @@ export function secretsFor(email: string, token: string): string[] {
   return [...forms].filter(form => form.length >= 4).sort((a, b) => b.length - a.length);
 }
 
+// Only shapes that are credentials: an Authorization header's value, and Atlassian's own token format.
+const AUTHORIZATION_HEADER = /(authorization["']?\s*[:=]\s*["']?)(?:basic|bearer)\s+[A-Za-z0-9+/=_.-]{8,}/gi;
+const ATLASSIAN_TOKEN = /\bATATT[A-Za-z0-9_\-=+/]{20,}/g;
+
 export function redact(message: string, secrets: readonly string[]): string {
   let clean = message;
   for (const secret of secrets) clean = clean.split(secret).join(MASK);
-  // Whatever an error echoes back from the header, never let the scheme and value through.
-  return clean.replace(/(Basic|Bearer)\s+[A-Za-z0-9+/=_.-]{8,}/gi, `$1 ${MASK}`);
+  return clean.replace(AUTHORIZATION_HEADER, `$1${MASK}`).replace(ATLASSIAN_TOKEN, MASK);
 }
