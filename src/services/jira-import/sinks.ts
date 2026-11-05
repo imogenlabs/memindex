@@ -83,6 +83,12 @@ async function withRetry<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
+/** The server accepts keys up to 200 characters. Shorten the fingerprint, never the version suffix that tells versions apart. */
+export function versionKey(fingerprint: string, updated: string): string {
+  const suffix = `:${updated}`.slice(0, 80);
+  return `${fingerprint.slice(0, 200 - suffix.length)}${suffix}`;
+}
+
 /** A delete that did not happen: gone already (404) counts as done, a refused key stops the run, anything else is retried later. */
 function deleteFailed(error: unknown): boolean {
   if (error instanceof SinkRefusedError) throw error;
@@ -118,7 +124,7 @@ export function serverSink(client: ServerApi, projectId: string): NoteSink {
         });
         if (edited) return { id: previous.id, status: 'updated', superseded: previous.superseded };
       }
-      const version = `${note.metadata.sourceFingerprint}:${note.metadata.jiraUpdated ?? ''}`.slice(0, 200);
+      const version = versionKey(String(note.metadata.sourceFingerprint), String(note.metadata.jiraUpdated ?? ''));
       const reply = await withRetry(() => client.addObservation({
         projectId, kind: 'manual', content: note.text, metadata: note.metadata, generationKey: version, fields: serverNoteFields(note),
       }));

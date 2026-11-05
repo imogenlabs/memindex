@@ -8,7 +8,7 @@ import { buildJql, CONFIRM_ABOVE, ImportDeclinedError, importJiraTickets, SinkRe
 import { JiraClient, JiraError, parseRetryAfter } from '../../src/services/jira-import/jira-client.js';
 import { areaFor, buildNote, clean, type JiraNote } from '../../src/services/jira-import/note.js';
 import { redact, secretsFor } from '../../src/services/jira-import/redact.js';
-import { serverNoteFields, serverSink, workerSink } from '../../src/services/jira-import/sinks.js';
+import { serverNoteFields, serverSink, versionKey, workerSink } from '../../src/services/jira-import/sinks.js';
 import { JiraImportState, STATE_FILE_NAME } from '../../src/services/jira-import/state.js';
 import { parseJiraArgs, readJiraCredentials, formatJiraReport } from '../../src/npx-cli/commands/jira-import.js';
 import { SettingsDefaultsManager } from '../../src/shared/SettingsDefaultsManager.js';
@@ -541,6 +541,16 @@ describe('where notes go', () => {
     expect(out).toMatchObject({ id: 'old-1', status: 'updated' });
     expect(s.add).not.toHaveBeenCalled();
     expect(s.del).not.toHaveBeenCalled();
+  });
+
+  it('keeps the version suffix when the idempotency key has to be shortened', () => {
+    const long = `jira:${'h'.repeat(240)}:DEMO-1`;
+    const a = versionKey(long, '2026-11-01T10:00:00.000+0000');
+    const b = versionKey(long, '2026-11-02T10:00:00.000+0000');
+    expect(a.length).toBeLessThanOrEqual(200);
+    expect(a).not.toBe(b);
+    expect(a.endsWith(':2026-11-01T10:00:00.000+0000')).toBe(true);
+    expect(versionKey('jira:h:DEMO-1', 'u')).toBe('jira:h:DEMO-1:u');
   });
 
   it('a refused key on the edit stops the run instead of falling back to creating a new note', async () => {
