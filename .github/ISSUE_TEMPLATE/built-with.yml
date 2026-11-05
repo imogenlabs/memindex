@@ -1,0 +1,55 @@
+name: Built with MemIndex
+description: Share something you built or run with MemIndex for the Built with MemIndex page
+title: "Built with MemIndex: "
+labels: [built-with]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for sharing. We read every one. A project is listed on memindex.ai/built-with once we have checked that it is real and that it uses MemIndex.
+  - type: input
+    id: name
+    attributes:
+      label: Project name
+    validations:
+      required: true
+  - type: input
+    id: link
+    attributes:
+      label: Link
+      description: Where people can see it, such as a repository or a website.
+      placeholder: https://
+    validations:
+      required: true
+  - type: input
+    id: summary
+    attributes:
+      label: One line about it
+      description: What it is, in a single sentence.
+    validations:
+      required: true
+  - type: dropdown
+    id: category
+    attributes:
+      label: Closest category
+      options:
+        - Software and apps
+        - Developer tools
+        - Infrastructure and operations
+        - Websites and writing
+        - Research and learning
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: how
+    attributes:
+      label: How you use MemIndex on it
+      description: Optional. Which agent you use and what you want it to remember.
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: Before you send
+      options:
+        - label: I built or maintain this project, and I am happy for it to be listed with its name, link and one line.
+          required: true
