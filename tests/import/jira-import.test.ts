@@ -543,13 +543,13 @@ describe('where notes go', () => {
     expect(s.del).not.toHaveBeenCalled();
   });
 
-  it('keeps the version suffix when the idempotency key has to be shortened', () => {
-    const long = `jira:${'h'.repeat(240)}:DEMO-1`;
-    const a = versionKey(long, '2026-11-01T10:00:00.000+0000');
-    const b = versionKey(long, '2026-11-02T10:00:00.000+0000');
-    expect(a.length).toBeLessThanOrEqual(200);
-    expect(a).not.toBe(b);
-    expect(a.endsWith(':2026-11-01T10:00:00.000+0000')).toBe(true);
+  it('hashes an idempotency key that is too long, so versions and tickets never share one', () => {
+    const long = `jira:${'h'.repeat(240)}`;
+    const v1 = versionKey(`${long}:DEMO-1`, '2026-11-01T10:00:00.000+0000');
+    const v2 = versionKey(`${long}:DEMO-1`, '2026-11-02T10:00:00.000+0000');
+    const other = versionKey(`${long}:DEMO-2`, '2026-11-01T10:00:00.000+0000');
+    expect(new Set([v1, v2, other]).size).toBe(3);
+    for (const key of [v1, v2, other]) { expect(key.length).toBeLessThanOrEqual(200); expect(key.startsWith('generation:')).toBe(false); }
     expect(versionKey('jira:h:DEMO-1', 'u')).toBe('jira:h:DEMO-1:u');
   });
 

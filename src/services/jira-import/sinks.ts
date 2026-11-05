@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { isConnectionRefusedError } from '../../shared/connection-errors.js';
 import { withWorkerAuth } from '../../shared/worker-auth.js';
 import { buildWorkerUrl } from '../../shared/worker-utils.js';
@@ -83,10 +84,10 @@ async function withRetry<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
-/** The server accepts keys up to 200 characters. Shorten the fingerprint, never the version suffix that tells versions apart. */
+/** The server accepts keys up to 200 characters. A longer one becomes a hash of the whole value, so versions and tickets stay apart. */
 export function versionKey(fingerprint: string, updated: string): string {
-  const suffix = `:${updated}`.slice(0, 80);
-  return `${fingerprint.slice(0, 200 - suffix.length)}${suffix}`;
+  const full = `${fingerprint}:${updated}`;
+  return full.length <= 200 ? full : `jira-v:${createHash('sha256').update(full).digest('hex')}`;
 }
 
 /** A delete that did not happen: gone already (404) counts as done, a refused key stops the run, anything else is retried later. */
