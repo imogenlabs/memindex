@@ -44,11 +44,12 @@ export function workerSink(request: WorkerRequest = defaultWorkerRequest): NoteS
     },
     async remove(id: string) {
       const response = await send(`/api/observation/${encodeURIComponent(id)}`, { method: 'DELETE' });
-      if (response.status === 404) return;
+      if (response.status === 404) return false;
       if (response.status === 401 || response.status === 403) {
         throw new SinkRefusedError(`The worker refused the delete (${response.status}).`);
       }
       if (!response.ok) throw new Error(`the worker could not replace the old note (${response.status})`);
+      return true;
     },
   };
 }
@@ -87,8 +88,9 @@ export function serverSink(client: Pick<ServerClient, 'addObservation' | 'delete
     async remove(id: string) {
       try {
         await withRetry(() => client.deleteObservation(id));
+        return true;
       } catch (error) {
-        if (error instanceof ServerClientError && error.status === 404) return;
+        if (error instanceof ServerClientError && error.status === 404) return false;
         throw error;
       }
     },

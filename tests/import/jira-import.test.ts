@@ -37,7 +37,7 @@ function memorySink() {
       notes.set(id, note);
       return { id, duplicate: false };
     }),
-    remove: mock(async (id: string) => { notes.delete(id); }),
+    remove: mock(async (id: string) => notes.delete(id)),
   };
   return { sink, notes };
 }
@@ -144,6 +144,14 @@ describe('re-runs', () => {
     const again = await run(client, sink, JiraImportState.open(dataDir, 'worker|x'));
     expect(again.failed).toBe(0);
     expect(notes.size).toBe(3);
+  });
+
+  it('keeps a note it cannot delete (synced from another device) instead of failing every run', async () => {
+    const { client } = fakeJira(() => json({ issues: tickets(), isLast: true }));
+    const sink: NoteSink = { save: mock(async () => ({ id: '77', duplicate: true })), remove: mock(async () => false) };
+    const result = await run(client, sink, JiraImportState.open(dataDir, 'worker|x'));
+    expect(result).toMatchObject({ created: 3, failed: 0 });
+    expect(JiraImportState.open(dataDir, 'worker|x').get('DEMO-1')?.id).toBe('77');
   });
 
   it('keeps separate records for separate destinations', async () => {
@@ -301,7 +309,7 @@ describe('where notes go', () => {
     expect(seen[0].path).toBe('/api/memory/save');
     expect(body.project).toBe('jira-demo');
     expect(body.metadata.sourceFingerprint).toBe(`jira:${new URL(SITE).host}:DEMO-1`);
-    await sink.remove('41');
+    expect(await sink.remove('41')).toBe(false);
     expect(seen[1].path).toBe('/api/observation/41');
   });
 
@@ -318,7 +326,7 @@ describe('where notes go', () => {
     expect(await sink.save(note)).toEqual({ id: 'abc', duplicate: false });
     expect(add.mock.calls[0][0]).toMatchObject({ projectId: 'proj-1', generationKey: `jira:${new URL(SITE).host}:DEMO-2` });
     expect(String(add.mock.calls[0][0].generationKey).startsWith('generation:')).toBe(false);
-    await sink.remove('gone');
+    expect(await sink.remove('gone')).toBe(false);
     const refused = serverSink({ addObservation: async () => { throw new ServerClientError('http_error', 'x', { status: 403 }); }, deleteObservation: del } as any, 'p');
     await expect(refused.save(note)).rejects.toBeInstanceOf(SinkRefusedError);
   });

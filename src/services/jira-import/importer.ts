@@ -5,7 +5,8 @@ import type { JiraImportState } from './state.js';
 /** Where notes go: the local worker or a MemIndex server. */
 export interface NoteSink {
   save(note: JiraNote): Promise<{ id: string; duplicate: boolean }>;
-  remove(id: string): Promise<void>;
+  /** True when a note was deleted; false when there was nothing this machine could delete. */
+  remove(id: string): Promise<boolean>;
 }
 
 export interface JiraImportOptions {
@@ -116,9 +117,10 @@ async function writeTicket(sink: NoteSink, state: JiraImportState, issue: JiraIs
     if (saved.duplicate) {
       // A note for this ticket already exists but this machine had no record of it
       // (the state file was lost). Replace it so the text is current and nothing doubles.
-      await sink.remove(saved.id);
+      const removed = await sink.remove(saved.id);
       saved = await sink.save(note);
-      if (saved.duplicate) throw new Error('an older note for this ticket is still there after asking to remove it');
+      // A note this machine cannot delete (synced from another device) stays as the ticket's note.
+      if (saved.duplicate && removed) throw new Error('an older note for this ticket is still there after asking to remove it');
     }
     state.set(issue.key, { id: saved.id, updated: issue.fields.updated ?? '' });
   } catch (error) {
