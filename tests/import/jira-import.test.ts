@@ -176,6 +176,20 @@ describe('re-runs', () => {
     expect(JSON.stringify(result.failures)).not.toContain(TOKEN);
   });
 
+  it('never lets a token quoted inside a ticket reach a note or the dry-run sample', async () => {
+    const leaky = issue(9, '2026-11-01T10:00:00.000+0000', {
+      summary: `login fails with ${TOKEN}`,
+      description: { type: 'doc', version: 1, content: [{ type: 'paragraph', content: [{ type: 'text', text: `I pasted ${TOKEN} by mistake` }] }] },
+    });
+    const { client } = fakeJira(() => json({ issues: [leaky], isLast: true }));
+    const { sink, notes } = memorySink();
+    await run(client, sink, JiraImportState.open(dataDir, 'worker|x'));
+    const saved = [...notes.values()][0];
+    expect(JSON.stringify(saved)).not.toContain(TOKEN);
+    const dry = await run(client, null, JiraImportState.open(dataDir, 'worker|y'), true);
+    expect(JSON.stringify(dry.sample)).not.toContain(TOKEN);
+  });
+
   it('stops at once when the destination refuses the key', async () => {
     const { client } = fakeJira(() => json({ issues: tickets(), isLast: true }));
     const { sink } = memorySink();

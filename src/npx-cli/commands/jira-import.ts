@@ -7,6 +7,7 @@ import { importJiraTickets, SinkRefusedError, validateSince, type JiraImportResu
 import { JiraClient, JiraError, normalizeBaseUrl, type JiraCredentials } from '../../services/jira-import/jira-client.js';
 import { areaFor } from '../../services/jira-import/note.js';
 import { redact, secretsFor } from '../../services/jira-import/redact.js';
+import { buildWorkerUrl } from '../../shared/worker-utils.js';
 import { serverSink, workerSink } from '../../services/jira-import/sinks.js';
 import { JiraImportState } from '../../services/jira-import/state.js';
 
@@ -95,7 +96,7 @@ function destination(): Destination {
       label: 'your MemIndex server',
     };
   }
-  return { sink: workerSink(), target: 'worker', label: 'this machine' };
+  return { sink: workerSink(), target: `worker:${buildWorkerUrl('')}`, label: 'this machine' };
 }
 
 export function formatJiraReport(result: JiraImportResult, area: string, label: string): string[] {

@@ -74,7 +74,7 @@ export async function importJiraTickets(
     } else {
       try {
         const comments = await jira.newestComments(issue, COMMENTS_KEPT);
-        const note = buildNote(issue, jira.site, comments);
+        const note = scrub(buildNote(issue, jira.site, comments), jira);
         if (options.dryRun || !sink) {
           result.wouldWrite++;
           if (known) result.updated++; else result.created++;
@@ -91,6 +91,15 @@ export async function importJiraTickets(
     onProgress?.(++done, issues.length);
   }
   return result;
+}
+
+/** A ticket can quote anything, including a pasted token; none of it may reach a note or a sample. */
+function scrub(note: JiraNote, jira: JiraClient): JiraNote {
+  const metadata: Record<string, unknown> = {};
+  for (const [name, value] of Object.entries(note.metadata)) {
+    metadata[name] = typeof value === 'string' ? jira.clean(value) : value;
+  }
+  return { title: jira.clean(note.title), text: jira.clean(note.text), metadata };
 }
 
 /** The sink turned our key away; every further note would fail the same way. */
