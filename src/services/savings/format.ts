@@ -10,13 +10,13 @@ export function formatTokens(tokens: number): string {
 }
 
 function row(bucket: SavingsBucket, labelWidth: number): string {
-  return `  ${bucket.label.padEnd(labelWidth)}  ${formatTokens(bucket.tokensSaved).padStart(12)}  ${(formatDollars(bucket.dollarsSaved) + (bucket.dollarsSaved > 0 ? ' (est.)' : '')).padStart(16)}`;
+  return `  ${bucket.label.padEnd(labelWidth)}  ${formatTokens(bucket.tokensSaved).padStart(12)}  ${formatDollars(bucket.dollarsSaved).padStart(20)}`;
 }
 
 function table(title: string, buckets: SavingsBucket[]): string[] {
   if (buckets.length === 0) return [];
   const width = Math.max(...buckets.map(bucket => bucket.label.length), title.length);
-  return ['', `  ${title.padEnd(width)}  ${'Tokens saved'.padStart(12)}  ${'Dollars saved'.padStart(16)}`, ...buckets.map(bucket => row(bucket, width))];
+  return ['', `  ${title.padEnd(width)}  ${'Tokens saved'.padStart(12)}  ${'Dollars saved (est.)'.padStart(20)}`, ...buckets.map(bucket => row(bucket, width))];
 }
 
 export function formatSavingsText(report: SavingsReport): string {
