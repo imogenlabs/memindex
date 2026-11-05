@@ -98,7 +98,7 @@ async function evaluate(db: Database, projects: string[], cwd: string, deadline:
  * has no branch pins, and every git step together stays within PROMOTION_BUDGET_MS; if git
  * is slow or missing the panel just skips the check.
  */
-export async function promoteMergedBranchPins(db: Database, projects: string[], cwd: string | undefined): Promise<PromotionOutcome> {
+export async function promoteMergedBranchPins(db: Database, projects: string[], cwd: string | undefined, budgetMs: number = PROMOTION_BUDGET_MS): Promise<PromotionOutcome> {
   if (branchScopedPinBranches(db, projects).length === 0) return DONE;
   // Branch pins exist but there is no checkout to check them against (a refresh without a folder): leave the panel uncached.
   if (!cwd || !path.isAbsolute(cwd)) return INCOMPLETE;
@@ -106,10 +106,10 @@ export async function promoteMergedBranchPins(db: Database, projects: string[], 
     const flightKey = `${cwd}\u0000${[...projects].sort().join(',')}`;
     let run = inFlight.get(flightKey);
     if (!run) {
-      run = evaluate(db, projects, cwd, Date.now() + PROMOTION_BUDGET_MS).finally(() => inFlight.delete(flightKey));
+      run = evaluate(db, projects, cwd, Date.now() + budgetMs).finally(() => inFlight.delete(flightKey));
       inFlight.set(flightKey, run);
     }
-    return (await withBudget(run, PROMOTION_BUDGET_MS)) ?? INCOMPLETE;
+    return (await withBudget(run, budgetMs)) ?? INCOMPLETE;
   } catch (error) {
     logger.warn('DB', 'Could not check for merged branches', { cwd }, error instanceof Error ? error : new Error(String(error)));
     return INCOMPLETE;

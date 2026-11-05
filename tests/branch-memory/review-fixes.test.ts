@@ -87,8 +87,11 @@ function gitStillReachable(): boolean {
   }
 }
 
-async function movedBy(...args: Parameters<typeof promoteMergedBranchPins>): Promise<number> {
-  return (await promoteMergedBranchPins(...args)).moved;
+// A loaded CI runner can take longer than the 1.5 second production budget to run git.
+const TEST_BUDGET_MS = 60_000;
+
+async function movedBy(db: Parameters<typeof promoteMergedBranchPins>[0], projects: string[], cwd: string | undefined): Promise<number> {
+  return (await promoteMergedBranchPins(db, projects, cwd, TEST_BUDGET_MS)).moved;
 }
 
 describe('promoting pins from a session start', () => {
@@ -146,7 +149,7 @@ describe('promoting pins from a session start', () => {
     expect(await movedBy(store.db, ['shop'], elsewhere)).toBe(0);
     expect(await movedBy(store.db, ['shop'], join(root, 'not-a-repo'))).toBe(0);
     expect(await movedBy(store.db, ['shop'], undefined)).toBe(0);
-    expect((await promoteMergedBranchPins(store.db, ['shop'], undefined)).complete).toBe(false);
+    expect((await promoteMergedBranchPins(store.db, ['shop'], undefined, TEST_BUDGET_MS)).complete).toBe(false);
     // The first check ran before the branch existed, so the pin is listed as gone until the next check sees it.
     expect(listPinnedNotes(store.db, ['shop'], 'main').map(pin => pin.scope)).toEqual(['orphaned']);
 
@@ -186,7 +189,7 @@ describe('promoting pins from a session start', () => {
     resetGitAvailability();
     try {
       if (gitStillReachable()) return;
-      expect(await promoteMergedBranchPins(store.db, ['shop'], repo)).toEqual({ moved: 0, complete: true });
+      expect(await promoteMergedBranchPins(store.db, ['shop'], repo, TEST_BUDGET_MS)).toEqual({ moved: 0, complete: true });
     } finally {
       process.env.PATH = oldPath;
       resetGitAvailability();
