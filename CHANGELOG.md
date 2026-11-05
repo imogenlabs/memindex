@@ -1,5 +1,16 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- **A status line that tells you when memory is not being saved.** `npx memindex install` now offers a Claude Code status line (it never replaces one you already have; `--status-line` turns it on without asking, `--no-status-line` skips it). It reads "memory: saved 5 min ago" in green, and turns red as "MEMORY NOT SAVING" with the reason when the worker is not ready or saves failed in the last 15 minutes. It only reads, and answers in about 40 ms.
+- **The session-start panel opens with a warning when memory is not being saved**, naming the reason and the command that fixes it.
+
+### Changed
+
+- **A database newer than the installed plugin now says so.** The worker logs one line and `/api/readiness` returns it (status `failed`, with a `reason`) instead of a bare "initializing". The line names the fix: `npx memindex@latest update`. `/api/readiness` also reports `lastSavedAt` once the worker is ready.
+
 ## [1.3.0] — Memory that knows your branch, pins, and Jira import
 
 ### Added

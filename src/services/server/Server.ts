@@ -111,6 +111,7 @@ export interface ServerOptions {
   localWorkerDataDir?: string;
   getInitializationComplete: () => boolean;
   initPhaseSource?: InitPhaseSource;
+  getLastSavedAt?: () => number | null;
   readyStreamPingIntervalMs?: number;
   getMcpReady: () => boolean;
   onShutdown: (reason?: 'stop' | 'restart') => Promise<void>;
@@ -420,7 +421,11 @@ export class Server {
         res.status(200).json({
           status: 'ready',
           mcpReady: this.options.getMcpReady(),
+          lastSavedAt: this.options.getLastSavedAt?.() ?? null,
         });
+      } else if (this.options.initPhaseSource?.getInitPhase().phase === 'failed') {
+        const reason = this.options.initPhaseSource.getInitPhase().message ?? 'The worker failed to start.';
+        res.status(503).json({ status: 'failed', reason, message: reason });
       } else {
         res.status(503).json({
           status: 'initializing',

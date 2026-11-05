@@ -26,6 +26,7 @@ ${styleText('bold', 'Install Commands')} (no Bun required):
   ${styleText('cyan', 'npx memindex install --model <id>')}   Set Claude or Codex model (when provider=claude|codex)
   ${styleText('cyan', 'npx memindex install --no-auto-start')}   Skip worker auto-start at the end
   ${styleText('cyan', 'npx memindex install --disable-auto-memory')}   Explicitly disable Claude Code native auto-memory
+  ${styleText('cyan', 'npx memindex install --status-line')}   Show whether memory is saving in the Claude Code status line (--no-status-line to skip)
   ${styleText('cyan', 'npx memindex install --runtime worker|server')}   Select runtime non-interactively (server = MemIndex hosting)
   ${styleText('cyan', 'npx memindex install --runtime server --server-url <url>')}   Point the hosting runtime at a specific base URL
   ${styleText('cyan', 'npx memindex repair')}                Repair runtime (re-runs Bun/uv setup and bun install in plugin cache)
@@ -86,6 +87,8 @@ function parseInstallOptions(argv: string[]): InstallOptions {
       'dsh-profile': { type: 'string' },
       'no-auto-start': { type: 'boolean' },
       'disable-auto-memory': { type: 'boolean' },
+      'status-line': { type: 'boolean' },
+      'no-status-line': { type: 'boolean' },
     },
     strict: false,
     allowPositionals: true,
@@ -110,6 +113,7 @@ function parseInstallOptions(argv: string[]): InstallOptions {
     model: flag('model'),
     noAutoStart: values['no-auto-start'] === true,
     disableAutoMemory: values['disable-auto-memory'] === true,
+    statusLine: values['no-status-line'] === true ? false : values['status-line'] === true ? true : undefined,
     runtime: runtime as InstallOptions['runtime'],
     serverUrl: flag('server-url'),
     dshProfile: flag('dsh-profile'),

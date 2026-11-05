@@ -1,0 +1,111 @@
+import { readFileSync } from 'fs';
+import { request } from 'http';
+import { join } from 'path';
+
+export const SAVE_FAILURE_WINDOW_MS = 15 * 60 * 1000;
+
+export interface ReadinessBody {
+  status?: string;
+  reason?: string;
+  lastSavedAt?: number | null;
+}
+
+export type ReadinessProbe =
+  | { reachable: false }
+  | { reachable: true; httpStatus: number; body: ReadinessBody };
+
+export interface RecentSaveFailures {
+  count: number;
+  lastFailureAt: number;
+}
+
+export type MemoryStatus =
+  | { saving: true; lastSavedAt: number | null }
+  | { saving: false; reason: string };
+
+export function probeHostFor(configured: unknown): string {
+  const host = typeof configured === 'string' ? configured.trim() : '';
+  return host && host !== '0.0.0.0' && host !== '::' ? host : '127.0.0.1';
+}
+
+export function readRecentSaveFailures(dataDir: string, nowMs: number = Date.now()): RecentSaveFailures | null {
+  try {
+    const state = JSON.parse(readFileSync(join(dataDir, 'state', 'hook-failures.json'), 'utf-8')) as Record<string, unknown>;
+    const count = typeof state.consecutiveFailures === 'number' ? Math.floor(state.consecutiveFailures) : 0;
+    const lastFailureAt = typeof state.lastFailureAt === 'number' ? state.lastFailureAt : 0;
+    if (count > 0 && nowMs - lastFailureAt < SAVE_FAILURE_WINDOW_MS) return { count, lastFailureAt };
+  } catch {
+  }
+  return null;
+}
+
+export function probeReadiness(host: string, port: number, timeoutMs: number): Promise<ReadinessProbe> {
+  return new Promise(resolve => {
+    const req = request({ host, port, path: '/api/readiness', method: 'GET', timeout: timeoutMs }, res => {
+      const chunks: Buffer[] = [];
+      res.on('data', (chunk: Buffer) => chunks.push(chunk));
+      res.on('end', () => {
+        let body: ReadinessBody = {};
+        try {
+          const parsed = JSON.parse(Buffer.concat(chunks).toString('utf-8'));
+          if (parsed && typeof parsed === 'object') body = parsed as ReadinessBody;
+        } catch {
+        }
+        resolve({ reachable: true, httpStatus: res.statusCode ?? 0, body });
+      });
+      res.on('error', () => resolve({ reachable: false }));
+    });
+    req.on('timeout', () => { req.destroy(); resolve({ reachable: false }); });
+    req.on('error', () => resolve({ reachable: false }));
+    req.end();
+  });
+}
+
+export function judgeMemoryStatus(probe: ReadinessProbe, failures: RecentSaveFailures | null): MemoryStatus {
+  if (!probe.reachable) {
+    return { saving: false, reason: 'the memory worker is not running. Run: npx memindex start' };
+  }
+  if (probe.httpStatus !== 200 || probe.body.status !== 'ready') {
+    if (probe.body.status === 'failed' && probe.body.reason) {
+      return { saving: false, reason: probe.body.reason };
+    }
+    return { saving: false, reason: 'the memory worker is still starting. If this stays, run: npx memindex doctor' };
+  }
+  if (failures) {
+    const noun = failures.count === 1 ? 'save has' : 'saves have';
+    return { saving: false, reason: `${failures.count} ${noun} failed in the last 15 minutes. Run: npx memindex doctor` };
+  }
+  return { saving: true, lastSavedAt: typeof probe.body.lastSavedAt === 'number' ? probe.body.lastSavedAt : null };
+}
+
+export function formatSavedAgo(lastSavedAt: number, nowMs: number): string {
+  const seconds = Math.max(0, Math.floor((nowMs - lastSavedAt) / 1000));
+  if (seconds < 60) return 'just now';
+  if (seconds < 3600) return `${Math.floor(seconds / 60)} min ago`;
+  if (seconds < 86400) return `${Math.floor(seconds / 3600)} h ago`;
+  return `${Math.floor(seconds / 86400)} d ago`;
+}
+
+export function renderStatusLine(status: MemoryStatus, nowMs: number): string {
+  const red = '\x1b[1;31m';
+  const green = '\x1b[32m';
+  const dim = '\x1b[2m';
+  const off = '\x1b[0m';
+  if (!status.saving) {
+    return `${red}✗ MEMORY NOT SAVING${off} ${dim}(${status.reason})${off}`;
+  }
+  if (status.lastSavedAt === null) return `${green}memory: ready, nothing saved yet${off}`;
+  return `${green}memory: saved ${formatSavedAgo(status.lastSavedAt, nowMs)}${off}`;
+}
+
+// Session start: one plain line when memory is not being saved (saves failing, or the worker not ready), with the reason.
+export async function sessionStartSaveWarning(
+  dataDir: string,
+  host: string,
+  port: number,
+  nowMs: number = Date.now(),
+): Promise<string | null> {
+  const status = judgeMemoryStatus(await probeReadiness(host, port, 1000), readRecentSaveFailures(dataDir, nowMs));
+  if (status.saving) return null;
+  return `MemIndex is NOT saving your memory right now: ${status.reason}`;
+}
