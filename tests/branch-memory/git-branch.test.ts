@@ -151,6 +151,7 @@ describe('with a real repository', () => {
 
   it('names the branch that was checked out when something happened, not the one checked out now', async () => {
     git(repo, 'checkout', '-q', 'main');
+    await Bun.sleep(1100);
     const before = Date.now();
     await Bun.sleep(1500);
     git(repo, 'checkout', '-q', '-b', 'fix/later');
