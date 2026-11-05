@@ -1815,7 +1815,7 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
 
   const failedIDEs = await setupIDEs(selectedIDEs, summary, options.dshProfile);
 
-  if (selectedIDEs.includes('claude-code')) {
+  if (selectedIDEs.includes('claude-code') && selectedRuntime === 'worker') {
     await offerClaudeStatusLine(options);
   }
 

@@ -6,6 +6,7 @@ import { join } from 'path';
 import {
   formatSavedAgo,
   judgeMemoryStatus,
+  probeHostFor,
   probeReadiness,
   readRecentSaveFailures,
   renderStatusLine,
@@ -122,10 +123,29 @@ describe('probeReadiness', () => {
     });
   });
 
+  it('gives up at its own deadline when the worker accepts the connection but never answers', async () => {
+    const silent = createServer(() => {});
+    servers.push(silent);
+    await new Promise<void>(resolve => silent.listen(0, '127.0.0.1', resolve));
+    const started = performance.now();
+    expect(await probeReadiness('127.0.0.1', (silent.address() as { port: number }).port, 150)).toEqual({ reachable: false });
+    expect(performance.now() - started).toBeLessThan(1000);
+    silent.closeAllConnections();
+  });
+
   it('reports an unreachable worker instead of throwing', async () => {
     const port = await fakeWorker(200, {});
     servers.pop()!.close();
     expect(await probeReadiness('127.0.0.1', port, 300)).toEqual({ reachable: false });
+  });
+});
+
+describe('probeHostFor', () => {
+  it('sends wildcard and localhost addresses to the IPv4 loopback the worker binds', () => {
+    for (const configured of ['localhost', '0.0.0.0', '::', '', undefined]) {
+      expect(probeHostFor(configured)).toBe('127.0.0.1');
+    }
+    expect(probeHostFor('192.168.1.5')).toBe('192.168.1.5');
   });
 });
 

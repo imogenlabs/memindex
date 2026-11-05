@@ -25,7 +25,7 @@ export type MemoryStatus =
 
 export function probeHostFor(configured: unknown): string {
   const host = typeof configured === 'string' ? configured.trim() : '';
-  return host && host !== '0.0.0.0' && host !== '::' ? host : '127.0.0.1';
+  return host && host !== 'localhost' && host !== '0.0.0.0' && host !== '::' ? host : '127.0.0.1';
 }
 
 export function readRecentSaveFailures(dataDir: string, nowMs: number = Date.now()): RecentSaveFailures | null {
@@ -41,7 +41,14 @@ export function readRecentSaveFailures(dataDir: string, nowMs: number = Date.now
 
 export function probeReadiness(host: string, port: number, timeoutMs: number): Promise<ReadinessProbe> {
   return new Promise(resolve => {
-    const req = request({ host, port, path: '/api/readiness', method: 'GET', timeout: timeoutMs }, res => {
+    let settled = false;
+    const finish = (probe: ReadinessProbe): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(deadline);
+      resolve(probe);
+    };
+    const req = request({ host, port, path: '/api/readiness', method: 'GET' }, res => {
       const chunks: Buffer[] = [];
       res.on('data', (chunk: Buffer) => chunks.push(chunk));
       res.on('end', () => {
@@ -51,12 +58,15 @@ export function probeReadiness(host: string, port: number, timeoutMs: number): P
           if (parsed && typeof parsed === 'object') body = parsed as ReadinessBody;
         } catch {
         }
-        resolve({ reachable: true, httpStatus: res.statusCode ?? 0, body });
+        finish({ reachable: true, httpStatus: res.statusCode ?? 0, body });
       });
-      res.on('error', () => resolve({ reachable: false }));
+      res.on('error', () => finish({ reachable: false }));
     });
-    req.on('timeout', () => { req.destroy(); resolve({ reachable: false }); });
-    req.on('error', () => resolve({ reachable: false }));
+    const deadline = setTimeout(() => {
+      finish({ reachable: false });
+      req.destroy();
+    }, timeoutMs);
+    req.on('error', () => finish({ reachable: false }));
     req.end();
   });
 }
