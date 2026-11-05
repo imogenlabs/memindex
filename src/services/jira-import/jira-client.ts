@@ -68,7 +68,7 @@ export interface JiraClientOptions {
 }
 
 const MAX_ATTEMPTS = 5;
-const MAX_WAIT_MS = 60_000;
+const MAX_WAIT_MS = 10 * 60_000;
 
 export class JiraClient {
   private readonly baseUrl: string;

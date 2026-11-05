@@ -45,6 +45,16 @@ describe('saveMemory with upsert (the Jira import)', () => {
     expect(resync).toHaveBeenCalled();
   });
 
+  it('queues the rewrite for cloud sync: revision up, synced_at cleared', () => {
+    const first = saveMemory(dbManager, 'main', note('Before'));
+    store.db.run("UPDATE observations SET synced_at = 'then' WHERE id = ?", [first.id]);
+    const before = (store.db.query('SELECT CAST(sync_rev AS TEXT) AS rev FROM observations WHERE id = ?').get(first.id) as { rev: string }).rev;
+    saveMemory(dbManager, 'main', note('After'));
+    const row = store.db.query('SELECT CAST(sync_rev AS TEXT) AS rev, synced_at FROM observations WHERE id = ?').get(first.id) as { rev: string; synced_at: string | null };
+    expect(Number(row.rev)).toBe(Number(before) + 1);
+    expect(row.synced_at).toBeNull();
+  });
+
   it('without upsert it still reports a duplicate and changes nothing', () => {
     const first = saveMemory(dbManager, 'main', note('Original'));
     const again = saveMemory(dbManager, 'main', { ...note('Different'), upsert: false });

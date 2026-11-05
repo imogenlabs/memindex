@@ -117,6 +117,16 @@ describe('safety rails', () => {
     expect(waits).toEqual([2000, 2000]);
   });
 
+  it('honors a long Retry-After in full, and stops with a plain message when the wait is unreasonable', async () => {
+    const waits: number[] = [];
+    let calls = 0;
+    const slow = (async () => (++calls < 2 ? new Response('{}', { status: 429, headers: { 'Retry-After': '300' } }) : json({ issues: [], isLast: true }))) as unknown as typeof fetch;
+    await new JiraClient({ baseUrl: SITE, email: EMAIL, token: TOKEN }, slow, { sleep: async ms => { waits.push(ms); } }).search('x');
+    expect(waits).toEqual([300_000]);
+    const never = (async () => new Response('{}', { status: 429, headers: { 'Retry-After': '86400' } })) as unknown as typeof fetch;
+    await expect(new JiraClient({ baseUrl: SITE, email: EMAIL, token: TOKEN }, never, { sleep: async () => {} }).search('x')).rejects.toThrow(/Run the import again later/);
+  });
+
   it('gives up after repeated 429s with a message that names it', async () => {
     const client = new JiraClient({ baseUrl: SITE, email: EMAIL, token: TOKEN }, (async () => new Response('{}', { status: 429 })) as unknown as typeof fetch, { sleep: async () => {} });
     await expect(client.search('x')).rejects.toThrow(/429/);

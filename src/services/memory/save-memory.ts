@@ -4,6 +4,7 @@ import { logger } from '../../utils/logger.js';
 import { computeObservationContentHash } from '../sqlite/observations/store.js';
 import { computeTitleNormKey } from '../sqlite/dedup-store.js';
 import { normalizePlatformSource } from '../../shared/platform-source.js';
+import { incrementCanonicalDecimal } from '../sync/CanonicalContent.js';
 
 export interface SaveMemoryInput {
   text: string;
@@ -75,11 +76,13 @@ function rewriteInPlace(
   const platform = normalizePlatformSource(
     (db.prepare('SELECT platform_source FROM sdk_sessions WHERE memory_session_id = ? LIMIT 1')
       .get(existing.memory_session_id) as { platform_source: string | null } | undefined)?.platform_source);
-  db.prepare(`UPDATE observations SET title = ?, narrative = ?, metadata = ?, content_hash = ?, title_norm_key = ?
+  // Bump the sync revision and clear synced_at so cloud sync uploads the new text to the other devices.
+  const rev = (db.prepare('SELECT CAST(sync_rev AS TEXT) AS rev FROM observations WHERE id = ?').get(existing.id) as { rev: string }).rev;
+  db.prepare(`UPDATE observations SET title = ?, narrative = ?, metadata = ?, content_hash = ?, title_norm_key = ?, sync_rev = ?, synced_at = NULL
     WHERE id = ? AND origin_device_id IS NULL`).run(
     title, text, input.metadata ? JSON.stringify(input.metadata) : null,
     computeObservationContentHash(existing.memory_session_id, title, text),
-    computeTitleNormKey(project, platform, title, false), existing.id);
+    computeTitleNormKey(project, platform, title, false), incrementCanonicalDecimal(rev), existing.id);
   logger.info('HTTP', 'Manual observation rewritten in place', { id: existing.id, project });
   dbManager.getCloudSync()?.notify();
   const observation = {
