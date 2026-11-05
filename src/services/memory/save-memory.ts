@@ -1,6 +1,11 @@
 import type { DatabaseManager } from '../worker/DatabaseManager.js';
 import '../sqlite/manual-session.js';
 import { logger } from '../../utils/logger.js';
+import { computeObservationContentHash } from '../sqlite/observations/store.js';
+import { computeTitleNormKey } from '../sqlite/dedup-store.js';
+import { normalizePlatformSource } from '../../shared/platform-source.js';
+import { emitContextInvalidation } from '../../shared/context-invalidation.js';
+import { incrementCanonicalDecimal } from '../sync/CanonicalContent.js';
 
 export interface SaveMemoryInput {
   text: string;
@@ -8,6 +13,8 @@ export interface SaveMemoryInput {
   project?: string;
   metadata?: Record<string, unknown>;
   branch?: string;
+  /** With a sourceFingerprint: rewrite the note that already carries it, in place, instead of reporting a duplicate. */
+  upsert?: boolean;
 }
 
 export function saveMemory(dbManager: DatabaseManager, defaultProject: string, input: SaveMemoryInput) {
@@ -29,6 +36,7 @@ function persistMemory(dbManager: DatabaseManager, defaultProject: string, input
     const existing = dbManager.getConnection().query(`SELECT id, title FROM observations
       WHERE project = ? AND CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.sourceFingerprint') END = ?
       ORDER BY id DESC LIMIT 1`).get(project, sourceFingerprint) as { id: number; title: string } | null;
+    if (existing && input.upsert) return rewriteInPlace(dbManager, existing, project, input, text);
     if (existing) return { success: true, id: existing.id, title: existing.title, project, duplicate: true, message: `Memory already saved as observation #${existing.id}` };
   }
   const store = dbManager.getSessionStore();
@@ -46,4 +54,48 @@ function persistMemory(dbManager: DatabaseManager, defaultProject: string, input
     });
   return { success: true, id: result.id, title: observation.title, project,
     message: result.mergedIntoExisting ? `Memory matches existing observation #${result.id} (counted as a repeat)` : `Memory saved as observation #${result.id}` };
+}
+
+/**
+ * Replaces the text of a note that is already stored, keeping its id so pins and
+ * links to it survive. A note that arrived from another device belongs to that
+ * device: it is left alone and reported, never written over.
+ */
+function rewriteInPlace(
+  dbManager: DatabaseManager,
+  found: { id: number; title: string },
+  project: string,
+  input: SaveMemoryInput,
+  text: string,
+) {
+  const existing = { ...found, ...(dbManager.getConnection().query(
+    'SELECT memory_session_id, created_at_epoch, origin_device_id FROM observations WHERE id = ?',
+  ).get(found.id) as { memory_session_id: string; created_at_epoch: number; origin_device_id: string | null }) };
+  if (existing.origin_device_id) {
+    return { success: true, id: existing.id, title: existing.title, project, duplicate: true, foreign: true,
+      message: `Memory #${existing.id} came from another device and was left as it is` };
+  }
+  const title = input.title?.trim() || text.substring(0, 60).trim() + (text.length > 60 ? '...' : '');
+  const db = dbManager.getConnection();
+  const platform = normalizePlatformSource(
+    (db.prepare('SELECT platform_source FROM sdk_sessions WHERE memory_session_id = ? LIMIT 1')
+      .get(existing.memory_session_id) as { platform_source: string | null } | undefined)?.platform_source);
+  // Bump the sync revision and clear synced_at so cloud sync uploads the new text to the other devices.
+  const rev = (db.prepare('SELECT CAST(sync_rev AS TEXT) AS rev FROM observations WHERE id = ?').get(existing.id) as { rev: string }).rev;
+  db.prepare(`UPDATE observations SET title = ?, narrative = ?, metadata = ?, content_hash = ?, title_norm_key = ?, sync_rev = ?, synced_at = NULL
+    WHERE id = ? AND origin_device_id IS NULL`).run(
+    title, text, input.metadata ? JSON.stringify(input.metadata) : null,
+    computeObservationContentHash(existing.memory_session_id, title, text),
+    computeTitleNormKey(project, platform, title, false), incrementCanonicalDecimal(rev), existing.id);
+  emitContextInvalidation({ projects: [project] }, 'rewriteManualMemory', 'removal');
+  logger.info('HTTP', 'Manual observation rewritten in place', { id: existing.id, project });
+  dbManager.getCloudSync()?.notify();
+  const observation = {
+    type: 'discovery', title, subtitle: 'Manual memory', facts: [] as string[], narrative: text, concepts: [] as string[],
+    files_read: [] as string[], files_modified: [] as string[],
+  };
+  dbManager.getChromaSync()?.syncObservation(existing.id, existing.memory_session_id, project, observation, 0, existing.created_at_epoch, platform, true).catch(error => {
+    logger.error('CHROMA', 'Manual memory re-sync failed', { id: existing.id }, error as Error);
+  });
+  return { success: true, id: existing.id, title, project, updated: true, message: `Memory #${existing.id} rewritten` };
 }

@@ -126,6 +126,8 @@ export interface ServerAddObservationRequest {
   generationKey?: string;
   createdAtEpoch?: number;
   branch?: string | null;
+  /** Extra top-level fields for servers that read the note under other names (type, text, narrative). */
+  fields?: Record<string, unknown>;
 }
 
 export interface ServerAddObservationResponse {
@@ -243,6 +245,11 @@ export class ServerClient {
     );
   }
 
+  async updateObservation(id: string, fields: Record<string, unknown>): Promise<void> {
+    if (!id) throw new ServerClientError('invalid_response', 'id is required for updateObservation');
+    await this.request<unknown>('PATCH', `/v1/memories/${encodeURIComponent(id)}`, fields);
+  }
+
   async deleteObservation(id: string): Promise<void> {
     if (!id) throw new ServerClientError('invalid_response', 'id is required for deleteObservation');
     await this.request<unknown>('DELETE', `/v1/memories/${encodeURIComponent(id)}`);
@@ -294,6 +301,7 @@ export class ServerClient {
     const kind = input.kind ?? 'manual';
     const metadataTitle = typeof input.metadata?.title === 'string' ? input.metadata.title : undefined;
     return {
+      ...(input.fields ?? {}),
       projectId: input.projectId,
       kind,
       content,
@@ -348,7 +356,7 @@ export class ServerClient {
   }
 
   private async request<T>(
-    method: 'GET' | 'POST' | 'DELETE',
+    method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
     path: string,
     body?: unknown,
     options: ServerRequestOptions = {},

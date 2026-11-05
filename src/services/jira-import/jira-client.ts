@@ -31,6 +31,7 @@ export interface JiraIssue {
 
 export class JiraError extends Error {
   readonly status: number | null;
+  retryAfterMs?: number;
   constructor(message: string, status: number | null = null) {
     super(message);
     this.name = 'JiraError';
@@ -45,7 +46,9 @@ export const ISSUE_FIELDS = [
 
 const PAGE_SIZE = 100;
 
-export function normalizeBaseUrl(raw: string): string {
+const ATLASSIAN_HOST = /(^|\.)(atlassian\.net|jira\.com)$/i;
+
+export function normalizeBaseUrl(raw: string, allowAnyHost = false): string {
   const trimmed = raw.trim().replace(/\/+$/, '');
   if (!trimmed) throw new JiraError('Say which Jira site to read: set JIRA_BASE_URL (for example https://yourteam.atlassian.net).');
   const url = new URL(/^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`);
@@ -53,7 +56,27 @@ export function normalizeBaseUrl(raw: string): string {
   if (url.protocol !== 'https:' && !loopback) {
     throw new JiraError('The Jira address must start with https://, so your token is not sent in the clear.');
   }
+  if (!allowAnyHost && !ATLASSIAN_HOST.test(url.hostname)) {
+    throw new JiraError(`${url.host} is not an Atlassian Cloud site (yourteam.atlassian.net). Your token would be sent there. If it really is your Jira, add --allow-other-host.`);
+  }
   return `${url.protocol}//${url.host}`;
+}
+
+export interface JiraClientOptions {
+  allowAnyHost?: boolean;
+  sleep?: (ms: number) => Promise<void>;
+}
+
+const MAX_ATTEMPTS = 5;
+const MAX_WAIT_MS = 10 * 60_000;
+
+/** Retry-After is either a number of seconds or an HTTP date. Milliseconds to wait, or undefined. */
+export function parseRetryAfter(header: string | null, now = Date.now()): number | undefined {
+  if (header === null || header.trim() === '') return undefined;
+  const seconds = Number(header);
+  if (Number.isFinite(seconds)) return seconds >= 0 ? seconds * 1000 : undefined;
+  const date = Date.parse(header);
+  return Number.isNaN(date) ? undefined : Math.max(0, date - now);
 }
 
 export class JiraClient {
@@ -61,8 +84,11 @@ export class JiraClient {
   private readonly authorization: string;
   private readonly secrets: string[];
 
-  constructor(credentials: JiraCredentials, private readonly fetchImpl: typeof fetch = fetch) {
-    this.baseUrl = normalizeBaseUrl(credentials.baseUrl);
+  private readonly sleep: (ms: number) => Promise<void>;
+
+  constructor(credentials: JiraCredentials, private readonly fetchImpl: typeof fetch = fetch, options: JiraClientOptions = {}) {
+    this.sleep = options.sleep ?? (ms => new Promise(resolve => setTimeout(resolve, ms)));
+    this.baseUrl = normalizeBaseUrl(credentials.baseUrl, options.allowAnyHost);
     this.authorization = `Basic ${Buffer.from(`${credentials.email}:${credentials.token}`).toString('base64')}`;
     this.secrets = secretsFor(credentials.email, credentials.token);
   }
@@ -76,7 +102,24 @@ export class JiraClient {
     return redact(message, this.secrets);
   }
 
+  /** Jira says "slow down" with 429 (and sometimes 503); wait as long as it asks, then try again. */
   private async call(method: 'GET' | 'POST', path: string, body?: unknown): Promise<any> {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await this.callOnce(method, path, body);
+      } catch (error) {
+        const busy = error instanceof JiraError && (error.status === 429 || error.status === 503);
+        if (!busy || attempt >= MAX_ATTEMPTS) throw error;
+        const asked = (error as JiraError).retryAfterMs;
+        const wait = asked ?? 1000 * 2 ** (attempt - 1);
+        // Retrying before Jira's cooldown ends only extends it; stop and say so instead.
+        if (wait > MAX_WAIT_MS) throw new JiraError(`Jira asked us to wait ${Math.round(wait / 60000)} minutes (429). Run the import again later; it skips what already arrived.`, 429);
+        await this.sleep(wait);
+      }
+    }
+  }
+
+  private async callOnce(method: 'GET' | 'POST', path: string, body?: unknown): Promise<any> {
     let response: Response;
     try {
       response = await this.fetchImpl(`${this.baseUrl}${path}`, {
@@ -95,7 +138,11 @@ export class JiraClient {
       throw new JiraError(this.clean(`Could not reach ${this.baseUrl}: ${reason}`));
     }
     const raw = await response.text().catch(() => '');
-    if (!response.ok) throw new JiraError(this.clean(this.explain(response.status, raw)), response.status);
+    if (!response.ok) {
+      const failure = new JiraError(this.clean(this.explain(response.status, raw)), response.status);
+      failure.retryAfterMs = parseRetryAfter(response.headers.get('retry-after'));
+      throw failure;
+    }
     try {
       return JSON.parse(raw);
     } catch {

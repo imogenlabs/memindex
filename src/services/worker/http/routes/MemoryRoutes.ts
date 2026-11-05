@@ -18,6 +18,7 @@ const saveMemorySchema = z.object({
   metadata: z.record(z.string(), z.unknown()).optional(),
   cwd: z.string().optional(),
   branch: z.string().max(255).optional(),
+  upsert: z.boolean().optional(),
 }).strict();
 
 export class MemoryRoutes extends BaseRouteHandler {

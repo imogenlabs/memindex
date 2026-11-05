@@ -48,16 +48,21 @@ function maskSecretString(value: string): string {
   return `${'*'.repeat(value.length - 4)}${value.slice(-4)}`;
 }
 
-function maskSecretValue(value: unknown): unknown {
+// Keys that only say whether a value is set; not even its last characters are shown.
+const PRESENCE_ONLY_KEYS = new Set(['MEMINDEX_JIRA_API_TOKEN']);
+const PRESENCE_MASK = '[set]';
+
+function maskSecretValue(value: unknown, key = ''): unknown {
   if (value === undefined || value === null || value === '') return value;
+  if (PRESENCE_ONLY_KEYS.has(key)) return PRESENCE_MASK;
   if (typeof value === 'string') return maskSecretString(value);
   if (Array.isArray(value)) return value.map(entry => (typeof entry === 'string' ? maskSecretString(entry) : '****'));
   return '****';
 }
 
-function isUnchangedMaskedSecret(incoming: unknown, stored: unknown): boolean {
+function isUnchangedMaskedSecret(incoming: unknown, stored: unknown, key = ''): boolean {
   if (incoming === undefined || incoming === null || incoming === '') return false;
-  return JSON.stringify(incoming) === JSON.stringify(maskSecretValue(stored));
+  return JSON.stringify(incoming) === JSON.stringify(maskSecretValue(stored, key));
 }
 
 function settingsChangedBy(posted: Record<string, unknown>, onDisk: Record<string, unknown>): Record<string, unknown> {
@@ -70,7 +75,7 @@ function redactSecretSettings<T extends object>(settings: T): T {
   const redacted: Record<string, unknown> = { ...(settings as Record<string, unknown>) };
   for (const key of SECRET_SETTING_KEYS) {
     if (key in redacted) {
-      redacted[key] = maskSecretValue(redacted[key]);
+      redacted[key] = maskSecretValue(redacted[key], key);
     }
   }
   return redacted as T;
@@ -236,7 +241,7 @@ export class SettingsRoutes extends BaseRouteHandler {
       for (const key of settingKeys) {
         if (FILE_ONLY_SETTING_KEYS.has(key)) continue;
         if (posted[key] === undefined) continue;
-        if (SECRET_SETTING_KEYS.has(key) && isUnchangedMaskedSecret(posted[key], target[key])) continue;
+        if (SECRET_SETTING_KEYS.has(key) && isUnchangedMaskedSecret(posted[key], target[key], key)) continue;
         target[key] = posted[key];
       }
 
