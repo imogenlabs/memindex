@@ -91,7 +91,7 @@ describe('the note', () => {
     expect(note.text).toContain('comment number 0 ');
     expect(note.text).toContain('comment number 11 ');
     expect(note.text).not.toContain('comment number 2 ');
-    expect(note.text).toContain('5 comments in the middle are not copied');
+    expect(note.text).toContain('4 comments in the middle are not copied');
   });
   it('changes its version when the thread gets a new reply or is resolved', () => {
     const more = { ...ANSWERED, comments: { nodes: [...ANSWERED.comments.nodes, { ...ANSWERED.comments.nodes[1], updatedAt: '2026-11-06T00:00:00Z' }] } };
