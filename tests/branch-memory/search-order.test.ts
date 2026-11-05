@@ -1,9 +1,14 @@
-import { afterEach, describe, expect, it } from 'bun:test';
+import { afterEach, beforeAll, describe, expect, it } from 'bun:test';
 import { SessionStore } from '../../src/services/sqlite/SessionStore.js';
 import { SessionSearch } from '../../src/services/sqlite/SessionSearch.js';
 import { SearchManager } from '../../src/services/worker/SearchManager.js';
 import { FormattingService } from '../../src/services/worker/FormattingService.js';
 import { TimelineService } from '../../src/services/worker/TimelineService.js';
+import { ModeManager } from '../../src/services/domain/ModeManager.js';
+
+beforeAll(() => {
+  ModeManager.getInstance().loadMode('code');
+});
 
 let store: SessionStore | null = null;
 afterEach(() => {
