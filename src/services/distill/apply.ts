@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import { citeIds, type Proposal, type RuleProposal, type SkillProposal } from './propose.js';
 
@@ -94,20 +94,33 @@ export function applyProposals(root: string, approved: Proposal[], targets: stri
     if (fresh.length > 0) plan.push({ target, content: spliceSection(current, fresh.map(ruleLine)) });
   }
   for (const rule of rules) (added.has(rule.key) ? result.rulesAdded : result.alreadyThere).push(rule.key);
-  for (const { target, content } of plan) {
-    writeAtomic(join(root, target), content);
-    result.files.push(target);
-  }
   const skillsRoot = resolve(root, '.claude', 'skills');
+  const skillPlan: Array<{ shown: string; file: string; content: string }> = [];
   for (const skill of approved.filter((proposal): proposal is SkillProposal => proposal.kind === 'skill')) {
     const file = resolve(skillsRoot, skill.name, 'SKILL.md');
     if (!file.startsWith(skillsRoot + sep)) throw new DistillWriteError(`Refusing to write outside .claude/skills: ${skill.name}`);
-    if (existsSync(file)) {
-      result.skillsSkipped.push(`.claude/skills/${skill.name}/SKILL.md`);
-      continue;
+    const shown = `.claude/skills/${skill.name}/SKILL.md`;
+    if (existsSync(file)) result.skillsSkipped.push(shown);
+    else skillPlan.push({ shown, file, content: skillFileText(skill) });
+  }
+  // If any write fails part way, put back what was already written so a half-applied choice is never left behind.
+  const undo: Array<() => void> = [];
+  try {
+    for (const { target, content } of plan) {
+      const file = join(root, target);
+      const before = existsSync(file) ? readFileSync(file, 'utf8') : null;
+      writeAtomic(file, content);
+      undo.push(() => (before === null ? unlinkSync(file) : writeFileSync(file, before)));
+      result.files.push(target);
     }
-    writeAtomic(file, skillFileText(skill));
-    result.skillsWritten.push(`.claude/skills/${skill.name}/SKILL.md`);
+    for (const { shown, file, content } of skillPlan) {
+      writeAtomic(file, content);
+      undo.push(() => unlinkSync(file));
+      result.skillsWritten.push(shown);
+    }
+  } catch (error) {
+    for (const restore of undo.reverse()) { try { restore(); } catch { /* best effort */ } }
+    throw new DistillWriteError(`Writing failed, so the files were put back as they were: ${error instanceof Error ? error.message : String(error)}`);
   }
   return result;
 }

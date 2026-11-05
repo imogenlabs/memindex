@@ -101,6 +101,13 @@ describe('writing', () => {
     expect(() => applyProposals(root, [rule], ['CLAUDE.md', 'AGENTS.md'])).toThrow(DistillWriteError);
     expect(readFileSync(join(root, 'CLAUDE.md'), 'utf8')).toBe('# Mine\n');
   });
+  it('puts every file back if a later write fails', () => {
+    writeFileSync(join(root, 'CLAUDE.md'), '# Mine\n');
+    mkdirSync(join(root, '.claude/skills'), { recursive: true });
+    writeFileSync(join(root, '.claude/skills/cut-a-release'), 'a file where the folder should go');
+    expect(() => applyProposals(root, [rule, skill], ['CLAUDE.md'])).toThrow(DistillWriteError);
+    expect(readFileSync(join(root, 'CLAUDE.md'), 'utf8')).toBe('# Mine\n');
+  });
   it('writes a skill once and never overwrites it', () => {
     expect(applyProposals(root, [skill], ['CLAUDE.md']).skillsWritten).toEqual(['.claude/skills/cut-a-release/SKILL.md']);
     const file = join(root, '.claude/skills/cut-a-release/SKILL.md');

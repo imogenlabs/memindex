@@ -63,12 +63,13 @@ export function workerSource(project: string, request: Fetcher = defaultFetch): 
     },
     async group(notes, minNotes) {
       const nearest = new Map<string, string[]>();
+      const near = Math.max(NEIGHBOURS, minNotes - 1);
       const queue = [...notes];
       const worker = async (): Promise<void> => {
         for (let note = queue.shift(); note; note = queue.shift()) {
           const query = `${note.title} ${note.text}`.replace(/\s+/g, ' ').trim().slice(0, 300);
-          const found = await get(`/api/search?query=${encodeURIComponent(query)}&type=observations&limit=${NEIGHBOURS + 1}&format=json&project=${encodeURIComponent(project)}`) as { observations?: Array<{ id: number | string }> };
-          nearest.set(note.id, (found.observations ?? []).map(row => String(row.id)).filter(id => id !== note.id).slice(0, NEIGHBOURS));
+          const found = await get(`/api/search?query=${encodeURIComponent(query)}&type=observations&limit=${near + 1}&format=json&project=${encodeURIComponent(project)}`) as { observations?: Array<{ id: number | string }> };
+          nearest.set(note.id, (found.observations ?? []).map(row => String(row.id)).filter(id => id !== note.id).slice(0, near));
         }
       };
       await Promise.all(Array.from({ length: PARALLEL }, worker));
