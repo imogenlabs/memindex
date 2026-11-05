@@ -87,8 +87,11 @@ function gitStillReachable(): boolean {
   }
 }
 
-async function movedBy(...args: Parameters<typeof promoteMergedBranchPins>): Promise<number> {
-  return (await promoteMergedBranchPins(...args)).moved;
+// A loaded CI runner can take longer than the 1.5 second production budget to run git.
+const TEST_BUDGET_MS = 60_000;
+
+async function movedBy(db: Parameters<typeof promoteMergedBranchPins>[0], projects: string[], cwd: string | undefined): Promise<number> {
+  return (await promoteMergedBranchPins(db, projects, cwd, TEST_BUDGET_MS)).moved;
 }
 
 describe('promoting pins from a session start', () => {
@@ -146,7 +149,7 @@ describe('promoting pins from a session start', () => {
     expect(await movedBy(store.db, ['shop'], elsewhere)).toBe(0);
     expect(await movedBy(store.db, ['shop'], join(root, 'not-a-repo'))).toBe(0);
     expect(await movedBy(store.db, ['shop'], undefined)).toBe(0);
-    expect((await promoteMergedBranchPins(store.db, ['shop'], undefined)).complete).toBe(false);
+    expect((await promoteMergedBranchPins(store.db, ['shop'], undefined, TEST_BUDGET_MS)).complete).toBe(false);
     // The first check ran before the branch existed, so the pin is listed as gone until the next check sees it.
     expect(listPinnedNotes(store.db, ['shop'], 'main').map(pin => pin.scope)).toEqual(['orphaned']);
 
@@ -186,7 +189,7 @@ describe('promoting pins from a session start', () => {
     resetGitAvailability();
     try {
       if (gitStillReachable()) return;
-      expect(await promoteMergedBranchPins(store.db, ['shop'], repo)).toEqual({ moved: 0, complete: true });
+      expect(await promoteMergedBranchPins(store.db, ['shop'], repo, TEST_BUDGET_MS)).toEqual({ moved: 0, complete: true });
     } finally {
       process.env.PATH = oldPath;
       resetGitAvailability();
@@ -213,6 +216,26 @@ describe('sending branch names to hosting', () => {
   it('turns off with its own setting, and with branch memory itself', () => {
     expect(sendBranchToHosting({ MEMINDEX_SEND_BRANCH_TO_HOSTING: 'false' })).toBe(false);
     expect(sendBranchToHosting({ MEMINDEX_BRANCH_MEMORY_ENABLED: 'false' })).toBe(false);
+  });
+
+  it('does not drop the branch for an error that only mentions it', async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    const server = Bun.serve({
+      port: 0,
+      hostname: '127.0.0.1',
+      async fetch(request) {
+        bodies.push((await request.json()) as Record<string, unknown>);
+        return Response.json({ error: 'branch name is too long' }, { status: 400 });
+      },
+    });
+    try {
+      const client = new ServerClient({ serverBaseUrl: `http://127.0.0.1:${server.port}`, apiKey: 'key' });
+      await expect(client.contextObservations({ projectId: 'p', branch: 'feat/x' } as never)).rejects.toThrow('400');
+      await expect(client.contextObservations({ projectId: 'p', branch: 'feat/y' } as never)).rejects.toThrow('400');
+      expect(bodies.map(body => body.branch)).toEqual(['feat/x', 'feat/y']);
+    } finally {
+      server.stop(true);
+    }
   });
 
   it('retries without the branch when an older server refuses the field, and stops sending it', async () => {

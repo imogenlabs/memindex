@@ -135,7 +135,7 @@ export async function readHeadReflog(cwd: string): Promise<BranchTransition[] | 
 }
 
 /**
- * `transitions` must be sorted oldest first. A note older than the first checkout is
+ * `transitions` must be sorted oldest first. A note in the same second as a checkout is ambiguous and gets no branch. A note older than the first checkout is
  * unresolved, unless `assumeInitial` says the branch left at the first checkout was the one
  * before it.
  */
@@ -144,6 +144,8 @@ export function branchAtEpochMs(transitions: BranchTransition[], epochMs: number
   let found: string | null = null;
   for (const transition of transitions) {
     if (transition.atEpochSeconds > seconds) break;
+    // The reflog has second precision: a note in the same second as a checkout could be on either side of it.
+    if (transition.atEpochSeconds === seconds) return null;
     found = transition.toBranch;
   }
   if (found === null && assumeInitial && transitions.length > 0) found = transitions[0].fromBranch;

@@ -14,8 +14,10 @@ name: PR Agent
 # never checks out or runs PR code; PR-Agent reads the diff over the API.
 #
 # Only our own work is reviewed. A PR must come from a branch of this repo (not
-# a fork) and be opened by an owner, member or collaborator; a /review or
-# /improve comment counts only from those same people. The org runner group
+# a fork); pushing a branch here already needs write access. A /review or
+# /improve comment counts only from an owner, member or collaborator. (The PR
+# author's association is not used: GitHub reports it inconsistently on
+# private repos, which silently skipped automatic reviews.) The org runner group
 # also refuses public repositories, so a public copy of this repo can never
 # reach our runners.
 
@@ -35,8 +37,7 @@ jobs:
       (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (
       github.event.sender.type != 'Bot' && (
         (github.event_name == 'pull_request_target' && !github.event.pull_request.draft &&
-         github.event.pull_request.head.repo.full_name == github.repository &&
-         contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.pull_request.author_association)) ||
+         github.event.pull_request.head.repo.full_name == github.repository) ||
         (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
          (startsWith(github.event.comment.body, '/review') || startsWith(github.event.comment.body, '/improve')) &&
          contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association))

@@ -218,6 +218,14 @@ describe('pin_memory and unpin_memory', () => {
     expect(removed.text).toBe(`Unpinned #${saved.id}.`);
     expect((await call('unpin_memory', { id: saved.id, branch: 'feat/payment' })).text).toBe(`#${saved.id} had no matching pin.`);
   });
+  it('refuse conflicting unpin targets instead of removing everything', async () => {
+    await call('pin_memory', { id: saved.id, projectWide: true });
+    const conflict = await call('unpin_memory', { id: saved.id, branch: 'feat/x', all: true });
+    expect(conflict.isError).toBe(true);
+    expect(conflict.text).toContain('one of branch, projectWide or all');
+    expect((await call('unpin_memory', { id: saved.id, branch: ' ', all: true })).isError).toBe(true);
+    expect((await call('unpin_memory', { id: saved.id, all: true })).text).toBe(`Unpinned #${saved.id}.`);
+  });
   it('refuse a blank branch on unpin instead of falling back to the current branch', async () => {
     await call('pin_memory', { id: saved.id, projectWide: true });
     const blank = await call('unpin_memory', { id: saved.id, branch: '  ' });

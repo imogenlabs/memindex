@@ -519,6 +519,8 @@ async function handleUnpinMemory(args: any) {
   if (selectRuntime() === 'server') return mcpTextResult(PIN_UNAVAILABLE_ON_SERVER, true);
   const id = noteId(args);
   if (id === null) return mcpTextResult('unpin_memory needs the numeric id of a note.', true);
+  const chosen = [args?.branch !== undefined, args?.projectWide === true, args?.all === true].filter(Boolean).length;
+  if (chosen > 1) return mcpTextResult('unpin_memory takes one of branch, projectWide or all, not several.', true);
   let selector: string;
   if (args?.all === true) selector = 'all=true';
   else if (args?.projectWide === true) selector = 'projectWide=true';

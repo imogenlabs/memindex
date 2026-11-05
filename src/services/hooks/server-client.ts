@@ -408,7 +408,7 @@ export class ServerClient {
       const text = await response.text().catch(() => '');
       // An older server that validates strictly refuses the branch field. Drop it for this
       // client from now on and retry once, so branch names never break hosting.
-      if (hasBranch && !this.branchRejected && (response.status === 400 || response.status === 422) && /branch/i.test(text)) {
+      if (hasBranch && !this.branchRejected && (response.status === 400 || response.status === 422) && refusesBranchField(text)) {
         this.branchRejected = true;
         return this.request<T>(method, path, body, options);
       }
@@ -439,6 +439,11 @@ export class ServerClient {
       );
     }
   }
+}
+
+/** True only when the server says the `branch` field itself is not accepted, not when it dislikes a branch value. */
+function refusesBranchField(text: string): boolean {
+  return /unrecogni[sz]ed key[^]*\bbranch\b|\bbranch\b[^]*\b(unrecogni[sz]ed|unknown (field|key|property)|not allowed|unsupported|not supported)\b|additional propert[^]*\bbranch\b/i.test(text);
 }
 
 export function isServerClientError(error: unknown): error is ServerClientError {
