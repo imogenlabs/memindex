@@ -85,7 +85,7 @@ Notes:
 
 ### 4.4 Settings route
 
-- `GET /api/settings` needs no authentication. It returns the effective settings. It masks these secret keys with `*` characters and shows the last 4 characters: `MEMINDEX_GEMINI_API_KEY`, `MEMINDEX_GEMINI_API_KEYS`, `MEMINDEX_OPENROUTER_API_KEY`, `MEMINDEX_OPENROUTER_API_KEYS`, `MEMINDEX_OPENAI_COMPAT_API_KEY`, `MEMINDEX_OPENAI_COMPAT_API_KEYS`, `MEMINDEX_CHROMA_API_KEY`, `MEMINDEX_SERVER_API_KEY`, `MEMINDEX_SERVER_BETA_API_KEY`, `MEMINDEX_TV_TOKEN`, `MEMINDEX_REDIS_URL`. A list is masked entry by entry.
+- `GET /api/settings` needs no authentication. It returns the effective settings. It masks these secret keys with `*` characters and shows the last 4 characters: `MEMINDEX_GEMINI_API_KEY`, `MEMINDEX_GEMINI_API_KEYS`, `MEMINDEX_OPENROUTER_API_KEY`, `MEMINDEX_OPENROUTER_API_KEYS`, `MEMINDEX_OPENAI_COMPAT_API_KEY`, `MEMINDEX_OPENAI_COMPAT_API_KEYS`, `MEMINDEX_CHROMA_API_KEY`, `MEMINDEX_SERVER_API_KEY`, `MEMINDEX_SERVER_BETA_API_KEY`, `MEMINDEX_TV_TOKEN`, `MEMINDEX_JIRA_API_TOKEN`, `MEMINDEX_REDIS_URL`. A list is masked entry by entry.
 - `POST /api/settings` rejects a browser request from a foreign localhost origin with status 403. It drops echoed values that come from environment overrides. It keeps a stored secret when the request returns the masked value unchanged. It validates only the values that changed.
 - Section 4.5 lists the only keys that `POST /api/settings` writes. Every other key is set in the settings file or the environment.
 
@@ -444,6 +444,17 @@ The code defines no telemetry setting among the 145 keys. The file checked is `s
 | `MEMINDEX_SERVER_BETA_PROJECT_ID` | string | No | empty | Alias key. Used when `MEMINDEX_SERVER_PROJECT_ID` is empty. |
 
 The code reads the alias keys `MEMINDEX_SERVER_BETA_*` as identifiers. New installs write the canonical keys.
+
+### 15.1 Jira import settings
+
+**Synopsis**: These keys give `npx memindex import jira` the Jira site and login. The environment variables `JIRA_BASE_URL`, `JIRA_EMAIL` and `JIRA_API_TOKEN` win over them.
+**Syntax**: the keys in the table.
+
+| Name | Type | Required | Default | Constraints |
+|---|---|---|---|---|
+| `MEMINDEX_JIRA_BASE_URL` | URL | No | empty | Your Jira Cloud site, such as `https://yourteam.atlassian.net`. Must be `https` (a loopback address may use `http`). |
+| `MEMINDEX_JIRA_EMAIL` | string | No | empty | The email of the Atlassian account that owns the API token. |
+| `MEMINDEX_JIRA_API_TOKEN` | secret | No | empty | An Atlassian API token. Masked by `GET /api/settings`. Never printed, logged or saved in a note. |
 
 ## 16. Source
 

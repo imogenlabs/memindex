@@ -107,6 +107,7 @@ These aliases map to an identifier: `claude` to `claude-code`; `t3` and `t3-code
 | `cleanup` | Run the one-time observer-session cleanup. | 5.21 |
 | `sync` | Keep your memory the same on every machine through MemIndex hosting. | 5.32 |
 | `import` | Copy memory from a MemIndex export file or a SQLite memory database. | 5.22 |
+| `import jira` | Turn Jira tickets into notes. | 5.22.1 |
 | `export` | Save memory to a file that `import` reads. | 5.23 |
 | `transcript` | Watch or import session transcripts. | 5.24 |
 | `memory` | Store Claude Code memory notes as observations (`memory ingest`). | 5.25 |
@@ -1186,6 +1187,64 @@ npx memindex import --from ~/Downloads/memindex-export-all-2026-10-14.memindex.j
 ```
 
 **Related:** 5.23.
+
+### 5.22.1 import jira
+
+**Name:** `import jira`
+
+**Synopsis:** Reads tickets from a Jira Cloud project and saves each one as a note.
+
+**Syntax:**
+
+```
+npx memindex import jira --project <KEY> [--limit <n>] [--since <YYYY-MM-DD>] [--dry-run] [--jql "<query>"]
+```
+
+**Parameters:**
+
+| Name | Type | Required | Default | Constraints |
+|---|---|---|---|---|
+| `--project` | string | Yes, unless `--jql` is given | None | A Jira project key: letters, digits and underscores, starting with a letter. |
+| `--limit` | integer | No | All tickets | 1 or more. The newest-updated tickets come first. |
+| `--since` | date | No | None | `YYYY-MM-DD`. Only tickets updated on or after that day. Ignored when `--jql` is given. |
+| `--jql` | string | No | `project = "<KEY>" ORDER BY updated DESC` | Replaces the generated query. |
+| `--dry-run` | flag | No | Off | Reads Jira, writes nothing. |
+
+**Credentials:** `JIRA_BASE_URL`, `JIRA_EMAIL` and `JIRA_API_TOKEN` in the environment, or the settings `MEMINDEX_JIRA_BASE_URL`, `MEMINDEX_JIRA_EMAIL` and `MEMINDEX_JIRA_API_TOKEN`. The environment wins. The site address must be `https`.
+
+**Behavior:**
+
+1. Search Jira with `POST /rest/api/3/search/jql`, following `nextPageToken` until the end or `--limit`.
+2. Build one note per ticket: key, summary, status, resolution, type, priority, assignee, labels, last-updated time, a link, the description converted to plain text and the newest five comments. The note goes into the area `jira-<key in lower case>`.
+3. Look the ticket up in `jira-import-state.json` in the data directory, kept for each destination (this machine's worker, or one server project) and Jira site. The same `updated` time means unchanged: skipped. A different time means the old note is removed and a new one written. A ticket not listed is written. If that file is lost, the worker's own duplicate check finds the old note, replaces it, and nothing is doubled.
+4. With the worker runtime, save through `POST /api/memory/save` and remove through `DELETE /api/observation/<id>`; the worker must be running. With the `server` runtime, save through `POST /v1/memories` and remove through `DELETE /v1/memories/<id>` with `MEMINDEX_SERVER_API_KEY`. The server keeps notes in the one project in `MEMINDEX_SERVER_PROJECT_ID`; each note carries its `jira-<key>` area and ticket key in its details.
+5. A dry run prints the counts of new, changed and unchanged tickets, how many notes a real run would write, and one sample note. It does not contact the worker or the server and does not write the state file.
+
+**Output:** `Found <n> tickets. Saved to <where>: <a> new, <b> updated, <c> unchanged.` plus up to five reasons for failures.
+
+**Errors:**
+
+| Condition | Result |
+|---|---|
+| No `--project` and no `--jql`, or an unknown option | The usage line. Exit 1. |
+| A credential is missing | Names which of the three. Exit 1. |
+| Jira answers 401 or 403 | Says to check the email, token and project permissions. Exit 1. |
+| The worker is not running | `The MemIndex worker is not running. Start it with: npx memindex start`. Exit 1. |
+| The server refuses the key | `The server refused the key`. Nothing more is sent. Exit 1. Run it again; it skips what already arrived. |
+| A ticket cannot be saved | Counted as failed; the rest continue. Exit 1 at the end. |
+
+**Side effects:** Writes notes and `jira-import-state.json`. Replaces the note of a changed ticket.
+
+**Security:** The token is sent only to your Jira site as a Basic login. It is removed from every error message, never written to a note, the log or the state file, and the settings route masks it.
+
+**Example:**
+
+```
+JIRA_BASE_URL=https://yourteam.atlassian.net JIRA_EMAIL=you@example.com JIRA_API_TOKEN=... \
+  npx memindex import jira --project ENG --since 2026-01-01 --dry-run
+```
+
+**Related:** 5.22.
 
 ### 5.23 export
 

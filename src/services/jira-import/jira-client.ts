@@ -1,0 +1,149 @@
+import { redact, secretsFor } from './redact.js';
+
+export interface JiraCredentials {
+  baseUrl: string;
+  email: string;
+  token: string;
+}
+
+export interface JiraComment {
+  author?: { displayName?: string } | null;
+  created?: string;
+  body?: unknown;
+}
+
+export interface JiraIssue {
+  id: string;
+  key: string;
+  fields: {
+    summary?: string;
+    status?: { name?: string } | null;
+    resolution?: { name?: string } | null;
+    issuetype?: { name?: string } | null;
+    priority?: { name?: string } | null;
+    assignee?: { displayName?: string } | null;
+    labels?: string[];
+    description?: unknown;
+    updated?: string;
+    comment?: { comments?: JiraComment[]; total?: number } | null;
+  };
+}
+
+export class JiraError extends Error {
+  readonly status: number | null;
+  constructor(message: string, status: number | null = null) {
+    super(message);
+    this.name = 'JiraError';
+    this.status = status;
+  }
+}
+
+export const ISSUE_FIELDS = [
+  'summary', 'status', 'resolution', 'issuetype', 'priority', 'assignee',
+  'labels', 'description', 'updated', 'comment',
+];
+
+const PAGE_SIZE = 100;
+
+export function normalizeBaseUrl(raw: string): string {
+  const trimmed = raw.trim().replace(/\/+$/, '');
+  if (!trimmed) throw new JiraError('Say which Jira site to read: set JIRA_BASE_URL (for example https://yourteam.atlassian.net).');
+  const url = new URL(/^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`);
+  const loopback = url.hostname === 'localhost' || url.hostname === '127.0.0.1';
+  if (url.protocol !== 'https:' && !loopback) {
+    throw new JiraError('The Jira address must start with https://, so your token is not sent in the clear.');
+  }
+  return `${url.protocol}//${url.host}`;
+}
+
+export class JiraClient {
+  private readonly baseUrl: string;
+  private readonly authorization: string;
+  private readonly secrets: string[];
+
+  constructor(credentials: JiraCredentials, private readonly fetchImpl: typeof fetch = fetch) {
+    this.baseUrl = normalizeBaseUrl(credentials.baseUrl);
+    this.authorization = `Basic ${Buffer.from(`${credentials.email}:${credentials.token}`).toString('base64')}`;
+    this.secrets = secretsFor(credentials.email, credentials.token);
+  }
+
+  get site(): string {
+    return this.baseUrl;
+  }
+
+  /** Strips the credentials out of anything that is about to be shown or logged. */
+  clean(message: string): string {
+    return redact(message, this.secrets);
+  }
+
+  private async call(method: 'GET' | 'POST', path: string, body?: unknown): Promise<any> {
+    let response: Response;
+    try {
+      response = await this.fetchImpl(`${this.baseUrl}${path}`, {
+        method,
+        redirect: 'error',
+        headers: {
+          Authorization: this.authorization,
+          Accept: 'application/json',
+          ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        signal: AbortSignal.timeout(60_000),
+      });
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new JiraError(this.clean(`Could not reach ${this.baseUrl}: ${reason}`));
+    }
+    const raw = await response.text().catch(() => '');
+    if (!response.ok) throw new JiraError(this.clean(this.explain(response.status, raw)), response.status);
+    try {
+      return JSON.parse(raw);
+    } catch {
+      throw new JiraError(this.clean(`${this.baseUrl} did not answer with JSON. Check that the address is a Jira Cloud site.`), response.status);
+    }
+  }
+
+  private explain(status: number, raw: string): string {
+    if (status === 401) return 'Jira refused the email and API token (401). Check JIRA_EMAIL and JIRA_API_TOKEN.';
+    if (status === 403) return 'Jira says this account may not read that (403). Check its project permissions.';
+    if (status === 429) return 'Jira asked us to slow down (429). Run the import again in a minute; it skips what already arrived.';
+    let detail = '';
+    try {
+      const parsed = JSON.parse(raw) as { errorMessages?: string[]; errors?: Record<string, string> };
+      detail = [...(parsed.errorMessages ?? []), ...Object.values(parsed.errors ?? {})].join('; ');
+    } catch {
+      // A body that is not JSON adds nothing worth showing.
+    }
+    return `Jira answered ${status}${detail ? `: ${detail}` : '.'}`;
+  }
+
+  /** Pages through /rest/api/3/search/jql with nextPageToken until the list ends or `limit` is reached. */
+  async search(jql: string, limit?: number): Promise<JiraIssue[]> {
+    const issues: JiraIssue[] = [];
+    let nextPageToken: string | undefined;
+    for (;;) {
+      const want = limit === undefined ? PAGE_SIZE : Math.min(PAGE_SIZE, limit - issues.length);
+      const page = await this.call('POST', '/rest/api/3/search/jql', {
+        jql,
+        fields: ISSUE_FIELDS,
+        maxResults: want,
+        ...(nextPageToken ? { nextPageToken } : {}),
+      });
+      issues.push(...((page.issues ?? []) as JiraIssue[]));
+      nextPageToken = typeof page.nextPageToken === 'string' && page.nextPageToken ? page.nextPageToken : undefined;
+      if (!nextPageToken || page.isLast === true || (limit !== undefined && issues.length >= limit)) break;
+    }
+    return limit === undefined ? issues : issues.slice(0, limit);
+  }
+
+  /** The newest comments first. The search reply carries only the oldest page of a long thread. */
+  async newestComments(issue: JiraIssue, count: number): Promise<JiraComment[]> {
+    const inline = issue.fields.comment?.comments ?? [];
+    const total = issue.fields.comment?.total ?? inline.length;
+    if (total > inline.length) {
+      const page = await this.call('GET', `/rest/api/3/issue/${encodeURIComponent(issue.key)}/comment?orderBy=-created&maxResults=${count}`);
+      return ((page.comments ?? []) as JiraComment[]).slice(0, count);
+    }
+    return [...inline].sort((a, b) => String(b.created ?? '').localeCompare(String(a.created ?? ''))).slice(0, count);
+  }
+}

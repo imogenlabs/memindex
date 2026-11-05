@@ -1,0 +1,112 @@
+import type { JiraClient, JiraIssue } from './jira-client.js';
+import { COMMENTS_KEPT, buildNote, type JiraNote } from './note.js';
+import type { JiraImportState } from './state.js';
+
+/** Where notes go: the local worker or a MemIndex server. */
+export interface NoteSink {
+  save(note: JiraNote): Promise<{ id: string; duplicate: boolean }>;
+  remove(id: string): Promise<void>;
+}
+
+export interface JiraImportOptions {
+  projectKey: string;
+  limit?: number;
+  since?: string;
+  jql?: string;
+  dryRun: boolean;
+}
+
+export interface JiraImportResult {
+  found: number;
+  created: number;
+  updated: number;
+  unchanged: number;
+  failed: number;
+  dryRun: boolean;
+  /** Dry run: how many notes a real run would write (new plus changed). */
+  wouldWrite: number;
+  sample: JiraNote | null;
+  failures: Array<{ key: string; reason: string }>;
+}
+
+export function buildJql(options: Pick<JiraImportOptions, 'projectKey' | 'since' | 'jql'>): string {
+  if (options.jql) return options.jql;
+  const clauses = [`project = "${options.projectKey.replace(/"/g, '')}"`];
+  if (options.since) clauses.push(`updated >= "${options.since}"`);
+  return `${clauses.join(' AND ')} ORDER BY updated DESC`;
+}
+
+export function validateSince(value: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(`${value}T00:00:00Z`))) {
+    throw new Error('--since needs a date like 2026-01-31.');
+  }
+  return value;
+}
+
+const FAILURE_EXAMPLES = 5;
+
+export async function importJiraTickets(
+  jira: JiraClient,
+  sink: NoteSink | null,
+  state: JiraImportState,
+  options: JiraImportOptions,
+  onProgress?: (done: number, total: number) => void,
+): Promise<JiraImportResult> {
+  const issues = await jira.search(buildJql(options), options.limit);
+  const result: JiraImportResult = {
+    found: issues.length, created: 0, updated: 0, unchanged: 0, failed: 0,
+    dryRun: options.dryRun, wouldWrite: 0, sample: null, failures: [],
+  };
+  const fail = (key: string, error: unknown): void => {
+    result.failed++;
+    if (result.failures.length < FAILURE_EXAMPLES) {
+      result.failures.push({ key, reason: jira.clean(error instanceof Error ? error.message : String(error)) });
+    }
+  };
+
+  let done = 0;
+  for (const issue of issues) {
+    const known = state.get(issue.key);
+    const current = issue.fields.updated ?? '';
+    if (known && known.updated === current) {
+      result.unchanged++;
+    } else {
+      try {
+        const comments = await jira.newestComments(issue, COMMENTS_KEPT);
+        const note = buildNote(issue, jira.site, comments);
+        if (options.dryRun || !sink) {
+          result.wouldWrite++;
+          if (known) result.updated++; else result.created++;
+          result.sample ??= note;
+        } else {
+          await writeTicket(sink, state, issue, note, known?.id);
+          if (known) result.updated++; else result.created++;
+        }
+      } catch (error) {
+        if (error instanceof SinkRefusedError) throw error;
+        fail(issue.key, error);
+      }
+    }
+    onProgress?.(++done, issues.length);
+  }
+  return result;
+}
+
+/** The sink turned our key away; every further note would fail the same way. */
+export class SinkRefusedError extends Error {}
+
+async function writeTicket(sink: NoteSink, state: JiraImportState, issue: JiraIssue, note: JiraNote, previousId?: string): Promise<void> {
+  if (previousId) {
+    await sink.remove(previousId);
+    state.forget(issue.key);
+  }
+  let saved = await sink.save(note);
+  if (saved.duplicate) {
+    // A note for this ticket already exists but this machine had no record of it
+    // (the state file was lost). Replace it so the text is current and nothing doubles.
+    await sink.remove(saved.id);
+    saved = await sink.save(note);
+    if (saved.duplicate) throw new Error('an older note for this ticket could not be replaced');
+  }
+  state.set(issue.key, { id: saved.id, updated: issue.fields.updated ?? '' });
+}
