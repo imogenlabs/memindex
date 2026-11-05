@@ -149,7 +149,8 @@ export const contextHandler: EventHandler = {
         workerOutageNotice = await consumeWorkerOutageNotice(input.sessionId);
       }
     }
-    const saveWarning = await sessionStartSaveWarning(DATA_DIR, probeHostFor(settings.MEMINDEX_WORKER_HOST), port);
+    // Hosting installs have no local worker to ask.
+    const saveWarning = serverRuntime ? null : await sessionStartSaveWarning(DATA_DIR, probeHostFor(settings.MEMINDEX_WORKER_HOST), port);
     if (isWorkerFallback(contextResult)) {
       const outageNotice = await consumeWorkerOutageNotice(input.sessionId);
       const notice = [saveWarning, outageNotice].filter(Boolean).join('\n\n');
