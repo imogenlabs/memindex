@@ -12,11 +12,11 @@ const oneLine = (value: string): string => clean(value).replace(/\s+/g, ' ').tri
 const isBot = (comment: ReviewComment): boolean =>
   comment.author?.__typename === 'Bot' || /\[bot\]$/i.test(comment.author?.login ?? '');
 
-/** A review thread that settled something: a person took part, and it was either resolved or answered. Open questions and bot chatter nobody replied to are not rulings. */
+/** A review thread that settled something: a person took part, and it was either resolved or answered by a person. Open questions and bot chatter nobody replied to are not rulings. */
 export function isRuling(thread: ReviewThread): boolean {
   const comments = thread.comments.nodes;
   if (!thread.path || !comments.some(comment => !isBot(comment))) return false;
-  if (!thread.isResolved && comments.length < 2) return false;
+  if (!thread.isResolved && !comments.slice(1).some(comment => !isBot(comment))) return false;
   return comments.map(comment => comment.body ?? '').join(' ').trim().length >= MIN_TEXT;
 }
 
@@ -46,6 +46,8 @@ function block(comment: ReviewComment): string {
   return `${who}${isBot(comment) ? ' (bot)' : ''}, ${when}:\n${quoted(comment.body || '(empty)')}`;
 }
 
+export const reviewFingerprint = (repo: string, threadId: string): string => `github-review:${repo.toLowerCase()}:${threadId}`;
+
 /** When the thread last changed or was settled; a change here means the note is rewritten. */
 export function versionOf(thread: ReviewThread): string {
   const latest = thread.comments.nodes.map(comment => comment.updatedAt ?? comment.createdAt ?? '').sort().pop() ?? '';
@@ -53,7 +55,9 @@ export function versionOf(thread: ReviewThread): string {
 }
 
 export function buildReviewNote(repo: string, project: string, pr: PullRequestThreads, thread: ReviewThread): ImportNote {
-  const comments = thread.comments.nodes.slice(0, COMMENTS_KEPT);
+  const all = thread.comments.nodes;
+  // The opening comment and the newest replies: the end of a long discussion is where it was settled.
+  const comments = all.length <= COMMENTS_KEPT ? all : [all[0], ...all.slice(-(COMMENTS_KEPT - 1))];
   const [first, ...rest] = comments;
   const path = thread.path ?? '';
   const shortPath = path.length > PATH_MAX ? `...${path.slice(-(PATH_MAX - 3))}` : path;
@@ -74,7 +78,7 @@ export function buildReviewNote(repo: string, project: string, pr: PullRequestTh
     `What the reviewer raised:\n${block(first)}`,
   ];
   if (rest.length > 0) sections.push(`How it was settled:\n${rest.map(block).join('\n\n')}`);
-  if (thread.comments.nodes.length > comments.length) sections.push(`(${thread.comments.nodes.length - comments.length} later comments are not copied. See the link above.)`);
+  if (all.length > comments.length) sections.push(`(${all.length - comments.length} comments in the middle are not copied. See the link above.)`);
   return {
     title,
     text: sections.join('\n\n'),
@@ -90,7 +94,7 @@ export function buildReviewNote(repo: string, project: string, pr: PullRequestTh
       file: path,
       threadUrl: first.url ?? pr.url,
       resolved: thread.isResolved,
-      sourceFingerprint: `github-review:${repo.toLowerCase()}:${thread.id}`,
+      sourceFingerprint: reviewFingerprint(repo, thread.id),
       sourceVersion: versionOf(thread),
     },
   };

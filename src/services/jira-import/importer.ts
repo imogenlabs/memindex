@@ -15,7 +15,7 @@ export interface WriteOutcome {
 export interface NoteSink {
   write(note: JiraNote, previous?: ImportedTicket): Promise<WriteOutcome>;
   /** Of these recorded notes, the ticket keys whose note is gone or is not that ticket's note any more. */
-  verify?(recorded: Array<{ key: string; id: string; area: string; titlePrefix: string }>): Promise<Set<string>>;
+  verify?(recorded: Array<{ key: string; id: string; area: string; titlePrefix: string; fingerprint?: string }>): Promise<Set<string>>;
   /** Deletes a superseded note. True when it is gone. */
   retire?(id: string): Promise<boolean>;
 }

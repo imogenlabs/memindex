@@ -54,17 +54,28 @@ export function workerSink(request: WorkerRequest = defaultWorkerRequest): NoteS
         const response = await post('/api/observations/batch', { ids: chunk.map(entry => Number(entry.id)) });
         if (response.status === 401 || response.status === 403) throw new SinkRefusedError(`The worker refused the request (${response.status}).`);
         if (!response.ok) throw new Error(`the worker could not check earlier notes (${response.status})`);
-        const rows = (await response.json()) as Array<{ id: number | string; project?: string; title?: string }>;
+        const rows = (await response.json()) as Array<{ id: number | string; project?: string; title?: string; metadata?: string | null }>;
         const byId = new Map(rows.map(row => [String(row.id), row]));
         for (const entry of chunk) {
           const row = byId.get(entry.id);
           // After a restore or reset, ids point at other notes (or none). Only this ticket's own note counts.
-          if (!row || row.project !== entry.area || !String(row.title ?? '').startsWith(entry.titlePrefix)) bad.add(entry.key);
+          if (!row || row.project !== entry.area || !String(row.title ?? '').startsWith(entry.titlePrefix)
+            || (entry.fingerprint !== undefined && fingerprintOf(row.metadata) !== entry.fingerprint)) bad.add(entry.key);
         }
       }
       return bad;
     },
   };
+}
+
+/** The source fingerprint a stored note carries in its metadata, or undefined. */
+function fingerprintOf(metadata: string | null | undefined): string | undefined {
+  try {
+    const fingerprint = (JSON.parse(metadata ?? '{}') as { sourceFingerprint?: unknown }).sourceFingerprint;
+    return typeof fingerprint === 'string' ? fingerprint : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 const MAX_ATTEMPTS = 4;
@@ -105,7 +116,7 @@ type ServerApi = Pick<ServerClient, 'addObservation' | 'deleteObservation' | 'up
  * Each strips what it does not know.
  */
 export function serverNoteFields(note: JiraNote): Record<string, unknown> {
-  return { type: note.type ?? 'discovery', text: note.text, narrative: note.text, title: note.title };
+  return { type: note.type ?? 'discovery', text: note.text, narrative: note.text, title: note.title, ...(note.files?.length ? { filesModified: note.files } : {}) };
 }
 
 /**
@@ -118,7 +129,7 @@ export function serverSink(client: ServerApi, projectId: string): NoteSink {
     async write(note, previous): Promise<WriteOutcome> {
       if (previous) {
         // Fall back to store-then-delete only when the server has no PATCH or no such note; a refused key stops the run and any other failure keeps the note as it is.
-        const edited = await withRetry(() => client.updateObservation(previous.id, { title: note.title, text: note.text, narrative: note.text, metadata: note.metadata })).then(() => true, error => {
+        const edited = await withRetry(() => client.updateObservation(previous.id, { title: note.title, text: note.text, narrative: note.text, metadata: note.metadata, ...(note.type ? { type: note.type } : {}), ...(note.files?.length ? { filesModified: note.files } : {}) })).then(() => true, error => {
           if (error instanceof SinkRefusedError) throw error;
           // No PATCH route, or no such note: replace it. Any other failure leaves the note untouched.
           if (error instanceof ServerClientError && [404, 405, 501].includes(error.status ?? 0)) return false;

@@ -2,7 +2,7 @@ import { CONFIRM_ABOVE, ImportDeclinedError, retireSuperseded, SinkRefusedError,
 import type { ImportNote } from '../jira-import/note.js';
 import type { JiraImportState } from '../jira-import/state.js';
 import type { GitHubClient, PullRequestThreads, ReviewThread } from './github-client.js';
-import { buildReviewNote, isRuling, versionOf } from './note.js';
+import { buildReviewNote, isRuling, reviewFingerprint, versionOf } from './note.js';
 
 export interface ReviewImportOptions {
   owner: string;
@@ -72,7 +72,7 @@ export async function importReviewRulings(
     const currentIds = new Set(current.map(item => item.thread.id));
     const doubted = new Set<string>();
     if (sink?.verify && !options.dryRun && current.length > 0) {
-      const bad = await sink.verify(current.map(item => ({ key: item.thread.id, id: state.get(item.thread.id)!.id, area: options.project, titlePrefix: 'Review ruling on ' })));
+      const bad = await sink.verify(current.map(item => ({ key: item.thread.id, id: state.get(item.thread.id)!.id, area: options.project, titlePrefix: 'Review ruling on ', fingerprint: reviewFingerprint(repo, item.thread.id) })));
       for (const id of bad) doubted.add(id);
     }
     const todo = found.filter(item => !currentIds.has(item.thread.id) || doubted.has(item.thread.id));

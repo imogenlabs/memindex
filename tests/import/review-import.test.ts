@@ -6,7 +6,7 @@ import { removeTree } from '../../src/shared/safe-remove.js';
 import { ImportDeclinedError, type NoteSink, type WriteOutcome } from '../../src/services/jira-import/importer.js';
 import type { ImportNote } from '../../src/services/jira-import/note.js';
 import { JiraImportState } from '../../src/services/jira-import/state.js';
-import { workerSink } from '../../src/services/jira-import/sinks.js';
+import { serverSink, workerSink } from '../../src/services/jira-import/sinks.js';
 import { GitHubClient, GitHubError, parseRepo, readGitHubToken } from '../../src/services/review-import/github-client.js';
 import { importReviewRulings } from '../../src/services/review-import/importer.js';
 import { buildReviewNote, isRuling, ruleOf, versionOf } from '../../src/services/review-import/note.js';
@@ -58,6 +58,11 @@ describe('what counts as a ruling', () => {
     expect(isRuling(ANSWERED)).toBe(true);
     expect(isRuling(RESOLVED)).toBe(true);
   });
+  it('needs a person to have answered an unresolved thread, not a bot', () => {
+    const botReply = { ...OPEN_QUESTION, comments: { nodes: [...OPEN_QUESTION.comments.nodes, { ...ANSWERED.comments.nodes[0] }] } };
+    expect(isRuling(botReply)).toBe(false);
+    expect(isRuling({ ...botReply, isResolved: true })).toBe(true);
+  });
   it('ignores a resolved thread with nothing in it', () => {
     expect(isRuling({ ...RESOLVED, comments: { nodes: [{ ...RESOLVED.comments.nodes[0], body: 'lgtm' }] } })).toBe(false);
   });
@@ -79,6 +84,14 @@ describe('the note', () => {
     expect(note.text).toContain('How it was settled:\nsmashingtags, 2026-11-05:\n> Never cache a panel');
     expect(note.text).toContain('Link: https://github.com/imogenlabs/memindex/pull/182#discussion_r2');
     expect(note.metadata).toMatchObject({ source: 'github-review', untrusted: true, project: REPO, pullRequest: 182, sourceFingerprint: `github-review:${REPO}:PRRT_answered` });
+  });
+  it('keeps the opening comment and the newest replies of a long discussion', () => {
+    const talk = Array.from({ length: 12 }, (_, i) => ({ ...ANSWERED.comments.nodes[1], url: `u${i}`, body: `comment number ${i} in a long debate`, createdAt: `2026-11-${String(i + 1).padStart(2, '0')}T00:00:00Z` }));
+    const note = buildReviewNote(REPO, REPO, pr, { ...ANSWERED, comments: { nodes: talk } });
+    expect(note.text).toContain('comment number 0 ');
+    expect(note.text).toContain('comment number 11 ');
+    expect(note.text).not.toContain('comment number 2 ');
+    expect(note.text).toContain('5 comments in the middle are not copied');
   });
   it('changes its version when the thread gets a new reply or is resolved', () => {
     const more = { ...ANSWERED, comments: { nodes: [...ANSWERED.comments.nodes, { ...ANSWERED.comments.nodes[1], updatedAt: '2026-11-06T00:00:00Z' }] } };
@@ -133,11 +146,22 @@ describe('the GitHub client', () => {
     expect(recent).toEqual([182]);
   });
   it('fetches the rest of a pull request with more than a page of threads', async () => {
-    const { client } = fakeGitHub(({ query }) => query.includes('node(id')
+    const { client } = fakeGitHub(({ query }) => query.includes('... on PullRequest {')
       ? json({ data: { node: { reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [EXTRA_THREAD] } } } })
       : json(prsPage([PR_182([RESOLVED], true)], false)));
     const [pr] = await (async () => { const out = []; for await (const p of client.pullRequests('o', 'n')) out.push(p); return out; })();
     expect(pr.threads.map(t => t.id)).toEqual(['PRRT_resolved', 'PRRT_extra']);
+  });
+  it('fetches the rest of a long thread, so a late answer is not missed', async () => {
+    const late = { url: 'u9', body: 'Settled: always paginate. Done in the next commit.', createdAt: '2026-11-06T00:00:00Z', updatedAt: '2026-11-06T00:00:00Z', author: { login: 'smashingtags', __typename: 'User' } };
+    const long = { ...BOT_ONLY_OPEN, comments: { pageInfo: { hasNextPage: true, endCursor: 'C1' }, nodes: [...BOT_ONLY_OPEN.comments.nodes] } };
+    const { client, calls } = fakeGitHub(({ query }) => query.includes('PullRequestReviewThread')
+      ? json({ data: { node: { comments: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [late] } } } })
+      : json(prsPage([PR_182([long])], false)));
+    const [pr] = await (async () => { const out = []; for await (const p of client.pullRequests('o', 'n')) out.push(p); return out; })();
+    expect(pr.threads[0].comments.nodes.map(c => c.url)).toEqual([BOT_ONLY_OPEN.comments.nodes[0].url, 'u9']);
+    expect(calls[1].body.variables).toEqual({ id: 'PRRT_bot_only', after: 'C1' });
+    expect(isRuling(pr.threads[0])).toBe(true);
   });
   it('waits and retries when GitHub says slow down, and explains a refused token', async () => {
     let tries = 0;
@@ -214,6 +238,39 @@ describe('the worker sink', () => {
     const sink = workerSink(async (_path, init) => { sent = JSON.parse(String(init.body)); return json({ id: 7, success: true }); });
     await sink.write(buildReviewNote(REPO, REPO, { id: 'p', number: 1, title: 't', url: 'u', updatedAt: '2026-11-05T00:00:00Z', threads: [] }, RESOLVED));
     expect(sent).toMatchObject({ type: 'decision', files: ['src/servers/mcp-server.ts'], upsert: true, project: REPO });
+  });
+});
+
+describe('the hosted sink', () => {
+  it('sends the kind and the file to the server when it stores or edits a ruling', async () => {
+    const added: any[] = [];
+    const patched: any[] = [];
+    const api = {
+      addObservation: mock(async (input: any) => { added.push(input); return { memory: { id: 'm1' } } as any; }),
+      updateObservation: mock(async (_id: string, fields: any) => { patched.push(fields); }),
+      deleteObservation: mock(async () => {}),
+    };
+    const sink = serverSink(api as any, 'proj');
+    const note = buildReviewNote(REPO, REPO, { id: 'p', number: 1, title: 't', url: 'u', updatedAt: '2026-11-05T00:00:00Z', threads: [] }, RESOLVED);
+    await sink.write(note);
+    expect(added[0].fields).toMatchObject({ type: 'decision', filesModified: ['src/servers/mcp-server.ts'] });
+    await sink.write(note, { id: 'm1', updated: 'x' });
+    expect(patched[0]).toMatchObject({ type: 'decision', filesModified: ['src/servers/mcp-server.ts'] });
+  });
+});
+
+describe('checking earlier notes', () => {
+  it('knows one ruling from another by its source, not only by its title', async () => {
+    const meta = (thread: string) => JSON.stringify({ sourceFingerprint: `github-review:${REPO}:${thread}` });
+    const sink = workerSink(async () => json([
+      { id: 1, project: 'p', title: 'Review ruling on a.ts: x (PR #1)', metadata: meta('PRRT_one') },
+      { id: 2, project: 'p', title: 'Review ruling on b.ts: y (PR #2)', metadata: meta('PRRT_other') },
+    ]));
+    const bad = await sink.verify!([
+      { key: 'PRRT_one', id: '1', area: 'p', titlePrefix: 'Review ruling on ', fingerprint: `github-review:${REPO}:PRRT_one` },
+      { key: 'PRRT_two', id: '2', area: 'p', titlePrefix: 'Review ruling on ', fingerprint: `github-review:${REPO}:PRRT_two` },
+    ]);
+    expect([...bad]).toEqual(['PRRT_two']);
   });
 });
 

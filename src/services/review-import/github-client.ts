@@ -20,7 +20,7 @@ export interface ReviewThread {
   line?: number | null;
   originalLine?: number | null;
   resolvedBy?: { login?: string } | null;
-  comments: { nodes: ReviewComment[] };
+  comments: { nodes: ReviewComment[]; pageInfo?: { hasNextPage: boolean; endCursor: string | null } };
 }
 
 export interface PullRequestThreads {
@@ -68,13 +68,16 @@ export async function readGitHubToken(
 
 const PAGE_PRS = 25;
 const PAGE_THREADS = 100;
+const PAGE_COMMENTS = 30;
 const MAX_ATTEMPTS = 5;
 const MAX_WAIT_MS = 10 * 60_000;
 const ENDPOINT = 'https://api.github.com/graphql';
 
+const COMMENT_FIELDS = 'url body createdAt updatedAt author { login __typename }';
+
 const THREAD_FIELDS = `pageInfo { hasNextPage endCursor }
   nodes { id isResolved isOutdated path line originalLine resolvedBy { login }
-    comments(first: 30) { nodes { url body createdAt updatedAt author { login __typename } } } }`;
+    comments(first: ${PAGE_COMMENTS}) { pageInfo { hasNextPage endCursor } nodes { ${COMMENT_FIELDS} } } }`;
 
 const PRS_QUERY = `query($owner: String!, $name: String!, $after: String) {
   repository(owner: $owner, name: $name) {
@@ -87,6 +90,10 @@ const PRS_QUERY = `query($owner: String!, $name: String!, $after: String) {
 
 const MORE_THREADS_QUERY = `query($id: ID!, $after: String) {
   node(id: $id) { ... on PullRequest { reviewThreads(first: ${PAGE_THREADS}, after: $after) { ${THREAD_FIELDS} } } }
+}`;
+
+const MORE_COMMENTS_QUERY = `query($id: ID!, $after: String) {
+  node(id: $id) { ... on PullRequestReviewThread { comments(first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { ${COMMENT_FIELDS} } } } }
 }`;
 
 export interface GitHubClientOptions {
@@ -152,6 +159,18 @@ export class GitHubClient {
     return body.data;
   }
 
+  /** A long thread arrives 30 comments at a time; the answer is usually in the last ones. */
+  private async allComments(thread: ReviewThread): Promise<void> {
+    let more = thread.comments.pageInfo;
+    while (more?.hasNextPage) {
+      const next = await this.call(MORE_COMMENTS_QUERY, { id: thread.id, after: more.endCursor });
+      const page = next?.node?.comments;
+      if (!page) throw new GitHubError('GitHub did not return the rest of a review thread.');
+      thread.comments.nodes.push(...page.nodes);
+      more = page.pageInfo;
+    }
+  }
+
   /**
    * Pull requests newest-updated first, each with its review threads. `since` (a date) stops
    * the walk at the first pull request not touched since.
@@ -171,6 +190,7 @@ export class GitHubClient {
           threads.push(...next.node.reviewThreads.nodes);
           more = next.node.reviewThreads.pageInfo;
         }
+        for (const thread of threads) await this.allComments(thread);
         yield { id: pr.id, number: pr.number, title: pr.title, url: pr.url, updatedAt: pr.updatedAt, threads };
       }
       if (!page.pageInfo.hasNextPage) return;
