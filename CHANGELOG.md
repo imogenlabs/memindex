@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- A "Built with MemIndex" issue form, so people can suggest their project for the Built with MemIndex page on memindex.ai.
+
 ## [1.3.0] — Memory that knows your branch, pins, and Jira import
 
 ### Added
