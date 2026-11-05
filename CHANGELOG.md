@@ -4,6 +4,7 @@
 
 ### Added
 
+- `npx memindex distill` reads the decisions and fixes your memory keeps repeating and suggests rules for CLAUDE.md (and AGENTS.md where you have one) and skill files for procedures you keep following. Each suggestion names the notes it came from. It writes nothing until you approve each item with `--apply`, and only inside one marked section.
 - A "Built with MemIndex" issue form, so people can suggest their project for the Built with MemIndex page on memindex.ai.
 
 ## [1.3.0] — Memory that knows your branch, pins, and Jira import

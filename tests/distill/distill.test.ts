@@ -1,0 +1,140 @@
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import { removeTree } from '../../src/shared/safe-remove.js';
+import { applyProposals, DistillWriteError, ruleLine, SECTION_END, SECTION_START, spliceSection } from '../../src/services/distill/apply.js';
+import { groupByNearest, groupByWords, type DistillNote } from '../../src/services/distill/group.js';
+import { buildProposals, extractSteps } from '../../src/services/distill/propose.js';
+import { runDistill, parseDistillArgs } from '../../src/npx-cli/commands/distill.js';
+import type { DistillSource } from '../../src/services/distill/sources.js';
+
+const note = (id: number, type: string, title: string, text = '', epoch = id): DistillNote => ({ id: String(id), type, title, text, epoch });
+
+const NOTES = [
+  note(1, 'decision', 'Decision: store money as integer cents', 'Floats drifted in the invoice totals, so cents are integers.'),
+  note(2, 'decision', 'Keep money in integer cents', 'Invoice totals drifted with floats; integers fix it.'),
+  note(3, 'bugfix', 'Totals were off by a cent: use integer cents', 'Rounding with floats broke totals.'),
+  note(4, 'decision', 'Use tabs in the Makefile', 'Make needs tabs.'),
+  note(5, 'discovery', 'Not a decision', 'one-off'),
+];
+
+describe('grouping', () => {
+  it('needs the notes to be near each other both ways', () => {
+    const nearest = new Map([['1', ['2', '3']], ['2', ['1', '3']], ['3', ['1', '2']], ['4', ['1']]]);
+    expect(groupByNearest(['1', '2', '3', '4'], nearest)).toEqual([['1', '2', '3']]);
+  });
+  it('does not group by one-way nearness', () => {
+    const nearest = new Map([['1', ['2', '3']], ['2', []], ['3', []]]);
+    expect(groupByNearest(['1', '2', '3'], nearest)).toEqual([]);
+  });
+  it('groups by shared words for hosting', () => {
+    expect(groupByWords(NOTES.slice(0, 4))).toEqual([['1', '2', '3']]);
+  });
+});
+
+describe('proposals', () => {
+  const byId = new Map(NOTES.map(n => [n.id, n]));
+  it('words a rule from the oldest note and cites every note', () => {
+    const [rule] = buildProposals([['3', '1', '2']], byId, 3);
+    expect(rule).toMatchObject({ kind: 'rule', key: 'note-1', rule: 'store money as integer cents', noteIds: ['1', '2', '3'] });
+    expect(ruleLine(rule as never)).toBe('- store money as integer cents. (from notes #1, #2, #3) <!-- distill:note-1 -->');
+  });
+  it('proposes nothing for fewer notes than the minimum', () => {
+    expect(buildProposals([['1', '2']], byId, 3)).toEqual([]);
+  });
+  it('turns repeated numbered procedures into a skill', () => {
+    const steps = '1. Bump the version\n2. Run the release script\n3. Tag the commit';
+    const procedure = [10, 11, 12].map(id => note(id, 'change', 'Cut a release', steps));
+    const [skill] = buildProposals([['10', '11', '12']], new Map(procedure.map(n => [n.id, n])), 3);
+    expect(skill).toMatchObject({ kind: 'skill', name: 'cut-a-release', steps: ['Bump the version', 'Run the release script', 'Tag the commit'] });
+  });
+  it('ignores a list shorter than three steps', () => {
+    expect(extractSteps('1. one\n2. two')).toEqual([]);
+  });
+});
+
+describe('the marked section', () => {
+  const lines = ['- a rule. (from notes #1, #2, #3) <!-- distill:note-1 -->'];
+  it('appends a section to a file that has none and keeps the text before it', () => {
+    const out = spliceSection('# Mine\nkeep this\n', lines);
+    expect(out.startsWith('# Mine\nkeep this\n\n')).toBe(true);
+    expect(out).toContain(SECTION_START);
+    expect(out).toContain(lines[0]);
+  });
+  it('adds inside an existing section and leaves everything outside byte for byte', () => {
+    const before = `top\n\n${SECTION_START}\n## Project rules from memory\n- old <!-- distill:note-9 -->\n${SECTION_END}\n\nbottom line\n`;
+    const out = spliceSection(before, lines);
+    expect(out.slice(0, before.indexOf(SECTION_END))).toBe(before.slice(0, before.indexOf(SECTION_END)));
+    expect(out.endsWith(`${SECTION_END}\n\nbottom line\n`)).toBe(true);
+    expect(out.startsWith('top\n\n')).toBe(true);
+    expect(out).toContain('- old <!-- distill:note-9 -->\n- a rule.');
+  });
+  it('keeps CRLF files CRLF', () => {
+    expect(spliceSection('a\r\nb\r\n', lines)).toContain(`${SECTION_START}\r\n`);
+  });
+  it('refuses damaged markers', () => {
+    expect(() => spliceSection(`x\n${SECTION_START}\n`, lines)).toThrow(DistillWriteError);
+    expect(() => spliceSection(`${SECTION_END}\n${SECTION_START}\n`, lines)).toThrow(DistillWriteError);
+  });
+});
+
+describe('writing', () => {
+  let root: string;
+  beforeEach(() => { root = mkdtempSync(join(tmpdir(), 'memindex-distill-')); });
+  afterEach(() => removeTree(root, tmpdir()));
+  const rule = { kind: 'rule' as const, key: 'note-1', noteIds: ['1', '2', '3'], rule: 'store money as integer cents' };
+  const skill = { kind: 'skill' as const, key: 'note-10', noteIds: ['10', '11', '12'], name: 'cut-a-release', description: 'Cut a release', steps: ['a', 'b', 'c'] };
+
+  it('writes CLAUDE.md, AGENTS.md only when present, and is idempotent', () => {
+    writeFileSync(join(root, 'CLAUDE.md'), '# Mine\n');
+    const first = applyProposals(root, [rule], ['CLAUDE.md']);
+    expect(first.rulesAdded).toEqual(['note-1']);
+    const once = readFileSync(join(root, 'CLAUDE.md'), 'utf8');
+    const second = applyProposals(root, [rule], ['CLAUDE.md']);
+    expect(second.alreadyThere).toEqual(['note-1']);
+    expect(readFileSync(join(root, 'CLAUDE.md'), 'utf8')).toBe(once);
+  });
+  it('writes a skill once and never overwrites it', () => {
+    expect(applyProposals(root, [skill], ['CLAUDE.md']).skillsWritten).toEqual(['.claude/skills/cut-a-release/SKILL.md']);
+    const file = join(root, '.claude/skills/cut-a-release/SKILL.md');
+    writeFileSync(file, 'mine');
+    expect(applyProposals(root, [skill], ['CLAUDE.md']).skillsSkipped).toEqual(['.claude/skills/cut-a-release/SKILL.md']);
+    expect(readFileSync(file, 'utf8')).toBe('mine');
+  });
+});
+
+describe('the command', () => {
+  let root: string;
+  beforeEach(() => { root = mkdtempSync(join(tmpdir(), 'memindex-distill-cmd-')); mkdirSync(root, { recursive: true }); });
+  afterEach(() => removeTree(root, tmpdir()));
+  const source: DistillSource = {
+    label: 'this machine', grouping: 'by test', load: async () => NOTES, group: async () => [['1', '2', '3']],
+  };
+  const run = async (argv: string[]) => {
+    const out: string[] = [];
+    await runDistill(parseDistillArgs(argv), source, 'demo', root, line => out.push(line ?? ''));
+    return out.join('\n');
+  };
+
+  it('writes nothing without --apply, and shows the notes each line came from', async () => {
+    const out = await run([]);
+    expect(out).toContain('from notes #1, #2, #3');
+    expect(out).toContain('Nothing was written');
+    expect(() => readFileSync(join(root, 'CLAUDE.md'))).toThrow();
+  });
+  it('writes only the chosen items', async () => {
+    await run(['--apply', '--only', '1']);
+    expect(readFileSync(join(root, 'CLAUDE.md'), 'utf8')).toContain('store money as integer cents');
+  });
+  it('refuses to guess without a keyboard', async () => {
+    await expect(run(['--apply'])).rejects.toThrow('no keyboard');
+  });
+  it('rejects an item number that does not exist', async () => {
+    await expect(run(['--apply', '--only', '4'])).rejects.toThrow('no item 4');
+  });
+  it('says nothing new on a second run', async () => {
+    await run(['--apply', '--yes']);
+    expect(await run([])).toContain('already written down');
+  });
+});
