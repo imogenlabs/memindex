@@ -89,7 +89,7 @@ function rewriteInPlace(
     type: 'discovery', title, subtitle: 'Manual memory', facts: [] as string[], narrative: text, concepts: [] as string[],
     files_read: [] as string[], files_modified: [] as string[],
   };
-  dbManager.getChromaSync()?.syncObservation(existing.id, existing.memory_session_id, project, observation, 0, existing.created_at_epoch, undefined, true).catch(error => {
+  dbManager.getChromaSync()?.syncObservation(existing.id, existing.memory_session_id, project, observation, 0, existing.created_at_epoch, platform, true).catch(error => {
     logger.error('CHROMA', 'Manual memory re-sync failed', { id: existing.id }, error as Error);
   });
   return { success: true, id: existing.id, title, project, updated: true, message: `Memory #${existing.id} rewritten` };
