@@ -111,6 +111,7 @@ export function formatJiraReport(result: JiraImportResult, area: string, label: 
   } else {
     lines.push(`Found ${result.found} ticket${result.found === 1 ? '' : 's'}. Saved to ${label}: ${result.created} new, ${result.updated} updated, ${result.unchanged} unchanged${result.failed ? `, ${result.failed} failed` : ''}.`);
   }
+  if (result.found === 0) lines.push('No tickets matched. Check the project key, and that this Jira account can see the project.');
   for (const failure of result.failures) lines.push(`  ${failure.key}: ${failure.reason}`);
   return lines;
 }

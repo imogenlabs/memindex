@@ -52,6 +52,7 @@ export async function importJiraTickets(
   options: JiraImportOptions,
   onProgress?: (done: number, total: number) => void,
 ): Promise<JiraImportResult> {
+  await jira.checkLogin();
   const issues = await jira.search(buildJql(options), options.limit);
   const result: JiraImportResult = {
     found: issues.length, created: 0, updated: 0, unchanged: 0, failed: 0,

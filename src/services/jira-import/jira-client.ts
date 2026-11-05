@@ -117,6 +117,14 @@ export class JiraClient {
     return `Jira answered ${status}${detail ? `: ${detail}` : '.'}`;
   }
 
+  /**
+   * Jira answers a search with a wrong token as if nobody were logged in: 200 and no tickets.
+   * Asking who we are first turns that into a clear 401.
+   */
+  async checkLogin(): Promise<void> {
+    await this.call('GET', '/rest/api/3/myself');
+  }
+
   /** Pages through /rest/api/3/search/jql with nextPageToken until the list ends or `limit` is reached. */
   async search(jql: string, limit?: number): Promise<JiraIssue[]> {
     const issues: JiraIssue[] = [];

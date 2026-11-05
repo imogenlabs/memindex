@@ -216,6 +216,14 @@ describe('the token stays secret', () => {
     expect((failure as JiraError).message).not.toContain(TOKEN);
   });
 
+  it('checks the login before searching, because a wrong token otherwise looks like an empty project', async () => {
+    const { client, calls } = fakeJira(url => (url.endsWith('/myself') ? json({}, 401) : json({ issues: [], isLast: true })));
+    const { sink } = memorySink();
+    const error = await importJiraTickets(client, sink, JiraImportState.open(dataDir, 'worker|x'), { projectKey: 'DEMO', dryRun: false }).catch(e => e as JiraError);
+    expect((error as JiraError).message).toContain('401');
+    expect(calls.map(c => c.url)).toEqual([`${SITE}/rest/api/3/myself`]);
+  });
+
   it('explains a refused login without the token', async () => {
     const { client } = fakeJira(() => json({}, 401));
     const error = await client.search('x').catch(e => e as JiraError);
