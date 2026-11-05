@@ -98,15 +98,22 @@ export class SinkRefusedError extends Error {}
 async function writeTicket(sink: NoteSink, state: JiraImportState, issue: JiraIssue, note: JiraNote, previousId?: string): Promise<void> {
   if (previousId) {
     await sink.remove(previousId);
+    // Forgotten now, so if the save below fails the next run writes the ticket again.
     state.forget(issue.key);
   }
-  let saved = await sink.save(note);
-  if (saved.duplicate) {
-    // A note for this ticket already exists but this machine had no record of it
-    // (the state file was lost). Replace it so the text is current and nothing doubles.
-    await sink.remove(saved.id);
-    saved = await sink.save(note);
-    if (saved.duplicate) throw new Error('an older note for this ticket could not be replaced');
+  try {
+    let saved = await sink.save(note);
+    if (saved.duplicate) {
+      // A note for this ticket already exists but this machine had no record of it
+      // (the state file was lost). Replace it so the text is current and nothing doubles.
+      await sink.remove(saved.id);
+      saved = await sink.save(note);
+      if (saved.duplicate) throw new Error('an older note for this ticket is still there after asking to remove it');
+    }
+    state.set(issue.key, { id: saved.id, updated: issue.fields.updated ?? '' });
+  } catch (error) {
+    if (error instanceof SinkRefusedError || !previousId) throw error;
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(`${reason} (the earlier note was already removed; run the import again to write it)`);
   }
-  state.set(issue.key, { id: saved.id, updated: issue.fields.updated ?? '' });
 }
