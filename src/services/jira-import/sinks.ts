@@ -31,6 +31,7 @@ export function workerSink(request: WorkerRequest = defaultWorkerRequest): NoteS
     async write(note: JiraNote): Promise<WriteOutcome> {
       const response = await post('/api/memory/save', {
         text: note.text, title: note.title, project: note.metadata.project, metadata: note.metadata, upsert: true,
+        ...(note.type ? { type: note.type } : {}), ...(note.files?.length ? { files: note.files } : {}),
       });
       if (response.status === 401 || response.status === 403) {
         throw new SinkRefusedError(`The worker refused the write (${response.status}).`);
@@ -58,7 +59,7 @@ export function workerSink(request: WorkerRequest = defaultWorkerRequest): NoteS
         for (const entry of chunk) {
           const row = byId.get(entry.id);
           // After a restore or reset, ids point at other notes (or none). Only this ticket's own note counts.
-          if (!row || row.project !== entry.area || !String(row.title ?? '').startsWith(`${entry.key}:`)) bad.add(entry.key);
+          if (!row || row.project !== entry.area || !String(row.title ?? '').startsWith(entry.titlePrefix)) bad.add(entry.key);
         }
       }
       return bad;
@@ -104,7 +105,7 @@ type ServerApi = Pick<ServerClient, 'addObservation' | 'deleteObservation' | 'up
  * Each strips what it does not know.
  */
 export function serverNoteFields(note: JiraNote): Record<string, unknown> {
-  return { type: 'discovery', text: note.text, narrative: note.text, title: note.title };
+  return { type: note.type ?? 'discovery', text: note.text, narrative: note.text, title: note.title };
 }
 
 /**
@@ -125,7 +126,7 @@ export function serverSink(client: ServerApi, projectId: string): NoteSink {
         });
         if (edited) return { id: previous.id, status: 'updated', superseded: previous.superseded };
       }
-      const version = versionKey(String(note.metadata.sourceFingerprint), String(note.metadata.jiraUpdated ?? ''));
+      const version = versionKey(String(note.metadata.sourceFingerprint), String(note.metadata.sourceVersion ?? note.metadata.jiraUpdated ?? ''));
       const reply = await withRetry(() => client.addObservation({
         projectId, kind: 'manual', content: note.text, metadata: note.metadata, generationKey: version, fields: serverNoteFields(note),
       }));

@@ -8,7 +8,14 @@ export interface JiraNote {
   title: string;
   text: string;
   metadata: Record<string, unknown>;
+  /** Note kind; imports of rulings are `decision`. Left out, a note is a `discovery`. */
+  type?: 'decision' | 'discovery';
+  /** Files the note is about, so it shows up when the agent opens one. */
+  files?: string[];
 }
+
+/** Any imported note: Jira tickets and review rulings share one shape and one set of destinations. */
+export type ImportNote = JiraNote;
 
 export function areaFor(projectKey: string): string {
   return `jira-${projectKey.trim().toLowerCase()}`;

@@ -15,6 +15,10 @@ export interface SaveMemoryInput {
   branch?: string;
   /** With a sourceFingerprint: rewrite the note that already carries it, in place, instead of reporting a duplicate. */
   upsert?: boolean;
+  /** What kind of note this is. Notes written by hand are `discovery` unless the caller says otherwise. */
+  type?: 'decision' | 'bugfix' | 'feature' | 'refactor' | 'discovery' | 'change';
+  /** Files the note is about; the file-context hook shows the note whenever one of them is opened. */
+  files?: string[];
 }
 
 export function saveMemory(dbManager: DatabaseManager, defaultProject: string, input: SaveMemoryInput) {
@@ -42,11 +46,12 @@ function persistMemory(dbManager: DatabaseManager, defaultProject: string, input
   const store = dbManager.getSessionStore();
   const sessionId = store.getOrCreateManualSession(project, platformSource);
   const observation = {
-    type: 'discovery', title: title?.trim() || text.substring(0, 60).trim() + (text.length > 60 ? '...' : ''),
+    type: input.type ?? 'discovery', title: title?.trim() || text.substring(0, 60).trim() + (text.length > 60 ? '...' : ''),
     subtitle: 'Manual memory', facts: [] as string[], narrative: text, concepts: [] as string[],
-    files_read: [] as string[], files_modified: [] as string[], metadata: metadata ? JSON.stringify(metadata) : null,
+    files_read: [] as string[], files_modified: input.files ?? [], metadata: metadata ? JSON.stringify(metadata) : null,
   };
-  const result = store.storeObservation(sessionId, project, observation, 0, 0, undefined, undefined, { branch: input.branch ?? null });
+  // A note with a source fingerprint is identified by it, so a repeated title must not fold two different sources into one note.
+  const result = store.storeObservation(sessionId, project, observation, 0, 0, undefined, undefined, { branch: input.branch ?? null, skipTitleDedup: sourceFingerprint !== undefined });
   logger.info('HTTP', 'Manual observation saved', { id: result.id, project, title: observation.title });
   dbManager.getCloudSync()?.notify();
   if (!result.mergedIntoExisting) dbManager.getChromaSync()?.syncObservation(result.id, sessionId, project, observation, 0, result.createdAtEpoch, platformSource).catch(error => {
@@ -82,17 +87,19 @@ function rewriteInPlace(
       .get(existing.memory_session_id) as { platform_source: string | null } | undefined)?.platform_source);
   // Bump the sync revision and clear synced_at so cloud sync uploads the new text to the other devices.
   const rev = (db.prepare('SELECT CAST(sync_rev AS TEXT) AS rev FROM observations WHERE id = ?').get(existing.id) as { rev: string }).rev;
-  db.prepare(`UPDATE observations SET title = ?, narrative = ?, metadata = ?, content_hash = ?, title_norm_key = ?, sync_rev = ?, synced_at = NULL
+  const kind = input.type ?? 'discovery';
+  const files = input.files ?? [];
+  db.prepare(`UPDATE observations SET title = ?, narrative = ?, metadata = ?, type = ?, files_modified = ?, content_hash = ?, title_norm_key = ?, sync_rev = ?, synced_at = NULL
     WHERE id = ? AND origin_device_id IS NULL`).run(
-    title, text, input.metadata ? JSON.stringify(input.metadata) : null,
+    title, text, input.metadata ? JSON.stringify(input.metadata) : null, kind, JSON.stringify(files),
     computeObservationContentHash(existing.memory_session_id, title, text),
     computeTitleNormKey(project, platform, title, false), incrementCanonicalDecimal(rev), existing.id);
   emitContextInvalidation({ projects: [project] }, 'rewriteManualMemory', 'removal');
   logger.info('HTTP', 'Manual observation rewritten in place', { id: existing.id, project });
   dbManager.getCloudSync()?.notify();
   const observation = {
-    type: 'discovery', title, subtitle: 'Manual memory', facts: [] as string[], narrative: text, concepts: [] as string[],
-    files_read: [] as string[], files_modified: [] as string[],
+    type: kind, title, subtitle: 'Manual memory', facts: [] as string[], narrative: text, concepts: [] as string[],
+    files_read: [] as string[], files_modified: files,
   };
   dbManager.getChromaSync()?.syncObservation(existing.id, existing.memory_session_id, project, observation, 0, existing.created_at_epoch, platform, true).catch(error => {
     logger.error('CHROMA', 'Manual memory re-sync failed', { id: existing.id }, error as Error);

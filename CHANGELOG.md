@@ -1,5 +1,16 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- **Import past code-review decisions into memory.** `npx memindex import reviews --repo owner/name` turns each GitHub review thread that was resolved, or answered by a person, into a decision note: what the reviewer raised, how it was settled, the file, the line and a link to the pull request. When an agent opens that file, the ruling appears in the file's context, even if the file has changed since. Run it again and only new or changed threads are written. `--limit`, `--since YYYY-MM-DD`, `--project` and `--dry-run` are supported, and it works with the local worker and with MemIndex hosting. The GitHub token comes from `GITHUB_TOKEN` or from `gh auth token`; it is never printed, logged or stored in a note. Review text is stored quoted and labelled as untrusted.
+- The worker's save route takes an optional note `type` and a list of `files`, so a note can be a decision and can belong to files.
+
+### Fixed
+
+- Several notes written by hand about one file now all show in that file's context. Before, only one of them did.
+
 ## [1.3.0] — Memory that knows your branch, pins, and Jira import
 
 ### Added
