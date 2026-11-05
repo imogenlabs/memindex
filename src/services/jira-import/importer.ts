@@ -81,7 +81,11 @@ async function retireSuperseded(sink: NoteSink, state: JiraImportState): Promise
     if (!ticket.superseded?.length) continue;
     const left: string[] = [];
     for (const id of ticket.superseded) {
-      if (!(await sink.retire(id).catch(() => false))) left.push(id);
+      const gone = await sink.retire(id).catch(error => {
+        if (error instanceof SinkRefusedError) throw error;
+        return false;
+      });
+      if (!gone) left.push(id);
     }
     state.set(key, { ...ticket, superseded: left.length ? left : undefined });
   }
@@ -112,12 +116,13 @@ export async function importJiraTickets(
 
     // A ticket is current only if its recorded note is still there and still that ticket's.
     const unchanged = issues.filter(issue => state.get(issue.key)?.updated === (issue.fields.updated ?? ''));
+    const unchangedKeys = new Set(unchanged.map(issue => issue.key));
     const doubted = new Set<string>();
     if (sink?.verify && !options.dryRun && unchanged.length > 0) {
       const bad = await sink.verify(unchanged.map(issue => ({ key: issue.key, id: state.get(issue.key)!.id, area: areaFor(issue.key.split('-')[0]) })));
       for (const key of bad) doubted.add(key);
     }
-    const todo = issues.filter(issue => !unchanged.includes(issue) || doubted.has(issue.key));
+    const todo = issues.filter(issue => !unchangedKeys.has(issue.key) || doubted.has(issue.key));
     result.unchanged = issues.length - todo.length;
 
     if (!options.dryRun && options.limit === undefined && todo.length > CONFIRM_ABOVE && options.confirm && !(await options.confirm(todo.length))) {

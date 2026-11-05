@@ -83,6 +83,12 @@ async function withRetry<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
+/** A delete that did not happen: gone already (404) counts as done, a refused key stops the run, anything else is retried later. */
+function deleteFailed(error: unknown): boolean {
+  if (error instanceof SinkRefusedError) throw error;
+  return error instanceof ServerClientError && error.status === 404;
+}
+
 type ServerApi = Pick<ServerClient, 'addObservation' | 'deleteObservation' | 'updateObservation'>;
 
 /**
@@ -120,13 +126,13 @@ export function serverSink(client: ServerApi, projectId: string): NoteSink {
       const stillThere: string[] = [];
       for (const old of superseded) {
         if (old === id) continue;
-        const gone = await withRetry(() => client.deleteObservation(old)).then(() => true, error => error instanceof ServerClientError && error.status === 404);
+        const gone = await withRetry(() => client.deleteObservation(old)).then(() => true, deleteFailed);
         if (!gone) stillThere.push(old);
       }
       return { id, status: previous ? 'updated' : 'created', superseded: stillThere };
     },
     async retire(id) {
-      return withRetry(() => client.deleteObservation(id)).then(() => true, error => error instanceof ServerClientError && error.status === 404);
+      return withRetry(() => client.deleteObservation(id)).then(() => true, deleteFailed);
     },
   };
 }

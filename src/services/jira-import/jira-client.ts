@@ -70,6 +70,15 @@ export interface JiraClientOptions {
 const MAX_ATTEMPTS = 5;
 const MAX_WAIT_MS = 10 * 60_000;
 
+/** Retry-After is either a number of seconds or an HTTP date. Milliseconds to wait, or undefined. */
+export function parseRetryAfter(header: string | null, now = Date.now()): number | undefined {
+  if (header === null || header.trim() === '') return undefined;
+  const seconds = Number(header);
+  if (Number.isFinite(seconds)) return seconds >= 0 ? seconds * 1000 : undefined;
+  const date = Date.parse(header);
+  return Number.isNaN(date) ? undefined : Math.max(0, date - now);
+}
+
 export class JiraClient {
   private readonly baseUrl: string;
   private readonly authorization: string;
@@ -131,9 +140,7 @@ export class JiraClient {
     const raw = await response.text().catch(() => '');
     if (!response.ok) {
       const failure = new JiraError(this.clean(this.explain(response.status, raw)), response.status);
-      const header = response.headers.get('retry-after');
-      const seconds = header === null ? Number.NaN : Number(header);
-      if (Number.isFinite(seconds) && seconds >= 0) failure.retryAfterMs = seconds * 1000;
+      failure.retryAfterMs = parseRetryAfter(response.headers.get('retry-after'));
       throw failure;
     }
     try {

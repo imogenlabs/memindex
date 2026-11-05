@@ -4,7 +4,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { adfToText } from '../../src/services/jira-import/adf.js';
 import { buildJql, CONFIRM_ABOVE, ImportDeclinedError, importJiraTickets, SinkRefusedError, validateSince, type NoteSink, type WriteOutcome } from '../../src/services/jira-import/importer.js';
-import { JiraClient, JiraError } from '../../src/services/jira-import/jira-client.js';
+import { JiraClient, JiraError, parseRetryAfter } from '../../src/services/jira-import/jira-client.js';
 import { areaFor, buildNote, clean, type JiraNote } from '../../src/services/jira-import/note.js';
 import { redact, secretsFor } from '../../src/services/jira-import/redact.js';
 import { serverNoteFields, serverSink, workerSink } from '../../src/services/jira-import/sinks.js';
@@ -125,6 +125,14 @@ describe('safety rails', () => {
     expect(waits).toEqual([300_000]);
     const never = (async () => new Response('{}', { status: 429, headers: { 'Retry-After': '86400' } })) as unknown as typeof fetch;
     await expect(new JiraClient({ baseUrl: SITE, email: EMAIL, token: TOKEN }, never, { sleep: async () => {} }).search('x')).rejects.toThrow(/Run the import again later/);
+  });
+
+  it('reads Retry-After as seconds or as an HTTP date', () => {
+    expect(parseRetryAfter('5')).toBe(5000);
+    expect(parseRetryAfter('Wed, 21 Oct 2026 07:28:30 GMT', Date.parse('Wed, 21 Oct 2026 07:28:00 GMT'))).toBe(30_000);
+    expect(parseRetryAfter('Wed, 21 Oct 2026 07:28:30 GMT', Date.parse('Thu, 22 Oct 2026 07:28:00 GMT'))).toBe(0);
+    expect(parseRetryAfter(null)).toBeUndefined();
+    expect(parseRetryAfter('soon')).toBeUndefined();
   });
 
   it('gives up after repeated 429s with a message that names it', async () => {
@@ -520,6 +528,15 @@ describe('where notes go', () => {
     const s = fakeServer({ patch: async () => { throw new ServerClientError('http_error', 'x', { status: 403 }); } });
     await expect(serverSink(s.api, 'p').write(noteFor(2), { id: 'old-1', updated: 'x' })).rejects.toBeInstanceOf(SinkRefusedError);
     expect(s.add).not.toHaveBeenCalled();
+  });
+
+  it('a refused key while deleting an old note stops the run, in the sink and in the start-of-run cleanup', async () => {
+    const refusing = fakeServer({ del: async () => { throw new ServerClientError('http_error', 'x', { status: 401 }); } });
+    await expect(serverSink(refusing.api, 'p').write(noteFor(2), { id: 'old-1', updated: 'x' })).rejects.toBeInstanceOf(SinkRefusedError);
+    const { client } = fakeJira(() => json({ issues: [issue(2, 'u')], isLast: true }));
+    const state = JiraImportState.open(dataDir, 'server:u|p|x');
+    state.set('DEMO-2', { id: 'new-1', updated: 'u', superseded: ['old-1'] });
+    await expect(importJiraTickets(client, serverSink(refusing.api, 'p'), state, { projectKey: 'DEMO', dryRun: false })).rejects.toBeInstanceOf(SinkRefusedError);
   });
 
   it('the server sink treats a refused key as fatal', async () => {
