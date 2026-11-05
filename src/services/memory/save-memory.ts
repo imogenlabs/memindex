@@ -4,6 +4,7 @@ import { logger } from '../../utils/logger.js';
 import { computeObservationContentHash } from '../sqlite/observations/store.js';
 import { computeTitleNormKey } from '../sqlite/dedup-store.js';
 import { normalizePlatformSource } from '../../shared/platform-source.js';
+import { emitContextInvalidation } from '../../shared/context-invalidation.js';
 import { incrementCanonicalDecimal } from '../sync/CanonicalContent.js';
 
 export interface SaveMemoryInput {
@@ -83,6 +84,7 @@ function rewriteInPlace(
     title, text, input.metadata ? JSON.stringify(input.metadata) : null,
     computeObservationContentHash(existing.memory_session_id, title, text),
     computeTitleNormKey(project, platform, title, false), incrementCanonicalDecimal(rev), existing.id);
+  emitContextInvalidation({ projects: [project] }, 'rewriteManualMemory', 'removal');
   logger.info('HTTP', 'Manual observation rewritten in place', { id: existing.id, project });
   dbManager.getCloudSync()?.notify();
   const observation = {

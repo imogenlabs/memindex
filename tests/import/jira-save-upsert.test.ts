@@ -5,6 +5,7 @@ import { removeTree } from '../../src/shared/safe-remove.js';
 import { join } from 'path';
 import { SessionStore } from '../../src/services/sqlite/SessionStore.js';
 import { SessionSearch } from '../../src/services/sqlite/SessionSearch.js';
+import { onContextInvalidation } from '../../src/shared/context-invalidation.js';
 import { saveMemory } from '../../src/services/memory/save-memory.js';
 
 let dir: string;
@@ -54,6 +55,17 @@ describe('saveMemory with upsert (the Jira import)', () => {
     const row = store.db.query('SELECT CAST(sync_rev AS TEXT) AS rev, synced_at FROM observations WHERE id = ?').get(first.id) as { rev: string; synced_at: string | null };
     expect(Number(row.rev)).toBe(Number(before) + 1);
     expect(row.synced_at).toBeNull();
+  });
+
+  it('tells cached session-start panels for the project that the note changed', () => {
+    const seen: Array<{ scope: unknown; reason: string }> = [];
+    const stop = onContextInvalidation(event => seen.push({ scope: event.scope, reason: event.reason }));
+    try {
+      saveMemory(dbManager, 'main', note('One'));
+      seen.length = 0;
+      saveMemory(dbManager, 'main', note('Two'));
+    } finally { stop(); }
+    expect(seen).toEqual([{ scope: { projects: ['jira-demo'] }, reason: 'rewriteManualMemory' }]);
   });
 
   it('without upsert it still reports a duplicate and changes nothing', () => {
