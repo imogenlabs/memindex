@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [1.3.0] — Memory that knows your branch, pins, and Jira import
 
 ### Added
 
@@ -23,8 +23,14 @@
 - The first-start branch backfill is tracked per checkout and only counts as done when the reflog was read. A folder that is missing or unmounted, or a git error, is retried at the next start.
 - Branch names and pin reasons in the panel are shown as plain quoted text: control characters and new lines are removed and long values are cut.
 - Session start spends at most about 1.5 seconds on git, caches the answer until the default branch moves, and keeps the rendered-panel cache. Without git installed, branch features are off and everything else works.
-- The database moves to schema version 68, stamped only after the whole migration succeeds, and MemIndex takes a snapshot first. A failed migration leaves the database at its old version and openable by the previous release.
-- The database moves to schema version 68. An older MemIndex refuses to open it, so update every machine that shares one data folder.
+- The database moves to schema version 68, stamped only after the whole migration succeeds, and MemIndex takes a snapshot first. A failed migration leaves the database at its old version and openable by the previous release. An older MemIndex refuses to open a version 68 database, so update every machine that shares one data folder.
+
+### Fixed
+
+- A note written in the same second as a branch switch no longer gets a branch, since which branch it belongs to cannot be told.
+- A search that asks for a sort order keeps that order instead of being re-sorted by branch.
+- `unpin_memory` refuses conflicting choices such as a branch together with `all`.
+- Talking to an older server, the plugin drops the branch and retries only when the server says it does not know that field; any other error is reported as an error.
 
 ## [1.2.0] — Search by meaning without Python, notes for every session
 
