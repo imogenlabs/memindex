@@ -33,9 +33,9 @@ function persistMemory(dbManager: DatabaseManager, defaultProject: string, input
   const platformSource = typeof metadata?.platformSource === 'string' ? metadata.platformSource.trim() : undefined;
   const sourceFingerprint = typeof metadata?.sourceFingerprint === 'string' ? metadata.sourceFingerprint : undefined;
   if (sourceFingerprint) {
-    const existing = dbManager.getConnection().query(`SELECT id, title, memory_session_id, created_at_epoch, origin_device_id FROM observations
+    const existing = dbManager.getConnection().query(`SELECT id, title FROM observations
       WHERE project = ? AND CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.sourceFingerprint') END = ?
-      ORDER BY id DESC LIMIT 1`).get(project, sourceFingerprint) as { id: number; title: string; memory_session_id: string; created_at_epoch: number; origin_device_id: string | null } | null;
+      ORDER BY id DESC LIMIT 1`).get(project, sourceFingerprint) as { id: number; title: string } | null;
     if (existing && input.upsert) return rewriteInPlace(dbManager, existing, project, input, text);
     if (existing) return { success: true, id: existing.id, title: existing.title, project, duplicate: true, message: `Memory already saved as observation #${existing.id}` };
   }
@@ -63,11 +63,14 @@ function persistMemory(dbManager: DatabaseManager, defaultProject: string, input
  */
 function rewriteInPlace(
   dbManager: DatabaseManager,
-  existing: { id: number; title: string; memory_session_id: string; created_at_epoch: number; origin_device_id: string | null },
+  found: { id: number; title: string },
   project: string,
   input: SaveMemoryInput,
   text: string,
 ) {
+  const existing = { ...found, ...(dbManager.getConnection().query(
+    'SELECT memory_session_id, created_at_epoch, origin_device_id FROM observations WHERE id = ?',
+  ).get(found.id) as { memory_session_id: string; created_at_epoch: number; origin_device_id: string | null }) };
   if (existing.origin_device_id) {
     return { success: true, id: existing.id, title: existing.title, project, duplicate: true, foreign: true,
       message: `Memory #${existing.id} came from another device and was left as it is` };
