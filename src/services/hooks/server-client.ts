@@ -243,6 +243,11 @@ export class ServerClient {
     );
   }
 
+  async deleteObservation(id: string): Promise<void> {
+    if (!id) throw new ServerClientError('invalid_response', 'id is required for deleteObservation');
+    await this.request<unknown>('DELETE', `/v1/memories/${encodeURIComponent(id)}`);
+  }
+
   async searchObservations(
     input: ServerSearchObservationsRequest,
   ): Promise<ServerSearchObservationsResponse> {
@@ -343,7 +348,7 @@ export class ServerClient {
   }
 
   private async request<T>(
-    method: 'GET' | 'POST',
+    method: 'GET' | 'POST' | 'DELETE',
     path: string,
     body?: unknown,
     options: ServerRequestOptions = {},
