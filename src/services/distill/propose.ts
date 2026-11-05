@@ -27,6 +27,7 @@ function ruleText(note: DistillNote): string {
   let rule = oneLine(note.title.replace(/^(decision|decided|fix(ed)?|bugfix)\s*[:\-]\s*/i, ''));
   if (!rule) rule = oneLine(note.text.split(/(?<=[.!?])\s/)[0] ?? '');
   rule = rule.replace(/[.\s]+$/, '');
+  rule = rule.charAt(0).toUpperCase() + rule.slice(1);
   return rule.length > RULE_MAX ? `${rule.slice(0, RULE_MAX - 1).trimEnd()}…` : rule;
 }
 
@@ -51,7 +52,7 @@ export function buildProposals(groups: string[][], notes: Map<string, DistillNot
     const members = ids.map(id => notes.get(id)).filter((note): note is DistillNote => !!note).sort((a, b) => a.epoch - b.epoch || Number(a.id) - Number(b.id));
     if (members.length < minNotes) continue;
     const key = `note-${members[0].id}`;
-    const noteIds = members.map(note => note.id);
+    const noteIds = members.map(note => note.id).sort((a, b) => Number(a) - Number(b) || a.localeCompare(b));
     const withSteps = members.filter(note => extractSteps(`${note.text}`).length > 0);
     if (withSteps.length >= minNotes) {
       const source = withSteps[withSteps.length - 1];

@@ -2,7 +2,7 @@ import { isConnectionRefusedError } from '../../shared/connection-errors.js';
 import { withWorkerAuth } from '../../shared/worker-auth.js';
 import { buildWorkerUrl } from '../../shared/worker-utils.js';
 import type { ServerClient } from '../hooks/server-client.js';
-import { groupByNearest, groupByWords, NEIGHBOURS, type DistillNote } from './group.js';
+import { groupByNearest, groupByWords, NEIGHBOURS, shareWording, type DistillNote } from './group.js';
 
 export class SourceUnavailableError extends Error {}
 
@@ -51,7 +51,7 @@ export function workerSource(project: string, request: Fetcher = defaultFetch): 
   };
   return {
     label: 'this machine',
-    grouping: "grouped with this machine's own search (by meaning once its search index is ready, by matching words until then)",
+    grouping: "grouped with this machine's own search, keeping only notes that also share wording",
     async load() {
       const notes: DistillNote[] = [];
       for (let offset = 0; offset < SCAN_LIMIT; offset += PAGE) {
@@ -72,7 +72,8 @@ export function workerSource(project: string, request: Fetcher = defaultFetch): 
         }
       };
       await Promise.all(Array.from({ length: PARALLEL }, worker));
-      return groupByNearest(notes.map(note => note.id), nearest, minNotes);
+      const byId = new Map(notes.map(note => [note.id, note]));
+      return groupByNearest(notes.map(note => note.id), nearest, minNotes, (a, b) => shareWording(byId.get(a)!, byId.get(b)!));
     },
   };
 }
@@ -93,7 +94,7 @@ export function serverSource(client: ServerReader, projectId: string): DistillSo
       })).filter(interesting);
     },
     async group(notes, minNotes) {
-      return groupByWords(notes, 0.3, minNotes);
+      return groupByWords(notes, 0.2, minNotes);
     },
   };
 }

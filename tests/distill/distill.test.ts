@@ -37,8 +37,8 @@ describe('proposals', () => {
   const byId = new Map(NOTES.map(n => [n.id, n]));
   it('words a rule from the oldest note and cites every note', () => {
     const [rule] = buildProposals([['3', '1', '2']], byId, 3);
-    expect(rule).toMatchObject({ kind: 'rule', key: 'note-1', rule: 'store money as integer cents', noteIds: ['1', '2', '3'] });
-    expect(ruleLine(rule as never)).toBe('- store money as integer cents. (from notes #1, #2, #3) <!-- distill:note-1 -->');
+    expect(rule).toMatchObject({ kind: 'rule', key: 'note-1', rule: 'Store money as integer cents', noteIds: ['1', '2', '3'] });
+    expect(ruleLine(rule as never)).toBe('- Store money as integer cents. (from notes #1, #2, #3) <!-- distill:note-1 -->');
   });
   it('proposes nothing for fewer notes than the minimum', () => {
     expect(buildProposals([['1', '2']], byId, 3)).toEqual([]);
@@ -83,7 +83,7 @@ describe('writing', () => {
   let root: string;
   beforeEach(() => { root = mkdtempSync(join(tmpdir(), 'memindex-distill-')); });
   afterEach(() => removeTree(root, tmpdir()));
-  const rule = { kind: 'rule' as const, key: 'note-1', noteIds: ['1', '2', '3'], rule: 'store money as integer cents' };
+  const rule = { kind: 'rule' as const, key: 'note-1', noteIds: ['1', '2', '3'], rule: 'Store money as integer cents' };
   const skill = { kind: 'skill' as const, key: 'note-10', noteIds: ['10', '11', '12'], name: 'cut-a-release', description: 'Cut a release', steps: ['a', 'b', 'c'] };
 
   it('writes CLAUDE.md, AGENTS.md only when present, and is idempotent', () => {
@@ -94,6 +94,12 @@ describe('writing', () => {
     const second = applyProposals(root, [rule], ['CLAUDE.md']);
     expect(second.alreadyThere).toEqual(['note-1']);
     expect(readFileSync(join(root, 'CLAUDE.md'), 'utf8')).toBe(once);
+  });
+  it('writes no file at all when one target has a damaged section', () => {
+    writeFileSync(join(root, 'CLAUDE.md'), '# Mine\n');
+    writeFileSync(join(root, 'AGENTS.md'), `x\n${SECTION_START}\n`);
+    expect(() => applyProposals(root, [rule], ['CLAUDE.md', 'AGENTS.md'])).toThrow(DistillWriteError);
+    expect(readFileSync(join(root, 'CLAUDE.md'), 'utf8')).toBe('# Mine\n');
   });
   it('writes a skill once and never overwrites it', () => {
     expect(applyProposals(root, [skill], ['CLAUDE.md']).skillsWritten).toEqual(['.claude/skills/cut-a-release/SKILL.md']);
@@ -125,7 +131,7 @@ describe('the command', () => {
   });
   it('writes only the chosen items', async () => {
     await run(['--apply', '--only', '1']);
-    expect(readFileSync(join(root, 'CLAUDE.md'), 'utf8')).toContain('store money as integer cents');
+    expect(readFileSync(join(root, 'CLAUDE.md'), 'utf8')).toContain('Store money as integer cents');
   });
   it('refuses to guess without a keyboard', async () => {
     await expect(run(['--apply'])).rejects.toThrow('no keyboard');
@@ -136,5 +142,17 @@ describe('the command', () => {
   it('says nothing new on a second run', async () => {
     await run(['--apply', '--yes']);
     expect(await run([])).toContain('already written down');
+  });
+});
+
+describe('hosting', () => {
+  it('reads the newest notes from the server and groups them by shared words', async () => {
+    const { serverSource } = await import('../../src/services/distill/sources.js');
+    const rows = NOTES.map(n => ({ id: `mem-${n.id}`, type: n.type, title: n.title, narrative: n.text, createdAtEpoch: n.epoch }));
+    const source = serverSource({ contextObservations: async () => ({ memories: rows }) } as never, 'proj');
+    const notes = await source.load();
+    expect(notes.map(n => n.id)).toEqual(['mem-1', 'mem-2', 'mem-3', 'mem-4']);
+    expect(source.limitNote).toContain('50 newest');
+    expect(await source.group(notes, 3)).toEqual([['mem-1', 'mem-2', 'mem-3']]);
   });
 });

@@ -57,11 +57,11 @@ function repoRoot(): string {
   }
 }
 
-function describe(proposal: Proposal, position: number): string[] {
+function describe(proposal: Proposal, position: number, titles: Map<string, string>): string[] {
   const head = proposal.kind === 'rule'
     ? `${position}. Rule: ${proposal.rule}`
     : `${position}. Skill: ${proposal.name}  (.claude/skills/${proposal.name}/SKILL.md)`;
-  const lines = [head, `   from notes ${citeIds(proposal.noteIds)}`];
+  const lines = [head, `   from notes ${citeIds(proposal.noteIds)}:`, ...proposal.noteIds.slice(0, 8).map(id => `     #${id} ${titles.get(id) ?? ''}`.trimEnd())];
   if (proposal.kind === 'skill') proposal.steps.forEach((step, i) => lines.push(`   ${i + 1}. ${step}`));
   return lines;
 }
@@ -83,9 +83,10 @@ export async function runDistill(args: DistillArgs, source: DistillSource, proje
   log('No AI writer model is called, so this costs nothing: each line is worded from the title of the oldest note in its group.');
   const groups = notes.length >= args.minNotes ? await source.group(notes, args.minNotes) : [];
   const targets = ['CLAUDE.md', ...(existsSync(join(root, 'AGENTS.md')) ? ['AGENTS.md'] : [])];
-  const have = new Set(targets.flatMap(file => (existsSync(join(root, file)) ? [...keysIn(readFileSync(join(root, file), 'utf8'))] : [])));
+  const haveIn = targets.map(file => (existsSync(join(root, file)) ? keysIn(readFileSync(join(root, file), 'utf8')) : new Set<string>()));
+  const written = (key: string) => haveIn.every(keys => keys.has(key));
   const all = buildProposals(groups, new Map(notes.map(note => [note.id, note])), args.minNotes);
-  const fresh = all.filter(proposal => !(proposal.kind === 'rule' && have.has(proposal.key)) && !(proposal.kind === 'skill' && existsSync(join(root, '.claude', 'skills', proposal.name, 'SKILL.md'))));
+  const fresh = all.filter(proposal => !(proposal.kind === 'rule' && written(proposal.key)) && !(proposal.kind === 'skill' && existsSync(join(root, '.claude', 'skills', proposal.name, 'SKILL.md'))));
   const known = all.length - fresh.length;
   if (fresh.length === 0) {
     log(known > 0 ? `Nothing new: ${known} pattern${known === 1 ? ' is' : 's are'} already written down.` : `No pattern yet. A rule needs at least ${args.minNotes} notes that say the same thing.`);
@@ -94,7 +95,8 @@ export async function runDistill(args: DistillArgs, source: DistillSource, proje
   log();
   log(`Found ${fresh.length} thing${fresh.length === 1 ? '' : 's'} worth writing down${known ? ` (${known} more already written)` : ''}:`);
   log();
-  fresh.forEach((proposal, index) => describe(proposal, index + 1).forEach(line => log(line)));
+  const titles = new Map(notes.map(note => [note.id, note.title]));
+  fresh.forEach((proposal, index) => describe(proposal, index + 1, titles).forEach(line => log(line)));
   log();
   if (!args.apply) {
     log(`Nothing was written. To choose what to keep: npx memindex distill --apply   (without a keyboard: --apply --only 1,3 or --apply --yes)`);

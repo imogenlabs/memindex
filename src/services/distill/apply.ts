@@ -82,16 +82,20 @@ export interface ApplyResult {
 export function applyProposals(root: string, approved: Proposal[], targets: string[]): ApplyResult {
   const result: ApplyResult = { rulesAdded: [], alreadyThere: [], skillsWritten: [], skillsSkipped: [], files: [] };
   const rules = approved.filter((proposal): proposal is RuleProposal => proposal.kind === 'rule');
+  // Work out every file's new text first: a damaged section in one file must stop the run before any file is written.
+  const plan: Array<{ target: string; content: string }> = [];
+  const added = new Set<string>();
   for (const target of targets) {
     const file = join(root, target);
     const current = existsSync(file) ? readFileSync(file, 'utf8') : '';
     const have = keysIn(current);
     const fresh = rules.filter(rule => !have.has(rule.key));
-    if (target === targets[0]) {
-      for (const rule of rules) (have.has(rule.key) ? result.alreadyThere : result.rulesAdded).push(rule.key);
-    }
-    if (fresh.length === 0) continue;
-    writeAtomic(file, spliceSection(current, fresh.map(ruleLine)));
+    for (const rule of fresh) added.add(rule.key);
+    if (fresh.length > 0) plan.push({ target, content: spliceSection(current, fresh.map(ruleLine)) });
+  }
+  for (const rule of rules) (added.has(rule.key) ? result.rulesAdded : result.alreadyThere).push(rule.key);
+  for (const { target, content } of plan) {
+    writeAtomic(join(root, target), content);
     result.files.push(target);
   }
   const skillsRoot = resolve(root, '.claude', 'skills');
