@@ -87,7 +87,9 @@ describe('parseHeadReflog and branchAtEpochMs', () => {
     expect(branchAtEpochMs(transitions, 1_700_000_050_000, true)).toBe('main');
     expect(branchAtEpochMs(transitions, 1_700_000_150_000)).toBe('feature/pay');
     expect(branchAtEpochMs(transitions, 1_700_000_299_999)).toBe('feature/pay');
-    expect(branchAtEpochMs(transitions, 1_700_000_300_000)).toBe('main');
+    expect(branchAtEpochMs(transitions, 1_700_000_300_000)).toBeNull();
+    expect(branchAtEpochMs(transitions, 1_700_000_300_999, true)).toBeNull();
+    expect(branchAtEpochMs(transitions, 1_700_000_301_000)).toBe('main');
     expect(branchAtEpochMs([], 1_700_000_300_000)).toBeNull();
   });
 });

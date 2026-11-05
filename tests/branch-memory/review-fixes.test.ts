@@ -215,6 +215,26 @@ describe('sending branch names to hosting', () => {
     expect(sendBranchToHosting({ MEMINDEX_BRANCH_MEMORY_ENABLED: 'false' })).toBe(false);
   });
 
+  it('does not drop the branch for an error that only mentions it', async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    const server = Bun.serve({
+      port: 0,
+      hostname: '127.0.0.1',
+      async fetch(request) {
+        bodies.push((await request.json()) as Record<string, unknown>);
+        return Response.json({ error: 'branch name is too long' }, { status: 400 });
+      },
+    });
+    try {
+      const client = new ServerClient({ serverBaseUrl: `http://127.0.0.1:${server.port}`, apiKey: 'key' });
+      await expect(client.contextObservations({ projectId: 'p', branch: 'feat/x' } as never)).rejects.toThrow('400');
+      await expect(client.contextObservations({ projectId: 'p', branch: 'feat/y' } as never)).rejects.toThrow('400');
+      expect(bodies.map(body => body.branch)).toEqual(['feat/x', 'feat/y']);
+    } finally {
+      server.stop(true);
+    }
+  });
+
   it('retries without the branch when an older server refuses the field, and stops sending it', async () => {
     const bodies: Array<Record<string, unknown>> = [];
     const server = Bun.serve({
