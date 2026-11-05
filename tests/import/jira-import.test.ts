@@ -516,6 +516,12 @@ describe('where notes go', () => {
     expect(s.del).not.toHaveBeenCalled();
   });
 
+  it('a refused key on the edit stops the run instead of falling back to creating a new note', async () => {
+    const s = fakeServer({ patch: async () => { throw new ServerClientError('http_error', 'x', { status: 403 }); } });
+    await expect(serverSink(s.api, 'p').write(noteFor(2), { id: 'old-1', updated: 'x' })).rejects.toBeInstanceOf(SinkRefusedError);
+    expect(s.add).not.toHaveBeenCalled();
+  });
+
   it('the server sink treats a refused key as fatal', async () => {
     const s = fakeServer({ add: async () => { throw new ServerClientError('http_error', 'x', { status: 403 }); } });
     await expect(serverSink(s.api, 'p').write(noteFor(2))).rejects.toBeInstanceOf(SinkRefusedError);

@@ -102,7 +102,10 @@ export class JiraClient {
         const busy = error instanceof JiraError && (error.status === 429 || error.status === 503);
         if (!busy || attempt >= MAX_ATTEMPTS) throw error;
         const asked = (error as JiraError).retryAfterMs;
-        await this.sleep(Math.min(MAX_WAIT_MS, asked ?? 1000 * 2 ** (attempt - 1)));
+        const wait = asked ?? 1000 * 2 ** (attempt - 1);
+        // Retrying before Jira's cooldown ends only extends it; stop and say so instead.
+        if (wait > MAX_WAIT_MS) throw new JiraError(`Jira asked us to wait ${Math.round(wait / 60000)} minutes (429). Run the import again later; it skips what already arrived.`, 429);
+        await this.sleep(wait);
       }
     }
   }

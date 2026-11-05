@@ -103,7 +103,11 @@ export function serverSink(client: ServerApi, projectId: string): NoteSink {
   return {
     async write(note, previous): Promise<WriteOutcome> {
       if (previous) {
-        const edited = await withRetry(() => client.updateObservation(previous.id, { title: note.title, text: note.text, narrative: note.text, metadata: note.metadata })).then(() => true, () => false);
+        // Fall back to store-then-delete only when the server has no PATCH or no such note; a refused key stops the run.
+        const edited = await withRetry(() => client.updateObservation(previous.id, { title: note.title, text: note.text, narrative: note.text, metadata: note.metadata })).then(() => true, error => {
+          if (error instanceof SinkRefusedError) throw error;
+          return false;
+        });
         if (edited) return { id: previous.id, status: 'updated', superseded: previous.superseded };
       }
       const version = `${note.metadata.sourceFingerprint}:${note.metadata.jiraUpdated ?? ''}`.slice(0, 200);
