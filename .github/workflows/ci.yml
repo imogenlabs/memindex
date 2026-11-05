@@ -289,7 +289,21 @@ jobs:
 
       - name: Install Chrome for the viewer browser tests
         run: |
-          npx --yes @puppeteer/browsers@2 install chrome@$(sed -n 's/^CHROME_VERSION=//p' .github/tool-versions.env) --path "$RUNNER_TEMP/browsers" --format '{{path}}' > "$RUNNER_TEMP/chrome.txt"
+          # Unpacking the Chrome app on macOS sometimes fails with EPERM inside the
+          # bundle. Keep it in a cache that outlives the job so it unpacks once, and
+          # retry from a clean folder when an unpack is refused.
+          CACHE="$HOME/.cache/memindex-ci/browsers"
+          VERSION=$(sed -n 's/^CHROME_VERSION=//p' .github/tool-versions.env)
+          for attempt in 1 2 3; do
+            if npx --yes @puppeteer/browsers@2 install "chrome@$VERSION" --path "$CACHE" --format '{{path}}' > "$RUNNER_TEMP/chrome.txt" \
+              && "$(tail -1 "$RUNNER_TEMP/chrome.txt")" --version; then
+              break
+            fi
+            [ "$attempt" = 3 ] && exit 1
+            echo "Chrome install attempt $attempt failed; clearing it and retrying"
+            case "$CACHE" in "$HOME"/.cache/memindex-ci/*) rm -rf "$CACHE/chrome" ;; esac
+            sleep 5
+          done
           CHROME=$(tail -1 "$RUNNER_TEMP/chrome.txt")
           mkdir -p "$RUNNER_TEMP/chrome-bin"
           printf '#!/bin/sh\nexec "%s" "$@"\n' "$CHROME" > "$RUNNER_TEMP/chrome-bin/google-chrome"
