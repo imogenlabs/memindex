@@ -3,6 +3,7 @@ import { Header } from './components/Header';
 import { Feed } from './components/Feed';
 import { ViewTabs, type ViewTab } from './components/ViewTabs';
 import { SessionList } from './components/SessionList';
+import { SavingsPage } from './components/SavingsPage';
 import { SessionDetailPage } from './components/SessionDetailPage';
 import { ContextSettingsModal } from './components/ContextSettingsModal';
 import { LogsDrawer } from './components/LogsModal';
@@ -24,6 +25,7 @@ import {
   sessionHash,
   sessionKey,
   sessionRefOf,
+  savingsHash,
   sessionsHash,
   type SessionRef,
   type SessionScopedRow,
@@ -40,7 +42,7 @@ function feedScopeKey(scope: FeedScope): string {
 }
 
 function scopeForRoute(route: ViewRoute, project: string): FeedScope | null {
-  if (route.view === 'sessions') return null;
+  if (route.view === 'sessions' || route.view === 'savings') return null;
   if (route.view === 'session') return { project: '', session: route.session };
   return { project, session: null };
 }
@@ -269,16 +271,18 @@ export function App() {
 
   const isLoading = pagination.observations.isLoading || pagination.summaries.isLoading || pagination.prompts.isLoading;
   const hasMore = pagination.observations.hasMore || pagination.summaries.hasMore || pagination.prompts.hasMore;
-  const activeTab: ViewTab = route.view === 'timeline' ? 'timeline' : 'sessions';
+  const activeTab: ViewTab = route.view === 'timeline' ? 'timeline' : route.view === 'savings' ? 'savings' : 'sessions';
   const tabs = (
     <ViewTabs
       active={activeTab}
-      onSelect={tab => navigate(tab === 'sessions' ? sessionsHash() : '')}
+      onSelect={tab => navigate(tab === 'sessions' ? sessionsHash() : tab === 'savings' ? savingsHash() : '')}
     />
   );
 
   let content: React.ReactNode;
-  if (route.view === 'sessions') {
+  if (route.view === 'savings') {
+    content = <SavingsPage header={tabs} project={currentFilter} />;
+  } else if (route.view === 'sessions') {
     content = (
       <SessionList
         header={tabs}
