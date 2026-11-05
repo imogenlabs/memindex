@@ -36,7 +36,7 @@ const none = () => {};
 describe('view tabs', () => {
   it('shows both tabs and marks the active one as pressed', () => {
     const html = renderToStaticMarkup(<ViewTabs active="sessions" onSelect={none} />);
-    expect(screenText(<ViewTabs active="sessions" onSelect={none} />)).toBe('Timeline Sessions');
+    expect(screenText(<ViewTabs active="sessions" onSelect={none} />)).toBe('Timeline Sessions Savings');
     expect(html).toContain('aria-pressed="false">Timeline');
     expect(html).toContain('aria-pressed="true">Sessions');
   });

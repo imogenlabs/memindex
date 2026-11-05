@@ -1,6 +1,7 @@
 import express, { Request, Response } from 'express';
 import { BaseRouteHandler } from '../BaseRouteHandler.js';
 import type { DatabaseManager } from '../../DatabaseManager.js';
+import { logger } from '../../../../utils/logger.js';
 import { buildSavingsReport, type SavingsRow } from '../../../savings/SavingsReport.js';
 
 const DEFAULT_DAYS = 30;
@@ -35,6 +36,8 @@ export class SavingsRoutes extends BaseRouteHandler {
       WHERE o.created_at_epoch >= ?${project ? ' AND o.project = ?' : ''}
     `).all(...(project ? [since, project] : [since])) as SavingsRow[];
 
-    res.json(buildSavingsReport(rows, days));
+    const report = buildSavingsReport(rows, days);
+    logger.debug('HTTP', 'Savings report built', { days, project: project || 'all', notes: report.total.observations });
+    res.json(report);
   });
 }
