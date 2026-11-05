@@ -983,7 +983,7 @@ export class SearchManager {
     const { query, branch, ...options } = normalized;
     let results: ObservationSearchResult[] = [];
     const semanticWork = { budgetReached: false };
-    const rankByCurrentBranch = typeof branch === 'string' && branch !== '' && workerBranchMemoryEnabled();
+    const rankByCurrentBranch = typeof branch === 'string' && branch !== '' && !options.orderBy && workerBranchMemoryEnabled();
     const page = { offset: Number(options.offset ?? 0) || 0, limit: Number(options.limit ?? SEARCH_CONSTANTS.DEFAULT_LIMIT) || SEARCH_CONSTANTS.DEFAULT_LIMIT };
     if (rankByCurrentBranch) {
       options.offset = 0;

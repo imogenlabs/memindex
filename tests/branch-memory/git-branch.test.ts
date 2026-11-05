@@ -87,7 +87,9 @@ describe('parseHeadReflog and branchAtEpochMs', () => {
     expect(branchAtEpochMs(transitions, 1_700_000_050_000, true)).toBe('main');
     expect(branchAtEpochMs(transitions, 1_700_000_150_000)).toBe('feature/pay');
     expect(branchAtEpochMs(transitions, 1_700_000_299_999)).toBe('feature/pay');
-    expect(branchAtEpochMs(transitions, 1_700_000_300_000)).toBe('main');
+    expect(branchAtEpochMs(transitions, 1_700_000_300_000)).toBeNull();
+    expect(branchAtEpochMs(transitions, 1_700_000_300_999, true)).toBeNull();
+    expect(branchAtEpochMs(transitions, 1_700_000_301_000)).toBe('main');
     expect(branchAtEpochMs([], 1_700_000_300_000)).toBeNull();
   });
 });
@@ -149,6 +151,7 @@ describe('with a real repository', () => {
 
   it('names the branch that was checked out when something happened, not the one checked out now', async () => {
     git(repo, 'checkout', '-q', 'main');
+    await Bun.sleep(1100);
     const before = Date.now();
     await Bun.sleep(1500);
     git(repo, 'checkout', '-q', '-b', 'fix/later');
