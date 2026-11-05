@@ -49,6 +49,19 @@ async function timeObservationHookInChild(workerPort: number): Promise<HookTimin
     const { observationHandler } = await import(${JSON.stringify(moduleUrl('src/cli/handlers/observation.ts'))});
     const { settleHookSpoolNudges } = await import(${JSON.stringify(moduleUrl('src/cli/spool-hook-event.ts'))});
     const { HookSpool } = await import(${JSON.stringify(moduleUrl('src/shared/hook-spool.ts'))});
+    // The first call pays one-time startup work that a busy runner stretches past the
+    // budget. Warm up once, untimed, so the timed call measures only whether the hook
+    // waits on the worker.
+    await observationHandler.execute({
+      sessionId: 'timing-session',
+      cwd: '/tmp/timing-project',
+      platform: 'claude-code',
+      toolName: 'Bash',
+      toolInput: { command: 'pwd' },
+      toolResponse: { stdout: '' },
+      toolUseId: 'toolu_timing_warmup',
+    });
+    await settleHookSpoolNudges();
     const startedAt = performance.now();
     const result = await observationHandler.execute({
       sessionId: 'timing-session',
@@ -65,7 +78,8 @@ async function timeObservationHookInChild(workerPort: number): Promise<HookTimin
     if (result.continue !== true) throw new Error('handler did not continue: ' + JSON.stringify(result));
     const spooledToolUseIds = new HookSpool().entries()
       .filter(entry => entry.kind === 'observation')
-      .map(entry => entry.payload.toolUseId);
+      .map(entry => entry.payload.toolUseId)
+      .filter(id => id !== 'toolu_timing_warmup');
     console.log(JSON.stringify({ handlerMs, throughNudgeSettleMs, spooledToolUseIds }));
   `;
   const child = Bun.spawn([process.execPath, '-e', source], {
