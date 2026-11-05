@@ -301,3 +301,97 @@ describe('#2753: buildIsolatedEnv resolves CLAUDE_CONFIG_DIR for the SDK subproc
     expect(result.CLAUDE_CONFIG_DIR).toBe('/tmp/from-setting-with-slash');
   });
 });
+
+describe('AMEM-217: proxy and beta settings kept only in Claude settings.json reach the observer', () => {
+  const PASSED = ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'NO_PROXY', 'no_proxy', 'CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS'];
+  const saved: Record<string, string | undefined> = {};
+  let configDir: string;
+  let loadFromFileSpy: ReturnType<typeof spyOn> | undefined;
+
+  function writeClaudeSettings(env: Record<string, unknown>): void {
+    fs.writeFileSync(join(configDir, 'settings.json'), JSON.stringify({ env, model: 'x' }));
+  }
+
+  beforeEach(() => {
+    for (const key of PASSED) { saved[key] = process.env[key]; delete process.env[key]; }
+    configDir = fs.mkdtempSync(join(tmpdir(), 'memindex-claude-settings-'));
+    loadFromFileSpy = spyOn(SettingsDefaultsManager, 'loadFromFile').mockImplementation(
+      () => ({ ...SettingsDefaultsManager.getAllDefaults(), MEMINDEX_CLAUDE_CONFIG_DIR: configDir }) as any
+    );
+  });
+
+  afterEach(() => {
+    loadFromFileSpy?.mockRestore();
+    loadFromFileSpy = undefined;
+    for (const key of PASSED) {
+      if (saved[key] === undefined) delete process.env[key]; else process.env[key] = saved[key];
+    }
+    fs.rmSync(configDir, { recursive: true, force: true });
+  });
+
+  it('a proxy set only in settings.json env reaches the observer env', () => {
+    writeClaudeSettings({ HTTPS_PROXY: 'http://proxy.test:3128', http_proxy: 'http://proxy.test:3128', NO_PROXY: 'localhost,127.0.0.1' });
+
+    const result = buildIsolatedEnv();
+
+    expect(result.HTTPS_PROXY).toBe('http://proxy.test:3128');
+    expect(result.http_proxy).toBe('http://proxy.test:3128');
+    expect(result.NO_PROXY).toBe('localhost,127.0.0.1');
+  });
+
+  it('CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS from settings.json survives the spawn sanitizer', () => {
+    writeClaudeSettings({ CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS: 1 });
+
+    const result = sanitizeEnv(buildIsolatedEnv());
+
+    expect(result.CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS).toBe('1');
+  });
+
+  it('CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS from the process env survives the spawn sanitizer', () => {
+    process.env.CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS = '1';
+
+    const result = sanitizeEnv(buildIsolatedEnv());
+
+    expect(result.CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS).toBe('1');
+  });
+
+  it('a value already in the process env wins, whatever the letter case of the name', () => {
+    process.env.https_proxy = 'http://from-process.test:1';
+    writeClaudeSettings({ HTTPS_PROXY: 'http://from-settings.test:2' });
+
+    const result = buildIsolatedEnv();
+
+    expect(result.https_proxy).toBe('http://from-process.test:1');
+    expect(result.HTTPS_PROXY).toBeUndefined();
+  });
+
+  it('nothing else in settings.json env is passed through', () => {
+    writeClaudeSettings({
+      HTTPS_PROXY: 'http://proxy.test:3128',
+      ANTHROPIC_AUTH_TOKEN: 'secret-token',
+      ANTHROPIC_BASE_URL: 'https://gateway.example',
+      MY_OWN_VAR: 'yes',
+      CLAUDE_CODE_EFFORT_LEVEL: 'high',
+      NODE_USE_ENV_PROXY: '1',
+      ALL_PROXY: 'socks5://other.test:1080',
+    });
+
+    const result = buildIsolatedEnv();
+
+    expect(result.HTTPS_PROXY).toBe('http://proxy.test:3128');
+    expect(result.ANTHROPIC_AUTH_TOKEN).toBeUndefined();
+    expect(result.ANTHROPIC_BASE_URL).toBeUndefined();
+    expect(result.MY_OWN_VAR).toBeUndefined();
+    expect(result.CLAUDE_CODE_EFFORT_LEVEL).toBeUndefined();
+    expect(result.NODE_USE_ENV_PROXY).toBeUndefined();
+    expect(result.ALL_PROXY).toBeUndefined();
+  });
+
+  it('a missing, broken or env-less settings.json changes nothing', () => {
+    expect(() => buildIsolatedEnv()).not.toThrow();
+    fs.writeFileSync(join(configDir, 'settings.json'), '{ not json');
+    expect(buildIsolatedEnv().HTTPS_PROXY).toBeUndefined();
+    fs.writeFileSync(join(configDir, 'settings.json'), JSON.stringify({ env: ['HTTPS_PROXY'] }));
+    expect(buildIsolatedEnv().HTTPS_PROXY).toBeUndefined();
+  });
+});

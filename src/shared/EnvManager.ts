@@ -4,8 +4,9 @@ import { existsSync, readFileSync, writeFileSync, mkdirSync, chmodSync } from 'f
 import { parseEnv } from 'util';
 import { basename } from 'path';
 import { logger } from '../utils/logger.js';
-import { paths } from './paths.js';
+import { paths, DEFAULT_CLAUDE_CONFIG_DIR } from './paths.js';
 import { SettingsDefaultsManager } from './SettingsDefaultsManager.js';
+import { addMissingClaudeSettingsEnv } from './claude-settings-env.js';
 import {
   readClaudeOAuthToken,
   writeStaleMarker,
@@ -177,6 +178,8 @@ export function buildIsolatedEnv(includeCredentials: boolean = true): Record<str
       isolatedEnv.CLAUDE_CONFIG_DIR = resolveEffectiveClaudeConfigDir(transcriptConfigDir);
     }
   }
+
+  addMissingClaudeSettingsEnv(isolatedEnv, isolatedEnv.CLAUDE_CONFIG_DIR ?? DEFAULT_CLAUDE_CONFIG_DIR);
 
   if (includeCredentials) {
     const credentials = loadMemIndexEnv();

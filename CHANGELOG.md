@@ -6,6 +6,10 @@
 
 - A "Built with MemIndex" issue form, so people can suggest their project for the Built with MemIndex page on memindex.ai.
 
+### Fixed
+
+- The note writer now picks up a proxy (`HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`, in any letter case) and `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS` that you set only in the `env` block of Claude Code's `settings.json`. Before, a proxy kept only there was ignored, every capture failed to connect and no notes were stored. Nothing else from that file is passed through.
+
 ## [1.3.0] — Memory that knows your branch, pins, and Jira import
 
 ### Added
