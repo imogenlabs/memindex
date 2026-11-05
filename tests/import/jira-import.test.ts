@@ -549,9 +549,10 @@ describe('where notes go', () => {
     expect(s.add).not.toHaveBeenCalled();
   });
 
-  it('a refused key while deleting an old note stops the run, in the sink and in the start-of-run cleanup', async () => {
+  it('a refused key while deleting an old note keeps the new note's id and the pending delete, and stops the next run's cleanup', async () => {
     const refusing = fakeServer({ del: async () => { throw new ServerClientError('http_error', 'x', { status: 401 }); } });
-    await expect(serverSink(refusing.api, 'p').write(noteFor(2), { id: 'old-1', updated: 'x' })).rejects.toBeInstanceOf(SinkRefusedError);
+    const kept = await serverSink(refusing.api, 'p').write(noteFor(2), { id: 'old-1', updated: 'x' });
+    expect(kept).toMatchObject({ id: 'new-1', superseded: ['old-1'] });
     const { client } = fakeJira(() => json({ issues: [issue(2, 'u')], isLast: true }));
     const state = JiraImportState.open(dataDir, 'server:u|p|x');
     state.set('DEMO-2', { id: 'new-1', updated: 'u', superseded: ['old-1'] });

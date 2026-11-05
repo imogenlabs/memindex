@@ -128,7 +128,9 @@ export function serverSink(client: ServerApi, projectId: string): NoteSink {
       const stillThere: string[] = [];
       for (const old of superseded) {
         if (old === id) continue;
-        const gone = await withRetry(() => client.deleteObservation(old)).then(() => true, deleteFailed);
+        const gone = await withRetry(() => client.deleteObservation(old)).then(() => true,
+          // The new note is stored; if this key may not delete, record that the old one is still to remove.
+          error => (error instanceof SinkRefusedError ? false : deleteFailed(error)));
         if (!gone) stillThere.push(old);
       }
       return { id, status: previous ? 'updated' : 'created', superseded: stillThere };
