@@ -62,7 +62,7 @@ Install command form: `npx memindex install --ide <id>`. Valid ids: `claude-code
 | Grok Bot | `grok-bot` | Transcript watch | MCP, optional memory files | Transcript watch config |
 | Cowork | none | Hooks to a configured HTTP server | Injected context, search skill | None (package) |
 | Qoder | none | Hooks (5 events) | `context` hook, MCP | None (plugin manifest) |
-| Copilot CLI | `copilot-cli` | Lifecycle hooks (6 events) | `context` hook, MCP | `~/.copilot/hooks/memindex.json`, `~/.github/copilot/mcp.json` |
+| Copilot CLI | `copilot-cli` | Lifecycle hooks (6 events) | `context` hook, MCP | `~/.copilot/hooks/memindex.json`, `~/.copilot/mcp-config.json` |
 | Roo Code | `roo-code` | None | MCP | `<cwd>/.roo/mcp.json` |
 | Warp | `warp` | None | MCP | `~/.warp/mcp.json` |
 | Goose | `goose` | None | MCP | `~/.config/goose/config.yaml` |
@@ -1163,7 +1163,7 @@ Each entry describes one agent. Section 8 gives the install steps. Entry 7.1 des
 - **Parameters:** None beyond 7.1.
 - **Behavior:**
   1. The installer writes `$COPILOT_HOME/hooks/memindex.json` (`~/.copilot/hooks/memindex.json` by default), a file MemIndex owns, with `"version": 1` and one `bash` and `powershell` command per event: `sessionStart` runs `hook copilot-cli context`, `userPromptSubmitted` runs `session-init`, `postToolUse` and `postToolUseFailure` run `observation`, `agentStop` runs `summarize`, `sessionEnd` runs `session-end`. The adapter reads both the camelCase payloads of these events and the snake_case payloads of the PascalCase names. `sessionStart` answers with `{"additionalContext": "..."}`. An existing `memindex.json` that is not MemIndex's own is never overwritten.
-  2. The installer writes the server `memindex` (command: the installing `node`; argument: the `mcp-server.cjs` path) under the key `servers` in `~/.github/copilot/mcp.json`.
+  2. The installer writes the server `memindex` (command: the installing `node`; argument: the `mcp-server.cjs` path) under the key `mcpServers` in `~/.copilot/mcp-config.json` (the folder `COPILOT_HOME` names, when set), keeping the servers already there. It also removes the `memindex` entry an earlier release wrote to `~/.github/copilot/mcp.json`.
   3. It writes a placeholder `<cwd>/.github/copilot-instructions.md` ("memindex: Cross-Session Memory ... No context yet"). The file is written once and never refreshed.
 - **Output:** "Copilot CLI: hooks + MCP installed OK".
 - **Errors:**
@@ -1443,7 +1443,7 @@ Preconditions: `copilot` is on the PATH (detection hint).
 1. Run `npx memindex install --ide copilot-cli`. The command prints "Copilot CLI: hooks + MCP installed OK".
 2. Restart Copilot CLI.
 
-Postconditions: `~/.copilot/hooks/memindex.json` holds the six hooks and `~/.github/copilot/mcp.json` holds the server `memindex`.
+Postconditions: `~/.copilot/hooks/memindex.json` holds the six hooks and `~/.copilot/mcp-config.json` holds the server `memindex`.
 
 ### 8.19 Install for Roo Code
 
