@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { createServer, type Server as NetServer, type Socket } from 'net';
 import { tmpdir } from 'os';
@@ -151,7 +151,7 @@ function parseHookOutput(stdout: string): {
   return JSON.parse(line);
 }
 
-beforeEach(async () => {
+function makeSandbox(): void {
   rootDir = mkdtempSync(join(tmpdir(), 'cm-session-start-server-'));
   dataDir = join(rootDir, 'data');
   projectDir = join(rootDir, 'session-start-repo');
@@ -159,6 +159,25 @@ beforeEach(async () => {
   mkdirSync(join(rootDir, 'claude-config'), { recursive: true });
   mkdirSync(projectDir, { recursive: true });
   projectName = basename(projectDir);
+}
+
+// The first run of a hook in a fresh checkout pays for loading and compiling the whole worker
+// service, which a busy runner stretches past the 5 s budget. Run one hook untimed so the
+// timed runs measure only whether the hook waits on the server or the worker.
+beforeAll(async () => {
+  makeSandbox();
+  writeFileSync(join(dataDir, 'settings.json'), JSON.stringify({
+    MEMINDEX_RUNTIME: 'server',
+    MEMINDEX_SERVER_URL: 'http://127.0.0.1:9',
+    MEMINDEX_SERVER_API_KEY: 'mi_warm_up_key',
+    MEMINDEX_SERVER_PROJECT_ID: 'server-project-1',
+  }));
+  await runWorkerService(['hook', 'claude-code', 'context'], sessionStartInput('resume'));
+  rmSync(rootDir, { recursive: true, force: true });
+}, 120_000);
+
+beforeEach(async () => {
+  makeSandbox();
   contextRequests = [];
   fakeServer = null;
 

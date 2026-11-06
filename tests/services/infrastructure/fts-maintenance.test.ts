@@ -19,6 +19,9 @@ function ftsBlockBytes(db: Database): number {
 
 function seedBloatedObservationsFts(db: Database): void {
   db.run('PRAGMA journal_mode = WAL');
+  // Every insert and every merge step is its own commit. Asking the disk to confirm each one
+  // made this test take 40 s on a busy runner; the test never needs the data to survive a crash.
+  db.run('PRAGMA synchronous = OFF');
   db.run('CREATE TABLE observations (id INTEGER PRIMARY KEY, title TEXT, sync_rev INTEGER DEFAULT 0)');
   db.run(`CREATE VIRTUAL TABLE observations_fts USING fts5(title, content='observations', content_rowid='id')`);
   db.run(`
@@ -41,7 +44,7 @@ function seedBloatedObservationsFts(db: Database): void {
   }
 }
 
-async function waitFor(condition: () => boolean, timeoutMs = 2_000): Promise<void> {
+async function waitFor(condition: () => boolean, timeoutMs = 20_000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (!condition()) {
     if (Date.now() > deadline) throw new Error('condition not met in time');

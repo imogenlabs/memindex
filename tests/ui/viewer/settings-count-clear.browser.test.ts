@@ -1,5 +1,5 @@
 import { expect, it } from 'bun:test';
-import { build } from 'esbuild';
+import { build } from '../../helpers/esbuild-build';
 import express from 'express';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

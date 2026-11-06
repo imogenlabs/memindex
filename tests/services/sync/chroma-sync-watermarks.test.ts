@@ -206,6 +206,10 @@ describe('ChromaSync watermark gap persistence', () => {
   const project = `watermark-gap-${Date.now()}`;
 
   beforeEach(() => {
+    // The state file name (chroma- or vector-sync-state.json) is chosen once per process, and
+    // an earlier test file in the same shard may have chosen the other one. Choose it again here.
+    forceBuiltInVectorSearchForTesting(false);
+    ChromaSyncState.resetCacheForTests();
     process.env.MEMINDEX_DATA_DIR = mkdtempSync(join(tmpdir(), 'memindex-watermarks-'));
     existingObservationIds = new Set<number>();
     acceptingMutations = true;
