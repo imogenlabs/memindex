@@ -568,9 +568,9 @@ All timeouts are 30 s.
 
 | Antigravity event | Matcher | Action |
 |---|---|---|
-| `PreInvocation` | none | `context` |
-| `PreToolUse` | `*` | `observation` (records `{_preExecution: true}`) |
-| `PostToolUse` | `*` | `observation` |
+| `SessionStart` (agy 1.2.7 and newer) | none | `context` |
+| `PreInvocation` | none | `session-init` (records the prompt once per turn; on agy older than 1.2.7 it is `session-init-context` and also injects context) |
+| `PostToolUse` | `*` | `observation` (MCP calls are recorded as `mcp__<server>__<tool>`, one record per call) |
 | `PostInvocation` | none | `observation` |
 | `Stop` | none | `summarize` |
 
@@ -583,7 +583,7 @@ All timeouts are 30 s.
 | `cursor` | `conversation_id`, `generation_id` or `id`. `cwd` is `workspace_roots[0]`. A `command` without `tool_name` becomes the Bash tool. | `{continue}` |
 | `kimi` | `session_id` (required). `path` becomes `file_path`. Response is `tool_response`, then `tool_output`, then `error`. | Plain text |
 | `windsurf` | `trajectory_id` or `execution_id`. `cwd` from `tool_info.cwd`. | `{continue}` |
-| `antigravity-cli` | `conversationId`. The prompt comes from the transcript `USER_INPUT`, unwrapped from `<USER_REQUEST>`. Invocation events become the pseudo-tool `AntigravityProvider`. | `{decision: "allow"\|"deny"}`, `{injectSteps: [{ephemeralMessage}]}` for context (ANSI removed), otherwise `{}` |
+| `antigravity-cli` | `conversationId`. The prompt comes from the transcript `USER_INPUT`, unwrapped from `<USER_REQUEST>`. Invocation events become the pseudo-tool `AntigravityProvider`. | `{decision: "deny"}` when blocked, `{injectSteps: [{ephemeralMessage}]}` for context (ANSI removed), otherwise `{}` |
 | `grok` | Native `sessionId` (also accepts `session_id`), with `GROK_SESSION_ID` as fallback; `cwd` identifies the project. Normalizes native camelCase and Claude-compatible snake_case tool fields. Native tool results may contain status only. | Passive hook output is ignored by Grok. Startup context is delivered through MCP initialize `instructions` (7.22). |
 | `raw` | camelCase or snake_case fields | The handler result unchanged |
 
@@ -595,7 +595,7 @@ Each entry describes one agent. Section 8 gives the install steps. Entry 7.1 des
 
 - **Name:** `npx memindex install`
 - **Synopsis:** Installs MemIndex for one or more agents.
-- **Syntax:** `npx memindex install [--ide <id>] [--provider <name>] [--model <name>] [--runtime worker|server] [--server-url <url>] [--dsh-profile <name>] [--no-auto-start] [--disable-auto-memory]`
+- **Syntax:** `npx memindex install [--ide <id>] [--provider <name>] [--model <name>] [--runtime worker|server] [--server-url <url>] [--dsh-profile <name>] [--no-auto-start] [--disable-auto-memory] [--status-line|--no-status-line]`
 - **Parameters:**
 
 | Name | Type | Required | Default | Constraints |
@@ -608,6 +608,7 @@ Each entry describes one agent. Section 8 gives the install steps. Entry 7.1 des
 | `--dsh-profile` | string | No | `web` | Matches `^[a-zA-Z0-9][a-zA-Z0-9._-]*$`. |
 | `--no-auto-start` | flag | No | off | Skips starting the worker. |
 | `--disable-auto-memory` | flag | No | off | Sets `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` in the Claude settings file. |
+| `--status-line` / `--no-status-line` | flag | No | asked on a terminal | Sets, or skips, the status line that shows "memory: saved N min ago" and turns red as "MEMORY NOT SAVING" when saving stops. An existing `statusLine` is never replaced. |
 
 - **Behavior:**
   1. The command selects agents from `--ide` or by detection.
@@ -646,7 +647,7 @@ Each entry describes one agent. Section 8 gives the install steps. Entry 7.1 des
 |---|---|
 | `PreCompact` hook missing or asynchronous | "Claude Code: hook installation failed". |
 
-- **Side effects:** Writes the three Claude files above. With `--disable-auto-memory`, adds `CLAUDE_CODE_DISABLE_AUTO_MEMORY` set to `1` to the `env` block of `settings.json`. Other settings stay.
+- **Side effects:** Writes the three Claude files above. With `--disable-auto-memory`, adds `CLAUDE_CODE_DISABLE_AUTO_MEMORY` set to `1` to the `env` block of `settings.json`. Other settings stay. With the status line accepted and no `statusLine` set, adds `statusLine` (`node "<plugin dir>/scripts/statusline.cjs"`).
 - **Security:** None.
 - **Example:**
   - Command: `npx memindex install --ide claude-code`
@@ -800,7 +801,7 @@ Each entry describes one agent. Section 8 gives the install steps. Entry 7.1 des
 - **Example:**
   - Command: `npx memindex install --ide antigravity`
   - Capture: tool calls before and after execution, each invocation and stops.
-  - Recall: live, through `injectSteps` returned by the `PreInvocation` `context` hook.
+  - Recall: live, through `injectSteps` returned by the `SessionStart` `context` hook (the `PreInvocation` hook on agy older than 1.2.7).
   - The `SessionStart` limit of 30 s applies.
 - **Related:** 6.7, 6.8, 8.7.
 

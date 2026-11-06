@@ -1,5 +1,7 @@
 
 import type { EventHandler, HookResult } from '../types.js';
+import { resolveAntigravityPreInvocation } from '../adapters/antigravity-cli.js';
+import { normalizePlatformSource } from '../../shared/platform-source.js';
 import { HOOK_EXIT_CODES } from '../../shared/hook-constants.js';
 import { isWorkerUnavailableError } from '../../shared/worker-utils.js';
 import { logger } from '../../utils/logger.js';
@@ -26,11 +28,23 @@ export type EventType =
   | 'file-context'
   | 'subagent-context';
 
+// agy has no prompt-submit hook, so session-init rides on PreInvocation, which
+// fires before every model call. Only the first call of a turn (the newest
+// transcript node is the user's input) may record the prompt.
+export const sessionInitWithAntigravityTurnsHandler: EventHandler = {
+  async execute(input) {
+    if (normalizePlatformSource(input.platform) === 'antigravity-cli') {
+      return sessionInitHandler.execute(resolveAntigravityPreInvocation(input));
+    }
+    return sessionInitHandler.execute(input);
+  }
+};
+
 export const sessionInitContextHandler: EventHandler = {
   async execute(input) {
     let sessionInitResult: HookResult | undefined;
     try {
-      sessionInitResult = await sessionInitHandler.execute(input);
+      sessionInitResult = await sessionInitWithAntigravityTurnsHandler.execute(input);
     } catch (error: unknown) {
       if (isWorkerUnavailableError(error)) {
         throw error;
@@ -87,7 +101,7 @@ export const sessionInitContextHandler: EventHandler = {
 
 const handlers: Record<EventType, EventHandler> = {
   'context': contextHandler,
-  'session-init': sessionInitHandler,
+  'session-init': sessionInitWithAntigravityTurnsHandler,
   'session-init-context': sessionInitContextHandler,
   'observation': observationHandler,
   'summarize': summarizeHandler,

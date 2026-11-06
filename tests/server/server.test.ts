@@ -358,6 +358,38 @@ describe('Server', () => {
     });
   });
 
+  describe('readiness endpoint when startup failed', () => {
+    it('returns the failure reason instead of a bare initializing', async () => {
+      const reason = 'Update the plugin: npx memindex@latest update';
+      server = new Server({
+        ...mockOptions,
+        getInitializationComplete: () => false,
+        initPhaseSource: {
+          getInitPhase: () => ({ phase: 'failed', message: reason }),
+          subscribeInitPhase: () => () => {},
+        },
+      });
+      const testPort = await listenOnEphemeralPort(server);
+
+      const response = await fetch(`http://127.0.0.1:${testPort}/api/readiness`);
+
+      expect(response.status).toBe(503);
+      const body = await response.json();
+      expect(body.status).toBe('failed');
+      expect(body.reason).toBe(reason);
+    });
+
+    it('reports when the newest memory was saved once ready', async () => {
+      server = new Server({ ...mockOptions, getLastSavedAt: () => 1_700_000_000_000 });
+      const testPort = await listenOnEphemeralPort(server);
+
+      const body = await (await fetch(`http://127.0.0.1:${testPort}/api/readiness`)).json();
+
+      expect(body.status).toBe('ready');
+      expect(body.lastSavedAt).toBe(1_700_000_000_000);
+    });
+  });
+
   describe('version endpoint', () => {
     it('should return 200 with version', async () => {
       server = new Server(mockOptions);

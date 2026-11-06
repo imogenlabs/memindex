@@ -582,6 +582,19 @@ async function buildHooks() {
     });
     assertBundleIntegrity(`${hooksDir}/windows-hook-launcher.cjs`);
 
+    console.log('\n🔧 Building status line...');
+    await build({
+      entryPoints: ['src/build/statusline-entry.ts'],
+      bundle: true,
+      platform: 'node',
+      target: 'node18',
+      format: 'cjs',
+      outfile: `${hooksDir}/statusline.cjs`,
+      minify: true,
+      logLevel: 'error',
+    });
+    assertBundleIntegrity(`${hooksDir}/statusline.cjs`);
+
     console.log(`\n🔧 Building NPX CLI...`);
     const npxCliOutDir = 'dist/npx-cli';
     if (!fs.existsSync(npxCliOutDir)) {
@@ -730,6 +743,7 @@ async function buildHooks() {
       'plugin/hooks/qoder-repo-hooks.json',
       'plugin/scripts/bun-runner.js',
       'plugin/scripts/windows-hook-launcher.cjs',
+      'plugin/scripts/statusline.cjs',
       'plugin/scripts/safe-remove.cjs',
       'plugin/sqlite/SessionStore.js',
       'plugin/sqlite/observations/files.js',

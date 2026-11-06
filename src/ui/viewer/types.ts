@@ -127,3 +127,22 @@ export interface Settings {
 
   CLAUDE_CODE_PATH?: string;
 }
+
+export interface SavingsBucket {
+  label: string;
+  observations: number;
+  readTokens: number;
+  workTokens: number;
+  tokensSaved: number;
+  dollarsSaved: number;
+}
+
+export interface SavingsReport {
+  days: number;
+  total: SavingsBucket;
+  perDay: SavingsBucket[];
+  perProject: SavingsBucket[];
+  unmeasuredObservations: number;
+  isEstimate: boolean;
+  explanation: string;
+}

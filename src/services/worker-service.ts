@@ -28,7 +28,7 @@ import { getAuthMethodDescription } from '../shared/EnvManager.js';
 import { logger } from '../utils/logger.js';
 import { ChromaMcpManager } from './sync/ChromaMcpManager.js';
 import { ChromaSync } from './sync/ChromaSync.js';
-import { openConfiguredSqliteDatabase } from './sqlite/connection.js';
+import { openConfiguredSqliteDatabase, SchemaNewerThanBinaryError } from './sqlite/connection.js';
 import { configureSupervisorSignalHandlers, getSupervisor, startSupervisor } from '../supervisor/index.js';
 import { sanitizeEnv } from '../supervisor/env-sanitizer.js';
 import { setRegistryDegradedReporter } from '../supervisor/process-registry.js';
@@ -152,6 +152,7 @@ import { SettingsRoutes } from './worker/http/routes/SettingsRoutes.js';
 import { LogsRoutes } from './worker/http/routes/LogsRoutes.js';
 import { MemoryRoutes } from './worker/http/routes/MemoryRoutes.js';
 import { PinRoutes } from './worker/http/routes/PinRoutes.js';
+import { SavingsRoutes } from './worker/http/routes/SavingsRoutes.js';
 import { backfillBranches } from './sqlite/branch-memory.js';
 import { workerBranchMemoryEnabled } from '../shared/event-branch.js';
 import { MemoryFileWatcher } from './memory/file-watcher.js';
@@ -336,6 +337,7 @@ export class WorkerService implements WorkerRef {
       localWorkerDataDir: DATA_DIR,
       getInitializationComplete: () => this.initializationCompleteFlag,
       initPhaseSource: this.initPhaseTracker,
+      getLastSavedAt: () => this.readLastSavedAt(),
       getMcpReady: () => this.mcpReady,
       getDependencyHealth: () => snapshotDependencyHealth(),
       getChromaCrashState: () => this.chromaMcpManager
@@ -526,6 +528,7 @@ export class WorkerService implements WorkerRef {
     this.server.registerRoutes(new MemoryRoutes(this.dbManager, 'memindex'));
     this.server.registerRoutes(new MemoryIngestRoutes(this.dbManager));
     this.server.registerRoutes(new PinRoutes(this.dbManager));
+    this.server.registerRoutes(new SavingsRoutes(this.dbManager));
     this.server.registerRoutes(new DedupRoutes(this.dbManager));
     this.server.registerRoutes(new ServerV1Routes({
       getDatabase: () => this.dbManager.getConnection(),
@@ -674,6 +677,17 @@ export class WorkerService implements WorkerRef {
     this.initializeBackground().catch((error) => {
       logger.error('SYSTEM', 'Background initialization failed', {}, error as Error);
     });
+  }
+
+  private readLastSavedAt(): number | null {
+    try {
+      const row = this.dbManager.getConnection()
+        .prepare('SELECT MAX(created_at_epoch) AS newest FROM observations')
+        .get() as { newest: number | null } | null;
+      return row?.newest ?? null;
+    } catch {
+      return null;
+    }
   }
 
   private async initializeBackground(): Promise<void> {
@@ -949,7 +963,11 @@ export class WorkerService implements WorkerRef {
 
       return;
     } catch (error) {
-      logger.error('SYSTEM', 'Background initialization failed', {}, error instanceof Error ? error : undefined);
+      if (error instanceof SchemaNewerThanBinaryError) {
+        logger.error('SYSTEM', error.message);
+      } else {
+        logger.error('SYSTEM', 'Background initialization failed', {}, error instanceof Error ? error : undefined);
+      }
       if (!this.initializationCompleteFlag) {
         this.initPhaseTracker.setInitPhase('failed', error instanceof Error ? error.message : String(error));
       }

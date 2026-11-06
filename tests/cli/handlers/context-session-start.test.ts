@@ -4,6 +4,7 @@ import * as realHookSettings from '../../../src/shared/hook-settings.js';
 import * as realOauthToken from '../../../src/shared/oauth-token.js';
 import * as realProjectName from '../../../src/utils/project-name.js';
 import * as realWorkerUtils from '../../../src/shared/worker-utils.js';
+import * as realSaveStatus from '../../../src/shared/save-status.js';
 import { SettingsDefaultsManager } from '../../../src/shared/SettingsDefaultsManager.js';
 import { contextCacheKeys, writeContextCache, removeContextCache } from '../../../src/shared/context-cache.js';
 
@@ -11,6 +12,8 @@ const realHookSettingsSnapshot = { ...realHookSettings };
 const realOauthTokenSnapshot = { ...realOauthToken };
 const realProjectNameSnapshot = { ...realProjectName };
 const realWorkerUtilsSnapshot = { ...realWorkerUtils };
+const realSaveStatusSnapshot = { ...realSaveStatus };
+let saveWarning: string | null = null;
 
 const calls: unknown[][] = [];
 let includeAllSources = false;
@@ -34,6 +37,11 @@ mock.module('../../../src/shared/hook-settings.js', () => ({
     MEMINDEX_MEMORY_INSTRUCTIONS_ENABLED: memoryInstructions,
     MEMINDEX_ENDLESS_MODE_ENABLED: 'false',
   }),
+}));
+
+mock.module('../../../src/shared/save-status.js', () => ({
+  ...realSaveStatusSnapshot,
+  sessionStartSaveWarning: async () => saveWarning,
 }));
 
 mock.module('../../../src/shared/oauth-token.js', () => ({ readStaleMarker: () => staleReason }));
@@ -65,9 +73,11 @@ afterAll(() => {
   mock.module('../../../src/shared/oauth-token.js', () => realOauthTokenSnapshot);
   mock.module('../../../src/utils/project-name.js', () => realProjectNameSnapshot);
   mock.module('../../../src/shared/worker-utils.js', () => realWorkerUtilsSnapshot);
+  mock.module('../../../src/shared/save-status.js', () => realSaveStatusSnapshot);
 });
 
 beforeEach(() => {
+  saveWarning = null;
   provider = 'claude';
   quotaFallbackProvider = '';
   staleReason = null;
@@ -391,6 +401,39 @@ describe('contextHandler SessionStart path', () => {
     } finally {
       workerUnreachable = false;
     }
+  });
+
+  it('opens the panel with a plain warning when saves are failing', async () => {
+    calls.length = 0;
+    showTerminalOutput = true;
+    saveWarning = 'MemIndex is NOT saving your memory right now: run npx memindex doctor';
+    try {
+      const { contextHandler } = await import('../../../src/cli/handlers/context.js');
+      const result = await contextHandler.execute({ sessionId: 'session-failing', cwd: '/tmp/repo', platform: 'claude-code' });
+      expect(result.systemMessage?.startsWith(saveWarning)).toBe(true);
+    } finally {
+      showTerminalOutput = false;
+    }
+  });
+
+  it('shows the warning even when the worker is unreachable and there is no outage notice', async () => {
+    calls.length = 0;
+    workerUnreachable = true;
+    saveWarning = 'MemIndex is NOT saving your memory right now: the memory worker is not running. Run: npx memindex start';
+    try {
+      const { contextHandler } = await import('../../../src/cli/handlers/context.js');
+      const result = await contextHandler.execute({ sessionId: 'session-down', cwd: '/tmp/repo', platform: 'claude-code' });
+      expect(result.systemMessage).toContain(saveWarning);
+    } finally {
+      workerUnreachable = false;
+    }
+  });
+
+  it('adds nothing when memory is saving', async () => {
+    calls.length = 0;
+    const { contextHandler } = await import('../../../src/cli/handlers/context.js');
+    const result = await contextHandler.execute({ sessionId: 'session-fine', cwd: '/tmp/repo', platform: 'claude-code' });
+    expect(result.systemMessage ?? '').not.toContain('NOT saving');
   });
 
   it('includes every source in Codex startup context when opted in', async () => {

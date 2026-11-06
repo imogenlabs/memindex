@@ -38,6 +38,7 @@ import { extractEresolveBlock, isEresolve, npmErrorCode, runNpmStrict } from '..
 import { PROVIDER_PROMPT_MESSAGE, buildProviderOptions, type PromptProvider } from '../install/provider-choice.js';
 import { hostingOfferLines } from '../install/hosting-offer.js';
 import { configureWindowsHooks } from '../install/windows-hooks.js';
+import { claudeHasStatusLine, installClaudeStatusLine } from '../install/status-line.js';
 import {
   buildAnthropicMaxLocalSettings,
   buildHostObserverSettings,
@@ -226,6 +227,30 @@ export function disableClaudeAutoMemory(): boolean {
   settings.env = { ...env, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' };
   writeJsonFileAtomic(claudeSettingsPath(), settings);
   return true;
+}
+
+async function offerClaudeStatusLine(options: InstallOptions): Promise<void> {
+  try {
+    if (options.statusLine === false || claudeHasStatusLine()) return;
+    let accept = options.statusLine === true;
+    if (!accept && isInteractive) {
+      const answer = await p.confirm({
+        message: 'Show whether memory is saving in the Claude Code status line? (it turns red if saving stops)',
+        initialValue: true,
+      });
+      if (p.isCancel(answer)) return;
+      accept = answer === true;
+    }
+    if (!accept) {
+      log.info('Claude Code: status line not set. Add it any time with: npx memindex install --status-line');
+      return;
+    }
+    if (installClaudeStatusLine() === 'set') {
+      log.success('Claude Code: status line set. It shows "memory: saved N min ago" and turns red when saving stops.');
+    }
+  } catch (error: unknown) {
+    log.warn(`Claude Code: could not set the status line (${error instanceof Error ? error.message : String(error)}).`);
+  }
 }
 
 type ClaudeAutoMemoryChoice = 'disable' | 'leave-enabled' | 'not-applicable';
@@ -1353,6 +1378,7 @@ export interface InstallOptions {
   model?: string;
   noAutoStart?: boolean;
   disableAutoMemory?: boolean;
+  statusLine?: boolean;
   runtime?: 'worker' | 'server' | 'server-beta';
   serverUrl?: string;
 }
@@ -1788,6 +1814,10 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
   }
 
   const failedIDEs = await setupIDEs(selectedIDEs, summary, options.dshProfile);
+
+  if (selectedIDEs.includes('claude-code') && selectedRuntime === 'worker') {
+    await offerClaudeStatusLine(options);
+  }
 
   let autoMemoryStatus: 'disabled' | 'already-disabled' | 'left-enabled' | 'failed' | null = null;
   const autoMemoryChoice = await resolveClaudeAutoMemoryChoice(selectedIDEs, options);

@@ -2,14 +2,30 @@
 
 ## [Unreleased]
 
+### Changed
+
+- The README now opens with what MemIndex does and the one-line install, lists what you get and which agents work, and has a Modes section with all 29 language modes, `code--chill` and `personal`.
+
 ### Added
 
+- **See what your memory saves you.** A new Savings tab in the viewer and `npx memindex savings` show the tokens saved and an estimated dollar value per day, per project and in total (last 30 days; `--days`, `--project`, `--here` and `--json` change what is shown). Both read the same worker answer, `GET /api/savings`, so they always print the same numbers. The saving for a note is the work tokens it recorded minus the tokens it costs to read back, the same figure the session-start panel shows as a percentage. Dollars use the input price of the model that did the work, and say "estimate"; notes without a recorded or priced model use the Claude Sonnet price and the page says so. Notes that recorded no work tokens are counted separately and left out.
+- **A status line that tells you when memory is not being saved.** `npx memindex install` now offers a Claude Code status line (it never replaces one you already have; `--status-line` turns it on without asking, `--no-status-line` skips it). It reads "memory: saved 5 min ago" in green, and turns red as "MEMORY NOT SAVING" with the reason when the worker is not ready or saves failed in the last 15 minutes. It only reads, and answers in about 40 ms.
+- **The session-start panel opens with a warning when memory is not being saved**, naming the reason and the command that fixes it.
+- `npx memindex distill` reads the decisions and fixes your memory keeps repeating and suggests rules for CLAUDE.md (and AGENTS.md where you have one) and skill files for procedures you keep following. Each suggestion names the notes it came from. It writes nothing until you approve each item with `--apply`, and only inside one marked section.
+- Secret redaction now also removes Google OAuth client secrets and access tokens, and Databricks, HashiCorp Vault, Supabase, Sentry, Linear, Notion, NVIDIA and Perplexity keys, plus GitLab, Hugging Face, npm, Groq, xAI, Slack and Discord webhooks, Stripe webhook secrets, PyPI, SendGrid, DigitalOcean, Shopify, Docker Hub, temporary AWS keys and session tokens, Basic-auth headers, `--auth-token` style command flags, passwords inside URLs, and bare `token` / `secret` / `api_key` values in JSON and env lines, from tool output before a note is written or sent to the model provider.
+- A "Built with MemIndex" issue form, so people can suggest their project for the Built with MemIndex page on memindex.ai.
 - **Import past code-review decisions into memory.** `npx memindex import reviews --repo owner/name` turns each GitHub review thread that was resolved, or answered by a person, into a decision note: what the reviewer raised, how it was settled, the file, the line and a link to the pull request. When an agent opens that file, the ruling appears in the file's context, even if the file has changed since. Run it again and only new or changed threads are written. `--limit`, `--since YYYY-MM-DD`, `--project` and `--dry-run` are supported, and it works with the local worker and with MemIndex hosting. The GitHub token comes from `GITHUB_TOKEN` or from `gh auth token`; it is never printed, logged or stored in a note. Review text is stored quoted and labelled as untrusted.
 - The worker's save route takes an optional note `type` and a list of `files`, so a note can be a decision and can belong to files.
-- A "Built with MemIndex" issue form, so people can suggest their project for the Built with MemIndex page on memindex.ai.
+
+### Changed
+
+- **A database newer than the installed plugin now says so.** The worker logs one line and `/api/readiness` returns it (status `failed`, with a `reason`) instead of a bare "initializing". The line names the fix: `npx memindex@latest update`. `/api/readiness` also reports `lastSavedAt` once the worker is ready.
 
 ### Fixed
 
+- Antigravity CLI: MemIndex no longer registers the pre-tool hook, which auto-approved every Antigravity tool call and queued each call twice. Installing or updating removes it from existing installs and leaves other hooks alone.
+- Antigravity CLI: each tool call is recorded once, MCP calls are recorded under their real tool names, and your prompt is recorded once per turn instead of once per model call.
+- The note writer now picks up a proxy (`HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`, in any letter case) and `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS` that you set only in the `env` block of Claude Code's `settings.json`. Before, a proxy kept only there was ignored, every capture failed to connect and no notes were stored. Nothing else from that file is passed through.
 - Several notes written by hand about one file now all show in that file's context. Before, only one of them did.
 
 ## [1.3.0] — Memory that knows your branch, pins, and Jira import
