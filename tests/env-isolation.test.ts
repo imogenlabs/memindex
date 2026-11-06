@@ -303,7 +303,7 @@ describe('#2753: buildIsolatedEnv resolves CLAUDE_CONFIG_DIR for the SDK subproc
   });
 });
 
-describe('AMEM-217: proxy and beta settings kept only in Claude settings.json reach the observer', () => {
+describe('proxy and beta settings kept only in Claude settings.json reach the observer', () => {
   const PASSED = ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'NO_PROXY', 'no_proxy', 'CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS'];
   const saved: Record<string, string | undefined> = {};
   let configDir: string;
