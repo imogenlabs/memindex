@@ -1,5 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 import type { Request, RequestHandler } from 'express';
+import { logger } from '../../../utils/logger.js';
 import { WORKER_SECRET_HEADER } from '../../../shared/worker-auth.js';
 import { isTrustedWorkerHost, logRateLimitedDenial, trustedWorkerHostnames, type WorkerOriginPolicy } from './middleware.js';
 
@@ -48,7 +49,11 @@ export function createWorkerAccessAuth(
     res.locals.workerAuthenticated = authenticated;
     if (req.method === 'OPTIONS') return next();
     if (READ_METHODS.has(req.method)) {
-      if (readIsOpen(req.path) || authenticated || options.acceptsRemoteRead?.(req)) return next();
+      if (readIsOpen(req.path) || authenticated) return next();
+      if (options.acceptsRemoteRead?.(req)) {
+        logger.debug('SECURITY', 'Allowed a worker read with the Observation TV token', { path: req.path });
+        return next();
+      }
       logRateLimitedDenial('local-read', 'Refused a worker read without the install secret', { method: req.method, path: req.path });
       res.status(401).json({ error: 'Unauthorized', message: READ_REFUSED_MESSAGE });
       return;
