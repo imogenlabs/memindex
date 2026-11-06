@@ -6,6 +6,7 @@ export interface OpenAICompatPreset {
   requiresApiKey: boolean;
   hint: string;
   sessionHeader?: string;
+  plainBody?: boolean;
 }
 
 export const OPENAI_COMPAT_PRESETS: readonly OpenAICompatPreset[] = [
@@ -96,6 +97,7 @@ export const OPENAI_COMPAT_PRESETS: readonly OpenAICompatPreset[] = [
     baseUrl: 'https://api.minimax.io/v1',
     defaultModel: 'MiniMax-M3',
     requiresApiKey: true,
+    plainBody: true,
     hint: 'Key from platform.minimax.io; the model id is passed verbatim (e.g. MiniMax-M2.7).',
   },
   {
@@ -104,6 +106,7 @@ export const OPENAI_COMPAT_PRESETS: readonly OpenAICompatPreset[] = [
     baseUrl: 'https://api.minimaxi.com/v1',
     defaultModel: 'MiniMax-M3',
     requiresApiKey: true,
+    plainBody: true,
     hint: 'Mainland-China accounts (platform.minimaxi.com).',
   },
   {
@@ -112,6 +115,7 @@ export const OPENAI_COMPAT_PRESETS: readonly OpenAICompatPreset[] = [
     baseUrl: 'https://maas-api.cn-huabei-1.xf-yun.com/v2',
     defaultModel: 'spark-x2.5',
     requiresApiKey: true,
+    plainBody: true,
     hint: 'Pay-as-you-go MaaS key. Token Plan keys only work on https://maas-token-api.cn-huabei-1.xf-yun.com/v2.',
   },
   {

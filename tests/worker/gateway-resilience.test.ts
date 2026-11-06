@@ -212,3 +212,13 @@ describe('a model that refuses', () => {
     expect(readObserverHealth()?.lastErrorCode).toBe('model_refusal');
   });
 });
+
+describe('presets that expect a plain body', () => {
+  it.each(['minimax', 'minimax-cn', 'iflytek'])('%s is sent no reasoning field', async id => {
+    const fetchSpy = spyOn(globalThis, 'fetch').mockResolvedValue(reply(fixture('finished-after-retry.json')));
+    spies.push(fetchSpy);
+    await (new OpenAICompatProvider({} as never, {} as never) as unknown as QueryOf)
+      .query(HISTORY, { ...COMPAT_CONFIG, preset: resolveOpenAICompatPreset(id) });
+    expect('reasoning_effort' in sentBodies(fetchSpy)[0]).toBe(false);
+  });
+});

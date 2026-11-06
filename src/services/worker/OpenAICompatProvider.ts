@@ -354,7 +354,7 @@ export class OpenAICompatProvider extends OpenAICompatibleProvider<OpenAICompatC
         model: config.model,
         messages,
         temperature: 0.3,
-        ...REASONING_OFF_FIELD,
+        ...(config.preset.plainBody ? {} : REASONING_OFF_FIELD),
         ...(liveness ? STREAMED_REQUEST_FIELDS : {}),
       },
       maxOutputTokens,
