@@ -56,6 +56,7 @@ ${styleText('bold', 'Runtime Commands')} (requires Bun, delegates to installed p
   ${styleText('cyan', 'npx memindex project merge <from> <into> [--dry-run]')}    Fold one project's memory into another (non-destructive, syncs)
   ${styleText('cyan', 'npx memindex import --from <file> [--dry-run]')}   Bring in a MemIndex export file or a SQLite memory database (skips what is already here)
   ${styleText('cyan', 'npx memindex import jira --project <KEY> [--limit <n>] [--since <date>] [--dry-run] [--jql "..."]')}   Bring Jira tickets in as notes, one area per project (skips what has not changed)
+  ${styleText('cyan', 'npx memindex distill [--project <name>] [--apply [--only 1,3 | --yes]]')}   Suggest project rules and skills from what your memory keeps repeating; writes nothing unless you approve it
   ${styleText('cyan', 'npx memindex export [--project <name>] [--out <file>]')}   Save all your memory (or one project's) to a file that import reads back
   ${styleText('cyan', 'npx memindex transcript watch')}     Start transcript watcher
   ${styleText('cyan', 'npx memindex transcript import [--since <time>] [--until <time>] [--project-dir <folder>] [--dry-run]')}   Replay Claude Code transcripts into memory (skips what is already stored)
@@ -117,7 +118,7 @@ function parseInstallOptions(argv: string[]): InstallOptions {
 }
 
 const HELP_AWARE_COMMANDS = new Set([
-  '', 'install', 'update', 'upgrade', 'uninstall', 'remove', 'repair', 'prune', 'start', 'stop', 'restart', 'import', 'export', 'snapshot',
+  '', 'install', 'update', 'upgrade', 'uninstall', 'remove', 'repair', 'prune', 'start', 'stop', 'restart', 'import', 'export', 'snapshot', 'distill',
 ]);
 
 async function main(): Promise<void> {
@@ -344,6 +345,12 @@ async function main(): Promise<void> {
       }
       const { runImportCommand } = await import('./commands/runtime.js');
       runImportCommand(args.slice(1));
+      break;
+    }
+
+    case 'distill': {
+      const { runDistillCommand } = await import('./commands/distill.js');
+      await runDistillCommand(args.slice(1));
       break;
     }
 
