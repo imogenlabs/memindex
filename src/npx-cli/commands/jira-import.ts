@@ -19,7 +19,7 @@ export const JIRA_IMPORT_USAGE =
 const SAMPLE_CHARS = 700;
 const PROJECT_KEY = /^[A-Za-z][A-Za-z0-9_]*$/;
 
-class UsageError extends Error {}
+export class UsageError extends Error {}
 
 export interface JiraArgs {
   project: string;
@@ -103,14 +103,14 @@ function requirePrivateFile(file: string): void {
   }
 }
 
-interface Destination {
+export interface Destination {
   sink: NoteSink;
   cost: string;
   target: string;
   label: string;
 }
 
-function destination(): Destination {
+export function destination(): Destination {
   if (selectRuntime() === 'server') {
     const { serverBaseUrl, apiKey, projectId } = readServerConnectionSettings();
     if (!serverBaseUrl || !apiKey || !projectId) {
@@ -147,7 +147,7 @@ export function formatJiraReport(result: JiraImportResult, area: string, label: 
   return lines;
 }
 
-async function askToContinue(willWrite: number): Promise<boolean> {
+export async function askToContinue(willWrite: number): Promise<boolean> {
   if (!process.stdin.isTTY || !process.stderr.isTTY) return false;
   const rl = createInterface({ input: process.stdin, output: process.stderr });
   try {

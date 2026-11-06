@@ -28,8 +28,8 @@ export class JiraImportState {
 
   private constructor(private readonly file: string, private readonly data: StateFile, private readonly target: string) {}
 
-  static open(dataDir: string, target: string): JiraImportState {
-    const file = join(dataDir, STATE_FILE_NAME);
+  static open(dataDir: string, target: string, fileName: string = STATE_FILE_NAME): JiraImportState {
+    const file = join(dataDir, fileName);
     let data: StateFile = { version: 1, targets: {} };
     if (existsSync(file)) {
       try {

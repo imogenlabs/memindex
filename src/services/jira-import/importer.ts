@@ -15,7 +15,7 @@ export interface WriteOutcome {
 export interface NoteSink {
   write(note: JiraNote, previous?: ImportedTicket): Promise<WriteOutcome>;
   /** Of these recorded notes, the ticket keys whose note is gone or is not that ticket's note any more. */
-  verify?(recorded: Array<{ key: string; id: string; area: string }>): Promise<Set<string>>;
+  verify?(recorded: Array<{ key: string; id: string; area: string; titlePrefix: string; fingerprint?: string }>): Promise<Set<string>>;
   /** Deletes a superseded note. True when it is gone. */
   retire?(id: string): Promise<boolean>;
 }
@@ -75,7 +75,7 @@ function scrub(note: JiraNote, jira: JiraClient): JiraNote {
   return { title: jira.clean(note.title), text: jira.clean(note.text), metadata };
 }
 
-async function retireSuperseded(sink: NoteSink, state: JiraImportState): Promise<void> {
+export async function retireSuperseded(sink: NoteSink, state: JiraImportState): Promise<void> {
   if (!sink.retire) return;
   for (const [key, ticket] of state.entries()) {
     if (!ticket.superseded?.length) continue;
@@ -117,7 +117,7 @@ export async function importJiraTickets(
     const unchangedKeys = new Set(unchanged.map(issue => issue.key));
     const doubted = new Set<string>();
     if (sink?.verify && !options.dryRun && unchanged.length > 0) {
-      const bad = await sink.verify(unchanged.map(issue => ({ key: issue.key, id: state.get(issue.key)!.id, area: areaFor(issue.key.split('-')[0]) })));
+      const bad = await sink.verify(unchanged.map(issue => ({ key: issue.key, id: state.get(issue.key)!.id, area: areaFor(issue.key.split('-')[0]), titlePrefix: `${issue.key}:` })));
       for (const key of bad) doubted.add(key);
     }
     const todo = issues.filter(issue => !unchangedKeys.has(issue.key) || doubted.has(issue.key));

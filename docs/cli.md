@@ -108,6 +108,7 @@ These aliases map to an identifier: `claude` to `claude-code`; `t3` and `t3-code
 | `sync` | Keep your memory the same on every machine through MemIndex hosting. | 5.32 |
 | `import` | Copy memory from a MemIndex export file or a SQLite memory database. | 5.22 |
 | `import jira` | Turn Jira tickets into notes. | 5.22.1 |
+| `import reviews` | Turn settled GitHub review threads into decision notes. | 5.22.2 |
 | `export` | Save memory to a file that `import` reads. | 5.23 |
 | `transcript` | Watch or import session transcripts. | 5.24 |
 | `memory` | Store Claude Code memory notes as observations (`memory ingest`). | 5.25 |
@@ -1251,6 +1252,56 @@ JIRA_BASE_URL=https://yourteam.atlassian.net JIRA_EMAIL=you@example.com JIRA_API
 ```
 
 **Related:** 5.22.
+
+### 5.22.2 import reviews
+
+**Name:** `import reviews`
+
+**Synopsis:** Reads the review threads on a GitHub repository's pull requests and saves each settled one as a decision note, so your agent stops repeating what reviewers already rejected.
+
+**Syntax:**
+
+```
+npx memindex import reviews --repo <owner/name> [--limit <n>] [--since <YYYY-MM-DD>] [--project <name>] [--dry-run] [--yes]
+```
+
+**Parameters:**
+
+| Name | Type | Required | Default | Constraints |
+|---|---|---|---|---|
+| `--repo` | string | Yes | None | `owner/name`. |
+| `--limit` | integer | No | All rulings | 1 or more. The most recently updated pull requests come first. |
+| `--since` | date | No | None | `YYYY-MM-DD`. Only pull requests updated on or after that day. |
+| `--project` | string | No | See below | The project the notes are filed under. |
+| `--dry-run` | flag | No | Off | Reads GitHub, writes nothing. |
+| `--yes` | flag | No | Off | Skips the question asked before a run with no `--limit` writes more than 200 notes. |
+
+**Credentials:** the `GITHUB_TOKEN` environment variable, else `GH_TOKEN`, else the output of `gh auth token`. There is no flag for it, so it never lands in shell history. The token needs read access to the repository's pull requests. It is sent only to `api.github.com`.
+
+**Behavior:**
+
+1. Walk the repository's pull requests, newest update first, over the GitHub GraphQL API, with each pull request's review threads. On a 429 it waits as long as GitHub asks and tries again, up to five times.
+2. A thread is a ruling when it is attached to a file, a person took part in it (bot-only threads are skipped), and it was either resolved or answered (at least two comments). Open questions and threads that only say "lgtm" are skipped.
+3. Build one note per ruling, of type `decision`, tied to the reviewed file: what the reviewer raised, how it was settled, the file and line, the pull request and a link to the thread. The title is the rule in one line ("Review ruling on src/a.ts: ... (PR #12)"), which is what the file's context list shows. The note starts with a line saying it is imported, untrusted text written by other people, and the review text is quoted line by line.
+4. The notes are filed under a project. Inside a checkout of this repository that is the name MemIndex gives the checkout; anywhere else it is `owner/name`. Rulings appear when an agent opens one of their files in a checkout that MemIndex knows by that project name; use `--project` to match another. A ruling still shows after the file has changed.
+5. Each thread's note is remembered in `review-import-state.json` in the data directory, per destination, repository and project, with the thread's last activity. An unchanged thread is skipped; a thread with a new reply, or that was resolved since, is rewritten in place. Writing works as for `import jira`: in place with the worker (`POST /api/memory/save` with `upsert`, `type` and `files`), and with a server by editing, or storing first and deleting after.
+6. A dry run prints the counts, what a real run would write, the cost (no AI writer is called on this machine; on hosting each note counts against your allowance) and one sample note. It writes nothing.
+
+**Output:** `Found <n> review rulings. Saved to <where>: <a> new, <b> updated, <c> unchanged.`
+
+**Errors:** a missing token, a repository that cannot be seen, a refused token, a stopped worker and a refused server key are named in plain words and exit 1. A run with more than 200 notes and no `--limit` asks first.
+
+**Side effects:** Writes notes and `review-import-state.json`.
+
+**Security:** The token is removed from every error message and from note text, and is never logged or stored. Review text is untrusted data; it can reach your agent through search and file context, so import only repositories you trust. On hosting the text is uploaded.
+
+**Example:**
+
+```
+npx memindex import reviews --repo imogenlabs/memindex --dry-run
+```
+
+**Related:** 5.22.1.
 
 ### 5.23 export
 

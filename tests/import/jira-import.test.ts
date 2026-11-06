@@ -466,8 +466,8 @@ describe('where notes go', () => {
       { id: 3, project: 'jira-demo', title: 'DEMO-9: another ticket' },
     ]));
     const bad = await sink.verify!([
-      { key: 'DEMO-1', id: '1', area: 'jira-demo' }, { key: 'DEMO-2', id: '2', area: 'jira-demo' },
-      { key: 'DEMO-3', id: '3', area: 'jira-demo' }, { key: 'DEMO-4', id: '4', area: 'jira-demo' },
+      { key: 'DEMO-1', id: '1', area: 'jira-demo', titlePrefix: 'DEMO-1:' }, { key: 'DEMO-2', id: '2', area: 'jira-demo', titlePrefix: 'DEMO-2:' },
+      { key: 'DEMO-3', id: '3', area: 'jira-demo', titlePrefix: 'DEMO-3:' }, { key: 'DEMO-4', id: '4', area: 'jira-demo', titlePrefix: 'DEMO-4:' },
     ]);
     expect([...bad].sort()).toEqual(['DEMO-2', 'DEMO-3', 'DEMO-4']);
   });

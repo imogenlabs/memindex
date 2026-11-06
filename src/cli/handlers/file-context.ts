@@ -39,6 +39,17 @@ interface ObservationRow {
   created_at_epoch: number;
   files_read: string | null;
   files_modified: string | null;
+  metadata?: string | null;
+}
+
+/** An imported review ruling stays true after the file changes, so a newer file does not hide it. */
+function isStandingRuling(obs: ObservationRow): boolean {
+  if (obs.type !== 'decision' || !obs.metadata) return false;
+  try {
+    return (JSON.parse(obs.metadata) as { source?: unknown }).source === 'github-review';
+  } catch {
+    return false;
+  }
 }
 
 function deduplicateObservations(
@@ -49,7 +60,8 @@ function deduplicateObservations(
   const seenSessions = new Set<string>();
   const dedupedBySession: ObservationRow[] = [];
   for (const obs of observations) {
-    const sessionKey = obs.memory_session_id ?? `no-session-${obs.id}`;
+    // Notes written by hand all share one session per project; each is its own note, not a repeat of the last.
+    const sessionKey = obs.memory_session_id && !obs.memory_session_id.startsWith('manual-') ? obs.memory_session_id : `no-session-${obs.id}`;
     if (!seenSessions.has(sessionKey)) {
       seenSessions.add(sessionKey);
       dedupedBySession.push(obs);
@@ -291,18 +303,18 @@ async function lookupFileObservationHistory(
     return null;
   }
 
-  const newestObservationMs = Math.max(...data.observations.map(o => o.created_at_epoch));
-
-  if (fileMtimeMs > 0 && fileMtimeMs >= newestObservationMs) {
-    logger.debug('HOOK', 'File modified since last observation, skipping context injection', {
-      filePath: relativePath,
-      fileMtimeMs,
-      newestObservationMs,
-    });
-    return null;
+  let observations = data.observations;
+  if (fileMtimeMs > 0 && fileMtimeMs >= Math.max(...observations.map(o => o.created_at_epoch))) {
+    // The file changed after these notes were written, so they describe an older version. Review rulings still hold.
+    observations = observations.filter(isStandingRuling);
+    if (observations.length === 0) {
+      logger.debug('HOOK', 'File modified since last observation, skipping context injection', { filePath: relativePath });
+      return null;
+    }
   }
+  const newestObservationMs = Math.max(...observations.map(o => o.created_at_epoch));
 
-  const displayedObservations = deduplicateObservations(data.observations, relativePath, DISPLAY_LIMIT)
+  const displayedObservations = deduplicateObservations(observations, relativePath, DISPLAY_LIMIT)
     .sort((a, b) => a.created_at_epoch - b.created_at_epoch);
 
   return { filePath, absolutePath, relativePath, newestObservationMs, displayedObservations };

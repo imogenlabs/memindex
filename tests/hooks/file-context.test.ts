@@ -119,12 +119,13 @@ let gatedFile: string;
 let loggerSpies: ReturnType<typeof spyOn>[] = [];
 let fetchSpy: ReturnType<typeof spyOn> | null = null;
 
-function makeObservationsResponse(observations: Array<{ id: number; created_at_epoch: number; type?: string; title?: string }>) {
+function makeObservationsResponse(observations: Array<{ id: number; created_at_epoch: number; type?: string; title?: string; session?: string; metadata?: Record<string, unknown> }>) {
   return new Response(
     JSON.stringify({
       observations: observations.map(o => ({
         id: o.id,
-        memory_session_id: `session-${o.id}`,
+        memory_session_id: o.session ?? `session-${o.id}`,
+        metadata: o.metadata ? JSON.stringify(o.metadata) : null,
         title: o.title ?? `Observation ${o.id}`,
         type: o.type ?? 'discovery',
         created_at_epoch: o.created_at_epoch,
@@ -287,6 +288,40 @@ describe('fileContextHandler — #2094 (no Read mutation)', () => {
 
     expect(result.continue).toBe(true);
     expect(result.hookSpecificOutput).toBeUndefined();
+  });
+
+  it('still shows an imported review ruling when the file changed after it was written, and drops the stale notes', async () => {
+    const stale = Date.now() - 3_600_000;
+    fetchSpy = spyOn(globalThis, 'fetch').mockResolvedValue(
+      makeObservationsResponse([
+        { id: 1, created_at_epoch: stale, title: 'An old note about the file' },
+        { id: 2, created_at_epoch: stale - 1000, type: 'decision', title: 'Review ruling on test.md: use the helper (PR #4)', metadata: { source: 'github-review' } },
+      ])
+    );
+
+    const result = await fileContextHandler.execute({ sessionId: 'sess', cwd: tmpDir, toolName: 'Read', toolInput: { file_path: testFile } });
+
+    const context = (result.hookSpecificOutput as any).additionalContext as string;
+    expect(context).toContain('Review ruling on test.md');
+    expect(context).not.toContain('An old note about the file');
+  });
+
+  it('lists every note written by hand, though they share one manual session', async () => {
+    const past = (Date.now() - 3_600_000) / 1000;
+    utimesSync(testFile, past, past);
+    const now = Date.now();
+    fetchSpy = spyOn(globalThis, 'fetch').mockResolvedValue(
+      makeObservationsResponse([
+        { id: 1, created_at_epoch: now, session: 'manual-demo-claude', title: 'First ruling on this file' },
+        { id: 2, created_at_epoch: now - 1000, session: 'manual-demo-claude', title: 'Second ruling on this file' },
+      ])
+    );
+
+    const result = await fileContextHandler.execute({ sessionId: 'sess', cwd: tmpDir, toolName: 'Read', toolInput: { file_path: testFile } });
+
+    const context = (result.hookSpecificOutput as any).additionalContext as string;
+    expect(context).toContain('First ruling on this file');
+    expect(context).toContain('Second ruling on this file');
   });
 
   it('still injects context when file mtime is older than newest observation', async () => {

@@ -19,6 +19,8 @@ const saveMemorySchema = z.object({
   cwd: z.string().optional(),
   branch: z.string().max(255).optional(),
   upsert: z.boolean().optional(),
+  type: z.enum(['decision', 'bugfix', 'feature', 'refactor', 'discovery', 'change']).optional(),
+  files: z.array(z.string().min(1).max(1024)).max(50).optional(),
 }).strict();
 
 export class MemoryRoutes extends BaseRouteHandler {

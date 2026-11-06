@@ -14,6 +14,8 @@
 - `npx memindex distill` reads the decisions and fixes your memory keeps repeating and suggests rules for CLAUDE.md (and AGENTS.md where you have one) and skill files for procedures you keep following. Each suggestion names the notes it came from. It writes nothing until you approve each item with `--apply`, and only inside one marked section.
 - Secret redaction now also removes Google OAuth client secrets and access tokens, and Databricks, HashiCorp Vault, Supabase, Sentry, Linear, Notion, NVIDIA and Perplexity keys, plus GitLab, Hugging Face, npm, Groq, xAI, Slack and Discord webhooks, Stripe webhook secrets, PyPI, SendGrid, DigitalOcean, Shopify, Docker Hub, temporary AWS keys and session tokens, Basic-auth headers, `--auth-token` style command flags, passwords inside URLs, and bare `token` / `secret` / `api_key` values in JSON and env lines, from tool output before a note is written or sent to the model provider.
 - A "Built with MemIndex" issue form, so people can suggest their project for the Built with MemIndex page on memindex.ai.
+- **Import past code-review decisions into memory.** `npx memindex import reviews --repo owner/name` turns each GitHub review thread that was resolved, or answered by a person, into a decision note: what the reviewer raised, how it was settled, the file, the line and a link to the pull request. When an agent opens that file, the ruling appears in the file's context, even if the file has changed since. Run it again and only new or changed threads are written. `--limit`, `--since YYYY-MM-DD`, `--project` and `--dry-run` are supported, and it works with the local worker and with MemIndex hosting. The GitHub token comes from `GITHUB_TOKEN` or from `gh auth token`; it is never printed, logged or stored in a note. Review text is stored quoted and labelled as untrusted.
+- The worker's save route takes an optional note `type` and a list of `files`, so a note can be a decision and can belong to files.
 
 ### Changed
 
@@ -24,6 +26,7 @@
 - Antigravity CLI: MemIndex no longer registers the pre-tool hook, which auto-approved every Antigravity tool call and queued each call twice. Installing or updating removes it from existing installs and leaves other hooks alone.
 - Antigravity CLI: each tool call is recorded once, MCP calls are recorded under their real tool names, and your prompt is recorded once per turn instead of once per model call.
 - The note writer now picks up a proxy (`HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`, in any letter case) and `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS` that you set only in the `env` block of Claude Code's `settings.json`. Before, a proxy kept only there was ignored, every capture failed to connect and no notes were stored. Nothing else from that file is passed through.
+- Several notes written by hand about one file now all show in that file's context. Before, only one of them did.
 
 ## [1.3.0] — Memory that knows your branch, pins, and Jira import
 
