@@ -177,7 +177,7 @@ Each session has a first-in, first-out buffer in worker memory. Its message type
 - The worker starts a generator only when the buffer holds at least one message.
 - The buffer does not survive a worker restart. Recovery after a restart comes from `tool_uses` (4.4.3).
 
-`MEMINDEX_QUEUE_ENGINE` does not change this buffer. It accepts `sqlite` (default) or `bullmq`. The value `bullmq` selects the server runtime's job queue, which requires Redis or Valkey (`MEMINDEX_REDIS_URL`, or `MEMINDEX_REDIS_HOST` and `MEMINDEX_REDIS_PORT`). In the worker, the value only adds a queue line to the status output. `MEMINDEX_QUEUE_REDIS_PREFIX` sets the key prefix. Its default is `memindex_<port>`, where the port is `MEMINDEX_WORKER_PORT` or 38700 plus the user ID modulo 100.
+`MEMINDEX_QUEUE_ENGINE` does not change this buffer. It accepts `sqlite` (default) or `bullmq`. The value `bullmq` selects the server runtime's job queue, which requires Redis or Valkey (`MEMINDEX_REDIS_URL`, or `MEMINDEX_REDIS_HOST` and `MEMINDEX_REDIS_PORT`). In the worker, the value only adds a queue line to the status output. `MEMINDEX_QUEUE_REDIS_PREFIX` sets the key prefix. Its default is `memindex_<port>`, where the port is `MEMINDEX_WORKER_PORT` or the default worker port (38700 plus the user ID modulo 100, or a per-user port from 39000 to 39499 on Windows).
 
 **WARNING:** The server runtime in Docker refuses to start unless `MEMINDEX_QUEUE_ENGINE` is `bullmq` and a Redis URL is set.
 
