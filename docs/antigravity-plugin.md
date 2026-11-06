@@ -25,13 +25,13 @@ Components are discovered by fixed paths relative to the plugin root:
 | --- | --- |
 | `plugin.json` | Native identity manifest above. |
 | `mcp_config.json` | `{"mcpServers":{"mcp-search":{"command":"node","args":["-e","<bootstrap>"]}}}`. |
-| `hooks.json` | Named hook map: `{"memindex":{"PreInvocation":[<handler>],"PreToolUse":[{"matcher":"*","hooks":[<handler>]}],...}}`. |
+| `hooks.json` | Named hook map: `{"memindex":{"PreInvocation":[<handler>],"PostToolUse":[{"matcher":"*","hooks":[<handler>]}],...}}`. |
 | `skills/<name>/SKILL.md` | Markdown with YAML `name` and `description` frontmatter. |
 
 A hook handler contains `type: "command"`, a shell `command` string, and a
 `timeout` in seconds (180 for first-use dependency preparation on
-`PreInvocation`, 30 for other events). `PreInvocation` dispatches to the Antigravity
-`context` handler; `PreToolUse`, `PostToolUse`, and `PostInvocation` dispatch to
+`PreInvocation`, 30 for other events). `PreInvocation` dispatches to the
+`session-init-context` handler (it records the prompt once per turn and injects context); `PostToolUse` and `PostInvocation` dispatch to
 `observation`; `Stop` dispatches to `summarize`. Tool events use matcher groups;
 invocation and stop events use direct handler arrays. This packaging change
 preserves the existing event selection.

@@ -1,6 +1,8 @@
 import type { PlatformAdapter } from '../types.js';
 import { AdapterRejectedInput, isValidCwd } from './errors.js';
-import { extractLastMessage } from '../../shared/transcript-parser.js';
+import type { NormalizedHookInput } from '../types.js';
+import { extractLastMessage, lastAntigravityNodeType } from '../../shared/transcript-parser.js';
+import { logger } from '../../utils/logger.js';
 
 function unwrapAgyUserInput(text: string): string {
   const match = text.match(/<USER_REQUEST>\s*([\s\S]*?)\s*<\/USER_REQUEST>/);
@@ -11,12 +13,38 @@ function unwrapAgyUserInput(text: string): string {
     .trim();
 }
 
-let lastRawInput: Record<string, any> = {};
+export function resolveAntigravityPreInvocation(input: NormalizedHookInput): NormalizedHookInput {
+  let startsTurn = false;
+  try {
+    startsTurn = input.transcriptPath ? lastAntigravityNodeType(input.transcriptPath) === 'USER_INPUT' : false;
+  } catch (error) {
+    logger.warn('HOOK', 'antigravity: transcript unreadable, not recording a prompt for this model call', {
+      transcriptPath: input.transcriptPath,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+  if (startsTurn) {
+    return input.prompt === undefined ? input : { ...input, submittedPrompt: input.prompt };
+  }
+  return { ...input, submittedPrompt: null };
+}
+
+function unwrapAgyMcpCall(toolName: string | undefined, toolInput: unknown): { toolName: string; toolInput: unknown } | null {
+  if (toolName !== 'call_mcp_tool' || !toolInput || typeof toolInput !== 'object' || Array.isArray(toolInput)) return null;
+  const { ServerName: server, ToolName: tool, Arguments: args } = toolInput as Record<string, unknown>;
+  if (typeof server !== 'string' || !server.trim() || typeof tool !== 'string' || !tool.trim()) return null;
+  return { toolName: `mcp__${server.trim()}__${tool.trim()}`, toolInput: args ?? {} };
+}
+
+function agyToolUseId(conversationId: unknown, stepIdx: unknown): string | undefined {
+  if (typeof conversationId !== 'string' || !conversationId) return undefined;
+  if (typeof stepIdx !== 'number' || !Number.isInteger(stepIdx) || stepIdx < 0) return undefined;
+  return `${conversationId}-step-${stepIdx}`;
+}
 
 export const antigravityCliAdapter: PlatformAdapter = {
   normalizeInput(raw) {
     const r = (raw ?? {}) as any;
-    lastRawInput = r;
 
     const cwd = r.workspacePaths?.[0]
       ?? r.cwd
@@ -36,12 +64,14 @@ export const antigravityCliAdapter: PlatformAdapter = {
     const transcriptPath = r.transcriptPath ?? r.transcript_path;
 
     const hasToolCall = Boolean(r.toolCall);
-    const hasErrorKey = 'error' in r;
     const isInvocationEvent = 'invocationNum' in r && !hasToolCall;
 
     let toolName: string | undefined = r.toolCall?.name ?? r.tool_name;
     let toolInput: unknown = r.toolCall?.args ?? r.tool_input;
+    const mcpCall = unwrapAgyMcpCall(toolName, toolInput);
+    if (mcpCall) ({ toolName, toolInput } = mcpCall);
     let toolResponse: unknown = r.tool_response;
+    const toolUseId = hasToolCall ? agyToolUseId(r.conversationId, r.stepIdx) : undefined;
 
     const transcriptPrompt = transcriptPath
       ? unwrapAgyUserInput(extractLastMessage(transcriptPath, 'user'))
@@ -57,11 +87,7 @@ export const antigravityCliAdapter: PlatformAdapter = {
       toolResponse = { response: response || 'Completed' };
     }
 
-    if (hasToolCall && !hasErrorKey && toolName && !toolResponse) {
-      toolResponse = { _preExecution: true };
-    }
-
-    if (hasToolCall && hasErrorKey && toolName && !toolResponse) {
+    if (hasToolCall && toolName && !toolResponse) {
       toolResponse = typeof r.error === 'string' && r.error
         ? { error: r.error }
         : { status: 'completed' };
@@ -74,14 +100,13 @@ export const antigravityCliAdapter: PlatformAdapter = {
       toolName,
       toolInput,
       toolResponse,
+      toolUseId,
       transcriptPath,
     };
   },
 
   formatOutput(result) {
     const r = result ?? {};
-    const raw = lastRawInput ?? {};
-    const isPreTool = Boolean(raw.toolCall) && !('error' in raw);
 
     if (r.continue === false || r.decision === 'block') {
       return { decision: 'deny', reason: r.reason ?? 'Denied by hook' };
@@ -93,10 +118,6 @@ export const antigravityCliAdapter: PlatformAdapter = {
       const cleanMessage = (additionalContext as string).replace(ansiRegex, '');
       // SessionStart and the older PreInvocation fallback share this output contract.
       return { injectSteps: [{ ephemeralMessage: cleanMessage }] };
-    }
-
-    if (isPreTool) {
-      return { decision: 'allow' };
     }
 
     return {};

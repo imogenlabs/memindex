@@ -568,9 +568,9 @@ All timeouts are 30 s.
 
 | Antigravity event | Matcher | Action |
 |---|---|---|
-| `PreInvocation` | none | `context` |
-| `PreToolUse` | `*` | `observation` (records `{_preExecution: true}`) |
-| `PostToolUse` | `*` | `observation` |
+| `SessionStart` (agy 1.2.7 and newer) | none | `context` |
+| `PreInvocation` | none | `session-init` (records the prompt once per turn; on agy older than 1.2.7 it is `session-init-context` and also injects context) |
+| `PostToolUse` | `*` | `observation` (MCP calls are recorded as `mcp__<server>__<tool>`, one record per call) |
 | `PostInvocation` | none | `observation` |
 | `Stop` | none | `summarize` |
 
@@ -583,7 +583,7 @@ All timeouts are 30 s.
 | `cursor` | `conversation_id`, `generation_id` or `id`. `cwd` is `workspace_roots[0]`. A `command` without `tool_name` becomes the Bash tool. | `{continue}` |
 | `kimi` | `session_id` (required). `path` becomes `file_path`. Response is `tool_response`, then `tool_output`, then `error`. | Plain text |
 | `windsurf` | `trajectory_id` or `execution_id`. `cwd` from `tool_info.cwd`. | `{continue}` |
-| `antigravity-cli` | `conversationId`. The prompt comes from the transcript `USER_INPUT`, unwrapped from `<USER_REQUEST>`. Invocation events become the pseudo-tool `AntigravityProvider`. | `{decision: "allow"\|"deny"}`, `{injectSteps: [{ephemeralMessage}]}` for context (ANSI removed), otherwise `{}` |
+| `antigravity-cli` | `conversationId`. The prompt comes from the transcript `USER_INPUT`, unwrapped from `<USER_REQUEST>`. Invocation events become the pseudo-tool `AntigravityProvider`. | `{decision: "deny"}` when blocked, `{injectSteps: [{ephemeralMessage}]}` for context (ANSI removed), otherwise `{}` |
 | `grok` | Native `sessionId` (also accepts `session_id`), with `GROK_SESSION_ID` as fallback; `cwd` identifies the project. Normalizes native camelCase and Claude-compatible snake_case tool fields. Native tool results may contain status only. | Passive hook output is ignored by Grok. Startup context is delivered through MCP initialize `instructions` (7.22). |
 | `raw` | camelCase or snake_case fields | The handler result unchanged |
 
@@ -801,7 +801,7 @@ Each entry describes one agent. Section 8 gives the install steps. Entry 7.1 des
 - **Example:**
   - Command: `npx memindex install --ide antigravity`
   - Capture: tool calls before and after execution, each invocation and stops.
-  - Recall: live, through `injectSteps` returned by the `PreInvocation` `context` hook.
+  - Recall: live, through `injectSteps` returned by the `SessionStart` `context` hook (the `PreInvocation` hook on agy older than 1.2.7).
   - The `SessionStart` limit of 30 s applies.
 - **Related:** 6.7, 6.8, 8.7.
 

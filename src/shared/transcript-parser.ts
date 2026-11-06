@@ -248,6 +248,22 @@ function synthesizeToolDescription(msgContent: any[]): string {
   return `[Session ended mid-task. Last tools used: ${labels.join(', ')}]`;
 }
 
+export function lastAntigravityNodeType(
+  transcriptPath: string,
+  tailOptions?: TranscriptTailOptions
+): 'USER_INPUT' | 'PLANNER_RESPONSE' | undefined {
+  return scanTranscriptBackward<'USER_INPUT' | 'PLANNER_RESPONSE'>(
+    transcriptPath,
+    (chunkText) => {
+      for (const line of parseJsonlLinesBackward(chunkText)) {
+        if (line?.type === 'USER_INPUT' || line?.type === 'PLANNER_RESPONSE') return line.type;
+      }
+      return undefined;
+    },
+    tailOptions
+  );
+}
+
 export function extractLastMessageFromJsonl(
   content: string,
   role: 'user' | 'assistant',
