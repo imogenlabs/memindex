@@ -738,6 +738,10 @@ describe('Antigravity prompts are recorded once per turn (AMEM-222)', () => {
     expect(preInvocation(transcript(user, planner, { ...user, content: '<USER_REQUEST>second ask</USER_REQUEST>' })).submittedPrompt).toBe('second ask');
   });
 
+  it('still records the prompt when agy writes a non-conversational node (injected context) between the user input and the first model call', () => {
+    expect(preInvocation(transcript(user, { type: 'EPHEMERAL_MESSAGE', content: 'past context' })).submittedPrompt).toBe('fix the bug');
+  });
+
   it('records nothing when the transcript is missing or unreadable, so it can never bring back one prompt per model call', () => {
     expect(preInvocation(undefined).submittedPrompt).toBeNull();
     expect(preInvocation('/nonexistent/transcript.jsonl').submittedPrompt).toBeNull();
