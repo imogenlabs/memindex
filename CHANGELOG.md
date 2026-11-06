@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- The README now opens with what MemIndex does and the one-line install, lists what you get and which agents work, and has a Modes section with all 29 language modes, `code--chill` and `personal`.
+
 ### Added
 
 - `npx memindex distill` reads the decisions and fixes your memory keeps repeating and suggests rules for CLAUDE.md (and AGENTS.md where you have one) and skill files for procedures you keep following. Each suggestion names the notes it came from. It writes nothing until you approve each item with `--apply`, and only inside one marked section.
