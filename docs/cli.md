@@ -132,7 +132,7 @@ These aliases map to an identifier: `claude` to `claude-code`; `t3` and `t3-code
 ```
 npx memindex [install] [--ide <id>] [--provider <name>] [--model <id>]
               [--runtime worker|server] [--server-url <url>] [--dsh-profile <name>]
-              [--no-auto-start] [--disable-auto-memory]
+              [--no-auto-start] [--disable-auto-memory] [--status-line | --no-status-line]
 ```
 
 **Parameters:**
@@ -147,6 +147,7 @@ npx memindex [install] [--ide <id>] [--provider <name>] [--model <id>]
 | `--dsh-profile` | string | No | `web` | Used only for the `dsh` integration. |
 | `--no-auto-start` | flag | No | Off | None. |
 | `--disable-auto-memory` | flag | No | Off | Sets `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` in Claude Code settings. |
+| `--status-line` / `--no-status-line` | flag | No | Asked on a terminal; skipped without one | Sets, or skips, the Claude Code status line that shows whether memory is being saved. An existing `statusLine` is never replaced. |
 
 The command ignores unknown options. `--provider host` sets up the host editor observer: `cursor`, or `grok-bot` when `--ide grok-bot` is set. The integrations `pi` and `dsh` MUST NOT be combined with `--runtime server`.
 
@@ -161,7 +162,7 @@ The command ignores unknown options. `--provider host` sets up the host editor o
 7. Copy the plugin to the plugin directory and to the versioned cache. Register the marketplace and the plugin. Set `enabledPlugins["memindex@memindex"]` to `true` in Claude Code settings.
 8. Check Bun and uv and install them when missing. Install the plugin dependencies. Download the tree-sitter command-line tool. A failure of the download prints a warning only.
 9. Set up each selected integration. A failure of one integration does not stop the others.
-10. Apply the auto-memory choice (Claude Code only). Without a terminal and without `--disable-auto-memory`, leave Claude Code memory enabled.
+10. Offer the memory status line (Claude Code only): on a terminal, ask; with `--status-line`, set it. Nothing changes when `statusLine` already exists in Claude Code settings. Then apply the auto-memory choice. Without a terminal and without `--disable-auto-memory`, leave Claude Code memory enabled.
 11. Save the provider. With `claude`, use the logged-in Claude account and clear the `ANTHROPIC_*` values in the file `.env` of the data directory. With `codex`, print "Run `codex login` before starting the worker." With `gemini` or `openrouter`, use the saved key or ask for it on a terminal.
 12. Without a terminal, `gemini` and `openrouter` MUST have a key saved in settings or exported as `MEMINDEX_GEMINI_API_KEY` or `MEMINDEX_OPENROUTER_API_KEY`. Otherwise the install aborts.
 13. Start the worker, unless `--no-auto-start` is set, no terminal is attached, or the runtime is `server`.
@@ -189,7 +190,7 @@ The command ignores unknown options. `--provider host` sets up the host editor o
 | `plugins/marketplaces/memindex/` in the plugin directory | Plugin copy and dependencies. |
 | `plugins/cache/memindex/memindex/<version>/` | Versioned plugin copy, install marker, tree-sitter tool. |
 | `known_marketplaces.json`, `installed_plugins.json` in the plugin directory | Registration. |
-| `settings.json` in the Claude config directory | `enabledPlugins["memindex@memindex"]`. With `--disable-auto-memory`: `env.CLAUDE_CODE_DISABLE_AUTO_MEMORY`. |
+| `settings.json` in the Claude config directory | `enabledPlugins["memindex@memindex"]`. With `--disable-auto-memory`: `env.CLAUDE_CODE_DISABLE_AUTO_MEMORY`. With the status line accepted and none set before: `statusLine`. |
 | `settings.json` in the data directory | Provider, model, runtime, server URL and server key. An unreadable file is moved aside and a new file starts. |
 | `.env` in the data directory | `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL` and `ANTHROPIC_AUTH_TOKEN` set to empty (provider `claude`). |
 | `last-install-error.json` in the data directory | Written when a step fails. `doctor` reads it. |

@@ -595,7 +595,7 @@ Each entry describes one agent. Section 8 gives the install steps. Entry 7.1 des
 
 - **Name:** `npx memindex install`
 - **Synopsis:** Installs MemIndex for one or more agents.
-- **Syntax:** `npx memindex install [--ide <id>] [--provider <name>] [--model <name>] [--runtime worker|server] [--server-url <url>] [--dsh-profile <name>] [--no-auto-start] [--disable-auto-memory]`
+- **Syntax:** `npx memindex install [--ide <id>] [--provider <name>] [--model <name>] [--runtime worker|server] [--server-url <url>] [--dsh-profile <name>] [--no-auto-start] [--disable-auto-memory] [--status-line|--no-status-line]`
 - **Parameters:**
 
 | Name | Type | Required | Default | Constraints |
@@ -608,6 +608,7 @@ Each entry describes one agent. Section 8 gives the install steps. Entry 7.1 des
 | `--dsh-profile` | string | No | `web` | Matches `^[a-zA-Z0-9][a-zA-Z0-9._-]*$`. |
 | `--no-auto-start` | flag | No | off | Skips starting the worker. |
 | `--disable-auto-memory` | flag | No | off | Sets `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` in the Claude settings file. |
+| `--status-line` / `--no-status-line` | flag | No | asked on a terminal | Sets, or skips, the status line that shows "memory: saved N min ago" and turns red as "MEMORY NOT SAVING" when saving stops. An existing `statusLine` is never replaced. |
 
 - **Behavior:**
   1. The command selects agents from `--ide` or by detection.
@@ -646,7 +647,7 @@ Each entry describes one agent. Section 8 gives the install steps. Entry 7.1 des
 |---|---|
 | `PreCompact` hook missing or asynchronous | "Claude Code: hook installation failed". |
 
-- **Side effects:** Writes the three Claude files above. With `--disable-auto-memory`, adds `CLAUDE_CODE_DISABLE_AUTO_MEMORY` set to `1` to the `env` block of `settings.json`. Other settings stay.
+- **Side effects:** Writes the three Claude files above. With `--disable-auto-memory`, adds `CLAUDE_CODE_DISABLE_AUTO_MEMORY` set to `1` to the `env` block of `settings.json`. Other settings stay. With the status line accepted and no `statusLine` set, adds `statusLine` (`node "<plugin dir>/scripts/statusline.cjs"`).
 - **Security:** None.
 - **Example:**
   - Command: `npx memindex install --ide claude-code`
