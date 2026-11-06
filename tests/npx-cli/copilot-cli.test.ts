@@ -65,7 +65,9 @@ describe('Copilot CLI public installer wiring', () => {
     expect(result.stdout).not.toContain('FAIL');
     const hooks = JSON.parse(readFileSync(join(f.config, 'hooks', 'memindex.json'), 'utf8'));
     expect(Object.keys(hooks.hooks).sort()).toEqual(['agentStop', 'postToolUse', 'postToolUseFailure', 'sessionEnd', 'sessionStart', 'userPromptSubmitted']);
-    expect(existsSync(join(f.home, '.github', 'copilot', 'mcp.json'))).toBe(true);
+    const mcp = JSON.parse(readFileSync(join(f.config, 'mcp-config.json'), 'utf8'));
+    expect(mcp.mcpServers.memindex.args).toEqual([join(f.root, 'plugin', 'scripts', 'mcp-server.cjs')]);
+    expect(existsSync(join(f.home, '.github', 'copilot', 'mcp.json'))).toBe(false);
   });
 
   it('copilot-cli install, status and uninstall manage only the MemIndex hooks file', () => {
@@ -77,6 +79,51 @@ describe('Copilot CLI public installer wiring', () => {
     expect(f.run([cli, 'copilot-cli', 'uninstall']).status).toBe(0);
     expect(existsSync(join(f.config, 'hooks', 'memindex.json'))).toBe(false);
     expect(f.run([cli, 'copilot-cli', 'status']).status).toBe(1);
+  });
+
+  it('merges into the existing mcp-config.json and cleans up the old file it once wrote', () => {
+    const f = fixture();
+    const playwright = { type: 'local', command: 'npx', args: ['@playwright/mcp@latest'], tools: ['*'] };
+    mkdirSync(f.config, { recursive: true });
+    writeFileSync(join(f.config, 'mcp-config.json'), JSON.stringify({ mcpServers: { playwright } }));
+    const legacyDir = join(f.home, '.github', 'copilot');
+    mkdirSync(legacyDir, { recursive: true });
+    const other = { command: 'other', args: [] };
+    writeFileSync(join(legacyDir, 'mcp.json'), JSON.stringify({ servers: { memindex: { command: 'old', args: [] }, other } }));
+    const installTask = `
+      const { makeIDETask } = await import(${JSON.stringify(join(repoRoot, 'src/npx-cli/commands/install.ts'))});
+      const { createInstallSummary } = await import(${JSON.stringify(join(repoRoot, 'src/npx-cli/install/error-reporter.ts'))});
+      console.log(await makeIDETask('copilot-cli', createInstallSummary()).task(() => {}));
+    `;
+    expect(f.run(['--eval', installTask]).status).toBe(0);
+    const merged = JSON.parse(readFileSync(join(f.config, 'mcp-config.json'), 'utf8'));
+    expect(merged.mcpServers.playwright).toEqual(playwright);
+    expect(merged.mcpServers.memindex).toMatchObject({ type: 'local', tools: ['*'] });
+    expect(JSON.parse(readFileSync(join(legacyDir, 'mcp.json'), 'utf8'))).toEqual({ servers: { other } });
+
+    expect(f.run(['--eval', installTask]).status).toBe(0);
+    expect(JSON.parse(readFileSync(join(f.config, 'mcp-config.json'), 'utf8'))).toEqual(merged);
+
+    const uninstall = f.run(['--eval', `
+      const { uninstallCopilotCliMcpIntegration } = await import(${JSON.stringify(join(repoRoot, 'src/services/integrations/McpIntegrations.ts'))});
+      process.exit(uninstallCopilotCliMcpIntegration());
+    `]);
+    expect(uninstall.status).toBe(0);
+    expect(JSON.parse(readFileSync(join(f.config, 'mcp-config.json'), 'utf8'))).toEqual({ mcpServers: { playwright } });
+    expect(JSON.parse(readFileSync(join(legacyDir, 'mcp.json'), 'utf8'))).toEqual({ servers: { other } });
+  });
+
+  it('removes the old file when MemIndex was the only thing in it', () => {
+    const f = fixture();
+    const legacyDir = join(f.home, '.github', 'copilot');
+    mkdirSync(legacyDir, { recursive: true });
+    writeFileSync(join(legacyDir, 'mcp.json'), JSON.stringify({ servers: { memindex: { command: 'old', args: [] } } }));
+    const uninstall = f.run(['--eval', `
+      const { uninstallCopilotCliMcpIntegration } = await import(${JSON.stringify(join(repoRoot, 'src/services/integrations/McpIntegrations.ts'))});
+      process.exit(uninstallCopilotCliMcpIntegration());
+    `]);
+    expect(uninstall.status).toBe(0);
+    expect(existsSync(join(legacyDir, 'mcp.json'))).toBe(false);
   });
 
   it('is described as hooks + MCP and detected from the copilot executable', () => {

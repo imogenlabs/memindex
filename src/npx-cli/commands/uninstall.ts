@@ -394,6 +394,10 @@ export async function runUninstallCommand(): Promise<void> {
       const { uninstallCopilotCliHooks } = await import('../../services/integrations/CopilotCliHooksInstaller.js');
       return uninstallCopilotCliHooks();
     }},
+    { label: 'Copilot CLI MCP server', fn: async () => {
+      const { uninstallCopilotCliMcpIntegration } = await import('../../services/integrations/McpIntegrations.js');
+      return uninstallCopilotCliMcpIntegration();
+    }},
     { label: 'Muse Code hooks + MCP', fn: async () => {
       const { uninstallMuseHooks } = await import('../../services/integrations/MuseHooksInstaller.js');
       return uninstallMuseHooks();
