@@ -75,6 +75,17 @@ describe('Codex CLI rollouts', () => {
     expect(parseCodexRollout(text, 'f', '/x').events).toEqual([]);
   });
 
+  it('keeps older turns when a resumed session also holds newer completed items', () => {
+    const text = jsonl([
+      { timestamp: at(0), type: 'session_meta', payload: { id: SESSION, cwd: '/work/shop' } },
+      { timestamp: at(1), type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'First question' }] } },
+      { timestamp: at(5), type: 'event_msg', payload: { type: 'item_completed', item: { type: 'UserMessage', id: 'i1', content: [{ type: 'text', text: 'Second question' }] } } },
+      { timestamp: at(5), type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Second question' }] } },
+    ]);
+    const prompts = parseCodexRollout(text, 'f', '/x').events.filter(event => event.kind === 'prompt');
+    expect(prompts.map(event => event.kind === 'prompt' && event.text)).toEqual(['First question', 'Second question']);
+  });
+
   it('reads the older shape, with only conversation records', () => {
     const text = jsonl([
       { timestamp: at(0), type: 'session_meta', payload: { id: SESSION, cwd: '/work/shop' } },

@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import { readFileSync } from 'fs';
 import { homedir } from 'os';
 import { basename, join } from 'path';
@@ -43,8 +44,8 @@ interface Turn {
 
 /**
  * Reads one Codex CLI rollout file. Codex has written the same conversation in more than
- * one shape over its versions, so each kind of event is taken from the richest shape the
- * file has: completed items first, then plain events, then the raw conversation records.
+ * one shape over its versions; turns are taken from completed items, plain events and the raw
+ * conversation records, and a turn that appears in more than one shape is counted once.
  */
 export function parseCodexRollout(text: string, fallbackSessionId: string, transcriptPath: string): ClaudeCodeSession {
   let sessionId = fallbackSessionId;
@@ -132,12 +133,24 @@ export function parseCodexRollout(text: string, fallbackSessionId: string, trans
     }
   }
 
-  const pick = (by: Record<'item' | 'event' | 'record', Turn[]>): Turn[] =>
-    [by.item, by.event, by.record].find(turns => turns.some(turn => turn.text.trim())) ?? [];
+  // A resumed session can hold turns in more than one shape, so take them all, richest shape first, and drop a turn whose text is already there.
+  const pick = (by: Record<'item' | 'event' | 'record', Turn[]>): Turn[] => {
+    const seen = new Set<string>();
+    const merged: Turn[] = [];
+    for (const turn of [...by.item, ...by.event, ...by.record]) {
+      const key = turn.text.trim();
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      merged.push(turn);
+    }
+    return merged;
+  };
   const events: TranscriptEvent[] = [];
-  pick(users).forEach((turn, index) => {
-    if (turn.text.trim()) events.push({ kind: 'prompt', timestampMs: turn.at, uuid: `${sessionId}:p${index}`, text: turn.text });
-  });
+  for (const turn of pick(users)) {
+    // Named by its text, so a prompt keeps its name however the rest of the file grows.
+    const uuid = `${sessionId}:${createHash('sha1').update(turn.text.trim()).digest('hex').slice(0, 12)}`;
+    events.push({ kind: 'prompt', timestampMs: turn.at, uuid, text: turn.text });
+  }
   for (const turn of pick(assistants)) {
     if (turn.text.trim() && turn.text.trim() !== EXTERNAL_IMPORT) events.push({ kind: 'assistant', timestampMs: turn.at, messageId: turn.id, text: turn.text });
   }
