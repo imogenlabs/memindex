@@ -234,3 +234,15 @@ describe('sanitizeEnv', () => {
     expect(result.PATH).toBe('/usr/bin');
   });
 });
+
+describe('sanitizeEnv beta opt-out', () => {
+  it('keeps CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS while still stripping other CLAUDE_CODE_ variables', () => {
+    const result = sanitizeEnv({
+      CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS: '1',
+      CLAUDE_CODE_SOMETHING_ELSE: 'x',
+    });
+
+    expect(result.CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS).toBe('1');
+    expect(result.CLAUDE_CODE_SOMETHING_ELSE).toBeUndefined();
+  });
+});
