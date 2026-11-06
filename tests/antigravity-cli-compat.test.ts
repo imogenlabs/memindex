@@ -615,7 +615,7 @@ describe('transcript-parser - Antigravity PLANNER_RESPONSE / USER_INPUT nodes', 
   });
 });
 
-describe('AntigravityCliHooksInstaller - PreToolUse is removed from existing installs (AMEM-222)', () => {
+describe('AntigravityCliHooksInstaller - PreToolUse is removed from existing installs', () => {
   const BUN = '/usr/local/bin/bun';
   const WORKER = '/plugin/worker-service.cjs';
   const stalePreToolUse = [{ matcher: '*', hooks: [{ type: 'command', command: 'bun worker hook antigravity-cli observation', timeout: 30 }] }];
@@ -669,7 +669,7 @@ describe('AntigravityCliHooksInstaller - PreToolUse is removed from existing ins
   });
 });
 
-describe('antigravityCliAdapter - MCP tool names and one record per tool call (AMEM-222)', () => {
+describe('antigravityCliAdapter - MCP tool names and one record per tool call', () => {
   const callMcpTool = {
     conversationId: 'conv-1',
     workspacePaths: ['/home/user/project'],
@@ -707,7 +707,7 @@ describe('antigravityCliAdapter - MCP tool names and one record per tool call (A
   });
 });
 
-describe('Antigravity prompts are recorded once per turn (AMEM-222)', () => {
+describe('Antigravity prompts are recorded once per turn', () => {
   const transcript = (...nodes: Array<Record<string, unknown>>) => {
     const dir = mkdtempSync(join(tmpdir(), 'agy-turn-'));
     const transcriptPath = join(dir, 'transcript.jsonl');
