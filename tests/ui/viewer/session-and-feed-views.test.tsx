@@ -45,7 +45,7 @@ describe('view tabs', () => {
     const picked: ViewTab[] = [];
     const nav = ViewTabs({ active: 'timeline', onSelect: tab => picked.push(tab) });
     for (const button of React.Children.toArray(nav.props.children) as React.ReactElement<{ onClick: () => void }>[]) button.props.onClick();
-    expect(picked).toEqual(['timeline', 'sessions']);
+    expect(picked).toEqual(['timeline', 'sessions', 'savings']);
   });
 });
 
