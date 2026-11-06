@@ -152,6 +152,7 @@ import { SettingsRoutes } from './worker/http/routes/SettingsRoutes.js';
 import { LogsRoutes } from './worker/http/routes/LogsRoutes.js';
 import { MemoryRoutes } from './worker/http/routes/MemoryRoutes.js';
 import { PinRoutes } from './worker/http/routes/PinRoutes.js';
+import { SavingsRoutes } from './worker/http/routes/SavingsRoutes.js';
 import { backfillBranches } from './sqlite/branch-memory.js';
 import { workerBranchMemoryEnabled } from '../shared/event-branch.js';
 import { MemoryFileWatcher } from './memory/file-watcher.js';
@@ -527,6 +528,7 @@ export class WorkerService implements WorkerRef {
     this.server.registerRoutes(new MemoryRoutes(this.dbManager, 'memindex'));
     this.server.registerRoutes(new MemoryIngestRoutes(this.dbManager));
     this.server.registerRoutes(new PinRoutes(this.dbManager));
+    this.server.registerRoutes(new SavingsRoutes(this.dbManager));
     this.server.registerRoutes(new DedupRoutes(this.dbManager));
     this.server.registerRoutes(new ServerV1Routes({
       getDatabase: () => this.dbManager.getConnection(),

@@ -1,6 +1,6 @@
 import React from 'react';
 
-export type ViewTab = 'timeline' | 'sessions';
+export type ViewTab = 'timeline' | 'sessions' | 'savings';
 
 interface ViewTabsProps {
   active: ViewTab;
@@ -23,6 +23,13 @@ export function ViewTabs({ active, onSelect }: ViewTabsProps) {
         onClick={() => onSelect('sessions')}
       >
         Sessions
+      </button>
+      <button
+        className={`view-tab${active === 'savings' ? ' active' : ''}`}
+        aria-pressed={active === 'savings'}
+        onClick={() => onSelect('savings')}
+      >
+        Savings
       </button>
     </nav>
   );

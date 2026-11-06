@@ -4,6 +4,7 @@ export const API_ENDPOINTS = {
   PROMPTS: '/api/prompts',
   SETTINGS: '/api/settings',
   SESSIONS: '/api/sessions',
+  SAVINGS: '/api/savings',
   EXPORT: '/api/export',
   STREAM: '/stream',
 } as const;

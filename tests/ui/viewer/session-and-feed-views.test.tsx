@@ -36,7 +36,7 @@ const none = () => {};
 describe('view tabs', () => {
   it('shows both tabs and marks the active one as pressed', () => {
     const html = renderToStaticMarkup(<ViewTabs active="sessions" onSelect={none} />);
-    expect(screenText(<ViewTabs active="sessions" onSelect={none} />)).toBe('Timeline Sessions');
+    expect(screenText(<ViewTabs active="sessions" onSelect={none} />)).toBe('Timeline Sessions Savings');
     expect(html).toContain('aria-pressed="false">Timeline');
     expect(html).toContain('aria-pressed="true">Sessions');
   });
@@ -45,7 +45,7 @@ describe('view tabs', () => {
     const picked: ViewTab[] = [];
     const nav = ViewTabs({ active: 'timeline', onSelect: tab => picked.push(tab) });
     for (const button of React.Children.toArray(nav.props.children) as React.ReactElement<{ onClick: () => void }>[]) button.props.onClick();
-    expect(picked).toEqual(['timeline', 'sessions']);
+    expect(picked).toEqual(['timeline', 'sessions', 'savings']);
   });
 });
 

@@ -52,6 +52,7 @@ ${styleText('bold', 'Runtime Commands')} (requires Bun, delegates to installed p
   ${styleText('cyan', 'npx memindex hook cursor <event>')}    Run Cursor hook forwarding
   ${styleText('cyan', 'npx memindex adopt [--dry-run] [--branch <name>]')}    Stamp merged worktrees into parent project
   ${styleText('cyan', 'npx memindex sync connect|status|disconnect')}    Keep your memory the same on every machine (MemIndex hosting)
+  ${styleText('cyan', 'npx memindex savings [--days <n>] [--project <name> | --here] [--json]')}   Show the tokens and dollars your memory has saved you, per day and per project (an estimate)
   ${styleText('cyan', 'npx memindex cleanup [--dry-run]')}    Run one-time v12.4.3 pollution cleanup (or preview counts)
   ${styleText('cyan', 'npx memindex snapshot [list|restore <file-or-latest>]')}   Save, list or restore local memory snapshots
   ${styleText('cyan', 'npx memindex project merge <from> <into> [--dry-run]')}    Fold one project's memory into another (non-destructive, syncs)
@@ -296,6 +297,12 @@ async function main(): Promise<void> {
     case 'search': {
       const { runSearchCommand } = await import('./commands/runtime.js');
       await runSearchCommand(args.slice(1));
+      break;
+    }
+
+    case 'savings': {
+      const { runSavingsCommand } = await import('./commands/savings.js');
+      await runSavingsCommand(args.slice(1));
       break;
     }
 

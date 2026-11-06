@@ -34,9 +34,15 @@ export function sessionRefOf(row: SessionScopedRow): SessionRef | null {
 export type ViewRoute =
   | { view: 'timeline' }
   | { view: 'sessions' }
+  | { view: 'savings' }
   | { view: 'session'; session: SessionRef };
 
 const SESSIONS_HASH = '#/sessions';
+const SAVINGS_HASH = '#/savings';
+
+export function savingsHash(): string {
+  return SAVINGS_HASH;
+}
 
 export function sessionsHash(): string {
   return SESSIONS_HASH;
@@ -48,6 +54,7 @@ export function sessionHash(ref: SessionRef): string {
 
 export function parseViewRoute(hash: string): ViewRoute {
   if (hash === SESSIONS_HASH) return { view: 'sessions' };
+  if (hash === SAVINGS_HASH) return { view: 'savings' };
   if (!hash.startsWith(`${SESSIONS_HASH}/`)) return { view: 'timeline' };
   const parts = hash.slice(SESSIONS_HASH.length + 1).split('/');
   if (parts.length !== 2 || !parts[0] || !parts[1]) return { view: 'sessions' };
