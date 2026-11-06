@@ -90,10 +90,10 @@ async function workerPost(path: string, body: Record<string, unknown>): Promise<
 
 async function workerGetText(path: string): Promise<string | null> {
   try {
-    const response = await fetch(`${WORKER_BASE_URL}${path}`, {
+    const response = await fetch(`${WORKER_BASE_URL}${path}`, withWorkerAuth({
       headers: JSON_HEADERS,
       signal: AbortSignal.timeout(WORKER_REQUEST_TIMEOUT_MS),
-    });
+    }));
     if (!response.ok) {
       console.warn(`[memindex] Worker GET ${path} returned ${response.status}`);
       return null;

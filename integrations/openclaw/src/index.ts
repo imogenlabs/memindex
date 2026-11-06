@@ -250,7 +250,7 @@ function workerBaseUrl(port: number): string {
   return `http://${host}:${port}`;
 }
 
-function workerWriteHeaders(): Record<string, string> {
+function workerAuthHeaders(): Record<string, string> {
   const names = ["MEMINDEX_DATA_DIR", "AGENT_MEM_DATA_DIR"];
   const defaultDir = join(homedir(), ".memindex");
   let configured = names.map(name => process.env[name]).find(Boolean);
@@ -271,6 +271,16 @@ function workerWriteHeaders(): Record<string, string> {
   const secret = readFileSync(join(dataDir, "worker-secret"), "utf8").trim();
   if (!/^[a-f0-9]{64}$/.test(secret)) throw new Error("Worker secret is invalid");
   return { "Content-Type": "application/json", "X-Memindex-Secret": secret };
+}
+
+// Reads send the secret when there is one. Without it the request still goes out and the
+// worker answers plainly, so a missing file never trips the circuit breaker.
+function workerReadHeaders(): Record<string, string> {
+  try {
+    return workerAuthHeaders();
+  } catch {
+    return {};
+  }
 }
 
 const CIRCUIT_BREAKER_THRESHOLD = 3;
@@ -341,7 +351,7 @@ async function workerPost(
   try {
     const response = await fetch(`${workerBaseUrl(port)}${path}`, {
       method: "POST",
-      headers: workerWriteHeaders(),
+      headers: workerAuthHeaders(),
       body: JSON.stringify(body),
     });
     if (!response.ok) {
@@ -370,7 +380,7 @@ function workerPostFireAndForget(
   if (!circuitAllow(logger)) return;
   Promise.resolve().then(() => fetch(`${workerBaseUrl(port)}${path}`, {
     method: "POST",
-    headers: workerWriteHeaders(),
+    headers: workerAuthHeaders(),
     body: JSON.stringify(body),
   })).then((response) => {
     if (!response.ok) {
@@ -395,7 +405,7 @@ async function workerGetText(
 ): Promise<string | null> {
   if (!circuitAllow(logger)) return null;
   try {
-    const response = await fetch(`${workerBaseUrl(port)}${path}`);
+    const response = await fetch(`${workerBaseUrl(port)}${path}`, { headers: workerReadHeaders() });
     if (!response.ok) {
       circuitOnFailure(logger);
       logger.warn(`[memindex] Worker GET ${path} returned ${response.status}`);
@@ -576,7 +586,7 @@ async function connectToSSEStream(
 
       const response = await fetch(`${workerBaseUrl(port)}/stream`, {
         signal: abortController.signal,
-        headers: { Accept: "text/event-stream" },
+        headers: { ...workerReadHeaders(), Accept: "text/event-stream" },
       });
 
       if (!response.ok) {

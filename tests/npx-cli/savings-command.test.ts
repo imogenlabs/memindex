@@ -4,7 +4,7 @@ import { buildSavingsReport } from '../../src/services/savings/SavingsReport.js'
 
 let fixture: ReturnType<typeof createCliFixture>;
 let server: ReturnType<typeof Bun.serve>;
-let seen: Array<{ path: string }>;
+let seen: Array<{ path: string; secret: string | null }>;
 let reply: { status: number; body: unknown };
 
 beforeEach(() => {
@@ -15,7 +15,7 @@ beforeEach(() => {
     hostname: '127.0.0.1',
     fetch(request) {
       const url = new URL(request.url);
-      seen.push({ path: url.pathname + url.search });
+      seen.push({ path: url.pathname + url.search, secret: request.headers.get('x-memindex-secret') });
       return Response.json(reply.body, { status: reply.status });
     },
   });
@@ -35,6 +35,7 @@ describe('CLI savings', () => {
     expect(result.code).toBe(0);
     expect(seen).toHaveLength(1);
     expect(seen[0].path).toBe('/api/savings?days=7&project=shop');
+    expect(seen[0].secret).toMatch(/^[a-f0-9]{64}$/);
     expect(result.stdout).toContain('MemIndex savings, last 7 days');
     expect(result.stdout).toContain('Tokens saved:');
     expect(result.stdout).toContain('How it is worked out:');

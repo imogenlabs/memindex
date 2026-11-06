@@ -293,15 +293,20 @@ class Transport:
     def worker(self, method: str, path: str, body: Any = None,
                timeout: float = WRITE_TIMEOUT_S) -> bytes:
         headers: Dict[str, str] = {}
-        if method.upper() in ("POST", "PUT", "PATCH", "DELETE"):
-            try:
-                with open(os.path.join(self.config.data_directory, "worker-secret"), "r", encoding="utf-8") as handle:
-                    secret = handle.read().strip()
-            except OSError as error:
-                raise RequestFailed("worker secret is unavailable") from error
+        is_read = method.upper() in ("GET", "HEAD")
+        try:
+            with open(os.path.join(self.config.data_directory, "worker-secret"), "r", encoding="utf-8") as handle:
+                secret = handle.read().strip()
             if not re.fullmatch(r"[a-f0-9]{64}", secret):
                 raise RequestFailed("worker secret is invalid")
             headers["X-Memindex-Secret"] = secret
+        except OSError as error:
+            # A read without the secret goes out anyway and gets a plain answer from the worker.
+            if not is_read:
+                raise RequestFailed("worker secret is unavailable") from error
+        except RequestFailed:
+            if not is_read:
+                raise
         return self._send(method, self.config.worker_base + path, body, timeout, headers)
 
     def server(self, method: str, path: str, body: Any = None,

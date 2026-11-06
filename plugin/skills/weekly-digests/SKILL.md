@@ -32,6 +32,9 @@ If the user wants a single sweeping report, use `timeline-report` instead. This 
 
 ```bash
 WORKER_PORT="${MEMINDEX_WORKER_PORT:-$(node -e "const fs=require('fs'),p=require('path'),os=require('os');const uid=(typeof process.getuid==='function'?process.getuid():77);const fallback=String(38700+(uid%100));try{const s=JSON.parse(fs.readFileSync(p.join(os.homedir(),'.memindex','settings.json'),'utf-8'));process.stdout.write(String(s.MEMINDEX_WORKER_PORT||fallback));}catch{process.stdout.write(fallback);}" 2>/dev/null)}"
+# memcurl sends the install secret without putting it in the command line
+memcurl() { printf 'X-Memindex-Secret: %s
+' "$(cat "${MEMINDEX_DATA_DIR:-$HOME/.memindex}/worker-secret")" | curl -H @- "$@"; }
 ```
 
 ## Workflow
@@ -55,7 +58,7 @@ echo "$parent_project"
 
 ```bash
 mkdir -p .scratch
-curl -s "http://localhost:${WORKER_PORT}/api/context/inject?project=PROJECT_NAME&full=true" \
+memcurl -s "http://localhost:${WORKER_PORT}/api/context/inject?project=PROJECT_NAME&full=true" \
   > .scratch/cm-timeline.md
 wc -l .scratch/cm-timeline.md
 ```
@@ -229,7 +232,7 @@ These rules emerged from running the pipeline end-to-end. Encode them every time
 
 ## Error Handling
 
-- **Empty timeline**: project name wrong, or worker not running. `curl -s "http://localhost:${WORKER_PORT}/api/search?query=*&limit=1"` to verify.
+- **Empty timeline**: project name wrong, or worker not running. `memcurl -s "http://localhost:${WORKER_PORT}/api/search?query=*&limit=1"` to verify.
 - **Worker not running**: start it via your usual method or check `ps aux | grep worker-service`.
 - **Subagent returns malformed carry-forward**: extract the carry-forward block by regex (` ```carry-forward ... ``` `) and pass forward verbatim. If missing, ask the agent to retry with the explicit instruction "your reply MUST include the carry-forward block fenced as ```carry-forward ... ``` at the very end."
 - **One agent fails mid-pipeline**: retry that week with the same carry-forward. Don't skip — the chain breaks.

@@ -65,6 +65,7 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   { name: 'docker_hub_token',    regex: /\bdckr_pat_[A-Za-z0-9_-]{20,}(?![\w-])/g },
   { name: 'aws_temp_access_key', regex: /\bASIA[0-9A-Z]{16}\b/g },
   { name: 'aws_session_token',   regex: /(?<=\bAWS_(?:SESSION|SECURITY)_TOKEN\\{0,2}["']?\s*[=:]\s*\\{0,2}["']?)[A-Za-z0-9\/+=]{100,}/gi },
+  { name: 'memindex_worker_secret', regex: /(?<=\bworker-secret=|\bX-Memindex-Secret\s*:\s*)[a-f0-9]{64}(?![a-f0-9])/gi },
   { name: 'memindex_key',  regex: new RegExp('\\bmi_[A-Za-z0-9_-]{32,}', 'g') },
   { name: 'generic_password', regex: genericBuiltinRegex(String.raw`(?<=\b\w*_?(?:password|passwd|pwd)\\{0,2}["']?\s*[=:]\s*\\{0,2}["']?)`) },
   { name: 'generic_token',    regex: genericBuiltinRegex(String.raw`(?<=\b\w*_(?:token|secret|api_key)\\{0,2}["']?\s*[=:]\s*\\{0,2}["']?)`) },

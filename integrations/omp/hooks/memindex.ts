@@ -114,10 +114,14 @@ function lastMessageText(messages: unknown[], role: string): string {
 
 async function request(path: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers);
-  if (["POST", "PUT", "PATCH", "DELETE"].includes((init.method || "GET").toUpperCase())) {
+  const isRead = ["GET", "HEAD"].includes((init.method || "GET").toUpperCase());
+  try {
     const secret = readFileSync(join(resolveMemIndexDataDir(), "worker-secret"), "utf8").trim();
     if (!/^[a-f0-9]{64}$/.test(secret)) throw new Error("Worker secret is invalid");
     headers.set("X-Memindex-Secret", secret);
+  } catch (error) {
+    // A read without the secret goes out anyway and gets a plain answer from the worker.
+    if (!isRead) throw error;
   }
   const r = await fetch(`${worker()}${path}`, { ...init, headers, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
   if (!r.ok) throw new Error(`${path} ${r.status}`);

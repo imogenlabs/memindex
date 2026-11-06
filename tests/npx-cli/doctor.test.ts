@@ -191,6 +191,16 @@ describe('npx doctor worker data folder', () => {
     expect(worker.detail).toContain('stop pid 4242');
   });
 
+  it('warns when the worker runs a different version from this command', async () => {
+    workerReportingHealth({ dataDir: join(root, '.memindex'), version: '0.0.1-older' });
+
+    const worker = await probeWorkerHealth('127.0.0.1', '38777', join(root, '.memindex'));
+
+    expect(worker).toMatchObject({ status: 'warn', foreign: false });
+    expect(worker.detail).toContain('v0.0.1-older');
+    expect(worker.detail).toContain('npx memindex restart');
+  });
+
   it('calls a worker on the same folder, or one too old to say, healthy', async () => {
     workerReportingHealth({ dataDir: join(root, '.memindex') });
     expect(await probeWorkerHealth('127.0.0.1', '38777', join(root, '.memindex'))).toMatchObject({ status: 'ok', foreign: false });

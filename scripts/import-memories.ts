@@ -30,7 +30,7 @@ async function importMemories(inputFile: string) {
   console.log('');
 
   try {
-    const healthCheck = await fetch(`${WORKER_URL}/api/stats`);
+    const healthCheck = await fetch(`${WORKER_URL}/api/stats`, withWorkerAuth({}));
     if (!healthCheck.ok) {
       throw new Error('Worker not responding');
     }

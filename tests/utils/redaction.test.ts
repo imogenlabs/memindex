@@ -43,6 +43,18 @@ describe('redactSensitive built-in patterns', () => {
   const alnum = (n: number) => 'aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789'.repeat(8).slice(0, n);
   const b64url = (n: number) => 'CAESIaBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789_-'.repeat(8).slice(0, n);
 
+  it('redacts the install secret in a viewer link or a header, and nothing shorter', () => {
+    const link = `View Observations Live @ http://localhost:38701/#worker-secret=${hex(64)}`;
+    const header = `curl -H 'X-Memindex-Secret: ${hex(64)}' http://127.0.0.1:38701/api/search`;
+    for (const text of [link, header]) {
+      const result = redactSensitive(text, cfg);
+      expect(result.redacted).toContain("<redacted type='memindex_worker_secret'/>");
+      expect(result.redacted).not.toContain(hex(64));
+      expect(result.counts).toEqual({ memindex_worker_secret: 1 });
+    }
+    expect(redactSensitive(`#worker-secret=${hex(12)}`, cfg).redacted).toBe(`#worker-secret=${hex(12)}`);
+  });
+
   it.each([
     ['google_oauth_secret', 'client_secret: ' + 'GOC' + 'SPX-' + alnum(28) + ' tail'],
     ['google_oauth_token',  'Authorization: Bearer ' + 'ya' + '29.a0AfB_byC1x2Y3z4-W5v6U7t8S9r0QpOnMlKjIhGfEdCbA tail'],

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import path from 'node:path';
 import { Server } from '../src/services/server/Server';
@@ -31,6 +31,8 @@ for (const method of ['post', 'put', 'patch', 'delete'] as const) {
   server.app[method]('/write', (_req, res) => { writes++; res.json({ written: true }); });
 }
 server.app.get('/read', (_req, res) => res.json({ readable: true }));
+server.app.get('/api/search', (_req, res) => res.json({ memories: ['private'] }));
+server.app.get('/stream', (_req, res) => res.json({ memories: ['private'] }));
 let base: string;
 const secret = readWorkerSecret(dataDir);
 const authHeaders = () => ({ [WORKER_SECRET_HEADER]: secret });
@@ -186,15 +188,60 @@ describe('local worker write boundary', () => {
     expect(response.status).toBe(200);
     expect(writes).toBe(before + 1);
   });
-  it('keeps reads open', async () => {
-    expect((await fetch(`${base}/read`)).status).toBe(200);
+  it('denies by default: a route nobody listed as open needs the secret too', async () => {
+    expect((await fetch(`${base}/read`)).status).toBe(401);
+    expect((await fetch(`${base}/read`, { headers: authHeaders() })).status).toBe(200);
+  });
+});
+
+describe('local worker read boundary', () => {
+  it('refuses a read of memory without the secret', async () => {
+    for (const route of ['/api/search', '/stream']) {
+      const response = await fetch(`${base}${route}`);
+      expect(response.status).toBe(401);
+      expect(await response.text()).not.toContain('private');
+    }
+  });
+  it('allows the same read with the secret', async () => {
+    for (const route of ['/api/search', '/stream']) {
+      const response = await fetch(`${base}${route}`, { headers: authHeaders() });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ memories: ['private'] });
+    }
+  });
+  it('refuses a read with a wrong secret', async () => {
+    expect((await fetch(`${base}/api/search`, { headers: { [WORKER_SECRET_HEADER]: 'a'.repeat(64) } })).status).toBe(401);
+  });
+  it('keeps /api/health and /api/readiness open', async () => {
+    expect((await fetch(`${base}/api/health`)).status).toBe(200);
+    expect((await fetch(`${base}/api/readiness`)).status).toBe(200);
+  });
+  it('sends the secret on a read through the shared worker client, and not on a health probe', async () => {
+    const response = await workerHttpRequest('/api/search');
+    expect(response.status).toBe(200);
+    expect((await workerHttpRequest('/api/health')).status).toBe(200);
   });
 });
 
 describe('per-install worker secret', () => {
-  it('passes open reads through without requiring a secret file', () => {
-    const init: RequestInit = { method: 'GET', headers: { Accept: 'application/json' } };
-    expect(withWorkerAuth(init, fixture())).toBe(init);
+  it('sends the secret on a read too', () => {
+    const dir = fixture();
+    getOrCreateWorkerSecret(dir);
+    const init = withWorkerAuth({ method: 'GET', headers: { Accept: 'application/json' } }, dir);
+    expect(new Headers(init.headers).get(WORKER_SECRET_HEADER)).toBe(readWorkerSecret(dir));
+    expect(new Headers(init.headers).get('Accept')).toBe('application/json');
+  });
+  it('never creates a secret for a read', () => {
+    const dir = fixture();
+    const init: RequestInit = { method: 'GET' };
+    expect(withWorkerAuth(init, dir)).toBe(init);
+    expect(existsSync(path.join(dir, 'worker-secret'))).toBe(false);
+  });
+  it('lets a read go out without the header when the secret file is unusable, so a health check never mistakes it for a dead worker', () => {
+    const dir = fixture();
+    writeFileSync(path.join(dir, 'worker-secret'), 'invalid', { mode: 0o600 });
+    const init: RequestInit = { method: 'GET' };
+    expect(withWorkerAuth(init, dir)).toBe(init);
   });
   it('provisions the first write client secret before the worker starts', () => {
     const dir = fixture();

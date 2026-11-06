@@ -289,8 +289,14 @@ const REMOTE_DENIAL_WINDOW_MS = 60_000;
 const remoteDenialCounts = new Map<string, { count: number; windowStart: number }>();
 
 function logRemoteDenial(fields: { path: string; method: string; clientIp: string; reason: string }): void {
+  logRateLimitedDenial(fields.clientIp, 'Remote request denied', fields);
+}
+
+// Warn on the first few refusals per source each minute, then drop to debug, so a program that
+// keeps retrying cannot fill the log.
+export function logRateLimitedDenial(source: string, message: string, fields: Record<string, unknown>): void {
   const now = Date.now();
-  let entry = remoteDenialCounts.get(fields.clientIp);
+  let entry = remoteDenialCounts.get(source);
   if (entry && now - entry.windowStart > REMOTE_DENIAL_WINDOW_MS) {
     entry.count = 0;
     entry.windowStart = now;
@@ -312,13 +318,13 @@ function logRemoteDenial(fields: { path: string; method: string; clientIp: strin
       }
     }
     entry = { count: 0, windowStart: now };
-    remoteDenialCounts.set(fields.clientIp, entry);
+    remoteDenialCounts.set(source, entry);
   }
   entry.count += 1;
   if (entry.count <= REMOTE_DENIAL_WARN_LIMIT) {
-    logger.warn('SECURITY', 'Remote request denied', fields);
+    logger.warn('SECURITY', message, fields);
   } else {
-    logger.debug('SECURITY', 'Remote request denied', fields);
+    logger.debug('SECURITY', message, fields);
   }
 }
 
@@ -329,6 +335,19 @@ function readQueryToken(req: Request): string | null {
   }
   const trimmed = raw.trim();
   return trimmed.length > 0 ? trimmed : null;
+}
+
+export function allowsRemoteTvRead(req: Request, expectedToken: string): boolean {
+  if (isLocalhost(req) && !hasForwardedClientHeaders(req)) return false;
+  return decideRemoteAccess({
+    method: req.method,
+    path: req.path,
+    presentedToken: parseBearerToken(req.header('authorization') ?? '')
+      || req.header('x-api-key')?.trim()
+      || readQueryToken(req)
+      || null,
+    expectedToken,
+  }).allow;
 }
 
 export function createRemoteReadOnlyGuard(options: RemoteReadOnlyOptions): RequestHandler {

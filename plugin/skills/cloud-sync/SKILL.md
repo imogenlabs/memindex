@@ -34,7 +34,10 @@ Resolve the worker port and query the always-registered status route:
 
 ```bash
 PORT="${MEMINDEX_WORKER_PORT:-$(node -e "const fs=require('fs'),p=require('path'),os=require('os');const uid=(typeof process.getuid==='function'?process.getuid():77);const fallback=String(38700+(uid%100));try{const s=JSON.parse(fs.readFileSync(p.join(os.homedir(),'.memindex','settings.json'),'utf-8'));process.stdout.write(String(s.MEMINDEX_WORKER_PORT||fallback));}catch{process.stdout.write(fallback);}" 2>/dev/null)}"
-curl -s "http://127.0.0.1:${PORT}/api/sync/status"
+# memcurl sends the install secret without putting it in the command line
+memcurl() { printf 'X-Memindex-Secret: %s
+' "$(cat "${MEMINDEX_DATA_DIR:-$HOME/.memindex}/worker-secret")" | curl -H @- "$@"; }
+memcurl -s "http://127.0.0.1:${PORT}/api/sync/status"
 ```
 
 - `configured: true` and `hub.reachable: true` → the worker completed an
@@ -69,7 +72,7 @@ Once the settings are saved, poll the status route every five seconds for up to
 30 seconds. If the worker was not restarted, restart it first:
 
 ```bash
-curl -s -X POST "http://127.0.0.1:${PORT}/api/admin/restart"
+memcurl -s -X POST "http://127.0.0.1:${PORT}/api/admin/restart"
 ```
 
 Success means `configured: true`, `hub.reachable: true`, and `lastError: null`.

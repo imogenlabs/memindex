@@ -12,6 +12,7 @@ import { getCurrentWorkerPid, stopForeignWorker, stopStaleUnlabelledWorker, veri
 import { runShutdownSequence, type WorkerShutdownReason } from './worker-shutdown.js';
 import { SnapshotService, acquireSnapshotLifecycleLock } from './infrastructure/SnapshotService.js';
 import { DATA_DIR, DB_PATH, USER_SETTINGS_PATH, ensureDir } from '../shared/paths.js';
+import { withWorkerAuth } from '../shared/worker-auth.js';
 import {
   STANDBY_SELF_EXIT_MS,
   WORKER_STANDBY_ENV,
@@ -1902,7 +1903,7 @@ export function formatDependencyHealthHint(health: WorkerHealthSnapshot): string
 
 async function fetchWorkerHealth(port: number, timeoutMs: number): Promise<WorkerHealthSnapshot | null> {
   try {
-    const response = await fetchWithTimeout(`http://${formatHostForUrl(getWorkerHost())}:${port}/api/health`, {}, timeoutMs);
+    const response = await fetchWithTimeout(`http://${formatHostForUrl(getWorkerHost())}:${port}/api/health`, withWorkerAuth({}), timeoutMs);
     return await response.json() as WorkerHealthSnapshot;
   } catch {
     return null;

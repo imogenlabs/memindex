@@ -51,9 +51,21 @@ export function getOrCreateWorkerSecret(dataDir = resolveDataDir()): string {
 }
 
 export function withWorkerAuth(init: RequestInit, dataDir = resolveDataDir()): RequestInit {
-  if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes((init.method ?? 'GET').toUpperCase())) return init;
+  const method = (init.method ?? 'GET').toUpperCase();
+  const isRead = method === 'GET' || method === 'HEAD';
   const headers = new Headers(init.headers);
-  headers.set(WORKER_SECRET_HEADER, getOrCreateWorkerSecret(dataDir));
+  if (isRead) {
+    // A read only ever uses a secret that already exists. Creating one here would let a command
+    // run as another user (sudo memindex doctor) leave a secret the worker cannot use. With no
+    // usable secret the request goes out plain and the worker answers it with a clear 401.
+    try {
+      headers.set(WORKER_SECRET_HEADER, readWorkerSecret(dataDir));
+    } catch {
+      return init;
+    }
+  } else {
+    headers.set(WORKER_SECRET_HEADER, getOrCreateWorkerSecret(dataDir));
+  }
   return { ...init, headers, redirect: 'error' };
 }
 
