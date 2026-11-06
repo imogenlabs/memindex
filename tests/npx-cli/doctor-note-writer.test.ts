@@ -29,6 +29,7 @@ describe('doctor: note writer', () => {
     expect(check.detail).toContain('cannot write notes');
     expect(check.detail).toContain('/login');
     expect(check.detail).toContain('ANTHROPIC_API_KEY');
+    expect(check.detail).toContain('CLAUDE_CODE_OAUTH_TOKEN');
   });
 
   it('names an expired login and the way out', () => {
@@ -36,6 +37,7 @@ describe('doctor: note writer', () => {
     expect(check.status).toBe('fail');
     expect(check.detail).toContain('has expired');
     expect(check.detail).toContain('/login');
+    expect(check.detail).toContain('CLAUDE_CODE_OAUTH_TOKEN');
   });
 
   it('says when the Claude command cannot be launched', () => {

@@ -38,10 +38,10 @@ function fallsBackToClaude(reason: string, claude: NoteWriterFacts['claude']): {
 
 function claudeProblemOf(claude: NoteWriterFacts['claude']): string | undefined {
   if (claude.staleLoginReason) {
-    return `${claude.staleLoginReason}. Run /login in Claude Code to sign in again`;
+    return `${claude.staleLoginReason}. Run /login in Claude Code to sign in again, or put a long-lived token from \`claude setup-token\` in ~/.memindex/.env as CLAUDE_CODE_OAUTH_TOKEN`;
   }
   if (!claude.hasCredentials) {
-    return 'no Claude login or API key was found. Run /login in Claude Code, or set ANTHROPIC_API_KEY in ~/.memindex/.env';
+    return 'no Claude login or API key was found. Run /login in Claude Code, or set ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`) in ~/.memindex/.env';
   }
   if (claude.cliProblem) return claude.cliProblem;
   return undefined;
