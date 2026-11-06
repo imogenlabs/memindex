@@ -49,6 +49,7 @@ export interface ActiveSession {
   pendingAgentType?: string | null;
   abortReason?: 'idle' | 'shutdown' | 'overflow' | 'restart-guard' | 'quota' | 'provider_switch' | string | null;
   pausedReason?: string | null;
+  authPausedCredential?: string;
   respawnTimer?: ReturnType<typeof setTimeout>;
   lastPromptSentAt?: number | null;
   lastUsage?: { input: number; output: number; costUsd?: number } | null;

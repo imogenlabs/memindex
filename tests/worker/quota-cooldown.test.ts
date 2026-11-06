@@ -6,6 +6,8 @@ import {
   tryAdmitQuotaProbe,
   releaseQuotaProbe,
   recordQuotaExhausted,
+  recordAuthCooldown,
+  setCredentialFingerprintForTesting,
   clearQuotaCooldown,
   getQuotaCooldown,
   resetQuotaCooldownsForTesting,
@@ -512,5 +514,49 @@ describe('quota fallback annotation on the mirrored cooldown', () => {
     const mirrored = readObserverHealth(healthPath())!.quotaCooldown!;
     expect(mirrored.provider).toBe('gemini');
     expect(mirrored.servingProvider).toBeUndefined();
+  });
+});
+
+describe('sign-in pause and a different credential', () => {
+  let fingerprint = 'token-a';
+
+  beforeEach(() => {
+    resetQuotaCooldownsForTesting();
+    setCredentialFingerprintForTesting(() => fingerprint);
+    fingerprint = 'token-a';
+  });
+
+  afterAll(() => {
+    setCredentialFingerprintForTesting(null);
+    resetQuotaCooldownsForTesting();
+  });
+
+  it('holds a sign-in pause while the credential is the same', () => {
+    recordAuthCooldown('claude', 'signed out');
+    expect(isQuotaCooldownActive('claude')).toBe(true);
+    expect(tryAdmitQuotaProbe('claude').admitted).toBe(false);
+  });
+
+  it('drops the pause once a different credential shows up, so capture tries it', () => {
+    recordAuthCooldown('claude', 'signed out');
+    fingerprint = 'token-b';
+    expect(isQuotaCooldownActive('claude')).toBe(false);
+    expect(getQuotaCooldown('claude')).toBeNull();
+    expect(tryAdmitQuotaProbe('claude').admitted).toBe(true);
+  });
+
+  it('pauses again with the new credential if that one fails too', () => {
+    recordAuthCooldown('claude', 'signed out');
+    fingerprint = 'token-b';
+    expect(tryAdmitQuotaProbe('claude').admitted).toBe(true);
+    recordAuthCooldown('claude', 'signed out again');
+    expect(tryAdmitQuotaProbe('claude').admitted).toBe(false);
+    expect(getQuotaCooldown('claude')?.credential).toBe('token-b');
+  });
+
+  it('never drops a quota pause because of a credential change', () => {
+    recordQuotaExhausted('claude', 'five hour window used up');
+    fingerprint = 'token-b';
+    expect(isQuotaCooldownActive('claude')).toBe(true);
   });
 });

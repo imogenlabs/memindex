@@ -1,5 +1,5 @@
 import { execFile } from 'child_process';
-import { promisify } from 'util';
+import { promisify, parseEnv } from 'util';
 import { createHash } from 'crypto';
 import { existsSync, readFileSync, writeFileSync, mkdirSync, unlinkSync } from 'fs';
 import { userInfo } from 'os';
@@ -298,19 +298,33 @@ function readSidecarExpiresAt(): number | undefined {
   return undefined;
 }
 
-function readEnvOAuthToken(): OAuthTokenResult {
-  const envToken = process.env.CLAUDE_CODE_OAUTH_TOKEN;
-  if (!envToken || envToken.trim().length === 0) {
-    return { kind: 'absent', reason: 'CLAUDE_CODE_OAUTH_TOKEN is not set' };
+export function readEnvFileOAuthToken(): string | undefined {
+  try {
+    const file = process.env.MEMINDEX_ENV_FILE ?? paths.envFile();
+    if (!existsSync(file)) return undefined;
+    const token = parseEnv(readFileSync(file, 'utf-8')).CLAUDE_CODE_OAUTH_TOKEN?.trim();
+    return token || undefined;
+  } catch {
+    return undefined;
   }
-  const sidecarExpiresAt = readSidecarExpiresAt();
+}
+
+export function readEnvOAuthToken(): OAuthTokenResult {
+  const processToken = process.env.CLAUDE_CODE_OAUTH_TOKEN?.trim();
+  const fileToken = processToken ? undefined : readEnvFileOAuthToken();
+  const envToken = processToken || fileToken;
+  if (!envToken) {
+    return { kind: 'absent', reason: 'CLAUDE_CODE_OAUTH_TOKEN is not set in the environment or in the data folder .env' };
+  }
+  const where = fileToken ? 'the data folder .env' : 'the environment';
+  const sidecarExpiresAt = fileToken ? undefined : readSidecarExpiresAt();
   const jwtExpiresAt = decodeJwtExpMs(envToken);
   const effectiveExpiresAt = sidecarExpiresAt ?? jwtExpiresAt;
 
   if (isExpired(effectiveExpiresAt)) {
     return {
       kind: 'expired',
-      reason: 'CLAUDE_CODE_OAUTH_TOKEN env var expired (per sidecar/JWT)',
+      reason: `CLAUDE_CODE_OAUTH_TOKEN in ${where} expired`,
       expiresAt: effectiveExpiresAt,
     };
   }
