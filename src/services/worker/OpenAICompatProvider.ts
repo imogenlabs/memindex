@@ -4,6 +4,9 @@ import { USER_SETTINGS_PATH, paths } from '../../shared/paths.js';
 import { resolveOpenRouterChatCompletionsUrl } from '../../shared/openrouter-base-url.js';
 import { describeNetworkFailure, isConnectionRefused, networkFailureSuffix } from '../../shared/network-failure.js';
 import { resolveOpenAICompatPreset, type OpenAICompatPreset } from '../../shared/openai-compat-presets.js';
+import { isLocalEndpointUrl } from '../../shared/local-endpoint-url.js';
+
+export { isLocalEndpointUrl };
 import { buildKeyPool, resolvePoolKeys, retryPolicyForPool, withKeyPool } from '../../shared/api-key-pool.js';
 import { logger } from '../../utils/logger.js';
 import type { ActiveSession, ConversationMessage } from '../worker-types.js';
@@ -15,6 +18,8 @@ import type { PaidSendBudget } from './paid-send-budget.js';
 import { isContextOverflowBody } from './OpenRouterProvider.js';
 import { namesPeriodRateLimit } from '../../shared/period-rate-limit.js';
 import { withRetry, parseRetryAfterMs } from './retry.js';
+import { REASONING_OFF_FIELD, refusalOf, resendOnceIfCutOff } from './gateway-compat.js';
+import { recordObserverFailure } from '../../shared/observer-health.js';
 import { resolveObserverMaxOutputTokens } from './context-window.js';
 import {
   resolveStreamIdleTimeoutMs,
@@ -38,7 +43,7 @@ const CHARS_PER_TOKEN_ESTIMATE = 4;
 interface ChatCompletionResponse {
   model?: string;
   choices?: Array<{
-    message?: { role?: string; content?: unknown };
+    message?: { role?: string; content?: unknown; refusal?: unknown };
     finish_reason?: string;
   }>;
   usage?: {
@@ -56,23 +61,6 @@ export interface OpenAICompatConfig {
   apiUrl: string;
   preset: OpenAICompatPreset;
   requiresApiKey: boolean;
-}
-
-export function isLocalEndpointUrl(rawUrl: string): boolean {
-  let host: string;
-  try {
-    host = new URL(rawUrl).hostname.toLowerCase();
-  } catch {
-    return false;
-  }
-  const bare = host.startsWith('[') && host.endsWith(']') ? host.slice(1, -1) : host;
-  if (bare === 'localhost' || bare.endsWith('.localhost') || bare.endsWith('.local')) return true;
-  if (bare === '::1' || bare === '0.0.0.0' || bare === '::') return true;
-  if (/^127\./.test(bare)) return true;
-  if (/^10\./.test(bare)) return true;
-  if (/^192\.168\./.test(bare)) return true;
-  if (/^172\.(1[6-9]|2\d|3[01])\./.test(bare)) return true;
-  return false;
 }
 
 const RATE_LIMIT_ERROR_CODES = new Set([
@@ -366,6 +354,7 @@ export class OpenAICompatProvider extends OpenAICompatibleProvider<OpenAICompatC
         model: config.model,
         messages,
         temperature: 0.3,
+        ...REASONING_OFF_FIELD,
         ...(liveness ? STREAMED_REQUEST_FIELDS : {}),
       },
       maxOutputTokens,
@@ -399,7 +388,7 @@ export class OpenAICompatProvider extends OpenAICompatibleProvider<OpenAICompatC
 
     const streamed = streamsChatCompletion(config.apiUrl);
     const liveness = streamed ? resolveStreamLiveness(perAttemptTimeoutMs, this.streamIdleTimeoutMs) : null;
-    const data = await withRetry<ChatCompletionResponse>(async (attemptSignal) => {
+    const send = (): Promise<ChatCompletionResponse> => withRetry<ChatCompletionResponse>(async (attemptSignal) => {
       const exchange = await this.requestChatCompletion(config, apiKey, messages, maxOutputTokens, clientAttemptId, attemptSignal, liveness, sessionId);
       const responseData = exchange.body as ChatCompletionResponse;
 
@@ -425,6 +414,8 @@ export class OpenAICompatProvider extends OpenAICompatibleProvider<OpenAICompatC
       ...retryPolicyForPool(poolSize),
     });
 
+    const data = await resendOnceIfCutOff(await send(), send, label);
+
     const choice = data.choices?.[0];
     const content = stripLeadingThinkBlock(assistantText(choice?.message?.content));
     const finishReason = typeof choice?.finish_reason === 'string' ? choice.finish_reason : undefined;
@@ -436,6 +427,12 @@ export class OpenAICompatProvider extends OpenAICompatibleProvider<OpenAICompatC
         contentChars: content.length,
         clientAttemptId,
       });
+    }
+    const refusal = !content ? refusalOf(data) : undefined;
+    if (refusal) {
+      logger.warn('SDK', `${label} model refused to write a note for this batch`, { model: config.model, refusal });
+      recordObserverFailure('openai-compatible', { message: `The model refused the request: ${refusal}`, kind: 'model_refusal', code: 'model_refusal' });
+      return { content: '', ...(finishReason ? { finishReason } : {}) };
     }
     if (!content) {
       logger.error('SDK', `Empty response from ${label}`, { model: config.model, finishReason });

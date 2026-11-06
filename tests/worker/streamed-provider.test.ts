@@ -136,7 +136,7 @@ describe('OpenRouter secret stream', () => {
       expect(result.costUsd).toBeCloseTo(0.003, 10);
       expect(result.servedModel).toBe('served/model');
       expect(result.finishReason).toBe('length');
-      const cutOff = warn.mock.calls.find(([, message]) => String(message).includes('cut off'));
+      const cutOff = warn.mock.calls.find(([, message]) => String(message).includes('cut off at the output-token limit'));
       expect(cutOff?.[2]).toMatchObject({ model: 'served/model', outputTokens: 7, contentChars: '<observation>part two</observation>'.length });
     } finally {
       warn.mockRestore();

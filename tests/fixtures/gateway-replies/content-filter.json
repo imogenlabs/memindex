@@ -1,0 +1,19 @@
+{
+  "id": "chatcmpl-4",
+  "model": "azure/gpt-4o",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": null
+      },
+      "finish_reason": "content_filter"
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 900,
+    "completion_tokens": 0,
+    "total_tokens": 900
+  }
+}

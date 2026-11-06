@@ -4,6 +4,13 @@ import { isMaxCompletionTokensCompatibilityError } from '../../shared/openrouter
 import { ClassifiedProviderError, MAX_ERROR_BODY_BYTES } from './provider-errors.js';
 import { MAX_LLM_TIMEOUT_MS } from './retry.js';
 import { logger } from '../../utils/logger.js';
+import {
+  endpointRefusesReasoningFields,
+  hasReasoningField,
+  isReasoningFieldRefusal,
+  rememberEndpointRefusesReasoningFields,
+  withoutReasoningFields,
+} from './gateway-compat.js';
 
 export const DEFAULT_LLM_STREAM_IDLE_TIMEOUT_MS = 90_000;
 
@@ -79,7 +86,7 @@ export interface AssembledChatCompletion {
   id?: string;
   model?: string;
   choices: Array<{
-    message: { role: 'assistant'; content: string };
+    message: { role: 'assistant'; content: string; refusal?: string };
     finish_reason?: string;
   }>;
   usage?: Record<string, unknown>;
@@ -105,7 +112,7 @@ interface StreamChunk {
   usage?: unknown;
   error?: { code?: unknown; message?: unknown } | null;
   choices?: Array<{
-    delta?: { content?: unknown; reasoning?: unknown; reasoning_content?: unknown; tool_calls?: unknown } | null;
+    delta?: { content?: unknown; refusal?: unknown; reasoning?: unknown; reasoning_content?: unknown; tool_calls?: unknown } | null;
     finish_reason?: unknown;
   }>;
 }
@@ -211,11 +218,15 @@ async function readBodyText(chunks: AsyncIterable<Uint8Array>, maxBytes: number)
 }
 
 export async function sendChatCompletion(request: ChatCompletionRequest): Promise<ChatCompletionExchange> {
-  const { max_tokens: _ignoredCap, ...bodyWithoutCap } = request.body;
-  const bodies = [
-    { ...bodyWithoutCap, max_tokens: request.maxOutputTokens },
-    { ...bodyWithoutCap, max_completion_tokens: request.maxOutputTokens },
-  ];
+  let sentBody = endpointRefusesReasoningFields(request.url, request.body) ? withoutReasoningFields(request.body) : request.body;
+  const bodiesFor = (base: Record<string, unknown>): Array<Record<string, unknown>> => {
+    const { max_tokens: _ignoredCap, ...bodyWithoutCap } = base;
+    return [
+      { ...bodyWithoutCap, max_tokens: request.maxOutputTokens },
+      { ...bodyWithoutCap, max_completion_tokens: request.maxOutputTokens },
+    ];
+  };
+  let bodies = bodiesFor(sentBody);
   let streamThisSend = request.liveness !== null && streamsChatCompletion(request.url);
 
   for (let bodyIndex = 0; bodyIndex < bodies.length; bodyIndex++) {
@@ -237,6 +248,14 @@ export async function sendChatCompletion(request: ChatCompletionRequest): Promis
     if (streamThisSend && isStreamingFieldRefusal(opened.status, bodyText)) {
       rememberEndpointRefusesStreaming(request, opened.status, bodyText);
       streamThisSend = false;
+      bodyIndex--;
+      continue;
+    }
+
+    if (!opened.ok && hasReasoningField(sentBody) && isReasoningFieldRefusal(opened.status, bodyText)) {
+      rememberEndpointRefusesReasoningFields(request.label, request.url, request.body, opened.status, bodyText);
+      sentBody = withoutReasoningFields(sentBody);
+      bodies = bodiesFor(sentBody);
       bodyIndex--;
       continue;
     }
@@ -279,6 +298,7 @@ function rememberEndpointRefusesStreaming(request: ChatCompletionRequest, status
 
 async function assembleStream(opened: OpenedExchange, request: ChatCompletionRequest): Promise<AssembledChatCompletion> {
   let content = '';
+  let refusal = '';
   let outputStarted = false;
   let finishReason: string | undefined;
   let usage: Record<string, unknown> | undefined;
@@ -327,7 +347,8 @@ async function assembleStream(opened: OpenedExchange, request: ChatCompletionReq
       const delta = choice.delta ?? undefined;
       const text = deltaText(delta?.content);
       content += text;
-      if (text || isNonEmpty(delta?.reasoning) || isNonEmpty(delta?.reasoning_content) || isNonEmpty(delta?.tool_calls)) {
+      if (typeof delta?.refusal === 'string') refusal += delta.refusal;
+      if (text || isNonEmpty(delta?.refusal) || isNonEmpty(delta?.reasoning) || isNonEmpty(delta?.reasoning_content) || isNonEmpty(delta?.tool_calls)) {
         outputStarted = true;
       }
       if (typeof choice.finish_reason === 'string' && choice.finish_reason) finishReason = choice.finish_reason;
@@ -354,7 +375,7 @@ async function assembleStream(opened: OpenedExchange, request: ChatCompletionReq
     ...(id ? { id } : {}),
     ...(model ? { model } : {}),
     choices: [{
-      message: { role: 'assistant', content },
+      message: { role: 'assistant', content, ...(refusal ? { refusal } : {}) },
       ...(finishReason ? { finish_reason: finishReason } : {}),
     }],
     ...(usage ? { usage } : {}),
