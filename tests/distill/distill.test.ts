@@ -163,3 +163,18 @@ describe('hosting', () => {
     expect(await source.group(notes, 3)).toEqual([['mem-1', 'mem-2', 'mem-3']]);
   });
 });
+
+describe('the npx-cli entry', () => {
+  it('routes the distill command and reports a bad flag without touching memory', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'memindex-distill-cli-'));
+    try {
+      const run = Bun.spawnSync(['bun', 'src/npx-cli/index.ts', 'distill', '--bogus'], {
+        env: { ...process.env, MEMINDEX_DATA_DIR: dir, MEMINDEX_WORKER_PORT: '39209' },
+      });
+      expect(run.exitCode).toBe(1);
+      expect(run.stderr.toString()).toContain('Usage: npx memindex distill');
+    } finally {
+      removeTree(dir, tmpdir());
+    }
+  });
+});
