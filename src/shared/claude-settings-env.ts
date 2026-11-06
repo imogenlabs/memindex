@@ -25,8 +25,8 @@ export function readClaudeSettingsEnv(configDir: string): Record<string, string>
       if (text !== '') result[key] = text;
     }
     return result;
-  } catch (error) {
-    logger.warn('ENV', 'Could not read the env block of Claude settings.json', { file }, error instanceof Error ? error : new Error(String(error)));
+  } catch {
+    logger.warn('ENV', 'Could not read the env block of Claude settings.json; skipping it', { file });
     return {};
   }
 }

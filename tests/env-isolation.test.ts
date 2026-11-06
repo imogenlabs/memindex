@@ -7,6 +7,7 @@ import {
   buildIsolatedEnv,
   buildIsolatedEnvWithFreshOAuth,
 } from '../src/shared/EnvManager.js';
+import { logger } from '../src/utils/logger.js';
 import { sanitizeEnv } from '../src/supervisor/env-sanitizer.js';
 import * as oauthToken from '../src/shared/oauth-token.js';
 import { SettingsDefaultsManager } from '../src/shared/SettingsDefaultsManager.js';
@@ -393,5 +394,19 @@ describe('AMEM-217: proxy and beta settings kept only in Claude settings.json re
     expect(buildIsolatedEnv().HTTPS_PROXY).toBeUndefined();
     fs.writeFileSync(join(configDir, 'settings.json'), JSON.stringify({ env: ['HTTPS_PROXY'] }));
     expect(buildIsolatedEnv().HTTPS_PROXY).toBeUndefined();
+  });
+
+  it('a malformed settings.json is skipped without writing its contents to the log', () => {
+    const warn = spyOn(logger, 'warn').mockImplementation(() => {});
+    try {
+      fs.writeFileSync(join(configDir, 'settings.json'), '{"env":{"HTTPS_PROXY":"http://user:hunter2pw@proxy.test:3128" oops');
+
+      expect(buildIsolatedEnv().HTTPS_PROXY).toBeUndefined();
+
+      expect(warn).toHaveBeenCalled();
+      expect(JSON.stringify(warn.mock.calls)).not.toContain('hunter2pw');
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
