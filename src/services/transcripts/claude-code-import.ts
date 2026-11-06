@@ -516,7 +516,7 @@ export async function runTranscriptImport(
   };
 
   if (!existsSync(options.projectDir)) {
-    result.error = `no ${source.label} chats folder at ${options.projectDir}`;
+    result.error = `no ${source === CLAUDE_CODE_SOURCE ? 'transcripts' : `${source.label} chats`} folder at ${options.projectDir}`;
     return result;
   }
 
