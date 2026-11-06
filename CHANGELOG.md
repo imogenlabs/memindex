@@ -5,6 +5,7 @@
 ### Added
 
 - `npx memindex distill` reads the decisions and fixes your memory keeps repeating and suggests rules for CLAUDE.md (and AGENTS.md where you have one) and skill files for procedures you keep following. Each suggestion names the notes it came from. It writes nothing until you approve each item with `--apply`, and only inside one marked section.
+- Secret redaction now also removes Google OAuth client secrets and access tokens, and Databricks, HashiCorp Vault, Supabase, Sentry, Linear, Notion, NVIDIA and Perplexity keys, plus GitLab, Hugging Face, npm, Groq, xAI, Slack and Discord webhooks, Stripe webhook secrets, PyPI, SendGrid, DigitalOcean, Shopify, Docker Hub, temporary AWS keys and session tokens, Basic-auth headers, `--auth-token` style command flags, passwords inside URLs, and bare `token` / `secret` / `api_key` values in JSON and env lines, from tool output before a note is written or sent to the model provider.
 - A "Built with MemIndex" issue form, so people can suggest their project for the Built with MemIndex page on memindex.ai.
 
 ### Fixed
