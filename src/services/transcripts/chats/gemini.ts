@@ -56,6 +56,8 @@ export function parseGeminiChat(text: string, fallbackSessionId: string, transcr
       if (body.trim()) events.push({ kind: 'assistant', timestampMs: at, messageId: id, text: body });
       for (const call of Array.isArray(message.toolCalls) ? message.toolCalls : []) {
         if (!isRecord(call)) continue;
+        // Still waiting for approval or running: a later import picks it up whole.
+        if (call.status === 'executing' || call.status === 'awaiting_approval' || call.status === 'scheduled' || call.status === 'validating' || call.status === 'pending') continue;
         const failed = call.status === 'error' || call.status === 'cancelled';
         const response = resultText(call.result);
         events.push({

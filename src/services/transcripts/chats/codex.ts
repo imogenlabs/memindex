@@ -141,7 +141,8 @@ export function parseCodexRollout(text: string, fallbackSessionId: string, trans
   for (const turn of pick(assistants)) {
     if (turn.text.trim() && turn.text.trim() !== EXTERNAL_IMPORT) events.push({ kind: 'assistant', timestampMs: turn.at, messageId: turn.id, text: turn.text });
   }
-  const tools = calls.size > 0 ? [...calls.values()] : finished;
+  // A call with no output yet is still running; it is picked up whole by a later import.
+  const tools = calls.size > 0 ? [...calls.values()].filter(call => call.toolResponse !== undefined) : finished;
   events.push(...tools);
 
   let lastTime = Number.NEGATIVE_INFINITY;

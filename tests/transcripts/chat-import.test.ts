@@ -67,6 +67,14 @@ describe('Codex CLI rollouts', () => {
     expect(session.events.map(event => event.timestampMs)).toEqual([...session.events.map(event => event.timestampMs)].sort((a, b) => (a ?? 0) - (b ?? 0)));
   });
 
+  it('leaves out a call that has no output yet, so a later import sends it whole', () => {
+    const text = jsonl([
+      { timestamp: at(0), type: 'session_meta', payload: { id: SESSION, cwd: '/work/shop' } },
+      { timestamp: at(1), type: 'response_item', payload: { type: 'function_call', name: 'shell', arguments: '{}', call_id: 'running' } },
+    ]);
+    expect(parseCodexRollout(text, 'f', '/x').events).toEqual([]);
+  });
+
   it('reads the older shape, with only conversation records', () => {
     const text = jsonl([
       { timestamp: at(0), type: 'session_meta', payload: { id: SESSION, cwd: '/work/shop' } },
@@ -136,6 +144,10 @@ describe('Gemini CLI chats', () => {
     const [found] = findGeminiSessions(root);
     expect(found.transcriptPath).toBe(file);
     return GEMINI_SOURCE.read(found).then(session => expect(session.projectDir).toBe('/work/shop'));
+  });
+  it('leaves out a tool call that is still running or waiting for approval', () => {
+    const chat = { sessionId: 's', messages: [{ id: 'g', timestamp: at(1), type: 'gemini', content: '', toolCalls: [{ id: 'c1', name: 'run_shell_command', args: {}, status: 'awaiting_approval' }, { id: 'c2', name: 'read_file', args: {}, status: 'success', result: [] }] }] };
+    expect(parseGeminiChat(JSON.stringify(chat), 'f', '/x').events.map(event => event.kind === 'tool' && event.toolUseId)).toEqual(['c2']);
   });
   it('refuses a file that is not a chat', () => {
     expect(() => parseGeminiChat('{"hello":1}', 'f', '/x')).toThrow(/not a Gemini CLI chat/);
