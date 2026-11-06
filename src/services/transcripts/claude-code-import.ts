@@ -20,9 +20,8 @@ import { ensureWorkerRunning, workerHttpRequest } from '../../shared/worker-util
 import { isInternalProtocolPayload, stripMemoryTags } from '../../utils/tag-stripping.js';
 import { MEDIA_PROMPT_PLACEHOLDER, normalizeStoredPromptText } from '../sqlite/prompt-storage.js';
 import { getProjectContext } from '../../utils/project-name.js';
+import { CLAUDE_CODE_SOURCE, type ChatSource } from './chats/sources.js';
 import {
-  findClaudeCodeSessions,
-  readClaudeCodeSession,
   type ClaudeCodeSession,
   type TranscriptPromptEvent,
   type TranscriptToolEvent,
@@ -81,6 +80,10 @@ export interface TranscriptImportResult {
   summaries: number;
   alreadyRecorded: number;
   outOfOrder: number;
+  toolChars: number;
+  summaryChars: number;
+  /** Chats whose working folder the file does not record, so they cannot be filed under a project. */
+  sessionsWithoutFolder: number;
   error?: string;
 }
 
@@ -188,10 +191,17 @@ export function matchRecordedPrompts(
   return matched;
 }
 
-function hookInput(raw: Record<string, unknown>): NormalizedHookInput {
+function hookInput(raw: Record<string, unknown>, platform: string): NormalizedHookInput {
   const input = claudeCodeAdapter.normalizeInput(raw);
-  input.platform = CLAUDE_CODE_PLATFORM;
+  input.platform = platform;
   return input;
+}
+
+const TOOL_FIELD_CAP = 16_000;
+
+function toolChars(event: TranscriptToolEvent): number {
+  const size = (value: unknown): number => Math.min(TOOL_FIELD_CAP, (typeof value === 'string' ? value : JSON.stringify(value ?? '')).length);
+  return size(event.toolInput) + size(event.failed ? event.error : event.toolResponse);
 }
 
 function toolHookPayload(sessionId: string, cwd: string, event: TranscriptToolEvent): Record<string, unknown> {
@@ -304,6 +314,9 @@ interface SessionCounts {
   summaries: number;
   alreadyRecorded: number;
   outOfOrder: number;
+  /** How much text the note writer is asked to read for tool uses and for summaries; the cost estimate starts here. */
+  toolChars: number;
+  summaryChars: number;
 }
 
 interface Turn {
@@ -326,8 +339,9 @@ async function replaySession(
   options: TranscriptImportOptions,
   deps: TranscriptImportDeps,
   pace: Pacer,
+  platform: string,
 ): Promise<SessionCounts> {
-  const counts: SessionCounts = { prompts: 0, toolUses: 0, summaries: 0, alreadyRecorded: 0, outOfOrder: 0 };
+  const counts: SessionCounts = { prompts: 0, toolUses: 0, summaries: 0, alreadyRecorded: 0, outOfOrder: 0, toolChars: 0, summaryChars: 0 };
   const importedPrompts = new Set(ledger.prompts);
   const requestedSummaries = new Set(ledger.summaries);
   const storedFor = matchRecordedPrompts(
@@ -374,7 +388,7 @@ async function replaySession(
         cwd: projectDir,
         hook_event_name: 'Stop',
         last_assistant_message: message,
-      });
+      }, platform);
       input.lastAssistantMessage = message;
       input.spoolAtEpochMs = spoolAt();
       input.turnId = turn.uuid;
@@ -385,6 +399,7 @@ async function replaySession(
       save();
     }
     counts.summaries++;
+    counts.summaryChars += message.length;
   };
 
   for (let eventIndex = 0; eventIndex < session.events.length; eventIndex++) {
@@ -431,7 +446,7 @@ async function replaySession(
           hook_event_name: 'UserPromptSubmit',
           prompt: event.text,
           transcript_path: session.transcriptPath,
-        }));
+        }, platform));
         lastSentAt.set(key, deps.now());
       }
       if (isPromptSkippedByWorker(event.text)) {
@@ -467,7 +482,7 @@ async function replaySession(
       const agent = event.agentId ? `  (subagent ${event.agentType ?? event.agentId})` : '';
       deps.log(`  tool use ${isoOf(event.timestampMs)}  ${event.toolName}  ${event.toolUseId}${event.failed ? '  failed' : ''}${agent}`);
     } else {
-      const input = hookInput(toolHookPayload(sessionId, projectDir, event));
+      const input = hookInput(toolHookPayload(sessionId, projectDir, event), platform);
       input.spoolAtEpochMs = spoolAt();
       await deps.sendToolUse(input);
       spooledSincePrompt++;
@@ -475,6 +490,7 @@ async function replaySession(
       await pace.check();
     }
     counts.toolUses++;
+    counts.toolChars += toolChars(event);
   }
   await endTurn();
   return counts;
@@ -483,6 +499,7 @@ async function replaySession(
 export async function runTranscriptImport(
   options: TranscriptImportOptions,
   deps: TranscriptImportDeps = defaultTranscriptImportDeps(),
+  source: ChatSource = CLAUDE_CODE_SOURCE,
 ): Promise<TranscriptImportResult> {
   const result: TranscriptImportResult = {
     sessionsScanned: 0,
@@ -493,10 +510,13 @@ export async function runTranscriptImport(
     summaries: 0,
     alreadyRecorded: 0,
     outOfOrder: 0,
+    toolChars: 0,
+    summaryChars: 0,
+    sessionsWithoutFolder: 0,
   };
 
   if (!existsSync(options.projectDir)) {
-    result.error = `no transcripts folder at ${options.projectDir}`;
+    result.error = `no ${source.label} chats folder at ${options.projectDir}`;
     return result;
   }
 
@@ -510,7 +530,7 @@ export async function runTranscriptImport(
     return result;
   }
 
-  const sessions = findClaudeCodeSessions(options.projectDir)
+  const sessions = source.find(options.projectDir)
     .filter(files => options.sinceMs === null || files.lastModifiedMs >= options.sinceMs);
   let warnedUnreadable = false;
   const pace = createPacer(deps);
@@ -519,14 +539,18 @@ export async function runTranscriptImport(
     result.sessionsScanned++;
     let session: ClaudeCodeSession;
     try {
-      session = await readClaudeCodeSession(files, timestampMs => inWindow(timestampMs, options));
+      session = await source.read(files, timestampMs => inWindow(timestampMs, options));
     } catch (error) {
       deps.log(`Skipped ${files.transcriptPath}: ${error instanceof Error ? error.message : String(error)}`);
       continue;
     }
     if (!session.events.some(event => inWindow(event.timestampMs, options))) continue;
     const projectDir = session.projectDir;
-    if (!projectDir || !deps.shouldTrack(projectDir)) {
+    if (!projectDir) {
+      result.sessionsWithoutFolder++;
+      continue;
+    }
+    if (!deps.shouldTrack(projectDir)) {
       result.sessionsExcluded++;
       continue;
     }
@@ -550,7 +574,7 @@ export async function runTranscriptImport(
     try {
       counts = await withProjectDir(projectDir, () =>
         replaySession(session, projectDir, recorded ?? { prompts: [], toolUseIds: new Set(), hasObservations: false },
-          deps.readLedger(session.sessionId), options, deps, pace));
+          deps.readLedger(session.sessionId), options, deps, pace, source.platform));
     } catch (error) {
       result.error = `session ${session.sessionId}: ${error instanceof Error ? error.message : String(error)}`;
       break;
@@ -561,6 +585,8 @@ export async function runTranscriptImport(
     result.summaries += counts.summaries;
     result.alreadyRecorded += counts.alreadyRecorded;
     result.outOfOrder += counts.outOfOrder;
+    result.toolChars += counts.toolChars;
+    result.summaryChars += counts.summaryChars;
     if (counts.prompts + counts.toolUses + counts.summaries > 0) {
       result.sessionsWithWork++;
       if (!options.dryRun) {
