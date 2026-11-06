@@ -12,18 +12,12 @@
 
 const { execFileSync } = require('child_process');
 
-const BUILT_SCRIPTS = [
-  'worker-service',
-  'mcp-server',
-  'context-generator',
-  'transcript-watcher',
-  'windows-hook-launcher',
-  'statusline',
-  'safe-remove',
-];
+const MAPPED_SCRIPTS = ['worker-service', 'mcp-server', 'context-generator', 'transcript-watcher'];
+const PLAIN_SCRIPTS = ['windows-hook-launcher', 'statusline', 'safe-remove'];
 
 const PATHSPECS = [
-  ...BUILT_SCRIPTS.flatMap((name) => [`plugin/scripts/${name}.cjs`, `plugin/scripts/${name}.cjs.map`]),
+  ...MAPPED_SCRIPTS.flatMap((name) => [`plugin/scripts/${name}.cjs`, `plugin/scripts/${name}.cjs.map`]),
+  ...PLAIN_SCRIPTS.map((name) => `plugin/scripts/${name}.cjs`),
   'plugin/sqlite',
   'plugin/ui',
   'plugin/skills/how-it-works/onboarding-explainer.md',

@@ -19,7 +19,7 @@ describe('Built plugin files have one writer', () => {
   it('every built file the guard names is committed', () => {
     const named = run('plugin-bundles.cjs', ['paths']).stdout.split('\n').filter(Boolean);
     const tracked = execFileSync('git', ['ls-files', '--', 'plugin'], { cwd: projectRoot, encoding: 'utf-8' }).split('\n');
-    const missing = named.filter((spec) => !tracked.some((file) => file === spec || file.startsWith(`${spec}/`)) && !spec.endsWith('.map'));
+    const missing = named.filter((spec) => !tracked.some((file) => file === spec || file.startsWith(`${spec}/`)));
     expect(missing).toEqual([]);
   });
 
