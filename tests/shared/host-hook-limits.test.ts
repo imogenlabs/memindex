@@ -40,8 +40,8 @@ describe('SESSION_START_HOOK_LIMIT_MS', () => {
     expect(SESSION_START_HOOK_LIMIT_MS['antigravity-cli']).toBe(ANTIGRAVITY_HOOK_TIMEOUT_MS);
     expect(SESSION_START_HOOK_LIMIT_MS.antigravity).toBe(ANTIGRAVITY_HOOK_TIMEOUT_MS);
 
-    const agyHooks = buildAntigravityHooksConfig('/usr/local/bin/bun', '/opt/plugin/scripts/worker-service.cjs') as Record<string, any>;
-    const contextHook = agyHooks['memindex'].PreInvocation[0];
+    const agyHooks = buildAntigravityHooksConfig('/usr/local/bin/bun', '/opt/plugin/scripts/worker-service.cjs', '1.2.7') as Record<string, any>;
+    const contextHook = agyHooks['memindex'].SessionStart[0];
     expect(contextHook.command).toEndWith('hook antigravity-cli context');
     expect(contextHook.timeout).toBe(ANTIGRAVITY_HOOK_TIMEOUT_MS / 1000);
   });
