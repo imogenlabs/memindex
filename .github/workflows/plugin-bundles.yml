@@ -1,0 +1,89 @@
+name: Plugin bundles
+
+# The built files under plugin/ are committed, because marketplace installs read them straight from
+# main. They have one writer: this workflow. After each merge to main it rebuilds them from a clean
+# npm ci and commits the result with [skip ci]. Pull requests carry source only (scripts/plugin-bundles.cjs
+# refuses a pull request that changes a built file), so two pull requests never conflict over generated output.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# The job rebuilds from whatever the branch tip is, so the newest run produces the right bundles
+# for every merge before it. Cancelling an older run loses nothing.
+concurrency:
+  group: plugin-bundles-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rebuild:
+    name: rebuild plugin/ from the merged source
+    runs-on: [self-hosted, linux, x64, t320, docker-build, visual-baselines]
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - name: Give the workspace back to the runner user
+        run: |
+          if [ -d "$GITHUB_WORKSPACE" ]; then
+            docker run --rm -v "$GITHUB_WORKSPACE:/w" alpine:3 chown -R "$(id -u):$(id -g)" /w
+          fi
+
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '20'
+
+      - name: Install Bun (build and test runner)
+        run: |
+          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/bun" bun@$(sed -n 's/^BUN_VERSION=//p' .github/tool-versions.env)
+          echo "$RUNNER_TEMP/bun/node_modules/.bin" >> "$GITHUB_PATH"
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Build
+        run: npm run build
+
+      - name: Commit the bundles, if they changed
+        env:
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # Stage first, then ask: a new built file is untracked, and `git diff` cannot see it.
+          mapfile -t built < <(node scripts/plugin-bundles.cjs paths)
+          git add -A -- "${built[@]}"
+          if git diff --cached --quiet; then
+            echo "plugin/ already matches the merged source; nothing to commit."
+            exit 0
+          fi
+          git diff --cached --stat
+          # [skip ci] keeps this push from starting another full CI run for a commit that holds only built output.
+          git commit -q -s -m "chore: rebuild plugin/ from ${GITHUB_SHA:0:8} [skip ci]"
+          # No rebase. If main moved while this built, the newer merge's run rebuilds from the newer tip.
+          git fetch -q origin "$BRANCH"
+          if [ "$(git rev-parse HEAD~1)" != "$(git rev-parse "origin/$BRANCH")" ]; then
+            echo "$BRANCH moved while this built; the newer merge's run will rebuild it."
+            exit 0
+          fi
+          if ! git push origin "HEAD:$BRANCH"; then
+            git fetch -q origin "$BRANCH"
+            if [ "$(git rev-parse HEAD~1)" != "$(git rev-parse "origin/$BRANCH")" ]; then
+              echo "$BRANCH moved during the push; the newer merge's run will rebuild it."
+              exit 0
+            fi
+            exit 1
+          fi
+          echo "committed the rebuilt plugin/ to $BRANCH."
+
+      - name: The committed plugin files match a fresh build
+        run: |
+          node scripts/plugin-bundles.cjs stale
+          bun test tests/infrastructure/version-consistency.test.ts tests/infrastructure/committed-plugin-bundles.test.ts

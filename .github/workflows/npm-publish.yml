@@ -10,6 +10,8 @@ on:
       - 'package.json'
       - '.npmignore'
       - 'scripts/check-release-package.cjs'
+      - 'scripts/plugin-bundles.cjs'
+      - 'scripts/changelog-fragments.cjs'
       - 'scripts/old-name-allowlist.cjs'
       - 'scripts/release-install-proof.cjs'
       - 'integrations/openclaw/install.sh'
@@ -58,6 +60,12 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run build
 
+      - name: The committed plugin files are the bundles of this source
+        if: github.event_name != 'pull_request'
+        run: |
+          node scripts/plugin-bundles.cjs --self-test
+          node scripts/plugin-bundles.cjs stale
+
       - name: The tag names the package version
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
@@ -73,6 +81,7 @@ jobs:
       - name: The changelog has notes for this version
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
+          node scripts/changelog-fragments.cjs empty
           if ! node scripts/release-notes.cjs "$(node -p "require('./package.json').version")" > /dev/null; then
             echo "::error::Write the CHANGELOG.md section for this version before tagging."
             exit 1

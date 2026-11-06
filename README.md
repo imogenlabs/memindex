@@ -127,9 +127,10 @@ The [MemIndex product docs](https://memindex.ai/docs) are maintained separately.
 - `.claude/` — Maintainer commands and release skill.
 - `.codex-plugin/` — Codex plugin manifest pointing to shared hooks, skills and search tools.
 - `.cursor-plugin/` — Marketplace entries for the separate Cursor and Grok Bot plugins.
-- `.github/` — CI, npm release and Windows workflows, issue forms, the pull request template, Dependabot and release-note settings.
+- `.github/` — CI, plugin bundle rebuild, npm release and Windows workflows, issue forms, the pull request template, Dependabot and release-note settings.
 - `.grok-plugin/` — Grok Bot plugin manifest pointing to its skills and search configuration.
 - `.qoder-plugin/` — Qoder plugin manifest pointing to shared hooks, skills and search configuration.
+- `changes/` — One small file per unreleased change, assembled into the changelog at release; see its README.
 - `docs/` — MemIndex operating guides, integration notes and implementation decisions.
 - `fixtures/` — OpenCode MCP configuration fixture consumed by installer tests.
 - `integrations/` — Agent integration packages and their manifests, installers, skills, tests and required notices.
@@ -141,7 +142,7 @@ The [MemIndex product docs](https://memindex.ai/docs) are maintained separately.
 - `integrations/omp/` — Oh My Pi lifecycle hook adapter and setup guide.
 - `integrations/openclaw/` — OpenClaw memory integration, installers, skills and tests.
 - `integrations/pi/` — Pi extension license and provenance files required by its bundle and installer.
-- `plugin/` — Distributed hooks, built scripts, viewer, skills and observation modes.
+- `plugin/` — Distributed hooks, skills, observation modes and the built scripts and viewer. A workflow commits the built files after each merge; a pull request never does.
 - `scripts/` — Build, release, safety checks and maintenance commands.
 - `src/` — Worker, server, command line, agent integrations and viewer source.
 - `tests/` — Automated regression tests, test helpers and isolated fixtures.
