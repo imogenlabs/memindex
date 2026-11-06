@@ -45,7 +45,8 @@ describe('Windows worker launch — no PowerShell', () => {
   });
 
   it('reports a launch failure as undefined instead of throwing', () => {
-    const pid = spawnDetachedWorkerDaemon(join(process.cwd(), 'no-such-bun-binary'), script, {}, process.platform);
+    // The win32 arm spawns the runtime itself, so a missing runtime is seen at once on any OS.
+    const pid = spawnDetachedWorkerDaemon(join(process.cwd(), 'no-such-bun-binary'), script, {}, 'win32');
     expect(pid).toBeUndefined();
   });
 
@@ -54,7 +55,8 @@ describe('Windows worker launch — no PowerShell', () => {
       join(import.meta.dir, '../../src/services/infrastructure/ProcessManager.ts'),
       'utf8',
     );
-    expect(source).not.toMatch(/EncodedCommand|Start-Process|powershell\.exe/i);
+    const code = source.split('\n').filter(line => !line.trim().startsWith('//')).join('\n');
+    expect(code).not.toMatch(/EncodedCommand|Start-Process|powershell/i);
   });
 
   it('buildSpawnSyncInvocation forces windowsHide even when options try to disable it', () => {
