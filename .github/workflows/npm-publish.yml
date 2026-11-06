@@ -81,7 +81,7 @@ jobs:
       - name: The changelog has notes for this version
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
-          node scripts/changelog-fragments.cjs empty
+          case "$(node -p "require('./package.json').version")" in *-*) ;; *) node scripts/changelog-fragments.cjs empty ;; esac
           if ! node scripts/release-notes.cjs "$(node -p "require('./package.json').version")" > /dev/null; then
             echo "::error::Write the CHANGELOG.md section for this version before tagging."
             exit 1

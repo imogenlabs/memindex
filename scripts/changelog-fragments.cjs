@@ -109,7 +109,7 @@ function checkAll(dir) {
 
 function checkPr(base) {
   const range = base ? `${base}...HEAD` : 'HEAD^1..HEAD';
-  const touchesChangelog = git(['diff', '--name-only', range, '--', 'CHANGELOG.md']).trim() !== '';
+  const touchesChangelog = git(['diff', '--no-renames', '--name-only', range, '--', 'CHANGELOG.md']).trim() !== '';
   const bumpsVersion = /^\+\s+"version":/m.test(git(['diff', range, '--', 'package.json']));
   if (!touchesChangelog || bumpsVersion) {
     console.log('This pull request leaves CHANGELOG.md to the release.');

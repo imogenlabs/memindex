@@ -50,7 +50,7 @@ function prMessage(bad) {
 
 function checkPr(base) {
   const range = base ? `${base}...HEAD` : 'HEAD^1..HEAD';
-  const changed = git(['diff', '--name-only', range]).split('\n').filter(Boolean);
+  const changed = git(['diff', '--no-renames', '--name-only', range]).split('\n').filter(Boolean);
   const bad = changed.filter(isBuiltFile);
   if (bad.length === 0) {
     console.log('This pull request changes no built plugin files.');
