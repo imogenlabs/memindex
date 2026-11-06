@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { createCliFixture } from './data-cli-fixture.js';
+import { getOrCreateWorkerSecret } from '../../src/shared/worker-auth.js';
 import { buildSavingsReport } from '../../src/services/savings/SavingsReport.js';
 
 let fixture: ReturnType<typeof createCliFixture>;
@@ -20,6 +21,7 @@ beforeEach(() => {
     },
   });
   fixture = createCliFixture();
+  getOrCreateWorkerSecret(fixture.data);
 });
 
 afterEach(() => {

@@ -56,7 +56,15 @@ function probeVersion(bin: 'bun' | 'uv'): string | null {
   }
 }
 
-export async function probeWorkerHealth(workerHost: string, workerPort: string, expectedDataDir: string): Promise<{
+function currentCommandVersion(): string | null {
+  try {
+    return readPluginVersion();
+  } catch {
+    return null;
+  }
+}
+
+export async function probeWorkerHealth(workerHost: string, workerPort: string, expectedDataDir: string, commandVersion: string | null = currentCommandVersion()): Promise<{
   status: CheckStatus;
   detail: string;
   workerUrl: string;
@@ -85,7 +93,6 @@ export async function probeWorkerHealth(workerHost: string, workerPort: string, 
     };
   }
   const workerVersion = typeof body?.version === 'string' ? body.version : null;
-  const commandVersion = readPluginVersion();
   if (workerVersion && commandVersion && workerVersion !== commandVersion) {
     return {
       status: 'warn',

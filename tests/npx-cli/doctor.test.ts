@@ -194,10 +194,11 @@ describe('npx doctor worker data folder', () => {
   it('warns when the worker runs a different version from this command', async () => {
     workerReportingHealth({ dataDir: join(root, '.memindex'), version: '0.0.1-older' });
 
-    const worker = await probeWorkerHealth('127.0.0.1', '38777', join(root, '.memindex'));
+    const worker = await probeWorkerHealth('127.0.0.1', '38777', join(root, '.memindex'), '9.9.9');
 
     expect(worker).toMatchObject({ status: 'warn', foreign: false });
     expect(worker.detail).toContain('v0.0.1-older');
+    expect(worker.detail).toContain('v9.9.9');
     expect(worker.detail).toContain('npx memindex restart');
   });
 
