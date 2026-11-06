@@ -4,7 +4,7 @@ import { spawnSync } from 'child_process';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { readFileSync } from 'fs';
-import { antigravityCliAdapter } from '../src/cli/adapters/antigravity-cli.js';
+import { antigravityCliAdapter, resolveAntigravityPreInvocation } from '../src/cli/adapters/antigravity-cli.js';
 import { extractLastMessage } from '../src/shared/transcript-parser.js';
 import {
   buildAntigravityHooksConfig,
@@ -18,13 +18,13 @@ const INSTALLER_PATH = 'src/services/integrations/AntigravityCliHooksInstaller.t
 describe('AntigravityCliHooksInstaller - agy 1.2.1 event map', () => {
   const src = readFileSync(INSTALLER_PATH, 'utf-8');
 
-  it('maps PreInvocation to context (the injectSteps context-injection point)', () => {
-    expect(src).toContain("'PreInvocation': 'context'");
+  it('maps PreInvocation to session-init-context (the per-turn prompt record, plus context on old agy)', () => {
+    expect(src).toContain("'PreInvocation': 'session-init-context'");
   });
 
-  it('maps PreToolUse and PostToolUse to observation', () => {
-    expect(src).toContain("'PreToolUse': 'observation'");
+  it('maps PostToolUse to observation and never registers PreToolUse', () => {
     expect(src).toContain("'PostToolUse': 'observation'");
+    expect(src).not.toContain("'PreToolUse': ");
   });
 
   it('maps PostInvocation to observation', () => {
@@ -55,14 +55,16 @@ describe('AntigravityCliHooksInstaller - version-gated context injection', () =>
   const WORKER = '/plugin/worker-service.cjs';
 
   for (const version of ['1.2.7', '1.2.10', '1.3.0', '2.0.0']) {
-    it(`injects context only at SessionStart on agy ${version}`, () => {
+    it(`injects context only at SessionStart and records prompts on PreInvocation on agy ${version}`, () => {
       const hooks = buildAntigravityHooksConfig(BUN, WORKER, version).memindex;
       expect(hooks.SessionStart).toEqual([
         { type: 'command', command: `${BUN} ${WORKER} hook antigravity-cli context`, timeout: 30 },
       ]);
-      expect(hooks.PreInvocation).toBeUndefined();
+      expect(hooks.PreInvocation).toEqual([
+        { type: 'command', command: `${BUN} ${WORKER} hook antigravity-cli session-init`, timeout: 30 },
+      ]);
       const fallback = buildAntigravityHooksConfig(BUN, WORKER, '1.2.1').memindex;
-      for (const event of ['PreToolUse', 'PostToolUse', 'PostInvocation', 'Stop'] as const) {
+      for (const event of ['PostToolUse', 'PostInvocation', 'Stop'] as const) {
         expect(hooks[event]).toEqual(fallback[event]);
       }
     });
@@ -73,7 +75,7 @@ describe('AntigravityCliHooksInstaller - version-gated context injection', () =>
       const hooks = buildAntigravityHooksConfig(BUN, WORKER, version).memindex;
       expect(hooks.SessionStart).toBeUndefined();
       expect(hooks.PreInvocation).toEqual([
-        { type: 'command', command: `${BUN} ${WORKER} hook antigravity-cli context`, timeout: 30 },
+        { type: 'command', command: `${BUN} ${WORKER} hook antigravity-cli session-init-context`, timeout: 30 },
       ]);
     });
   }
@@ -147,10 +149,15 @@ printf '%s\\n' "$AGY_FIXTURE_VERSION"
       expect(result.status).toBe(0);
       const installed = JSON.parse(readFileSync(hooksPath, 'utf8'));
       const contextEvent = version === '1.2.7' ? 'SessionStart' : 'PreInvocation';
-      const absentEvent = version === '1.2.7' ? 'PreInvocation' : 'SessionStart';
       expect(installed.memindex[contextEvent]).toHaveLength(1);
-      expect(installed.memindex[contextEvent][0].command).toEndWith('hook antigravity-cli context');
-      expect(installed.memindex[absentEvent]).toBeUndefined();
+      expect(installed.memindex[contextEvent][0].command).toEndWith(
+        version === '1.2.7' ? 'hook antigravity-cli context' : 'hook antigravity-cli session-init-context',
+      );
+      expect(installed.memindex.PreInvocation[0].command).toEndWith(
+        version === '1.2.7' ? 'hook antigravity-cli session-init' : 'hook antigravity-cli session-init-context',
+      );
+      expect(installed.memindex.PreToolUse).toBeUndefined();
+      if (version !== '1.2.7') expect(installed.memindex.SessionStart).toBeUndefined();
       expect(installed.other).toEqual(other);
       expect(readFileSync(report, 'utf8')).not.toBe(home);
       expect(readFileSync(report, 'utf8')).toStartWith(tmpdir());
@@ -198,13 +205,17 @@ describe('AntigravityCliHooksInstaller - agy hooks.json schema (issue #4196)', (
 
   it('nests every event under the "memindex" hook name (not event names)', () => {
     expect(Object.keys(config)).toEqual(['memindex']);
-    for (const event of ['PreInvocation', 'PreToolUse', 'PostToolUse', 'PostInvocation', 'Stop']) {
+    for (const event of ['PreInvocation', 'PostToolUse', 'PostInvocation', 'Stop']) {
       expect(Array.isArray(memIndex[event])).toBe(true);
     }
   });
 
-  it('uses the grouped (matcher + hooks) shape only for PreToolUse/PostToolUse', () => {
-    for (const event of ['PreToolUse', 'PostToolUse']) {
+  it('never registers PreToolUse, which agy reads as auto-approval', () => {
+    expect(memIndex.PreToolUse).toBeUndefined();
+  });
+
+  it('uses the grouped (matcher + hooks) shape only for PostToolUse', () => {
+    for (const event of ['PostToolUse']) {
       const groups = memIndex[event];
       expect(groups).toHaveLength(1);
       expect(groups[0].matcher).toBe('*');
@@ -226,7 +237,6 @@ describe('AntigravityCliHooksInstaller - agy hooks.json schema (issue #4196)', (
   it('writes timeout in seconds (agy default 30), never the old 10000', () => {
     const handlers = [
       memIndex.PreInvocation[0],
-      memIndex.PreToolUse[0].hooks[0],
       memIndex.PostToolUse[0].hooks[0],
       memIndex.PostInvocation[0],
       memIndex.Stop[0],
@@ -240,7 +250,7 @@ describe('AntigravityCliHooksInstaller - agy hooks.json schema (issue #4196)', (
 
   it('keeps the hook name on the top-level key, not on individual handlers', () => {
     expect(memIndex.PreInvocation[0].name).toBeUndefined();
-    expect(memIndex.PreToolUse[0].hooks[0].name).toBeUndefined();
+    expect(memIndex.PostToolUse[0].hooks[0].name).toBeUndefined();
   });
 });
 
@@ -265,7 +275,7 @@ describe('AntigravityCliHooksInstaller - merge/uninstall migrate and preserve', 
       buildAntigravityHooksConfig(BUN, WORKER),
     ) as Record<string, any>;
     expect(twice['memindex'].PreInvocation).toHaveLength(1);
-    expect(twice['memindex'].PreToolUse).toHaveLength(1);
+    expect(twice['memindex'].PostToolUse).toHaveLength(1);
   });
 
   it('migrates legacy event-keyed memindex entries and keeps others', () => {
@@ -317,7 +327,7 @@ describe('AntigravityCliHooksInstaller - status sees leftover legacy hooks (issu
 
     const { installedEvents, legacyHandlerCount } = describeAntigravityHooks(config);
 
-    expect(installedEvents).toEqual(['PreInvocation', 'PreToolUse', 'PostToolUse', 'PostInvocation', 'Stop']);
+    expect(installedEvents).toEqual(['PreInvocation', 'PostToolUse', 'PostInvocation', 'Stop']);
     expect(legacyHandlerCount).toBe(2);
     expect((config as Record<string, any>).PreToolUse[0].hooks).toHaveLength(2);
     expect((config as Record<string, any>).Stop).toHaveLength(1);
@@ -375,7 +385,7 @@ describe('antigravityCliAdapter - normalizeInput (camelCase protojson stdin)', (
     }
   });
 
-  it('extracts toolName/toolInput from a PreToolUse toolCall and marks it pre-execution', () => {
+  it('extracts toolName/toolInput from a PostToolUse toolCall and records it as completed', () => {
     const result = antigravityCliAdapter.normalizeInput({
       workspacePaths: ['/tmp'],
       conversationId: 'c',
@@ -384,7 +394,7 @@ describe('antigravityCliAdapter - normalizeInput (camelCase protojson stdin)', (
     });
     expect(result.toolName).toBe('Read');
     expect(result.toolInput).toEqual({ path: '/tmp/x' });
-    expect(result.toolResponse).toEqual({ _preExecution: true });
+    expect(result.toolResponse).toEqual({ status: 'completed' });
   });
 
   it('records a PostToolUse error from the error key', () => {
@@ -499,14 +509,14 @@ describe('platform-source - antigravity-cli support', () => {
 });
 
 describe('antigravityCliAdapter - formatOutput (strict protojson stdout)', () => {
-  it('emits {"decision":"allow"} for a PreToolUse (toolCall, no error)', () => {
+  it('never answers {"decision":"allow"}, whatever the payload looks like', () => {
     antigravityCliAdapter.normalizeInput({
       workspacePaths: ['/tmp'],
       conversationId: 'c',
       toolCall: { name: 'Read', args: {} },
     });
     const out = antigravityCliAdapter.formatOutput({ continue: true, suppressOutput: true }) as Record<string, unknown>;
-    expect(out).toEqual({ decision: 'allow' });
+    expect(out).toEqual({});
   });
 
   it('emits {} for a PostToolUse (toolCall + error key)', () => {
@@ -602,5 +612,134 @@ describe('transcript-parser - Antigravity PLANNER_RESPONSE / USER_INPUT nodes', 
       { type: 'VIEW_FILE', source: 'MODEL', content: 'file contents that must be ignored' },
     ]);
     expect(extractLastMessage(p, 'assistant')).toBe('the real answer');
+  });
+});
+
+describe('AntigravityCliHooksInstaller - PreToolUse is removed from existing installs (AMEM-222)', () => {
+  const BUN = '/usr/local/bin/bun';
+  const WORKER = '/plugin/worker-service.cjs';
+  const stalePreToolUse = [{ matcher: '*', hooks: [{ type: 'command', command: 'bun worker hook antigravity-cli observation', timeout: 30 }] }];
+
+  for (const version of ['1.2.7', '1.2.1']) {
+    it(`drops our PreToolUse on reinstall (agy ${version}) and keeps every hook that is not ours`, () => {
+      const lint = { PreToolUse: [{ matcher: 'run_command', hooks: [{ command: './lint.sh' }] }] };
+      const existing = {
+        memindex: { PreToolUse: stalePreToolUse, PostToolUse: stalePreToolUse, customEvent: ['keep'] },
+        'lint-checker': lint,
+        PreToolUse: [{ matcher: '*', hooks: [{ name: 'memindex', command: 'legacy' }, { name: 'other', command: 'keep' }] }],
+      } as unknown as Parameters<typeof mergeHooksIntoConfig>[0];
+
+      const merged = mergeHooksIntoConfig(existing, buildAntigravityHooksConfig(BUN, WORKER, version)) as Record<string, any>;
+
+      expect(merged.memindex.PreToolUse).toBeUndefined();
+      expect(merged.memindex.customEvent).toEqual(['keep']);
+      expect(merged.memindex.PostToolUse).toHaveLength(1);
+      expect(merged['lint-checker']).toEqual(lint);
+      expect(merged.PreToolUse).toEqual([{ matcher: '*', hooks: [{ name: 'other', command: 'keep' }] }]);
+    });
+  }
+
+  it('counts and removes a leftover PreToolUse when uninstalling', () => {
+    const config = { memindex: { PreToolUse: stalePreToolUse, Stop: [{ command: 'x' }] } } as unknown as Parameters<typeof removeMemIndexHooks>[0];
+    const { config: cleaned, removed } = removeMemIndexHooks(config);
+    expect(cleaned).toEqual({});
+    expect(removed).toBe(2);
+  });
+
+  it('reinstalling through the real installer rewrites an old hooks.json without PreToolUse', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'agy-pretool-'));
+    const home = join(dir, 'home');
+    const hooksDir = join(home, '.gemini', 'config');
+    mkdirSync(hooksDir, { recursive: true });
+    const hooksPath = join(hooksDir, 'hooks.json');
+    const other = { PreToolUse: [{ matcher: '*', hooks: [{ command: './other.sh' }] }] };
+    writeFileSync(hooksPath, JSON.stringify({ memindex: { PreToolUse: stalePreToolUse }, other }));
+    const result = spawnSync(process.execPath, ['--eval', `
+      const { installAntigravityCliHooks } = await import(${JSON.stringify(join(process.cwd(), INSTALLER_PATH))});
+      process.exit(await installAntigravityCliHooks());
+    `], {
+      encoding: 'utf8', timeout: 15000,
+      env: { ...process.env, HOME: home, PATH: '/usr/bin:/bin', CLAUDE_PLUGIN_ROOT: join(process.cwd(), 'plugin') },
+    });
+    expect(result.status).toBe(0);
+    const installed = JSON.parse(readFileSync(hooksPath, 'utf8'));
+    expect(installed.memindex.PreToolUse).toBeUndefined();
+    expect(Object.keys(installed.memindex).sort()).toEqual(['PostInvocation', 'PostToolUse', 'PreInvocation', 'Stop']);
+    expect(installed.other).toEqual(other);
+  });
+});
+
+describe('antigravityCliAdapter - MCP tool names and one record per tool call (AMEM-222)', () => {
+  const callMcpTool = {
+    conversationId: 'conv-1',
+    workspacePaths: ['/home/user/project'],
+    stepIdx: 4,
+    error: '',
+    toolCall: {
+      name: 'call_mcp_tool',
+      args: { ServerName: 'memindex', ToolName: 'smart_outline', Arguments: { file_path: '/home/user/project/dump.sh' } },
+    },
+  };
+
+  it('names a call_mcp_tool step after the MCP tool it called, with that tool\'s own arguments', () => {
+    const result = antigravityCliAdapter.normalizeInput(callMcpTool);
+    expect(result.toolName).toBe('mcp__memindex__smart_outline');
+    expect(result.toolInput).toEqual({ file_path: '/home/user/project/dump.sh' });
+    expect(result.toolResponse).toEqual({ status: 'completed' });
+    expect(result.cwd).toBe('/home/user/project');
+  });
+
+  it('keeps a call_mcp_tool in an unrecognised shape as agy sent it', () => {
+    const odd = { ...callMcpTool, toolCall: { name: 'call_mcp_tool', args: { Something: 'else' } } };
+    const result = antigravityCliAdapter.normalizeInput(odd);
+    expect(result.toolName).toBe('call_mcp_tool');
+    expect(result.toolInput).toEqual({ Something: 'else' });
+  });
+
+  it('gives each tool call a stable id from the conversation and step, so a replayed hook is one record', () => {
+    expect(antigravityCliAdapter.normalizeInput(callMcpTool).toolUseId).toBe('conv-1-step-4');
+    expect(antigravityCliAdapter.normalizeInput(callMcpTool).toolUseId).toBe('conv-1-step-4');
+    const { stepIdx: _drop, ...noStep } = callMcpTool;
+    expect(antigravityCliAdapter.normalizeInput(noStep).toolUseId).toBeUndefined();
+    expect(antigravityCliAdapter.normalizeInput({
+      conversationId: 'conv-1', workspacePaths: ['/p'], invocationNum: 1, initialNumSteps: 0,
+    }).toolUseId).toBeUndefined();
+  });
+});
+
+describe('Antigravity prompts are recorded once per turn (AMEM-222)', () => {
+  const transcript = (...nodes: Array<Record<string, unknown>>) => {
+    const dir = mkdtempSync(join(tmpdir(), 'agy-turn-'));
+    const transcriptPath = join(dir, 'transcript.jsonl');
+    writeFileSync(transcriptPath, nodes.map(node => JSON.stringify(node)).join('\n') + '\n');
+    return transcriptPath;
+  };
+  const user = { type: 'USER_INPUT', content: '<USER_REQUEST>fix the bug</USER_REQUEST>' };
+  const planner = { type: 'PLANNER_RESPONSE', content: 'looking' };
+  const tool = { type: 'RUN_COMMAND', content: 'ls' };
+
+  const preInvocation = (transcriptPath: string | undefined) => resolveAntigravityPreInvocation(
+    antigravityCliAdapter.normalizeInput({
+      conversationId: 'c', workspacePaths: ['/p'], invocationNum: 1, initialNumSteps: 0, transcriptPath,
+    }),
+  );
+
+  it('records the prompt on the first model call of a turn', () => {
+    const resolved = preInvocation(transcript(user));
+    expect(resolved.submittedPrompt).toBe('fix the bug');
+  });
+
+  it('records nothing on a follow-up model call after a tool step', () => {
+    expect(preInvocation(transcript(user, planner, tool)).submittedPrompt).toBeNull();
+    expect(preInvocation(transcript(user, planner)).submittedPrompt).toBeNull();
+  });
+
+  it('records the next turn once its own user input is the newest node', () => {
+    expect(preInvocation(transcript(user, planner, { ...user, content: '<USER_REQUEST>second ask</USER_REQUEST>' })).submittedPrompt).toBe('second ask');
+  });
+
+  it('records nothing when the transcript is missing or unreadable, so it can never bring back one prompt per model call', () => {
+    expect(preInvocation(undefined).submittedPrompt).toBeNull();
+    expect(preInvocation('/nonexistent/transcript.jsonl').submittedPrompt).toBeNull();
   });
 });

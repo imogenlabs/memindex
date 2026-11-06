@@ -29,7 +29,6 @@ interface AntigravityHookGroup {
 interface AntigravityNamedHook {
   enabled?: boolean;
   SessionStart?: AntigravityHookHandler[];
-  PreToolUse?: AntigravityHookGroup[];
   PostToolUse?: AntigravityHookGroup[];
   PreInvocation?: AntigravityHookHandler[];
   PostInvocation?: AntigravityHookHandler[];
@@ -71,12 +70,16 @@ const RULES_CONTEXT_PATH = path.join(homedir(), '.agents', 'rules', 'memindex-co
 
 const HOOK_NAME = 'memindex';
 const HOOK_TIMEOUT_SECONDS = ANTIGRAVITY_HOOK_TIMEOUT_MS / 1000;
-const ANTIGRAVITY_GROUPED_EVENTS = new Set<string>(['PreToolUse', 'PostToolUse']);
+const ANTIGRAVITY_GROUPED_EVENTS = new Set<string>(['PostToolUse']);
+
+// PreToolUse is never registered: agy reads a pre-tool hook's "allow" answer as
+// auto-approval, and PostToolUse already records the call. Older installs of
+// ours did register it, so every install drops it.
+const PRE_TOOL_USE_EVENT = 'PreToolUse';
 
 const ANTIGRAVITY_EVENT_TO_INTERNAL_EVENT: Record<string, string> = {
-  'PreInvocation': 'context',
+  'PreInvocation': 'session-init-context',
   'SessionStart': 'context',
-  'PreToolUse': 'observation',
   'PostToolUse': 'observation',
   'PostInvocation': 'observation',
   'Stop': 'summarize',
@@ -139,8 +142,11 @@ function buildHookCommand(
   bunPath: string,
   workerServicePath: string,
   antigravityEventName: string,
+  hasSessionStart = true,
 ): string {
-  const internalEvent = ANTIGRAVITY_EVENT_TO_INTERNAL_EVENT[antigravityEventName];
+  const internalEvent = antigravityEventName === 'PreInvocation' && hasSessionStart
+    ? 'session-init'
+    : ANTIGRAVITY_EVENT_TO_INTERNAL_EVENT[antigravityEventName];
   if (!internalEvent) {
     throw new Error(`Unknown Antigravity CLI event: ${antigravityEventName}`);
   }
@@ -155,10 +161,11 @@ function createHookHandler(
   bunPath: string,
   workerServicePath: string,
   antigravityEventName: string,
+  hasSessionStart: boolean,
 ): AntigravityHookHandler {
   return {
     type: 'command',
-    command: buildHookCommand(bunPath, workerServicePath, antigravityEventName),
+    command: buildHookCommand(bunPath, workerServicePath, antigravityEventName, hasSessionStart),
     timeout: HOOK_TIMEOUT_SECONDS,
   };
 }
@@ -169,11 +176,11 @@ export function buildAntigravityHooksConfig(
   agyVersion?: string,
 ): AntigravityHooksConfig {
   const namedHook: Record<string, unknown> = {};
-  const contextEvent = supportsSessionStart(agyVersion) ? 'SessionStart' : 'PreInvocation';
+  const hasSessionStart = supportsSessionStart(agyVersion);
 
   for (const event of Object.keys(ANTIGRAVITY_EVENT_TO_INTERNAL_EVENT)) {
-    if ((event === 'SessionStart' || event === 'PreInvocation') && event !== contextEvent) continue;
-    const handler = createHookHandler(bunPath, workerServicePath, event);
+    if (event === 'SessionStart' && !hasSessionStart) continue;
+    const handler = createHookHandler(bunPath, workerServicePath, event, hasSessionStart);
     namedHook[event] = ANTIGRAVITY_GROUPED_EVENTS.has(event)
       ? [{ matcher: '*', hooks: [handler] }]
       : [handler];
@@ -237,8 +244,8 @@ function mergeNamedHook(
 ): AntigravityNamedHook {
   const merged: Record<string, unknown> = { ...(existing ?? {}) };
 
-  if (incoming.SessionStart) delete merged.PreInvocation;
-  else if (incoming.PreInvocation) delete merged.SessionStart;
+  delete merged[PRE_TOOL_USE_EVENT];
+  if (!incoming.SessionStart) delete merged.SessionStart;
 
   for (const event of Object.keys(ANTIGRAVITY_EVENT_TO_INTERNAL_EVENT)) {
     const value = (incoming as Record<string, unknown>)[event];
@@ -543,8 +550,7 @@ function removeAntigravityHooksFromSettings(): void {
 function countNamedHookHandlers(namedHook: AntigravityNamedHook): number {
   let count = 0;
 
-  for (const event of Object.keys(ANTIGRAVITY_EVENT_TO_INTERNAL_EVENT)) {
-    const value = (namedHook as Record<string, unknown>)[event];
+  for (const value of Object.values(namedHook as Record<string, unknown>)) {
     if (!Array.isArray(value)) continue;
 
     for (const item of value) {

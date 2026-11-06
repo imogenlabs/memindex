@@ -179,15 +179,15 @@ describe('Plugin Distribution - Antigravity CLI', () => {
     const hooks = readJson('plugin/hooks.json');
     expect(Object.keys(hooks)).toEqual(['memindex']);
     expect(Object.keys(hooks.memindex).sort()).toEqual([
-      'PostInvocation', 'PostToolUse', 'PreInvocation', 'PreToolUse', 'Stop',
+      'PostInvocation', 'PostToolUse', 'PreInvocation', 'Stop',
     ]);
     const routes: Record<string, string> = {
-      PreInvocation: 'context',
-      PreToolUse: 'observation',
+      PreInvocation: 'session-init-context',
       PostToolUse: 'observation',
       PostInvocation: 'observation',
       Stop: 'summarize',
     };
+    expect(hooks.memindex.PreToolUse).toBeUndefined();
     for (const [event, action] of Object.entries(routes)) {
       const entries = hooks.memindex[event];
       expect(entries).toHaveLength(1);
