@@ -214,7 +214,7 @@ describe('Worker API Endpoints Integration', () => {
         const guardedResponse = await fetch(`http://127.0.0.1:${testPort}/api/settings`, { headers: { 'X-Memindex-Secret': readWorkerSecret() } });
         expect(guardedResponse.status).toBe(503);
 
-        const response = await fetch(`http://127.0.0.1:${testPort}/api/settings/dependency-health`);
+        const response = await fetch(`http://127.0.0.1:${testPort}/api/settings/dependency-health`, { headers: { 'X-Memindex-Secret': readWorkerSecret() } });
         expect(response.status).toBe(200);
 
         const body = await response.json();
