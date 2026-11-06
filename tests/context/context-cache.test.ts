@@ -7,6 +7,7 @@ import { join } from 'path';
 import * as realHookSettings from '../../src/shared/hook-settings.js';
 import * as realProjectName from '../../src/utils/project-name.js';
 import * as realWorkerUtils from '../../src/shared/worker-utils.js';
+import * as realSaveStatus from '../../src/shared/save-status.js';
 
 import {
   CONTEXT_CACHE_MAX_AGE_MS,
@@ -33,6 +34,7 @@ import { DataRoutes } from '../../src/services/worker/http/routes/DataRoutes.js'
 const realHookSettingsSnapshot = { ...realHookSettings };
 const realProjectNameSnapshot = { ...realProjectName };
 const realWorkerUtilsSnapshot = { ...realWorkerUtils };
+const realSaveStatusSnapshot = { ...realSaveStatus };
 
 const PLACEHOLDER_MARKER = '⟦MEMINDEX_';
 
@@ -510,6 +512,11 @@ mock.module('../../src/utils/project-name.js', () => ({
   }),
 }));
 
+// These tests run with no worker; the save-health probe has its own tests.
+mock.module('../../src/shared/save-status.js', () => ({
+  ...realSaveStatusSnapshot,
+  sessionStartSaveWarning: async () => null,
+}));
 mock.module('../../src/shared/worker-utils.js', () => ({
   ...realWorkerUtilsSnapshot,
   executeWithWorkerFallback: async (path: string) => {
@@ -525,6 +532,7 @@ afterAll(() => {
   mock.module('../../src/shared/hook-settings.js', () => realHookSettingsSnapshot);
   mock.module('../../src/utils/project-name.js', () => realProjectNameSnapshot);
   mock.module('../../src/shared/worker-utils.js', () => realWorkerUtilsSnapshot);
+  mock.module('../../src/shared/save-status.js', () => realSaveStatusSnapshot);
 });
 
 describe('context hook reads the precomputed block', () => {
@@ -745,7 +753,9 @@ describe('precomputed context end to end', () => {
       expect(result.fetchCalls).toBe(0);
       expect(result.hookContext).toBe(`${result.liveAgent.trim()}\n\n${MEMORY_PLUGIN_INSTRUCTIONS}`);
       expect(result.liveAgent).not.toContain(MEMORY_PLUGIN_INSTRUCTIONS);
-      expect(result.hookSystemMessage).toStartWith(result.liveColors.trim());
+      // No worker runs in this child, so the panel opens with the not-saving warning, then the cached timeline.
+      expect(result.hookSystemMessage).toStartWith('MemIndex is NOT saving your memory right now');
+      expect(result.hookSystemMessage).toContain(`\n\n${result.liveColors.trim()}`);
 
       expect(result.agentAfterWrite).toContain('SECOND_OBSERVATION');
     } finally {

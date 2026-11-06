@@ -26,6 +26,7 @@ ${styleText('bold', 'Install Commands')} (no Bun required):
   ${styleText('cyan', 'npx memindex install --model <id>')}   Set Claude or Codex model (when provider=claude|codex)
   ${styleText('cyan', 'npx memindex install --no-auto-start')}   Skip worker auto-start at the end
   ${styleText('cyan', 'npx memindex install --disable-auto-memory')}   Explicitly disable Claude Code native auto-memory
+  ${styleText('cyan', 'npx memindex install --status-line')}   Show whether memory is saving in the Claude Code status line (--no-status-line to skip)
   ${styleText('cyan', 'npx memindex install --runtime worker|server')}   Select runtime non-interactively (server = MemIndex hosting)
   ${styleText('cyan', 'npx memindex install --runtime server --server-url <url>')}   Point the hosting runtime at a specific base URL
   ${styleText('cyan', 'npx memindex repair')}                Repair runtime (re-runs Bun/uv setup and bun install in plugin cache)
@@ -57,6 +58,7 @@ ${styleText('bold', 'Runtime Commands')} (requires Bun, delegates to installed p
   ${styleText('cyan', 'npx memindex project merge <from> <into> [--dry-run]')}    Fold one project's memory into another (non-destructive, syncs)
   ${styleText('cyan', 'npx memindex import --from <file> [--dry-run]')}   Bring in a MemIndex export file or a SQLite memory database (skips what is already here)
   ${styleText('cyan', 'npx memindex import jira --project <KEY> [--limit <n>] [--since <date>] [--dry-run] [--jql "..."]')}   Bring Jira tickets in as notes, one area per project (skips what has not changed)
+  ${styleText('cyan', 'npx memindex distill [--project <name>] [--apply [--only 1,3 | --yes]]')}   Suggest project rules and skills from what your memory keeps repeating; writes nothing unless you approve it
   ${styleText('cyan', 'npx memindex export [--project <name>] [--out <file>]')}   Save all your memory (or one project's) to a file that import reads back
   ${styleText('cyan', 'npx memindex transcript watch')}     Start transcript watcher
   ${styleText('cyan', 'npx memindex transcript import [--since <time>] [--until <time>] [--project-dir <folder>] [--dry-run]')}   Replay Claude Code transcripts into memory (skips what is already stored)
@@ -87,6 +89,8 @@ function parseInstallOptions(argv: string[]): InstallOptions {
       'dsh-profile': { type: 'string' },
       'no-auto-start': { type: 'boolean' },
       'disable-auto-memory': { type: 'boolean' },
+      'status-line': { type: 'boolean' },
+      'no-status-line': { type: 'boolean' },
     },
     strict: false,
     allowPositionals: true,
@@ -111,6 +115,7 @@ function parseInstallOptions(argv: string[]): InstallOptions {
     model: flag('model'),
     noAutoStart: values['no-auto-start'] === true,
     disableAutoMemory: values['disable-auto-memory'] === true,
+    statusLine: values['no-status-line'] === true ? false : values['status-line'] === true ? true : undefined,
     runtime: runtime as InstallOptions['runtime'],
     serverUrl: flag('server-url'),
     dshProfile: flag('dsh-profile'),
@@ -118,7 +123,7 @@ function parseInstallOptions(argv: string[]): InstallOptions {
 }
 
 const HELP_AWARE_COMMANDS = new Set([
-  '', 'install', 'update', 'upgrade', 'uninstall', 'remove', 'repair', 'prune', 'start', 'stop', 'restart', 'import', 'export', 'snapshot',
+  '', 'install', 'update', 'upgrade', 'uninstall', 'remove', 'repair', 'prune', 'start', 'stop', 'restart', 'import', 'export', 'snapshot', 'distill',
 ]);
 
 async function main(): Promise<void> {
@@ -351,6 +356,12 @@ async function main(): Promise<void> {
       }
       const { runImportCommand } = await import('./commands/runtime.js');
       runImportCommand(args.slice(1));
+      break;
+    }
+
+    case 'distill': {
+      const { runDistillCommand } = await import('./commands/distill.js');
+      await runDistillCommand(args.slice(1));
       break;
     }
 

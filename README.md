@@ -1,63 +1,105 @@
 # MemIndex
 
-Persistent memory for coding agents.
-
-Your agent forgets everything when a session ends. MemIndex remembers it. It watches what the agent does, writes short notes about the work, and brings the right ones back at the start of the next session. Decisions, fixes and dead ends carry over, so you stop explaining the same project twice.
-
-It works with Claude Code, Codex, Grok Build and [Muse Code](docs/public/muse-code/setup.mdx).
-
-## Install
+MemIndex gives your coding agent a memory: it writes short notes about your work and brings the right ones back at the start of the next session.
 
 ```sh
-npx memindex@latest
+npx memindex@latest install
 ```
 
-The installer lets you choose your agent and observation provider, installs the
-runtime dependencies, and starts the local worker. To select an agent directly,
-use `npx memindex@latest install --ide claude-code` or
-`npx memindex@latest install --ide codex-cli`. Restart your agent after installing.
-Use `npx memindex doctor` to check the installation and `npx memindex --help`
-for the other supported integrations and commands.
+The installer asks which agent and note writer you want, then starts everything. Restart your agent when it finishes.
 
-For xAI's `grok` CLI, use `npx memindex@latest install --ide grok`.
-See the [Grok Build setup guide](docs/public/grok-build/setup.mdx).
+## What you get
 
-Windows installs launch Claude Code hooks without a Bash window. To refresh an
-existing installation, run `npx memindex repair`, then restart Claude Code.
+- **Your agent remembers.** Decisions, fixes and dead ends from past sessions show up when the next one starts, so you stop explaining the same project twice.
+- **Memory that knows your branch.** Notes from the branch you are on come first. Pin a note (`npx memindex pin <id>`) and every session on that branch starts with it.
+- **Long sessions that keep going.** With Endless Mode, Claude Code picks up exactly where it was after it compacts a conversation.
+- **Search by meaning.** Ask for "the login timeout fix" and find the note even if it never uses those words. It runs on your machine.
+- **Bring your history in.** Import Jira tickets with `npx memindex import jira --project KEY`, or move memory between machines with `npx memindex export` and `npx memindex import`.
+- **Rules from your own habits.** `npx memindex distill` suggests CLAUDE.md and AGENTS.md rules and skills from what your memory keeps repeating. It changes nothing until you approve each one.
+- **A viewer for everything it knows.** Browse every session and note in your browser, with the link the installer prints.
+- **29 languages.** Have notes written in Korean, Portuguese, Arabic and more. See [Modes](#modes).
+- **Yours to keep.** Memory lives on your computer, and you can export all of it any time.
 
-Memory lives in `~/.memindex` by default. Open the viewer from the link MemIndex
-provides; the local port can vary by user or configuration.
+## Works with
 
-## What it does
+Claude Code, Codex, Grok Build, Muse Code, Cursor, OpenCode, Windsurf, Hermes Agent, OpenClaw, Antigravity CLI, Kimi Code, DeepSeek Harness and OMP record your sessions and bring context back. Claude Desktop, Copilot CLI, Goose, Roo Code, Warp and Pi can search the memory you already have. Each agent's page on [memindex.ai/docs](https://memindex.ai/docs) says exactly what it can do.
 
-- **Remembers across sessions.** Every session's work is saved as short observations and summaries in a local database.
-- **Brings context back on its own.** A new session starts with the notes that matter for the project you are in.
-- **Keeps long sessions going (Endless Mode).** When Claude Code compacts a long session, MemIndex writes the whole session down and Claude picks up exactly where it was, instead of from a short summary.
-- **Lets the agent search its memory.** Three search tools work in steps: a short index first, then the timeline around a result, then full details only for what is needed. That keeps searches cheap.
-- **Keeps everything on your machine.** Memory lives in a local SQLite database, with a local vector store for searching by meaning.
-- **Shows you what it knows.** A local web viewer lists every session and observation.
-- **Your memory is yours to take.** The Export button in the viewer, or `npx memindex export`, downloads all of it (or one project's) as one file that any MemIndex brings back in with `npx memindex import`.
-- **Brings your memory with you.** `npx memindex import --from <file>` copies a MemIndex export file or a SQLite memory database in, with its original dates and projects. Running it twice adds nothing twice.
+To install for one agent, name it: `npx memindex@latest install --ide codex-cli`. Check your setup any time with `npx memindex doctor`.
+
+## Modes
+
+A mode decides what MemIndex writes down, and in which language. The default is `code`, which writes in English and records the work that matters for software projects.
+
+| Mode | What it does |
+| --- | --- |
+| `code` | The default. Notes in English. |
+| `code--chill` | Fewer notes. Keeps only what would be painful to rediscover: shipped features, fixed bugs, decisions and their reasons, gotchas. |
+| `personal` | For everyday conversations rather than code: people, rules, preferences, commitments and decisions. |
+| `code--<language>` | The same as `code`, with notes and summaries written in another language. 29 are built in. |
+
+| Language | Mode | Language | Mode |
+| --- | --- | --- | --- |
+| Arabic | `code--ar` | Italian | `code--it` |
+| Bengali | `code--bn` | Japanese | `code--ja` |
+| Brazilian Portuguese | `code--pt-br` | Korean | `code--ko` |
+| Chinese | `code--zh` | Norwegian | `code--no` |
+| Czech | `code--cs` | Polish | `code--pl` |
+| Danish | `code--da` | Romanian | `code--ro` |
+| Dutch | `code--nl` | Russian | `code--ru` |
+| Finnish | `code--fi` | Spanish | `code--es` |
+| French | `code--fr` | Swedish | `code--sv` |
+| German | `code--de` | Thai | `code--th` |
+| Greek | `code--el` | Turkish | `code--tr` |
+| Hebrew | `code--he` | Ukrainian | `code--uk` |
+| Hindi | `code--hi` | Urdu | `code--ur` |
+| Hungarian | `code--hu` | Vietnamese | `code--vi` |
+| Indonesian | `code--id` |  | |
+
+To switch, add the mode to `~/.memindex/settings.json`, then run `npx memindex restart`:
+
+```json
+{
+  "MEMINDEX_MODE": "code--ko"
+}
+```
+
+New notes use the new mode. Notes you already have stay as they were.
+
+## Private and local
+
+- Memory is stored in `~/.memindex` on your computer. Nothing is sent to MemIndex unless you choose hosting.
+- Notes are written by the service you pick during install (your Claude or Codex plan, Gemini, OpenRouter, or a model you run). That service sees the activity it is asked to summarize, under its own terms.
+- Wrap anything in `<private>` tags and it stays out of your notes.
+- The worker on your machine needs a private key before it accepts changes. See [local worker security](docs/local-worker-security.md).
+- Usage reporting is off unless you turn it on.
+
+## Hosting
+
+Prefer not to run anything yourself? MemIndex hosting writes your notes on our server and keeps one memory across all your machines. Lite is $30 a month after a 30-day trial, Plus is $70, Power is $100, and Team is $40 a seat. Everything above works without it. See [memindex.ai/pricing](https://memindex.ai/pricing).
+
+## Learn more
+
+- [Documentation](https://memindex.ai/docs): install, settings, every agent, privacy and troubleshooting
+- [How it works](https://memindex.ai/docs/how-it-works)
+- [Changelog](CHANGELOG.md)
+- [Security](SECURITY.md)
+
+Built by Imogen Labs. Licensed under Apache 2.0.
 
 ## How it works
 
 1. **Hooks** run when a session starts, when you send a message, after each tool call, and when a session ends. They hand what happened to the worker.
-2. **The worker** is a small local service. It turns raw activity into observations and summaries and serves search.
-3. **SQLite** stores sessions, observations and summaries.
-4. **The vector store** lets search match meaning, not just exact words.
-5. **The search tools** are what the agent calls to look things up.
-
-## Local access
-
-The local worker requires a private installation key before accepting changes. Hooks and the command line send it automatically. Open the viewer using the link from MemIndex to authorize changes there. Reading memory keeps its existing access rules.
-
-The key is stored with owner-only permissions. This protects the HTTP interface; programs running under your account or as root can still read the key. See [local worker security](docs/local-worker-security.md).
+2. **The worker** is a small local service. It turns raw activity into notes and summaries and serves search.
+3. **SQLite** stores sessions, notes and summaries, and a local vector store lets search match meaning, not just exact words.
+4. **The search tools** are what your agent calls to look things up: a short index first, then the timeline around a result, then full details only for what it needs.
 
 ## Requirements
 
 - Node.js 20.12 or newer
 - Bun (installed automatically if missing)
-- Claude Code with plugin support, Codex, Grok Build, or Muse Code
+- One of the agents above
+
+On Windows, install Git for Windows with Git Bash. If something looks off after an update, run `npx memindex repair` and restart your agent.
 
 ## Development
 

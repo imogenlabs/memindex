@@ -113,24 +113,24 @@ function syncAntigravityPlugin(pkg) {
   });
 
   const events = {
-    PreInvocation: 'context',
-    PreToolUse: 'observation',
+    PreInvocation: 'session-init-context',
     PostToolUse: 'observation',
     PostInvocation: 'observation',
     Stop: 'summarize',
   };
   const hooks = {};
   for (const [event, internal] of Object.entries(events)) {
+    const injectsContext = internal === 'session-init-context';
     // agy 1.2.7 tokenizes on spaces. Keep the Node expression as one argument;
     // shell quoting here would be passed literally to Node.
     const env = '{...process.env,CLAUDE_PLUGIN_ROOT:r,MEMINDEX_WORKER_SCRIPT_PATH:p.join(r,"scripts","worker-service.cjs")}';
     const script = '((p,s,r)=>{' +
-      (internal === 'context'
+      (injectsContext
         ? `s(process.execPath,[p.join(r,"scripts","version-check.js")],{env:${env},stdio:["ignore","ignore","inherit"]});`
         : '') +
       `process.exit(s(process.execPath,[p.join(r,"scripts","bun-runner.js"),p.join(r,"scripts","worker-service.cjs"),"hook","antigravity-cli","${internal}"],{env:${env},stdio:"inherit"}).status??1);` +
       `})(require("node:path"),require("node:child_process").spawnSync,${root})`;
-    const handler = { type: 'command', command: `node -e ${script}`, timeout: internal === 'context' ? 180 : 30 };
+    const handler = { type: 'command', command: `node -e ${script}`, timeout: injectsContext ? 180 : 30 };
     hooks[event] = event.endsWith('ToolUse')
       ? [{ matcher: '*', hooks: [handler] }]
       : [handler];

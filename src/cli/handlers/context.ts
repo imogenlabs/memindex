@@ -25,6 +25,8 @@ import { sendBranchToHosting } from '../../shared/event-branch.js';
 import { currentBranch, mergeStateToken } from '../../shared/git-branch.js';
 import { endlessModePointer } from './endless-mode.js';
 import { sessionStartOfferLine } from '../../npx-cli/install/hosting-offer.js';
+import { probeHostFor, sessionStartSaveWarning } from '../../shared/save-status.js';
+import { DATA_DIR } from '../../shared/paths.js';
 
 async function renderSessionStartFromServer(
   runtime: ServerRuntimeContext,
@@ -147,9 +149,12 @@ export const contextHandler: EventHandler = {
         workerOutageNotice = await consumeWorkerOutageNotice(input.sessionId);
       }
     }
+    // Hosting installs have no local worker to ask.
+    const saveWarning = serverRuntime ? null : await sessionStartSaveWarning(DATA_DIR, probeHostFor(settings.MEMINDEX_WORKER_HOST), port);
     if (isWorkerFallback(contextResult)) {
       const outageNotice = await consumeWorkerOutageNotice(input.sessionId);
-      return outageNotice ? { ...emptyResult, systemMessage: outageNotice } : emptyResult;
+      const notice = [saveWarning, outageNotice].filter(Boolean).join('\n\n');
+      return notice ? { ...emptyResult, systemMessage: notice } : emptyResult;
     }
 
     let additionalContext: string;
@@ -208,9 +213,7 @@ export const contextHandler: EventHandler = {
         hookEventName: 'SessionStart',
         additionalContext
       },
-      systemMessage: workerOutageNotice
-        ? [workerOutageNotice, systemMessage].filter(Boolean).join('\n\n')
-        : systemMessage
+      systemMessage: [saveWarning, workerOutageNotice, systemMessage].filter(Boolean).join('\n\n') || undefined
     };
   }
 };

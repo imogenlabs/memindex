@@ -123,8 +123,8 @@ describe('schema writer-version stamp', () => {
     const typed = thrown as SchemaNewerThanBinaryError;
     expect(typed.reason).toBe('schema_newer_than_binary');
     expect(typed.message).toContain(`schema v${newerStamp}`);
-    expect(typed.message).toContain(`knows up to schema v${LATEST_SCHEMA_VERSION}`);
-    expect(typed.message).toMatch(/upgrade memindex/i);
+    expect(typed.message).toContain(`this plugin knows v${LATEST_SCHEMA_VERSION}`);
+    expect(typed.message).toContain('npx memindex@latest update');
 
     const after = snapshotFile(dbPath);
     expect(after).toEqual(before);

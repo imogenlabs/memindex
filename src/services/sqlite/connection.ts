@@ -6,6 +6,8 @@ export const SQLITE_JOURNAL_SIZE_LIMIT_BYTES = 4194304;
 
 export const LATEST_SCHEMA_VERSION = 68;
 
+export const SCHEMA_UPDATE_COMMAND = 'npx memindex@latest update';
+
 /**
  * What the writer stamp says while the older migrations run. The stamp moves up to
  * LATEST_SCHEMA_VERSION only inside the transaction that applies the v67/v68 steps, so a
@@ -33,8 +35,8 @@ export function assertSchemaWriterCompatible(db: Database, latestKnownSchemaVers
     return;
   }
   throw new SchemaNewerThanBinaryError(
-    `SQLite database has schema v${stamp}; this memindex knows up to schema v${latestKnownSchemaVersion}. ` +
-    `Upgrade memindex before opening this database.`,
+    `Your memory database is newer than this MemIndex (schema v${stamp}, this plugin knows v${latestKnownSchemaVersion}), ` +
+    `so memory is not being saved. Update the plugin: ${SCHEMA_UPDATE_COMMAND}`,
   );
 }
 
