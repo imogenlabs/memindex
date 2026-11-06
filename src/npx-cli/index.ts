@@ -57,6 +57,7 @@ ${styleText('bold', 'Runtime Commands')} (requires Bun, delegates to installed p
   ${styleText('cyan', 'npx memindex snapshot [list|restore <file-or-latest>]')}   Save, list or restore local memory snapshots
   ${styleText('cyan', 'npx memindex project merge <from> <into> [--dry-run]')}    Fold one project's memory into another (non-destructive, syncs)
   ${styleText('cyan', 'npx memindex import --from <file> [--dry-run]')}   Bring in a MemIndex export file or a SQLite memory database (skips what is already here)
+  ${styleText('cyan', 'npx memindex import chats --from <codex|gemini|claude-code> [--dir <folder>] [--since <time>] [--dry-run]')}   Bring past chats from another coding agent in as memory (skips chats already imported)
   ${styleText('cyan', 'npx memindex import reviews --repo <owner/name> [--limit <n>] [--since <date>] [--dry-run]')}   Bring settled GitHub review threads in as decision notes, shown when an agent opens that file
   ${styleText('cyan', 'npx memindex import jira --project <KEY> [--limit <n>] [--since <date>] [--dry-run] [--jql "..."]')}   Bring Jira tickets in as notes, one area per project (skips what has not changed)
   ${styleText('cyan', 'npx memindex distill [--project <name>] [--apply [--only 1,3 | --yes]]')}   Suggest project rules and skills from what your memory keeps repeating; writes nothing unless you approve it
@@ -350,6 +351,11 @@ async function main(): Promise<void> {
     }
 
     case 'import': {
+      if (args[1] === 'chats') {
+        const { runChatImportCommand } = await import('./commands/chat-import.js');
+        await runChatImportCommand(args.slice(2));
+        break;
+      }
       if (args[1] === 'reviews') {
         const { runReviewImportCommand } = await import('./commands/review-import.js');
         await runReviewImportCommand(args.slice(2));

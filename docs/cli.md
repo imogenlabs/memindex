@@ -109,6 +109,7 @@ These aliases map to an identifier: `claude` to `claude-code`; `t3` and `t3-code
 | `import` | Copy memory from a MemIndex export file or a SQLite memory database. | 5.22 |
 | `import jira` | Turn Jira tickets into notes. | 5.22.1 |
 | `import reviews` | Turn settled GitHub review threads into decision notes. | 5.22.2 |
+| `import chats` | Bring past chats from Codex CLI, Gemini CLI or Claude Code into memory. | 5.22.3 |
 | `export` | Save memory to a file that `import` reads. | 5.23 |
 | `transcript` | Watch or import session transcripts. | 5.24 |
 | `memory` | Store Claude Code memory notes as observations (`memory ingest`). | 5.25 |
@@ -1302,6 +1303,52 @@ npx memindex import reviews --repo imogenlabs/memindex --dry-run
 ```
 
 **Related:** 5.22.1.
+
+### 5.22.3 import chats
+
+**Name:** `import chats`
+
+**Synopsis:** Reads the chats another coding agent saved on this machine and sends them through the same path as live work, so the note writer turns them into notes.
+
+**Syntax:**
+
+```
+npx memindex import chats --from <tool> [--dir <folder>] [--since <ISO time>] [--until <ISO time>] [--dry-run] [--verbose]
+```
+
+**Parameters:**
+
+| Name | Type | Required | Default | Constraints |
+|---|---|---|---|---|
+| `--from` | string | Yes | None | `codex` (Codex CLI), `gemini` (Gemini CLI) or `claude-code`. `codex-cli` and `gemini-cli` are accepted. |
+| `--dir` | folder | No | The tool's own folder | Codex: `$CODEX_HOME/sessions`, else `~/.codex/sessions`. Gemini: `~/.gemini/tmp`. Claude Code: `~/.claude/projects`. |
+| `--since`, `--until` | ISO time | No | None | Only events inside the window; chats last written before `--since` are not read. |
+| `--dry-run` | flag | No | Off | Reads the chats, sends nothing, starts no worker. |
+| `--verbose` | flag | No | Off | With `--dry-run`, lists every prompt, tool use and summary it would send. |
+
+**Behavior:**
+
+1. Find the tool's chat files. Codex rollouts are `rollout-*.jsonl` under date folders; Gemini chats are `chats/session-*.json` with the work folder in the sibling `.project_root`. Codex has changed its file shape over time, so each kind of event is read from the richest shape the file has.
+2. Turn each chat into prompts, tool calls with their results, and the assistant's last message of each turn, then replay them as the tool's own hooks would (`UserPromptSubmit`, `PostToolUse`, `Stop`), filed under the tool's own name (`codex`, `gemini-cli`). Text the tool injects as if the user wrote it (project instructions, environment blocks) is left out.
+3. Chats are matched to what the worker already holds, by session and by prompt and tool-use ids, and a per-chat ledger remembers what was sent, so a second run, or a chat the tool's live hooks already captured, sends nothing twice. A chat whose file does not say which folder it was in is counted and skipped, never guessed.
+4. A dry run prints how many chats were read and how many have something new, how many prompts, tool uses and summaries would go to the note writer, and an estimate of what writing the notes costs. The estimate counts the text the writer reads (about four characters to a token), the writer's request wording for each tool use and summary, its standing instructions once per chat, and about 400 tokens written per note. It is priced only for models whose price is known (Claude Haiku 4.5, the default, at $1 in and $5 out per million tokens); for any other model it states the token counts instead. It is an estimate, not a quote.
+5. Only the local worker is supported: with the `server` runtime the command stops, because it cannot see what hosting already holds.
+
+**Output:** the lines above, then `Dry run. Nothing was sent.` or, for a real run, a reminder that the note writer works in the background.
+
+**Errors:** an unknown tool or bad time prints the usage and exits 1; a missing chats folder, a stopped worker, or a worker that cannot say what it holds stops the run with a message and exit 1. Run the same command again to carry on.
+
+**Side effects:** Sends hook events to the worker, which queues note writing with your configured provider, and writes a ledger file under `state/transcript-import/` in the data folder.
+
+**Security:** Chat text is other people's and the model's writing and may hold secrets you pasted into a chat; it goes through the same private-tag stripping and tool-skip settings as live capture, and it is sent to your note-writing provider.
+
+**Example:**
+
+```
+npx memindex import chats --from codex --since 2026-10-01T00:00:00Z --dry-run
+```
+
+**Related:** 5.22, 5.24.
 
 ### 5.23 export
 
