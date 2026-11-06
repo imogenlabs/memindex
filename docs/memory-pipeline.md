@@ -2573,7 +2573,7 @@ The worker reads the configuration once and keeps it for 5 seconds. An edit to `
 
 ### 13.3 Built-in patterns
 
-The code applies custom patterns first. It then applies the built-in patterns in the order below. The vendor patterns are case-sensitive. The last three patterns ignore case.
+The code applies custom patterns first. It then applies the built-in patterns in the order below. The vendor patterns are case-sensitive, except `aws_session_token`. The generic patterns, `bearer_token`, `basic_auth`, `cli_flag_secret` and `bare_secret` ignore case.
 
 | Name | What it matches | Replacement |
 |---|---|---|
@@ -2587,10 +2587,39 @@ The code applies custom patterns first. It then applies the built-in patterns in
 | `private_key_pem` | A full PEM block from `-----BEGIN ... PRIVATE KEY-----` to the matching `-----END ... PRIVATE KEY-----`. The optional key type is `RSA`, `DSA`, `EC`, `OPENSSH` or `PGP`. | `<redacted type='private_key_pem'/>` |
 | `stripe_key` | `sk_`, `pk_` or `rk_`, then `live_` or `test_`, then 24 or more letters or digits. | `<redacted type='stripe_key'/>` |
 | `google_api_key` | `AIza` followed by 35 letters, digits, `_` or `-`. | `<redacted type='google_api_key'/>` |
+| `google_oauth_secret` | `GOCSPX-` followed by 28 letters, digits, `_` or `-` (a Google OAuth client secret). | `<redacted type='google_oauth_secret'/>` |
+| `google_oauth_token` | `ya29.` (or `ya29.c.`) followed by 20 or more letters, digits, `_` or `-` (a Google OAuth access token). | `<redacted type='google_oauth_token'/>` |
+| `databricks_token` | `dapi` followed by 32 hex digits, with an optional `-` and one digit. | `<redacted type='databricks_token'/>` |
+| `vault_token` | `hvs.` followed by 24 or more, or `hvb.` followed by 138 or more, letters, digits, `_` or `-` (HashiCorp Vault). | `<redacted type='vault_token'/>` |
+| `supabase_token` | `sbp_` followed by 40 hex digits. | `<redacted type='supabase_token'/>` |
+| `sentry_token` | `sntryu_` followed by 64 hex digits, or `sntrys_` followed by a payload, `_`, and 43 base64 characters. | `<redacted type='sentry_token'/>` |
+| `linear_key` | `lin_api_` followed by 40 letters or digits. | `<redacted type='linear_key'/>` |
+| `notion_token` | `ntn_` followed by 46 letters or digits, or `secret_` followed by 43. | `<redacted type='notion_token'/>` |
+| `nvidia_key` | `nvapi-` followed by 32 or more letters, digits, `_` or `-`. | `<redacted type='nvidia_key'/>` |
+| `perplexity_key` | `pplx-` followed by 32 or more letters or digits. | `<redacted type='perplexity_key'/>` |
+| `gitlab_token` | `glpat-` (or `glptt-`, `glrt-`, `gldt-` and other GitLab prefixes) followed by 20 or more letters, digits, `_` or `-`. | `<redacted type='gitlab_token'/>` |
+| `huggingface_token` | `hf_` followed by 34 or more letters or digits. | `<redacted type='huggingface_token'/>` |
+| `npm_token` | `npm_` followed by 36 letters or digits. | `<redacted type='npm_token'/>` |
+| `groq_key` | `gsk_` followed by 40 or more letters or digits. | `<redacted type='groq_key'/>` |
+| `xai_key` | `xai-` followed by 40 or more letters or digits. | `<redacted type='xai_key'/>` |
+| `slack_webhook` | A full `https://hooks.slack.com/services/...` (or `workflows`, `triggers`) URL. | `<redacted type='slack_webhook'/>` |
+| `discord_webhook` | A full Discord `.../api/webhooks/<id>/<token>` URL. | `<redacted type='discord_webhook'/>` |
+| `stripe_webhook_secret` | `whsec_` followed by 24 or more letters or digits. | `<redacted type='stripe_webhook_secret'/>` |
+| `pypi_token` | `pypi-AgEIcHlwaS5vcmc` followed by 50 or more letters, digits, `_` or `-`. | `<redacted type='pypi_token'/>` |
+| `sendgrid_key` | `SG.`, 22 characters, `.`, then 43 characters (letters, digits, `_` or `-`). | `<redacted type='sendgrid_key'/>` |
+| `digitalocean_token` | `dop_v1_`, `doo_v1_` or `dor_v1_` followed by 64 hex digits. | `<redacted type='digitalocean_token'/>` |
+| `shopify_token` | `shpat_`, `shpca_`, `shppa_` or `shpss_` followed by 32 hex digits. | `<redacted type='shopify_token'/>` |
+| `docker_hub_token` | `dckr_pat_` followed by 20 or more letters, digits, `_` or `-`. | `<redacted type='docker_hub_token'/>` |
+| `aws_temp_access_key` | `ASIA` followed by 16 characters from `0-9` and `A-Z` (a temporary AWS access key). | `<redacted type='aws_temp_access_key'/>` |
+| `aws_session_token` | The 100 or more characters after `AWS_SESSION_TOKEN` or `AWS_SECURITY_TOKEN`, then `=` or `:`. Only the value is replaced. | `<redacted type='aws_session_token'/>` |
 | `memindex_key` | `mi_` followed by 32 or more letters, digits, `_` or `-`. | `<redacted type='memindex_key'/>` |
 | `generic_password` | The value after a word that ends in `password`, `passwd` or `pwd`, then `=` or `:`. Optional quotes and up to two backslashes are allowed around the separator. | `<redacted type='generic_password'/>` |
 | `generic_token` | The value after a word that ends in `_token`, `_secret` or `_api_key`, then `=` or `:`. The underscore is required. | `<redacted type='generic_token'/>` |
 | `bearer_token` | The value after `Authorization:` and `Bearer`. | `<redacted type='bearer_token'/>` |
+| `basic_auth` | The value after `Authorization:` and `Basic`. | `<redacted type='basic_auth'/>` |
+| `cli_flag_secret` | The value after a command-line flag `--auth-token`, `--access-token`, `--api-key`, `--client-secret`, `--token`, `--password`, `--passwd` or `--secret`, joined by `=` or a space. The value has at least 8 characters and does not start with `$` or `%` (a variable reference). | `<redacted type='cli_flag_secret'/>` |
+| `url_password` | In a URL such as `https://user:password@host`, the part from the scheme through the password. The host stays. | `<redacted type='url_password'/>` |
+| `bare_secret` | The value after a key named exactly `token`, `secret`, `api_key`, `api-key` or `apikey`, then `=` or `:`, in JSON, env files and headers. It follows the same value rule as the generic patterns. | `<redacted type='bare_secret'/>` |
 
 The three generic patterns share one value rule. The value has at least 8 characters from the set `A-Za-z0-9_.-+/=~@#$%^*!?`. The value has at least one letter. A value of digits only, such as `max_tokens=4096`, does not match. The value stops at whitespace, quotes and angle brackets. A marker therefore never matches again.
 

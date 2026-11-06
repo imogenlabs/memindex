@@ -38,6 +38,107 @@ describe('redactSensitive built-in patterns', () => {
     expect(Object.keys(result.counts)).toEqual([name]);
   });
 
+  // Fake keys are built from pieces so secret scanners do not flag this file.
+  const hex = (n: number) => '0123456789abcdef'.repeat(8).slice(0, n);
+  const alnum = (n: number) => 'aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789'.repeat(8).slice(0, n);
+  const b64url = (n: number) => 'CAESIaBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789_-'.repeat(8).slice(0, n);
+
+  it.each([
+    ['google_oauth_secret', 'client_secret: ' + 'GOC' + 'SPX-' + alnum(28) + ' tail'],
+    ['google_oauth_token',  'Authorization: Bearer ' + 'ya' + '29.a0AfB_byC1x2Y3z4-W5v6U7t8S9r0QpOnMlKjIhGfEdCbA tail'],
+    ['google_oauth_token',  '{"access_token":"' + 'ya' + '29.c.Elt0BxAbCdEfGhIjKlMnOpQrStUvWxYz0123456789"} tail'],
+    ['databricks_token',    'DATABRICKS_TOKEN=' + 'da' + 'pi' + hex(32) + ' tail'],
+    ['databricks_token',    'token = ' + 'da' + 'pi' + hex(32) + '-2 tail'],
+    ['vault_token',         'VAULT_TOKEN=' + 'hv' + 's.' + b64url(95) + ' tail'],
+    ['vault_token',         'Initial Root Token: ' + 'hv' + 's.' + alnum(24) + ' tail'],
+    ['vault_token',         'vault login ' + 'hv' + 's.' + alnum(24) + ' tail'],
+    ['vault_token',         'export VAULT_TOKEN=' + 'hv' + 'b.' + b64url(140) + ' tail'],
+    ['supabase_token',      'SUPABASE_ACCESS_TOKEN=' + 'sb' + 'p_' + hex(40) + ' tail'],
+    ['sentry_token',        'SENTRY_AUTH_TOKEN=' + 'sntr' + 'yu_' + hex(64) + ' tail'],
+    ['sentry_token',        'sentry-cli --auth-token ' + 'sntr' + 'ys_' + 'eyJpYXQiOjE3MDAwMDAwMDAuMDAwMDAwLCJ1cmwiOiJodHRwcyJ9' + '_' + alnum(43) + ' tail'],
+    ['linear_key',          'LINEAR_API_KEY=' + 'lin_' + 'api_' + alnum(40) + ' tail'],
+    ['notion_token',        'NOTION_TOKEN=' + 'nt' + 'n_' + alnum(46) + ' tail'],
+    ['notion_token',        'NOTION_API_KEY=' + 'sec' + 'ret_' + alnum(43) + ' tail'],
+    ['nvidia_key',          'curl -H "Authorization: Bearer ' + 'nva' + 'pi-' + alnum(40) + '" tail'],
+    ['perplexity_key',      'PERPLEXITY_API_KEY=' + 'pp' + 'lx-' + alnum(48) + ' tail'],
+  ])('redacts a %s', (name, input) => {
+    const result = redactSensitive(input, cfg);
+    expect(result.redacted).toContain(`<redacted type='${name}'/>`);
+    expect(result.redacted).toMatch(/ tail$|" tail$|"\} tail$/);
+    expect(result.redacted).not.toMatch(/aBcDeFgHiJkLmNoPqRsT|a0AfB_|Elt0Bx|0123456789abcdef/);
+    expect(result.counts[name]).toBe(1);
+  });
+
+  it.each([
+    'ya29.short',
+    'the ya29. prefix',
+    'dapi is the Databricks prefix, dapi0123 is too short',
+    'sbp_ and sntrys_ and lin_api_ and ntn_ and nvapi- and pplx- are just prefixes',
+    'secret_santa_gift_exchange_list_for_the_office_party_2026',
+    'pplx-short',
+    'nvapi-short',
+    'hvs.not-a-real-vault-token',
+    'hvs.' + 'a'.repeat(23),
+    'GOCSPX-short',
+    'lin_api_' + 'a'.repeat(39),
+  ])('leaves ordinary text alone: %s', (input) => {
+    expect(redactSensitive(input, cfg).redacted).toBe(input);
+  });
+
+  it.each([
+    ['gitlab_token',           'GITLAB_TOKEN=' + 'gl' + 'pat-' + alnum(20) + ' tail'],
+    ['huggingface_token',      'HF_TOKEN=' + 'h' + 'f_' + alnum(34) + ' tail'],
+    ['npm_token',              '//registry.npmjs.org/:_authToken=' + 'np' + 'm_' + alnum(36) + ' tail'],
+    ['groq_key',               'GROQ_API_KEY=' + 'gs' + 'k_' + alnum(52) + ' tail'],
+    ['xai_key',                'XAI_API_KEY=' + 'xa' + 'i-' + alnum(80) + ' tail'],
+    ['slack_webhook',          'curl -X POST ' + 'https://hooks.' + 'slack.com/services/T01ABCDEFG/B02HIJKLMNO/' + alnum(24) + ' tail'],
+    ['discord_webhook',        'url: ' + 'https://discord.' + 'com/api/webhooks/123456789012345678/' + alnum(68) + ' tail'],
+    ['stripe_webhook_secret',  'STRIPE_WEBHOOK_SECRET=' + 'wh' + 'sec_' + alnum(32) + ' tail'],
+    ['pypi_token',             'password = ' + 'py' + 'pi-AgEIcHlwaS5vcmc' + alnum(70) + ' tail'],
+    ['sendgrid_key',           'SENDGRID_API_KEY=' + 'S' + 'G.' + alnum(22) + '.' + alnum(43) + ' tail'],
+    ['digitalocean_token',     'DIGITALOCEAN_TOKEN=' + 'do' + 'p_v1_' + hex(64) + ' tail'],
+    ['shopify_token',          'X-Shopify-Access-Token: ' + 'sh' + 'pat_' + hex(32) + ' tail'],
+    ['docker_hub_token',       'docker login -u me -p ' + 'dck' + 'r_pat_' + alnum(27) + ' tail'],
+    ['aws_temp_access_key',    'AccessKeyId: ' + 'AS' + 'IAIOSFODNN7EXAMPLE' + ' tail'],
+    ['aws_session_token',      'AWS_SESSION_TOKEN=' + alnum(300) + ' tail'],
+    ['basic_auth',             'curl -H "Authorization: Basic dXNlcjpwYXNzd29yZDEyMw==" https://x tail'],
+    ['cli_flag_secret',        'sentry-cli upload --auth-token Abcd1234efgh5678 tail'],
+    ['cli_flag_secret',        'tool --api-key=Abcd1234efgh5678 tail'],
+    ['url_password',           'git clone https://deploy:Hunter22Example@git.example.com/repo.git tail'],
+    ['bare_secret',            '{"token": "Abcd1234efgh5678"} tail'],
+    ['bare_secret',            'api_key=Abcd1234efgh5678 tail'],
+    ['bare_secret',            'x-api-key: Abcd1234efgh5678 tail'],
+    ['bare_secret',            'secret: Abcd1234efgh5678 tail'],
+  ])('redacts a %s', (name, input) => {
+    const result = redactSensitive(input, cfg);
+    expect(result.redacted).toContain(`<redacted type='${name}'/>`);
+    expect(result.redacted).toMatch(/ tail$/);
+    expect(result.redacted).not.toMatch(/aBcDeFgHiJkLmNoPqRsT|Abcd1234efgh|Hunter22|dXNlcjpwYXNz|0123456789abcdef/);
+    expect(result.counts[name]).toBe(1);
+  });
+
+  it.each([
+    'git clone https://github.com/imogenlabs/memindex.git',
+    'curl http://localhost:3000/api@v2',
+    'ssh://git@github.com:22/org/repo',
+    'http://user@host/path',
+    'postgres://localhost:5432/db',
+    '--token-limit 100000',
+    'run with --password-file /etc/pw',
+    '--api-key $OPENAI_API_KEY',
+    '--token ghp',
+    'the secret: it is stored',
+    'token: expired',
+    'secret santa',
+    'Authorization: Basic',
+    'See hooks.slack.com/services in the docs',
+    'hf_hub_download(repo)',
+    'npm_config_cache=/tmp',
+    'ASIA is a continent',
+  ])('leaves more ordinary text alone: %s', (input) => {
+    expect(redactSensitive(input, cfg).redacted).toBe(input);
+  });
+
   it('redacts a full PEM private key block', () => {
     const input = `text before
 -----BEGIN RSA PRIVATE KEY-----
