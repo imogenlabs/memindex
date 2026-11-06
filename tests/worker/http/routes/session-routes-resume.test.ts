@@ -7,6 +7,7 @@ import {
   clearQuotaCooldown, recordQuotaExhausted, resetQuotaCooldownsForTesting, QUOTA_EXHAUSTED_RECHECK_COOLDOWN_MS,
   RATE_LIMIT_RECHECK_COOLDOWN_MS,
 } from '../../../../src/shared/quota-cooldown.js';
+import { setCredentialFingerprintForTesting } from '../../../../src/shared/claude-credential-fingerprint.js';
 import { guardSharedQuotaCooldownSingleton } from '../../../shared/quota-cooldown-singleton-guard.js';
 import { logger } from '../../../../src/utils/logger.js';
 import { ClassifiedProviderError } from '../../../../src/services/worker/provider-errors.js';
@@ -116,6 +117,22 @@ describe('paused in-memory session recovery', () => {
     expect(mutate).not.toHaveBeenCalled();
     expect(db.getSessionById).not.toHaveBeenCalled();
     expect(db.getSessionStore).not.toHaveBeenCalled();
+  });
+
+  it('brings back a session paused for sign-in only once a different credential shows up', () => {
+    setCredentialFingerprintForTesting(() => 'token-a');
+    try {
+      const { manager } = fixture();
+      const session = manager.getSession(1)!;
+      session.pausedReason = 'auth';
+      session.authPausedCredential = 'token-a';
+      expect(manager.getResumableSessionIds()).toEqual([]);
+      expect(manager.getResumableSessionIds(true)).toEqual([1]);
+      setCredentialFingerprintForTesting(() => 'token-b');
+      expect(manager.getResumableSessionIds()).toEqual([1]);
+    } finally {
+      setCredentialFingerprintForTesting(null);
+    }
   });
 
   it('true is a compatible no-op and does not claim that the queue is empty', async () => {

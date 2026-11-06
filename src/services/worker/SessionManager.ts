@@ -6,6 +6,7 @@ import { SessionMessageBuffer, type SummaryOutcome } from './SessionMessageBuffe
 import { getSdkProcessForSession, ensureSdkProcessExit } from '../../supervisor/process-registry.js';
 import { getSupervisor } from '../../supervisor/index.js';
 import { telemetryBuffer } from '../telemetry/buffer.js';
+import { claudeCredentialFingerprint } from '../../shared/claude-credential-fingerprint.js';
 import { MAX_LLM_TIMEOUT_MS, resolveLlmTimeoutMs } from './retry.js';
 import type { ToolUseDisposition } from '../sqlite/tool-uses.js';
 
@@ -692,13 +693,23 @@ export class SessionManager {
 
   getResumableSessionIds(includeOperatorOnly: boolean = false): number[] {
     const automaticallyRetryable = new Set([null, undefined, 'quota', 'rate_limit', 'overflow', 'provider_switch', 'response_stall']);
+    let currentCredential: string | undefined;
+    const credentialChangedSincePause = (session: ActiveSession): boolean => {
+      if (session.pausedReason !== 'auth' || session.authPausedCredential === undefined) return false;
+      try {
+        currentCredential ??= claudeCredentialFingerprint();
+      } catch {
+        return false;
+      }
+      return currentCredential !== session.authPausedCredential;
+    };
     return Array.from(this.sessions.values())
       .filter(session => !session.generatorPromise
         && this.buffer.getPendingCount(session.sessionDbId) > 0
         && (includeOperatorOnly || !(session.pausedReason === 'response_stall' && session.stallResumeTimer !== undefined))
         && (includeOperatorOnly || session.overflowPausedUntilMs === undefined)
         && (includeOperatorOnly || session.scheduledResumeTimer === undefined)
-        && (includeOperatorOnly || automaticallyRetryable.has(session.pausedReason)))
+        && (includeOperatorOnly || automaticallyRetryable.has(session.pausedReason) || credentialChangedSincePause(session)))
       .map(session => session.sessionDbId);
   }
 

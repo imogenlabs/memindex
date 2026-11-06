@@ -1,11 +1,12 @@
 
 import path from 'path';
 import { homedir } from 'os';
-import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'fs';
+import { existsSync, readFileSync, writeFileSync, mkdirSync, unlinkSync } from 'fs';
 import { logger } from '../../utils/logger.js';
 import { getMcpServerAbsolutePath, getNodeAbsolutePath } from './install-paths.js';
 import { readJsonSafe } from '../../utils/json-utils.js';
 import { injectContextIntoMarkdownFile } from '../../utils/context-injection.js';
+import { copilotHomeDir } from '../../shared/copilot-paths.js';
 
 export const PLACEHOLDER_CONTEXT = `# memindex: Cross-Session Memory
 
@@ -24,6 +25,7 @@ export function writeMcpJsonConfig(
   configFilePath: string,
   mcpServerPath: string,
   serversKeyName: string = 'mcpServers',
+  entryExtras: Record<string, unknown> = {},
 ): void {
   const parentDirectory = path.dirname(configFilePath);
   mkdirSync(parentDirectory, { recursive: true });
@@ -34,7 +36,7 @@ export function writeMcpJsonConfig(
     existingConfig[serversKeyName] = {};
   }
 
-  existingConfig[serversKeyName]['memindex'] = buildMcpServerEntry(mcpServerPath);
+  existingConfig[serversKeyName]['memindex'] = { ...buildMcpServerEntry(mcpServerPath), ...entryExtras };
 
   writeFileSync(configFilePath, JSON.stringify(existingConfig, null, 2) + '\n');
 }
@@ -45,6 +47,8 @@ interface McpInstallerConfig {
   configPath: string;
   configKey: 'servers' | 'mcpServers';
   contextPath?: string;
+  entryExtras?: Record<string, unknown>;
+  afterWrite?: () => void;
 }
 
 function installMcpIntegration(config: McpInstallerConfig): () => Promise<number> {
@@ -85,9 +89,11 @@ function writeMcpConfigAndContext(
   if (skipWarpConfigWrite) {
     console.log(`  Note: ~/.warp/ not found. MCP may need to be configured via Warp Drive UI.`);
   } else {
-    writeMcpJsonConfig(configPath, mcpServerPath, config.configKey);
+    writeMcpJsonConfig(configPath, mcpServerPath, config.configKey, config.entryExtras);
     console.log(`  MCP config written to: ${configPath}`);
   }
+
+  config.afterWrite?.();
 
   if (contextPath) {
     injectContextIntoMarkdownFile(contextPath, PLACEHOLDER_CONTEXT);
@@ -113,13 +119,53 @@ function writeMcpConfigAndContext(
   console.log(summaryLines.join('\n'));
 }
 
+function copilotCliMcpConfigPath(): string {
+  return path.join(copilotHomeDir(), 'mcp-config.json');
+}
+
+// Earlier releases wrote the server here, a file Copilot CLI never reads.
+function legacyCopilotCliMcpConfigPath(): string {
+  return path.join(homedir(), '.github', 'copilot', 'mcp.json');
+}
+
+function removeMemIndexServer(configPath: string, serversKeyName: string, deleteWhenEmpty = false): boolean {
+  if (!existsSync(configPath)) return false;
+  const config = readJsonSafe<Record<string, any>>(configPath, {});
+  if (!config[serversKeyName]?.['memindex']) return false;
+  delete config[serversKeyName]['memindex'];
+  const onlyEmptyServersLeft = deleteWhenEmpty && Object.keys(config).length === 1 && Object.keys(config[serversKeyName]).length === 0;
+  if (onlyEmptyServersLeft) {
+    unlinkSync(configPath);
+  } else {
+    writeFileSync(configPath, JSON.stringify(config, null, 2) + '\n');
+  }
+  return true;
+}
+
+function removeLegacyCopilotCliMcpEntry(): void {
+  const legacyPath = legacyCopilotCliMcpConfigPath();
+  if (removeMemIndexServer(legacyPath, 'servers', true)) {
+    console.log(`  Removed the old MemIndex entry from ${legacyPath}`);
+  }
+}
+
 const COPILOT_CLI_CONFIG: McpInstallerConfig = {
   ideId: 'copilot-cli',
   ideLabel: 'Copilot CLI',
-  configPath: path.join(homedir(), '.github', 'copilot', 'mcp.json'),
-  configKey: 'servers',
+  get configPath() { return copilotCliMcpConfigPath(); },
+  configKey: 'mcpServers',
+  entryExtras: { type: 'local', tools: ['*'] },
   contextPath: path.join(process.cwd(), '.github', 'copilot-instructions.md'),
+  afterWrite: removeLegacyCopilotCliMcpEntry,
 };
+
+export function uninstallCopilotCliMcpIntegration(): number {
+  const configPath = copilotCliMcpConfigPath();
+  const removedCurrent = removeMemIndexServer(configPath, 'mcpServers');
+  if (removedCurrent) console.log(`  Removed the MemIndex entry from ${configPath}`);
+  removeLegacyCopilotCliMcpEntry();
+  return 0;
+}
 
 const ROO_CODE_CONFIG: McpInstallerConfig = {
   ideId: 'roo-code',

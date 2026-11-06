@@ -14,6 +14,7 @@ import { GeminiProvider } from '../../GeminiProvider.js';
 import { OpenRouterProvider } from '../../OpenRouterProvider.js';
 import { OpenAICompatProvider } from '../../OpenAICompatProvider.js';
 import type { CodexProvider } from '../../CodexProvider.js';
+import { isObserverEnabled } from '../../../../shared/note-writer-switches.js';
 import { getSelectedProvider, selectProviderForGenerator, type SelectableProvider } from '../../provider-dispatch.js';
 import type { WorkerService } from '../../../worker-service.js';
 import { BaseRouteHandler } from '../BaseRouteHandler.js';
@@ -173,7 +174,15 @@ export class SessionRoutes extends BaseRouteHandler {
       return;
     }
 
-    const selection = selectProviderForGenerator();
+    if (!isObserverEnabled(SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH))) {
+      logger.debug('SESSION', 'Skipping generator start: note writing is paused (MEMINDEX_OBSERVER_ENABLED=false)', {
+        sessionId: sessionDbId,
+        source,
+      });
+      return;
+    }
+
+    const selection = selectProviderForGenerator(session.platformSource);
     const selectedProvider = selection.provider;
 
     if (!session.generatorPromise) {

@@ -3,6 +3,9 @@ import { dirname, join } from 'path';
 import { paths } from './paths.js';
 import { logger } from '../utils/logger.js';
 import { resolveConfigDirProfileKey } from './EnvManager.js';
+import { claudeCredentialFingerprint } from './claude-credential-fingerprint.js';
+
+export { setCredentialFingerprintForTesting } from './claude-credential-fingerprint.js';
 import {
   clearObserverQuotaCooldown,
   recordObserverQuotaCooldown,
@@ -19,6 +22,7 @@ interface PersistedQuotaCooldown {
   profile?: string;
   armedAtMs: number;
   cause?: 'auth';
+  credential?: string;
 }
 
 let resolveClaudeProfile: () => string = resolveConfigDirProfileKey;
@@ -52,6 +56,7 @@ function hydrateFromDisk(filePath: string = defaultCooldownFilePath()): void {
         ...(entry.window ? { window: entry.window } : {}),
         ...(entry.profile ? { profile: entry.profile } : {}),
         ...(entry.cause === 'auth' ? { cause: 'auth' as const } : {}),
+        ...(typeof entry.credential === 'string' ? { credential: entry.credential } : {}),
         armedAtMs: entry.armedAtMs,
         probeInFlightSinceMs: null,
         probeClaimId: null,
@@ -74,6 +79,7 @@ function persistToDisk(filePath: string = defaultCooldownFilePath()): void {
         ...(state.profile ? { profile: state.profile } : {}),
         armedAtMs: state.armedAtMs,
         ...(state.cause ? { cause: state.cause } : {}),
+        ...(state.credential ? { credential: state.credential } : {}),
       }));
     if (rows.length === 0) {
       if (existsSync(filePath)) unlinkSync(filePath);
@@ -111,6 +117,7 @@ export interface QuotaCooldownState {
   profile?: string;
   armedAtMs: number;
   cause?: 'auth';
+  credential?: string;
   probeInFlightSinceMs: number | null;
   probeClaimId: number | null;
 }
@@ -121,6 +128,30 @@ export interface QuotaProbeAdmission {
 }
 
 const cooldowns = new Map<QuotaProvider, QuotaCooldownState>();
+
+function fingerprintOrUndefined(): string | undefined {
+  try {
+    return claudeCredentialFingerprint();
+  } catch {
+    return undefined;
+  }
+}
+
+function releaseAuthCooldownIfCredentialChanged(provider: QuotaProvider): void {
+  const state = cooldowns.get(provider);
+  if (!state || state.cause !== 'auth' || !state.credential) return;
+  let current: string;
+  try {
+    current = claudeCredentialFingerprint();
+  } catch {
+    return;
+  }
+  if (current === state.credential) return;
+  logger.info('SESSION', 'A different credential is available; retrying capture that was paused for sign-in', { provider });
+  cooldowns.delete(provider);
+  persistToDisk();
+  syncObserverHealthQuotaCooldown();
+}
 
 let nextProbeClaimId = 1;
 
@@ -139,11 +170,18 @@ export function recordAuthCooldown(
   message: string,
   profile?: string,
 ): QuotaCooldownState {
-  return armCooldown({ provider, message, armedAtMs: Date.now(), profile, cause: 'auth' });
+  return armCooldown({
+    provider,
+    message,
+    armedAtMs: Date.now(),
+    profile,
+    cause: 'auth',
+    ...(provider === 'claude' ? { credential: fingerprintOrUndefined() } : {}),
+  });
 }
 
 function armCooldown(
-  armed: Pick<QuotaCooldownState, 'provider' | 'message' | 'window' | 'armedAtMs' | 'profile' | 'cause'>,
+  armed: Pick<QuotaCooldownState, 'provider' | 'message' | 'window' | 'armedAtMs' | 'profile' | 'cause' | 'credential'>,
 ): QuotaCooldownState {
   hydrateFromDisk();
   const { profile, ...rest } = armed;
@@ -168,6 +206,7 @@ export function clearQuotaCooldown(provider: QuotaProvider): void {
 
 export function getQuotaCooldown(provider: QuotaProvider): QuotaCooldownState | null {
   hydrateFromDisk();
+  releaseAuthCooldownIfCredentialChanged(provider);
   return cooldowns.get(provider) ?? null;
 }
 
@@ -177,6 +216,7 @@ export function isQuotaCooldownActive(
   cooldownMs?: number,
 ): boolean {
   hydrateFromDisk();
+  releaseAuthCooldownIfCredentialChanged(provider);
   const state = cooldowns.get(provider);
   if (!state || !cooldownAppliesToCurrentAccount(state)) return false;
   return nowMs - state.armedAtMs < (cooldownMs ?? resolveQuotaCooldownMs(state.window));
@@ -187,6 +227,7 @@ export function isQuotaCooldownHolding(
   nowMs: number = Date.now(),
 ): boolean {
   hydrateFromDisk();
+  releaseAuthCooldownIfCredentialChanged(provider);
   const state = cooldowns.get(provider);
   if (!state || !cooldownAppliesToCurrentAccount(state)) return false;
   if (nowMs - state.armedAtMs < resolveQuotaCooldownMs(state.window)) return true;
@@ -199,6 +240,7 @@ export function tryAdmitQuotaProbe(
   nowMs: number = Date.now(),
 ): QuotaProbeAdmission {
   hydrateFromDisk();
+  releaseAuthCooldownIfCredentialChanged(provider);
   let state = cooldowns.get(provider);
   if (state && !cooldownAppliesToCurrentAccount(state)) {
     clearQuotaCooldown(provider);

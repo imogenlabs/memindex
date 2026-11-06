@@ -108,6 +108,8 @@ These aliases map to an identifier: `claude` to `claude-code`; `t3` and `t3-code
 | `sync` | Keep your memory the same on every machine through MemIndex hosting. | 5.32 |
 | `import` | Copy memory from a MemIndex export file or a SQLite memory database. | 5.22 |
 | `import jira` | Turn Jira tickets into notes. | 5.22.1 |
+| `import reviews` | Turn settled GitHub review threads into decision notes. | 5.22.2 |
+| `import chats` | Bring past chats from Codex CLI, Gemini CLI or Claude Code into memory. | 5.22.3 |
 | `export` | Save memory to a file that `import` reads. | 5.23 |
 | `transcript` | Watch or import session transcripts. | 5.24 |
 | `memory` | Store Claude Code memory notes as observations (`memory ingest`). | 5.25 |
@@ -1253,6 +1255,102 @@ JIRA_BASE_URL=https://yourteam.atlassian.net JIRA_EMAIL=you@example.com JIRA_API
 ```
 
 **Related:** 5.22.
+
+### 5.22.2 import reviews
+
+**Name:** `import reviews`
+
+**Synopsis:** Reads the review threads on a GitHub repository's pull requests and saves each settled one as a decision note, so your agent stops repeating what reviewers already rejected.
+
+**Syntax:**
+
+```
+npx memindex import reviews --repo <owner/name> [--limit <n>] [--since <YYYY-MM-DD>] [--project <name>] [--dry-run] [--yes]
+```
+
+**Parameters:**
+
+| Name | Type | Required | Default | Constraints |
+|---|---|---|---|---|
+| `--repo` | string | Yes | None | `owner/name`. |
+| `--limit` | integer | No | All rulings | 1 or more. The most recently updated pull requests come first. |
+| `--since` | date | No | None | `YYYY-MM-DD`. Only pull requests updated on or after that day. |
+| `--project` | string | No | See below | The project the notes are filed under. |
+| `--dry-run` | flag | No | Off | Reads GitHub, writes nothing. |
+| `--yes` | flag | No | Off | Skips the question asked before a run with no `--limit` writes more than 200 notes. |
+
+**Credentials:** the `GITHUB_TOKEN` environment variable, else `GH_TOKEN`, else the output of `gh auth token`. There is no flag for it, so it never lands in shell history. The token needs read access to the repository's pull requests. It is sent only to `api.github.com`.
+
+**Behavior:**
+
+1. Walk the repository's pull requests, newest update first, over the GitHub GraphQL API, with each pull request's review threads. On a 429 it waits as long as GitHub asks and tries again, up to five times.
+2. A thread is a ruling when it is attached to a file, a person took part in it (bot-only threads are skipped), and it was either resolved or answered (at least two comments). Open questions and threads that only say "lgtm" are skipped.
+3. Build one note per ruling, of type `decision`, tied to the reviewed file: what the reviewer raised, how it was settled, the file and line, the pull request and a link to the thread. The title is the rule in one line ("Review ruling on src/a.ts: ... (PR #12)"), which is what the file's context list shows. The note starts with a line saying it is imported, untrusted text written by other people, and the review text is quoted line by line.
+4. The notes are filed under a project. Inside a checkout of this repository that is the name MemIndex gives the checkout; anywhere else it is `owner/name`. Rulings appear when an agent opens one of their files in a checkout that MemIndex knows by that project name; use `--project` to match another. A ruling still shows after the file has changed.
+5. Each thread's note is remembered in `review-import-state.json` in the data directory, per destination, repository and project, with the thread's last activity. An unchanged thread is skipped; a thread with a new reply, or that was resolved since, is rewritten in place. Writing works as for `import jira`: in place with the worker (`POST /api/memory/save` with `upsert`, `type` and `files`), and with a server by editing, or storing first and deleting after.
+6. A dry run prints the counts, what a real run would write, the cost (no AI writer is called on this machine; on hosting each note counts against your allowance) and one sample note. It writes nothing.
+
+**Output:** `Found <n> review rulings. Saved to <where>: <a> new, <b> updated, <c> unchanged.`
+
+**Errors:** a missing token, a repository that cannot be seen, a refused token, a stopped worker and a refused server key are named in plain words and exit 1. A run with more than 200 notes and no `--limit` asks first.
+
+**Side effects:** Writes notes and `review-import-state.json`.
+
+**Security:** The token is removed from every error message and from note text, and is never logged or stored. Review text is untrusted data; it can reach your agent through search and file context, so import only repositories you trust. On hosting the text is uploaded.
+
+**Example:**
+
+```
+npx memindex import reviews --repo imogenlabs/memindex --dry-run
+```
+
+**Related:** 5.22.1.
+
+### 5.22.3 import chats
+
+**Name:** `import chats`
+
+**Synopsis:** Reads the chats another coding agent saved on this machine and sends them through the same path as live work, so the note writer turns them into notes.
+
+**Syntax:**
+
+```
+npx memindex import chats --from <tool> [--dir <folder>] [--since <ISO time>] [--until <ISO time>] [--dry-run] [--verbose]
+```
+
+**Parameters:**
+
+| Name | Type | Required | Default | Constraints |
+|---|---|---|---|---|
+| `--from` | string | Yes | None | `codex` (Codex CLI), `gemini` (Gemini CLI) or `claude-code`. `codex-cli` and `gemini-cli` are accepted. |
+| `--dir` | folder | No | The tool's own folder | Codex: `$CODEX_HOME/sessions`, else `~/.codex/sessions`. Gemini: `~/.gemini/tmp`. Claude Code: `~/.claude/projects`. |
+| `--since`, `--until` | ISO time | No | None | Only events inside the window; chats last written before `--since` are not read. |
+| `--dry-run` | flag | No | Off | Reads the chats, sends nothing, starts no worker. |
+| `--verbose` | flag | No | Off | With `--dry-run`, lists every prompt, tool use and summary it would send. |
+
+**Behavior:**
+
+1. Find the tool's chat files. Codex rollouts are `rollout-*.jsonl` under date folders; Gemini chats are `chats/session-*.json` with the work folder in the sibling `.project_root`. Codex has changed its file shape over time, so each kind of event is read from the richest shape the file has.
+2. Turn each chat into prompts, tool calls with their results, and the assistant's last message of each turn, then replay them as the tool's own hooks would (`UserPromptSubmit`, `PostToolUse`, `Stop`), filed under the tool's own name (`codex`, `gemini-cli`). Text the tool injects as if the user wrote it (project instructions, environment blocks) is left out.
+3. Chats are matched to what the worker already holds, by session and by prompt and tool-use ids, and a per-chat ledger remembers what was sent, so a second run, or a chat the tool's live hooks already captured, sends nothing twice. A chat whose file does not say which folder it was in is counted and skipped, never guessed.
+4. A dry run prints how many chats were read and how many have something new, how many prompts, tool uses and summaries would go to the note writer, and an estimate of what writing the notes costs. The estimate counts the text the writer reads (about four characters to a token), the writer's request wording for each tool use and summary, its standing instructions once per chat, and about 400 tokens written per note. It is priced only for models whose price is known (Claude Haiku 4.5, the default, at $1 in and $5 out per million tokens); for any other model it states the token counts instead. It is an estimate, not a quote.
+5. Only the local worker is supported: with the `server` runtime the command stops, because it cannot see what hosting already holds.
+
+**Output:** the lines above, then `Dry run. Nothing was sent.` or, for a real run, a reminder that the note writer works in the background.
+
+**Errors:** an unknown tool or bad time prints the usage and exits 1; a missing chats folder, a stopped worker, or a worker that cannot say what it holds stops the run with a message and exit 1. Run the same command again to carry on.
+
+**Side effects:** Sends hook events to the worker, which queues note writing with your configured provider, and writes a ledger file under `state/transcript-import/` in the data folder.
+
+**Security:** Chat text is other people's and the model's writing and may hold secrets you pasted into a chat; it goes through the same private-tag stripping and tool-skip settings as live capture, and it is sent to your note-writing provider.
+
+**Example:**
+
+```
+npx memindex import chats --from codex --since 2026-10-01T00:00:00Z --dry-run
+```
+
+**Related:** 5.22, 5.24.
 
 ### 5.23 export
 

@@ -91,6 +91,38 @@ describe('readRecentSaveFailures', () => {
   });
 });
 
+describe('paused notes', () => {
+  const paused: ReadinessProbe = { reachable: true, httpStatus: 200, body: { status: 'ready', lastSavedAt: NOW, notesPaused: true } };
+
+  it('is paused, not failing, when the worker says notes are off', () => {
+    const status = judgeMemoryStatus(paused, null);
+    expect(status.saving).toBe(false);
+    expect(status.paused).toBe(true);
+  });
+
+  it('stays paused even when older saves failed', () => {
+    expect(judgeMemoryStatus(paused, { count: 4, lastFailureAt: NOW - 1000 }).paused).toBe(true);
+  });
+
+  it('is still red when the worker is down, whatever the setting', () => {
+    expect(judgeMemoryStatus({ reachable: false }, null).paused).toBeUndefined();
+  });
+
+  it('says notes are paused in the status line, without the failure wording', () => {
+    const line = plain(renderStatusLine(judgeMemoryStatus(paused, null), NOW));
+    expect(line).toContain('memory: notes paused');
+    expect(line).toContain('(MEMINDEX_OBSERVER_ENABLED is false; search still works)');
+    expect(line).not.toContain('NOT SAVING');
+  });
+
+  it('tells the session start plainly, not as a failure', async () => {
+    const port = await fakeWorker(200, { status: 'ready', lastSavedAt: NOW, notesPaused: true });
+    const warning = await sessionStartSaveWarning(dataDirWithFailures(null), '127.0.0.1', port, NOW);
+    expect(warning).toContain('paused');
+    expect(warning).not.toContain('NOT saving');
+  });
+});
+
 describe('renderStatusLine', () => {
   it('prints "memory: saved N min ago" in green', () => {
     const line = renderStatusLine({ saving: true, lastSavedAt: NOW - 7 * 60_000 }, NOW);
