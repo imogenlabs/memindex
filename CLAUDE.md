@@ -28,7 +28,11 @@ npm test
 ```
 
 `typecheck` checks both the worker and viewer. `build` regenerates packaged
-artifacts in this checkout. Review generated changes alongside source changes.
+artifacts in this checkout. Do not commit the built bundles under `plugin/`
+(`plugin/scripts/*.cjs` and maps, `plugin/ui`, `plugin/sqlite`): after a merge to
+`main` the "Plugin bundles" workflow rebuilds and commits them, and CI refuses a
+pull request that changes them. Do not edit `CHANGELOG.md` either; add a
+`changes/<slug>.<kind>.md` file (see `changes/README.md`).
 Run tests from this root so `bunfig.toml` loads `tests/preload.ts`, which isolates
 test data and guards filesystem operations. Keep fixtures in disposable temporary
 directories; never point tests at an existing memory database.

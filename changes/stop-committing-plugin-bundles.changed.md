@@ -1,0 +1,1 @@
+Pull requests no longer carry the built files under `plugin/`. After each merge to `main` a workflow rebuilds them from the merged source and commits them, and CI refuses a pull request that changes them. Unreleased changelog entries are now one file each under `changes/`, assembled into `CHANGELOG.md` at release.

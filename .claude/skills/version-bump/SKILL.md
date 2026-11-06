@@ -28,6 +28,9 @@ If either check fails, stop: this skill applies only to this repository and pack
 4. Run `npm run typecheck`, `npm run build`, and the relevant tests from the
    repository root. Review regenerated manifests and packaged artifacts.
    Use a disposable data directory for any install or worker checks.
+   Do not stage the built bundles under `plugin/` (`node scripts/plugin-bundles.cjs paths`
+   lists them): the "Plugin bundles" workflow commits them after the merge.
+   Write the release section with `node scripts/changelog-fragments.cjs release X.Y.Z "Title"`.
 5. Audit the packed package with `node scripts/check-release-package.cjs <tarball>`
    and follow the current release checks in `.github/workflows/npm-publish.yml`.
 6. Stage only the reviewed files and prepare a commit and pull request with the

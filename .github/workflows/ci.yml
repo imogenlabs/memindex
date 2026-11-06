@@ -24,10 +24,23 @@ jobs:
           fi
 
       - uses: actions/checkout@v7
+        with:
+          # A pull request checks out its merge commit; HEAD^1 is the base tip, so HEAD^1..HEAD is the PR's own diff.
+          fetch-depth: 2
 
       - uses: actions/setup-node@v7
         with:
           node-version: '20'
+
+      - name: Pull requests carry source, not built plugin files or changelog edits
+        run: |
+          node scripts/plugin-bundles.cjs --self-test
+          node scripts/changelog-fragments.cjs --self-test
+          node scripts/changelog-fragments.cjs check
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            node scripts/plugin-bundles.cjs pr
+            node scripts/changelog-fragments.cjs pr
+          fi
 
       - name: Install Bun (worker runtime + test runner)
         run: |
@@ -36,9 +49,6 @@ jobs:
 
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
-
-      - name: Verify committed plugin bundles
-        run: bun test tests/infrastructure/version-consistency.test.ts tests/infrastructure/committed-plugin-bundles.test.ts
 
       - name: Old-name gate
         run: |
@@ -60,15 +70,11 @@ jobs:
       - name: Build (includes bundle-size guardrails)
         run: npm run build
 
-      - name: Committed plugin files match a fresh build
-        run: |
-          if [ -n "$(git status --porcelain -- plugin)" ]; then
-            echo "plugin/ differs from a fresh build of this commit. Run 'npm run build' and commit the result:" >&2
-            git status --short -- plugin >&2
-            git diff --stat -- plugin >&2
-            exit 1
-          fi
-          echo "plugin/ matches a fresh build"
+      - name: Fresh bundles pass the bundle and version checks
+        run: bun test tests/infrastructure/version-consistency.test.ts tests/infrastructure/committed-plugin-bundles.test.ts
+
+      - name: Committed plugin manifests and lockfile match a fresh build
+        run: node scripts/plugin-bundles.cjs other
 
       - name: Shipped content gate
         run: |

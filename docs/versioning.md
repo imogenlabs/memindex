@@ -44,11 +44,11 @@ Commits and pull request titles use Conventional Commits, as described in [CONTR
 
 ## 5. Making a release
 
-1. Confirm the checks on `main` pass.
-2. Set the new version in `package.json` and run `npm run build`, which updates the plugin manifests.
-3. Add a `## [X.Y.Z]` section to `CHANGELOG.md`. The release workflow refuses to publish a release without one; a pre-release does not need one.
+1. Confirm the checks on `main` pass and that the `Plugin bundles` workflow has committed its rebuild of the last merge.
+2. Set the new version in `package.json` and run `npm run build`, which updates the plugin manifests. Do not commit the built bundles; the workflow does.
+3. Run `node scripts/changelog-fragments.cjs release X.Y.Z "Title"`. It writes the `## [X.Y.Z]` section of `CHANGELOG.md` from `## [Unreleased]` and the files under `changes/`, and removes those files. The release workflow refuses to publish a release without the section, or while files remain in `changes/`; a pre-release needs neither.
 4. Commit with the title `chore(release): vX.Y.Z` and merge it.
-5. Tag the merge commit with `vX.Y.Z` and push the tag. The release workflow publishes the npm package, checks that the registry serves it, and then publishes the GitHub release with the changelog section as its notes. Do not create the GitHub release by hand.
+5. Wait for the `Plugin bundles` workflow to commit the rebuild of that merge. Then tag the commit it made (or any later commit) with `vX.Y.Z` and push the tag. The release workflow fails when the committed bundles differ from a fresh build. It then publishes the npm package, checks that the registry serves it, and publishes the GitHub release with the changelog section as its notes. Do not create the GitHub release by hand.
 
 ## 6. Support
 

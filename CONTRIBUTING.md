@@ -57,7 +57,8 @@ It states the [Developer Certificate of Origin](https://developercertificate.org
 
 - One pull request, one purpose.
 - Run `npm run typecheck`, `npm run build` and the tests before you push.
-- Commit the rebuilt files in `plugin/` when you change source. The continuous integration check fails when they differ from a fresh build.
+- Do not commit the built files in `plugin/` (the worker, MCP server and other `.cjs` bundles with their maps, `plugin/ui`, `plugin/sqlite`). CI builds and tests them from your source, and after your pull request merges a workflow rebuilds them on `main` and commits them. CI fails a pull request that changes them. Manifests, `plugin/package.json` and `plugin/bun.lock` are still committed by `npm run build`.
+- Do not edit `CHANGELOG.md`. Add one file under `changes/` named `<slug>.<kind>.md`; see `changes/README.md`. The release assembles them.
 - Do not add code comments. Put explanations in `docs/`.
 - A maintainer reviews every pull request. We squash-merge, and the title of the pull request becomes the commit message.
 

@@ -36,16 +36,25 @@ The workflow runs on every pull request and on every push to `main`.
 | clean-room dependency closure smoke | The package works with only the dependencies that it declares. |
 | agent-cost-report skill (Python) | The tests of the Python skill. |
 
+The first job also refuses a pull request that changes a built file under `plugin/` or edits `CHANGELOG.md`. See section 5.
+
 ## 4. Shard floors
 
 1. Each shard MUST run at least `min_tests` tests. The value is in the workflow file.
 2. A floor sits about 5% under the count that CI measured.
 3. A change that adds or removes test files moves the shard boundaries. Measure all four shards and reset the four floors together.
 
-## 5. Runners
+## 5. Built plugin files and the changelog
+
+1. The built files under `plugin/` have one writer: the `Plugin bundles` workflow (`.github/workflows/plugin-bundles.yml`). After each push to `main` it runs `npm ci` and `npm run build`, commits any change with `[skip ci]`, and runs the bundle tests on the result.
+2. A pull request MUST NOT change those files. `scripts/plugin-bundles.cjs pr` fails the pull request and names the files. The same script lists them (`paths`).
+3. The release workflow runs `scripts/plugin-bundles.cjs stale` and fails when the committed files differ from a fresh build, so a tag cannot ship stale bundles to marketplace installs.
+4. Unreleased changelog entries are files under `changes/`. `scripts/changelog-fragments.cjs pr` fails a pull request that edits `CHANGELOG.md` unless it is the release pull request.
+
+## 6. Runners
 
 Pull requests from forks MUST NOT run on the self-hosted runners.
 
-## 6. Source
+## 7. Source
 
-`.github/workflows/ci.yml`.
+`.github/workflows/ci.yml` and `.github/workflows/plugin-bundles.yml`.
