@@ -1136,7 +1136,6 @@ async function searchForStandby(
         [WORKER_STANDBY_ENV]: '1',
       }),
       process.platform,
-      remainingBudgetMs(deadlineAt) ?? undefined,
     );
   } catch (error: unknown) {
     return { kind: 'failed', reason: `it could not be launched (${error instanceof Error ? error.message : String(error)})` };
@@ -1420,7 +1419,6 @@ export async function ensureWorkerRunning(timeoutMs?: number): Promise<boolean> 
             MEMINDEX_WORKER_PORT: String(getWorkerPort()),
           }),
           process.platform,
-          remainingBudgetMs(deadlineAt) ?? undefined,
         );
         if (spawned === undefined) {
           return false;
@@ -1600,7 +1598,6 @@ async function ensureWorkerReadyWithin(timeoutMs: number): Promise<boolean> {
           MEMINDEX_WORKER_PORT: String(getWorkerPort()),
         }),
         process.platform,
-        Math.max(1, remainingMs()),
       );
       if (spawned === undefined) return false;
     }
