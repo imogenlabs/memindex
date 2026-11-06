@@ -5,7 +5,7 @@ import { paths } from './paths.js';
 import { parseJsonWithBom } from './atomic-json.js';
 import { SettingsDefaultsManager } from './SettingsDefaultsManager.js';
 import { hasAnthropicApiKey, hasAnthropicAuthToken } from './EnvManager.js';
-import { resolveClaudeCredentialProfile } from './oauth-token.js';
+import { readEnvOAuthToken, resolveClaudeCredentialProfile } from './oauth-token.js';
 import {
   CLAUDE_CLI_SETUP_RECHECK_COOLDOWN_MS,
   getDependencyStatus,
@@ -25,7 +25,7 @@ function claudeJsonHasSignedInAccount(claudeJsonFile: string): boolean {
 
 export function hasClaudeCredentials(): boolean {
   if (hasAnthropicApiKey() || hasAnthropicAuthToken()) return true;
-  if (process.env.CLAUDE_CODE_OAUTH_TOKEN) return true;
+  if (process.env.CLAUDE_CODE_OAUTH_TOKEN || readEnvOAuthToken().kind === 'present') return true;
   const settings = SettingsDefaultsManager.loadFromFile(paths.settings());
   const profile = resolveClaudeCredentialProfile(settings.MEMINDEX_CLAUDE_CONFIG_DIR);
   if (existsSync(join(profile.configDir, '.credentials.json'))) return true;

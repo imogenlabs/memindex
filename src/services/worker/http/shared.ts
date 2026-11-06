@@ -15,6 +15,7 @@ import { normalizePlatformSource } from '../../../shared/platform-source.js';
 import { PrivacyCheckValidator } from '../validation/PrivacyCheckValidator.js';
 import { captureEvent } from '../../telemetry/telemetry.js';
 import { classifySkillId, skillNameFromToolInput } from '../../telemetry/skill-id.js';
+import { isObserverEnabled, isSummaryDisabled } from '../../../shared/note-writer-switches.js';
 import { isRecursiveMemoryTool, isExplicitMemoryWrite } from '../../../shared/memory-retrieval-tools.js';
 
 export interface IngestContext {
@@ -132,6 +133,9 @@ export interface ObservationPayload {
 export async function ingestObservation(payload: ObservationPayload, handoff: IngestHandoff = {}): Promise<IngestResult> {
   if (isRecursiveMemoryTool(payload.toolName)) {
     return { ok: true, status: 'skipped', reason: 'memory_retrieval' };
+  }
+  if (!isObserverEnabled(SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH))) {
+    return { ok: true, status: 'skipped', reason: 'observer_disabled' };
   }
   const { sessionManager, dbManager, eventBroadcaster, ensureGeneratorRunning } = requireIngestContext();
 
@@ -308,6 +312,14 @@ export async function ingestSummarize(
 
   if (payload.agentId) {
     return { status: 'skipped', reason: 'subagent_context' };
+  }
+
+  const switches = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
+  if (!isObserverEnabled(switches)) {
+    return { status: 'skipped', reason: 'observer_disabled' };
+  }
+  if (isSummaryDisabled(switches)) {
+    return { status: 'skipped', reason: 'summary_disabled' };
   }
 
   const store = dbManager.getSessionStore();

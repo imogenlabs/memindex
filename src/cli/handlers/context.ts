@@ -26,6 +26,7 @@ import { currentBranch, mergeStateToken } from '../../shared/git-branch.js';
 import { endlessModePointer } from './endless-mode.js';
 import { sessionStartOfferLine } from '../../npx-cli/install/hosting-offer.js';
 import { probeHostFor, sessionStartSaveWarning } from '../../shared/save-status.js';
+import { parseProviderBySource } from '../../shared/note-writer-switches.js';
 import { DATA_DIR } from '../../shared/paths.js';
 
 async function renderSessionStartFromServer(
@@ -168,8 +169,10 @@ export const contextHandler: EventHandler = {
     }
 
     const fallbackSetting = String(settings.MEMINDEX_QUOTA_FALLBACK_PROVIDER ?? '').trim();
+    const providerMap = parseProviderBySource(settings.MEMINDEX_PROVIDER_BY_SOURCE);
     const usesClaudeCredentials = (settings.MEMINDEX_PROVIDER || 'claude') === 'claude'
-      || fallbackSetting === 'claude' || fallbackSetting === '';
+      || fallbackSetting === 'claude' || fallbackSetting === ''
+      || (providerMap.ok && Object.values(providerMap.map).includes('claude'));
     const staleReason = usesClaudeCredentials ? readStaleMarker() : null;
     if (staleReason) {
       const hint = `[memindex] Claude Code OAuth token is stale: ${staleReason}\nRun /login in Claude Code (or \`claude auth login\` in a terminal) to refresh it.`;
