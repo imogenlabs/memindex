@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFile
 import { join, relative } from 'path';
 import { createCliFixture } from './data-cli-fixture.js';
 import { SessionStore } from '../../src/services/sqlite/SessionStore.js';
+import { identityProofFor } from '../helpers/worker-identity.js';
 
 const SESSION = '11111111-2222-4333-8444-555555555555';
 const version = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version;
@@ -62,7 +63,7 @@ function recordingWorker(data: string, failReads = false, extraRoute?: (request:
     async fetch(request) {
       const path = new URL(request.url).pathname;
       if (request.method === 'POST') mutations.push(path);
-      if (path === '/api/health') return Response.json({ version });
+      if (path === '/api/health') return Response.json({ version, ...identityProofFor(request.url, data) });
       if (path === '/api/ready') return new Response('event: phase\ndata: {"phase":"ready"}\n\n', { headers: { 'Content-Type': 'text/event-stream' } });
       if (path === '/api/prompts') return failReads ? new Response('unavailable', { status: 503 }) : Response.json({ items: prompts, hasMore: false });
       if (path === '/api/tool-uses') return Response.json({ toolUses: events.filter(event => event.kind === 'observation').map(event => ({ tool_use_id: event.payload.toolUseId })) });
@@ -300,7 +301,8 @@ describe('cli memory data safety', () => {
       `import { MemoryIngestRoutes } from ${modulePath('src/services/worker/http/routes/MemoryIngestRoutes.ts')};`,
       `const store = new SessionStore(${JSON.stringify(join(fixture.data, 'memindex.db'))});`,
       'const app = express(); app.use(express.json());',
-      `app.get('/api/health', (_req, res) => res.json({version: ${JSON.stringify(version)}}));`,
+      `import { getOrCreateWorkerSecret, isWorkerChallenge, workerIdentityProof } from ${modulePath('src/shared/worker-auth.ts')};`,
+      `app.get('/api/health', (req, res) => { const challenge = req.query.challenge; res.json({ version: ${JSON.stringify(version)}, ...(isWorkerChallenge(challenge) ? { proof: workerIdentityProof(getOrCreateWorkerSecret(${JSON.stringify(fixture.data)}), challenge) } : {}) }); });`,
       `app.get('/api/ready', (_req, res) => res.type('text/event-stream').end('event: phase\\ndata: {"phase":"ready"}\\n\\n'));`,
       'new MemoryIngestRoutes({ getSessionStore: () => store, getChromaSync: () => null, getCloudSync: () => null }).setupRoutes(app);',
       `const server = app.listen(0, '127.0.0.1', () => console.log('PORT=' + server.address().port));`,

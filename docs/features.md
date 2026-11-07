@@ -339,7 +339,7 @@ Hook timeouts in milliseconds: health check 3000, API request 30000, session ini
 
 ### 5.2 Standby and promotion
 
-If a hook finds an older worker on the port, it starts the new bundle as a standby. The standby uses `MEMINDEX_WORKER_STANDBY=1` and a free loopback port. It answers `/api/health` with `standby:true`. It opens no database, no Chroma and no PID file.
+If a hook finds an older worker on the port, it starts the new bundle as a standby. Only a strictly newer plugin does this, by semver order (a pre-release ranks below its release). A hook whose plugin is older than the running worker, or whose version or the worker's cannot be read, keeps the running worker and logs that once per process. The standby uses `MEMINDEX_WORKER_STANDBY=1` and a free loopback port. It answers `/api/health` with `standby:true`. It opens no database, no Chroma and no PID file.
 
 When the standby is healthy, the older worker stops. The standby then takes the worker port through `POST /api/admin/promote`. The route returns HTTP 409 `not_standby` if the process is not a standby. A standby that is not promoted exits after 120 seconds. A failed attempt backs off for 10 minutes for that bundle. The data folder holds `worker-standby.json`, `worker-standby-attempt.json` and `worker-standby-failure.json`.
 
@@ -389,7 +389,7 @@ The background steps run in this order:
 
 | Route | Result |
 |---|---|
-| `GET /api/health` | `status` (`ok`, or `degraded` with HTTP 503 when the Redis queue is in error), `runtime`, `version`, `workerPath`, `uptime`, `managed`, `hasIpc`, `platform`, `pid`, `initialized`, `standby`, `mcpReady`, `ai`, `dependencies`, `rateLimits`, `queue`. |
+| `GET /api/health` | `status` (`ok`, or `degraded` with HTTP 503 when the Redis queue is in error), `runtime`, `version`, `workerPath`, `uptime`, `managed`, `hasIpc`, `platform`, `pid`, `initialized`, `standby`, `mcpReady`, `ai`, `dependencies`, `rateLimits`, `queue`. With `?challenge=<64 hex characters>`, also `proof`, which shows the worker holds the install secret (see [local-worker-security.md](local-worker-security.md)). |
 | `GET /api/readiness` | HTTP 200 `ready` or HTTP 503 `initializing`. |
 | `GET /api/ready` | An SSE stream of phases: `starting`, `db_ready`, `routes_ready`, `ready`, `failed`. It sends `: ping` every 2 seconds and ends at a final phase. Silence for 5 seconds means the worker is stuck. |
 | `GET /api/version` | The version. |

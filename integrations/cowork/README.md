@@ -6,7 +6,7 @@ Use the same hosted project in each agent to share what they learn.
 ## Connect your memory
 
 Install **memindex-cowork** from the MemIndex marketplace. Use the **mem-setup**
-skill to enter your MemIndex API key and the project ID from your welcome email.
+skill to enter your MemIndex API key and the project ID from your MemIndex account.
 The key needs permission to read memory and write events in that project.
 
 You can also edit the plugin's `config.json`:
@@ -14,7 +14,7 @@ You can also edit the plugin's `config.json`:
 ```json
 {
   "apiKey": "<your MemIndex API key>",
-  "projectId": "<project ID from your welcome email>"
+  "projectId": "<project ID from your MemIndex account>"
 }
 ```
 

@@ -19,9 +19,15 @@ describe('JSON null observation capture', () => {
       const data = process.env.MEMINDEX_DATA_DIR;
       mkdirSync(data, { recursive: true });
       const requests = [];
+      const identity = await import(pathToFileURL(join(process.env.SOURCE, 'src/shared/worker-auth.ts')).href);
       const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch(request) {
-        requests.push(new URL(request.url).pathname);
-        return new Response('{}', { headers: { 'content-type': 'application/json' } });
+        const url = new URL(request.url);
+        if (url.pathname !== '/api/health') requests.push(url.pathname);
+        const challenge = url.searchParams.get('challenge');
+        const body = url.pathname === '/api/health' && identity.isWorkerChallenge(challenge)
+          ? { proof: identity.workerIdentityProof(identity.getOrCreateWorkerSecret(data), challenge) }
+          : {};
+        return new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
       } });
       writeFileSync(join(data, 'settings.json'), JSON.stringify({
         MEMINDEX_RUNTIME: 'worker', MEMINDEX_WORKER_HOST: '127.0.0.1',

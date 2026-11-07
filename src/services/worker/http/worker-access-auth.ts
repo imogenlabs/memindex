@@ -6,15 +6,21 @@ import { isTrustedWorkerHost, logRateLimitedDenial, trustedWorkerHostnames, type
 
 const READ_METHODS = new Set(['GET', 'HEAD']);
 
-// Everything not listed here needs the install secret. These hold no memory: the two probes,
+// Everything not listed here needs the install secret. These hold no memory: the three probes,
 // the viewer pages and the restart page. Static files (scripts, styles, images) are open by
 // their extension; a route that returns data never ends in one.
-const OPEN_READ_PATHS = new Set(['/api/health', '/api/readiness', '/health', '/', '/tv', '/tv.html', '/restart']);
+const OPEN_READ_PATHS = new Set(['/api/health', '/api/readiness', '/api/ready', '/health', '/', '/tv', '/tv.html', '/restart']);
 const STATIC_FILE = /\.(?:js|mjs|css|map|html|svg|png|jpe?g|webp|gif|ico|woff2?|ttf|eot)$/;
 const API_PREFIXES = ['/api', '/v1', '/stream'];
 
 export const READ_REFUSED_MESSAGE =
   'Reading memory from the worker needs the install secret. If a tool of yours sent this request, restart it or run npx memindex update: versions before this one did not send it.';
+
+// Plugins before 1.4.0 never send the secret on a read. Their session-start hook shows a plain-text
+// answer as it is (and drops a JSON one), so it gets words that tell the person what to do.
+export const OLDER_SESSION_CONTEXT_MESSAGE =
+  'MemIndex cannot show past notes in this session: its plugin did not send the install secret that the running MemIndex worker needs. Plugins before 1.4.0 do not send it. Run npx memindex update, then start a new session.';
+const CONTEXT_INJECT_PATH = '/api/context/inject';
 
 export interface WorkerAccessAuthOptions {
   // A remote Observation TV carries its own read-only token instead of the install secret.
@@ -44,6 +50,7 @@ export function createWorkerAccessAuth(
     const actual = Buffer.from(req.header(WORKER_SECRET_HEADER) ?? '');
     return actual.length === expected.length && timingSafeEqual(actual, expected);
   };
+  let olderSessionLogged = false;
   return (req, res, next) => {
     const authenticated = hasSecret(req);
     res.locals.workerAuthenticated = authenticated;
@@ -55,6 +62,14 @@ export function createWorkerAccessAuth(
         return next();
       }
       logRateLimitedDenial('local-read', 'Refused a worker read without the install secret', { method: req.method, path: req.path });
+      if (!olderSessionLogged) {
+        olderSessionLogged = true;
+        logger.warn('SECURITY', 'A session asked to read memory without the install secret. MemIndex plugins before 1.4.0 do not send it: such a session still runs, but shows no past notes until it is updated (npx memindex update) and restarted. Logged once per worker.', { path: req.path });
+      }
+      if (canonicalPath(req.path) === CONTEXT_INJECT_PATH) {
+        res.status(401).type('text/plain').send(OLDER_SESSION_CONTEXT_MESSAGE);
+        return;
+      }
       res.status(401).json({ error: 'Unauthorized', message: READ_REFUSED_MESSAGE });
       return;
     }

@@ -1,4 +1,4 @@
-import { authenticatedViewerUrl } from '../../shared/worker-auth.js';
+import { authenticatedViewerUrl, verifiedViewerLink } from '../../shared/worker-auth.js';
 import { workerRestartUrl } from '../../shared/observer-health.js';
 import type { EventHandler, NormalizedHookInput, HookResult } from '../types.js';
 import {
@@ -39,12 +39,14 @@ export const userMessageHandler: EventHandler = {
 
     const output = typeof result === 'string' ? result : '';
     const tunnelHint = getViewerSshTunnelHint(port);
+    const viewerLink = await verifiedViewerLink(getViewerBaseUrl(port));
+    const restartLink = authenticatedViewerUrl(workerRestartUrl());
     const bannerText =
       "\n\n" + String.fromCodePoint(0x1F4DD) + " MemIndex Context Loaded\n\n" +
-      output.replace(workerRestartUrl(), authenticatedViewerUrl(workerRestartUrl())) +
+      output.replace(workerRestartUrl(), restartLink) +
       "\n\n" + String.fromCodePoint(0x1F4A1) + " Wrap any message with <private> ... </private> to prevent storing sensitive information.\n" +
       "\n" + String.fromCodePoint(0x1F4AC) + " Community https://discord.gg/QPnuBhjDsp" +
-      `\n` + String.fromCodePoint(0x1F4FA) + ` Watch live in browser ${authenticatedViewerUrl(getViewerBaseUrl(port))}\n` +
+      `\n` + String.fromCodePoint(0x1F4FA) + ` Watch live in browser ${viewerLink}\n` +
       (tunnelHint ? `   ${tunnelHint}\n` : '');
 
     return { exitCode: HOOK_EXIT_CODES.SUCCESS, systemMessage: bannerText };

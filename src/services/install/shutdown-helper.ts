@@ -1,6 +1,6 @@
 import { createConnection } from 'node:net';
 import { isConnectionRefusedError } from '../../shared/connection-errors.js';
-import { getOrCreateWorkerSecret, withWorkerAuth } from '../../shared/worker-auth.js';
+import { getOrCreateWorkerSecret, verifyWorkerIdentity, withWorkerAuth } from '../../shared/worker-auth.js';
 import { readOwnedWorkerPidInfo, verifyWorkerPidFileOwnership, type PidInfo } from '../../supervisor/process-registry.js';
 
 export type ShutdownBlocker =
@@ -19,6 +19,7 @@ export interface ShutdownProbes {
   isOwnedWorkerAlive: (worker: PidInfo) => boolean;
   probePort: (port: number, timeoutMs: number) => Promise<PortProbeResult>;
   readAnsweringWorkerPid: (port: number, timeoutMs: number) => Promise<number | null>;
+  provesIdentity?: (port: number, timeoutMs: number) => Promise<boolean>;
 }
 
 const SHUTDOWN_REQUEST_TIMEOUT_MS = 5000;
@@ -52,7 +53,12 @@ export async function readAnsweringWorkerPid(port: number, timeoutMs: number): P
   }
 }
 
+export function workerOnPortProvesIdentity(port: number, timeoutMs: number): Promise<boolean> {
+  return verifyWorkerIdentity(`http://127.0.0.1:${port}`, { timeoutMs }).catch(() => false);
+}
+
 const DEFAULT_PROBES: ShutdownProbes = {
+  provesIdentity: workerOnPortProvesIdentity,
   readOwnedWorker: () => readOwnedWorkerPidInfo(),
   isOwnedWorkerAlive: (worker) => verifyWorkerPidFileOwnership(worker),
   probePort: probeLoopbackPort,
@@ -73,8 +79,12 @@ export async function shutdownWorkerAndWait(
   const answeringPidBefore = ownedWorker ? null : await probes.readAnsweringWorkerPid(portNumber, HEALTH_PID_TIMEOUT_MS);
 
   let shutdownAccepted = false;
+  const provesIdentity = probes.provesIdentity ?? workerOnPortProvesIdentity;
   try {
     getOrCreateWorkerSecret();
+    if (!ownedWorker && !(await provesIdentity(portNumber, HEALTH_PID_TIMEOUT_MS))) {
+      throw Object.assign(new Error('The listener on the worker port did not prove it is this install\'s worker'), { code: 'EUNVERIFIED' });
+    }
     const response = await fetch(`http://127.0.0.1:${portNumber}/api/admin/shutdown`, withWorkerAuth({
       method: 'POST',
       signal: AbortSignal.timeout(SHUTDOWN_REQUEST_TIMEOUT_MS),

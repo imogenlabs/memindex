@@ -1,4 +1,13 @@
-import { withWorkerAuth } from './worker-auth.js';
+import {
+  WorkerIdentityError,
+  forgetVerifiedWorker,
+  healthUrlWithChallenge,
+  newWorkerChallenge,
+  recordVerifiedWorker,
+  verifyWorkerIdentity,
+  withWorkerAuth,
+  workerProofMatches,
+} from './worker-auth.js';
 import path from "path";
 import { randomUUID } from "crypto";
 import { readFileSync, existsSync, writeFileSync, renameSync, mkdirSync, readdirSync, statSync, unlinkSync } from "fs";
@@ -17,6 +26,7 @@ import { isPidAlive } from "../supervisor/process-registry.js";
 import { emitDiagnostic } from "./hook-io.js";
 import { captureCliEvent } from "../services/telemetry/cli-telemetry.js";
 import { checkVersionMatch, isPortInUse } from "../services/infrastructure/index.js";
+import { workerVersionChange } from "./version-order.js";
 import { classifyPortOccupancy } from "../services/infrastructure/HealthMonitor.js";
 import { UNBINDABLE_PORT_REMEDIATION } from "./connection-errors.js";
 import {
@@ -417,6 +427,7 @@ export function getSessionInitRequestTimeoutMs(): number {
 
 export function clearPortCache(): void {
   foreignWorkerDataDir = undefined;
+  forgetVerifiedWorker();
   cachedPort = null;
   cachedHost = null;
   cachedSettings = null;
@@ -446,10 +457,27 @@ export function buildWorkerUrl(apiPath: string): string {
 
 function isOpenWorkerPath(apiPath: string): boolean {
   const path = apiPath.split('?')[0].toLowerCase().replace(/\/+$/, '');
-  return path === '/api/health' || path === '/api/readiness';
+  return path === '/api/health' || path === '/api/readiness' || path === '/api/ready';
 }
 
-export function workerHttpRequest(
+let unverifiedWorkerLogged = false;
+
+export const UNVERIFIED_WORKER_MESSAGE =
+  'The program answering on the MemIndex worker port did not prove it holds this install\'s secret, so MemIndex sent it nothing. Notes wait in the hook spool until the real worker answers. If this keeps happening, run npx memindex doctor.';
+
+async function requireVerifiedWorker(timeoutMs: number): Promise<void> {
+  if (await verifyWorkerIdentity(buildWorkerUrl(''), { timeoutMs, fetchImpl: workerFetch })) return;
+  if (!unverifiedWorkerLogged) {
+    unverifiedWorkerLogged = true;
+    logger.warn('SECURITY', 'The listener on the worker port did not prove it is this install\'s worker; nothing was sent to it', {
+      port: getWorkerPort(),
+      host: getWorkerHost(),
+    });
+  }
+  throw new WorkerIdentityError(UNVERIFIED_WORKER_MESSAGE);
+}
+
+export async function workerHttpRequest(
   apiPath: string,
   options: {
     method?: string;
@@ -471,23 +499,42 @@ export function workerHttpRequest(
   }
 
   // Health and readiness answer without the secret, so a probe never hands it to whatever owns the port.
-  const authenticatedInit = isOpenWorkerPath(apiPath) ? init : withWorkerAuth(init);
-  if (options.idleTimeoutMs !== undefined && options.idleTimeoutMs > 0) {
-    return fetchWithIdleTimeout(url, authenticatedInit, {
-      idleTimeoutMs: options.idleTimeoutMs,
-      absoluteCapMs: options.timeoutMs,
-    }).then((result) => new Response(result.text.length > 0 ? result.text : null, {
-      status: result.status,
-      statusText: result.statusText,
-      headers: result.headers,
-    }));
-  }
+  const open = isOpenWorkerPath(apiPath);
+  const startedAt = Date.now();
+  const cappedTimeoutMs = options.idleTimeoutMs !== undefined && options.idleTimeoutMs > 0
+    ? options.timeoutMs
+    : options.timeoutMs ?? getWorkerApiRequestTimeoutMs();
+  const spentMs = (): number => Date.now() - startedAt;
+  const leftMs = (totalMs: number | undefined): number | undefined =>
+    totalMs === undefined || totalMs <= 0 ? totalMs : Math.max(1, totalMs - spentMs());
+  try {
+    if (!open) {
+      await requireVerifiedWorker(cappedTimeoutMs !== undefined && cappedTimeoutMs > 0
+        ? Math.min(HEALTH_CHECK_TIMEOUT_MS, cappedTimeoutMs)
+        : HEALTH_CHECK_TIMEOUT_MS);
+    }
+    const authenticatedInit = open ? init : withWorkerAuth(init);
+    if (options.idleTimeoutMs !== undefined && options.idleTimeoutMs > 0) {
+      const result = await fetchWithIdleTimeout(url, authenticatedInit, {
+        idleTimeoutMs: options.idleTimeoutMs,
+        absoluteCapMs: leftMs(options.timeoutMs),
+      });
+      return new Response(result.text.length > 0 ? result.text : null, {
+        status: result.status,
+        statusText: result.statusText,
+        headers: result.headers,
+      });
+    }
 
-  const timeoutMs = options.timeoutMs ?? getWorkerApiRequestTimeoutMs();
-  if (timeoutMs > 0) {
-    return fetchWithTimeout(url, authenticatedInit, timeoutMs);
+    const timeoutMs = leftMs(cappedTimeoutMs) ?? 0;
+    if (timeoutMs > 0) {
+      return await fetchWithTimeout(url, authenticatedInit, timeoutMs);
+    }
+    return await workerFetch(url, authenticatedInit);
+  } catch (error: unknown) {
+    if (!(error instanceof WorkerIdentityError)) forgetVerifiedWorker();
+    throw error;
   }
-  return workerFetch(url, authenticatedInit);
 }
 
 async function isWorkerHealthy(timeoutMs: number): Promise<boolean> {
@@ -684,7 +731,7 @@ function isAbsoluteCapTimeoutError(error: unknown): boolean {
 async function readWorkerReadyStream(budgetMs: number): Promise<ReadyStreamRead> {
   let stream: Awaited<ReturnType<typeof fetchStreamWithIdleTimeout>>;
   try {
-    stream = await fetchStreamWithIdleTimeout(buildWorkerUrl('/api/ready'), withWorkerAuth({ method: 'GET' }), {
+    stream = await fetchStreamWithIdleTimeout(buildWorkerUrl('/api/ready'), { method: 'GET' }, {
       idleTimeoutMs: READY_STREAM_IDLE_TIMEOUT_MS,
       absoluteCapMs: Math.max(1, budgetMs),
     });
@@ -1185,6 +1232,9 @@ async function waitForStandby(
 
 async function promoteStandby(record: WorkerStandbyRecord, timeoutMs: number): Promise<string | null> {
   try {
+    if (!(await verifyWorkerIdentity(standbyUrl(record.port, ''), { timeoutMs, fetchImpl: workerFetch }))) {
+      return 'the standby worker did not prove it holds this install\'s secret';
+    }
     const response = await fetchWithTimeout(standbyUrl(record.port, '/api/admin/promote'), withWorkerAuth({ method: 'POST' }), timeoutMs);
     if (response.ok) return null;
     const body = await response.json().catch(() => ({})) as { message?: unknown };
@@ -1274,6 +1324,8 @@ async function handOverToStandby(options: {
   }
 }
 
+let keptNewerWorkerLogged = false;
+
 export async function ensureWorkerRunning(timeoutMs?: number): Promise<boolean> {
   const deadlineAt = timeoutMs === undefined ? null : Date.now() + timeoutMs;
   const outOfBudget = (step: string): boolean => {
@@ -1346,6 +1398,22 @@ export async function ensureWorkerRunning(timeoutMs?: number): Promise<boolean> 
         version: workerVersion,
       });
     } else {
+      const change = workerVersion === null ? 'unreadable' : workerVersionChange(pluginVersion, workerVersion);
+      if (change !== 'upgrade') {
+        // Only a strictly newer plugin replaces the worker. An older session (one started before an
+        // update) used to swap the newer worker back out, cutting off notes being written.
+        if (!keptNewerWorkerLogged) {
+          keptNewerWorkerLogged = true;
+          logger.info('SYSTEM', change === 'plugin-older'
+            ? 'This plugin is older than the running worker, so the running worker stays; update this session (npx memindex update) to use the newer one'
+            : 'Could not tell which of the plugin and the running worker is newer, so the running worker stays', {
+            pluginVersion,
+            workerVersion,
+          });
+        }
+        if (outOfBudget('readiness wait')) return false;
+        return (await waitForWorkerReadiness(boundedByBudget(HOOK_READINESS_TIMEOUT_MS, deadlineAt))).outcome === 'ready';
+      }
       if (autostartDisabled) {
         logger.warn('SYSTEM', 'Worker version differs from the installed plugin; MEMINDEX_WORKER_AUTOSTART=false, so using it as is', {
           pluginVersion,
@@ -1533,8 +1601,10 @@ let foreignWorkerDataDir: string | null | undefined;
 async function readForeignWorkerDataDir(timeoutMs: number): Promise<string | null> {
   if (foreignWorkerDataDir !== undefined) return foreignWorkerDataDir;
   try {
-    const response = await workerHttpRequest('/api/health', { timeoutMs });
-    const body = await response.json() as { dataDir?: unknown };
+    const challenge = newWorkerChallenge();
+    const response = await fetchWithTimeout(healthUrlWithChallenge(buildWorkerUrl(''), challenge), { method: 'GET', redirect: 'error' }, timeoutMs);
+    const body = await response.json() as { dataDir?: unknown; proof?: unknown };
+    if (workerProofMatches(body.proof, challenge)) recordVerifiedWorker(buildWorkerUrl(''));
     foreignWorkerDataDir = matchWorkerDataDir(body.dataDir, resolveDataDir()) === 'foreign' ? String(body.dataDir) : null;
   } catch (error: unknown) {
     logger.debug('SYSTEM', 'Could not read the worker data folder; treating the worker as ours', {
@@ -1811,6 +1881,7 @@ function buildWorkerOutageNotice(consecutiveFailures: number): string {
 }
 
 export function isWorkerUnavailableError(error: unknown): boolean {
+  if (error instanceof WorkerIdentityError) return true;
   const message = error instanceof Error ? error.message : String(error);
   const lower = message.toLowerCase();
 
@@ -2003,6 +2074,10 @@ export async function executeWithWorkerFallback<T = unknown>(
   try {
     response = await workerHttpRequest(url, init);
   } catch (error) {
+    if (error instanceof WorkerIdentityError) {
+      await recordWorkerUnreachable();
+      return { continue: true, reason: 'worker_unverified', [WORKER_FALLBACK_BRAND]: true };
+    }
     if (!boundedStartup) throw error;
     logger.debug('SYSTEM', 'Worker unavailable for best-effort hook call', {
       error: error instanceof Error ? error.message : String(error),

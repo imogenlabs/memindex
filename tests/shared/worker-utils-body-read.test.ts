@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'bun:test';
 import '../../src/shared/paths.js';
 import { executeWithWorkerFallback, isWorkerFallback } from '../../src/shared/worker-utils.js';
+import { identityProofFor } from '../helpers/worker-identity.js';
 
 const originalFetch = global.fetch;
 
@@ -14,6 +15,9 @@ describe('executeWithWorkerFallback body read (#3161)', () => {
       const url = input instanceof Request ? input.url : String(input);
       if (url.endsWith('/api/readiness')) {
         return new Response('{"status":"ready"}', { status: 200 });
+      }
+      if (new URL(url).pathname === '/api/health') {
+        return new Response(JSON.stringify({ status: 'ok', ...identityProofFor(url) }), { status: 200 });
       }
       const bodyThatDiesMidRead = new ReadableStream({
         start(controller) {

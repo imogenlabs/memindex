@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { constants, openSync, closeSync, readFileSync, writeFileSync, fstatSync, fchmodSync, fsyncSync, linkSync, unlinkSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { resolveDataDir } from './paths.js';
@@ -6,6 +6,18 @@ import { resolveDataDir } from './paths.js';
 export const WORKER_SECRET_HEADER = 'X-Memindex-Secret';
 const SECRET_NAME = 'worker-secret';
 const SECRET_PATTERN = /^[a-f0-9]{64}$/;
+const CHALLENGE_PATTERN = /^[a-f0-9]{64}$/;
+const IDENTITY_LABEL = 'memindex-worker-identity:';
+export const WORKER_CHALLENGE_PARAM = 'challenge';
+export const VERIFIED_WORKER_TTL_MS = 1_000;
+const LOOPBACK_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
+
+export class WorkerIdentityError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'WorkerIdentityError';
+  }
+}
 
 export function readWorkerSecret(dataDir = resolveDataDir()): string {
   const fd = openSync(join(dataDir, SECRET_NAME), constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
@@ -69,8 +81,92 @@ export function withWorkerAuth(init: RequestInit, dataDir = resolveDataDir()): R
   return { ...init, headers, redirect: 'error' };
 }
 
+export function newWorkerChallenge(): string {
+  return randomBytes(32).toString('hex');
+}
+
+export function isWorkerChallenge(value: unknown): value is string {
+  return typeof value === 'string' && CHALLENGE_PATTERN.test(value);
+}
+
+export function workerIdentityProof(secret: string, challenge: string): string {
+  return createHmac('sha256', secret).update(IDENTITY_LABEL + challenge).digest('hex');
+}
+
+export function workerProofMatches(proof: unknown, challenge: string, dataDir = resolveDataDir()): boolean {
+  if (typeof proof !== 'string' || !CHALLENGE_PATTERN.test(proof) || !isWorkerChallenge(challenge)) return false;
+  let secret: string;
+  try {
+    secret = readWorkerSecret(dataDir);
+  } catch {
+    return false;
+  }
+  const expected = Buffer.from(workerIdentityProof(secret, challenge));
+  const actual = Buffer.from(proof);
+  return actual.length === expected.length && timingSafeEqual(actual, expected);
+}
+
+function originOf(url: string): string | null {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return null;
+  }
+}
+
+const verifiedWorkers = new Map<string, { dataDir: string; at: number }>();
+
+export function recordVerifiedWorker(url: string, dataDir = resolveDataDir(), now = Date.now()): void {
+  const origin = originOf(url);
+  if (origin !== null) verifiedWorkers.set(origin, { dataDir, at: now });
+}
+
+export function forgetVerifiedWorker(): void {
+  verifiedWorkers.clear();
+}
+
+export function isVerifiedWorker(url: string, dataDir = resolveDataDir(), now = Date.now()): boolean {
+  const origin = originOf(url);
+  const verified = origin === null ? undefined : verifiedWorkers.get(origin);
+  return verified !== undefined && verified.dataDir === dataDir && now - verified.at < VERIFIED_WORKER_TTL_MS;
+}
+
+export function healthUrlWithChallenge(baseUrl: string, challenge: string): string {
+  const url = new URL('/api/health', baseUrl);
+  url.searchParams.set(WORKER_CHALLENGE_PARAM, challenge);
+  return url.toString();
+}
+
+export interface VerifyWorkerIdentityOptions {
+  timeoutMs?: number;
+  dataDir?: string;
+  fetchImpl?: (url: string, init: RequestInit) => Promise<Response>;
+}
+
+export async function verifyWorkerIdentity(baseUrl: string, options: VerifyWorkerIdentityOptions = {}): Promise<boolean> {
+  const dataDir = options.dataDir ?? resolveDataDir();
+  if (isVerifiedWorker(baseUrl, dataDir)) return true;
+  const challenge = newWorkerChallenge();
+  const fetchImpl = options.fetchImpl ?? ((url: string, init: RequestInit) => fetch(url, init));
+  const response = await fetchImpl(healthUrlWithChallenge(baseUrl, challenge), {
+    method: 'GET',
+    redirect: 'error',
+    signal: AbortSignal.timeout(Math.max(1, options.timeoutMs ?? 2000)),
+  });
+  let body: unknown = null;
+  try {
+    body = await response.json();
+  } catch {
+  }
+  const proof = typeof body === 'object' && body !== null ? (body as { proof?: unknown }).proof : undefined;
+  if (!workerProofMatches(proof, challenge, dataDir)) return false;
+  recordVerifiedWorker(baseUrl, dataDir);
+  return true;
+}
+
 export function authenticatedViewerUrl(url: string, dataDir = resolveDataDir()): string {
-  const parsed = new URL(url);
+  const parsed = verifiedViewerUrl(new URL(url), dataDir);
+  if (parsed === null) return url;
   const fragment = new URLSearchParams(parsed.hash.slice(1));
   try {
     fragment.set('worker-secret', readWorkerSecret(dataDir));
@@ -80,4 +176,28 @@ export function authenticatedViewerUrl(url: string, dataDir = resolveDataDir()):
   }
   parsed.hash = fragment.toString();
   return parsed.toString();
+}
+
+export async function verifiedViewerLink(url: string, dataDir = resolveDataDir(), timeoutMs = 300): Promise<string> {
+  const viewer = new URL(url);
+  if (verifiedViewerUrl(viewer, dataDir) === null) {
+    const target = LOOPBACK_HOSTNAMES.has(viewer.hostname) ? `${viewer.protocol}//127.0.0.1:${viewer.port}` : viewer.origin;
+    await verifyWorkerIdentity(target, { dataDir, timeoutMs }).catch(() => false);
+  }
+  return authenticatedViewerUrl(url, dataDir);
+}
+
+function verifiedViewerUrl(viewer: URL, dataDir: string, now = Date.now()): URL | null {
+  if (isVerifiedWorker(viewer.toString(), dataDir, now)) return viewer;
+  if (!LOOPBACK_HOSTNAMES.has(viewer.hostname)) return null;
+  for (const origin of verifiedWorkers.keys()) {
+    const worker = new URL(origin);
+    if (worker.protocol === viewer.protocol && worker.port === viewer.port && LOOPBACK_HOSTNAMES.has(worker.hostname)
+        && isVerifiedWorker(origin, dataDir, now)) {
+      const pinned = new URL(viewer.toString());
+      pinned.hostname = worker.hostname;
+      return pinned;
+    }
+  }
+  return null;
 }
