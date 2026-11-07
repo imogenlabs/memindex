@@ -5,7 +5,7 @@ import { join } from 'path';
 import { describeInstallChoices, wantsNoPrompts, workerNotReadyMessage } from '../../src/npx-cli/install/agent-install.js';
 import { describeWorkerJson, describeWorkerOutput } from '../../src/npx-cli/commands/runtime.js';
 import { finishWithExitCode } from '../../src/npx-cli/utils/exit.js';
-import { runViewerCommand, viewerLinks } from '../../src/npx-cli/commands/viewer.js';
+import { openInBrowser, runViewerCommand, viewerLinks } from '../../src/npx-cli/commands/viewer.js';
 
 const root = join(import.meta.dir, '..', '..');
 const source = (relative: string) => readFileSync(join(root, relative), 'utf-8');
@@ -112,13 +112,31 @@ describe('start, stop, restart and status speak plainly (AC4)', () => {
 
   it('gives machine-readable output behind --json', () => {
     const ready = '{"continue":true,"status":"ready","suppressOutput":true}';
-    expect(describeWorkerJson('start', 0, ready + '\n')).toBe(ready);
-    expect(JSON.parse(describeWorkerJson('status', 0, 'Worker is running\n  PID: 4242\n  Port: 38777\n  Version: 1.4.0\n')))
+    expect(describeWorkerJson('start', 0, ready + '\n')).toEqual({ text: ready, exitCode: 0 });
+    expect(JSON.parse(describeWorkerJson('status', 0, 'Worker is running\n  PID: 4242\n  Port: 38777\n  Version: 1.4.0\n').text))
       .toEqual({ running: true, pid: 4242, port: 38777, version: '1.4.0' });
-    expect(JSON.parse(describeWorkerJson('status', 0, 'Worker is not running\n'))).toEqual({ running: false });
-    expect(JSON.parse(describeWorkerJson('stop', 0, ''))).toEqual({ stopped: true });
-    expect(JSON.parse(describeWorkerJson('restart', 0, 'Worker restart verified (pid: 1, version: 1.4.0)'))).toEqual({ restarted: true, version: '1.4.0' });
+    expect(JSON.parse(describeWorkerJson('status', 0, 'Worker is not running\n').text)).toEqual({ running: false });
+    expect(JSON.parse(describeWorkerJson('stop', 0, '').text)).toEqual({ stopped: true });
+    expect(JSON.parse(describeWorkerJson('restart', 0, 'Worker restart verified (pid: 1, version: 1.4.0)').text)).toEqual({ restarted: true, version: '1.4.0' });
     expect(source('src/npx-cli/index.ts')).toContain('runStartCommand(args.slice(1))');
+  });
+
+  it('never falls back to raw text under --json', () => {
+    const busy = describeWorkerJson('status', 0, 'Worker port 38777 is in use but health is unreachable (worker may be wedged or still booting)\n');
+    expect(JSON.parse(busy.text)).toMatchObject({ running: false, portInUse: true });
+    const unknown = describeWorkerJson('status', 0, 'something odd\n');
+    expect(JSON.parse(unknown.text)).toEqual({ ok: false, message: 'something odd' });
+    expect(unknown.exitCode).toBe(1);
+    const failedStop = describeWorkerJson('stop', 2, 'boom');
+    expect(JSON.parse(failedStop.text)).toEqual({ ok: false, message: 'boom' });
+    expect(failedStop.exitCode).toBe(2);
+    const silent = describeWorkerJson('restart', 3, '');
+    expect(JSON.parse(silent.text).ok).toBe(false);
+    expect(silent.exitCode).toBe(3);
+    const startFail = describeWorkerJson('start', 0, '{"continue":true,"status":"error","message":"nope"}');
+    expect(JSON.parse(startFail.text).status).toBe('error');
+    expect(startFail.exitCode).toBe(1);
+    expect(JSON.parse(describeWorkerJson('start', 0, 'garbage').text).ok).toBe(false);
   });
 });
 
@@ -149,5 +167,31 @@ describe('the viewer link keeps its secret out of the install output (AC5)', () 
   it('the address never carries a secret', () => {
     expect(viewerLinks().address).not.toContain('worker-secret');
     expect(viewerLinks().fullLink.startsWith(viewerLinks().address)).toBe(true);
+  });
+});
+
+describe('the viewer opener is judged by its exit (AC5)', () => {
+  const node = process.execPath;
+  it('reports failure for an opener that exits non-zero', async () => {
+    expect(await openInBrowser('http://x', 1500, { command: node, args: ['-e', 'process.exit(1)'] })).toBe(false);
+  });
+
+  it('reports failure for an opener that does not exist', async () => {
+    expect(await openInBrowser('http://x', 1500, { command: 'memindex-no-such-opener', args: [] })).toBe(false);
+  });
+
+  it('reports success when the opener exits 0', async () => {
+    expect(await openInBrowser('http://x', 1500, { command: node, args: ['-e', 'process.exit(0)'] })).toBe(true);
+  });
+
+  it('counts an opener still running after the wait as success', async () => {
+    expect(await openInBrowser('http://x', 100, { command: node, args: ['-e', 'setTimeout(() => {}, 3000)'] })).toBe(true);
+  });
+
+  it('waits for the exit instead of trusting the spawn', () => {
+    const viewer = source('src/npx-cli/commands/viewer.ts');
+    expect(viewer).not.toContain("child.once('spawn'");
+    expect(viewer).toContain("child.once('exit'");
+    expect(viewer).toContain('resolve(code === 0)');
   });
 });

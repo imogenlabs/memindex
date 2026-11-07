@@ -138,17 +138,21 @@ export function describeWorkerOutput(command: WorkerCommand, childExitCode: numb
   return { text: trimmed, exitCode: childExitCode };
 }
 
-export function describeWorkerJson(command: WorkerCommand, childExitCode: number, stdout: string): string {
+export function describeWorkerJson(command: WorkerCommand, childExitCode: number, stdout: string): WorkerCommandResult {
   const trimmed = stdout.trim();
+  const json = (value: Record<string, unknown>, exitCode = childExitCode): WorkerCommandResult => ({ text: JSON.stringify(value), exitCode });
   switch (command) {
-    case 'start':
-      return trimmed;
+    case 'start': {
+      const reply = firstJsonObject(stdout);
+      if (reply) return { text: JSON.stringify(reply), exitCode: reply.status === 'error' ? 1 : childExitCode };
+      break;
+    }
     case 'stop':
-      if (childExitCode === 0) return JSON.stringify({ stopped: true });
+      if (childExitCode === 0) return json({ stopped: true });
       break;
     case 'restart': {
       const version = trimmed.match(/Worker restart verified \(pid: [^,]+, version: ([^)]+)\)/)?.[1];
-      if (childExitCode === 0) return JSON.stringify({ restarted: true, ...(version ? { version } : {}) });
+      if (childExitCode === 0) return json({ restarted: true, ...(version ? { version } : {}) });
       break;
     }
     case 'status': {
@@ -156,18 +160,21 @@ export function describeWorkerJson(command: WorkerCommand, childExitCode: number
         const pid = Number(statusField(trimmed, 'PID'));
         const port = Number(statusField(trimmed, 'Port'));
         const version = statusField(trimmed, 'Version');
-        return JSON.stringify({
+        return json({
           running: true,
           ...(Number.isFinite(pid) ? { pid } : {}),
           ...(Number.isFinite(port) ? { port } : {}),
           ...(version ? { version } : {}),
         });
       }
-      if (/^Worker is not running/m.test(trimmed)) return JSON.stringify({ running: false });
+      if (/^Worker is not running/m.test(trimmed)) return json({ running: false });
+      if (/^Worker port \d+ is in use/m.test(trimmed)) {
+        return json({ running: false, portInUse: true, message: trimmed.split(/\r?\n/)[0] });
+      }
       break;
     }
   }
-  return trimmed;
+  return json({ ok: false, message: trimmed || `${command} failed with exit code ${childExitCode}` }, childExitCode === 0 ? 1 : childExitCode);
 }
 
 function spawnWorkerCommand(command: WorkerCommand, json: boolean): void {
@@ -195,9 +202,9 @@ function spawnWorkerCommand(command: WorkerCommand, json: boolean): void {
   });
   child.on('close', (exitCode) => {
     if (json) {
-      const text = describeWorkerJson(command, exitCode ?? 0, stdout);
-      if (text) console.log(text);
-      process.exit(exitCode ?? 0);
+      const result = describeWorkerJson(command, exitCode ?? 0, stdout);
+      console.log(result.text);
+      process.exit(result.exitCode);
     }
     const result = describeWorkerOutput(command, exitCode ?? 0, stdout);
     if (result.text) (result.exitCode === 0 ? console.log : console.error)(result.text);
