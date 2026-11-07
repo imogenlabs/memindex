@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, mock } from 'bun:test';
 import { CodexProvider } from '../../src/services/worker/CodexProvider.js';
 import { SessionManager } from '../../src/services/worker/SessionManager.js';
 import { observationMetadata, boundObservationPrompt } from '../../src/services/worker/codex-observation-batch.js';
-import { buildObservationPrompt, buildObservationPromptParts, renderObservationPrompt } from '../../src/sdk/prompts.js';
+import { buildObservationPrompt, buildObservationPromptParts, neutralizeFramingTags, renderObservationPrompt } from '../../src/sdk/prompts.js';
 import { ClassifiedProviderError } from '../../src/services/worker/provider-errors.js';
 import { SettingsDefaultsManager } from '../../src/shared/SettingsDefaultsManager.js';
 import type { PendingMessage, PendingMessageWithId } from '../../src/services/worker-types.js';
@@ -74,7 +74,8 @@ describe('Codex observation batching', () => {
         const realPrompt = buildObservationPrompt(obs);
         expect(renderObservationPrompt(parts)).toBe(realPrompt);
         expect(realPrompt.length).toBeGreaterThan(4000);
-        expect(realPrompt).toContain(tags.replaceAll('\n', '\\n'));
+        expect(realPrompt).toContain(neutralizeFramingTags(tags).replaceAll('\n', '\\n'));
+        expect(realPrompt.split('</observed_from_primary_session>').length).toBe(2);
         const metadata = observationMetadata(first);
         const bounded = boundObservationPrompt(parts, 4000, metadata);
         expect(bounded.length).toBeLessThanOrEqual(4000);

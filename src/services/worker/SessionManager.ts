@@ -1,5 +1,6 @@
 import { DatabaseManager } from './DatabaseManager.js';
 import { logger } from '../../utils/logger.js';
+import { stripMemoryTags } from '../../utils/tag-stripping.js';
 import { redactForLog } from '../../utils/redaction.js';
 import type { ActiveSession, PendingMessage, PendingMessageWithId, ObservationData } from '../worker-types.js';
 import { SessionMessageBuffer, type SummaryOutcome } from './SessionMessageBuffer.js';
@@ -257,6 +258,7 @@ export class SessionManager {
     currentProject?: string,
   ): ActiveSession {
     const suppliedProject = currentProject && currentProject !== 'unknown' ? currentProject : undefined;
+    currentUserPrompt = currentUserPrompt ? stripMemoryTags(currentUserPrompt).trim() || undefined : undefined;
 
     logger.debug('SESSION', 'initializeSession called', {
       sessionDbId,
@@ -329,13 +331,15 @@ export class SessionManager {
       });
     }
 
-    const latestPromptText = currentUserPrompt
+    const storedLatestPrompt = currentUserPrompt
       ? null
       : this.dbManager.getSessionStore().getLatestPromptTextFromUserPrompts(
           dbSession.content_session_id,
           sessionDbId,
         );
-    const userPrompt = currentUserPrompt || latestPromptText || dbSession.user_prompt;
+    const latestPromptText = storedLatestPrompt ? stripMemoryTags(storedLatestPrompt).trim() || null : null;
+    const storedSessionPrompt = dbSession.user_prompt == null ? dbSession.user_prompt : stripMemoryTags(dbSession.user_prompt).trim();
+    const userPrompt = currentUserPrompt || latestPromptText || storedSessionPrompt;
 
     if (!currentUserPrompt) {
       logger.debug('SESSION', latestPromptText
@@ -344,7 +348,7 @@ export class SessionManager {
         sessionDbId,
         promptNumber,
         latestPrompt: latestPromptText?.substring(0, 80) ?? '',
-        dbPrompt: dbSession.user_prompt?.substring(0, 80) ?? ''
+        dbPrompt: storedSessionPrompt?.substring(0, 80) ?? ''
       });
     } else {
       logger.debug('SESSION', 'Initializing session with fresh userPrompt', {
