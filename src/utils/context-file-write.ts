@@ -1,5 +1,5 @@
 import { randomBytes } from 'crypto';
-import { closeSync, constants, lstatSync, openSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'fs';
+import { closeSync, constants, fchmodSync, fstatSync, lstatSync, openSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'fs';
 import path from 'path';
 import { logger } from './logger.js';
 
@@ -7,19 +7,26 @@ export type ContextFileSkip = 'not-a-plain-file' | 'outside-root';
 
 function isInside(child: string, root: string): boolean {
   const relative = path.relative(root, child);
-  return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
+  return relative === '' || (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
 }
 
-export function readPlainFileOrSkip(target: string): { content: string } | { skip: ContextFileSkip } {
-  let stat;
+export function readPlainFileOrSkip(target: string): { content: string; mode: number | null } | { skip: ContextFileSkip } {
+  let fd: number | undefined;
   try {
-    stat = lstatSync(target);
+    const checked = lstatSync(target);
+    if (!checked.isFile()) return { skip: 'not-a-plain-file' };
+    fd = openSync(target, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+    const opened = fstatSync(fd);
+    if (!opened.isFile() || opened.dev !== checked.dev || opened.ino !== checked.ino) return { skip: 'not-a-plain-file' };
+    return { content: readFileSync(fd, 'utf-8'), mode: opened.mode & 0o777 };
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { content: '' };
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT') return { content: '', mode: null };
+    if (code === 'ELOOP') return { skip: 'not-a-plain-file' };
     throw error;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
   }
-  if (!stat.isFile()) return { skip: 'not-a-plain-file' };
-  return { content: readFileSync(target, 'utf-8') };
 }
 
 export function writeContextFile(
@@ -39,8 +46,9 @@ export function writeContextFile(
     return existing.skip;
   }
   const temporary = path.join(folderPath, `.${filename}.${randomBytes(8).toString('hex')}.tmp`);
-  const fd = openSync(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0), 0o644);
+  const fd = openSync(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0), existing.mode ?? 0o644);
   try {
+    if (existing.mode !== null) fchmodSync(fd, existing.mode);
     writeFileSync(fd, render(existing.content));
   } finally {
     closeSync(fd);

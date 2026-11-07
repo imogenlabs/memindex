@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { writeClaudeMdToFolder } from '../../src/utils/claude-md-utils.js';
@@ -49,6 +49,22 @@ describe('writing CLAUDE.md never follows a link the repository planted', () => 
 
     expect(writeContextFile(join(repo, 'linked'), 'CLAUDE.md', () => 'x', repo)).toBe('outside-root');
     expect(existsSync(join(elsewhere, 'CLAUDE.md'))).toBe(false);
+  });
+
+  it('keeps the permissions of a CLAUDE.md it replaces', () => {
+    const target = join(repo, 'src', 'CLAUDE.md');
+    writeFileSync(target, 'mine');
+    chmodSync(target, 0o600);
+
+    expect(writeContextFile(join(repo, 'src'), 'CLAUDE.md', existing => `${existing} and more`, repo)).toBeNull();
+
+    expect(statSync(target).mode & 0o777).toBe(0o600);
+    expect(readFileSync(target, 'utf8')).toBe('mine and more');
+  });
+
+  it('still writes in a project folder whose name starts with two dots', () => {
+    mkdirSync(join(repo, '..cache'));
+    expect(writeContextFile(join(repo, '..cache'), 'CLAUDE.md', () => 'x', repo)).toBeNull();
   });
 
   it('leaves no temporary file behind', () => {
