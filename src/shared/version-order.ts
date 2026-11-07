@@ -12,9 +12,12 @@ interface ParsedVersion {
 function parse(version: string): ParsedVersion | null {
   const match = SEMVER.exec(version.trim());
   if (!match) return null;
+  const pre = match[4] === undefined ? [] : match[4].split('.');
+  // Semver forbids a leading zero on a numeric pre-release part (1.5.0-01).
+  if (pre.some(id => id.length > 1 && id.startsWith('0') && NUMERIC.test(id))) return null;
   return {
     core: [Number(match[1]), Number(match[2]), Number(match[3])],
-    pre: match[4] === undefined ? [] : match[4].split('.'),
+    pre,
   };
 }
 

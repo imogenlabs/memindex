@@ -21,6 +21,8 @@ describe('compareReleaseVersions', () => {
     expect(compareReleaseVersions('1.4.0-alpha', '1.4.0-alpha.1')).toBeLessThan(0);
     expect(compareReleaseVersions('1.4.0-1', '1.4.0-alpha')).toBeLessThan(0);
     expect(compareReleaseVersions('1.4.0-rc.1', '1.4.0-rc.1')).toBe(0);
+    expect(compareReleaseVersions('1.4.0-0', '1.4.0-1')).toBeLessThan(0);
+    expect(compareReleaseVersions('1.4.0-0a', '1.4.0-1')).toBeGreaterThan(0);
   });
 
   it('ignores build metadata and a leading v', () => {
@@ -29,7 +31,7 @@ describe('compareReleaseVersions', () => {
   });
 
   it('gives no answer for a version it cannot read', () => {
-    for (const garbage of ['', 'unknown', 'dev', '1.4', '1.4.0.1', '1.x.0', '01.4.0', '1.4.0-', '1.4.0-beta..1', 'latest']) {
+    for (const garbage of ['', 'unknown', 'dev', '1.4', '1.4.0.1', '1.x.0', '01.4.0', '1.4.0-', '1.4.0-beta..1', '1.4.0-01', '1.4.0-beta.007', 'latest']) {
       expect({ garbage, result: compareReleaseVersions(garbage, '1.4.0') }).toEqual({ garbage, result: null });
       expect({ garbage, result: compareReleaseVersions('1.4.0', garbage) }).toEqual({ garbage, result: null });
     }
@@ -58,5 +60,6 @@ describe('workerVersionChange', () => {
     expect(workerVersionChange('not-a-version', '1.4.0')).toBe('unreadable');
     expect(workerVersionChange('1.4.0', 'dev')).toBe('unreadable');
     expect(workerVersionChange('unknown', '1.4.0')).toBe('unreadable');
+    expect(workerVersionChange('1.5.0-01', '1.4.0')).toBe('unreadable');
   });
 });
