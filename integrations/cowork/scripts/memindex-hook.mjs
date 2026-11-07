@@ -77,7 +77,7 @@ const SECRET_PATTERNS = [
   /\bAIza[0-9A-Za-z_-]{35}\b/g,
   /\bnpm_[A-Za-z0-9]{36}\b/g
 ];
-const KEYVALUE_RE = /((?:api[_-]?key|apikey|access[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|auth[_-]?token|token|credentials?|private[_-]?key)(?:\\?["'])?[ \t]*[:=][ \t]*(?:\\?["'])?)(?!\[memindex-redacted\])[^\n\r"'`,;&\\]+/gi;
+const KEYVALUE_RE = /((?:api[_-]?key|apikey|access[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|auth[_-]?token|token|credentials?|private[_-]?key)(?:\\?["'])?[ \t]*[:=][ \t]*(?:\\?["'])?)(?!\[memindex-redacted\])(?:[^\n\r"'`,;&\\]|\\(?!["']))+/gi;
 const SECRET_KEY_NAME_RE = /(?:api[_-]?key|apikey|access[_-]?key|secret|password|passwd|pwd|token|credentials?|private[_-]?key)$/i;
 const COOKIE_RE = /\b((?:set-)?cookie|(?:proxy-)?authorization)(["']?\s*[:=]\s*["']?)(?!\[memindex-redacted\])[^\n\r"']{4,}/gi;
 const URI_RE = /\b([A-Za-z][A-Za-z0-9+.-]*:\/\/)([^\s"'`]+)/g;

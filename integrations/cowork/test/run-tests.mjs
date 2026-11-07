@@ -188,6 +188,14 @@ const ing2q = received.find(r => r.body?.payload?.tool_use_id === 'tu_2q');
 const sent2q = JSON.stringify(ing2q?.body.payload ?? {});
 check('quoted secrets in object tool payloads redacted', !!ing2q && !/S3cretQ|5ecretQ/.test(sent2q), sent2q);
 check('object payload keeps ordinary values', sent2q.includes('kept words') && sent2q.includes('mysql'), sent2q);
+received = [];
+await run('observation', {
+  session_id: 's1', cwd: '/home/claude', tool_name: 'Bash', tool_use_id: 'tu_2r',
+  tool_input: { command: 'login' },
+  tool_response: 'password=first\\BackslashTailR1 and {\\"token\\": \\"Esc4pedTailR2\\"} done'
+});
+const sent2r = JSON.stringify(received.find(r => r.body?.payload?.tool_use_id === 'tu_2r')?.body.payload ?? {});
+check('a backslash inside a secret does not end its redaction', !sent2r.includes('BackslashTailR1') && !sent2r.includes('Esc4pedTailR2') && sent2r.includes('done'), sent2r);
 
 console.log('\n[2i] configured hosted API key is redacted');
 received = [];
