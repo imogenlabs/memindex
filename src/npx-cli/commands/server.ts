@@ -11,19 +11,19 @@ function printServerUsage(): void {
   console.error(`Usage: ${styleText('bold', 'npx memindex server api-key create|list|revoke')}`);
 }
 
-function runWorkerLifecycleCommand(command: string): boolean {
+function runWorkerLifecycleCommand(command: string, extraArgs: string[]): boolean {
   switch (command) {
     case 'start':
-      runStartCommand();
+      runStartCommand(extraArgs);
       return true;
     case 'stop':
-      runStopCommand();
+      runStopCommand(extraArgs);
       return true;
     case 'restart':
-      runRestartCommand();
+      runRestartCommand(extraArgs);
       return true;
     case 'status':
-      runStatusCommand();
+      runStatusCommand(extraArgs);
       return true;
     default:
       return false;
@@ -54,7 +54,7 @@ export async function runServerCommand(argv: string[] = []): Promise<void> {
 export function runWorkerAliasCommand(argv: string[] = []): void {
   const subCommand = argv[0]?.toLowerCase();
 
-  if (!subCommand || !runWorkerLifecycleCommand(subCommand)) {
+  if (!subCommand || !runWorkerLifecycleCommand(subCommand, argv.slice(1))) {
     console.error(styleText('red', `Unknown worker command: ${subCommand ?? '(none)'}`));
     console.error('Usage: npx memindex worker start|stop|restart|status');
     process.exit(1);

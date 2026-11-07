@@ -1,0 +1,148 @@
+import { describe, expect, it, spyOn } from 'bun:test';
+import { readFileSync } from 'fs';
+import { join } from 'path';
+
+import { describeInstallChoices, wantsNoPrompts, workerNotReadyMessage } from '../../src/npx-cli/install/agent-install.js';
+import { describeWorkerOutput } from '../../src/npx-cli/commands/runtime.js';
+import { finishWithExitCode } from '../../src/npx-cli/utils/exit.js';
+import { runViewerCommand, viewerLinks } from '../../src/npx-cli/commands/viewer.js';
+
+const root = join(import.meta.dir, '..', '..');
+const source = (relative: string) => readFileSync(join(root, relative), 'utf-8');
+
+describe('install with no prompts (AC1)', () => {
+  it('treats --yes, -y and --non-interactive as a request for no prompts', () => {
+    expect(wantsNoPrompts(['install', '--yes'])).toBe(true);
+    expect(wantsNoPrompts(['-y'])).toBe(true);
+    expect(wantsNoPrompts(['install', '--non-interactive'])).toBe(true);
+    expect(wantsNoPrompts(['install', '--ide', 'claude-code'])).toBe(false);
+  });
+
+  it('names every choice it made', () => {
+    const lines = describeInstallChoices({
+      ides: ['claude-code'], provider: 'claude', providerSource: 'default', runtime: 'worker',
+      model: 'claude-haiku-4-5-20251001', autoStart: true,
+    }).join('\n');
+    expect(lines).toContain('agent claude-code');
+    expect(lines).toContain('provider claude (default)');
+    expect(lines).toContain('runtime worker');
+    expect(lines).toContain('Model: claude-haiku-4-5-20251001');
+    expect(lines).toContain('The worker starts when the install finishes.');
+  });
+
+  it('says so when the worker will not start', () => {
+    const lines = describeInstallChoices({ ides: ['cursor'], provider: 'claude', providerSource: 'flag', runtime: 'worker', autoStart: false }).join('\n');
+    expect(lines).toContain('(from --provider)');
+    expect(lines).toContain('The worker will not start');
+  });
+
+  it('is wired to the installer: no prompt can wait when --yes is given', () => {
+    const install = source('src/npx-cli/commands/install.ts');
+    expect(install).toContain('const isInteractive = process.stdin.isTTY === true && !wantsNoPrompts(process.argv)');
+    expect(install).not.toContain('process.stdin.isTTY)');
+    expect(install).toContain('describeInstallChoices');
+  });
+});
+
+describe('install starts the worker without a terminal (AC2)', () => {
+  it('no longer skips the start because stdin is not a terminal', () => {
+    const install = source('src/npx-cli/commands/install.ts');
+    expect(install).toContain("const autoStartSkipped = options.noAutoStart === true || selectedRuntime === 'server';");
+    expect(install).not.toContain('Skipped (non-TTY)');
+  });
+
+  it('fails the install with a plain message and the command to run when the worker is not ready', () => {
+    const lines = workerNotReadyMessage('npx memindex start');
+    expect(lines.join('\n')).toContain('Run: npx memindex start');
+    const install = source('src/npx-cli/commands/install.ts');
+    expect(install).toContain('const workerMissing = !autoStartSkipped && !workerReady;');
+    expect(install).toMatch(/workerMissing\) \{[\s\S]*?process\.exitCode = 1;/);
+  });
+});
+
+describe('doctor exit (AC3)', () => {
+  it('returns the code and never calls process.exit itself', () => {
+    expect(source('src/npx-cli/commands/doctor.ts')).not.toContain('process.exit(');
+    expect(source('src/npx-cli/index.ts')).toContain('finishWithExitCode(await runDoctorCommand())');
+  });
+
+  it('sets the exit code and keeps a short fallback', async () => {
+    const before = process.exitCode;
+    const exits: number[] = [];
+    try {
+      finishWithExitCode(3, (code) => { exits.push(code); }, 5);
+      expect(process.exitCode).toBe(3);
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      expect(exits).toEqual([3]);
+    } finally {
+      process.exitCode = before;
+    }
+  });
+});
+
+describe('start, stop, restart and status speak plainly (AC4)', () => {
+  it('start turns the ready reply into a sentence', () => {
+    const out = describeWorkerOutput('start', 0, '{"continue":true,"suppressOutput":true,"status":"ready"}\n');
+    expect(out).toEqual({ text: 'MemIndex is running.', exitCode: 0 });
+  });
+
+  it('start keeps a warming note', () => {
+    const out = describeWorkerOutput('start', 0, '{"continue":true,"status":"ready","message":"Worker started; still warming up"}');
+    expect(out.text).toBe('MemIndex is running. Worker started; still warming up.');
+  });
+
+  it('start reports a failure in words and exits 1', () => {
+    const out = describeWorkerOutput('start', 0, '{"continue":true,"status":"error","message":"Failed to start worker: port busy"}');
+    expect(out.exitCode).toBe(1);
+    expect(out.text).toContain('MemIndex could not start. Failed to start worker: port busy.');
+    expect(out.text).toContain('npx memindex doctor');
+  });
+
+  it('stop and restart print one sentence', () => {
+    expect(describeWorkerOutput('stop', 0, '')).toEqual({ text: 'MemIndex stopped.', exitCode: 0 });
+    expect(describeWorkerOutput('restart', 0, 'Worker restart verified (pid: 4242, version: 1.4.0)\n'))
+      .toEqual({ text: 'MemIndex restarted (version 1.4.0).', exitCode: 0 });
+  });
+
+  it('status folds the lines into a sentence', () => {
+    const running = describeWorkerOutput('status', 0, 'Worker is running\n  PID: 4242\n  Port: 38777\n  Version: 1.4.0\n  Uptime: 12s\n');
+    expect(running.text).toBe('MemIndex is running (version 1.4.0, port 38777, process 4242).');
+    expect(describeWorkerOutput('status', 0, 'Worker is not running\n').text).toContain('Start it with: npx memindex start');
+  });
+
+  it('passes unknown output through untouched', () => {
+    expect(describeWorkerOutput('status', 0, 'something else\n').text).toBe('something else');
+  });
+
+  it('keeps the machine output behind --json', () => {
+    const runtime = source('src/npx-cli/commands/runtime.ts');
+    expect(runtime).toContain("extraArgs.includes('--json')");
+    expect(runtime).toMatch(/if \(json\) \{\s*spawnPlugin\(bunPath, \[workerScript, command\], pluginRoot\);/);
+    expect(source('src/npx-cli/index.ts')).toContain('runStartCommand(args.slice(1))');
+  });
+});
+
+describe('the viewer link keeps its secret out of the install output (AC5)', () => {
+  it('the installer prints the plain address and points to the viewer command', () => {
+    const install = source('src/npx-cli/commands/install.ts');
+    expect(install).not.toContain('authenticatedViewerUrl');
+    expect(install).toContain("const workerBaseUrl = `http://${workerUrlHost}:${actualPort}`;");
+    expect(install).toContain('npx memindex viewer');
+  });
+
+  it('npx memindex viewer --print shows the full link and nothing else', async () => {
+    const log = spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      await runViewerCommand(['--print']);
+      expect(log).toHaveBeenCalledTimes(1);
+      expect(log.mock.calls[0][0]).toBe(viewerLinks().fullLink);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it('the address never carries a secret', () => {
+    expect(viewerLinks().address).not.toContain('worker-secret');
+    expect(viewerLinks().fullLink.startsWith(viewerLinks().address)).toBe(true);
+  });
+});

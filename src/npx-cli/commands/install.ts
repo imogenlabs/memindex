@@ -1,4 +1,4 @@
-import { authenticatedViewerUrl, getOrCreateWorkerSecret, withWorkerAuth } from '../../shared/worker-auth.js';
+import { getOrCreateWorkerSecret, withWorkerAuth } from '../../shared/worker-auth.js';
 import * as p from '@clack/prompts';
 import { styleText } from 'node:util';
 import { randomUUID } from 'crypto';
@@ -37,6 +37,7 @@ import {
 import { extractEresolveBlock, isEresolve, npmErrorCode, runNpmStrict } from '../install/npm-install-helper.js';
 import { PROVIDER_PROMPT_MESSAGE, buildProviderOptions, type PromptProvider } from '../install/provider-choice.js';
 import { hostingOfferLines } from '../install/hosting-offer.js';
+import { describeInstallChoices, wantsNoPrompts, workerNotReadyMessage } from '../install/agent-install.js';
 import { configureWindowsHooks } from '../install/windows-hooks.js';
 import { claudeHasStatusLine, installClaudeStatusLine } from '../install/status-line.js';
 import {
@@ -49,7 +50,8 @@ function getSetting<K extends keyof SettingsDefaults>(key: K): SettingsDefaults[
   return SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH)[key];
 }
 
-const isInteractive = process.stdin.isTTY === true;
+const NON_INTERACTIVE_READY_WAIT_MS = 45_000;
+const isInteractive = process.stdin.isTTY === true && !wantsNoPrompts(process.argv);
 
 const TREE_SITTER_INSTALL_BUDGET_MS = 2 * 60 * 1000;
 
@@ -1679,7 +1681,7 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
   }
 
   if (alreadyInstalled) {
-    if (process.stdin.isTTY) {
+    if (isInteractive) {
       const shouldContinue = await p.confirm({
         message: 'Overwrite existing installation?',
         initialValue: true,
@@ -1703,7 +1705,7 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
       log.info(`Available IDEs: ${allIDEs.map((i) => i.id).join(', ')}`);
       process.exit(1);
     }
-  } else if (process.stdin.isTTY) {
+  } else if (isInteractive) {
     selectedIDEs = await promptForIDESelection();
   } else {
     selectedIDEs = ['claude-code'];
@@ -1854,7 +1856,18 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
     await promptClaudeModel(options);
   }
 
-  const autoStartSkipped = !isInteractive || options.noAutoStart || selectedRuntime === 'server';
+  const autoStartSkipped = options.noAutoStart === true || selectedRuntime === 'server';
+
+  if (!isInteractive) {
+    for (const line of describeInstallChoices({
+      ides: selectedIDEs,
+      provider: selectedProvider,
+      providerSource: options.providerSource,
+      runtime: selectedRuntime,
+      model: selectedProvider === 'claude' ? getSetting('MEMINDEX_MODEL') : undefined,
+      autoStart: !autoStartSkipped,
+    })) log.info(line);
+  }
 
   await runTasks([
     {
@@ -1864,9 +1877,7 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
           return `Server runtime selected — start it with ${styleText('bold', 'npx memindex server start')} ${styleText('dim', '(or via Docker compose)')}`;
         }
         if (autoStartSkipped) {
-          return isInteractive
-            ? `Skipped (--no-auto-start)`
-            : `Skipped (non-TTY)`;
+          return 'Skipped (--no-auto-start)';
         }
         const port = Number(getSetting('MEMINDEX_WORKER_PORT'));
         const marketplaceScriptPath = join(marketplaceDirectory(), 'plugin', 'scripts', 'worker-service.cjs');
@@ -1926,19 +1937,29 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
   if (!autoStartSkipped) {
     const healthSpinner = isInteractive ? p.spinner() : null;
     healthSpinner?.start(`Verifying worker on port ${workerPort}…`);
+    const healthDeadline = Date.now() + (isInteractive ? 0 : NON_INTERACTIVE_READY_WAIT_MS);
     try {
-      const healthResponse = await fetch(`http://${workerUrlHost}:${workerPort}/api/health`, {
-        signal: AbortSignal.timeout(3000),
-      });
-      if (healthResponse.ok) {
-        workerReady = true;
+      for (;;) {
         try {
-          const body = await healthResponse.json() as { port?: number | string };
-          if (body && (typeof body.port === 'number' || typeof body.port === 'string')) {
-            actualPort = body.port;
+          const healthResponse = await fetch(`http://${workerUrlHost}:${workerPort}/api/health`, {
+            signal: AbortSignal.timeout(3000),
+          });
+          if (healthResponse.ok) {
+            workerReady = true;
+            try {
+              const body = await healthResponse.json() as { port?: number | string };
+              if (body && (typeof body.port === 'number' || typeof body.port === 'string')) {
+                actualPort = body.port;
+              }
+            } catch {
+            }
+            break;
           }
-        } catch {
+        } catch (error: unknown) {
+          if (Date.now() >= healthDeadline) throw error;
         }
+        if (Date.now() >= healthDeadline) break;
+        await new Promise((resolve) => setTimeout(resolve, 1000));
       }
       healthSpinner?.stop(
         workerReady
@@ -1977,9 +1998,7 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
   const runtimeLabel = selectedRuntime === 'server' ? 'Server' : 'Worker';
   const runtimeStartCommand = selectedRuntime === 'server' ? 'npx memindex server start' : 'npx memindex start';
   if (selectedRuntime === 'worker') getOrCreateWorkerSecret();
-  const workerBaseUrl = selectedRuntime === 'worker'
-    ? authenticatedViewerUrl(`http://${workerUrlHost}:${actualPort}`)
-    : `http://${workerUrlHost}:${actualPort}`;
+  const workerBaseUrl = `http://${workerUrlHost}:${actualPort}`;
   const workerHeadline = autoStartSkipped
     ? `${styleText('yellow', '!')} ${runtimeLabel} autostart skipped — start it manually with ${styleText('bold', runtimeStartCommand)}`
     : workerReady || finalWorkerState === 'ready'
@@ -1988,9 +2007,10 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
   const nextStepsHeadline = autoStartSkipped || workerAlive
     ? workerHeadline
     : `${styleText('yellow', '!')} Worker not yet ready on port ${styleText('cyan', String(workerPort))} -- still starting up; check ${styleText('bold', 'memindex status')} later, or start manually: ${styleText('bold', 'npx memindex start')}`;
+  const openViewerCommand = styleText('bold', 'npx memindex viewer');
   const firstSuccessOpener = autoStartSkipped
-    ? 'once the worker is running, open the viewer link below in a browser'
-    : 'open the viewer link below in a browser';
+    ? `once the worker is running, run ${openViewerCommand}`
+    : `run ${openViewerCommand}`;
   const hostingLines = hostingOfferLines(getSetting('MEMINDEX_HOSTING_OFFER'));
   const hostingOfferNote = hostingLines.length > 0 ? ['', ...hostingLines] : [];
   const nextSteps = [
@@ -2010,7 +2030,7 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
 
   if (isInteractive) {
     p.note(nextSteps.join('\n'), 'Next Steps');
-    console.log(`\n  View memory: ${styleText('underline', workerBaseUrl)}\n`);
+    console.log(`\n  View memory: ${styleText('underline', workerBaseUrl)}  (open it signed in: npx memindex viewer)\n`);
     await promptTelemetryOptIn();
     if (failedIDEs.length > 0) {
       p.outro(styleText('yellow', 'memindex installed with some IDE setup failures.'));
@@ -2020,10 +2040,17 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
   } else {
     console.log('\n  Next Steps');
     nextSteps.forEach(l => console.log(`  ${l}`));
-    console.log(`\n  View memory: ${workerBaseUrl}\n`);
+    console.log(`\n  View memory: ${workerBaseUrl}  (open it signed in: npx memindex viewer)\n`);
+    const workerMissing = !autoStartSkipped && !workerReady;
+    if (workerMissing) {
+      for (const line of workerNotReadyMessage(runtimeStartCommand)) console.error(`  ${line}`);
+      process.exitCode = 1;
+    }
     if (failedIDEs.length > 0) {
       console.log('\nmemindex installed with some IDE setup failures.');
       process.exitCode = 1;
+    } else if (workerMissing) {
+      console.log('\nmemindex installed, but the worker is not running.');
     } else {
       console.log('\nmemindex installed successfully!');
     }

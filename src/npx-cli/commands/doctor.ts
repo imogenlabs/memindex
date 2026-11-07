@@ -272,7 +272,7 @@ function builtInSearchCheck(pluginRoot: string, dataDir: string): CheckResult {
     : { name, status: 'ok', detail: 'built in; the 23 MB model downloads once, the first time the worker needs it', required: false };
 }
 
-export async function runDoctorCommand(): Promise<void> {
+export async function runDoctorCommand(): Promise<number> {
   const checks: CheckResult[] = [];
   const dataDir = resolveDataDir();
 
@@ -397,9 +397,8 @@ export async function runDoctorCommand(): Promise<void> {
   console.log('');
   if (hardFailures.length === 0) {
     console.log(styleText('green', 'All required checks passed.'));
-    process.exit(0);
-  } else {
-    console.log(styleText('red', `${hardFailures.length} required check(s) failed — see remediation above.`));
-    process.exit(1);
+    return 0;
   }
+  console.log(styleText('red', `${hardFailures.length} required check(s) failed — see remediation above.`));
+  return 1;
 }
