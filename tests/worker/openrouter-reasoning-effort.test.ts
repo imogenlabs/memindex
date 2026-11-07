@@ -20,8 +20,20 @@ const base = {
 };
 
 describe('buildOpenRouterRequestBody reasoning effort', () => {
-  it('sends no reasoning field when unset', () => {
-    expect(buildOpenRouterRequestBody({ ...base, apiUrl: OPENROUTER_URL }).reasoning).toBeUndefined();
+  it('turns reasoning off when unset', () => {
+    expect(buildOpenRouterRequestBody({ ...base, apiUrl: OPENROUTER_URL }).reasoning).toEqual({ enabled: false });
+  });
+
+  it('asks a custom gateway for reasoning_effort none instead, and never both', () => {
+    const body = buildOpenRouterRequestBody({ ...base, apiUrl: 'https://api.deepseek.com/chat/completions' });
+    expect(body.reasoning_effort).toBe('none');
+    expect(body.reasoning).toBeUndefined();
+  });
+
+  it('adds no default when the extra body already decides', () => {
+    const body = buildOpenRouterRequestBody({ ...base, apiUrl: OPENROUTER_URL, extraBody: { reasoning: { effort: 'low' } } });
+    expect(body.reasoning).toEqual({ effort: 'low' });
+    expect(body.reasoning_effort).toBeUndefined();
   });
 
   it('maps none to enabled:false and every other value to effort', () => {

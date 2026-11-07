@@ -26,6 +26,6 @@ export function resolveStatusEndpoint(env: NodeJS.ProcessEnv, home: string): Sta
   }
   const configured = parseInt(String(env.MEMINDEX_WORKER_PORT ?? settings.MEMINDEX_WORKER_PORT ?? ''), 10);
   let port = Number.isFinite(configured) ? configured : defaultWorkerPort(env, home);
-  if (port === userWorkerPort() && isIsolatedHome(env, home)) port = isolatedWorkerPort(dataDir);
+  if (port === userWorkerPort(process.platform, home) && isIsolatedHome(env, home)) port = isolatedWorkerPort(dataDir);
   return { dataDir, host: probeHostFor(env.MEMINDEX_WORKER_HOST ?? settings.MEMINDEX_WORKER_HOST), port };
 }

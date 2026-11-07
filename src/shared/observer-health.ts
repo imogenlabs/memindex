@@ -496,6 +496,22 @@ export function renderObserverHealthWarning(state: ObserverHealthState, nowMs: n
     ].join('\n');
   }
 
+  if (state.lastErrorCode === 'model_refusal') {
+    return [
+      "⚠️ Heads up: memindex can't save memories right now.",
+      '',
+      `The memory observer (provider: ${provider}) has had its model refuse ${count} request${count === 1 ? '' : 's'} in a row ${sinceText}. The model answered, but declined to write a note.`,
+      '',
+      ...renderFailureDetailLines(state, action),
+      '',
+      'Restarting will NOT help here: the model is working and chose not to answer.',
+      'Pick a different note-writing model or provider in ~/.memindex/settings.json.',
+      '',
+      '(Assistant: tell the user about this at the start of your first reply, quoting the error above.',
+      'Call it a refusal, not an outage. Do NOT suggest restarting the worker.)',
+    ].join('\n');
+  }
+
   if (isAuthFailure(state)) {
     return [
       "⚠️ Heads up: memindex can't save memories right now.",

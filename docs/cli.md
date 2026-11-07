@@ -603,6 +603,8 @@ npx memindex doctor
 | Marketplace runtime | Only when the marketplace copy is the active plugin root | Dependencies or install marker missing or stale. |
 | Marketplace manifest | No | `.claude-plugin/marketplace.json` missing. |
 | Worker daemon | No | No answer from `/api/health` within 3 seconds, or unhealthy. |
+| Note writer | Yes | The note-writing provider cannot work: no Claude login or key, an expired login, a Claude command that will not launch, a selected provider with no key or model (it names the Claude fallback and whether that works), a missing Codex CLI, or a writer that has failed repeatedly (the last error is shown). |
+| Worker dependencies | No | Lists Bun, uv, the tree-sitter CLI, whether the data folder is writable, and what the running worker reports as missing. Any gap is printed as `PROBLEM:`. |
 | Chroma child exits, Chroma prewarm, Chroma collection | No | The worker reports vector-index crashes, a paused or stopped uv prewarm, or a rebuilt collection. |
 | Git Bash (Windows) | Yes, Windows only | Git for Windows bash not reachable. |
 | Last install error | No | `last-install-error.json` exists in the data directory. |

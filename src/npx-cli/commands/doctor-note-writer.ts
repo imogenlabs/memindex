@@ -1,0 +1,241 @@
+import { execFileSync } from 'child_process';
+import { accessSync, constants, existsSync, statSync } from 'fs';
+import { isAbsolute } from 'path';
+import { SettingsDefaultsManager } from '../../shared/SettingsDefaultsManager.js';
+import { USER_SETTINGS_PATH } from '../../shared/paths.js';
+import { getCredential } from '../../shared/EnvManager.js';
+import { buildKeyPool } from '../../shared/api-key-pool.js';
+import { resolveOpenAICompatPreset } from '../../shared/openai-compat-presets.js';
+import { isLocalEndpointUrl } from '../../shared/local-endpoint-url.js';
+import { hasClaudeCredentials } from '../../shared/claude-fallback-readiness.js';
+import { readStaleMarker } from '../../shared/oauth-token.js';
+import { findClaudeExecutable } from '../../shared/find-claude-executable.js';
+import { isObserverUnhealthy, readObserverHealth, type ObserverHealthState } from '../../shared/observer-health.js';
+import type { DependencyStatus } from '../../shared/dependency-health.js';
+import type { CheckResult } from './doctor.js';
+
+const PROVIDERS = ['claude', 'gemini', 'openrouter', 'codex', 'openai-compatible'] as const;
+type Provider = typeof PROVIDERS[number];
+
+export interface NoteWriterFacts {
+  configured: string;
+  claude: { hasCredentials: boolean; staleLoginReason?: string; cliProblem?: string };
+  gemini: { hasKey: boolean };
+  openrouter: { hasKey: boolean };
+  openaiCompatible: { label: string; hasUrl: boolean; hasModel: boolean; needsKey: boolean; hasKey: boolean };
+  codex: { found: boolean; path: string };
+  lastFailure: Pick<ObserverHealthState, 'lastErrorMessage' | 'lastErrorAction' | 'lastErrorProvider' | 'consecutiveFailures'> | null;
+}
+
+const NAME = 'Note writer';
+
+function fallsBackToClaude(reason: string, claude: NoteWriterFacts['claude']): { problem?: string; note: string } {
+  const claudeProblem = claudeProblemOf(claude);
+  return claudeProblem
+    ? { problem: `${reason}, so MemIndex would use Claude, which cannot work either: ${claudeProblem}`, note: '' }
+    : { note: `${reason}, so MemIndex uses Claude instead` };
+}
+
+function claudeProblemOf(claude: NoteWriterFacts['claude']): string | undefined {
+  if (claude.staleLoginReason) {
+    return `${claude.staleLoginReason}. Run /login in Claude Code to sign in again, or put a long-lived token from \`claude setup-token\` in ~/.memindex/.env as CLAUDE_CODE_OAUTH_TOKEN`;
+  }
+  if (!claude.hasCredentials) {
+    return 'no Claude login or API key was found. Run /login in Claude Code, or set ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`) in ~/.memindex/.env';
+  }
+  if (claude.cliProblem) return claude.cliProblem;
+  return undefined;
+}
+
+export function judgeNoteWriter(facts: NoteWriterFacts): CheckResult {
+  const named = (PROVIDERS as readonly string[]).includes(facts.configured) ? facts.configured as Provider : null;
+  if (named === null) {
+    return {
+      name: NAME,
+      status: 'fail',
+      required: true,
+      detail: `MEMINDEX_PROVIDER is "${facts.configured}", which is not a note writer. Use one of: ${PROVIDERS.join(', ')}`,
+    };
+  }
+
+  let problem: string | undefined;
+  let note = '';
+  let using: Provider = named;
+
+  switch (named) {
+    case 'claude':
+      problem = claudeProblemOf(facts.claude);
+      break;
+    case 'gemini':
+      if (!facts.gemini.hasKey) {
+        using = 'claude';
+        ({ problem, note } = fallsBackToClaude('Gemini is selected but has no API key (set MEMINDEX_GEMINI_API_KEY)', facts.claude));
+      }
+      break;
+    case 'openrouter':
+      if (!facts.openrouter.hasKey) {
+        using = 'claude';
+        ({ problem, note } = fallsBackToClaude('OpenRouter is selected but has no API key (set MEMINDEX_OPENROUTER_API_KEY)', facts.claude));
+      }
+      break;
+    case 'openai-compatible': {
+      const gateway = facts.openaiCompatible;
+      if (!gateway.hasUrl || !gateway.hasModel || (gateway.needsKey && !gateway.hasKey)) {
+        using = 'claude';
+        const missing = !gateway.hasUrl
+          ? 'has no base URL (set MEMINDEX_OPENAI_COMPAT_PRESET or MEMINDEX_OPENAI_COMPAT_BASE_URL)'
+          : !gateway.hasModel
+            ? 'has no model (set MEMINDEX_OPENAI_COMPAT_MODEL)'
+            : 'has no API key (set MEMINDEX_OPENAI_COMPAT_API_KEY)';
+        ({ problem, note } = fallsBackToClaude(`The OpenAI-compatible writer (${gateway.label}) ${missing}`, facts.claude));
+      }
+      break;
+    }
+    case 'codex':
+      if (!facts.codex.found) {
+        problem = `the Codex CLI was not found (looked for "${facts.codex.path}"). Install it and run \`codex login\`, or set MEMINDEX_CODEX_PATH`;
+      }
+      break;
+  }
+
+  if (problem) {
+    return { name: NAME, status: 'fail', required: true, detail: `cannot write notes: ${problem}` };
+  }
+
+  const failure = facts.lastFailure;
+  if (failure && failure.lastErrorMessage && (failure.lastErrorProvider === null || failure.lastErrorProvider === using)) {
+    const action = failure.lastErrorAction ? ` — ${failure.lastErrorAction}` : '';
+    const times = failure.consecutiveFailures === 1 ? 'once' : `${failure.consecutiveFailures} times in a row`;
+    return {
+      name: NAME,
+      status: 'fail',
+      required: true,
+      detail: `${using} is set up, but it failed ${times} and notes are not being saved: ${failure.lastErrorMessage}${action}`,
+    };
+  }
+
+  return { name: NAME, status: 'ok', required: false, detail: `${using}${note ? ` (${note})` : ''}` };
+}
+
+function claudeCliProblem(): string | undefined {
+  if (!existsSync(USER_SETTINGS_PATH)) return undefined;
+  try {
+    findClaudeExecutable('SDK');
+    return undefined;
+  } catch {
+    return 'the Claude Code command was not found or cannot be launched. Install it, update it with `claude update`, or set CLAUDE_CODE_PATH';
+  }
+}
+
+function onPath(command: string): boolean {
+  if (isAbsolute(command)) {
+    try {
+      accessSync(command, constants.X_OK);
+      return statSync(command).isFile();
+    } catch {
+      return false;
+    }
+  }
+  try {
+    execFileSync(process.platform === 'win32' ? 'where' : 'which', [command], { stdio: 'ignore', timeout: 3000 });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function gatherNoteWriterFacts(): NoteWriterFacts {
+  const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH, true, { readOnly: true });
+  const configured = String(settings.MEMINDEX_PROVIDER || 'claude').trim();
+
+  const keyed = (primary: string, list: string, credential: string, listCredential: string): boolean =>
+    buildKeyPool(primary || getCredential(credential as 'GEMINI_API_KEY') || '', list || getCredential(listCredential as 'GEMINI_API_KEYS') || '').length > 0;
+
+  const preset = resolveOpenAICompatPreset(settings.MEMINDEX_OPENAI_COMPAT_PRESET);
+  const baseUrl = (settings.MEMINDEX_OPENAI_COMPAT_BASE_URL ?? '').trim();
+  const codexPath = settings.MEMINDEX_CODEX_PATH?.trim() || 'codex';
+  const claudeCredentials = hasClaudeCredentials();
+  const stale = readStaleMarker();
+  const cliProblem = configured !== 'codex' && claudeCredentials ? claudeCliProblem() : undefined;
+  const health = readObserverHealth();
+
+  return {
+    configured,
+    claude: {
+      hasCredentials: claudeCredentials,
+      ...(stale ? { staleLoginReason: stale } : {}),
+      ...(cliProblem ? { cliProblem } : {}),
+    },
+    gemini: { hasKey: keyed(settings.MEMINDEX_GEMINI_API_KEY, settings.MEMINDEX_GEMINI_API_KEYS, 'GEMINI_API_KEY', 'GEMINI_API_KEYS') },
+    openrouter: { hasKey: keyed(settings.MEMINDEX_OPENROUTER_API_KEY, settings.MEMINDEX_OPENROUTER_API_KEYS, 'OPENROUTER_API_KEY', 'OPENROUTER_API_KEYS') },
+    openaiCompatible: {
+      label: preset.label,
+      hasUrl: Boolean(baseUrl || preset.baseUrl),
+      hasModel: Boolean((settings.MEMINDEX_OPENAI_COMPAT_MODEL ?? '').trim() || preset.defaultModel),
+      needsKey: baseUrl ? !isLocalEndpointUrl(baseUrl) : preset.requiresApiKey,
+      hasKey: keyed(settings.MEMINDEX_OPENAI_COMPAT_API_KEY, settings.MEMINDEX_OPENAI_COMPAT_API_KEYS, 'OPENAI_COMPAT_API_KEY', 'OPENAI_COMPAT_API_KEYS'),
+    },
+    codex: { found: configured === 'codex' ? onPath(codexPath) : true, path: codexPath },
+    lastFailure: isObserverUnhealthy(health)
+      ? {
+          lastErrorMessage: health.lastErrorMessage,
+          lastErrorAction: health.lastErrorAction ?? null,
+          lastErrorProvider: health.lastErrorProvider,
+          consecutiveFailures: health.consecutiveFailures,
+        }
+      : null,
+  };
+}
+
+export interface WorkerDependencyFacts {
+  bunVersion: string | null;
+  uvVersion: string | null;
+  needsUv: boolean;
+  treeSitterUsable: boolean | null;
+  dataDir: string;
+  dataDirWritable: boolean;
+  reportedByWorker: DependencyStatus[] | null;
+}
+
+export function isWritableDirectory(dir: string): boolean {
+  try {
+    accessSync(dir, constants.W_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function judgeWorkerDependencies(facts: WorkerDependencyFacts): CheckResult {
+  const parts: string[] = [];
+  const problems: string[] = [];
+
+  if (facts.bunVersion) parts.push(`Bun v${facts.bunVersion.replace(/^v/, '')}`);
+  else problems.push('Bun is missing (install: https://bun.sh)');
+
+  if (facts.uvVersion) parts.push(/^uv\b/.test(facts.uvVersion) ? facts.uvVersion : `uv ${facts.uvVersion}`);
+  else if (facts.needsUv) problems.push('uv is missing, so search by meaning is off until it is installed');
+
+  if (facts.treeSitterUsable === true) parts.push('tree-sitter CLI');
+  else if (facts.treeSitterUsable === false) problems.push('the tree-sitter CLI is missing or unusable (`npx memindex repair`)');
+
+  if (facts.dataDirWritable) parts.push(`data folder ${facts.dataDir} is writable`);
+  else problems.push(`the data folder ${facts.dataDir} is missing or not writable`);
+
+  if (facts.reportedByWorker === null) {
+    parts.push('worker is not running, so its own report is unavailable');
+  } else if (facts.reportedByWorker.length === 0) {
+    parts.push('the worker reports nothing wrong');
+  } else {
+    for (const status of facts.reportedByWorker) {
+      problems.push(`${status.dependency}: ${status.message}${status.remediation ? ` — ${status.remediation}` : ''}`);
+    }
+  }
+
+  return {
+    name: 'Worker dependencies',
+    status: problems.length > 0 ? 'warn' : 'ok',
+    required: false,
+    detail: [...parts, ...problems.map(problem => `PROBLEM: ${problem}`)].join('; '),
+  };
+}

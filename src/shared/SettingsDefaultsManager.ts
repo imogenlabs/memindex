@@ -7,7 +7,7 @@ import { parseJsonWithBom, writeJsonFileAtomic } from './atomic-json.js';
 import { isOpenRouterApiUrl } from './openrouter-base-url.js';
 import { withLegacySettingKeys } from './env-compat.js';
 import { settingsTarget, withoutStaleRootCopies } from './settings-document.js';
-import { ISOLATED_IDLE_EXIT_SEC, defaultWorkerPort, isIsolatedHome } from './worker-isolation.js';
+import { ISOLATED_IDLE_EXIT_SEC, defaultWorkerPort, isIsolatedHome, userServerPort } from './worker-isolation.js';
 
 const RETIRED_OPENROUTER_DEFAULT_MODELS: ReadonlySet<string> = new Set([
   'xiaomi/mimo-v2-flash:free',
@@ -367,10 +367,10 @@ export class SettingsDefaultsManager {
     MEMINDEX_TV_TOKEN: '',
     MEMINDEX_AUTH_MODE: 'api-key',
     MEMINDEX_RUNTIME: 'worker',
-    MEMINDEX_SERVER_URL: `http://127.0.0.1:${process.env.MEMINDEX_SERVER_PORT ?? String(38877 + ((process.getuid?.() ?? 77) % 100))}`,
+    MEMINDEX_SERVER_URL: `http://127.0.0.1:${process.env.MEMINDEX_SERVER_PORT ?? String(userServerPort())}`,
     MEMINDEX_SERVER_API_KEY: '',
     MEMINDEX_SERVER_PROJECT_ID: '',
-    MEMINDEX_SERVER_BETA_URL: `http://127.0.0.1:${process.env.MEMINDEX_SERVER_PORT ?? String(38877 + ((process.getuid?.() ?? 77) % 100))}`,
+    MEMINDEX_SERVER_BETA_URL: `http://127.0.0.1:${process.env.MEMINDEX_SERVER_PORT ?? String(userServerPort())}`,
     MEMINDEX_SERVER_BETA_API_KEY: '',
     MEMINDEX_SERVER_BETA_PROJECT_ID: '',
     MEMINDEX_JIRA_BASE_URL: '',

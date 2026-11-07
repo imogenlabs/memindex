@@ -1,0 +1,20 @@
+{
+  "id": "gen-1",
+  "model": "vendor/reasoner",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "",
+        "reasoning": "Let me think about what the tool call shows. The file list has twelve entries and"
+      },
+      "finish_reason": "length"
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 900,
+    "completion_tokens": 4096,
+    "total_tokens": 4996
+  }
+}

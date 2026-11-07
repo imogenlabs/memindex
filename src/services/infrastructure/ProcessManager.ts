@@ -2,7 +2,7 @@
 import path from 'path';
 import { homedir, tmpdir } from 'os';
 import { existsSync, writeFileSync, readFileSync, unlinkSync, mkdirSync, statSync, utimesSync, copyFileSync, realpathSync } from 'fs';
-import { execFileSync, execSync, spawnSync } from 'child_process';
+import { execFileSync, spawnSync } from 'child_process';
 import { spawnHidden } from '../../shared/spawn.js';
 import { logger } from '../../utils/logger.js';
 import { sanitizeEnv } from '../../supervisor/env-sanitizer.js';
@@ -12,15 +12,6 @@ import { emitRemapProject, hasSyncLane } from '../sync/remap-outbox.js';
 import { buildWorktreeProjectKey } from '../../utils/project-name.js';
 import { gitRun, isGitTimeout } from '../../utils/git-run.js';
 import { paths } from '../../shared/paths.js';
-import { HOOK_TIMEOUTS, getTimeout } from '../../shared/hook-constants.js';
-
-export const WINDOWS_HIDDEN_DAEMON_SPAWN_TIMEOUT_MS = getTimeout(HOOK_TIMEOUTS.POWERSHELL_COMMAND);
-
-export function windowsDaemonLaunchTimeoutMs(launchCapMs?: number): number {
-  return launchCapMs === undefined
-    ? WINDOWS_HIDDEN_DAEMON_SPAWN_TIMEOUT_MS
-    : Math.max(1, Math.min(WINDOWS_HIDDEN_DAEMON_SPAWN_TIMEOUT_MS, launchCapMs));
-}
 
 const DATA_DIR = paths.dataDir();
 const PID_FILE = paths.workerPid();
@@ -421,15 +412,6 @@ export function pinDaemonWorkingDirectory(
   return null;
 }
 
-export function buildWindowsDaemonStartCommand(
-  runtimePath: string,
-  scriptPath: string,
-  workingDirectory: string = daemonWorkingDirectory()
-): string {
-  const psSingleQuote = (value: string) => value.replace(/'/g, "''");
-  return `Start-Process -FilePath '${psSingleQuote(runtimePath)}' -ArgumentList @('"${psSingleQuote(scriptPath)}"','--daemon') -WorkingDirectory '${psSingleQuote(workingDirectory)}' -WindowStyle Hidden`;
-}
-
 export const WORKER_BOOT_PROBE_TIMEOUT_MS = 5000;
 const WORKER_BOOT_PROBE_MAX_LINES = 8;
 
@@ -489,89 +471,45 @@ export function probeWorkerBootFailure(
   return output.split(/\r?\n/).slice(0, WORKER_BOOT_PROBE_MAX_LINES).join('\n');
 }
 
-export function resolveWindowsPowerShellPath(
-  env: NodeJS.ProcessEnv = process.env
-): string {
-  const systemRoot = env.SystemRoot || env.SYSTEMROOT;
-  if (systemRoot) {
-    return `${systemRoot}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`;
-  }
-  return 'powershell.exe';
+const SETSID_PATH = '/usr/bin/setsid';
+
+export interface DetachedWorkerDaemonSpawn {
+  command: string;
+  args: string[];
+  options: { detached: true; stdio: 'ignore'; cwd: string; env: NodeJS.ProcessEnv };
 }
 
-export function buildWindowsHiddenDaemonPowerShellArgs(
+// A plain spawn on every platform. Windows used to go through
+// `powershell -EncodedCommand Start-Process`, a command line that antivirus products
+// treat as a malware dropper: they killed it and the worker never started. spawnHidden
+// adds windowsHide, so the child gets no console window; detached lets it outlive the
+// hook or CLI that started it. setsid exists only on POSIX.
+export function buildDetachedWorkerDaemonSpawn(
   runtimePath: string,
   scriptPath: string,
-  workingDirectory: string = daemonWorkingDirectory()
-): string[] {
-  const encodedCommand = Buffer.from(
-    buildWindowsDaemonStartCommand(runtimePath, scriptPath, workingDirectory),
-    'utf16le'
-  ).toString('base64');
-  return ['-NoProfile', '-WindowStyle', 'Hidden', '-EncodedCommand', encodedCommand];
+  env: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform = process.platform,
+  setsidAvailable: boolean = existsSync(SETSID_PATH)
+): DetachedWorkerDaemonSpawn {
+  const useSetsid = platform !== 'win32' && setsidAvailable;
+  return {
+    command: useSetsid ? SETSID_PATH : runtimePath,
+    args: useSetsid ? [runtimePath, scriptPath, '--daemon'] : [scriptPath, '--daemon'],
+    options: { detached: true, stdio: 'ignore', cwd: daemonWorkingDirectory(), env }
+  };
 }
 
 export function spawnDetachedWorkerDaemon(
   runtimePath: string,
   scriptPath: string,
   env: NodeJS.ProcessEnv,
-  platform: NodeJS.Platform = process.platform,
-  launchCapMs?: number
+  platform: NodeJS.Platform = process.platform
 ): number | undefined {
-  if (platform === 'win32') {
-    const powershell = resolveWindowsPowerShellPath(env);
-    const args = buildWindowsHiddenDaemonPowerShellArgs(runtimePath, scriptPath);
-    const launchTimeoutMs = windowsDaemonLaunchTimeoutMs(launchCapMs);
-    try {
-      const result = spawnSync(powershell, args, {
-        stdio: 'ignore',
-        windowsHide: true,
-        env,
-        timeout: launchTimeoutMs,
-        killSignal: 'SIGTERM',
-      });
-      if (result.error) {
-        throw result.error;
-      }
-      if (result.signal) {
-        throw new Error(
-          `powershell Start-Process killed by signal=${result.signal}` +
-            ` after ${launchTimeoutMs}ms`
-        );
-      }
-      if (result.status !== 0) {
-        throw new Error(`powershell Start-Process exited ${result.status ?? 'null'}`);
-      }
-      return 0;
-    } catch (error: unknown) {
-      const err = error instanceof Error ? error : new Error(String(error));
-      logger.error(
-        'SYSTEM',
-        'Failed to spawn worker daemon on Windows',
-        { runtimePath, powershell },
-        err
-      );
-      return undefined;
-    }
-  }
-
-  const setsidPath = '/usr/bin/setsid';
-  const useSetsid = existsSync(setsidPath);
-
-  const execPath = useSetsid ? setsidPath : runtimePath;
-  const args = useSetsid
-    ? [runtimePath, scriptPath, '--daemon']
-    : [scriptPath, '--daemon'];
-
-  const child = spawnHidden(execPath, args, {
-    detached: true,
-    stdio: 'ignore',
-    cwd: daemonWorkingDirectory(),
-    env
-  });
+  const { command, args, options } = buildDetachedWorkerDaemonSpawn(runtimePath, scriptPath, env, platform);
+  const child = spawnHidden(command, args, options);
 
   child.on('error', (error: Error) => {
-    logger.error('SYSTEM', BUN_NOT_FOUND_MESSAGE, { runtimePath, execPath }, error);
+    logger.error('SYSTEM', BUN_NOT_FOUND_MESSAGE, { runtimePath, execPath: command }, error);
   });
 
   if (child.pid === undefined) {

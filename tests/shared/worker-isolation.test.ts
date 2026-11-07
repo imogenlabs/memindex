@@ -10,6 +10,7 @@ import {
   isIsolatedHome,
   isolatedWorkerPort,
   matchWorkerDataDir,
+  userServerPort,
   userWorkerPort,
 } from '../../src/shared/worker-isolation.js';
 
@@ -32,13 +33,13 @@ describe('worker isolation for test and temporary homes', () => {
 
   it('leaves the account home and its ~/.memindex alone', () => {
     expect(isIsolatedHome({}, userInfo().homedir)).toBe(false);
-    expect(defaultWorkerPort({}, userInfo().homedir)).toBe(userWorkerPort());
+    expect(defaultWorkerPort({}, userInfo().homedir)).toBe(userWorkerPort(process.platform, userInfo().homedir));
   });
 
   it('does not treat a real home as a test home just because HOME differs from the account', () => {
     const elsewhere = join(homedir(), 'not-a-temp-home');
     expect(isIsolatedHome({}, elsewhere)).toBe(false);
-    expect(defaultWorkerPort({}, elsewhere)).toBe(userWorkerPort());
+    expect(defaultWorkerPort({}, elsewhere)).toBe(userWorkerPort(process.platform, elsewhere));
   });
 
   it('never counts the home folder as a temp root, even with TMPDIR pointing at it', () => {
@@ -123,5 +124,52 @@ describe('matchWorkerDataDir', () => {
   it('cannot tell when the worker does not report a folder', () => {
     expect(matchWorkerDataDir(undefined, root)).toBe('unknown');
     expect(matchWorkerDataDir('', root)).toBe('unknown');
+  });
+});
+
+describe('default ports on Windows, where there is no uid', () => {
+  const alice = String.raw`C:\Users\Alice`;
+  const bob = String.raw`C:\Users\Bob`;
+
+  it('gives every user their own port, from their profile folder', () => {
+    expect(userWorkerPort('win32', alice)).not.toBe(userWorkerPort('win32', bob));
+    expect(userServerPort('win32', alice)).not.toBe(userServerPort('win32', bob));
+  });
+
+  it('keeps the same port for the same user, whatever the letter case of the path', () => {
+    expect(userWorkerPort('win32', alice)).toBe(userWorkerPort('win32', alice));
+    expect(userWorkerPort('win32', alice)).toBe(userWorkerPort('win32', alice.toUpperCase()));
+  });
+
+  it('is not the one shared port every Windows install used to get', () => {
+    const sharedByAll = 38700 + (77 % 100);
+    const ports = new Set(Array.from({ length: 50 }, (_, i) => userWorkerPort('win32', `C:\\Users\\user${i}`)));
+    expect(ports.size).toBeGreaterThan(30);
+    expect(ports.has(sharedByAll)).toBe(false);
+  });
+
+  it('stays outside the Unix ranges and the isolated range, and the server never takes the worker port', () => {
+    for (let i = 0; i < 500; i++) {
+      const home = `C:\\Users\\user${i}`;
+      const worker = userWorkerPort('win32', home);
+      const server = userServerPort('win32', home);
+      expect(worker).toBeGreaterThanOrEqual(39000);
+      expect(worker).toBeLessThan(39500);
+      expect(server).toBeGreaterThanOrEqual(39500);
+      expect(server).toBeLessThan(40000);
+    }
+    // Unix worker 38700-38799, Unix server 38877-38976, isolated 40000-48999.
+  });
+
+  it('leaves the Unix formula alone', () => {
+    const uid = process.getuid?.() ?? 77;
+    expect(userWorkerPort('linux', alice)).toBe(38700 + (uid % 100));
+    expect(userServerPort('darwin', alice)).toBe(38877 + (uid % 100));
+  });
+
+  it('hands defaultWorkerPort the per-user port for a real home', () => {
+    if (process.platform !== 'win32') return;
+    const home = join(homedir(), 'not-a-temp-home');
+    expect(defaultWorkerPort({}, home)).toBe(userWorkerPort('win32', home));
   });
 });

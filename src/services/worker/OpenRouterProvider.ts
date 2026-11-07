@@ -14,6 +14,8 @@ import { randomUUID } from 'crypto';
 import { ClassifiedProviderError, rateLimitUntilNextKey } from './provider-errors.js';
 import type { PaidSendBudget } from './paid-send-budget.js';
 import { withRetry, parseRetryAfterMs } from './retry.js';
+import { REASONING_FIELDS, REASONING_OFF_FIELD, refusalOf, resendOnceIfCutOff, withoutReasoningFields } from './gateway-compat.js';
+import { recordObserverFailure } from '../../shared/observer-health.js';
 import {
   resolveStreamIdleTimeoutMs,
   STREAMED_REQUEST_FIELDS,
@@ -320,11 +322,19 @@ export function buildOpenRouterRequestBody(input: {
   maxOutputTokens?: number;
   extraBody?: Record<string, unknown>;
   reasoningEffort?: OpenRouterReasoningEffort;
+  forceReasoningOff?: boolean;
   label?: ObserverRequestLabel;
 }): Record<string, unknown> {
   const isOpenRouter = isOpenRouterApiUrl(input.apiUrl);
   const useFallbacks = isOpenRouter && input.fallbackModels.length > 0;
-  const typedReasoning = isOpenRouter && input.reasoningEffort !== undefined;
+  const forceOff = input.forceReasoningOff === true;
+  const effort = forceOff ? undefined : input.reasoningEffort;
+  const typedReasoning = isOpenRouter && effort !== undefined;
+  const extraDecidesReasoning = REASONING_FIELDS.some(field => input.extraBody && field in input.extraBody);
+  const reasoningOff = (forceOff || (effort === undefined && !extraDecidesReasoning))
+    ? (isOpenRouter ? { reasoning: reasoningControl('none') } : REASONING_OFF_FIELD)
+    : {};
+  const extraBody = forceOff ? withoutReasoningFields(input.extraBody) : input.extraBody;
   return withOpenRouterExtraBody({
     ...(useFallbacks
       ? { models: [input.model, ...input.fallbackModels] }
@@ -333,12 +343,13 @@ export function buildOpenRouterRequestBody(input: {
     temperature: 0.3,
     max_tokens: input.maxOutputTokens ?? DEFAULT_OBSERVER_MAX_OUTPUT_TOKENS,
     ...(streamsChatCompletion(input.apiUrl) ? STREAMED_REQUEST_FIELDS : {}),
-    ...(typedReasoning && input.reasoningEffort
-      ? { reasoning: reasoningControl(input.reasoningEffort) }
+    ...(typedReasoning && effort
+      ? { reasoning: reasoningControl(effort) }
       : {}),
+    ...reasoningOff,
     ...(isOpenRouter ? { usage: { include: true } } : {}),
     ...(input.label && isOpenRouter ? openRouterRequestLabels(input.label) : {}),
-  }, typedReasoning ? withoutReasoning(input.extraBody) : input.extraBody);
+  }, typedReasoning ? withoutReasoning(extraBody) : extraBody);
 }
 
 function withoutReasoning(extraBody: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
@@ -503,6 +514,7 @@ export class OpenRouterProvider extends OpenAICompatibleProvider<OpenRouterConfi
     extraBody?: Record<string, unknown>,
     reasoningEffort?: OpenRouterReasoningEffort,
     label?: ObserverRequestLabel,
+    forceReasoningOff?: boolean,
   ): Promise<ChatCompletionExchange> {
     return sendChatCompletion({
       url: apiUrl,
@@ -512,7 +524,7 @@ export class OpenRouterProvider extends OpenAICompatibleProvider<OpenRouterConfi
         'Content-Type': 'application/json',
         'x-client-request-id': clientAttemptId,
       },
-      body: buildOpenRouterRequestBody({ model, fallbackModels, messages, apiUrl, maxOutputTokens, extraBody, reasoningEffort, label }),
+      body: buildOpenRouterRequestBody({ model, fallbackModels, messages, apiUrl, maxOutputTokens, extraBody, reasoningEffort, label, forceReasoningOff }),
       maxOutputTokens,
       signal: attemptSignal,
       liveness,
@@ -557,10 +569,11 @@ export class OpenRouterProvider extends OpenAICompatibleProvider<OpenRouterConfi
 
     const streamed = streamsChatCompletion(apiUrl);
     const liveness = streamed ? resolveStreamLiveness(perAttemptTimeoutMs, this.streamIdleTimeoutMs) : null;
-    const data = await withRetry<OpenRouterResponse>(async (attemptSignal) => {
+    let forceReasoningOff = false;
+    const send = (): Promise<OpenRouterResponse> => withRetry<OpenRouterResponse>(async (attemptSignal) => {
       const exchange = await this.requestChatCompletion(
         apiUrl, apiKey, model, fallbackModels, messages, siteUrl, appName, clientAttemptId, attemptSignal,
-        maxOutputTokens, liveness, extraBody, reasoningEffort, label,
+        maxOutputTokens, liveness, extraBody, reasoningEffort, label, forceReasoningOff,
       );
       const requestId = openRouterRequestId(exchange.headers);
       finalRequestId = requestId;
@@ -583,6 +596,12 @@ export class OpenRouterProvider extends OpenAICompatibleProvider<OpenRouterConfi
       ...(signal ? { maxRetries: 0 } : {}), ...retryPolicyForPool(poolSize),
     });
 
+    const first = await send();
+    const data = await resendOnceIfCutOff(first, () => {
+      forceReasoningOff = true;
+      return send();
+    }, 'OpenRouter');
+
     const choice = data.choices?.[0];
     const message = choice?.message;
     const content = assistantText(message?.content);
@@ -597,6 +616,12 @@ export class OpenRouterProvider extends OpenAICompatibleProvider<OpenRouterConfi
         contentChars: content.length,
         messagesInContext: history.length,
       });
+    }
+    const refusal = !content ? refusalOf(data) : undefined;
+    if (refusal) {
+      logger.warn('SDK', 'OpenRouter model refused to write a note for this batch', { model: data.model ?? model, requestId: finalRequestId, refusal });
+      recordObserverFailure('openrouter', { message: `The model refused the request: ${refusal}`, kind: 'model_refusal', code: 'model_refusal' });
+      return { content: '', ...(finishReason ? { finishReason } : {}) };
     }
     if (!message || (typeof message.content !== 'string' && !content)) {
       logger.error('SDK', 'Empty response from OpenRouter');

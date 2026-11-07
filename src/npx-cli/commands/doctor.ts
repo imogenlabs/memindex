@@ -15,6 +15,8 @@ import { paths } from '../../shared/paths.js';
 import { findOrphanedChromaRoots, readProcessTablePosix } from '../../supervisor/orphan-chroma-sweep.js';
 import { isPidAlive } from '../../supervisor/process-registry.js';
 import { checkWindowsGitBash } from '../utils/windows-git-bash-preflight.js';
+import type { DependencyStatus } from '../../shared/dependency-health.js';
+import { gatherNoteWriterFacts, isWritableDirectory, judgeNoteWriter, judgeWorkerDependencies } from './doctor-note-writer.js';
 
 type CheckStatus = 'ok' | 'warn' | 'fail';
 
@@ -69,15 +71,16 @@ export async function probeWorkerHealth(workerHost: string, workerPort: string, 
   detail: string;
   workerUrl: string;
   foreign: boolean;
+  dependencies: DependencyStatus[] | null;
 }> {
   const workerUrl = `http://${formatHostForUrl(workerHost)}:${workerPort}`;
   const res = await fetch(`${workerUrl}/api/health`, {
     signal: AbortSignal.timeout(3000),
   });
   if (!res.ok) {
-    return { status: 'warn', detail: `reachable but unhealthy (HTTP ${res.status}) at ${workerUrl}`, workerUrl, foreign: false };
+    return { status: 'warn', detail: `reachable but unhealthy (HTTP ${res.status}) at ${workerUrl}`, workerUrl, foreign: false, dependencies: null };
   }
-  const body = await res.json().catch(() => null) as { dataDir?: unknown; pid?: unknown; version?: unknown } | null;
+  const body = await res.json().catch(() => null) as { dataDir?: unknown; pid?: unknown; version?: unknown; dependencies?: { statuses?: unknown } } | null;
   if (matchWorkerDataDir(body?.dataDir, expectedDataDir) === 'foreign') {
     const dataDir = String(body?.dataDir);
     const pid = String(body?.pid ?? 'unknown');
@@ -90,8 +93,11 @@ export async function probeWorkerHealth(workerHost: string, workerPort: string, 
         + `As with an unreachable worker, observations wait in the hook spool and prompts and context are not delivered; ${remedy}`,
       workerUrl,
       foreign: true,
+      dependencies: null,
     };
   }
+  const reported = body?.dependencies?.statuses;
+  const dependencies = Array.isArray(reported) ? reported as DependencyStatus[] : null;
   const workerVersion = typeof body?.version === 'string' ? body.version : null;
   if (workerVersion && commandVersion && workerVersion !== commandVersion) {
     return {
@@ -99,9 +105,10 @@ export async function probeWorkerHealth(workerHost: string, workerPort: string, 
       detail: `healthy at ${workerUrl}, but it is v${workerVersion} and this command is v${commandVersion}. Run \`npx memindex restart\`. An agent started before an update can be refused with "needs the install secret" until it is restarted too.`,
       workerUrl,
       foreign: false,
+      dependencies,
     };
   }
-  return { status: 'ok', detail: `healthy at ${workerUrl}`, workerUrl, foreign: false };
+  return { status: 'ok', detail: `healthy at ${workerUrl}`, workerUrl, foreign: false, dependencies };
 }
 
 function isChromaCrashState(value: unknown): value is ChromaCrashState {
@@ -285,8 +292,9 @@ export async function runDoctorCommand(): Promise<number> {
   });
 
   const builtInSearch = usesBuiltInVectorSearch(SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH, true, { readOnly: true }));
+  let uvVersion: string | null = null;
   if (!builtInSearch) {
-    const uvVersion = probeVersion('uv');
+    uvVersion = probeVersion('uv');
     checks.push({
       name: 'uv (vector search)',
       status: uvVersion ? 'ok' : 'warn',
@@ -339,8 +347,10 @@ export async function runDoctorCommand(): Promise<number> {
   let workerDetail = `no response at http://${formatHostForUrl(workerHost)}:${workerPort} — start with \`npx memindex start\``;
   let workerForeign = false;
   let chromaChecks: CheckResult[] = [];
+  let reportedDependencies: DependencyStatus[] | null = null;
   try {
     const worker = await probeWorkerHealth(workerHost, workerPort, dataDir);
+    reportedDependencies = worker.dependencies;
     workerStatus = worker.status;
     workerDetail = worker.detail;
     workerForeign = worker.foreign;
@@ -354,6 +364,17 @@ export async function runDoctorCommand(): Promise<number> {
     required: workerForeign,
   });
   checks.push(...chromaChecks);
+
+  checks.push(judgeNoteWriter(gatherNoteWriterFacts()));
+  checks.push(judgeWorkerDependencies({
+    bunVersion,
+    uvVersion,
+    needsUv: !builtInSearch,
+    treeSitterUsable: pluginRoot ? checks.find((c) => c.name === 'tree-sitter CLI')?.status === 'ok' : null,
+    dataDir,
+    dataDirWritable: isWritableDirectory(dataDir),
+    reportedByWorker: reportedDependencies,
+  }));
 
   if (IS_WINDOWS) {
     const gitBash = checkWindowsGitBash();

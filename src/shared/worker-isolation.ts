@@ -1,7 +1,7 @@
 import { createHash } from 'crypto';
 import { realpathSync } from 'fs';
 import { homedir, tmpdir } from 'os';
-import { basename, dirname, join, resolve, sep } from 'path';
+import { basename, dirname, join, resolve, sep, win32 } from 'path';
 import { resolveDataDirFrom } from './data-dir.js';
 
 const ISOLATED_PORT_BASE = 40000;
@@ -56,8 +56,32 @@ export function isIsolatedHome(env: NodeJS.ProcessEnv = process.env, home: strin
   return isTemporaryPath(resolveDataDirFrom(env, home), home);
 }
 
-export function userWorkerPort(): number {
+// Windows has no uid. Each user gets a slot taken from their profile folder, so it stays
+// the same for that user and differs between accounts. The band sits clear of the Unix
+// formula (38700-38799 worker, 38877-38976 server) and of the isolated range (40000 up).
+const WINDOWS_PORT_BASE = 39000;
+const WINDOWS_PORT_SLOTS = 500;
+const WINDOWS_SERVER_PORT_OFFSET = 500;
+
+function windowsPortSlot(home: string): number {
+  const digest = createHash('sha256').update(win32.resolve(home).toLowerCase()).digest();
+  return digest.readUInt32BE(0) % WINDOWS_PORT_SLOTS;
+}
+
+export function userWorkerPort(
+  platform: NodeJS.Platform = process.platform,
+  home: string = homedir()
+): number {
+  if (platform === 'win32') return WINDOWS_PORT_BASE + windowsPortSlot(home);
   return 38700 + ((process.getuid?.() ?? 77) % 100);
+}
+
+export function userServerPort(
+  platform: NodeJS.Platform = process.platform,
+  home: string = homedir()
+): number {
+  if (platform === 'win32') return WINDOWS_PORT_BASE + WINDOWS_SERVER_PORT_OFFSET + windowsPortSlot(home);
+  return 38877 + ((process.getuid?.() ?? 77) % 100);
 }
 
 export function isolatedWorkerPort(dataDir: string): number {
@@ -66,7 +90,7 @@ export function isolatedWorkerPort(dataDir: string): number {
 }
 
 export function defaultWorkerPort(env: NodeJS.ProcessEnv = process.env, home: string = homedir()): number {
-  return isIsolatedHome(env, home) ? isolatedWorkerPort(resolveDataDirFrom(env, home)) : userWorkerPort();
+  return isIsolatedHome(env, home) ? isolatedWorkerPort(resolveDataDirFrom(env, home)) : userWorkerPort(process.platform, home);
 }
 
 export type WorkerDataDirMatch = 'same' | 'foreign' | 'unknown';

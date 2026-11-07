@@ -127,7 +127,7 @@ The route rejects a changed value with an error in these cases:
 
 | Name | Type | Required | Default | Constraints |
 |---|---|---|---|---|
-| `MEMINDEX_WORKER_PORT` | number | No | `38700` plus the user id modulo 100 (`38777` when the user id is unknown) | Port 1024 to 65535 over HTTP. The worker listens on this port. |
+| `MEMINDEX_WORKER_PORT` | number | No | `38700` plus the user id modulo 100; on Windows, a port from 39000 to 39499 chosen from the user's profile folder | Port 1024 to 65535 over HTTP. The worker listens on this port. |
 | `MEMINDEX_WORKER_HOST` | string | No | `127.0.0.1` | `127.0.0.1`, `0.0.0.0`, `::1`, `::` or `localhost` over HTTP. `localhost` becomes `127.0.0.1`. The worker warns at start when the host is not loopback and `MEMINDEX_TV_TOKEN` is empty. |
 | `MEMINDEX_ALLOWED_ORIGINS` | list | No | empty | Comma-separated full origins. MemIndex strips trailing slashes and lowercases them. The worker allows these origins across origins, in addition to `http://localhost:*` and `http://127.0.0.1:*`. Their host names also pass the Host check. |
 | `MEMINDEX_PUBLIC_URL` | string | No | empty | Base URL for the viewer link. The worker trusts its origin like an allowed origin. The environment variable wins over the file. The server runtime also uses it as the base for MCP links. |
@@ -233,7 +233,7 @@ Sign in to Codex with `codex login`. The code does not read a Codex key from the
 | `MEMINDEX_OPENROUTER_SITE_URL` | URL | No | empty | Sent as the `HTTP-Referer` header. Empty sends `https://memindex.ai`. |
 | `MEMINDEX_OPENROUTER_APP_NAME` | string | No | `memindex` | Sent as the title header. |
 | `MEMINDEX_OPENROUTER_EXTRA_BODY` | JSON object | No | empty | MemIndex merges it into every request. It MUST NOT set `model`, `models`, `messages`, `stream`, `stream_options`, `max_tokens` or `max_completion_tokens`. Set it in the file or the environment only. |
-| `MEMINDEX_OPENROUTER_REASONING_EFFORT` | string | No | empty | Empty, `none`, `minimal`, `low`, `medium` or `high`. MemIndex sends it to openrouter.ai only. It overrides a `reasoning` field in the extra body. |
+| `MEMINDEX_OPENROUTER_REASONING_EFFORT` | string | No | empty | Empty, `none`, `minimal`, `low`, `medium` or `high`. MemIndex sends it to openrouter.ai only. It overrides a `reasoning` field in the extra body. Empty means reasoning is off: openrouter.ai gets `reasoning: {"enabled": false}` and any other gateway gets `reasoning_effort: "none"`, unless the extra body sets its own reasoning field. A gateway that rejects the setting is asked again without it, and MemIndex remembers that for the rest of the run. |
 
 ### 7.6 OpenAI-compatible
 
@@ -441,7 +441,7 @@ The code defines no telemetry setting among the 158 keys. The file checked is `s
 |---|---|---|---|---|
 | `MEMINDEX_RUNTIME` | string | No | `worker` | `server` selects MemIndex hosting: the hooks talk to the server named by `MEMINDEX_SERVER_URL`. Any other value selects the local worker. The value `server-beta` is also read as `server`. |
 | `MEMINDEX_AUTH_MODE` | string | No | `api-key` | `api-key`, `local-dev` or `disabled`. Another value gives `api-key`. |
-| `MEMINDEX_SERVER_URL` | URL | No | `http://127.0.0.1:` plus `MEMINDEX_SERVER_PORT`, or `38877` plus the user id modulo 100 | Address the hooks use for the server. Hosting uses `https://memindex.ai`. |
+| `MEMINDEX_SERVER_URL` | URL | No | `http://127.0.0.1:` plus `MEMINDEX_SERVER_PORT`, or `38877` plus the user id modulo 100 (on Windows, a port from 39500 to 39999 chosen from the profile folder) | Address the hooks use for the server. Hosting uses `https://memindex.ai`. |
 | `MEMINDEX_SERVER_API_KEY` | secret | No | empty | The account key from the hosting welcome email. You add it to the settings file. |
 | `MEMINDEX_SERVER_PROJECT_ID` | string | No | empty | Default project id for the hooks. |
 | `MEMINDEX_SERVER_BETA_URL` | URL | No | same as `MEMINDEX_SERVER_URL` | Alias key. The hooks use it when `MEMINDEX_SERVER_URL` is empty. |
