@@ -15,6 +15,7 @@ const stubRoutes = {
   setupRoutes(app: Application): void {
     const ok = (_req: Request, res: Response) => { res.json({ stub: true }); };
     app.get('/api/search', ok);
+    app.get('/api/context/inject', (_req: Request, res: Response) => { res.type('text/plain').send('stub-context-body'); });
     app.get('/api/observations', ok);
     app.get('/api/observation/:id', ok);
     app.get('/api/settings', ok);
@@ -150,6 +151,41 @@ describe('reading memory from the worker needs the install secret', () => {
       const path = route.path.replace(/:[A-Za-z]+/g, '1');
       const res = await fetch(url(path));
       expect({ path, status: res.status }).toEqual({ path, status: 401 });
+    }
+  });
+});
+
+describe('a session from before 1.4.0 reads without the install secret', () => {
+  const olderClientLines = () => spies[1].mock.calls.filter(call => String(call[1]).includes('without the install secret. MemIndex plugins before 1.4.0'));
+
+  it('answers its session-start request with plain words it shows, telling it to update', async () => {
+    const res = await fetch(url('/api/context/inject?projects=demo'));
+    expect(res.status).toBe(401);
+    expect(res.headers.get('content-type')).toContain('text/plain');
+    const text = await res.text();
+    expect(() => JSON.parse(text)).toThrow();
+    expect(text).toContain('npx memindex update');
+    expect(text).not.toContain('stub-context-body');
+
+    const allowed = await fetch(url('/api/context/inject?projects=demo'), { headers: authed() });
+    expect(allowed.status).toBe(200);
+    expect(await allowed.text()).toBe('stub-context-body');
+  });
+
+  it('logs the refused older session once per worker, not once per request', async () => {
+    const own = new Server(options());
+    const ownPort = await listenOnEphemeralPort(own);
+    own.registerRoutes(stubRoutes);
+    try {
+      const before = olderClientLines().length;
+      for (const path of ['/api/context/inject?projects=demo', '/api/search', '/api/observations']) {
+        expect((await fetch(`http://127.0.0.1:${ownPort}${path}`)).status).toBe(401);
+      }
+      expect(olderClientLines().length - before).toBe(1);
+      expect((await fetch(`http://127.0.0.1:${ownPort}/api/search`, { headers: authed() })).status).toBe(200);
+      expect(olderClientLines().length - before).toBe(1);
+    } finally {
+      await own.close();
     }
   });
 });

@@ -455,4 +455,100 @@ describe('ensureWorkerRunning — stale-worker recycle on version mismatch', () 
       expect(killCalls.length).toBe(0);
     });
   });
+
+  describe('an older plugin never replaces a newer worker', () => {
+    const NEWER_WORKER = '13.5.0';
+
+    function infoMessages(spy: ReturnType<typeof spyOn>): string[] {
+      return spy.mock.calls.map(call => String(call[1]));
+    }
+
+    async function expectWorkerKept(pluginVersion: string, workerVersion: string): Promise<string[]> {
+      versionMatchResult = { matches: false, pluginVersion, workerVersion };
+      const infoSpy = spyOn(logger, 'info');
+      try {
+        const workerUtils = await importWorkerUtilsFresh();
+        ownedPidInfo = { pid: STALE_PID, port: workerUtils.getWorkerPort(), startedAt: new Date().toISOString() };
+
+        expect(await workerUtils.ensureWorkerRunning()).toBe(true);
+        expect(spawnCalls.length).toBe(0);
+        expect(killCalls.length).toBe(0);
+        expect(staleWorkerAlive).toBe(true);
+        expect(fetchLog.some(c => c.url.includes('/api/admin/promote'))).toBe(false);
+        expect(existsSync(join(tempDataDir, 'worker-standby-attempt.json'))).toBe(false);
+        const messages = infoMessages(infoSpy);
+        expect(messages.some(m => m.includes('starting the new worker before stopping the old one'))).toBe(false);
+        return messages;
+      } finally {
+        infoSpy.mockRestore();
+      }
+    }
+
+    it('keeps the running worker when the plugin is older, and says so once per process', async () => {
+      versionMatchResult = { matches: false, pluginVersion: PLUGIN_VERSION, workerVersion: NEWER_WORKER };
+      const infoSpy = spyOn(logger, 'info');
+      try {
+        const workerUtils = await importWorkerUtilsFresh();
+        ownedPidInfo = { pid: STALE_PID, port: workerUtils.getWorkerPort(), startedAt: new Date().toISOString() };
+
+        expect(await workerUtils.ensureWorkerRunning()).toBe(true);
+        expect(await workerUtils.ensureWorkerRunning()).toBe(true);
+
+        expect(spawnCalls.length).toBe(0);
+        expect(killCalls.length).toBe(0);
+        expect(staleWorkerAlive).toBe(true);
+        expect(fetchLog.some(c => c.url.includes('/api/admin/promote'))).toBe(false);
+
+        const messages = infoMessages(infoSpy);
+        expect(messages.some(m => m.includes('starting the new worker before stopping the old one'))).toBe(false);
+        const olderLines = infoSpy.mock.calls.filter(call => String(call[1]).includes('older than the running worker'));
+        expect(olderLines.length).toBe(1);
+        expect(olderLines[0][2]).toEqual({ pluginVersion: PLUGIN_VERSION, workerVersion: NEWER_WORKER });
+      } finally {
+        infoSpy.mockRestore();
+      }
+    });
+
+    it('keeps a release worker when the plugin is its pre-release', async () => {
+      const messages = await expectWorkerKept('13.5.0-beta.2', NEWER_WORKER);
+      expect(messages.some(m => m.includes('older than the running worker'))).toBe(true);
+    });
+
+    it('orders numbered pre-releases by number, not as text', async () => {
+      await expectWorkerKept('13.5.0-beta.9', '13.5.0-beta.10');
+    });
+
+    it('never replaces the worker when the plugin version cannot be read', async () => {
+      await expectWorkerKept('not-a-version', NEWER_WORKER);
+    });
+
+    it('never replaces the worker when the worker version cannot be read', async () => {
+      await expectWorkerKept(PLUGIN_VERSION, 'dev-build');
+    });
+
+    it('changes nothing when the two differ only in build metadata', async () => {
+      await expectWorkerKept(`${PLUGIN_VERSION}+build.7`, PLUGIN_VERSION);
+    });
+
+    it('changes nothing when the versions are the same', async () => {
+      versionMatchResult = { matches: true, pluginVersion: PLUGIN_VERSION, workerVersion: PLUGIN_VERSION };
+      const workerUtils = await importWorkerUtilsFresh();
+      ownedPidInfo = { pid: STALE_PID, port: workerUtils.getWorkerPort(), startedAt: new Date().toISOString() };
+
+      expect(await workerUtils.ensureWorkerRunning()).toBe(true);
+      expect(spawnCalls.length).toBe(0);
+      expect(killCalls.length).toBe(0);
+    });
+
+    it('still hands over when the plugin is the release of the running pre-release', async () => {
+      versionMatchResult = { matches: false, pluginVersion: PLUGIN_VERSION, workerVersion: `${PLUGIN_VERSION}-beta.3` };
+      const workerUtils = await importWorkerUtilsFresh();
+      ownedPidInfo = { pid: STALE_PID, port: workerUtils.getWorkerPort(), startedAt: new Date().toISOString() };
+
+      expect(await workerUtils.ensureWorkerRunning()).toBe(true);
+      expect(spawnCalls.map(c => c.standby)).toEqual([true]);
+      expect(killCalls).toEqual([{ pid: STALE_PID, signal: 'SIGKILL' }]);
+      expect(events.slice(0, 4)).toEqual(['spawn-standby', 'standby-health', 'kill-stale', 'promote']);
+    });
+  });
 });
