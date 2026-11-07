@@ -6,10 +6,10 @@ import { isTrustedWorkerHost, logRateLimitedDenial, trustedWorkerHostnames, type
 
 const READ_METHODS = new Set(['GET', 'HEAD']);
 
-// Everything not listed here needs the install secret. These hold no memory: the two probes,
+// Everything not listed here needs the install secret. These hold no memory: the three probes,
 // the viewer pages and the restart page. Static files (scripts, styles, images) are open by
 // their extension; a route that returns data never ends in one.
-const OPEN_READ_PATHS = new Set(['/api/health', '/api/readiness', '/health', '/', '/tv', '/tv.html', '/restart']);
+const OPEN_READ_PATHS = new Set(['/api/health', '/api/readiness', '/api/ready', '/health', '/', '/tv', '/tv.html', '/restart']);
 const STATIC_FILE = /\.(?:js|mjs|css|map|html|svg|png|jpe?g|webp|gif|ico|woff2?|ttf|eot)$/;
 const API_PREFIXES = ['/api', '/v1', '/stream'];
 

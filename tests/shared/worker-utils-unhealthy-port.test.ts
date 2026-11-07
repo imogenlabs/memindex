@@ -10,6 +10,7 @@ import * as realProcessManager from '../../src/services/infrastructure/ProcessMa
 import * as realPortReclaim from '../../src/shared/port-reclaim.js';
 import * as realSpawnGate from '../../src/shared/worker-spawn-gate.js';
 import { logger } from '../../src/utils/logger.js';
+import { identityProofFor } from '../helpers/worker-identity.js';
 
 const realInfrastructureSnapshot = { ...realInfrastructure };
 const realHealthMonitorSnapshot = { ...realHealthMonitor };
@@ -228,7 +229,7 @@ describe('ensureWorkerRunning — unhealthy port guard', () => {
           ok: true,
           status: 200,
           text: () => Promise.resolve(''),
-          json: () => Promise.resolve({ pid: STANDBY_PID, standby: true, version: standbyVersion }),
+          json: () => Promise.resolve({ pid: STANDBY_PID, standby: true, version: standbyVersion, ...identityProofFor(url) }),
         } as unknown as Response);
       }
       if (url.includes('/api/health')) {
