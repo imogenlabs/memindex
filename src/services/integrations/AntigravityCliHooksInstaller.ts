@@ -8,6 +8,7 @@ import {
   getWorkerServiceAbsolutePath as findWorkerServicePath,
   getBunAbsolutePath as findBunPath,
   getMcpServerAbsolutePath,
+  PLUGIN_NOT_INSTALLED_HINT,
 } from './install-paths.js';
 import { writeMcpJsonConfig, PLACEHOLDER_CONTEXT } from './McpIntegrations.js';
 import { readJsonSafe } from '../../utils/json-utils.js';
@@ -340,6 +341,7 @@ function registerAntigravityMcp(): void {
   if (!mcpServerPath) {
     console.error('Could not find MCP server script');
     console.error('   Expected at: ~/.claude/plugins/marketplaces/memindex/plugin/scripts/mcp-server.cjs');
+    console.error(PLUGIN_NOT_INSTALLED_HINT);
     throw new Error('MCP server script not found');
   }
 
@@ -362,6 +364,7 @@ export async function installAntigravityCliHooks(): Promise<number> {
   if (!workerServicePath) {
     console.error('Could not find worker-service.cjs');
     console.error('   Expected at: ~/.claude/plugins/marketplaces/memindex/plugin/scripts/worker-service.cjs');
+    console.error(PLUGIN_NOT_INSTALLED_HINT);
     return 1;
   }
 

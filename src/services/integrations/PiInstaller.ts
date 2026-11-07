@@ -2,7 +2,7 @@ import { existsSync, readFileSync, rmSync, readdirSync, rmdirSync } from 'node:f
 import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
-import { MARKETPLACE_ROOT } from '../../shared/paths.js';
+import { MARKETPLACE_ROOT, devSourceFromCwdEnabled } from '../../shared/paths.js';
 import { replaceOwnedFiles, type OwnedFile } from '../../shared/owned-file-install.js';
 
 const PI_CAPTURE_GUIDANCE =
@@ -19,7 +19,7 @@ export function piExtensionPath(): string { return join(piExtensionDirectory(), 
 
 export function findPiExtensionSource(): string | null {
   const roots = [MARKETPLACE_ROOT];
-  if (process.env.MEMINDEX_DEV_HOOK_SOURCE === '1') roots.push(process.cwd());
+  if (devSourceFromCwdEnabled()) roots.push(process.cwd());
   for (const root of roots) {
     const file = join(root, 'dist', 'pi-extension', 'index.js');
     if (existsSync(file)) return file;

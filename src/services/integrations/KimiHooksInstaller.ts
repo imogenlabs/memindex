@@ -3,6 +3,7 @@ import { kimiCodeHome, kimiConfigPath, kimiMcpJsonPath } from '../../shared/kimi
 import {
   getBunAbsolutePath,
   getMcpServerAbsolutePath,
+  PLUGIN_NOT_INSTALLED_HINT,
   getNodeAbsolutePath,
   getWorkerServiceAbsolutePath,
 } from './install-paths.js';
@@ -65,6 +66,7 @@ export function installKimiHooks(): number {
   const workerPath = getWorkerServiceAbsolutePath();
   if (!workerPath) {
     console.error('Could not find worker-service.cjs (expected under the installed plugin scripts/ directory)');
+    console.error(PLUGIN_NOT_INSTALLED_HINT);
     return 1;
   }
   const bunPath = getBunAbsolutePath();
@@ -88,6 +90,7 @@ export function configureKimiMcp(): number {
   const serverPath = getMcpServerAbsolutePath();
   if (!serverPath) {
     console.error('Could not find mcp-server.cjs (expected under the installed plugin scripts/ directory)');
+    console.error(PLUGIN_NOT_INSTALLED_HINT);
     return 1;
   }
   const mcpPath = kimiMcpJsonPath();

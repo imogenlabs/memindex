@@ -38,6 +38,12 @@ export const CLAUDE_CONFIG_DIR = process.env.CLAUDE_CONFIG_DIR || DEFAULT_CLAUDE
 
 export const MARKETPLACE_ROOT = join(CLAUDE_CONFIG_DIR, 'plugins', 'marketplaces', 'memindex');
 
+// The developer opt-in that lets the current folder supply plugin scripts. Without it, nothing that
+// runs or registers a worker, hook or MCP script looks in the current folder.
+export function devSourceFromCwdEnabled(): boolean {
+  return process.env.MEMINDEX_DEV_HOOK_SOURCE === '1';
+}
+
 export const LOGS_DIR = join(DATA_DIR, 'logs');
 export const USER_SETTINGS_PATH = join(DATA_DIR, 'settings.json');
 export const DB_FILENAME = 'memindex.db';

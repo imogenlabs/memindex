@@ -67,27 +67,24 @@ function currentCheckout(): ProjectContext {
   return workspaceCheckout;
 }
 
-let mcpServerDirResolutionFailed = false;
+// Never fall back to the current folder: it may be a cloned repository with its own worker-service.cjs.
 const mcpServerDir = (() => {
   if (typeof __dirname !== 'undefined') return __dirname;
   try {
     return dirname(fileURLToPath(import.meta.url));
   } catch (error) {
-    mcpServerDirResolutionFailed = true;
-    logger.warn('SYSTEM', 'mcp-server: failed to resolve module directory from import.meta.url, falling back to process.cwd()', undefined, error instanceof Error ? error : new Error(String(error)));
-    return process.cwd();
+    logger.warn('SYSTEM', 'mcp-server: failed to resolve module directory from import.meta.url', undefined, error instanceof Error ? error : new Error(String(error)));
+    return null;
   }
 })();
-const WORKER_SCRIPT_PATH = resolveWorkerScriptPath() ?? resolve(mcpServerDir, 'worker-service.cjs');
+const WORKER_SCRIPT_PATH = resolveWorkerScriptPath() ?? (mcpServerDir ? resolve(mcpServerDir, 'worker-service.cjs') : '');
 
 function errorIfWorkerScriptMissing(): void {
-  if (!mcpServerDirResolutionFailed) return;
-  if (existsSync(WORKER_SCRIPT_PATH)) return;
+  if (WORKER_SCRIPT_PATH) return;
 
   logger.error(
     'SYSTEM',
-    'mcp-server: dirname resolution failed (both __dirname and import.meta.url are unavailable). Fell back to process.cwd() and the resolved WORKER_SCRIPT_PATH does not exist. This is the actual problem — the worker bundle is fine, but mcp-server cannot locate it. Worker auto-start will fail until the dirname-resolution path is fixed.',
-    { workerScriptPath: WORKER_SCRIPT_PATH, mcpServerDir }
+    'mcp-server: no installed worker-service.cjs was found and its own directory could not be resolved (both __dirname and import.meta.url are unavailable). Worker auto-start will fail until MemIndex is installed or the dirname-resolution path is fixed.',
   );
 }
 

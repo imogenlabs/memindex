@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, unlinkSync } from 'fs';
 import path from 'path';
 import { readJsonFileWithBom, writeJsonFileAtomic } from '../../shared/atomic-json.js';
 import { museConfigDir, museSettingsPath } from '../../shared/muse-paths.js';
-import { getBunAbsolutePath, getMcpServerAbsolutePath, getNodeAbsolutePath, getWorkerServiceAbsolutePath } from './install-paths.js';
+import { getBunAbsolutePath, getMcpServerAbsolutePath, getNodeAbsolutePath, getWorkerServiceAbsolutePath, PLUGIN_NOT_INSTALLED_HINT } from './install-paths.js';
 
 type ObjectValue = Record<string, unknown>;
 interface HookHandler { type: 'command'; command: string; timeout: number }
@@ -62,7 +62,7 @@ function readSettings(): ObjectValue {
 function ownedConfiguration() {
   const worker = getWorkerServiceAbsolutePath();
   const server = getMcpServerAbsolutePath();
-  if (!worker || !server) throw new Error('Could not find installed worker-service.cjs and mcp-server.cjs');
+  if (!worker || !server) throw new Error(`Could not find installed worker-service.cjs and mcp-server.cjs. ${PLUGIN_NOT_INSTALLED_HINT}`);
   return {
     hooks: buildMuseHooks(getBunAbsolutePath(), worker),
     mcp: {

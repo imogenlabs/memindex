@@ -13,6 +13,8 @@ function setup(config: unknown = { schema_version: 1 }) {
   scratch = mkdtempSync(path.join(tmpdir(), 'muse-install-test-'));
   process.env.XDG_CONFIG_HOME = path.join(scratch, 'config');
   process.env.MEMINDEX_DATA_DIR = path.join(scratch, 'memory');
+  // The current folder is never a plugin source; name this checkout's plugin as the installed one.
+  process.env.CLAUDE_PLUGIN_ROOT = path.join(import.meta.dir, '../../plugin');
   mkdirSync(museConfigDir(), { recursive: true });
   writeFileSync(museSettingsPath(), JSON.stringify(config));
   return scratch;

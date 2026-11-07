@@ -1,7 +1,7 @@
 import path from 'path';
 import { homedir } from 'os';
 import { chmodSync, existsSync, readFileSync, readdirSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync } from 'fs';
-import { MARKETPLACE_ROOT } from '../../shared/paths.js';
+import { MARKETPLACE_ROOT, devSourceFromCwdEnabled } from '../../shared/paths.js';
 import { replaceOwnedFiles } from '../../shared/owned-file-install.js';
 import { getMcpServerAbsolutePath, getNodeAbsolutePath } from './install-paths.js';
 import {
@@ -45,7 +45,7 @@ function hermesConfigPath(): string {
 
 export function findHermesPluginSource(): string | null {
   const roots = [MARKETPLACE_ROOT];
-  if (process.env.MEMINDEX_DEV_HOOK_SOURCE === '1') roots.push(process.cwd());
+  if (devSourceFromCwdEnabled()) roots.push(process.cwd());
   for (const root of roots) {
     const candidate = path.join(root, 'integrations', 'hermes', HERMES_PLUGIN_NAME);
     if (OWNED_FILES.every(name => existsSync(path.join(candidate, name)))) return candidate;

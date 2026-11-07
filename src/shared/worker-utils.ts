@@ -6,7 +6,7 @@ import { logger } from "../utils/logger.js";
 import { HOOK_TIMEOUTS, defaultSessionInitRequestTimeoutMs, getTimeout, maxSessionInitRequestTimeoutMs } from "./hook-constants.js";
 import { readSseEvents } from "./sse-reader.js";
 import { SettingsDefaultsManager, type SettingsDefaults } from "./SettingsDefaultsManager.js";
-import { MARKETPLACE_ROOT, DATA_DIR, resolveDataDir } from "./paths.js";
+import { MARKETPLACE_ROOT, DATA_DIR, resolveDataDir, devSourceFromCwdEnabled } from "./paths.js";
 import { loadFromFileOnce } from "./hook-settings.js";
 import { isWorkerAutostartDisabled } from "./worker-autostart.js";
 import { viewerBaseUrl, viewerSshTunnelHint } from "./viewer-url.js";
@@ -569,6 +569,8 @@ function readPackageVersion(packageJsonPath: string): string | null {
 export interface WorkerScriptSearchRoots {
   cacheRoot: string;
   marketplaceRoot: string;
+  // Only searched with MEMINDEX_DEV_HOOK_SOURCE=1, and only when nothing is installed: a cloned
+  // repository must never get its own worker run just because memindex started inside it.
   cwd: string;
 }
 
@@ -589,19 +591,19 @@ export function resolveWorkerScript(
     logger.debug('SYSTEM', 'Ignoring missing MEMINDEX_WORKER_SCRIPT_PATH override', { override });
   }
 
-  const candidates: WorkerScriptCandidate[] = [
+  const installed = selectWorkerScript([
     ...cacheWorkerScriptCandidates(roots.cacheRoot),
     {
       scriptPath: candidateWorkerScriptPath(path.join(roots.marketplaceRoot, 'plugin')),
       version: readPackageVersion(path.join(roots.marketplaceRoot, 'package.json')),
     },
-    {
-      scriptPath: path.join(roots.cwd, 'plugin', 'scripts', 'worker-service.cjs'),
-      version: readPackageVersion(path.join(roots.cwd, 'package.json')),
-    },
-  ];
+  ]);
+  if (installed || !devSourceFromCwdEnabled()) return installed;
 
-  return selectWorkerScript(candidates);
+  return selectWorkerScript([{
+    scriptPath: path.join(roots.cwd, 'plugin', 'scripts', 'worker-service.cjs'),
+    version: readPackageVersion(path.join(roots.cwd, 'package.json')),
+  }]);
 }
 
 export function pluginRootOfWorkerScript(scriptPath: string): string {

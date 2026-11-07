@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, unlinkSync } from 'fs';
 import path from 'path';
 import { readJsonFileWithBom, writeJsonFileAtomic } from '../../shared/atomic-json.js';
 import { copilotHooksPath } from '../../shared/copilot-paths.js';
-import { getBunAbsolutePath, getWorkerServiceAbsolutePath } from './install-paths.js';
+import { getBunAbsolutePath, getWorkerServiceAbsolutePath, PLUGIN_NOT_INSTALLED_HINT } from './install-paths.js';
 
 const TIMEOUT_SEC = 120;
 const EVENTS: Record<string, string> = {
@@ -39,7 +39,7 @@ export function buildCopilotHooks(bunPath: string, workerPath: string): CopilotH
 
 function ownedFile(): CopilotHooksFile {
   const worker = getWorkerServiceAbsolutePath();
-  if (!worker) throw new Error('Could not find installed worker-service.cjs');
+  if (!worker) throw new Error(`Could not find installed worker-service.cjs. ${PLUGIN_NOT_INSTALLED_HINT}`);
   return buildCopilotHooks(getBunAbsolutePath(), worker);
 }
 

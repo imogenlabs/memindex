@@ -17,7 +17,7 @@ import { fileURLToPath } from 'url';
 import { logger } from '../../utils/logger.js';
 import { findContextBlockRange } from '../../utils/context-injection.js';
 import { readJsonFileWithBom } from '../../shared/atomic-json.js';
-import { paths } from '../../shared/paths.js';
+import { devSourceFromCwdEnabled, paths } from '../../shared/paths.js';
 import { buildSpawnSyncInvocation, type SpawnSyncInvocation } from '../../shared/spawn.js';
 
 const CODEX_DIR = path.join(homedir(), '.codex');
@@ -106,16 +106,17 @@ function assertCodexMarketplaceRoot(root: string): string {
   return resolved;
 }
 
-function resolvePluginMarketplaceRoot(preferredRoot?: string): string {
+export function resolvePluginMarketplaceRoot(preferredRoot?: string): string {
   if (preferredRoot) {
     return assertCodexMarketplaceRoot(preferredRoot);
   }
 
+  // The current folder only with MEMINDEX_DEV_HOOK_SOURCE=1, after the package itself.
   const candidates = [
     process.env.CLAUDE_PLUGIN_ROOT,
     process.env.PLUGIN_ROOT,
-    process.cwd(),
     path.dirname(fileURLToPath(import.meta.url)),
+    devSourceFromCwdEnabled() ? process.cwd() : undefined,
   ].filter((value): value is string => Boolean(value));
 
   for (const candidate of candidates) {

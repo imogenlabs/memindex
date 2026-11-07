@@ -12,6 +12,7 @@ import {
 import { logger } from '../../utils/logger.js';
 import { getWorkerPort } from '../../shared/worker-utils.js';
 import { removeTree } from '../../shared/safe-remove.js';
+import { devSourceFromCwdEnabled } from '../../shared/paths.js';
 
 export function getOpenClawConfigDirectory(): string {
   return path.join(homedir(), '.openclaw');
@@ -29,16 +30,19 @@ export function getOpenClawConfigFilePath(): string {
   return path.join(getOpenClawConfigDirectory(), 'openclaw.json');
 }
 
-const OPENCLAW_MARKETPLACE_ROOTS = [
-  path.join(
-    process.env.CLAUDE_CONFIG_DIR || path.join(homedir(), '.claude'),
-    'plugins', 'marketplaces', 'memindex',
-  ),
-  process.cwd(),
-];
+// The current folder is a source only with MEMINDEX_DEV_HOOK_SOURCE=1, after the marketplace.
+function openClawMarketplaceRoots(): string[] {
+  return [
+    path.join(
+      process.env.CLAUDE_CONFIG_DIR || path.join(homedir(), '.claude'),
+      'plugins', 'marketplaces', 'memindex',
+    ),
+    ...(devSourceFromCwdEnabled() ? [process.cwd()] : []),
+  ];
+}
 
 export function findPreBuiltPluginDirectory(): string | null {
-  for (const root of OPENCLAW_MARKETPLACE_ROOTS) {
+  for (const root of openClawMarketplaceRoots()) {
     const openclawDistDirectory = path.join(root, 'integrations', 'openclaw', 'dist');
     const pluginEntryPoint = path.join(openclawDistDirectory, 'index.js');
     if (existsSync(pluginEntryPoint)) {
@@ -50,7 +54,7 @@ export function findPreBuiltPluginDirectory(): string | null {
 }
 
 export function findPluginManifestPath(): string | null {
-  for (const root of OPENCLAW_MARKETPLACE_ROOTS) {
+  for (const root of openClawMarketplaceRoots()) {
     const manifestPath = path.join(root, 'integrations', 'openclaw', 'openclaw.plugin.json');
     if (existsSync(manifestPath)) {
       return manifestPath;
@@ -61,7 +65,7 @@ export function findPluginManifestPath(): string | null {
 }
 
 export function findPluginSkillsDirectory(): string | null {
-  for (const root of OPENCLAW_MARKETPLACE_ROOTS) {
+  for (const root of openClawMarketplaceRoots()) {
     const skillsDirectory = path.join(root, 'integrations', 'openclaw', 'skills');
     if (existsSync(skillsDirectory)) {
       return skillsDirectory;

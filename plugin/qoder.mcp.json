@@ -5,7 +5,7 @@
       "command": "node",
       "args": [
         "-e",
-        "const f=require('fs'),p=require('path');const e=process.env.QODER_PLUGIN_ROOT||process.cwd();const r=f.existsSync(p.join(e,'plugin','scripts','mcp-server.cjs'))?p.join(e,'plugin'):e;const s=p.join(r,'scripts','mcp-server.cjs');if(!f.existsSync(s)){process.stderr.write('memindex: Qoder MCP server not found\\n');process.exit(1)}require(s)"
+        "const f=require('fs'),p=require('path'),o=require('os');const m=p.join(process.env.CLAUDE_CONFIG_DIR||p.join(o.homedir(),'.claude'),'plugins','marketplaces','memindex','plugin');const k=[process.env.QODER_PLUGIN_ROOT,m,process.env.MEMINDEX_DEV_HOOK_SOURCE==='1'?process.cwd():''].filter(Boolean);let s='';for(const e of k){const r=f.existsSync(p.join(e,'plugin','scripts','mcp-server.cjs'))?p.join(e,'plugin'):e;const c=p.join(r,'scripts','mcp-server.cjs');if(f.existsSync(c)){s=c;break}}if(!s){process.stderr.write('memindex: Qoder MCP server not found\\n');process.exit(1)}require(s)"
       ]
     }
   }
