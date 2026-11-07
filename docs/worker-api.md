@@ -213,7 +213,7 @@ These paths are exempt from the initialization gate, not from the secret: `/chro
 - **Behavior:**
   1. The worker checks the initialization flag.
   2. The worker returns 200 when initialized, else 503.
-- **Output:** 200 `{"status":"ready","mcpReady"}`.
+- **Output:** 200 `{"status":"ready","mcpReady","lastSavedAt"}`, plus `"notesPaused":true` while `MEMINDEX_OBSERVER_ENABLED` is `false`.
 - **Errors:**
 
 | Condition | Result |

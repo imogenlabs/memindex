@@ -4,6 +4,7 @@ import type { SessionCompletionHandler } from './SessionCompletionHandler.js';
 import { logger } from '../../../utils/logger.js';
 import { getSdkProcessForSession, ensureSdkProcessExit } from '../../../supervisor/process-registry.js';
 import { abortCategoryOf, PRESERVED_ABORT_CATEGORIES } from './abort-reason.js';
+import { claudeCredentialFingerprint } from '../../../shared/claude-credential-fingerprint.js';
 
 export interface GeneratorExitDependencies {
   sessionManager: SessionManager;
@@ -34,6 +35,13 @@ export async function handleGeneratorExit(
   }
   if (PRESERVED_ABORT_CATEGORIES.has(abortCategory)) {
     session.pausedReason = abortCategory;
+    if (abortCategory === 'auth') {
+      try {
+        session.authPausedCredential = claudeCredentialFingerprint();
+      } catch {
+        session.authPausedCredential = undefined;
+      }
+    }
     logger.warn('SESSION', `Generator paused for ${abortCategory}; preserving buffered work`, {
       sessionId: sessionDbId,
       pendingCount: sessionManager.getMessageBuffer().getPendingCount(sessionDbId),

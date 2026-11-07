@@ -191,6 +191,53 @@ describe('readClaudeOAuthToken — env-fallback branch', () => {
   });
 });
 
+describe('readClaudeOAuthToken — long-lived token in the data folder .env', () => {
+  const originalEnvFile = process.env.MEMINDEX_ENV_FILE;
+
+  beforeEach(() => {
+    setPlatform('aix' as NodeJS.Platform);
+    delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
+    process.env.MEMINDEX_ENV_FILE = join(tempDir, '.env');
+  });
+
+  afterEach(() => {
+    if (originalEnvFile === undefined) delete process.env.MEMINDEX_ENV_FILE;
+    else process.env.MEMINDEX_ENV_FILE = originalEnvFile;
+  });
+
+  it('uses CLAUDE_CODE_OAUTH_TOKEN from the .env when nothing else signs the worker in', async () => {
+    fs.writeFileSync(join(tempDir, '.env'), 'CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-from-dotenv\n');
+    const result = await readClaudeOAuthToken();
+    expect(result.kind).toBe('present');
+    if (result.kind === 'present') {
+      expect(result.token).toBe('sk-ant-oat01-from-dotenv');
+      expect(result.source).toBe('env-fallback');
+    }
+  });
+
+  it('prefers a token set in the environment over the .env', async () => {
+    fs.writeFileSync(join(tempDir, '.env'), 'CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-from-dotenv\n');
+    process.env.CLAUDE_CODE_OAUTH_TOKEN = 'sk-ant-oat01-from-env';
+    const result = await readClaudeOAuthToken();
+    expect(result.kind === 'present' && result.token).toBe('sk-ant-oat01-from-env');
+  });
+
+  it('refuses an expired token from the .env and says where it came from', async () => {
+    const header = Buffer.from(JSON.stringify({ alg: 'none' })).toString('base64url');
+    const payload = Buffer.from(JSON.stringify({ exp: 1 })).toString('base64url');
+    fs.writeFileSync(join(tempDir, '.env'), `CLAUDE_CODE_OAUTH_TOKEN=${header}.${payload}.sig\n`);
+    const result = await readClaudeOAuthToken();
+    expect(result.kind).toBe('expired');
+    if (result.kind === 'expired') expect(result.reason).toContain('data folder .env');
+  });
+
+  it('hands the .env token to the observer process', async () => {
+    fs.writeFileSync(join(tempDir, '.env'), 'CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-from-dotenv\n');
+    const env = await buildIsolatedEnvWithFreshOAuth();
+    expect(env.CLAUDE_CODE_OAUTH_TOKEN).toBe('sk-ant-oat01-from-dotenv');
+  });
+});
+
 describe('readClaudeOAuthToken — macOS keychain branch', () => {
   it('on macOS, falls back to env when keychain access fails or returns nothing', async () => {
     if (process.platform !== 'darwin') {

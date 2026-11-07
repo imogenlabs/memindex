@@ -5,6 +5,7 @@ import path from 'path';
 import { existsSync, renameSync } from 'fs';
 import { getPackageRoot, paths, expandTilde } from '../../../../shared/paths.js';
 import { logger } from '../../../../utils/logger.js';
+import { parseProviderBySource } from '../../../../shared/note-writer-switches.js';
 import { SettingsManager } from '../../SettingsManager.js';
 import { MIN_CONTEXT_WINDOW_TOKENS, OBSERVER_MAX_OUTPUT_TOKENS_BOUNDS } from '../../context-window.js';
 import { ModeManager } from '../../../domain/ModeManager.js';
@@ -191,6 +192,9 @@ export class SettingsRoutes extends BaseRouteHandler {
       'MEMINDEX_WORKER_PORT',
       'MEMINDEX_WORKER_HOST',
       'MEMINDEX_PROVIDER',
+      'MEMINDEX_PROVIDER_BY_SOURCE',
+      'MEMINDEX_OBSERVER_ENABLED',
+      'MEMINDEX_DISABLE_SUMMARY',
       'MEMINDEX_CODEX_MODEL',
       'MEMINDEX_CODEX_REASONING_EFFORT',
       'MEMINDEX_CLAUDE_AUTH_METHOD',
@@ -294,6 +298,18 @@ export class SettingsRoutes extends BaseRouteHandler {
     const validProviders = ['claude', 'gemini', 'openrouter', 'codex', 'openai-compatible'];
     if (!validProviders.includes(settings.MEMINDEX_PROVIDER)) {
       return { valid: false, error: 'MEMINDEX_PROVIDER must be "claude", "gemini", "openrouter", "codex", or "openai-compatible"' };
+      }
+    }
+
+    if (settings.MEMINDEX_PROVIDER_BY_SOURCE !== undefined) {
+      const parsed = parseProviderBySource(settings.MEMINDEX_PROVIDER_BY_SOURCE);
+      if (!parsed.ok) return { valid: false, error: parsed.error };
+    }
+
+    for (const key of ['MEMINDEX_OBSERVER_ENABLED', 'MEMINDEX_DISABLE_SUMMARY'] as const) {
+      const value = settings[key];
+      if (value !== undefined && !['true', 'false'].includes(String(value))) {
+        return { valid: false, error: `${key} must be "true" or "false"` };
       }
     }
 

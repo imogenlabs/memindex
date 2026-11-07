@@ -113,6 +113,7 @@ export interface ServerOptions {
   getInitializationComplete: () => boolean;
   initPhaseSource?: InitPhaseSource;
   getLastSavedAt?: () => number | null;
+  getNotesPaused?: () => boolean;
   readyStreamPingIntervalMs?: number;
   getMcpReady: () => boolean;
   onShutdown: (reason?: 'stop' | 'restart') => Promise<void>;
@@ -434,6 +435,7 @@ export class Server {
           status: 'ready',
           mcpReady: this.options.getMcpReady(),
           lastSavedAt: this.options.getLastSavedAt?.() ?? null,
+          ...(this.options.getNotesPaused?.() ? { notesPaused: true } : {}),
         });
       } else if (this.options.initPhaseSource?.getInitPhase().phase === 'failed') {
         const reason = this.options.initPhaseSource.getInitPhase().message ?? 'The worker failed to start.';

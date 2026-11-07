@@ -8,6 +8,7 @@ export interface ReadinessBody {
   status?: string;
   reason?: string;
   lastSavedAt?: number | null;
+  notesPaused?: boolean;
 }
 
 export type ReadinessProbe =
@@ -20,8 +21,11 @@ export interface RecentSaveFailures {
 }
 
 export type MemoryStatus =
-  | { saving: true; lastSavedAt: number | null }
-  | { saving: false; reason: string };
+  | { saving: true; paused?: undefined; lastSavedAt: number | null }
+  | { saving: false; paused?: undefined; reason: string }
+  | { saving: false; paused: true; reason: string };
+
+export const NOTES_PAUSED_REASON = 'note writing is paused (MEMINDEX_OBSERVER_ENABLED is false). Search and past memory still work';
 
 export function probeHostFor(configured: unknown): string {
   const host = typeof configured === 'string' ? configured.trim() : '';
@@ -81,6 +85,9 @@ export function judgeMemoryStatus(probe: ReadinessProbe, failures: RecentSaveFai
     }
     return { saving: false, reason: 'the memory worker is still starting. If this stays, run: npx memindex doctor' };
   }
+  if (probe.body.notesPaused) {
+    return { saving: false, paused: true, reason: NOTES_PAUSED_REASON };
+  }
   if (failures) {
     const noun = failures.count === 1 ? 'save has' : 'saves have';
     return { saving: false, reason: `${failures.count} ${noun} failed in the last 15 minutes. Run: npx memindex doctor` };
@@ -99,8 +106,12 @@ export function formatSavedAgo(lastSavedAt: number, nowMs: number): string {
 export function renderStatusLine(status: MemoryStatus, nowMs: number): string {
   const red = '\x1b[1;31m';
   const green = '\x1b[32m';
+  const yellow = '\x1b[33m';
   const dim = '\x1b[2m';
   const off = '\x1b[0m';
+  if (status.paused) {
+    return `${yellow}memory: notes paused${off} ${dim}(MEMINDEX_OBSERVER_ENABLED is false; search still works)${off}`;
+  }
   if (!status.saving) {
     return `${red}✗ MEMORY NOT SAVING${off} ${dim}(${status.reason})${off}`;
   }
@@ -117,5 +128,6 @@ export async function sessionStartSaveWarning(
 ): Promise<string | null> {
   const status = judgeMemoryStatus(await probeReadiness(host, port, 1000), readRecentSaveFailures(dataDir, nowMs));
   if (status.saving) return null;
+  if (status.paused) return `MemIndex: ${status.reason}.`;
   return `MemIndex is NOT saving your memory right now: ${status.reason}`;
 }
