@@ -38,7 +38,7 @@ import { GLOBAL_PROJECT } from '../../../../shared/global-project.js';
 import { currentContextFreshness } from '../../../../shared/context-freshness.js';
 import { currentUserSettingsSaveCount } from '../../../../shared/context-invalidation.js';
 import { getProjectContextAsync } from '../../../../utils/project-name.js';
-import { localCheckoutPathProblem } from '../../../../shared/local-checkout-path.js';
+import { requestPathProblem } from '../../../../shared/local-checkout-path.js';
 import { isProjectExcluded } from '../../../../utils/project-filter.js';
 import type { ObservationSearchResult, SessionSummarySearchResult } from '../../../sqlite/types.js';
 import { captureEvent } from '../../../telemetry/telemetry.js';
@@ -321,9 +321,9 @@ export class SearchRoutes extends BaseRouteHandler {
   private handleContextInject = this.wrapHandler(async (req: Request, res: Response): Promise<void> => {
     let projectsParam = (req.query.projects as string) || (req.query.project as string);
     const requestedCwd = typeof req.query.cwd === 'string' ? req.query.cwd : '';
-    const hostCwd = requestedCwd.trim() && localCheckoutPathProblem(requestedCwd.trim()) === null ? requestedCwd : '';
+    const hostCwd = requestedCwd.trim() && requestPathProblem(requestedCwd.trim()) === null ? requestedCwd : '';
     if (requestedCwd.trim() && !hostCwd) {
-      logger.debug('HTTP', 'Context inject ignores a cwd that is not a local folder', { cwd: requestedCwd.slice(0, 200) });
+      logger.debug('HTTP', 'Context inject ignores a cwd that is a network share, a device path or relative', { cwd: requestedCwd.slice(0, 200) });
     }
     const showLastMessage = this.showLastMessageEnabled();
     const hostSessionId = showLastMessage && typeof req.query.sessionId === 'string' ? req.query.sessionId : undefined;
@@ -499,7 +499,7 @@ export class SearchRoutes extends BaseRouteHandler {
     }
 
     const requestedCwd = typeof req.body?.cwd === 'string' ? req.body.cwd.trim() : '';
-    const hostCwd = requestedCwd && localCheckoutPathProblem(requestedCwd) === null ? requestedCwd : '';
+    const hostCwd = requestedCwd && requestPathProblem(requestedCwd) === null ? requestedCwd : '';
     if (requestedCwd) {
       const excludedProjects = process.env.MEMINDEX_EXCLUDED_PROJECTS
         ?? this.getCachedSettings().MEMINDEX_EXCLUDED_PROJECTS;
