@@ -15,7 +15,7 @@ const stubRoutes = {
   setupRoutes(app: Application): void {
     const ok = (_req: Request, res: Response) => { res.json({ stub: true }); };
     app.get('/api/search', ok);
-    app.get('/api/context/inject', (_req: Request, res: Response) => { res.type('text/plain').send('past notes'); });
+    app.get('/api/context/inject', (_req: Request, res: Response) => { res.type('text/plain').send('stub-context-body'); });
     app.get('/api/observations', ok);
     app.get('/api/observation/:id', ok);
     app.get('/api/settings', ok);
@@ -165,11 +165,11 @@ describe('a session from before 1.4.0 reads without the install secret', () => {
     const text = await res.text();
     expect(() => JSON.parse(text)).toThrow();
     expect(text).toContain('npx memindex update');
-    expect(text).not.toContain('past notes');
+    expect(text).not.toContain('stub-context-body');
 
     const allowed = await fetch(url('/api/context/inject?projects=demo'), { headers: authed() });
     expect(allowed.status).toBe(200);
-    expect(await allowed.text()).toBe('past notes');
+    expect(await allowed.text()).toBe('stub-context-body');
   });
 
   it('logs the refused older session once per worker, not once per request', async () => {
