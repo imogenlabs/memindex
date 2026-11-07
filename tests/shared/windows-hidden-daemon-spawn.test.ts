@@ -1,50 +1,62 @@
 import { describe, it, expect } from 'bun:test';
 import {
-  buildWindowsDaemonStartCommand,
-  buildWindowsHiddenDaemonPowerShellArgs,
-  resolveWindowsPowerShellPath,
-  WINDOWS_HIDDEN_DAEMON_SPAWN_TIMEOUT_MS,
-  windowsDaemonLaunchTimeoutMs,
+  buildDetachedWorkerDaemonSpawn,
+  spawnDetachedWorkerDaemon,
 } from '../../src/services/infrastructure/ProcessManager.js';
 import { buildSpawnSyncInvocation } from '../../src/shared/spawn.js';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
-describe('Windows #3521 — hidden daemon spawn contract', () => {
-  it('Start-Process script keeps -WindowStyle Hidden', () => {
-    const command = buildWindowsDaemonStartCommand(
-      String.raw`C:\bun\bun.exe`,
-      String.raw`C:\plugin\worker-service.cjs`,
-    );
-    expect(command).toContain('-WindowStyle Hidden');
-    expect(command).toContain('Start-Process');
+const bun = String.raw`C:\Users\Test User\.bun\bin\bun.exe`;
+const script = String.raw`C:\Users\Test User\plugin\scripts\worker-service.cjs`;
+
+describe('Windows worker launch — no PowerShell', () => {
+  it('starts bun on the script directly, with the path as one argument and no shell', () => {
+    const { command, args, options } = buildDetachedWorkerDaemonSpawn(bun, script, {}, 'win32', true);
+    expect(command).toBe(bun);
+    expect(args).toEqual([script, '--daemon']);
+    expect(options.detached).toBe(true);
+    expect(options.stdio).toBe('ignore');
+    expect('shell' in options).toBe(false);
   });
 
-  it('powershell argv includes -WindowStyle Hidden and -EncodedCommand (no shell string)', () => {
-    const args = buildWindowsHiddenDaemonPowerShellArgs(
-      String.raw`C:\Users\Test\.bun\bin\bun.exe`,
-      String.raw`C:\Users\Test\plugin\scripts\worker-service.cjs`,
-    );
-
-    expect(args[0]).toBe('-NoProfile');
-    expect(args[1]).toBe('-WindowStyle');
-    expect(args[2]).toBe('Hidden');
-    expect(args[3]).toBe('-EncodedCommand');
-    expect(args[4]).toMatch(/^[A-Za-z0-9+/=]+$/);
-
-    const decoded = Buffer.from(args[4], 'base64').toString('utf16le');
-    expect(decoded).toBe(
-      buildWindowsDaemonStartCommand(
-        String.raw`C:\Users\Test\.bun\bin\bun.exe`,
-        String.raw`C:\Users\Test\plugin\scripts\worker-service.cjs`,
-      ),
-    );
+  it('never builds a PowerShell or encoded command line, even when setsid exists', () => {
+    const { command, args } = buildDetachedWorkerDaemonSpawn(bun, script, {}, 'win32', true);
+    const line = [command, ...args].join(' ').toLowerCase();
+    expect(line).not.toContain('powershell');
+    expect(line).not.toContain('encodedcommand');
+    expect(line).not.toContain('start-process');
   });
 
-  it('resolves System32 powershell when SystemRoot is set', () => {
-    expect(
-      resolveWindowsPowerShellPath({ SystemRoot: 'C:\\Windows' }),
-    ).toBe(String.raw`C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`);
+  it('still uses setsid on POSIX when it is there, and plain bun when it is not', () => {
+    const withSetsid = buildDetachedWorkerDaemonSpawn('/bun', '/w.cjs', {}, 'linux', true);
+    expect(withSetsid.command).toBe('/usr/bin/setsid');
+    expect(withSetsid.args).toEqual(['/bun', '/w.cjs', '--daemon']);
+    const without = buildDetachedWorkerDaemonSpawn('/bun', '/w.cjs', {}, 'darwin', false);
+    expect(without.command).toBe('/bun');
+    expect(without.args).toEqual(['/w.cjs', '--daemon']);
+  });
+
+  it('runs the daemon from the data directory and hands it the caller environment', () => {
+    const env = { MEMINDEX_WORKER_PORT: '39001' };
+    const { options } = buildDetachedWorkerDaemonSpawn(bun, script, env, 'win32', false);
+    expect(options.env).toBe(env);
+    expect(options.cwd).not.toBe(process.cwd());
+  });
+
+  it('reports a launch failure as undefined instead of throwing', () => {
+    // The win32 arm spawns the runtime itself, so a missing runtime is seen at once on any OS.
+    const pid = spawnDetachedWorkerDaemon(join(process.cwd(), 'no-such-bun-binary'), script, {}, 'win32');
+    expect(pid).toBeUndefined();
+  });
+
+  it('keeps the source free of PowerShell launching', () => {
+    const source = readFileSync(
+      join(import.meta.dir, '../../src/services/infrastructure/ProcessManager.ts'),
+      'utf8',
+    );
+    const code = source.split('\n').filter(line => !line.trim().startsWith('//')).join('\n');
+    expect(code).not.toMatch(/EncodedCommand|Start-Process|powershell/i);
   });
 
   it('buildSpawnSyncInvocation forces windowsHide even when options try to disable it', () => {
@@ -55,33 +67,6 @@ describe('Windows #3521 — hidden daemon spawn contract', () => {
       'win32',
     );
     expect(invocation.options.windowsHide).toBe(true);
-  });
-
-  it('Windows daemon spawnSync uses a bounded timeout (Greptile P1)', () => {
-    expect(WINDOWS_HIDDEN_DAEMON_SPAWN_TIMEOUT_MS).toBeGreaterThan(0);
-    expect(windowsDaemonLaunchTimeoutMs()).toBe(WINDOWS_HIDDEN_DAEMON_SPAWN_TIMEOUT_MS);
-    const source = readFileSync(
-      join(import.meta.dir, '../../src/services/infrastructure/ProcessManager.ts'),
-      'utf8',
-    );
-    expect(source).toContain('const launchTimeoutMs = windowsDaemonLaunchTimeoutMs(launchCapMs);');
-    expect(source).toContain('timeout: launchTimeoutMs');
-  });
-
-  it('cuts the Windows launch to what is left of a hook budget, never past its own bound', () => {
-    expect(windowsDaemonLaunchTimeoutMs(2_500)).toBe(2_500);
-    expect(windowsDaemonLaunchTimeoutMs(60_000)).toBe(WINDOWS_HIDDEN_DAEMON_SPAWN_TIMEOUT_MS);
-    expect(windowsDaemonLaunchTimeoutMs(0)).toBe(1);
-  });
-
-  it('keeps the daemon cwd pinned: the encoded Start-Process carries -WorkingDirectory (#3706)', () => {
-    const args = buildWindowsHiddenDaemonPowerShellArgs(
-      String.raw`C:\bun\bun.exe`,
-      String.raw`C:\plugin\worker-service.cjs`,
-      String.raw`C:\Users\Test\.memindex`,
-    );
-    const decoded = Buffer.from(args[4], 'base64').toString('utf16le');
-    expect(decoded).toContain(String.raw`-WorkingDirectory 'C:\Users\Test\.memindex'`);
   });
 
   it('routes the hook lazy-spawn paths through spawnDetachedWorkerDaemon, never a raw detached spawn', () => {

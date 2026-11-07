@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { once } from 'node:events';
 import { SessionStore } from '../src/services/sqlite/SessionStore.js';
 import { MemoryRoutes } from '../src/services/worker/http/routes/MemoryRoutes.js';
-import { createWorkerWriteAuth } from '../src/services/worker/http/worker-write-auth.js';
+import { createWorkerAccessAuth } from '../src/services/worker/http/worker-access-auth.js';
 import { getOrCreateWorkerSecret } from '../src/shared/worker-auth.js';
 import { run } from '../plugin/skills/screenpipe/screenpipe.mjs';
 
@@ -18,7 +18,7 @@ it('persists a Screenpipe note through the real worker route and reads it after 
   await writeFile(file, text);
   let store = new SessionStore(dbPath);
   const app = express();
-  app.use(createWorkerWriteAuth(getOrCreateWorkerSecret(dir), { workerHost: '127.0.0.1', allowedOrigins: [] }));
+  app.use(createWorkerAccessAuth(getOrCreateWorkerSecret(dir), { workerHost: '127.0.0.1', allowedOrigins: [] }));
   app.use(express.json());
   new MemoryRoutes({
     getSessionStore: () => store,

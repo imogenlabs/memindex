@@ -181,12 +181,9 @@ export class ViewerRoutes extends BaseRouteHandler {
   }
 
   private handleHealth = this.wrapHandler((req: Request, res: Response): void => {
-    const activeSessions = this.sessionManager.getActiveSessionCount();
-
     res.json({
       status: 'ok',
       timestamp: Date.now(),
-      activeSessions,
       pid: process.pid,
     });
   });

@@ -13,6 +13,7 @@ import { useSettings } from './hooks/useSettings';
 import { usePagination } from './hooks/usePagination';
 import { useSessionCatalog } from './hooks/useSessionCatalog';
 import { useTheme } from './hooks/useTheme';
+import { ACCESS_REFUSED_EVENT } from './utils/worker-auth';
 import { Observation, Summary, UserPrompt, FeedItemType } from './types';
 import { buildFeedItems, mergeAndDeduplicateByProject } from './utils/data';
 import { removeLoadedRow } from './utils/feed-deletion';
@@ -74,6 +75,13 @@ export function App() {
     : { key: scopeKey, version: activeFeedScopeRef.current.version + 1 };
   useLayoutEffect(() => { activeFeedScopeRef.current = feedVisit; }, [feedVisit]);
   const feedVersion = feedVisit.version;
+
+  const [accessRefused, setAccessRefused] = useState(false);
+  useEffect(() => {
+    const onRefused = () => setAccessRefused(true);
+    window.addEventListener(ACCESS_REFUSED_EVENT, onRefused);
+    return () => window.removeEventListener(ACCESS_REFUSED_EVENT, onRefused);
+  }, []);
 
   const catalog = useSessionCatalog();
   const { observations, summaries, prompts, projects, isProcessing, queueDepth, removeLiveItem, removeLiveSession } = useSSE({
@@ -341,6 +349,12 @@ export function App() {
           setWelcomeDismissed(false);
         }}
       />
+
+      {accessRefused && (
+        <div className="card-delete-error" role="alert">
+          MemIndex will not show your notes to a page that did not come from it. Open the viewer with the link MemIndex prints when a session starts.
+        </div>
+      )}
 
       {content}
 

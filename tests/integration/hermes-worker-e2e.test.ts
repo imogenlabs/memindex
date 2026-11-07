@@ -173,7 +173,7 @@ describe('Hermes session memory, end to end against a real worker', () => {
     expect(injected.notes).toContain('quokkaharbor');
     expect(injected.block).toContain('# MemIndex memory');
 
-    const toolUses = await (await fetch(`${base}/api/tool-uses?contentSessionId=${sessionId}&platformSource=hermes`)).json() as any;
+    const toolUses = await (await fetch(`${base}/api/tool-uses?contentSessionId=${sessionId}&platformSource=hermes`, { headers: { 'X-Memindex-Secret': workerSecret } })).json() as any;
     expect(toolUses.toolUses.map((row: any) => row.tool_name ?? row.toolName)).toContain('terminal');
 
     const entry = hermesConfig.mcp_servers.memindex;
@@ -202,7 +202,7 @@ describe('Hermes session memory, end to end against a real worker', () => {
       await transport.close();
     }
 
-    const unified = await (await fetch(`${base}/api/search?query=zebracornflower&project=${encodeURIComponent(project)}&format=json`)).json();
+    const unified = await (await fetch(`${base}/api/search?query=zebracornflower&project=${encodeURIComponent(project)}&format=json`, { headers: { 'X-Memindex-Secret': workerSecret } })).json();
     expect(JSON.stringify(unified)).toContain('needs the zebracornflower flag');
     expect(JSON.stringify(unified)).toContain('Wire the zebracornflower flag into the shop-api deploy script');
   }, 150_000);

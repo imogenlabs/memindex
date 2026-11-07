@@ -81,7 +81,7 @@ async function checkWorkerHealth(): Promise<boolean> {
 async function getProcessingStatus(): Promise<ProcessingStatusResponse> {
   const res = await fetchWithTimeout(
     `${WORKER_URL}/api/processing-status`,
-    undefined,
+    withWorkerAuth({}),
     'Failed to get processing status',
   );
   if (!res.ok) {

@@ -19,7 +19,7 @@ This document describes the checks that protect the local worker from web pages 
 |---|---|
 | Worker | The local MemIndex HTTP process. |
 | Origin | The browser header that names the page that sent a request. |
-| Install secret | A random value that the worker creates once. Local tools send it with each write request. |
+| Install secret | A random value that the worker creates once. Local tools send it with each write request and each read of memory. |
 
 The full definitions are in [glossary.md](glossary.md).
 
@@ -29,7 +29,7 @@ The worker is a web server on the computer of the user. A web page that the user
 
 ## 4. Request checks
 
-Requests with the method GET, HEAD or OPTIONS skip these checks. Every other request MUST pass both checks.
+Requests with the method OPTIONS skip these checks. A GET or HEAD request skips them unless it goes to `/api/*`, `/v1/*` or `/stream`; those reads MUST send the install secret (check 2 below) and need no trusted origin. `/api/health` and `/api/readiness` stay open. Every other request MUST pass both checks.
 
 1. **Trusted origin.** The `Host` header MUST be a name that the worker trusts: a loopback name, the own address of the worker, or a name that the user allows. If the request has an `Origin` header, it MUST be the page of the worker itself or a value in `MEMINDEX_ALLOWED_ORIGINS`. If not, the worker answers 403.
 2. **Install secret.** The request MUST send the secret in the `X-Memindex-Secret` header. The worker compares it in constant time. A missing or wrong secret gets 401.
@@ -47,4 +47,4 @@ By default the worker binds to `127.0.0.1` only. **WARNING:** Binding it to othe
 
 ## 7. Source
 
-`src/services/worker/http/worker-write-auth.ts`, `src/shared/worker-auth.ts`.
+`src/services/worker/http/worker-access-auth.ts`, `src/shared/worker-auth.ts`.

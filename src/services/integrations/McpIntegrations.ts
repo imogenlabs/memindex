@@ -183,8 +183,17 @@ const WARP_CONFIG: McpInstallerConfig = {
   contextPath: path.join(process.cwd(), 'WARP.md'),
 };
 
-function getGooseConfigPath(): string {
-  return path.join(homedir(), '.config', 'goose', 'config.yaml');
+// Goose reads %APPDATA%\Block\goose\config on Windows and ~/.config/goose elsewhere.
+export function getGooseConfigPath(
+  platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+  home: string = homedir()
+): string {
+  if (platform === 'win32') {
+    const appData = env.APPDATA || path.win32.join(home, 'AppData', 'Roaming');
+    return path.win32.join(appData, 'Block', 'goose', 'config', 'config.yaml');
+  }
+  return path.join(home, '.config', 'goose', 'config.yaml');
 }
 
 function gooseConfigHasMemIndexEntry(yamlContent: string): boolean {

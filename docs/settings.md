@@ -127,7 +127,7 @@ The route rejects a changed value with an error in these cases:
 
 | Name | Type | Required | Default | Constraints |
 |---|---|---|---|---|
-| `MEMINDEX_WORKER_PORT` | number | No | `38700` plus the user id modulo 100 (`38777` when the user id is unknown) | Port 1024 to 65535 over HTTP. The worker listens on this port. |
+| `MEMINDEX_WORKER_PORT` | number | No | `38700` plus the user id modulo 100; on Windows, a port from 39000 to 39499 chosen from the user's profile folder | Port 1024 to 65535 over HTTP. The worker listens on this port. |
 | `MEMINDEX_WORKER_HOST` | string | No | `127.0.0.1` | `127.0.0.1`, `0.0.0.0`, `::1`, `::` or `localhost` over HTTP. `localhost` becomes `127.0.0.1`. The worker warns at start when the host is not loopback and `MEMINDEX_TV_TOKEN` is empty. |
 | `MEMINDEX_ALLOWED_ORIGINS` | list | No | empty | Comma-separated full origins. MemIndex strips trailing slashes and lowercases them. The worker allows these origins across origins, in addition to `http://localhost:*` and `http://127.0.0.1:*`. Their host names also pass the Host check. |
 | `MEMINDEX_PUBLIC_URL` | string | No | empty | Base URL for the viewer link. The worker trusts its origin like an allowed origin. The environment variable wins over the file. The server runtime also uses it as the base for MCP links. |
@@ -420,7 +420,7 @@ Search by meaning runs inside the worker. It needs no Python, no `uv` and no `ch
 **Behavior**:
 
 1. Redaction runs where MemIndex strips tags, so it covers every capture path.
-2. The built-in names are `aws_access_key`, `aws_secret_key`, `github_pat`, `openai_key`, `anthropic_key`, `slack_token`, `jwt`, `private_key_pem`, `stripe_key`, `google_api_key`, `google_oauth_secret`, `google_oauth_token`, `databricks_token`, `vault_token`, `supabase_token`, `sentry_token`, `linear_key`, `notion_token`, `nvidia_key`, `perplexity_key`, `gitlab_token`, `huggingface_token`, `npm_token`, `groq_key`, `xai_key`, `slack_webhook`, `discord_webhook`, `stripe_webhook_secret`, `pypi_token`, `sendgrid_key`, `digitalocean_token`, `shopify_token`, `docker_hub_token`, `aws_temp_access_key`, `aws_session_token`, `memindex_key` (prefix `mi_`), `generic_password`, `generic_token`, `bearer_token`, `basic_auth`, `cli_flag_secret`, `url_password` and `bare_secret`.
+2. The built-in names are `aws_access_key`, `aws_secret_key`, `github_pat`, `openai_key`, `anthropic_key`, `slack_token`, `jwt`, `private_key_pem`, `stripe_key`, `google_api_key`, `google_oauth_secret`, `google_oauth_token`, `databricks_token`, `vault_token`, `supabase_token`, `sentry_token`, `linear_key`, `notion_token`, `nvidia_key`, `perplexity_key`, `gitlab_token`, `huggingface_token`, `npm_token`, `groq_key`, `xai_key`, `slack_webhook`, `discord_webhook`, `stripe_webhook_secret`, `pypi_token`, `sendgrid_key`, `digitalocean_token`, `shopify_token`, `docker_hub_token`, `aws_temp_access_key`, `aws_session_token`, `memindex_worker_secret`, `memindex_key` (prefix `mi_`), `generic_password`, `generic_token`, `bearer_token`, `basic_auth`, `cli_flag_secret`, `url_password` and `bare_secret`.
 3. The replacement text is `<redacted type='NAME'/>`. A field longer than 1,048,576 characters becomes `<redacted type='oversize'/>`.
 4. MemIndex caches the configuration for 5 seconds.
 5. When the settings file is unreadable, redaction stays on if it was requested, unless the environment sets `MEMINDEX_REDACT_ENABLED` to `false`.
@@ -441,7 +441,7 @@ The code defines no telemetry setting among the 158 keys. The file checked is `s
 |---|---|---|---|---|
 | `MEMINDEX_RUNTIME` | string | No | `worker` | `server` selects MemIndex hosting: the hooks talk to the server named by `MEMINDEX_SERVER_URL`. Any other value selects the local worker. The value `server-beta` is also read as `server`. |
 | `MEMINDEX_AUTH_MODE` | string | No | `api-key` | `api-key`, `local-dev` or `disabled`. Another value gives `api-key`. |
-| `MEMINDEX_SERVER_URL` | URL | No | `http://127.0.0.1:` plus `MEMINDEX_SERVER_PORT`, or `38877` plus the user id modulo 100 | Address the hooks use for the server. Hosting uses `https://memindex.ai`. |
+| `MEMINDEX_SERVER_URL` | URL | No | `http://127.0.0.1:` plus `MEMINDEX_SERVER_PORT`, or `38877` plus the user id modulo 100 (on Windows, a port from 39500 to 39999 chosen from the profile folder) | Address the hooks use for the server. Hosting uses `https://memindex.ai`. |
 | `MEMINDEX_SERVER_API_KEY` | secret | No | empty | The account key from the hosting welcome email. You add it to the settings file. |
 | `MEMINDEX_SERVER_PROJECT_ID` | string | No | empty | Default project id for the hooks. |
 | `MEMINDEX_SERVER_BETA_URL` | URL | No | same as `MEMINDEX_SERVER_URL` | Alias key. The hooks use it when `MEMINDEX_SERVER_URL` is empty. |

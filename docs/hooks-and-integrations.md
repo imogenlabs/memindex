@@ -65,7 +65,7 @@ Install command form: `npx memindex install --ide <id>`. Valid ids: `claude-code
 | Copilot CLI | `copilot-cli` | Lifecycle hooks (6 events) | `context` hook, MCP | `~/.copilot/hooks/memindex.json`, `~/.copilot/mcp-config.json` |
 | Roo Code | `roo-code` | None | MCP | `<cwd>/.roo/mcp.json` |
 | Warp | `warp` | None | MCP | `~/.warp/mcp.json` |
-| Goose | `goose` | None | MCP | `~/.config/goose/config.yaml` |
+| Goose | `goose` | None | MCP | `~/.config/goose/config.yaml` (Windows: `%APPDATA%\Block\goose\config\config.yaml`) |
 
 **NOTE:** The install command detects installed agents when you give no `--ide` flag. It uses `claude-code` when it detects none. Section 8 lists the detection hint for each agent.
 

@@ -444,6 +444,11 @@ export function buildWorkerUrl(apiPath: string): string {
   return `http://${formatHostForUrl(getWorkerHost())}:${getWorkerPort()}${apiPath}`;
 }
 
+function isOpenWorkerPath(apiPath: string): boolean {
+  const path = apiPath.split('?')[0].toLowerCase().replace(/\/+$/, '');
+  return path === '/api/health' || path === '/api/readiness';
+}
+
 export function workerHttpRequest(
   apiPath: string,
   options: {
@@ -465,7 +470,8 @@ export function workerHttpRequest(
     init.body = options.body;
   }
 
-  const authenticatedInit = withWorkerAuth(init);
+  // Health and readiness answer without the secret, so a probe never hands it to whatever owns the port.
+  const authenticatedInit = isOpenWorkerPath(apiPath) ? init : withWorkerAuth(init);
   if (options.idleTimeoutMs !== undefined && options.idleTimeoutMs > 0) {
     return fetchWithIdleTimeout(url, authenticatedInit, {
       idleTimeoutMs: options.idleTimeoutMs,
@@ -676,7 +682,7 @@ function isAbsoluteCapTimeoutError(error: unknown): boolean {
 async function readWorkerReadyStream(budgetMs: number): Promise<ReadyStreamRead> {
   let stream: Awaited<ReturnType<typeof fetchStreamWithIdleTimeout>>;
   try {
-    stream = await fetchStreamWithIdleTimeout(buildWorkerUrl('/api/ready'), { method: 'GET' }, {
+    stream = await fetchStreamWithIdleTimeout(buildWorkerUrl('/api/ready'), withWorkerAuth({ method: 'GET' }), {
       idleTimeoutMs: READY_STREAM_IDLE_TIMEOUT_MS,
       absoluteCapMs: Math.max(1, budgetMs),
     });
@@ -1136,7 +1142,6 @@ async function searchForStandby(
         [WORKER_STANDBY_ENV]: '1',
       }),
       process.platform,
-      remainingBudgetMs(deadlineAt) ?? undefined,
     );
   } catch (error: unknown) {
     return { kind: 'failed', reason: `it could not be launched (${error instanceof Error ? error.message : String(error)})` };
@@ -1420,7 +1425,6 @@ export async function ensureWorkerRunning(timeoutMs?: number): Promise<boolean> 
             MEMINDEX_WORKER_PORT: String(getWorkerPort()),
           }),
           process.platform,
-          remainingBudgetMs(deadlineAt) ?? undefined,
         );
         if (spawned === undefined) {
           return false;
@@ -1600,7 +1604,6 @@ async function ensureWorkerReadyWithin(timeoutMs: number): Promise<boolean> {
           MEMINDEX_WORKER_PORT: String(getWorkerPort()),
         }),
         process.platform,
-        Math.max(1, remainingMs()),
       );
       if (spawned === undefined) return false;
     }

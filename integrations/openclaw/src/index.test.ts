@@ -25,7 +25,8 @@ after(async () => {
 });
 
 function authorizeWorkerWrite(req: IncomingMessage, res: ServerResponse): boolean {
-  if (["GET", "HEAD", "OPTIONS"].includes(req.method || "GET")) return true;
+  const path = (req.url || "/").split("?")[0];
+  if (req.method === "OPTIONS" || path === "/api/health" || path === "/api/readiness") return true;
   if (req.headers["x-memindex-secret"] === workerSecret) return true;
   res.writeHead(401);
   res.end();
@@ -834,6 +835,7 @@ describe("SSE stream integration", () => {
   function startSSEServer(): Promise<number> {
     return new Promise((resolve) => {
       server = createServer((req: IncomingMessage, res: ServerResponse) => {
+        if (!authorizeWorkerWrite(req, res)) return;
         if (req.url !== "/stream") {
           res.writeHead(404);
           res.end();

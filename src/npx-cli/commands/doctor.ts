@@ -4,6 +4,7 @@ import { join } from 'path';
 import { styleText } from 'node:util';
 import { IS_WINDOWS, marketplaceDirectory, readPluginVersion } from '../utils/paths.js';
 import { formatHostForUrl, getWorkerHost, getWorkerPort, resolvePluginRoot, type PluginRootResolution } from '../../shared/worker-utils.js';
+import { withWorkerAuth } from '../../shared/worker-auth.js';
 import { getBunVersion, getUvVersion, isInstallCurrent } from '../install/setup-runtime.js';
 import { isTreeSitterCliBinaryUsable, treeSitterCliBinaryPath } from '../../services/smart-file-read/tree-sitter-cli-provision.js';
 import { USER_SETTINGS_PATH, resolveDataDir } from '../../shared/paths.js';
@@ -57,7 +58,15 @@ function probeVersion(bin: 'bun' | 'uv'): string | null {
   }
 }
 
-export async function probeWorkerHealth(workerHost: string, workerPort: string, expectedDataDir: string): Promise<{
+function currentCommandVersion(): string | null {
+  try {
+    return readPluginVersion();
+  } catch {
+    return null;
+  }
+}
+
+export async function probeWorkerHealth(workerHost: string, workerPort: string, expectedDataDir: string, commandVersion: string | null = currentCommandVersion()): Promise<{
   status: CheckStatus;
   detail: string;
   workerUrl: string;
@@ -89,6 +98,16 @@ export async function probeWorkerHealth(workerHost: string, workerPort: string, 
   }
   const reported = body?.dependencies?.statuses;
   const dependencies = Array.isArray(reported) ? reported as DependencyStatus[] : null;
+  const workerVersion = typeof body?.version === 'string' ? body.version : null;
+  if (workerVersion && commandVersion && workerVersion !== commandVersion) {
+    return {
+      status: 'warn',
+      detail: `healthy at ${workerUrl}, but it is v${workerVersion} and this command is v${commandVersion}. Run \`npx memindex restart\`. An agent started before an update can be refused with "needs the install secret" until it is restarted too.`,
+      workerUrl,
+      foreign: false,
+      dependencies,
+    };
+  }
   return { status: 'ok', detail: `healthy at ${workerUrl}`, workerUrl, foreign: false, dependencies };
 }
 
@@ -117,9 +136,9 @@ function describeChromaExit(lastExit: NonNullable<ChromaCrashState['lastExit']>)
 
 export async function probeChromaDiagnostics(workerUrl: string): Promise<CheckResult[]> {
   try {
-    const response = await fetch(`${workerUrl}/api/admin/doctor`, {
+    const response = await fetch(`${workerUrl}/api/admin/doctor`, withWorkerAuth({
       signal: AbortSignal.timeout(3000),
-    });
+    }));
     if (!response.ok) {
       return [];
     }

@@ -10,6 +10,7 @@ import {
   createForeignPageDeleteGuard,
   createMiddleware,
   createRemoteReadOnlyGuard,
+  allowsRemoteTvRead,
   createWorkerHostGuard,
   requireLocalhost,
   type RemoteReadOnlyOptions,
@@ -27,7 +28,7 @@ import { globalRateLimitStore } from '../worker/RateLimitStore.js';
 import type { ChromaCrashState } from '../sync/ChromaMcpManager.js';
 import { clearWindowsListenSocketInherit } from '../../shared/windows-listen-socket.js';
 import { getOrCreateWorkerSecret } from '../../shared/worker-auth.js';
-import { createWorkerWriteAuth } from '../worker/http/worker-write-auth.js';
+import { createWorkerAccessAuth } from '../worker/http/worker-access-auth.js';
 import { TERMINAL_INIT_PHASES, type InitPhaseSource, type InitPhaseState } from './init-phase.js';
 
 const READY_STREAM_PING_INTERVAL_MS = 2000;
@@ -161,13 +162,17 @@ export class Server {
     this.app = express();
     this.app.disable('x-powered-by');
     if (options.localWorkerDataDir !== undefined) {
-      this.app.use(createWorkerWriteAuth(getOrCreateWorkerSecret(options.localWorkerDataDir),
-        options.originPolicy ?? { allowedOrigins: [], workerHost: 'localhost' }));
+      const remoteReadOnly = options.remoteReadOnly;
+      this.app.use(createWorkerAccessAuth(getOrCreateWorkerSecret(options.localWorkerDataDir),
+        options.originPolicy ?? { allowedOrigins: [], workerHost: 'localhost' },
+        remoteReadOnly ? { acceptsRemoteRead: req => allowsRemoteTvRead(req, remoteReadOnly.getToken()) } : {}));
       this.app.use((_req, res, next) => {
         res.setHeader('Referrer-Policy', 'no-referrer');
         res.setHeader('X-Frame-Options', 'DENY');
         next();
       });
+    } else {
+      logger.warn('SECURITY', 'No data folder was given, so this server does not check the install secret on reads or writes');
     }
     this.setupRemoteReadOnlyGuard();
     this.setupSecurityHeaders();
@@ -394,26 +399,33 @@ export class Server {
       ? [requireLocalhost, requireDirectLoopback]
       : [requireLocalhost];
     this.app.get('/api/health', async (_req: Request, res: Response) => {
-      const dependencyHealth = this.options.getDependencyHealth
-        ? this.options.getDependencyHealth()
-        : snapshotDependencyHealth();
+      // Anyone may ask whether the worker is up. The paths, the model setup and the dependency
+      // state go only to a caller that holds the install secret (a local worker only).
+      const detailed = this.options.localWorkerDataDir === undefined || res.locals.workerAuthenticated === true;
+      const dependencyHealth = detailed
+        ? (this.options.getDependencyHealth ? this.options.getDependencyHealth() : snapshotDependencyHealth())
+        : undefined;
       res.status(200).json({
         status: 'ok',
         ...(this.options.runtime ? { runtime: this.options.runtime } : {}),
         version: BUILT_IN_VERSION,
-        workerPath: this.options.workerPath,
+        ...(detailed ? { workerPath: this.options.workerPath } : {}),
         ...(this.options.localWorkerDataDir !== undefined ? { dataDir: this.options.localWorkerDataDir } : {}),
         uptime: getUptimeSeconds(this.startTime),
-        managed: process.env.MEMINDEX_MANAGED === 'true',
-        hasIpc: typeof process.send === 'function',
-        platform: process.platform,
+        ...(detailed ? {
+          managed: process.env.MEMINDEX_MANAGED === 'true',
+          hasIpc: typeof process.send === 'function',
+          platform: process.platform,
+        } : {}),
         pid: process.pid,
         initialized: this.options.getInitializationComplete(),
         ...(this.options.isStandby?.() ? { standby: true } : {}),
         mcpReady: this.options.getMcpReady(),
-        ai: this.options.getAiStatus(),
-        dependencies: dependencyHealth,
-        rateLimits: globalRateLimitStore.getMostRecentByWindow(),
+        ...(detailed ? {
+          ai: this.options.getAiStatus(),
+          dependencies: dependencyHealth,
+          rateLimits: globalRateLimitStore.getMostRecentByWindow(),
+        } : {}),
       });
     });
 

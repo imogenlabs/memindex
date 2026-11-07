@@ -65,7 +65,7 @@ export async function exportMemories(query: string, outputFile: string, project?
   if (project) params.set('project', project);
 
   console.log('📡 Fetching all memories via hybrid search...');
-  const searchResponse = await fetchWithTimeout(`${baseUrl}/api/search?${params.toString()}`);
+  const searchResponse = await fetchWithTimeout(`${baseUrl}/api/search?${params.toString()}`, withWorkerAuth({}));
   if (!searchResponse.ok) {
     throw new Error(`Failed to search: ${searchResponse.status} ${searchResponse.statusText}`);
   }

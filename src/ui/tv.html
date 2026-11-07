@@ -152,6 +152,13 @@
   // Shared secret for remote (non-loopback) access. Loopback never needs it.
   // Held by the bookmark only — deliberately never stored and never logged.
   const TOKEN = params.get('token') || '';
+  // On this machine the page is opened from MemIndex with the install secret in the link's
+  // fragment (never sent to a server). The worker wants it on every read.
+  const SECRET = (() => {
+    const found = new URLSearchParams(location.hash.slice(1)).get('worker-secret') || '';
+    return /^[a-f0-9]{64}$/.test(found) ? found : '';
+  })();
+  const READ_HEADERS = SECRET ? { 'X-Memindex-Secret': SECRET } : {};
 
   const els = {
     stage: document.getElementById('stage'),
@@ -297,7 +304,7 @@
     if (source) qs.set('platformSource', source);
     if (TOKEN) qs.set('token', TOKEN);
     try {
-      const res = await fetch('/api/observations?' + qs.toString(), { cache: 'no-store' });
+      const res = await fetch('/api/observations?' + qs.toString(), { cache: 'no-store', headers: READ_HEADERS });
       if (!res.ok) return;
       const body = await res.json();
       // The API returns newest first; the TV plays oldest first so the backlog
@@ -308,34 +315,54 @@
     }
   }
 
-  function connect() {
-    // EventSource cannot set request headers, so a remote stream carries the
-    // token in the query string.
-    const es = new EventSource('/stream' + (TOKEN ? '?token=' + encodeURIComponent(TOKEN) : ''));
+  function handleStreamMessage(text) {
+    let data;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      return;
+    }
+    if (data.type !== 'new_observation' || !data.observation) return;
+    if (!matchesFilter(data.observation)) return;
+    const item = normalize(data.observation);
+    if (!item) return;
+    live.push(item);
+    replay.push(item);
+    if (replay.length > 100) replay.shift();
+  }
 
-    es.onopen = () => els.dot.classList.add('live');
-
-    es.onerror = () => {
-      els.dot.classList.remove('live');
-      es.close();
-      setTimeout(connect, 3000);
-    };
-
-    es.onmessage = (event) => {
-      let data;
-      try {
-        data = JSON.parse(event.data);
-      } catch {
-        return;
+  // EventSource cannot send the install secret header, so the stream is read with fetch.
+  // A remote stream carries its token in the query string instead.
+  async function connect() {
+    try {
+      const res = await fetch('/stream' + (TOKEN ? '?token=' + encodeURIComponent(TOKEN) : ''), {
+        headers: { Accept: 'text/event-stream', ...READ_HEADERS },
+      });
+      if (!res.ok || !res.body) throw new Error('stream ' + res.status);
+      els.dot.classList.add('live');
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true }).replace(/\r\n?/g, '\n');
+        let end = buffer.indexOf('\n\n');
+        while (end !== -1) {
+          const text = buffer.slice(0, end).split('\n')
+            .filter(line => line.startsWith('data:'))
+            .map(line => line.slice(5).replace(/^ /, ''))
+            .join('\n');
+          buffer = buffer.slice(end + 2);
+          if (text) handleStreamMessage(text);
+          end = buffer.indexOf('\n\n');
+        }
       }
-      if (data.type !== 'new_observation' || !data.observation) return;
-      if (!matchesFilter(data.observation)) return;
-      const item = normalize(data.observation);
-      if (!item) return;
-      live.push(item);
-      replay.push(item);
-      if (replay.length > 100) replay.shift();
-    };
+    } catch {
+      // Fall through to the reconnect below.
+    }
+    els.dot.classList.remove('live');
+    setTimeout(connect, 3000);
   }
 
   /* Picture-in-picture, two routes and no library. Document PiP (Chromium)
