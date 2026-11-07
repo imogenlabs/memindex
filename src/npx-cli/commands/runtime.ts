@@ -71,20 +71,161 @@ function spawnBunWorkerCommand(command: string, extraArgs: string[] = []): void 
   spawnPlugin(bunPath, [workerScript, command, ...extraArgs], pluginRoot);
 }
 
-export function runStartCommand(): void {
-  spawnBunWorkerCommand('start');
+export type WorkerCommand = 'start' | 'stop' | 'restart' | 'status';
+
+export interface WorkerCommandResult {
+  text: string;
+  exitCode: number;
 }
 
-export function runStopCommand(): void {
-  spawnBunWorkerCommand('stop');
+function firstJsonObject(stdout: string): Record<string, unknown> | null {
+  for (const line of stdout.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith('{')) continue;
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (parsed && typeof parsed === 'object') return parsed as Record<string, unknown>;
+    } catch {
+    }
+  }
+  return null;
 }
 
-export function runRestartCommand(): void {
-  spawnBunWorkerCommand('restart');
+function statusField(stdout: string, label: string): string | undefined {
+  return stdout.match(new RegExp(`^\\s*${label}:\\s*(.+)$`, 'm'))?.[1]?.trim();
 }
 
-export function runStatusCommand(): void {
-  spawnBunWorkerCommand('status');
+export function describeWorkerOutput(command: WorkerCommand, childExitCode: number, stdout: string): WorkerCommandResult {
+  const trimmed = stdout.trim();
+  switch (command) {
+    case 'start': {
+      const reply = firstJsonObject(stdout);
+      if (reply?.status === 'error') {
+        const reason = typeof reply.message === 'string' && reply.message ? reply.message : 'Failed to start worker';
+        return { text: `MemIndex could not start. ${reason}. Run npx memindex doctor to see why.`, exitCode: 1 };
+      }
+      if (reply?.status === 'ready') {
+        const note = typeof reply.message === 'string' && reply.message ? reply.message : '';
+        return { text: note ? `MemIndex is running. ${note}.` : 'MemIndex is running.', exitCode: childExitCode };
+      }
+      break;
+    }
+    case 'stop':
+      if (childExitCode === 0) return { text: 'MemIndex stopped.', exitCode: 0 };
+      break;
+    case 'restart': {
+      const version = trimmed.match(/Worker restart verified \(pid: [^,]+, version: ([^)]+)\)/)?.[1];
+      if (childExitCode === 0) return { text: version ? `MemIndex restarted (version ${version}).` : 'MemIndex restarted.', exitCode: 0 };
+      break;
+    }
+    case 'status': {
+      if (/^Worker is running/m.test(trimmed)) {
+        const version = statusField(trimmed, 'Version');
+        const port = statusField(trimmed, 'Port');
+        const pid = statusField(trimmed, 'PID');
+        const details = [version && `version ${version}`, port && `port ${port}`, pid && `process ${pid}`].filter(Boolean).join(', ');
+        return { text: details ? `MemIndex is running (${details}).` : 'MemIndex is running.', exitCode: childExitCode };
+      }
+      if (/^Worker is not running/m.test(trimmed)) {
+        return { text: 'MemIndex is not running. Start it with: npx memindex start', exitCode: childExitCode };
+      }
+      if (/^Worker port \d+ is in use/m.test(trimmed)) {
+        return { text: 'MemIndex is starting or not answering yet. Check again in a moment, or run: npx memindex doctor', exitCode: childExitCode };
+      }
+      break;
+    }
+  }
+  return { text: trimmed, exitCode: childExitCode };
+}
+
+export function describeWorkerJson(command: WorkerCommand, childExitCode: number, stdout: string): WorkerCommandResult {
+  const trimmed = stdout.trim();
+  const json = (value: Record<string, unknown>, exitCode = childExitCode): WorkerCommandResult => ({ text: JSON.stringify(value), exitCode });
+  switch (command) {
+    case 'start': {
+      const reply = firstJsonObject(stdout);
+      if (reply) return { text: JSON.stringify(reply), exitCode: reply.status === 'error' ? 1 : childExitCode };
+      break;
+    }
+    case 'stop':
+      if (childExitCode === 0) return json({ stopped: true });
+      break;
+    case 'restart': {
+      const version = trimmed.match(/Worker restart verified \(pid: [^,]+, version: ([^)]+)\)/)?.[1];
+      if (childExitCode === 0) return json({ restarted: true, ...(version ? { version } : {}) });
+      break;
+    }
+    case 'status': {
+      if (/^Worker is running/m.test(trimmed)) {
+        const pid = Number(statusField(trimmed, 'PID'));
+        const port = Number(statusField(trimmed, 'Port'));
+        const version = statusField(trimmed, 'Version');
+        return json({
+          running: true,
+          ...(Number.isFinite(pid) ? { pid } : {}),
+          ...(Number.isFinite(port) ? { port } : {}),
+          ...(version ? { version } : {}),
+        });
+      }
+      if (/^Worker is not running/m.test(trimmed)) return json({ running: false });
+      if (/^Worker port \d+ is in use/m.test(trimmed)) {
+        return json({ running: false, portInUse: true, message: trimmed.split(/\r?\n/)[0] });
+      }
+      break;
+    }
+  }
+  return json({ ok: false, message: trimmed || `${command} failed with exit code ${childExitCode}` }, childExitCode === 0 ? 1 : childExitCode);
+}
+
+function spawnWorkerCommand(command: WorkerCommand, json: boolean): void {
+  const pluginRoot = pluginRootOrExit();
+  const bunPath = resolveBunOrExit();
+  const workerScript = workerServiceScriptPath(pluginRoot);
+
+  if (!existsSync(workerScript)) {
+    console.error(styleText('red', `Worker script not found at: ${workerScript}`));
+    console.error('The installation may be corrupted. Try: npx memindex install');
+    process.exit(1);
+  }
+
+  const child = spawnHidden(bunPath, [workerScript, command], {
+    stdio: ['inherit', 'pipe', 'inherit'],
+    cwd: pluginRoot,
+    env: sanitizeEnv(process.env),
+  });
+  let stdout = '';
+  child.stdout?.setEncoding('utf8');
+  child.stdout?.on('data', (chunk: string) => { stdout += chunk; });
+  child.on('error', (error) => {
+    console.error(styleText('red', `Failed to start Bun: ${error.message}`));
+    process.exit(1);
+  });
+  child.on('close', (exitCode) => {
+    if (json) {
+      const result = describeWorkerJson(command, exitCode ?? 0, stdout);
+      console.log(result.text);
+      process.exit(result.exitCode);
+    }
+    const result = describeWorkerOutput(command, exitCode ?? 0, stdout);
+    if (result.text) (result.exitCode === 0 ? console.log : console.error)(result.text);
+    process.exit(result.exitCode);
+  });
+}
+
+export function runStartCommand(extraArgs: string[] = []): void {
+  spawnWorkerCommand('start', extraArgs.includes('--json'));
+}
+
+export function runStopCommand(extraArgs: string[] = []): void {
+  spawnWorkerCommand('stop', extraArgs.includes('--json'));
+}
+
+export function runRestartCommand(extraArgs: string[] = []): void {
+  spawnWorkerCommand('restart', extraArgs.includes('--json'));
+}
+
+export function runStatusCommand(extraArgs: string[] = []): void {
+  spawnWorkerCommand('status', extraArgs.includes('--json'));
 }
 
 export function runServerApiKeyCommand(extraArgs: string[] = []): void {

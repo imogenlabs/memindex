@@ -17,10 +17,10 @@ describe('npx CLI server namespace', () => {
     expect(indexSource).toContain("case 'worker'");
     expect(indexSource).toContain('runWorkerAliasCommand(args.slice(1))');
     expect(serverSource).toContain('runWorkerLifecycleCommand');
-    expect(serverSource).toContain('runStartCommand()');
-    expect(serverSource).toContain('runStopCommand()');
-    expect(serverSource).toContain('runRestartCommand()');
-    expect(serverSource).toContain('runStatusCommand()');
+    expect(serverSource).toContain('runStartCommand(extraArgs)');
+    expect(serverSource).toContain('runStopCommand(extraArgs)');
+    expect(serverSource).toContain('runRestartCommand(extraArgs)');
+    expect(serverSource).toContain('runStatusCommand(extraArgs)');
   });
 
   it('offers only local API key management under the server namespace, and fails nonzero for anything else', () => {

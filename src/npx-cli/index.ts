@@ -24,6 +24,7 @@ ${styleText('bold', 'Install Commands')} (no Bun required):
   ${styleText('cyan', 'npx memindex install --ide dsh --dsh-profile <name>')}   Install DeepSeek Harness (default profile: web)
   ${styleText('cyan', 'npx memindex install --provider claude|codex|gemini|openrouter|host')}   Set LLM provider (optional non-interactively; a fresh install defaults to claude)
   ${styleText('cyan', 'npx memindex install --model <id>')}   Set Claude or Codex model (when provider=claude|codex)
+  ${styleText('cyan', 'npx memindex install --yes')}          No prompts, for agents and scripts: takes every default, starts the worker, exits non-zero if it cannot
   ${styleText('cyan', 'npx memindex install --no-auto-start')}   Skip worker auto-start at the end
   ${styleText('cyan', 'npx memindex install --disable-auto-memory')}   Explicitly disable Claude Code native auto-memory
   ${styleText('cyan', 'npx memindex install --status-line')}   Show whether memory is saving in the Claude Code status line (--no-status-line to skip)
@@ -36,10 +37,11 @@ ${styleText('bold', 'Install Commands')} (no Bun required):
   ${styleText('cyan', 'npx memindex version')}              Print version
 
 ${styleText('bold', 'Runtime Commands')} (requires Bun, delegates to installed plugin):
-  ${styleText('cyan', 'npx memindex start')}                Start worker service
+  ${styleText('cyan', 'npx memindex start')}                Start worker service (--json for machine output; same for stop, restart, status)
   ${styleText('cyan', 'npx memindex stop')}                 Stop worker service
   ${styleText('cyan', 'npx memindex restart')}              Restart worker service
   ${styleText('cyan', 'npx memindex status')}               Show worker status
+  ${styleText('cyan', 'npx memindex viewer [--print]')}     Open the memory viewer in your browser (--print shows the full sign-in link instead)
   ${styleText('cyan', 'npx memindex doctor')}               Diagnose install/runtime health (bun, uv, worker)
   ${styleText('cyan', 'npx memindex telemetry status|enable|disable')}   Manage anonymous telemetry (off unless turned on with your own key)
   ${styleText('cyan', 'npx memindex server api-key create|list|revoke')}   Manage local REST API keys
@@ -178,28 +180,35 @@ async function main(): Promise<void> {
 
     case 'start': {
       const { runStartCommand } = await import('./commands/runtime.js');
-      runStartCommand();
+      runStartCommand(args.slice(1));
       break;
     }
     case 'stop': {
       const { runStopCommand } = await import('./commands/runtime.js');
-      runStopCommand();
+      runStopCommand(args.slice(1));
       break;
     }
     case 'restart': {
       const { runRestartCommand } = await import('./commands/runtime.js');
-      runRestartCommand();
+      runRestartCommand(args.slice(1));
       break;
     }
     case 'status': {
       const { runStatusCommand } = await import('./commands/runtime.js');
-      runStatusCommand();
+      runStatusCommand(args.slice(1));
+      break;
+    }
+
+    case 'viewer': {
+      const { runViewerCommand } = await import('./commands/viewer.js');
+      await runViewerCommand(args.slice(1));
       break;
     }
 
     case 'doctor': {
       const { runDoctorCommand } = await import('./commands/doctor.js');
-      await runDoctorCommand();
+      const { finishWithExitCode } = await import('./utils/exit.js');
+      finishWithExitCode(await runDoctorCommand());
       break;
     }
 
