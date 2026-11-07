@@ -565,7 +565,7 @@ describe('ensureWorkerRunning — stale-worker recycle on version mismatch', () 
       expect(await workerUtils.ensureWorkerRunning()).toBe(true);
       expect(spawnCalls.map(c => c.standby)).toEqual([true]);
       expect(killCalls).toEqual([{ pid: STALE_PID, signal: 'SIGKILL' }]);
-      expect(events.slice(0, 4)).toEqual(['spawn-standby', 'standby-health', 'kill-stale', 'promote']);
+      expect(events.slice(0, 5)).toEqual(['spawn-standby', 'standby-health', 'kill-stale', 'standby-proof', 'promote']);
     });
   });
 });
