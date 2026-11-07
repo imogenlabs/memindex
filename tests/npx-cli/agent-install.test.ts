@@ -3,7 +3,7 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 
 import { describeInstallChoices, wantsNoPrompts, workerNotReadyMessage } from '../../src/npx-cli/install/agent-install.js';
-import { describeWorkerOutput } from '../../src/npx-cli/commands/runtime.js';
+import { describeWorkerJson, describeWorkerOutput } from '../../src/npx-cli/commands/runtime.js';
 import { finishWithExitCode } from '../../src/npx-cli/utils/exit.js';
 import { runViewerCommand, viewerLinks } from '../../src/npx-cli/commands/viewer.js';
 
@@ -110,10 +110,14 @@ describe('start, stop, restart and status speak plainly (AC4)', () => {
     expect(describeWorkerOutput('status', 0, 'something else\n').text).toBe('something else');
   });
 
-  it('keeps the machine output behind --json', () => {
-    const runtime = source('src/npx-cli/commands/runtime.ts');
-    expect(runtime).toContain("extraArgs.includes('--json')");
-    expect(runtime).toMatch(/if \(json\) \{\s*spawnPlugin\(bunPath, \[workerScript, command\], pluginRoot\);/);
+  it('gives machine-readable output behind --json', () => {
+    const ready = '{"continue":true,"status":"ready","suppressOutput":true}';
+    expect(describeWorkerJson('start', 0, ready + '\n')).toBe(ready);
+    expect(JSON.parse(describeWorkerJson('status', 0, 'Worker is running\n  PID: 4242\n  Port: 38777\n  Version: 1.4.0\n')))
+      .toEqual({ running: true, pid: 4242, port: 38777, version: '1.4.0' });
+    expect(JSON.parse(describeWorkerJson('status', 0, 'Worker is not running\n'))).toEqual({ running: false });
+    expect(JSON.parse(describeWorkerJson('stop', 0, ''))).toEqual({ stopped: true });
+    expect(JSON.parse(describeWorkerJson('restart', 0, 'Worker restart verified (pid: 1, version: 1.4.0)'))).toEqual({ restarted: true, version: '1.4.0' });
     expect(source('src/npx-cli/index.ts')).toContain('runStartCommand(args.slice(1))');
   });
 });

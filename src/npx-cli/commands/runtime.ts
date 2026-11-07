@@ -138,6 +138,38 @@ export function describeWorkerOutput(command: WorkerCommand, childExitCode: numb
   return { text: trimmed, exitCode: childExitCode };
 }
 
+export function describeWorkerJson(command: WorkerCommand, childExitCode: number, stdout: string): string {
+  const trimmed = stdout.trim();
+  switch (command) {
+    case 'start':
+      return trimmed;
+    case 'stop':
+      if (childExitCode === 0) return JSON.stringify({ stopped: true });
+      break;
+    case 'restart': {
+      const version = trimmed.match(/Worker restart verified \(pid: [^,]+, version: ([^)]+)\)/)?.[1];
+      if (childExitCode === 0) return JSON.stringify({ restarted: true, ...(version ? { version } : {}) });
+      break;
+    }
+    case 'status': {
+      if (/^Worker is running/m.test(trimmed)) {
+        const pid = Number(statusField(trimmed, 'PID'));
+        const port = Number(statusField(trimmed, 'Port'));
+        const version = statusField(trimmed, 'Version');
+        return JSON.stringify({
+          running: true,
+          ...(Number.isFinite(pid) ? { pid } : {}),
+          ...(Number.isFinite(port) ? { port } : {}),
+          ...(version ? { version } : {}),
+        });
+      }
+      if (/^Worker is not running/m.test(trimmed)) return JSON.stringify({ running: false });
+      break;
+    }
+  }
+  return trimmed;
+}
+
 function spawnWorkerCommand(command: WorkerCommand, json: boolean): void {
   const pluginRoot = pluginRootOrExit();
   const bunPath = resolveBunOrExit();
@@ -147,11 +179,6 @@ function spawnWorkerCommand(command: WorkerCommand, json: boolean): void {
     console.error(styleText('red', `Worker script not found at: ${workerScript}`));
     console.error('The installation may be corrupted. Try: npx memindex install');
     process.exit(1);
-  }
-
-  if (json) {
-    spawnPlugin(bunPath, [workerScript, command], pluginRoot);
-    return;
   }
 
   const child = spawnHidden(bunPath, [workerScript, command], {
@@ -167,6 +194,11 @@ function spawnWorkerCommand(command: WorkerCommand, json: boolean): void {
     process.exit(1);
   });
   child.on('close', (exitCode) => {
+    if (json) {
+      const text = describeWorkerJson(command, exitCode ?? 0, stdout);
+      if (text) console.log(text);
+      process.exit(exitCode ?? 0);
+    }
     const result = describeWorkerOutput(command, exitCode ?? 0, stdout);
     if (result.text) (result.exitCode === 0 ? console.log : console.error)(result.text);
     process.exit(result.exitCode);
