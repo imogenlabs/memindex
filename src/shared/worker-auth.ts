@@ -194,7 +194,8 @@ export async function verifiedWorkerAuth(url: string, init: RequestInit = {}, op
   if (!(await verifyWorkerIdentity(new URL(url).origin, { ...options, dataDir }))) {
     throw new WorkerIdentityError(UNVERIFIED_WORKER_REFUSAL);
   }
-  return withWorkerAuth(init, dataDir);
+  // A redirect would carry the secret, and a 307 the body, to a listener nobody checked.
+  return { ...withWorkerAuth(init, dataDir), redirect: 'error' };
 }
 
 export function authenticatedViewerUrl(url: string, dataDir = resolveDataDir()): string {

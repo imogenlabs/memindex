@@ -8,6 +8,7 @@ import {
   forgetVerifiedWorker,
   getOrCreateWorkerSecret,
   readWorkerSecret,
+  verifiedWorkerAuth,
   WORKER_CHALLENGE_PARAM,
   workerIdentityProof,
 } from '../../src/shared/worker-auth.js';
@@ -164,6 +165,14 @@ describe('callers outside the hook transport and a listener that cannot prove it
 
 describe('the same callers and our own worker', () => {
   beforeEach(() => { mode = 'ours'; });
+
+  it('never lets the authenticated request follow a redirect', async () => {
+    for (const method of ['GET', 'POST']) {
+      const init = await verifiedWorkerAuth(`http://127.0.0.1:${port}/api/memory/save`, { method, redirect: 'follow' });
+      expect(init.redirect).toBe('error');
+      expect(new Headers(init.headers).get('X-Memindex-Secret')).toBe(readWorkerSecret(dataDir));
+    }
+  });
 
   it('the corpus stream sends the request with the secret', async () => {
     expect(await postCorpusRequestOverSse('/api/corpus/prime', { name: 'c' })).toEqual({ ok: true });
