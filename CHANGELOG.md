@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [1.4.2] — The worker proves who it is
+
+### Security
+
+- Text that a tool, a web page or a teammate wrote is now kept apart from the instructions MemIndex gives to models. The note writer is told that the user's request and tool output are data, and that text cannot close the block it sits in. A prompt that is all private is no longer stored or handed to the note writer; one stored by an older version is stripped again whenever it is read. In Claude Cowork, quoted passwords inside tool fields are now removed before upload, memory added to an agent's task is cleaned of secrets and cannot break out of its wrapper, and the agent call is no longer approved for you, so your own permission rules for agents apply (you may be asked once). The bug-report tool now formats logs with no tools at all and marks them as data.
+
+- A page on another local port can no longer call the worker from a browser: only the viewer page the worker serves itself and the origins in MEMINDEX_ALLOWED_ORIGINS may. The worker now refuses a work-state folder that is a network share, a device path, relative or missing, and ignores such a folder when it builds context, so a request can no longer make it reach out to another computer. A text full of unclosed private or system tags, or of private-key headers with no end, no longer stalls the worker or the hosted server. CLAUDE.md is now written through a fresh temporary file and never through a link that leads outside the project (a CLAUDE.md that links to AGENTS.md in the same project still works), and observation titles in it stay on one table row. If you open a viewer from another local port, add its origin to MEMINDEX_ALLOWED_ORIGINS. The Windows Bun installer now downloads its script over HTTPS.
+
+- Hooks, the MCP server and the viewer link now check that the program on the worker port is your own worker before they send it your install secret or any notes. The worker proves it holds the secret by answering a random challenge, so another account on the same computer can no longer collect them by taking the port while the worker is down. Notes wait in the hook spool until the real worker answers. A worker started by an older version cannot answer the challenge, so it is replaced the first time a hook from this version runs. If you set MEMINDEX_WORKER_AUTOSTART=false, run `npx memindex restart` once after updating.
+
 ## [1.4.1] — Safer with cloned repositories and mixed versions
 
 ### Changed
