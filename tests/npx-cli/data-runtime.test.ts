@@ -10,6 +10,8 @@ import {
 } from '../../src/npx-cli/commands/runtime.js';
 import { writeExportFile } from '../import/fixtures.js';
 import { createCliFixture } from './data-cli-fixture.js';
+import { getOrCreateWorkerSecret } from '../../src/shared/worker-auth.js';
+import { workerChallengeAnswer } from '../helpers/worker-identity.js';
 
 const repo = resolve(import.meta.dir, '../..');
 let f: ReturnType<typeof createCliFixture>;
@@ -86,7 +88,10 @@ describe('npx-cli search user memory', () => {
     let status = 200;
     let body = JSON.stringify({ observations: [{ id: 7, title: 'a saved memory' }] });
     const requests: string[] = [];
+    getOrCreateWorkerSecret(f.data);
     const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch(request) {
+      const challenge = workerChallengeAnswer(request, f.data);
+      if (challenge) return challenge;
       requests.push(new URL(request.url).pathname + new URL(request.url).search);
       return new Response(body, { status });
     } });

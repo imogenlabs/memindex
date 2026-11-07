@@ -153,10 +153,29 @@ describe('callers outside the hook transport and a listener that cannot prove it
     onlyChallenges();
   });
 
-  it('doctor reports it as unverified and asks it for nothing', async () => {
+  it('a read with no readable secret is refused before anything is sent, since our worker always has one', async () => {
+    const empty = join(root, 'no-secret');
+    mkdirSync(empty, { recursive: true });
+    process.env.MEMINDEX_DATA_DIR = empty;
+    await expect(workerSource('proj').load()).rejects.toThrow(/could not read this install's worker secret/);
+    expect(seen).toEqual([]);
+  });
+
+  it('a port that changes hands right after our worker answered gets nothing', async () => {
+    mode = 'ours';
+    const note = { text: 'hello', title: 'T-1', metadata: { project: 'proj' } } as never;
+    expect(await workerSink().write(note)).toMatchObject({ id: '41' });
+    mode = 'impostor';
+    seen = [];
+    await expect(workerSink().write({ text: PRIVATE, title: 'T-2', metadata: { project: 'proj' } } as never)).rejects.toThrow(unverified);
+    onlyChallenges();
+  });
+
+  it('doctor reports it as unverified, repeats nothing it claims, and asks it for nothing', async () => {
     const worker = await probeWorkerHealth('127.0.0.1', String(port), dataDir, null);
     expect(worker).toMatchObject({ status: 'fail', foreign: true });
     expect(worker.detail).toMatch(unverified);
+    expect(worker.detail).not.toContain('4242');
     expect(await probeChromaDiagnostics(`http://127.0.0.1:${port}`)).toEqual([]);
     expect(seen.filter(request => request.secret)).toEqual([]);
     expect(seen.filter(request => request.path.startsWith('/api/admin'))).toEqual([]);
@@ -251,7 +270,8 @@ describe('user-run commands', () => {
 
   it('OpenCode sends an impostor no prompt and says why', async () => {
     const result = await runCommand(`import { createCore } from ${JSON.stringify(join(REPO, 'src/integrations/opencode-plugin/core.ts'))};
-      await createCore({ directory: ${JSON.stringify(root)} }).captureAssistantMessage('s1', ${JSON.stringify(PRIVATE)});`);
+      await createCore({ directory: ${JSON.stringify(root)} }).captureAssistantMessage('s1', ${JSON.stringify(PRIVATE)});
+      process.exit(0);`);
     expect(result.stderr).toMatch(unverified);
     onlyChallenges();
   });
@@ -259,7 +279,8 @@ describe('user-run commands', () => {
   it('OpenCode sends our own worker the message', async () => {
     mode = 'ours';
     const result = await runCommand(`import { createCore } from ${JSON.stringify(join(REPO, 'src/integrations/opencode-plugin/core.ts'))};
-      await createCore({ directory: ${JSON.stringify(root)} }).captureAssistantMessage('s1', 'hello');`);
+      await createCore({ directory: ${JSON.stringify(root)} }).captureAssistantMessage('s1', 'hello');
+      process.exit(0);`);
     expect(result.stderr).not.toMatch(unverified);
     sentWithSecret('POST', '/api/sessions/observations');
   });

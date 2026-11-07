@@ -97,12 +97,13 @@ export async function probeWorkerHealth(workerHost: string, workerPort: string, 
     };
   }
   if (await workerProvesIdentity(workerUrl, expectedDataDir) === false) {
-    const pid = String(body?.pid ?? 'unknown');
+    // Nothing it reports about itself (pid, version) can be trusted, so none of it is repeated here.
     return {
       status: 'fail',
-      detail: `the program at ${workerUrl} (pid ${pid}, version ${String(body?.version ?? 'unknown')}) could not be verified as this install's worker: `
-        + `it did not prove it holds the secret in ${expectedDataDir}, so MemIndex sends it nothing and notes wait in the hook spool. `
-        + `If you just updated, run \`npx memindex restart\`; otherwise stop pid ${pid}, then run \`npx memindex restart\``,
+      detail: `the program answering at ${workerUrl} could not be verified as this install's worker: `
+        + `it did not prove it holds the secret in ${expectedDataDir}, so MemIndex sends it nothing. `
+        + `If you just updated, run \`npx memindex restart\`. If that does not fix it, another program is using port ${workerPort}: `
+        + `stop it, or set MEMINDEX_WORKER_PORT to a free port`,
       workerUrl,
       foreign: true,
       dependencies: null,

@@ -4,6 +4,8 @@ import type { AddressInfo } from 'node:net';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { getOrCreateWorkerSecret } from '../../src/shared/worker-auth.js';
+import { identityProofFor } from '../helpers/worker-identity.js';
 
 async function supportsIpv6Loopback(): Promise<boolean> {
   const probe = http.createServer();
@@ -30,11 +32,17 @@ async function searchAgainst(host: string, listenHost: string, settingsOnly = fa
   const installed = join(root, 'plugins', 'cache', 'memindex', 'memindex', '1.0.0', 'scripts');
   mkdirSync(installed, { recursive: true });
   writeFileSync(join(installed, 'worker-service.cjs'), '');
+  getOrCreateWorkerSecret(root);
   const urls: string[] = [];
   const result = { observations: [{ id: 7, title: 'Native search result' }] };
   const server = http.createServer((request, response) => {
-    urls.push(request.url ?? '');
     response.setHeader('Content-Type', 'application/json');
+    const proof = identityProofFor(`http://worker${request.url ?? '/'}`, root);
+    if (request.url?.startsWith('/api/health?') && proof.proof) {
+      response.end(JSON.stringify({ status: 'ok', ...proof }));
+      return;
+    }
+    urls.push(request.url ?? '');
     response.end(JSON.stringify(result));
   });
   try {

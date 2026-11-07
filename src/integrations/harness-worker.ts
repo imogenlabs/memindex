@@ -67,11 +67,12 @@ export function createHarnessWorkerClient() {
     },
     async request(route: string, init: RequestInit = {}): Promise<Response> {
       const url = baseUrl + route;
-      const response = await fetch(url, await verifiedWorkerAuth(url, {
-        ...init, signal: init.signal
+      const verified = await verifiedWorkerAuth(url, init, { timeoutMs: TIMEOUT_MS, signal: init.signal ?? undefined });
+      const response = await fetch(url, {
+        ...verified, signal: init.signal
           ? AbortSignal.any([init.signal, AbortSignal.timeout(TIMEOUT_MS)])
           : AbortSignal.timeout(TIMEOUT_MS),
-      }, { timeoutMs: TIMEOUT_MS, signal: init.signal ?? undefined }));
+      });
       if (!response.ok) throw new Error('memindex ' + route + ' returned ' + response.status);
       return response;
     },

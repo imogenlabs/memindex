@@ -58,15 +58,23 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+const UNVERIFIED_WARNING_INTERVAL_MS = 60_000;
+let lastUnverifiedWarningAt = 0;
+
+function warnUnverified(error: WorkerIdentityError): void {
+  if (Date.now() - lastUnverifiedWarningAt < UNVERIFIED_WARNING_INTERVAL_MS) return;
+  lastUnverifiedWarningAt = Date.now();
+  console.warn(`[memindex] ${error.message}`);
+}
+
+// Returns true when the write should be tried again: the worker is not up yet, or the listener
+// could not prove it is ours (often an older worker still running just after an update).
 async function postToWorker(fetchImpl: typeof fetch, path: string, payload: string): Promise<boolean> {
   try {
     const url = `${WORKER_BASE_URL}${path}`;
-    const response = await fetchImpl(url, await verifiedWorkerAuth(url, {
-      method: "POST",
-      headers: JSON_HEADERS,
-      body: payload,
-      signal: AbortSignal.timeout(WORKER_REQUEST_TIMEOUT_MS),
-    }, { fetchImpl, timeoutMs: WORKER_REQUEST_TIMEOUT_MS }));
+    const init = await verifiedWorkerAuth(url, { method: "POST", headers: JSON_HEADERS, body: payload },
+      { fetchImpl, timeoutMs: WORKER_REQUEST_TIMEOUT_MS });
+    const response = await fetchImpl(url, { ...init, signal: AbortSignal.timeout(WORKER_REQUEST_TIMEOUT_MS) });
     if (!response.ok) {
       console.warn(`[memindex] Worker POST ${path} returned ${response.status}`);
     }
@@ -74,8 +82,8 @@ async function postToWorker(fetchImpl: typeof fetch, path: string, payload: stri
   } catch (error: unknown) {
     if (isConnectionRefusedError(error)) return true;
     if (error instanceof WorkerIdentityError) {
-      console.warn(`[memindex] ${error.message}`);
-      return false;
+      warnUnverified(error);
+      return true;
     }
     console.warn(`[memindex] Worker POST ${path} failed: ${errorMessage(error)}`);
     return false;
@@ -96,10 +104,8 @@ async function workerPost(path: string, body: Record<string, unknown>): Promise<
 async function workerGetText(path: string): Promise<string | null> {
   try {
     const url = `${WORKER_BASE_URL}${path}`;
-    const response = await fetch(url, await verifiedWorkerAuth(url, {
-      headers: JSON_HEADERS,
-      signal: AbortSignal.timeout(WORKER_REQUEST_TIMEOUT_MS),
-    }, { timeoutMs: WORKER_REQUEST_TIMEOUT_MS }));
+    const init = await verifiedWorkerAuth(url, { headers: JSON_HEADERS }, { timeoutMs: WORKER_REQUEST_TIMEOUT_MS });
+    const response = await fetch(url, { ...init, signal: AbortSignal.timeout(WORKER_REQUEST_TIMEOUT_MS) });
     if (!response.ok) {
       console.warn(`[memindex] Worker GET ${path} returned ${response.status}`);
       return null;

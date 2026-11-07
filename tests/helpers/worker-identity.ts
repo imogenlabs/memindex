@@ -23,8 +23,10 @@ function challengedHealthUrl(input: string | URL | Request): string | null {
 /**
  * Answers the worker identity challenge the way our own worker does, before the fake sees the
  * request, so a fake that stands in for our worker keeps recording only the calls it is about.
+ * Like our worker, it makes sure the data folder has a secret.
  */
 export function answeringWorkerChallenge<F extends (input: any, init?: any) => any>(fake: F, dataDir: () => string = resolveDataDir): F {
+  getOrCreateWorkerSecret(dataDir());
   return (async (input: string | URL | Request, init?: RequestInit) => {
     const url = challengedHealthUrl(input);
     return url === null ? fake(input, init) : Response.json({ status: 'ok', ...identityProofFor(url, dataDir()) });
