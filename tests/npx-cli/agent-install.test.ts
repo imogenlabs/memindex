@@ -130,6 +130,11 @@ describe('the viewer link keeps its secret out of the install output (AC5)', () 
     expect(install).toContain('npx memindex viewer');
   });
 
+  it("routes the 'viewer' command to the viewer module", () => {
+    expect(source('src/npx-cli/index.ts')).toContain("case 'viewer'");
+    expect(source('src/npx-cli/index.ts')).toContain("'./commands/viewer.js'");
+  });
+
   it('npx memindex viewer --print shows the full link and nothing else', async () => {
     const log = spyOn(console, 'log').mockImplementation(() => {});
     try {

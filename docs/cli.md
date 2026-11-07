@@ -95,6 +95,7 @@ These aliases map to an identifier: `claude` to `claude-code`; `t3` and `t3-code
 | `restart` | Restart the worker and verify the new process. | 5.9 |
 | `status` | Show whether the worker runs. | 5.10 |
 | `doctor` | Check the install and the runtime. | 5.11 |
+| `viewer` | Open the memory viewer in a browser, signed in. | 5.33 |
 | `prune` | Delete superseded plugin versions from the cache. | 5.12 |
 | `telemetry` | Show, enable or disable anonymous usage analytics. | 5.13 |
 | `server` | Manage the API keys of the local worker's REST API. | 5.14 |
@@ -134,7 +135,7 @@ These aliases map to an identifier: `claude` to `claude-code`; `t3` and `t3-code
 ```
 npx memindex [install] [--ide <id>] [--provider <name>] [--model <id>]
               [--runtime worker|server] [--server-url <url>] [--dsh-profile <name>]
-              [--no-auto-start] [--disable-auto-memory] [--status-line | --no-status-line]
+              [--no-auto-start] [--disable-auto-memory] [--status-line | --no-status-line] [--yes]
 ```
 
 **Parameters:**
@@ -148,6 +149,7 @@ npx memindex [install] [--ide <id>] [--provider <name>] [--model <id>]
 | `--server-url` | string | No | `http://127.0.0.1:38877` | A base URL. The MCP endpoint is the URL plus `/mcp`. |
 | `--dsh-profile` | string | No | `web` | Used only for the `dsh` integration. |
 | `--no-auto-start` | flag | No | Off | None. |
+| `--yes` (also `-y`, `--non-interactive`) | flag | No | Off | Never asks a question, even on a terminal: every prompt takes its default or its flag. Prints the choices it made. Runs the same way whenever no terminal is attached. |
 | `--disable-auto-memory` | flag | No | Off | Sets `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` in Claude Code settings. |
 | `--status-line` / `--no-status-line` | flag | No | Asked on a terminal; skipped without one | Sets, or skips, the Claude Code status line that shows whether memory is being saved. An existing `statusLine` is never replaced. |
 
@@ -167,8 +169,8 @@ The command ignores unknown options. `--provider host` sets up the host editor o
 10. Offer the memory status line (Claude Code only): on a terminal, ask; with `--status-line`, set it. Nothing changes when `statusLine` already exists in Claude Code settings. Then apply the auto-memory choice. Without a terminal and without `--disable-auto-memory`, leave Claude Code memory enabled.
 11. Save the provider. With `claude`, use the logged-in Claude account and clear the `ANTHROPIC_*` values in the file `.env` of the data directory. With `codex`, print "Run `codex login` before starting the worker." With `gemini` or `openrouter`, use the saved key or ask for it on a terminal.
 12. Without a terminal, `gemini` and `openrouter` MUST have a key saved in settings or exported as `MEMINDEX_GEMINI_API_KEY` or `MEMINDEX_OPENROUTER_API_KEY`. Otherwise the install aborts.
-13. Start the worker, unless `--no-auto-start` is set, no terminal is attached, or the runtime is `server`.
-14. On a terminal, ask whether to enable telemetry. Print the next steps and the viewer link.
+13. Start the worker, unless `--no-auto-start` is set or the runtime is `server`. Without prompts (no terminal, or `--yes`), wait up to 45 seconds for `/api/health` to answer.
+14. On a terminal, ask whether to enable telemetry. Print the next steps and the viewer address without the sign-in secret, with the command `npx memindex viewer` that opens the signed-in link. Without prompts, print the choices made before the install steps; if the worker did not answer in time, print "The worker did not become ready" with the command to run, and exit 1.
 
 **Output:** Task lines per step and a summary block with `Version`, `Plugin dir` and `IDEs`. The status line is `Installation Complete` or `Installation Partial`. On abort: `Installation Aborted: <category>`, the remediation and the cause.
 
@@ -182,6 +184,7 @@ The command ignores unknown options. `--provider host` sets up the host editor o
 | Unknown Claude model | Error that lists the three allowed model ids. |
 | Provider key missing, no terminal | Install aborts. Exit 1. |
 | An integration fails, no terminal | `Installation Partial`. Exit 1. |
+| The worker does not answer after a start without prompts | Says the worker is not ready and names `npx memindex start`. Exit 1. |
 | An abort-level step fails | `Installation Aborted`. Exit 1. |
 | User cancels the overwrite prompt | `Installation cancelled.` Exit 0. |
 
@@ -418,10 +421,10 @@ npx memindex help
 **Syntax:**
 
 ```
-npx memindex start
+npx memindex start [--json]
 ```
 
-**Parameters:** None.
+**Parameters:** `--json` (flag, default off) prints the machine reply instead of one plain sentence. The same flag works for `stop`, `restart` and `status`.
 
 **Behavior:**
 
@@ -467,10 +470,10 @@ Result: `{"continue":true,"status":"ready","suppressOutput":true}`
 **Syntax:**
 
 ```
-npx memindex stop
+npx memindex stop [--json]
 ```
 
-**Parameters:** None.
+**Parameters:** `--json` (flag, default off), as for `start`.
 
 **Behavior:**
 
@@ -507,10 +510,10 @@ The exit code is 0 when no worker runs.
 **Syntax:**
 
 ```
-npx memindex restart
+npx memindex restart [--json]
 ```
 
-**Parameters:** None.
+**Parameters:** `--json` (flag, default off), as for `start`.
 
 **Behavior:**
 
@@ -545,10 +548,10 @@ npx memindex restart
 **Syntax:**
 
 ```
-npx memindex status
+npx memindex status [--json]
 ```
 
-**Parameters:** None.
+**Parameters:** `--json` (flag, default off), as for `start`. With it, `status` prints `{"running":true,"pid":...,"port":...,"version":"..."}` or `{"running":false}`.
 
 **Behavior:**
 
@@ -557,7 +560,7 @@ npx memindex status
 3. When the port is in use but health does not answer, print that the worker is wedged or booting.
 4. Otherwise print that the worker is not running.
 
-**Output:** `Worker is running`, then the lines `PID`, `Port`, `Version`, `Uptime` (seconds) and `Worker path`, then a dependency hint and queue counts when they apply. Other outputs: `Worker port <n> is in use but health is unreachable (worker may be wedged or still booting)` and `Worker is not running`.
+**Output:** By default one sentence, for example `MemIndex is running (version 1.4.0, port 38777, process 4242).` or `MemIndex is not running. Start it with: npx memindex start`. Where the worker's own report is shown (the worker script run by hand), it reads `Worker is running`, then the lines `PID`, `Port`, `Version`, `Uptime` (seconds) and `Worker path`, then a dependency hint and queue counts when they apply. Other outputs: `Worker port <n> is in use but health is unreachable (worker may be wedged or still booting)` and `Worker is not running`.
 
 **Errors:** Plugin or Bun missing: exit 1 as in 5.7. Every worker state exits 0.
 
@@ -1893,6 +1896,34 @@ npx memindex sync disconnect
 **Example:** `npx memindex sync connect`
 
 **Related:** `docs/public/cloud-sync.mdx`.
+
+### 5.33 viewer
+
+**Name:** `viewer`
+
+**Synopsis:** Opens the memory viewer in the default browser with the sign-in secret in the link, or prints that link.
+
+**Syntax:**
+
+```
+npx memindex viewer [--print]
+```
+
+**Parameters:**
+
+| Name | Type | Required | Default | Constraints |
+|---|---|---|---|---|
+| `--print` | flag | No | Off | Prints the full signed-in link and opens nothing. |
+
+**Behavior:**
+
+1. Build the viewer address from the worker host and port (or `MEMINDEX_PUBLIC_URL`), and add the worker secret to the link's fragment.
+2. With `--print`, print the link and stop.
+3. Otherwise open the link with the system opener (`open`, `xdg-open` or `rundll32`) and print the address without the secret. When no browser can be opened, print the full link and say to keep it private.
+
+**Security:** The link works like a password, so the installer prints only the plain address. Do not paste the output of `viewer --print` into bug reports.
+
+**Example:** `npx memindex viewer`
 
 ## 6. Source
 
