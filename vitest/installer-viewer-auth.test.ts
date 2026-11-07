@@ -50,7 +50,7 @@ afterAll(() => {
   vi.restoreAllMocks();
 });
 
-it('prints an unbroken authorized viewer link in an 80-column terminal and keeps it on reinstall', async () => {
+it('prints the viewer address without the secret, creates the secret once and keeps it on reinstall', async () => {
   const { runInstallCommand } = await import('../src/npx-cli/commands/install');
   const { readWorkerSecret } = await import('../src/shared/worker-auth');
   const prompts = await import('@clack/prompts');
@@ -64,10 +64,12 @@ it('prints an unbroken authorized viewer link in an 80-column terminal and keeps
     await runInstallCommand({ ide: 'claude-code', runtime: 'worker', provider: 'claude', model: 'claude-haiku-4-5-20251001', noAutoStart: true });
     const nextSteps = vi.mocked(prompts.note).mock.calls.find(([, title]) => title === 'Next Steps')?.[0];
     expect(nextSteps).toContain('autostart skipped');
-    const url = new URL(terminal.output.match(/http:\/\/127\.0\.0\.1:38777[^\s\u001b]*/)?.[0] ?? 'http://missing.invalid');
-    const secret = new URLSearchParams(url.hash.slice(1)).get('worker-secret');
+    expect(terminal.output).toContain('http://127.0.0.1:38777');
+    expect(terminal.output).toContain('npx memindex viewer');
+    expect(terminal.output).not.toContain('worker-secret');
+    const secret = readWorkerSecret(dataDir);
     expect(secret).toMatch(/^[a-f0-9]{64}$/);
-    expect(secret).toBe(readWorkerSecret(dataDir));
+    expect(terminal.output).not.toContain(secret);
     if (firstSecret) expect(secret).toBe(firstSecret);
     else firstSecret = secret!;
   }

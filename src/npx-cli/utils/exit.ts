@@ -4,7 +4,8 @@ export function finishWithExitCode(
   code: number,
   exit: (code: number) => void = (value) => process.exit(value),
   fallbackMs = FALLBACK_EXIT_MS,
+  target: { exitCode?: number | string | null } = process,
 ): void {
-  process.exitCode = code;
+  target.exitCode = code;
   setTimeout(() => exit(code), fallbackMs).unref();
 }

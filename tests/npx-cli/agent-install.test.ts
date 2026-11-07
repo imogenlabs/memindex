@@ -67,16 +67,12 @@ describe('doctor exit (AC3)', () => {
   });
 
   it('sets the exit code and keeps a short fallback', async () => {
-    const before = process.exitCode;
+    const target: { exitCode?: number | string | null } = {};
     const exits: number[] = [];
-    try {
-      finishWithExitCode(3, (code) => { exits.push(code); }, 5);
-      expect(process.exitCode).toBe(3);
-      await new Promise((resolve) => setTimeout(resolve, 40));
-      expect(exits).toEqual([3]);
-    } finally {
-      process.exitCode = before;
-    }
+    finishWithExitCode(3, (code) => { exits.push(code); }, 5, target);
+    expect(target.exitCode).toBe(3);
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(exits).toEqual([3]);
   });
 });
 
