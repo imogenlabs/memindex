@@ -67,7 +67,9 @@ The [API reference](V1-API.md) lists the requests this plugin makes.
 ## Privacy and controls
 
 Private tags and common secrets are removed before prompts and tool fields
-are sent or spooled. Tool input and output fields are capped at 16,000 characters;
+are sent or spooled. Tool fields that are objects are cleaned value by value
+before they are joined into text, so a quoted password in a file or a command is
+removed too. Tool input and output fields are capped at 16,000 characters;
 prompts are capped at 4,000. Review captured content before relying on automated
 redaction for sensitive work.
 
@@ -75,3 +77,8 @@ redaction for sensitive work.
 always excluded. The `inject.sessionStart` and `inject.agents` toggles control
 context injection; `inject.maxChars` caps injected memory at 6,000 characters by
 default.
+
+Injected memory is written by members of the project, so the plugin treats it
+as data: common secrets are removed from it, `<` and `>` are escaped so it cannot
+close its `<memindex-context>` wrapper, and the agent call it adds memory to is
+not approved for you. Your own permission rules for agents still apply.
