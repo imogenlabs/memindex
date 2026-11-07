@@ -1555,7 +1555,7 @@ The body limit is 5 MB.
 
 | Name | Type | Required | Default | Constraints |
 |------|------|----------|---------|-------------|
-| cwd | string | Yes | None | Trimmed, minimum 1 character |
+| cwd | string | Yes | None | An absolute path to a folder that exists on this computer. A network share (`\\host\share`, `//host/share`) or device path (`\\?\`, `\\.\`) gets 400. |
 | list | string | Yes | None | 1 to 200 characters |
 | fields | object | Yes | None | Not empty. Values are string, finite number, boolean or null. At most 2000 JSON characters. |
 
@@ -1585,7 +1585,7 @@ The body limit is 5 MB.
 
 | Name | Type | Required | Default | Constraints |
 |------|------|----------|---------|-------------|
-| cwd | string | Yes | None | None |
+| cwd | string | Yes | None | An absolute path to a folder that exists on this computer. A network share, device path, relative or missing path gets 400 before the worker runs git or reads the disk. |
 | list | string | No | All lists | None |
 | includeClosed | string | No | Not set | The value `true` includes closed items. |
 

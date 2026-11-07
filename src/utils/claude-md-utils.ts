@@ -1,5 +1,6 @@
 
-import { existsSync, readFileSync, writeFileSync, renameSync } from 'fs';
+import { existsSync } from 'fs';
+import { writeContextFile } from './context-file-write.js';
 import path from 'path';
 import { logger } from './logger.js';
 import { formatDate, groupByDate } from '../shared/timeline-formatting.js';
@@ -74,7 +75,7 @@ export function replaceTaggedContent(existingContent: string, newContent: string
   return existingContent + `\n\n${wrappedContent}`;
 }
 
-export function writeClaudeMdToFolder(folderPath: string, newContent: string, targetFilename?: string): void {
+export function writeClaudeMdToFolder(folderPath: string, newContent: string, targetFilename?: string, projectRoot?: string): void {
   const resolvedPath = path.resolve(folderPath);
 
   if (resolvedPath.includes('/.git/') || resolvedPath.includes('\\.git\\') || resolvedPath.endsWith('/.git') || resolvedPath.endsWith('\\.git')) return;
@@ -87,19 +88,7 @@ export function writeClaudeMdToFolder(folderPath: string, newContent: string, ta
   if (isMemIndexSourcePath(folderPath)) return;
 
   const filename = targetFilename ?? getTargetFilename();
-  const claudeMdPath = path.join(folderPath, filename);
-  const tempFile = `${claudeMdPath}.tmp`;
-
-
-  let existingContent = '';
-  if (existsSync(claudeMdPath)) {
-    existingContent = readFileSync(claudeMdPath, 'utf-8');
-  }
-
-  const finalContent = replaceTaggedContent(existingContent, toBmpSafe(newContent));
-
-  writeFileSync(tempFile, finalContent);
-  renameSync(tempFile, claudeMdPath);
+  writeContextFile(folderPath, filename, existing => replaceTaggedContent(existing, toBmpSafe(newContent)), projectRoot);
 }
 
 interface ParsedObservation {
@@ -359,7 +348,7 @@ export async function updateFolderClaudeMdFiles(
       continue;
     }
 
-    writeClaudeMdToFolder(folderPath, formatted, targetFilename);
+    writeClaudeMdToFolder(folderPath, formatted, targetFilename, projectRoot);
 
     logger.debug('FOLDER_INDEX', 'Updated context file', { folderPath, targetFilename });
   }

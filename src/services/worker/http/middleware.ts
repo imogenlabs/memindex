@@ -78,10 +78,6 @@ export function buildWorkerOriginPolicy(settings: {
   return { allowedOrigins, workerHost: settings.MEMINDEX_WORKER_HOST ?? '' };
 }
 
-export function isLocalhostOrigin(origin: string): boolean {
-  return origin.startsWith('http://localhost:') || origin.startsWith('http://127.0.0.1:');
-}
-
 function isSameHostOrigin(origin: string, rawHost: string | undefined): boolean {
   if (!rawHost) return false;
   try {
@@ -174,15 +170,11 @@ export function createWorkerHostGuard(policy: WorkerOriginPolicy): RequestHandle
   };
 }
 
-export function createCorsMiddleware(policy?: WorkerOriginPolicy): RequestHandler {
-  const allowedOrigins = new Set(policy?.allowedOrigins ?? []);
+export function createCorsMiddleware(policy: WorkerOriginPolicy = { allowedOrigins: [], workerHost: '' }): RequestHandler {
   return (req: Request, res: Response, next: NextFunction): void => {
     const origin = req.headers.origin;
     if (origin) {
-      const allowed = isLocalhostOrigin(origin)
-        || allowedOrigins.has(origin.toLowerCase())
-        || (policy !== undefined && isSameHostOrigin(origin, req.headers.host));
-      if (!allowed) {
+      if (!isOwnPageOrigin(origin.toLowerCase(), req.headers.host, policy)) {
         res.status(403).json({ error: 'Forbidden', message: 'CORS not allowed' });
         return;
       }

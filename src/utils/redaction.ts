@@ -7,6 +7,7 @@ import { stripUtf8Bom } from '../shared/atomic-json.js';
 export interface RedactionPattern {
   name: string;
   regex: RegExp;
+  endMarker?: RegExp;
 }
 
 export interface RedactionConfig {
@@ -37,7 +38,11 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   { name: 'anthropic_key',   regex: /\bsk-ant-[A-Za-z0-9_-]{20,}\b/g },
   { name: 'slack_token',     regex: /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/g },
   { name: 'jwt',             regex: /\beyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g },
-  { name: 'private_key_pem', regex: /-----BEGIN (?:RSA |DSA |EC |OPENSSH |PGP )?PRIVATE KEY-----[\s\S]*?-----END (?:RSA |DSA |EC |OPENSSH |PGP )?PRIVATE KEY-----/g },
+  {
+    name: 'private_key_pem',
+    regex: /-----BEGIN (?:RSA |DSA |EC |OPENSSH |PGP )?PRIVATE KEY-----[\s\S]*?-----END (?:RSA |DSA |EC |OPENSSH |PGP )?PRIVATE KEY-----/g,
+    endMarker: /-----END (?:RSA |DSA |EC |OPENSSH |PGP )?PRIVATE KEY-----/g,
+  },
   { name: 'stripe_key',      regex: /\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{24,}\b/g },
   { name: 'google_api_key',  regex: /\bAIza[0-9A-Za-z_-]{35}\b/g },
   { name: 'google_oauth_secret', regex: /\bGOCSPX-[A-Za-z0-9_-]{28}(?![\w-])/g },
@@ -79,6 +84,13 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
 const MAX_INPUT_CHARS = 1024 * 1024;
 export const OVERSIZE_MARKER = "<redacted type='oversize'/>";
 
+function endOfLastMatch(text: string, marker: RegExp): number {
+  let end = 0;
+  marker.lastIndex = 0;
+  for (const match of text.matchAll(marker)) end = match.index + match[0].length;
+  return end;
+}
+
 export function redactSensitive(input: string, config: RedactionConfig): RedactionResult {
   if (!config.enabled || input.length === 0) {
     return { redacted: input, counts: {}, oversize: false };
@@ -112,11 +124,13 @@ export function redactSensitive(input: string, config: RedactionConfig): Redacti
 
   for (const pattern of allPatterns) {
     if (disabled.has(pattern.name)) continue;
+    const scope = pattern.endMarker ? endOfLastMatch(working, pattern.endMarker) : working.length;
+    if (scope === 0) continue;
     pattern.regex.lastIndex = 0;
-    working = working.replace(pattern.regex, () => {
+    working = working.slice(0, scope).replace(pattern.regex, () => {
       counts[pattern.name] = (counts[pattern.name] ?? 0) + 1;
       return `<redacted type='${pattern.name}'/>`;
-    });
+    }) + working.slice(scope);
   }
 
   if (config.logMatches && Object.keys(counts).length > 0) {

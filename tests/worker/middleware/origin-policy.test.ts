@@ -149,12 +149,24 @@ describe('worker CORS', () => {
     expect(response.headers['access-control-allow-origin']).toBe('https://app.example.com');
   });
 
-  it('still allows the localhost origins without any configuration', async () => {
+  it('refuses a page on another localhost port, which could otherwise read every note', async () => {
+    const port = await workerApp(defaultPolicy);
+    for (const origin of ['http://localhost:5173', 'http://127.0.0.1:3000']) {
+      const response = await request(port, {
+        headers: { Host: `127.0.0.1:${port}`, Origin: origin },
+      });
+      expect(response.status).toBe(403);
+      expect(response.headers['access-control-allow-origin']).toBeUndefined();
+    }
+  });
+
+  it('lets the viewer page read by either loopback name for the same port', async () => {
     const port = await workerApp(defaultPolicy);
     const response = await request(port, {
-      headers: { Host: `127.0.0.1:${port}`, Origin: 'http://localhost:5173' },
+      headers: { Host: `127.0.0.1:${port}`, Origin: `http://localhost:${port}` },
     });
     expect(response.status).toBe(200);
+    expect(response.headers['access-control-allow-origin']).toBe(`http://localhost:${port}`);
   });
 });
 
@@ -169,7 +181,7 @@ describe('browser deletes', () => {
     return listen(app);
   }
 
-  it('refuses a DELETE from another localhost page, which may still read', async () => {
+  it('refuses a DELETE from another localhost page, which may not read either', async () => {
     const deleted: string[] = [];
     const port = await workerAppWithDelete(defaultPolicy, deleted);
     const headers = { Host: `localhost:${port}`, Origin: 'http://localhost:5173' };
@@ -179,7 +191,7 @@ describe('browser deletes', () => {
     expect(JSON.parse(refused.body).error).toBe('Forbidden');
     expect(deleted).toEqual([]);
 
-    expect((await request(port, { method: 'GET', path: '/api/observation/7', headers })).status).toBe(200);
+    expect((await request(port, { method: 'GET', path: '/api/observation/7', headers })).status).toBe(403);
   });
 
   it('refuses a DELETE from a page on another loopback port or with an opaque origin', async () => {

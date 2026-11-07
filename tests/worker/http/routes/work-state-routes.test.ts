@@ -248,3 +248,28 @@ describe('literal primitive field keys', () => {
     expect(Object.getPrototypeOf(stored.fields)).toBe(Object.prototype);
   });
 });
+
+describe('a cwd from the request is checked before git or the disk sees it', () => {
+  const unsafe = ['\\\\attacker.example\\share', '//attacker.example/share', '\\\\?\\C:\\x', '\\\\.\\pipe\\x', 'relative/path', join(tmpdir(), 'no-such-folder-for-work-state')];
+
+  it('refuses to read work state for a network share, device, relative or missing path', async () => {
+    for (const cwd of unsafe) {
+      const response = await read({ cwd });
+      expect({ cwd, status: response.status }).toEqual({ cwd, status: 400 });
+    }
+  });
+
+  it('refuses to write work state for such a path', async () => {
+    for (const cwd of unsafe) {
+      const response = await write({ cwd, list: 'release', fields: { task: 'x' } });
+      expect({ cwd, status: response.status }).toEqual({ cwd, status: 400 });
+    }
+    expect(store.getWorkStateEntries([project]).length).toBe(0);
+  });
+
+  it('still serves context for the listed projects when the cwd is a network share', async () => {
+    const response = await fetch(`http://127.0.0.1:${port}/api/context/inject?${new URLSearchParams({ projects: project, cwd: '\\\\attacker.example\\share' })}`);
+    expect(response.status).toBe(200);
+  });
+});
+

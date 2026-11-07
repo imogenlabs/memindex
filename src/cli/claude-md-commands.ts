@@ -3,9 +3,7 @@ import { Database } from 'bun:sqlite';
 import path from 'path';
 import {
   existsSync,
-  writeFileSync,
   readFileSync,
-  renameSync,
   unlinkSync,
   readdirSync
 } from 'fs';
@@ -16,6 +14,7 @@ import { isDirectChild } from '../shared/path-utils.js';
 import { logger } from '../utils/logger.js';
 import { getProjectContext } from '../utils/project-name.js';
 import { replaceTaggedContent } from '../utils/claude-md-utils.js';
+import { readPlainFileOrSkip, writeContextFile } from '../utils/context-file-write.js';
 import { paths } from '../shared/paths.js';
 import { pageMatchingRows } from '../services/sqlite/stream-rows.js';
 
@@ -224,7 +223,7 @@ function formatObservationsForClaudeMd(observations: ObservationRow[], folderPat
         lastTime = time;
 
         const icon = getTypeIcon(obs.type);
-        const title = obs.title || 'Untitled';
+        const title = tableCellText(obs.title || 'Untitled');
         const tokens = estimateTokens(obs);
 
         lines.push(`| #${obs.id} | ${timeDisplay} | ${icon} | ${title} | ~${tokens} |`);
@@ -237,27 +236,28 @@ function formatObservationsForClaudeMd(observations: ObservationRow[], folderPat
   return lines.join('\n').trim();
 }
 
-function writeClaudeMdToFolder(folderPath: string, newContent: string): void {
+export function tableCellText(text: string): string {
+  return text
+    .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 160)
+    .replace(/\|/g, '\\|')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function writeClaudeMdToFolder(folderPath: string, newContent: string, workingDir: string): void {
   const resolvedPath = path.resolve(folderPath);
 
   if (resolvedPath.includes('/.git/') || resolvedPath.includes('\\.git\\') || resolvedPath.endsWith('/.git') || resolvedPath.endsWith('\\.git')) return;
-
-  const claudeMdPath = path.join(folderPath, 'CLAUDE.md');
-  const tempFile = `${claudeMdPath}.tmp`;
 
   if (!existsSync(folderPath)) {
     throw new Error(`Folder does not exist: ${folderPath}`);
   }
 
-  let existingContent = '';
-  if (existsSync(claudeMdPath)) {
-    existingContent = readFileSync(claudeMdPath, 'utf-8');
-  }
-
-  const finalContent = replaceTaggedContent(existingContent, newContent);
-
-  writeFileSync(tempFile, finalContent);
-  renameSync(tempFile, claudeMdPath);
+  const skipped = writeContextFile(folderPath, 'CLAUDE.md', existing => replaceTaggedContent(existing, newContent), workingDir);
+  if (skipped) throw new Error(skipped === 'outside-root' ? 'Path escapes project root' : 'CLAUDE.md is a link or not a plain file');
 }
 
 function regenerateFolder(
@@ -291,7 +291,7 @@ function regenerateFolder(
 
   try {
     const formatted = formatObservationsForClaudeMd(observations, relativeFolder);
-    writeClaudeMdToFolder(absoluteFolder, formatted);
+    writeClaudeMdToFolder(absoluteFolder, formatted, workingDir);
     return { success: true, observationCount: observations.length };
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : String(error);
@@ -427,7 +427,9 @@ function processFilesForCleanup(
 }
 
 function cleanSingleFile(file: string, relativePath: string, dryRun: boolean): 'deleted' | 'cleaned' {
-  const content = readFileSync(file, 'utf-8');
+  const existing = readPlainFileOrSkip(file);
+  if ('skip' in existing) throw new Error('CLAUDE.md is a link or not a plain file');
+  const content = existing.content;
   const stripped = content.replace(/<(memindex|agent-mem)-context>[\s\S]*?<\/\1-context>/g, '').trim();
 
   if (stripped === '') {
@@ -438,7 +440,8 @@ function cleanSingleFile(file: string, relativePath: string, dryRun: boolean): '
     return 'deleted';
   } else {
     if (!dryRun) {
-      writeFileSync(file, stripped);
+      const skipped = writeContextFile(path.dirname(file), path.basename(file), () => stripped);
+      if (skipped) throw new Error('CLAUDE.md is a link or not a plain file');
     }
     logger.debug('CLAUDE_MD', `${dryRun ? '[DRY-RUN] Would clean' : 'Cleaned'}: ${relativePath}`);
     return 'cleaned';
@@ -471,7 +474,7 @@ export async function cleanClaudeMd(dryRun: boolean): Promise<number> {
           if (!ignorePatterns.includes(entry.name)) {
             walkForClaudeMd(fullPath);
           }
-        } else if (entry.name === 'CLAUDE.md') {
+        } else if (entry.name === 'CLAUDE.md' && entry.isFile()) {
           try {
             const content = readFileSync(fullPath, 'utf-8');
             if (/<(?:memindex|agent-mem)-context>/.test(content)) {

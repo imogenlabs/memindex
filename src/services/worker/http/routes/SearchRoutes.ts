@@ -38,6 +38,7 @@ import { GLOBAL_PROJECT } from '../../../../shared/global-project.js';
 import { currentContextFreshness } from '../../../../shared/context-freshness.js';
 import { currentUserSettingsSaveCount } from '../../../../shared/context-invalidation.js';
 import { getProjectContextAsync } from '../../../../utils/project-name.js';
+import { requestPathProblem } from '../../../../shared/local-checkout-path.js';
 import { isProjectExcluded } from '../../../../utils/project-filter.js';
 import type { ObservationSearchResult, SessionSummarySearchResult } from '../../../sqlite/types.js';
 import { captureEvent } from '../../../telemetry/telemetry.js';
@@ -319,13 +320,17 @@ export class SearchRoutes extends BaseRouteHandler {
 
   private handleContextInject = this.wrapHandler(async (req: Request, res: Response): Promise<void> => {
     let projectsParam = (req.query.projects as string) || (req.query.project as string);
-    const hostCwd = typeof req.query.cwd === 'string' ? req.query.cwd : '';
+    const requestedCwd = typeof req.query.cwd === 'string' ? req.query.cwd : '';
+    const hostCwd = requestedCwd.trim() && requestPathProblem(requestedCwd.trim()) === null ? requestedCwd : '';
+    if (requestedCwd.trim() && !hostCwd) {
+      logger.debug('HTTP', 'Context inject ignores a cwd that is a network share, a device path or relative', { cwd: requestedCwd.slice(0, 200) });
+    }
     const showLastMessage = this.showLastMessageEnabled();
     const hostSessionId = showLastMessage && typeof req.query.sessionId === 'string' ? req.query.sessionId : undefined;
-    if (hostCwd.trim()) {
+    if (requestedCwd.trim()) {
       const excludedProjects = process.env.MEMINDEX_EXCLUDED_PROJECTS
         ?? this.getCachedSettings().MEMINDEX_EXCLUDED_PROJECTS;
-      if (isProjectExcluded(hostCwd, excludedProjects)) {
+      if (isProjectExcluded(requestedCwd, excludedProjects)) {
         res.setHeader('Content-Type', 'text/plain; charset=utf-8');
         res.send('');
         return;
@@ -493,14 +498,17 @@ export class SearchRoutes extends BaseRouteHandler {
       return;
     }
 
-    const hostCwd = typeof req.body?.cwd === 'string' ? req.body.cwd.trim() : '';
-    if (hostCwd) {
+    const requestedCwd = typeof req.body?.cwd === 'string' ? req.body.cwd.trim() : '';
+    const hostCwd = requestedCwd && requestPathProblem(requestedCwd) === null ? requestedCwd : '';
+    if (requestedCwd) {
       const excludedProjects = process.env.MEMINDEX_EXCLUDED_PROJECTS
         ?? this.getCachedSettings().MEMINDEX_EXCLUDED_PROJECTS;
-      if (isProjectExcluded(hostCwd, excludedProjects)) {
+      if (isProjectExcluded(requestedCwd, excludedProjects)) {
         res.json({ context: '', count: 0 });
         return;
       }
+    }
+    if (hostCwd) {
       if (!project && projects.length === 0) {
         const checkout = await getProjectContextAsync(hostCwd);
         project = checkout.primary;

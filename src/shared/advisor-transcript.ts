@@ -1,5 +1,5 @@
 import { closeSync, existsSync, fstatSync, openSync, readSync } from 'fs';
-import { SYSTEM_REMINDER_REGEX } from '../utils/tag-stripping.js';
+import { stripSystemReminders } from '../utils/tag-stripping.js';
 
 export const ADVISOR_SCAN_TAIL_BYTES = 2 * 1024 * 1024;
 
@@ -112,8 +112,7 @@ export function extractAdvisorCallsFromJsonl(
     const msgContent = entry?.message?.content;
 
     if (entryType === 'user') {
-      const text = textFromContent(msgContent)
-        .replace(SYSTEM_REMINDER_REGEX, '')
+      const text = stripSystemReminders(textFromContent(msgContent))
         .replace(/\n{3,}/g, '\n\n')
         .trim();
       const hasMedia = Array.isArray(msgContent) && msgContent.some(block =>
