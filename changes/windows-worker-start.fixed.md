@@ -1,1 +1,0 @@
-Windows: the background worker now starts directly, without PowerShell, so antivirus programs that block PowerShell's encoded commands no longer stop MemIndex from starting. Each Windows user also gets their own default port (the same one every time for that user) instead of one port shared by every account, and Goose is set up in its Windows folder, %APPDATA%\Block\goose\config.
