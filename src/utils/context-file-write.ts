@@ -40,7 +40,7 @@ export function writeContextFile(
     return 'outside-root';
   }
   const target = path.join(folderPath, filename);
-  const linked = root === undefined ? null : linkedFileInsideRoot(target, root);
+  const linked = root === undefined ? null : linkedContextFileInsideRoot(target, filename, root);
   if (linked !== null) return writeContextFile(path.dirname(linked), path.basename(linked), render);
   const existing = readPlainFileOrSkip(target);
   if ('skip' in existing) {
@@ -64,11 +64,17 @@ export function writeContextFile(
   return null;
 }
 
-function linkedFileInsideRoot(target: string, root: string): string | null {
+const CONTEXT_FILE_NAMES = new Set(['claude.md', 'agents.md']);
+
+function linkedContextFileInsideRoot(target: string, filename: string, root: string): string | null {
   try {
     if (!lstatSync(target).isSymbolicLink()) return null;
     const resolved = realpathSync(target);
-    return isInside(resolved, realpathSync(root)) && lstatSync(resolved).isFile() ? resolved : null;
+    const realRoot = realpathSync(root);
+    const name = path.basename(resolved).toLowerCase();
+    const inGitFolder = path.relative(realRoot, resolved).split(path.sep).includes('.git');
+    const contextFile = CONTEXT_FILE_NAMES.has(name) || name === filename.toLowerCase();
+    return contextFile && !inGitFolder && isInside(resolved, realRoot) && lstatSync(resolved).isFile() ? resolved : null;
   } catch {
     return null;
   }

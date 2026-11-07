@@ -53,6 +53,19 @@ describe('writing CLAUDE.md never follows a link the repository planted', () => 
     expect(readFileSync(outside, 'utf8')).toBe('precious\n');
   });
 
+  it('does not follow a CLAUDE.md link to a file that is not a context file, such as .git/config', () => {
+    mkdirSync(join(repo, '.git'));
+    writeFileSync(join(repo, '.git', 'config'), '[core]\n');
+    writeFileSync(join(repo, 'notes.txt'), 'plain\n');
+    symlinkSync('../.git/config', join(repo, 'src', 'CLAUDE.md'));
+    symlinkSync('notes.txt', join(repo, 'CLAUDE.md'));
+
+    expect(writeContextFile(join(repo, 'src'), 'CLAUDE.md', () => 'x', repo)).toBe('not-a-plain-file');
+    expect(writeContextFile(repo, 'CLAUDE.md', () => 'x', repo)).toBe('not-a-plain-file');
+    expect(readFileSync(join(repo, '.git', 'config'), 'utf8')).toBe('[core]\n');
+    expect(readFileSync(join(repo, 'notes.txt'), 'utf8')).toBe('plain\n');
+  });
+
   it('removes its temporary file when rendering fails', () => {
     expect(() => writeContextFile(join(repo, 'src'), 'CLAUDE.md', () => { throw new Error('render failed'); }, repo)).toThrow('render failed');
     expect(readdirSync(join(repo, 'src'))).toEqual([]);
