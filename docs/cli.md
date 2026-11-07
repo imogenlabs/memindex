@@ -560,7 +560,7 @@ npx memindex status [--json]
 3. When the port is in use but health does not answer, print that the worker is wedged or booting.
 4. Otherwise print that the worker is not running.
 
-**Output:** By default one sentence, for example `MemIndex is running (version 1.4.0, port 38777, process 4242).` or `MemIndex is not running. Start it with: npx memindex start`. Where the worker's own report is shown (the worker script run by hand), it reads `Worker is running`, then the lines `PID`, `Port`, `Version`, `Uptime` (seconds) and `Worker path`, then a dependency hint and queue counts when they apply. Other outputs: `Worker port <n> is in use but health is unreachable (worker may be wedged or still booting)` and `Worker is not running`.
+**Output:** By default one sentence, for example `MemIndex is running (version 1.4.1, port 38777, process 4242).` or `MemIndex is not running. Start it with: npx memindex start`. Where the worker's own report is shown (the worker script run by hand), it reads `Worker is running`, then the lines `PID`, `Port`, `Version`, `Uptime` (seconds) and `Worker path`, then a dependency hint and queue counts when they apply. Other outputs: `Worker port <n> is in use but health is unreachable (worker may be wedged or still booting)` and `Worker is not running`.
 
 **Errors:** Plugin or Bun missing: exit 1 as in 5.7. Every worker state exits 0.
 

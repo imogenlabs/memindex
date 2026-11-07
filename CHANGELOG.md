@@ -4,6 +4,10 @@
 
 ## [1.4.1] — Safer with cloned repositories and mixed versions
 
+### Changed
+
+- The docs and the install and sync commands now say the hosting key is made in your MemIndex account, shown once, and never sent by email.
+
 ### Fixed
 
 - A session started before an update no longer swaps the newer MemIndex worker back for its older one, which used to cut off notes that were being written. The worker is replaced only by a strictly newer plugin; an older or unreadable version leaves the running worker in place and says so once in the log. A session from before 1.4.0 that cannot read memory from a newer worker now sees a line telling it to update, and the worker logs that once.
