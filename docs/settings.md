@@ -442,7 +442,7 @@ The code defines no telemetry setting among the 158 keys. The file checked is `s
 | `MEMINDEX_RUNTIME` | string | No | `worker` | `server` selects MemIndex hosting: the hooks talk to the server named by `MEMINDEX_SERVER_URL`. Any other value selects the local worker. The value `server-beta` is also read as `server`. |
 | `MEMINDEX_AUTH_MODE` | string | No | `api-key` | `api-key`, `local-dev` or `disabled`. Another value gives `api-key`. |
 | `MEMINDEX_SERVER_URL` | URL | No | `http://127.0.0.1:` plus `MEMINDEX_SERVER_PORT`, or `38877` plus the user id modulo 100 (on Windows, a port from 39500 to 39999 chosen from the profile folder) | Address the hooks use for the server. Hosting uses `https://memindex.ai`. |
-| `MEMINDEX_SERVER_API_KEY` | secret | No | empty | The account key from the hosting welcome email. You add it to the settings file. |
+| `MEMINDEX_SERVER_API_KEY` | secret | No | empty | The account key you made in your MemIndex account. You add it to the settings file. |
 | `MEMINDEX_SERVER_PROJECT_ID` | string | No | empty | Default project id for the hooks. |
 | `MEMINDEX_SERVER_BETA_URL` | URL | No | same as `MEMINDEX_SERVER_URL` | Alias key. The hooks use it when `MEMINDEX_SERVER_URL` is empty. |
 | `MEMINDEX_SERVER_BETA_API_KEY` | secret | No | empty | Alias key. Used when `MEMINDEX_SERVER_API_KEY` is empty. |
