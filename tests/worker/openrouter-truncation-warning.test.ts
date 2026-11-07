@@ -120,7 +120,7 @@ describe('OpenRouter output-token limit', () => {
 
     await makeProvider().runQuery(HISTORY);
 
-    expect(call).toBe(2);
+    expect(call).toBe(3);
     const warning = warnSpy.mock.calls.find((call: unknown[]) => call[1] === TRUNCATION_WARNING);
     expect(warning).toBeDefined();
     expect((warning?.[2] as Record<string, unknown>).requestId).toBeUndefined();

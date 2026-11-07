@@ -1,0 +1,19 @@
+{
+  "id": "gen-2",
+  "model": "vendor/reasoner",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "<observation><type>discovery</type><title>Twelve files listed</title><subtitle>listing</subtitle><facts><fact>12 entries</fact></facts><narrative>The tool listed twelve files.</narrative><concepts><concept>what-changed</concept></concepts><files_read></files_read><files_modified></files_modified></observation>"
+      },
+      "finish_reason": "stop"
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 900,
+    "completion_tokens": 140,
+    "total_tokens": 1040
+  }
+}

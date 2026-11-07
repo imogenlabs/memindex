@@ -233,7 +233,7 @@ Sign in to Codex with `codex login`. The code does not read a Codex key from the
 | `MEMINDEX_OPENROUTER_SITE_URL` | URL | No | empty | Sent as the `HTTP-Referer` header. Empty sends `https://memindex.ai`. |
 | `MEMINDEX_OPENROUTER_APP_NAME` | string | No | `memindex` | Sent as the title header. |
 | `MEMINDEX_OPENROUTER_EXTRA_BODY` | JSON object | No | empty | MemIndex merges it into every request. It MUST NOT set `model`, `models`, `messages`, `stream`, `stream_options`, `max_tokens` or `max_completion_tokens`. Set it in the file or the environment only. |
-| `MEMINDEX_OPENROUTER_REASONING_EFFORT` | string | No | empty | Empty, `none`, `minimal`, `low`, `medium` or `high`. MemIndex sends it to openrouter.ai only. It overrides a `reasoning` field in the extra body. |
+| `MEMINDEX_OPENROUTER_REASONING_EFFORT` | string | No | empty | Empty, `none`, `minimal`, `low`, `medium` or `high`. MemIndex sends it to openrouter.ai only. It overrides a `reasoning` field in the extra body. Empty means reasoning is off: openrouter.ai gets `reasoning: {"enabled": false}` and any other gateway gets `reasoning_effort: "none"`, unless the extra body sets its own reasoning field. A gateway that rejects the setting is asked again without it, and MemIndex remembers that for the rest of the run. |
 
 ### 7.6 OpenAI-compatible
 

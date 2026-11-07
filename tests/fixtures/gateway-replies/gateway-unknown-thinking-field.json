@@ -1,0 +1,7 @@
+{
+  "error": {
+    "message": "Extra inputs are not permitted: thinking",
+    "type": "invalid_request_error",
+    "code": "invalid_request_error"
+  }
+}
