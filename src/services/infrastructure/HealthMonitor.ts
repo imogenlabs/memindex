@@ -208,10 +208,14 @@ export async function waitForPortFree(port: number, timeoutMs: number = 10000): 
   return false;
 }
 
-export async function httpShutdown(port: number, reason: 'stop' | 'restart' = 'stop'): Promise<boolean> {
+export async function httpShutdown(
+  port: number,
+  reason: 'stop' | 'restart' = 'stop',
+  readOwnedWorker: () => { port: number } | null = () => readOwnedWorkerPidInfo(),
+): Promise<boolean> {
   try {
     getOrCreateWorkerSecret();
-    const owned = readOwnedWorkerPidInfo();
+    const owned = readOwnedWorker();
     const ownsPort = owned !== null && Number(owned.port) === port;
     if (!ownsPort && !(await verifyWorkerIdentity(`http://${formatHostForUrl(getWorkerHost())}:${port}`, { timeoutMs: HEALTH_PROBE_TIMEOUT_MS }))) {
       logger.warn('SECURITY', 'Did not send a shutdown: the listener on the worker port did not prove it is this install\'s worker', { port });

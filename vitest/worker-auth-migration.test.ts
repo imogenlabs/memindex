@@ -33,11 +33,17 @@ afterEach(async () => {
 });
 
 describe('shutdown during the first secret upgrade', () => {
-  it.each(['stop', 'restart'] as const)('keeps native %s working before a secret exists', async reason => {
+  it.each(['stop', 'restart'] as const)('keeps native %s working before a secret exists, for the worker the PID file names', async reason => {
     expect(existsSync(path.join(dataDir, 'worker-secret'))).toBe(false);
-    expect(await httpShutdown(port, reason)).toBe(true);
+    expect(await httpShutdown(port, reason, () => ({ port }))).toBe(true);
     expect(received.url).toBe(reason === 'restart' ? '/api/admin/shutdown?reason=restart' : '/api/admin/shutdown');
     expect(received.secret).toBe(readWorkerSecret(dataDir));
+  });
+
+  it('sends no shutdown and no secret to a listener that neither the PID file names nor proves itself', async () => {
+    expect(await httpShutdown(port, 'stop', () => null)).toBe(false);
+    expect(received.url?.startsWith('/api/health?challenge=')).toBe(true);
+    expect(received.secret).toBeUndefined();
   });
 
   it('lets the installer stop the old worker before overwriting its files', async () => {
