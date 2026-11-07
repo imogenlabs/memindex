@@ -161,7 +161,7 @@ The command ignores unknown options. `--provider host` sets up the host editor o
 2. On a terminal, show the banner. Ask "Overwrite existing installation?" when an install exists.
 3. Select integrations: the `--ide` value, a prompt on a terminal, or `claude-code` without a terminal.
 4. Select the runtime from `--runtime` or a prompt. Without a terminal and without `--runtime`, use `worker`.
-5. For `--runtime server`, save the runtime and the server URL (default `https://memindex.ai`). Print where to put the account key and project id. Make the key in your MemIndex account; the project id is on the same page.
+5. For `--runtime server`, save the runtime and the server URL (default `https://memindex.ai`). Print where to put the account key and project id. Make the key in your MemIndex account at memindex.ai/v1/account (it is shown once); the project id is on the same page.
 6. Stop a running worker so that it does not outlive the file overwrite. When another process holds the worker port, the command prints a warning and continues.
 7. Copy the plugin to the plugin directory and to the versioned cache. Register the marketplace and the plugin. Set `enabledPlugins["memindex@memindex"]` to `true` in Claude Code settings.
 8. Check Bun and uv and install them when missing. Install the plugin dependencies. Download the tree-sitter command-line tool. A failure of the download prints a warning only.

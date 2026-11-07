@@ -1125,7 +1125,7 @@ async function setupServerRuntimeNonInteractive(options: InstallOptions): Promis
 
   log.info(`MemIndex hosting selected. Your memory is kept at ${serverBaseUrl}.`);
   log.info(
-    'Add the account key and project id from your welcome email to ~/.memindex/settings.json '
+    'Make your account key at memindex.ai/v1/account (it is shown once), then add it and the project id from the same page to ~/.memindex/settings.json '
       + 'as MEMINDEX_SERVER_API_KEY and MEMINDEX_SERVER_PROJECT_ID. '
       + 'To keep a local copy in step on each machine, run: npx memindex sync connect',
   );

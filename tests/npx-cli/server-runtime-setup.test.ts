@@ -37,7 +37,7 @@ describe('install --runtime server help text', () => {
     expect(setup).toContain('MEMINDEX_SERVER_API_KEY');
   });
 
-  it('never creates a key itself: the account key comes from the hosting welcome email', () => {
+  it('never creates a key itself: the account key is made in the hosting account', () => {
     expect(install).not.toContain('bootstrapServerApiKey');
     expect(install).not.toContain('MEMINDEX_SERVER_DATABASE_URL');
   });
