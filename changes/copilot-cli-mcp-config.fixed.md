@@ -1,1 +1,0 @@
-Copilot CLI: the MemIndex memory tools are now registered in `~/.copilot/mcp-config.json` (or the folder `COPILOT_HOME` names), where Copilot CLI reads them, merged with the servers already there. Uninstall removes only our entry, and the old entry in `~/.github/copilot/mcp.json` is cleaned up.
