@@ -456,7 +456,7 @@ describe('ensureWorkerRunning — stale-worker recycle on version mismatch', () 
     });
   });
 
-  describe('an older plugin never replaces a newer worker (AMEM-248)', () => {
+  describe('an older plugin never replaces a newer worker', () => {
     const NEWER_WORKER = '13.5.0';
 
     function infoMessages(spy: ReturnType<typeof spyOn>): string[] {

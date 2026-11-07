@@ -155,7 +155,7 @@ describe('reading memory from the worker needs the install secret', () => {
   });
 });
 
-describe('a session from before 1.4.0 reads without the install secret (AMEM-248)', () => {
+describe('a session from before 1.4.0 reads without the install secret', () => {
   const olderClientLines = () => spies[1].mock.calls.filter(call => String(call[1]).includes('without the install secret. MemIndex plugins before 1.4.0'));
 
   it('answers its session-start request with plain words it shows, telling it to update', async () => {
