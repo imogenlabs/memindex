@@ -87,4 +87,16 @@ describe('captured tool output stays inside its data block', () => {
   it('builds a summary prompt when there is no assistant message yet', () => {
     expect(() => buildSummaryPrompt({ id: 1, memory_session_id: 'm', project: '/repo', user_prompt: 'x' }, mode)).not.toThrow();
   });
+
+  it('stays fast on a tool output full of spaces after an angle bracket', () => {
+    const started = performance.now();
+    buildObservationPrompt({
+      id: 4,
+      tool_name: 'Read',
+      tool_input: '{}',
+      tool_output: JSON.stringify({ body: `<${' '.repeat(500_000)}x`.repeat(2) }),
+      created_at_epoch: Date.now(),
+    });
+    expect(performance.now() - started).toBeLessThan(1_500);
+  });
 });

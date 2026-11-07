@@ -63,7 +63,7 @@ ${mode.prompts.format_examples}
 ${mode.prompts.footer}`;
 }
 
-const FRAMING_TAG_START = /<(?=\s*\/?\s*(?:observed_from_primary_session|user_request|requested_at|what_happened|occurred_at|working_directory|parameters|outcome|observation|skip_summary|summary|session_start_context)\b)/gi;
+const FRAMING_TAG_START = /<(?=[^\S\n]{0,8}\/?[^\S\n]{0,8}(?:observed_from_primary_session|user_request|requested_at|what_happened|occurred_at|working_directory|parameters|outcome|observation|skip_summary|summary|session_start_context)\b)/gi;
 
 export function neutralizeFramingTags(text: string | null | undefined): string {
   return (text ?? '').replace(FRAMING_TAG_START, '&lt;');
