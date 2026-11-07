@@ -106,32 +106,29 @@ export function workerProofMatches(proof: unknown, challenge: string, dataDir = 
   return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
 
-function workerAddressKey(url: string): string | null {
+function originOf(url: string): string | null {
   try {
-    const parsed = new URL(url);
-    const host = LOOPBACK_HOSTNAMES.has(parsed.hostname) ? 'loopback' : parsed.hostname;
-    return `${host}:${parsed.port}`;
+    return new URL(url).origin;
   } catch {
     return null;
   }
 }
 
-let verifiedWorker: { address: string; dataDir: string; at: number } | null = null;
+const verifiedWorkers = new Map<string, { dataDir: string; at: number }>();
 
 export function recordVerifiedWorker(url: string, dataDir = resolveDataDir(), now = Date.now()): void {
-  const address = workerAddressKey(url);
-  verifiedWorker = address === null ? null : { address, dataDir, at: now };
+  const origin = originOf(url);
+  if (origin !== null) verifiedWorkers.set(origin, { dataDir, at: now });
 }
 
 export function forgetVerifiedWorker(): void {
-  verifiedWorker = null;
+  verifiedWorkers.clear();
 }
 
 export function isVerifiedWorker(url: string, dataDir = resolveDataDir(), now = Date.now()): boolean {
-  return verifiedWorker !== null
-    && verifiedWorker.dataDir === dataDir
-    && verifiedWorker.address === workerAddressKey(url)
-    && now - verifiedWorker.at < VERIFIED_WORKER_TTL_MS;
+  const origin = originOf(url);
+  const verified = origin === null ? undefined : verifiedWorkers.get(origin);
+  return verified !== undefined && verified.dataDir === dataDir && now - verified.at < VERIFIED_WORKER_TTL_MS;
 }
 
 export function healthUrlWithChallenge(baseUrl: string, challenge: string): string {
@@ -162,14 +159,14 @@ export async function verifyWorkerIdentity(baseUrl: string, options: VerifyWorke
   } catch {
   }
   const proof = typeof body === 'object' && body !== null ? (body as { proof?: unknown }).proof : undefined;
-  if (!response.ok || !workerProofMatches(proof, challenge, dataDir)) return false;
+  if (!workerProofMatches(proof, challenge, dataDir)) return false;
   recordVerifiedWorker(baseUrl, dataDir);
   return true;
 }
 
 export function authenticatedViewerUrl(url: string, dataDir = resolveDataDir()): string {
-  const parsed = new URL(url);
-  if (!viewerWorkerVerified(parsed, dataDir)) return url;
+  const parsed = verifiedViewerUrl(new URL(url), dataDir);
+  if (parsed === null) return url;
   const fragment = new URLSearchParams(parsed.hash.slice(1));
   try {
     fragment.set('worker-secret', readWorkerSecret(dataDir));
@@ -181,7 +178,17 @@ export function authenticatedViewerUrl(url: string, dataDir = resolveDataDir()):
   return parsed.toString();
 }
 
-function viewerWorkerVerified(viewer: URL, dataDir: string, now = Date.now()): boolean {
-  if (verifiedWorker === null || verifiedWorker.dataDir !== dataDir || now - verifiedWorker.at >= VERIFIED_WORKER_TTL_MS) return false;
-  return !LOOPBACK_HOSTNAMES.has(viewer.hostname) || isVerifiedWorker(viewer.toString(), dataDir, now);
+function verifiedViewerUrl(viewer: URL, dataDir: string, now = Date.now()): URL | null {
+  if (isVerifiedWorker(viewer.toString(), dataDir, now)) return viewer;
+  if (!LOOPBACK_HOSTNAMES.has(viewer.hostname)) return null;
+  for (const origin of verifiedWorkers.keys()) {
+    const worker = new URL(origin);
+    if (worker.protocol === viewer.protocol && worker.port === viewer.port && LOOPBACK_HOSTNAMES.has(worker.hostname)
+        && isVerifiedWorker(origin, dataDir, now)) {
+      const pinned = new URL(viewer.toString());
+      pinned.hostname = worker.hostname;
+      return pinned;
+    }
+  }
+  return null;
 }

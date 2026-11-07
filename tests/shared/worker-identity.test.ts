@@ -11,6 +11,7 @@ import {
   forgetVerifiedWorker,
   getOrCreateWorkerSecret,
   healthUrlWithChallenge,
+  isVerifiedWorker,
   newWorkerChallenge,
   recordVerifiedWorker,
   verifyWorkerIdentity,
@@ -117,6 +118,14 @@ describe('the client checks that proof before trusting the listener', () => {
     expect(await verifyWorkerIdentity(base(), { dataDir: otherDataDir })).toBe(false);
   });
 
+  it('accepts a right proof even when health reports a degraded status', async () => {
+    const fetchImpl = async (url: string) => {
+      const challenge = new URL(url).searchParams.get('challenge')!;
+      return new Response(JSON.stringify({ status: 'degraded', proof: workerIdentityProof(getOrCreateWorkerSecret(ourDataDir), challenge) }), { status: 503 });
+    };
+    expect(await verifyWorkerIdentity(base(), { dataDir: ourDataDir, fetchImpl })).toBe(true);
+  });
+
   it('refuses a listener that answers health without a proof, or with a wrong one', async () => {
     for (const body of [{ status: 'ok', version: '1.4.0', pid: 4242 }, { status: 'ok', proof: 'ab'.repeat(32) }]) {
       const fetchImpl = async () => new Response(JSON.stringify(body), { status: 200 });
@@ -187,7 +196,18 @@ describe('the viewer link carries the secret only for a proven worker', () => {
     expect(authenticatedViewerUrl(link, ourDataDir)).toBe(link);
 
     expect(await verifyWorkerIdentity(base(), { dataDir: ourDataDir })).toBe(true);
-    expect(authenticatedViewerUrl(link, ourDataDir)).toContain(`#worker-secret=${getOrCreateWorkerSecret(ourDataDir)}`);
+    expect(authenticatedViewerUrl(link, ourDataDir)).toBe(`${base()}/#worker-secret=${getOrCreateWorkerSecret(ourDataDir)}`);
+  });
+
+  it('pins a localhost link to the address that proved itself, so an IPv6 listener on the same port gets nothing', async () => {
+    expect(await verifyWorkerIdentity(base(), { dataDir: ourDataDir })).toBe(true);
+    expect(isVerifiedWorker(`http://[::1]:${port}`, ourDataDir)).toBe(false);
+    expect(new URL(authenticatedViewerUrl(`http://localhost:${port}`, ourDataDir)).hostname).toBe('127.0.0.1');
+  });
+
+  it('leaves the secret out of a remote viewer address that did not prove itself', async () => {
+    expect(await verifyWorkerIdentity(base(), { dataDir: ourDataDir })).toBe(true);
+    expect(authenticatedViewerUrl('https://memory.example.net', ourDataDir)).toBe('https://memory.example.net');
   });
 
   it('leaves the secret out for a link to another port', async () => {

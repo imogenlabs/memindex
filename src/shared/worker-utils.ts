@@ -1585,7 +1585,7 @@ async function readForeignWorkerDataDir(timeoutMs: number): Promise<string | nul
     const challenge = newWorkerChallenge();
     const response = await fetchWithTimeout(healthUrlWithChallenge(buildWorkerUrl(''), challenge), { method: 'GET', redirect: 'error' }, timeoutMs);
     const body = await response.json() as { dataDir?: unknown; proof?: unknown };
-    if (response.ok && workerProofMatches(body.proof, challenge)) recordVerifiedWorker(buildWorkerUrl(''));
+    if (workerProofMatches(body.proof, challenge)) recordVerifiedWorker(buildWorkerUrl(''));
     foreignWorkerDataDir = matchWorkerDataDir(body.dataDir, resolveDataDir()) === 'foreign' ? String(body.dataDir) : null;
   } catch (error: unknown) {
     logger.debug('SYSTEM', 'Could not read the worker data folder; treating the worker as ours', {

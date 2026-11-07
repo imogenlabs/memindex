@@ -45,7 +45,10 @@ export function openInBrowser(
 }
 
 export async function runViewerCommand(extraArgs: string[] = []): Promise<void> {
-  const verified = await verifyWorkerIdentity(buildWorkerUrl('')).catch(() => false);
+  const workerVerified = await verifyWorkerIdentity(buildWorkerUrl('')).catch(() => false);
+  const viewerAddress = getViewerBaseUrl(getWorkerPort());
+  const viewerIsLoopback = ['localhost', '127.0.0.1', '[::1]'].includes(new URL(viewerAddress).hostname);
+  const verified = workerVerified && (viewerIsLoopback || await verifyWorkerIdentity(viewerAddress).catch(() => false));
   const { address, fullLink } = viewerLinks();
   if (!verified) {
     console.error(styleText('dim', 'The MemIndex worker did not answer as this install, so the link carries no sign-in. Start it with npx memindex start, then run this again.'));
