@@ -22,7 +22,6 @@ const STANDBY_PORT = 47666;
 let standbyAnswers = false;
 const standbyVersion = '13.15.2';
 const spawnCalls: string[] = [];
-const spawnLaunchCaps: Array<number | undefined> = [];
 const classifierTimeouts: number[] = [];
 type Occupancy = 'free' | 'occupied' | 'unbindable' | 'indeterminate';
 let occupancy: Occupancy = 'occupied';
@@ -62,9 +61,8 @@ mock.module('../../src/supervisor/index.js', () => ({
 }));
 mock.module('../../src/services/infrastructure/ProcessManager.js', () => ({
   ...realProcessManagerSnapshot,
-  spawnDetachedWorkerDaemon: (runtimePath: string, _scriptPath: string, env: NodeJS.ProcessEnv, _platform?: string, launchCapMs?: number) => {
+  spawnDetachedWorkerDaemon: (runtimePath: string, _scriptPath: string, env: NodeJS.ProcessEnv) => {
     spawnCalls.push(runtimePath);
-    spawnLaunchCaps.push(launchCapMs);
     if (env?.MEMINDEX_WORKER_STANDBY === '1' && standbyAnswers) {
       writeFileSync(join(process.env.MEMINDEX_DATA_DIR!, 'worker-standby.json'), JSON.stringify({
         pid: STANDBY_PID, port: STANDBY_PORT, version: standbyVersion, startedAt: new Date().toISOString(),
@@ -105,7 +103,6 @@ describe('ensureWorkerRunning — unhealthy port guard', () => {
     process.env.MEMINDEX_DATA_DIR = dataDir;
     process.env.MEMINDEX_WORKER_SCRIPT_PATH = scriptPath;
     spawnCalls.length = 0;
-    spawnLaunchCaps.length = 0;
     reclaimDeadlines.length = 0;
     classifierTimeouts.length = 0;
     classifierResults = [];
@@ -346,7 +343,7 @@ describe('ensureWorkerRunning — unhealthy port guard', () => {
     expect(reclaimDeadlines[1]).toBeNull();
   });
 
-  it('caps the lazy-spawn launch at what is left of the hook budget', async () => {
+  it('starts the worker once when the hook has a time budget', async () => {
     occupancy = 'free';
     let healthCalls = 0;
     global.fetch = mock(() => {
@@ -355,9 +352,7 @@ describe('ensureWorkerRunning — unhealthy port guard', () => {
     });
     const workerUtils = await importWorkerUtilsFresh();
     expect(await workerUtils.ensureWorkerRunning(7000)).toBe(true);
-    expect(spawnLaunchCaps).toHaveLength(1);
-    expect(spawnLaunchCaps[0]).toBeGreaterThan(0);
-    expect(spawnLaunchCaps[0]).toBeLessThanOrEqual(7000);
+    expect(spawnCalls).toHaveLength(1);
   });
 
   it('caches the failed fallback for later calls in the same hook process', async () => {
