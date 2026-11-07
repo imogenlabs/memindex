@@ -42,6 +42,22 @@ describe('writing CLAUDE.md never follows a link the repository planted', () => 
     expect(lstatSync(join(repo, 'src', 'CLAUDE.md')).isSymbolicLink()).toBe(true);
   });
 
+  it('writes through a CLAUDE.md link to a file inside the project, as for CLAUDE.md -> AGENTS.md', () => {
+    writeFileSync(join(repo, 'AGENTS.md'), 'shared rules\n');
+    symlinkSync('AGENTS.md', join(repo, 'CLAUDE.md'));
+
+    expect(writeContextFile(repo, 'CLAUDE.md', existing => `${existing}remembered`, repo)).toBeNull();
+
+    expect(lstatSync(join(repo, 'CLAUDE.md')).isSymbolicLink()).toBe(true);
+    expect(readFileSync(join(repo, 'AGENTS.md'), 'utf8')).toBe('shared rules\nremembered');
+    expect(readFileSync(outside, 'utf8')).toBe('precious\n');
+  });
+
+  it('removes its temporary file when rendering fails', () => {
+    expect(() => writeContextFile(join(repo, 'src'), 'CLAUDE.md', () => { throw new Error('render failed'); }, repo)).toThrow('render failed');
+    expect(readdirSync(join(repo, 'src'))).toEqual([]);
+  });
+
   it('skips a folder that leads outside the project', () => {
     const elsewhere = join(root, 'elsewhere');
     mkdirSync(elsewhere);

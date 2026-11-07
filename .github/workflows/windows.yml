@@ -17,7 +17,7 @@ jobs:
       - name: Install Bun (worker runtime)
         run: |
           $v = (Get-Content .github/tool-versions.env | Where-Object { $_ -like 'BUN_VERSION=*' }) -replace 'BUN_VERSION=',''
-          & ([scriptblock]::Create((irm bun.sh/install.ps1))) -Version $v
+          & ([scriptblock]::Create((irm https://bun.sh/install.ps1))) -Version $v
         shell: pwsh
 
       - run: npm ci --no-audit --no-fund
@@ -89,7 +89,7 @@ jobs:
       - name: Install Bun (worker runtime + test runner)
         run: |
           $v = (Get-Content .github/tool-versions.env | Where-Object { $_ -like 'BUN_VERSION=*' }) -replace 'BUN_VERSION=',''
-          & ([scriptblock]::Create((irm bun.sh/install.ps1))) -Version $v
+          & ([scriptblock]::Create((irm https://bun.sh/install.ps1))) -Version $v
         shell: pwsh
 
       - name: Install uv

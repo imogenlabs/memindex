@@ -40,6 +40,8 @@ export function writeContextFile(
     return 'outside-root';
   }
   const target = path.join(folderPath, filename);
+  const linked = root === undefined ? null : linkedFileInsideRoot(target, root);
+  if (linked !== null) return writeContextFile(path.dirname(linked), path.basename(linked), render);
   const existing = readPlainFileOrSkip(target);
   if ('skip' in existing) {
     logger.warn('FOLDER_INDEX', 'Skipped a context file that is a link or not a plain file', { target });
@@ -48,16 +50,26 @@ export function writeContextFile(
   const temporary = path.join(folderPath, `.${filename}.${randomBytes(8).toString('hex')}.tmp`);
   const fd = openSync(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0), existing.mode ?? 0o644);
   try {
-    if (existing.mode !== null) fchmodSync(fd, existing.mode);
-    writeFileSync(fd, render(existing.content));
-  } finally {
-    closeSync(fd);
-  }
-  try {
+    try {
+      if (existing.mode !== null && process.platform !== 'win32') fchmodSync(fd, existing.mode);
+      writeFileSync(fd, render(existing.content));
+    } finally {
+      closeSync(fd);
+    }
     renameSync(temporary, target);
   } catch (error) {
     try { unlinkSync(temporary); } catch { }
     throw error;
   }
   return null;
+}
+
+function linkedFileInsideRoot(target: string, root: string): string | null {
+  try {
+    if (!lstatSync(target).isSymbolicLink()) return null;
+    const resolved = realpathSync(target);
+    return isInside(resolved, realpathSync(root)) && lstatSync(resolved).isFile() ? resolved : null;
+  } catch {
+    return null;
+  }
 }

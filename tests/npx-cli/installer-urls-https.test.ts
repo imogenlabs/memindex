@@ -3,7 +3,7 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 
 const ROOT = join(import.meta.dir, '..', '..');
-const INSTALLER_SOURCES = ['src/npx-cli/install/setup-runtime.ts', 'src/npx-cli/install/error-taxonomy.ts'];
+const INSTALLER_SOURCES = ['src/npx-cli/install/setup-runtime.ts', 'src/npx-cli/install/error-taxonomy.ts', '.github/workflows/windows.yml'];
 
 describe('installer commands that are piped into a shell fetch over https', () => {
   for (const file of INSTALLER_SOURCES) {
