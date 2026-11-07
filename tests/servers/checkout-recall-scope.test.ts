@@ -15,6 +15,7 @@ import { TimelineService } from '../../src/services/worker/TimelineService.js';
 import { SearchRoutes } from '../../src/services/worker/http/routes/SearchRoutes.js';
 import { DataRoutes } from '../../src/services/worker/http/routes/DataRoutes.js';
 import { ModeManager } from '../../src/services/domain/ModeManager.js';
+import { identityProofFor } from '../helpers/worker-identity.js';
 
 const root = resolve(import.meta.dir, '../..');
 
@@ -52,7 +53,7 @@ describe('MCP recall after a checkout is renamed', () => {
     const requests: string[] = [];
     app.use((req, _res, next) => { requests.push(req.url); next(); });
     app.use(express.json());
-    app.get('/api/health', (_req, res) => res.json({ status: 'ok' }));
+    app.get('/api/health', (req, res) => res.json({ status: 'ok', ...identityProofFor(`http://worker${req.originalUrl}`, data) }));
     app.get('/api/readiness', (_req, res) => res.json({ status: 'ok' }));
     new SearchRoutes(manager).setupRoutes(app);
     new DataRoutes(null as any, { getSessionStore: () => store } as any, null as any, null as any, null as any, 0).setupRoutes(app);

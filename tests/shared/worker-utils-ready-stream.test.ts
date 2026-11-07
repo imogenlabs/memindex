@@ -7,6 +7,7 @@ import * as realSupervisor from '../../src/supervisor/index.js';
 import * as realProcessManager from '../../src/services/infrastructure/ProcessManager.js';
 import * as realHealthMonitor from '../../src/services/infrastructure/HealthMonitor.js';
 import { logger } from '../../src/utils/logger.js';
+import { identityProofFor } from '../helpers/worker-identity.js';
 
 const realInfrastructureSnapshot = { ...realInfrastructure };
 const realSupervisorSnapshot = { ...realSupervisor };
@@ -99,7 +100,7 @@ function installFetchMock(): void {
     if (!wedgedWorkerAlive && !successorUp) {
       return Promise.reject(new Error('connect ECONNREFUSED 127.0.0.1'));
     }
-    if (u.endsWith('/api/health')) return Promise.resolve(jsonResponse({ version: VERSION, uptime: 1 }));
+    if (new URL(u).pathname === '/api/health') return Promise.resolve(jsonResponse({ version: VERSION, uptime: 1, ...identityProofFor(u) }));
     if (u.endsWith('/api/ready')) {
       const scenario = wedgedWorkerAlive ? wedgedWorkerScenario : successorScenario;
       if (scenario.kind === 'status') {

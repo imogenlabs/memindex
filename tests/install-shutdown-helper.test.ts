@@ -37,6 +37,7 @@ interface FakeEvidence {
   alive?: boolean[];
   port?: PortProbeResult[];
   healthPids?: (number | null)[];
+  proves?: boolean;
 }
 
 function probes(evidence: FakeEvidence = {}): ShutdownProbes & { probeTimeouts: number[] } {
@@ -47,6 +48,7 @@ function probes(evidence: FakeEvidence = {}): ShutdownProbes & { probeTimeouts: 
   const probeTimeouts: number[] = [];
   return {
     probeTimeouts,
+    provesIdentity: async () => evidence.proves ?? true,
     readAnsweringWorkerPid: async () => (healthPids.length > 1 ? healthPids.shift()! : healthPids[0]),
     readOwnedWorker: () => (owned.length > 1 ? owned.shift()! : owned[0]),
     isOwnedWorkerAlive: () => (alive.length > 1 ? alive.shift()! : alive[0]),
@@ -167,6 +169,17 @@ describe('installer worker shutdown — HTTP answers', () => {
       stopped: false,
       blocker: { kind: 'port-rebound', ownerPid: null },
     });
+  });
+
+  it('sends no shutdown, and no secret, to a listener that neither the PID file names nor proves itself', async () => {
+    let sent = 0;
+    globalThis.fetch = (async () => { sent += 1; return new Response(null, { status: 200 }); }) as unknown as typeof fetch;
+    await expect(shutdownWorkerAndWait(PORT, 0, probes({ owned: null, port: ['open'], proves: false }))).resolves.toEqual({
+      workerWasRunning: false,
+      stopped: false,
+      blocker: { kind: 'port-held-by-other-process' },
+    });
+    expect(sent).toBe(0);
   });
 
   it('reports the worker stopped once its process exits and the port refuses', async () => {

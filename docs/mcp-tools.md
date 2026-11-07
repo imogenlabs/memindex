@@ -91,7 +91,7 @@ Topic type: Concept.
 ### 4.2 Worker discovery
 
 1. The address is `MEMINDEX_WORKER_HOST` (default `127.0.0.1`) and `MEMINDEX_WORKER_PORT` (default `38700` plus your user id modulo 100). Both values come from `settings.json` in the data directory (`~/.memindex`, or `MEMINDEX_DATA_DIR`). The server reads the port once and keeps it.
-2. Every `POST` request carries the header `X-Memindex-Secret`. Its value is the secret that the worker keeps in the data directory. `GET` requests carry no secret.
+2. Every request except the health and readiness probes carries the header `X-Memindex-Secret`. Its value is the secret that the worker keeps in the data directory. The server sends it only after the worker proved it holds the same secret (see [local-worker-security.md](local-worker-security.md)).
 3. After the transport connects, the server sends `GET /api/health`. If the worker answers, the server uses it.
 4. If the worker does not answer, the server starts one. It skips this step when the runtime is `server`.
 5. The worker script is the file in `MEMINDEX_WORKER_SCRIPT_PATH`, if that file exists. If not, it is the highest version among the plugin cache and the marketplace copy, limited to copies that have all dependencies. The current folder is never searched, except with `MEMINDEX_DEV_HOOK_SOURCE=1` when neither copy exists; then `./plugin/scripts/worker-service.cjs` is used. If none resolves, the server uses `worker-service.cjs` in its own directory.

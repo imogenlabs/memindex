@@ -6,6 +6,7 @@ import { join } from 'path';
 import { SettingsDefaultsManager } from '../../src/shared/SettingsDefaultsManager.js';
 import { HOOK_TIMEOUTS, defaultSessionInitRequestTimeoutMs, maxSessionInitRequestTimeoutMs } from '../../src/shared/hook-constants.js';
 import '../../src/shared/paths.js';
+import { identityProofFor } from '../helpers/worker-identity.js';
 
 describe('worker-utils API timeout resolution', () => {
   const originalFetch = global.fetch;
@@ -94,6 +95,9 @@ describe('worker-utils API timeout resolution', () => {
           { headers: { 'Content-Type': 'text/event-stream' } },
         ));
       }
+      if (new URL(String(url)).pathname === '/api/health') {
+        return Promise.resolve(new Response(JSON.stringify({ status: 'ok', ...identityProofFor(String(url)) })));
+      }
       return Promise.resolve(new Response(JSON.stringify({ ok: true })));
     }) as unknown as typeof fetch;
 
@@ -109,7 +113,7 @@ describe('worker-utils API timeout resolution', () => {
     expect(result).toEqual({ ok: true });
     expect(requests).toEqual([
       expect.stringMatching(/\/api\/ready$/),
-      expect.stringMatching(/\/api\/health$/),
+      expect.stringMatching(/\/api\/health\?challenge=[a-f0-9]{64}$/),
       expect.stringContaining('/api/test'),
     ]);
   });

@@ -27,7 +27,7 @@ import { snapshotDependencyHealth, type DependencyHealthSnapshot } from '../../s
 import { globalRateLimitStore } from '../worker/RateLimitStore.js';
 import type { ChromaCrashState } from '../sync/ChromaMcpManager.js';
 import { clearWindowsListenSocketInherit } from '../../shared/windows-listen-socket.js';
-import { getOrCreateWorkerSecret } from '../../shared/worker-auth.js';
+import { getOrCreateWorkerSecret, isWorkerChallenge, workerIdentityProof, WORKER_CHALLENGE_PARAM } from '../../shared/worker-auth.js';
 import { createWorkerAccessAuth } from '../worker/http/worker-access-auth.js';
 import { TERMINAL_INIT_PHASES, type InitPhaseSource, type InitPhaseState } from './init-phase.js';
 
@@ -156,6 +156,7 @@ export class Server {
   private inFlightRequests = 0;
   private readonly options: ServerOptions;
   private readonly startTime: number = Date.now();
+  private readonly workerSecret: string | null = null;
 
   constructor(options: ServerOptions) {
     this.options = options;
@@ -163,7 +164,8 @@ export class Server {
     this.app.disable('x-powered-by');
     if (options.localWorkerDataDir !== undefined) {
       const remoteReadOnly = options.remoteReadOnly;
-      this.app.use(createWorkerAccessAuth(getOrCreateWorkerSecret(options.localWorkerDataDir),
+      this.workerSecret = getOrCreateWorkerSecret(options.localWorkerDataDir);
+      this.app.use(createWorkerAccessAuth(this.workerSecret,
         options.originPolicy ?? { allowedOrigins: [], workerHost: 'localhost' },
         remoteReadOnly ? { acceptsRemoteRead: req => allowsRemoteTvRead(req, remoteReadOnly.getToken()) } : {}));
       this.app.use((_req, res, next) => {
@@ -398,7 +400,7 @@ export class Server {
     const adminGuard: RequestHandler[] = this.options.strictAdminGuard
       ? [requireLocalhost, requireDirectLoopback]
       : [requireLocalhost];
-    this.app.get('/api/health', async (_req: Request, res: Response) => {
+    this.app.get('/api/health', async (req: Request, res: Response) => {
       // Anyone may ask whether the worker is up. The paths, the model setup and the dependency
       // state go only to a caller that holds the install secret (a local worker only).
       const detailed = this.options.localWorkerDataDir === undefined || res.locals.workerAuthenticated === true;
@@ -421,6 +423,9 @@ export class Server {
         initialized: this.options.getInitializationComplete(),
         ...(this.options.isStandby?.() ? { standby: true } : {}),
         mcpReady: this.options.getMcpReady(),
+        ...(this.workerSecret !== null && isWorkerChallenge(req.query[WORKER_CHALLENGE_PARAM])
+          ? { proof: workerIdentityProof(this.workerSecret, req.query[WORKER_CHALLENGE_PARAM]) }
+          : {}),
         ...(detailed ? {
           ai: this.options.getAiStatus(),
           dependencies: dependencyHealth,

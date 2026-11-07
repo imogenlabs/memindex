@@ -14,6 +14,7 @@ import { WorkStateRoutes } from '../../src/services/worker/http/routes/WorkState
 import type { DatabaseManager } from '../../src/services/worker/DatabaseManager.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { join } from 'node:path';
+import { identityProofFor } from '../helpers/worker-identity.js';
 
 function modelText(result: CallToolResult): string {
   expect(result.structuredContent).toBeUndefined();
@@ -47,7 +48,7 @@ describe('built local MCP progressive stdio integration', () => {
     const manager = new SearchManager(new SessionSearch(db), store, null, new FormattingService(), new TimelineService());
     const app = express();
     app.use(express.json());
-    app.get('/api/health', (_req, res) => res.json({ status: 'ok', version: '13.34.2' }));
+    app.get('/api/health', (req, res) => res.json({ status: 'ok', version: '13.34.2', ...identityProofFor(`http://worker${req.originalUrl}`) }));
     new SearchRoutes(manager).setupRoutes(app);
     const databaseManager = { getSessionStore: () => store, getChromaSync: () => null, getCloudSync: () => null } as unknown as DatabaseManager;
     new MemoryRoutes(databaseManager, project).setupRoutes(app);

@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { identityProofFor } from '../helpers/worker-identity.js';
 
 async function withServer(
   env: Record<string, string>,
@@ -15,7 +16,7 @@ async function withServer(
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => { hits.push(`${req.method} ${req.path}`); next(); });
-  app.get('/api/health', (_req, res) => res.json({ status: 'ok' }));
+  app.get('/api/health', (req, res) => res.json({ status: 'ok', ...identityProofFor(`http://worker${req.originalUrl}`, dataDir) }));
   app.post('/api/work-state/entries', (_req, res) => res.json({ entries: [] }));
   app.get('/api/work-state', (_req, res) => res.json({ entries: [] }));
   const server = app.listen(0, '127.0.0.1');
