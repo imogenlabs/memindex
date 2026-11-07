@@ -21,7 +21,7 @@ const {
   spawnDaemon,
   probeWorkerBootFailure,
   shouldRetryWorkerBootProbe,
-  buildWindowsDaemonStartCommand,
+  buildDetachedWorkerDaemonSpawn,
   daemonWorkingDirectory,
   pinDaemonWorkingDirectory,
   resolveWorkerRuntimePath,
@@ -766,39 +766,6 @@ describe('ProcessManager', () => {
     });
   });
 
-  describe('buildWindowsDaemonStartCommand (#3195)', () => {
-    it('embeds double quotes around a script path containing spaces', () => {
-      const runtimePath = String.raw`C:\Users\Test User\.bun\bin\bun.exe`;
-      const scriptPath = String.raw`C:\Users\Test User\.claude\plugins\marketplaces\memindex\plugin\scripts\worker-service.cjs`;
-
-      const command = buildWindowsDaemonStartCommand(runtimePath, scriptPath, String.raw`C:\daemon-home`);
-
-      expect(command).toBe(
-        `Start-Process -FilePath '${runtimePath}' -ArgumentList @('"${scriptPath}"','--daemon') -WorkingDirectory 'C:\\daemon-home' -WindowStyle Hidden`
-      );
-    });
-
-    it('keeps --daemon as its own ArgumentList element', () => {
-      const command = buildWindowsDaemonStartCommand(
-        String.raw`C:\bun\bun.exe`,
-        String.raw`C:\plugin\worker-service.cjs`
-      );
-
-      expect(command).toContain(`,'--daemon')`);
-    });
-
-    it('still doubles single quotes for PowerShell string escaping', () => {
-      const command = buildWindowsDaemonStartCommand(
-        String.raw`C:\Users\O'Brien\.bun\bin\bun.exe`,
-        String.raw`C:\Users\O'Brien\plugin\scripts\worker-service.cjs`
-      );
-
-      expect(command).toBe(
-        `Start-Process -FilePath 'C:\\Users\\O''Brien\\.bun\\bin\\bun.exe' -ArgumentList @('"C:\\Users\\O''Brien\\plugin\\scripts\\worker-service.cjs"','--daemon') -WorkingDirectory '${DATA_DIR.replace(/'/g, "''")}' -WindowStyle Hidden`
-      );
-    });
-  });
-
   describe('probeWorkerBootFailure', () => {
     const PROBE_DIR = path.join(DATA_DIR, 'boot-probe');
     const PROBE_TIMEOUT_MS = 25_000;
@@ -882,24 +849,11 @@ describe('ProcessManager', () => {
   });
 
   describe('daemon working directory (#3706)', () => {
-    it('pins the daemon to a directory the user is not working in', () => {
-      const command = buildWindowsDaemonStartCommand(
-        String.raw`C:\bun\bun.exe`,
-        String.raw`C:\plugin\worker-service.cjs`
-      );
-
-      expect(command).toContain('-WorkingDirectory');
-      expect(command).toContain(`-WorkingDirectory '${DATA_DIR.replace(/'/g, "''")}'`);
-    });
-
-    it('escapes a single quote in the working directory', () => {
-      const command = buildWindowsDaemonStartCommand(
-        String.raw`C:\bun\bun.exe`,
-        String.raw`C:\plugin\worker-service.cjs`,
-        String.raw`C:\Users\O'Brien\.memindex`
-      );
-
-      expect(command).toContain(String.raw`-WorkingDirectory 'C:\Users\O''Brien\.memindex'`);
+    it('hands the spawn the data directory as its cwd, never the caller cwd', () => {
+      for (const platform of ['win32', 'linux'] as const) {
+        const { options } = buildDetachedWorkerDaemonSpawn('/bun', '/worker.cjs', {}, platform, false);
+        expect(options.cwd).toBe(DATA_DIR);
+      }
     });
 
     it('defaults to the memindex data directory, never the caller cwd', () => {
