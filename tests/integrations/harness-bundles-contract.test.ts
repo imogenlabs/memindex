@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { preparePiExtensionBuild, preflightDshAttribution, DSH_PLUGIN_BUILD_OPTIONS } from '../../scripts/harness-plugin-build-options.js';
+import { answeringWorkerChallenge } from '../helpers/worker-identity.js';
 
 describe('installed harness bundles', () => {
   it('loads Pi outside the checkout with no node_modules and registers the native extension', async () => {
@@ -74,7 +75,7 @@ describe('installed harness bundles', () => {
       buildSync({ ...DSH_PLUGIN_BUILD_OPTIONS, outfile: file });
       const bundle = await import(pathToFileURL(file).href);
       const tools: any[] = []; const events = new Map<string, any>(); const requests: URL[] = [];
-      globalThis.fetch = (async (input: string | URL | Request) => {
+      globalThis.fetch = answeringWorkerChallenge(async (input: string | URL | Request) => {
         requests.push(new URL(String(input))); return new Response('Project memory');
       }) as typeof fetch;
       bundle.apply({ skills: { register() {} }, tools: { register(tool: any) { tools.push(tool); } }, on(name: string, handler: any) { events.set(name, handler); } }, {

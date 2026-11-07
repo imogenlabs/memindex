@@ -17,6 +17,7 @@ import {
   REAL_OPENCODE_EVENT_TYPES,
   REAL_OPENCODE_V2_EVENT_TYPES,
 } from "../../src/integrations/opencode-plugin/contract";
+import { answeringWorkerChallenge } from "../helpers/worker-identity.js";
 
 let dataDir: string;
 let previousDataDir: string | undefined;
@@ -257,7 +258,7 @@ describe("OpenCode V2 checkout resolution", () => {
   ): Promise<string | undefined> {
     const originalFetch = globalThis.fetch;
     const posts: Array<Record<string, unknown>> = [];
-    globalThis.fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+    globalThis.fetch = answeringWorkerChallenge(async (_url: string | URL | Request, init?: RequestInit) => {
       if (init?.body) posts.push(JSON.parse(String(init.body)) as Record<string, unknown>);
       return new Response("{}", { status: 200 });
     }) as typeof fetch;
@@ -385,7 +386,7 @@ function createV2Host(directory = "/work/project") {
 function recordWorkerRequests(reply: (url: URL) => Response | undefined = () => undefined) {
   const requests: WorkerRequest[] = [];
   const originalFetch = globalThis.fetch;
-  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+  globalThis.fetch = answeringWorkerChallenge(async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(String(input));
     requests.push({
       method: init?.method ?? "GET",

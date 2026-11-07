@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import extension, { extractTextContent, type PiExtensionAPI } from '../../src/integrations/pi-extension/index.js';
+import { answeringWorkerChallenge } from '../helpers/worker-identity.js';
 
 type Handler = (event: any, context: any) => any;
 let originalFetch: typeof fetch;
@@ -25,7 +26,7 @@ beforeEach(() => {
   useSession('real-session-id');
   initResponse = async body => acknowledge(body);
   capabilityResponse = async () => Response.json({ nativePromptId: 1 });
-  globalThis.fetch = (async (input: string | URL | Request, options?: RequestInit) => {
+  globalThis.fetch = answeringWorkerChallenge(async (input: string | URL | Request, options?: RequestInit) => {
     const url = new URL(String(input));
     const body = typeof options?.body === 'string' ? JSON.parse(options.body) : undefined;
     calls.push({ route: url.pathname, url, body });

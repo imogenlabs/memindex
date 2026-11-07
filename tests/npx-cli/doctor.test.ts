@@ -4,6 +4,7 @@ import { homedir, tmpdir } from 'os';
 import { join } from 'path';
 
 import { probeChromaDiagnostics, probeWorkerHealth, treeSitterCliCheck } from '../../src/npx-cli/commands/doctor.js';
+import { answeringWorkerChallenge } from '../helpers/worker-identity.js';
 
 const WORKER_URL = 'http://127.0.0.1:38777';
 const OVERRIDES = ['onnxruntime>=1.20', 'protobuf<7', 'chromadb==1.5.9'];
@@ -12,10 +13,10 @@ let fetchSpy: ReturnType<typeof spyOn> | null = null;
 let requestedUrls: string[] = [];
 
 function workerReportingChroma(chroma: unknown, status = 200): void {
-  fetchSpy?.mockImplementation(async (input: RequestInfo | URL) => {
+  fetchSpy?.mockImplementation(answeringWorkerChallenge(async (input: RequestInfo | URL) => {
     requestedUrls.push(String(input));
     return new Response(JSON.stringify({ health: { chroma } }), { status });
-  });
+  }));
 }
 
 function chromaState(overrides: Record<string, unknown> = {}) {

@@ -7,7 +7,7 @@ import { logger } from '../../utils/logger.js';
 import { getProjectContext } from '../../utils/project-name.js';
 import { formatHostForUrl, getWorkerHost, getWorkerPort } from '../../shared/worker-utils.js';
 import { parseJsonWithBom } from '../../shared/atomic-json.js';
-import { withWorkerAuth } from '../../shared/worker-auth.js';
+import { verifiedWorkerAuth, WorkerIdentityError } from '../../shared/worker-auth.js';
 import { DATA_DIR } from '../../shared/paths.js';
 import { getBunAbsolutePath as findBunPath, getWorkerServiceAbsolutePath as findWorkerServicePath } from './install-paths.js';
 
@@ -237,7 +237,9 @@ async function setupWindsurfProjectContext(workspaceRoot: string): Promise<void>
   try {
     contextGenerated = await fetchWindsurfContextFromWorker(port, projectName, workspaceRoot);
   } catch (error) {
-    if (error instanceof Error) {
+    if (error instanceof WorkerIdentityError) {
+      console.log(`  ${error.message}`);
+    } else if (error instanceof Error) {
       logger.debug('WORKER', 'Worker not running during install', {}, error);
     } else {
       logger.debug('WORKER', 'Worker not running during install', {}, new Error(String(error)));
@@ -271,10 +273,8 @@ async function fetchWindsurfContextFromWorker(
   const healthResponse = await fetch(`${workerUrl}/api/readiness`);
   if (!healthResponse.ok) return false;
 
-  const contextResponse = await fetch(
-    `${workerUrl}/api/context/inject?project=${encodeURIComponent(projectName)}`,
-    withWorkerAuth({}),
-  );
+  const contextUrl = `${workerUrl}/api/context/inject?project=${encodeURIComponent(projectName)}`;
+  const contextResponse = await fetch(contextUrl, await verifiedWorkerAuth(contextUrl));
   if (!contextResponse.ok) return false;
 
   const context = await contextResponse.text();

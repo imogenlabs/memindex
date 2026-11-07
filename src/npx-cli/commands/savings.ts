@@ -1,6 +1,6 @@
 import { parseArgs, styleText } from 'node:util';
 import { buildWorkerUrl, resolvePluginRoot } from '../../shared/worker-utils.js';
-import { withWorkerAuth } from '../../shared/worker-auth.js';
+import { verifiedWorkerAuth } from '../../shared/worker-auth.js';
 import { isConnectionRefusedError } from '../../shared/connection-errors.js';
 import { getProjectContext } from '../../utils/project-name.js';
 import { formatSavingsText } from '../../services/savings/format.js';
@@ -36,7 +36,8 @@ export async function runSavingsCommand(argv: string[]): Promise<void> {
 
   let response: Response;
   try {
-    response = await fetch(buildWorkerUrl(`/api/savings?${params}`), withWorkerAuth({ method: 'GET' }));
+    const url = buildWorkerUrl(`/api/savings?${params}`);
+    response = await fetch(url, await verifiedWorkerAuth(url, { method: 'GET' }));
   } catch (error: unknown) {
     if (isConnectionRefusedError(error)) {
       console.error(styleText('red', 'Worker is not running.'));

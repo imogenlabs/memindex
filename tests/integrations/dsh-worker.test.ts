@@ -3,6 +3,7 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { getOrCreateWorkerSecret } from '../../src/shared/worker-auth.js'
+import { answeringWorkerChallenge } from '../helpers/worker-identity.js'
 import { removeTree } from '../../src/shared/safe-remove.js'
 import { WorkerClient } from '../../src/integrations/dsh-plugin/worker.js'
 
@@ -15,7 +16,7 @@ beforeEach(() => {
   getOrCreateWorkerSecret(dataDir);
   process.env.MEMINDEX_DATA_DIR = dataDir;
 });
-function stubFetchGlobal(value: any): void { globalThis.fetch = value; }
+function stubFetchGlobal(value: any): void { globalThis.fetch = answeringWorkerChallenge(value); }
 
 const limits = { baseUrl: 'http://127.0.0.1:39999', timeoutMs: 30_000 }
 

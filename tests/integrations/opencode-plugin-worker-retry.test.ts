@@ -7,6 +7,7 @@ import { removeTree } from "../../src/shared/safe-remove.js";
 import MemIndexPlugin from "../../src/integrations/opencode-plugin/index";
 import * as pluginEntry from "../../src/integrations/opencode-plugin/index";
 import { REFUSED_RETRY_DELAYS_MS, retryWhileRefused } from "../../src/integrations/opencode-plugin/worker-retry";
+import { answeringWorkerChallenge } from "../helpers/worker-identity.js";
 
 let dataDir: string;
 let previousDataDir: string | undefined;
@@ -65,7 +66,7 @@ describe("OpenCode capture while the worker starts (#4091)", () => {
     const delivered: string[] = [];
     let workerUp = false;
     expect(existsSync(join(dataDir, 'worker-secret'))).toBe(false);
-    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    globalThis.fetch = answeringWorkerChallenge(async (url: string | URL | Request, init?: RequestInit) => {
       expect(new Headers(init?.headers).get(WORKER_SECRET_HEADER)).toBe(readWorkerSecret(dataDir));
       if (!workerUp) throw refusal();
       delivered.push(new URL(String(url)).pathname);

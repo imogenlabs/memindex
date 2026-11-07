@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { isConnectionRefusedError } from '../../shared/connection-errors.js';
-import { withWorkerAuth } from '../../shared/worker-auth.js';
+import { verifiedWorkerAuth, WorkerIdentityError } from '../../shared/worker-auth.js';
 import { buildWorkerUrl } from '../../shared/worker-utils.js';
 import { ServerClientError, type ServerClient } from '../hooks/server-client.js';
 import { SinkRefusedError, type NoteSink, type WriteOutcome } from './importer.js';
@@ -8,7 +8,10 @@ import type { JiraNote } from './note.js';
 
 type WorkerRequest = (path: string, init: RequestInit) => Promise<Response>;
 
-const defaultWorkerRequest: WorkerRequest = (path, init) => fetch(buildWorkerUrl(path), withWorkerAuth(init));
+const defaultWorkerRequest: WorkerRequest = async (path, init) => {
+  const url = buildWorkerUrl(path);
+  return fetch(url, await verifiedWorkerAuth(url, init));
+};
 const VERIFY_BATCH = 200;
 
 /**
@@ -23,6 +26,7 @@ export function workerSink(request: WorkerRequest = defaultWorkerRequest): NoteS
       if (isConnectionRefusedError(error)) {
         throw new SinkRefusedError('The MemIndex worker is not running. Start it with: npx memindex start');
       }
+      if (error instanceof WorkerIdentityError) throw new SinkRefusedError(error.message);
       throw error;
     }
   };

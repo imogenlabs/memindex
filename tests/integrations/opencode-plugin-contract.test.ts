@@ -14,6 +14,7 @@ import { normalizePlatformSource } from "../../src/shared/platform-source";
 import { isConnectionRefusedError } from "../../src/shared/connection-errors";
 import { getOrCreateWorkerSecret } from "../../src/shared/worker-auth.js";
 import { removeTree } from "../../src/shared/safe-remove.js";
+import { answeringWorkerChallenge } from "../helpers/worker-identity.js";
 
 let workerDataDir: string;
 let previousDataDir: string | undefined;
@@ -136,7 +137,7 @@ describe("OpenCode plugin event contract", () => {
 
     const originalFetch = globalThis.fetch;
     const seenUrls: string[] = [];
-    globalThis.fetch = (async (url: string | URL | Request) => {
+    globalThis.fetch = answeringWorkerChallenge(async (url: string | URL | Request) => {
       seenUrls.push(String(url));
       return new Response(JSON.stringify({ status: "queued" }), { status: 200 });
     }) as typeof fetch;
@@ -204,7 +205,7 @@ describe("OpenCode plugin event contract", () => {
   it("posts observations to the worker via tool.execute.after", async () => {
     const posts: Array<{ url: string; body: unknown }> = [];
     const originalFetch = globalThis.fetch;
-    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    globalThis.fetch = answeringWorkerChallenge(async (url: string | URL | Request, init?: RequestInit) => {
       posts.push({
         url: String(url),
         body: init?.body ? JSON.parse(String(init.body)) : null,
@@ -242,7 +243,7 @@ describe("OpenCode plugin event contract", () => {
   it("stamps every session-write POST and leaves GET and deletion unchanged", async () => {
     const requests: Array<{ method: string; url: string; body: Record<string, unknown> | null }> = [];
     const originalFetch = globalThis.fetch;
-    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    globalThis.fetch = answeringWorkerChallenge(async (url: string | URL | Request, init?: RequestInit) => {
       requests.push({
         method: init?.method || "GET",
         url: String(url),
@@ -309,7 +310,7 @@ describe("OpenCode plugin event contract", () => {
   it("prefers input args when both hook payloads contain arguments", async () => {
     const posts: Array<{ url: string; body: unknown }> = [];
     const originalFetch = globalThis.fetch;
-    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    globalThis.fetch = answeringWorkerChallenge(async (url: string | URL | Request, init?: RequestInit) => {
       posts.push({ url: String(url), body: init?.body ? JSON.parse(String(init.body)) : null });
       return new Response("{}", { status: 200 });
     }) as typeof fetch;
@@ -331,7 +332,7 @@ describe("OpenCode plugin event contract", () => {
   it("does not read output args when input args are absent", async () => {
     const posts: Array<{ url: string; body: unknown }> = [];
     const originalFetch = globalThis.fetch;
-    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    globalThis.fetch = answeringWorkerChallenge(async (url: string | URL | Request, init?: RequestInit) => {
       posts.push({ url: String(url), body: init?.body ? JSON.parse(String(init.body)) : null });
       return new Response("{}", { status: 200 });
     }) as typeof fetch;
@@ -353,7 +354,7 @@ describe("OpenCode plugin event contract", () => {
   it("uses an empty object when neither hook payload contains args", async () => {
     const posts: Array<{ url: string; body: unknown }> = [];
     const originalFetch = globalThis.fetch;
-    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    globalThis.fetch = answeringWorkerChallenge(async (url: string | URL | Request, init?: RequestInit) => {
       posts.push({ url: String(url), body: init?.body ? JSON.parse(String(init.body)) : null });
       return new Response("{}", { status: 200 });
     }) as typeof fetch;
@@ -378,7 +379,7 @@ describe("OpenCode plugin event contract", () => {
   it("keeps the selected empty input object when output args are also present", async () => {
     const posts: Array<{ url: string; body: unknown }> = [];
     const originalFetch = globalThis.fetch;
-    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    globalThis.fetch = answeringWorkerChallenge(async (url: string | URL | Request, init?: RequestInit) => {
       posts.push({ url: String(url), body: init?.body ? JSON.parse(String(init.body)) : null });
       return new Response("{}", { status: 200 });
     }) as typeof fetch;
@@ -400,7 +401,7 @@ describe("OpenCode plugin event contract", () => {
   it("reads tool arguments from the hook INPUT, not the output (#3678)", async () => {
     const posts: Array<{ url: string; body: unknown }> = [];
     const originalFetch = globalThis.fetch;
-    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    globalThis.fetch = answeringWorkerChallenge(async (url: string | URL | Request, init?: RequestInit) => {
       posts.push({
         url: String(url),
         body: init?.body ? JSON.parse(String(init.body)) : null,
@@ -445,7 +446,7 @@ describe("OpenCode plugin attribution contract", () => {
 
   const captureFetch = () => {
     posts.length = 0;
-    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    globalThis.fetch = answeringWorkerChallenge(async (url: string | URL | Request, init?: RequestInit) => {
       posts.push({
         url: String(url),
         body: init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {},
@@ -587,7 +588,7 @@ describe("OpenCode plugin prompt and worktree contract (#3803)", () => {
 
   const captureFetch = () => {
     posts.length = 0;
-    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    globalThis.fetch = answeringWorkerChallenge(async (url: string | URL | Request, init?: RequestInit) => {
       posts.push({
         url: String(url),
         body: init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {},
@@ -768,7 +769,7 @@ describe("isConnectionRefusedError (worker-down warning suppression)", () => {
         { title: "Read", output: "file contents", metadata: {}, args: { path: "/a" } },
       );
 
-      globalThis.fetch = (async () => {
+      globalThis.fetch = answeringWorkerChallenge(async () => {
         throw Object.assign(
           new Error("Unable to connect. Is the computer able to access the url?"),
           { code: "ConnectionRefused" },
@@ -778,7 +779,7 @@ describe("isConnectionRefusedError (worker-down warning suppression)", () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
       expect(warnings).toEqual([]);
 
-      globalThis.fetch = (async () => {
+      globalThis.fetch = answeringWorkerChallenge(async () => {
         throw new Error("TLS handshake exploded");
       }) as typeof fetch;
       await runTool();
@@ -798,7 +799,7 @@ describe("OpenCode plugin lifecycle (#3208)", () => {
     requests: Request[],
     reply: (url: URL) => Response = () => new Response("{}", { status: 200 }),
   ): void {
-    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    globalThis.fetch = answeringWorkerChallenge(async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(String(input));
       requests.push({
         method: init?.method || "GET",

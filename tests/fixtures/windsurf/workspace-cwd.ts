@@ -2,6 +2,8 @@ import { strict as assert } from 'node:assert';
 import { mkdirSync, writeFileSync, readFileSync, symlinkSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { mock } from 'bun:test';
+import { workerChallengeAnswer } from '../../helpers/worker-identity.js';
+import { getOrCreateWorkerSecret } from '../../../src/shared/worker-auth.js';
 
 const dataDir = process.env.MEMINDEX_DATA_DIR!;
 const ownedHome = join(dataDir, 'home');
@@ -17,7 +19,8 @@ const os = await import('node:os');
 mock.module('os', () => ({ ...os, homedir: () => ownedHome }));
 symlinkSync(process.execPath, join(ownedHome, '.bun', 'bin', 'bun'));
 process.env.CLAUDE_PLUGIN_ROOT = pluginRoot;
-const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response('owned context') });
+getOrCreateWorkerSecret(dataDir);
+const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: request => workerChallengeAnswer(request, dataDir) ?? new Response('owned context') });
 process.env.MEMINDEX_WORKER_HOST = '127.0.0.1';
 process.env.MEMINDEX_WORKER_PORT = String(server.port);
 writeFileSync(join(dataDir, 'settings.json'), JSON.stringify({ MEMINDEX_OBSERVE_BARE_PROMPTS: 'false' }));

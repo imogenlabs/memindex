@@ -2,6 +2,7 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { constants, openSync, closeSync, readFileSync, writeFileSync, fstatSync, fchmodSync, fsyncSync, linkSync, unlinkSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { resolveDataDir } from './paths.js';
+import { isConnectionRefusedError } from './connection-errors.js';
 
 export const WORKER_SECRET_HEADER = 'X-Memindex-Secret';
 const SECRET_NAME = 'worker-secret';
@@ -140,18 +141,24 @@ export function healthUrlWithChallenge(baseUrl: string, challenge: string): stri
 export interface VerifyWorkerIdentityOptions {
   timeoutMs?: number;
   dataDir?: string;
+  /** Also stops the challenge, for a caller that can be cancelled. */
+  signal?: AbortSignal;
+  /** Ask again even when this origin answered within the last second. */
+  fresh?: boolean;
   fetchImpl?: (url: string, init: RequestInit) => Promise<Response>;
 }
 
 export async function verifyWorkerIdentity(baseUrl: string, options: VerifyWorkerIdentityOptions = {}): Promise<boolean> {
   const dataDir = options.dataDir ?? resolveDataDir();
-  if (isVerifiedWorker(baseUrl, dataDir)) return true;
+  if (!options.fresh && isVerifiedWorker(baseUrl, dataDir)) return true;
   const challenge = newWorkerChallenge();
   const fetchImpl = options.fetchImpl ?? ((url: string, init: RequestInit) => fetch(url, init));
   const response = await fetchImpl(healthUrlWithChallenge(baseUrl, challenge), {
     method: 'GET',
     redirect: 'error',
-    signal: AbortSignal.timeout(Math.max(1, options.timeoutMs ?? 2000)),
+    signal: options.signal
+      ? AbortSignal.any([options.signal, AbortSignal.timeout(Math.max(1, options.timeoutMs ?? 2000))])
+      : AbortSignal.timeout(Math.max(1, options.timeoutMs ?? 2000)),
   });
   let body: unknown = null;
   try {
@@ -162,6 +169,48 @@ export async function verifyWorkerIdentity(baseUrl: string, options: VerifyWorke
   if (!workerProofMatches(proof, challenge, dataDir)) return false;
   recordVerifiedWorker(baseUrl, dataDir);
   return true;
+}
+
+export const UNVERIFIED_WORKER_REFUSAL =
+  'The program answering on the MemIndex worker port could not be verified as this install\'s worker, so MemIndex sent it nothing. '
+  + 'If you just updated, run npx memindex restart. If it keeps happening, run npx memindex doctor.';
+
+function unreadableSecretRefusal(dataDir: string): string {
+  return `MemIndex could not read this install's worker secret in ${dataDir}, so it could not check the program on the worker port and sent it nothing. `
+    + 'Run the command as the user who runs MemIndex. If it keeps happening, run npx memindex doctor.';
+}
+
+/**
+ * The only way a client outside the hook transport should attach the install secret: the listener
+ * at `url` must first answer a new challenge with an HMAC of this data folder's secret, for every
+ * request, so a port that changes hands after one answer gets nothing. A read with no readable
+ * secret is refused too: our worker always has one, so the listener cannot be ours. A refused
+ * connection, or the caller's own cancel, passes through unchanged so callers keep their wording;
+ * any other failure of the challenge counts as a listener that could not be verified.
+ */
+export async function verifiedWorkerAuth(url: string, init: RequestInit = {}, options: VerifyWorkerIdentityOptions = {}): Promise<RequestInit> {
+  const dataDir = options.dataDir ?? resolveDataDir();
+  const method = (init.method ?? 'GET').toUpperCase();
+  if (method === 'GET' || method === 'HEAD') {
+    try {
+      readWorkerSecret(dataDir);
+    } catch {
+      throw new WorkerIdentityError(unreadableSecretRefusal(dataDir));
+    }
+  } else {
+    // A write may come before the worker's first start, which then reads this same secret.
+    getOrCreateWorkerSecret(dataDir);
+  }
+  let verified: boolean;
+  try {
+    verified = await verifyWorkerIdentity(new URL(url).origin, { ...options, dataDir, fresh: true });
+  } catch (error) {
+    if (isConnectionRefusedError(error) || options.signal?.aborted) throw error;
+    verified = false;
+  }
+  if (!verified) throw new WorkerIdentityError(UNVERIFIED_WORKER_REFUSAL);
+  // A redirect would carry the secret, and a 307 the body, to a listener nobody checked.
+  return { ...withWorkerAuth(init, dataDir), redirect: 'error' };
 }
 
 export function authenticatedViewerUrl(url: string, dataDir = resolveDataDir()): string {

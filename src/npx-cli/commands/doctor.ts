@@ -4,7 +4,7 @@ import { join } from 'path';
 import { styleText } from 'node:util';
 import { IS_WINDOWS, marketplaceDirectory, readPluginVersion } from '../utils/paths.js';
 import { formatHostForUrl, getWorkerHost, getWorkerPort, resolvePluginRoot, type PluginRootResolution } from '../../shared/worker-utils.js';
-import { withWorkerAuth } from '../../shared/worker-auth.js';
+import { readWorkerSecret, verifiedWorkerAuth, verifyWorkerIdentity } from '../../shared/worker-auth.js';
 import { getBunVersion, getUvVersion, isInstallCurrent } from '../install/setup-runtime.js';
 import { isTreeSitterCliBinaryUsable, treeSitterCliBinaryPath } from '../../services/smart-file-read/tree-sitter-cli-provision.js';
 import { USER_SETTINGS_PATH, resolveDataDir } from '../../shared/paths.js';
@@ -96,6 +96,19 @@ export async function probeWorkerHealth(workerHost: string, workerPort: string, 
       dependencies: null,
     };
   }
+  if (await workerProvesIdentity(workerUrl, expectedDataDir) === false) {
+    // Nothing it reports about itself (pid, version) can be trusted, so none of it is repeated here.
+    return {
+      status: 'fail',
+      detail: `the program answering at ${workerUrl} could not be verified as this install's worker: `
+        + `it did not prove it holds the secret in ${expectedDataDir}, so MemIndex sends it nothing. `
+        + `If you just updated, run \`npx memindex restart\`. If that does not fix it, another program is using port ${workerPort}: `
+        + `stop it, or set MEMINDEX_WORKER_PORT to a free port`,
+      workerUrl,
+      foreign: true,
+      dependencies: null,
+    };
+  }
   const reported = body?.dependencies?.statuses;
   const dependencies = Array.isArray(reported) ? reported as DependencyStatus[] : null;
   const workerVersion = typeof body?.version === 'string' ? body.version : null;
@@ -109,6 +122,16 @@ export async function probeWorkerHealth(workerHost: string, workerPort: string, 
     };
   }
   return { status: 'ok', detail: `healthy at ${workerUrl}`, workerUrl, foreign: false, dependencies };
+}
+
+/** null when this data folder has no readable secret yet, so there is nothing to prove against. */
+async function workerProvesIdentity(workerUrl: string, dataDir: string): Promise<boolean | null> {
+  try {
+    readWorkerSecret(dataDir);
+  } catch {
+    return null;
+  }
+  return verifyWorkerIdentity(workerUrl, { dataDir, timeoutMs: 3000 }).catch(() => false);
 }
 
 function isChromaCrashState(value: unknown): value is ChromaCrashState {
@@ -136,7 +159,8 @@ function describeChromaExit(lastExit: NonNullable<ChromaCrashState['lastExit']>)
 
 export async function probeChromaDiagnostics(workerUrl: string): Promise<CheckResult[]> {
   try {
-    const response = await fetch(`${workerUrl}/api/admin/doctor`, withWorkerAuth({
+    const url = `${workerUrl}/api/admin/doctor`;
+    const response = await fetch(url, await verifiedWorkerAuth(url, {
       signal: AbortSignal.timeout(3000),
     }));
     if (!response.ok) {
