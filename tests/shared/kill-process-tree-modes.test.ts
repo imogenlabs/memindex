@@ -33,6 +33,23 @@ function settle(ms = 500): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
+// A shell that touches `marker` when it gets SIGTERM. It waits with the `wait`
+// builtin, which a signal interrupts at once, so the trap runs inside the
+// 500 ms grace before SIGKILL even on a busy machine; and it reports when the
+// trap is installed, so the signal never arrives before the trap does.
+async function spawnTrapShell(marker: string): Promise<number> {
+  const ready = `${marker}.ready`;
+  const child = spawn(
+    '/bin/sh',
+    ['-c', `trap 'touch "${marker}"; exit 0' TERM; touch "${ready}"; while :; do sleep 300 & wait $!; done`],
+    { stdio: 'ignore' }
+  );
+  const installed = await waitUntil(() => fs.existsSync(ready), 10_000);
+  fs.rmSync(ready, { force: true });
+  expect(installed).toBe(true);
+  return child.pid!;
+}
+
 describe.if(isPosix)('killProcessTree signal modes', () => {
   it("'immediate' reaps the whole tree without sending SIGTERM (#3378)", async () => {
     const { rootPid } = spawnTwoLevelTree();
@@ -83,17 +100,12 @@ describe.if(isPosix)('the #3378 invariant is enforced, not just documented', () 
       `memindex-sigterm-marker-${process.pid}-${Date.now()}`
     );
 
-    const child = spawn(
-      '/bin/sh',
-      ['-c', `trap 'touch "${marker}"; exit 0' TERM; while :; do sleep 1; done`],
-      { stdio: 'ignore' }
-    );
-    const rootPid = child.pid!;
-    await settle();
+    const rootPid = await spawnTrapShell(marker);
 
     await killProcessTree(rootPid, { signalMode: 'immediate' });
     await waitUntil(() => !isPidAlive(rootPid), 10_000);
-    await settle(750);
+    // A trap that fired would have touched the marker before the shell exited.
+    await settle(250);
 
     const trapFired = fs.existsSync(marker);
     fs.rmSync(marker, { force: true });
@@ -107,19 +119,12 @@ describe.if(isPosix)('the #3378 invariant is enforced, not just documented', () 
       `memindex-sigterm-control-${process.pid}-${Date.now()}`
     );
 
-    const child = spawn(
-      '/bin/sh',
-      ['-c', `trap 'touch "${marker}"; exit 0' TERM; while :; do sleep 1; done`],
-      { stdio: 'ignore' }
-    );
-    const rootPid = child.pid!;
-    await settle();
+    const rootPid = await spawnTrapShell(marker);
 
     await killProcessTree(rootPid);
     await waitUntil(() => !isPidAlive(rootPid), 10_000);
-    await settle(750);
 
-    const trapFired = fs.existsSync(marker);
+    const trapFired = await waitUntil(() => fs.existsSync(marker), 5_000);
     fs.rmSync(marker, { force: true });
 
     expect(trapFired).toBe(true);
