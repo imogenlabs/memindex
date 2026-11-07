@@ -9,7 +9,7 @@ const SECRET_PATTERN = /^[a-f0-9]{64}$/;
 const CHALLENGE_PATTERN = /^[a-f0-9]{64}$/;
 const IDENTITY_LABEL = 'memindex-worker-identity:';
 export const WORKER_CHALLENGE_PARAM = 'challenge';
-export const VERIFIED_WORKER_TTL_MS = 10_000;
+export const VERIFIED_WORKER_TTL_MS = 1_000;
 const LOOPBACK_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
 
 export class WorkerIdentityError extends Error {
@@ -176,6 +176,15 @@ export function authenticatedViewerUrl(url: string, dataDir = resolveDataDir()):
   }
   parsed.hash = fragment.toString();
   return parsed.toString();
+}
+
+export async function verifiedViewerLink(url: string, dataDir = resolveDataDir(), timeoutMs = 300): Promise<string> {
+  const viewer = new URL(url);
+  if (verifiedViewerUrl(viewer, dataDir) === null) {
+    const target = LOOPBACK_HOSTNAMES.has(viewer.hostname) ? `${viewer.protocol}//127.0.0.1:${viewer.port}` : viewer.origin;
+    await verifyWorkerIdentity(target, { dataDir, timeoutMs }).catch(() => false);
+  }
+  return authenticatedViewerUrl(url, dataDir);
 }
 
 function verifiedViewerUrl(viewer: URL, dataDir: string, now = Date.now()): URL | null {

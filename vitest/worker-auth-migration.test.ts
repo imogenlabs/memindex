@@ -49,7 +49,7 @@ describe('shutdown during the first secret upgrade', () => {
   it('lets the installer stop the old worker before overwriting its files', async () => {
     expect(existsSync(path.join(dataDir, 'worker-secret'))).toBe(false);
     const result = await shutdownWorkerAndWait(port, 0, {
-      readOwnedWorker: () => null,
+      readOwnedWorker: () => ({ pid: 4242, port, startedAt: new Date().toISOString() }),
       readAnsweringWorkerPid: async () => null,
       isOwnedWorkerAlive: () => false,
       probePort: async () => 'refused',

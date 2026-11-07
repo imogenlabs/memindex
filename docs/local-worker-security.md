@@ -50,11 +50,11 @@ So a tool first asks the listener to prove that it holds the install secret, wit
 1. The tool picks 32 random bytes, writes them as hexadecimal text and sends them as `GET /api/health?challenge=<value>`.
 2. The worker answers with the field `proof`: HMAC-SHA256 of `memindex-worker-identity:<value>`, keyed by the install secret.
 3. The tool computes the same value from the `worker-secret` file of its own data folder and compares the two in constant time.
-4. Only a listener that gave the right proof gets the secret and the notes. The tool remembers a proven worker for 10 seconds and asks again after that, or after any connection error.
+4. Only a listener that gave the right proof gets the secret and the notes. The tool remembers a proven worker for one second, so a hook asks once, and asks again after that or after any connection error.
 
 A proof made with the secret of another data folder does not match, so a tool also never writes into a worker that belongs to another data folder. A listener that cannot prove itself gets nothing. Hooks keep their notes in the hook spool and send them once the real worker answers; the log says `did not prove it is this install's worker` once per process.
 
-The check covers hook and MCP requests, the readiness wait, a standby that takes over the port during an update, `status`, `stop` and `restart`, and the viewer link, which carries the secret only after the worker on that port proved itself. `stop` and `restart` also accept the worker that the PID file in the data folder names, so a worker from before this check can still be stopped.
+The check covers hook and MCP requests, the readiness wait, a standby that takes over the port during an update, `status`, `stop` and `restart`, and the viewer link, which carries the secret only after the worker on that port proved itself (a link that names `localhost` is pinned to the loopback address that answered). A printed link can still be opened later, when another program may hold the port; open the viewer with `npx memindex viewer` to get a fresh link. `stop` and `restart` also accept the worker that the PID file in the data folder names, so a worker from before this check can still be stopped.
 
 A worker from before this check gives no proof. The first hook of a newer plugin replaces it, as with any older worker. With `MEMINDEX_WORKER_AUTOSTART=false`, restart that worker yourself after an update.
 
