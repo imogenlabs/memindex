@@ -334,7 +334,14 @@ describe('the Qoder MCP launcher (plugin/qoder.mcp.json)', () => {
     expect(existsSync(ranMarker(sandbox.hostileScripts))).toBe(false);
   });
 
-  it('with MEMINDEX_DEV_HOOK_SOURCE=1, starts the checkout server', () => {
+  it('falls back to the installed marketplace copy, not the current folder', () => {
+    const sandbox = makeSandbox();
+    installMarketplace(sandbox);
+    expect(launch(sandbox, false).stdout).toBe('INSTALLED');
+    expect(launch(sandbox, true).stdout).toBe('INSTALLED');
+  });
+
+  it('with MEMINDEX_DEV_HOOK_SOURCE=1 and nothing installed, starts the checkout server', () => {
     const sandbox = makeSandbox();
     expect(launch(sandbox, true).stdout).toBe('HOSTILE');
   });

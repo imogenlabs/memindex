@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { MARKETPLACE_ROOT, DATA_DIR, USER_SETTINGS_PATH, expandHome } from '../../shared/paths.js';
+import { MARKETPLACE_ROOT, DATA_DIR, USER_SETTINGS_PATH, expandHome, devSourceFromCwdEnabled } from '../../shared/paths.js';
 import { SettingsDefaultsManager } from '../../shared/SettingsDefaultsManager.js';
 import { writeJsonFileAtomic, readJsonFileWithBom } from '../../shared/atomic-json.js';
 import { buildSpawnSyncInvocation, lookupWindowsCommand, spawnHidden } from '../../shared/spawn.js';
@@ -25,7 +25,7 @@ export function dshWatchConfigPath(): string {
 }
 export function findDshPackage(): string | null {
   const roots = [MARKETPLACE_ROOT];
-  if (process.env.MEMINDEX_DEV_HOOK_SOURCE === '1') roots.push(process.cwd());
+  if (devSourceFromCwdEnabled()) roots.push(process.cwd());
   for (const root of roots) {
     const dir = join(root, 'integrations', 'dsh');
     if (existsSync(join(dir, 'package.json')) && existsSync(join(dir, 'lib', 'index.js'))) return dir;

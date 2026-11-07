@@ -52,10 +52,10 @@ The local server is the script `mcp-server.cjs`. It runs on standard input and o
 The plugin launcher looks for `scripts/mcp-server.cjs` in this order and uses the first match:
 
 1. The directory in `CLAUDE_PLUGIN_ROOT` or `PLUGIN_ROOT`.
-2. `./plugin` and `.` in the current directory.
-3. The Codex plugin caches under `~/.codex/plugins/cache`.
-4. The Claude plugin cache `plugins/cache/memindex/memindex` under `CLAUDE_CONFIG_DIR` (default `~/.claude`).
-5. The marketplace copy `plugins/marketplaces/memindex/plugin` under the same directory.
+2. The Codex plugin caches under `~/.codex/plugins/cache`.
+3. The Claude plugin cache `plugins/cache/memindex/memindex` under `CLAUDE_CONFIG_DIR` (default `~/.claude`).
+4. The marketplace copy `plugins/marketplaces/memindex/plugin` under the same directory.
+5. Only when `MEMINDEX_DEV_HOOK_SOURCE=1`: `./plugin` and `.` in the current directory. Without it the current directory is never searched, so a cloned repository cannot supply the server.
 
 If no script is found, the launcher prints `memindex: mcp server not found` and exits with code 1.
 

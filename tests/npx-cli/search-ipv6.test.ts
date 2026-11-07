@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -26,6 +26,10 @@ const ipv6LoopbackSupported = await supportsIpv6Loopback();
 
 async function searchAgainst(host: string, listenHost: string, settingsOnly = false): Promise<void> {
   const root = mkdtempSync(join(tmpdir(), 'memindex-search-ipv6-'));
+  // search needs an installed copy; the current folder never counts as one.
+  const installed = join(root, 'plugins', 'cache', 'memindex', 'memindex', '1.0.0', 'scripts');
+  mkdirSync(installed, { recursive: true });
+  writeFileSync(join(installed, 'worker-service.cjs'), '');
   const urls: string[] = [];
   const result = { observations: [{ id: 7, title: 'Native search result' }] };
   const server = http.createServer((request, response) => {

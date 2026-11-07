@@ -2,7 +2,7 @@ import path from 'path';
 import { homedir } from 'os';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'fs';
 import { logger } from '../../utils/logger.js';
-import { MARKETPLACE_ROOT } from '../../shared/paths.js';
+import { MARKETPLACE_ROOT, devSourceFromCwdEnabled } from '../../shared/paths.js';
 
 const OMP_HOOK_FILENAME = 'memindex.ts';
 
@@ -17,7 +17,7 @@ function ompHookDestination(): string {
 
 export function findOmpHookSourcePath(): string | null {
   const roots = [MARKETPLACE_ROOT];
-  if (process.env.MEMINDEX_DEV_HOOK_SOURCE === '1') roots.push(process.cwd());
+  if (devSourceFromCwdEnabled()) roots.push(process.cwd());
   for (const root of roots) {
     const candidate = path.join(root, 'integrations', 'omp', 'hooks', OMP_HOOK_FILENAME);
     if (existsSync(candidate)) return candidate;

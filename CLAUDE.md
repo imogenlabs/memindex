@@ -57,6 +57,13 @@ to a separate disposable directory before starting the worker. Use the same
 environment for `npm run worker:stop`, `worker:restart`, and `worker:status`.
 `npm run worker:logs` prints logs; `npm run worker:tail` follows them.
 
+MemIndex never takes a worker, hook or MCP script from the current folder. So a
+checkout worker that restarts itself, and every `npx memindex` command, uses
+the installed copy unless you also set
+`MEMINDEX_WORKER_SCRIPT_PATH="$PWD/plugin/scripts/worker-service.cjs"`, or set
+`MEMINDEX_DEV_HOOK_SOURCE=1` on a machine with no installed copy. See
+`CONTRIBUTING.md`.
+
 `npm run dev` invokes `build-and-sync`, which updates installed plugin copies
 and restarts their worker. Use `npm run build` for checkout-only builds.
 
