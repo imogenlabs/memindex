@@ -389,7 +389,7 @@ The background steps run in this order:
 
 | Route | Result |
 |---|---|
-| `GET /api/health` | `status` (`ok`, or `degraded` with HTTP 503 when the Redis queue is in error), `runtime`, `version`, `workerPath`, `uptime`, `managed`, `hasIpc`, `platform`, `pid`, `initialized`, `standby`, `mcpReady`, `ai`, `dependencies`, `rateLimits`, `queue`. |
+| `GET /api/health` | `status` (`ok`, or `degraded` with HTTP 503 when the Redis queue is in error), `runtime`, `version`, `workerPath`, `uptime`, `managed`, `hasIpc`, `platform`, `pid`, `initialized`, `standby`, `mcpReady`, `ai`, `dependencies`, `rateLimits`, `queue`. With `?challenge=<64 hex characters>`, also `proof`, which shows the worker holds the install secret (see [local-worker-security.md](local-worker-security.md)). |
 | `GET /api/readiness` | HTTP 200 `ready` or HTTP 503 `initializing`. |
 | `GET /api/ready` | An SSE stream of phases: `starting`, `db_ready`, `routes_ready`, `ready`, `failed`. It sends `: ping` every 2 seconds and ends at a final phase. Silence for 5 seconds means the worker is stuck. |
 | `GET /api/version` | The version. |

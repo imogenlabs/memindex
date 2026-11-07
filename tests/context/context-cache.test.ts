@@ -684,7 +684,7 @@ const childScript = `
   const colorFile = cache.readContextCache(cache.contextCacheKeys(projects, 'claude', true, cwd), FIXED_NOW);
 
   let fetchCalls = 0;
-  globalThis.fetch = async () => { fetchCalls++; throw new Error('no worker in this test'); };
+  globalThis.fetch = async (input) => { if (!String(input).includes('/api/health?challenge=')) fetchCalls++; throw new Error('no worker in this test'); };
   const { contextHandler } = await import('./src/cli/handlers/context.ts');
   const hook = await contextHandler.execute({ sessionId: 'e2e', cwd, platform: 'claude-code' });
 

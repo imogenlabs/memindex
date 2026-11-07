@@ -9,6 +9,7 @@ import * as realSupervisor from '../../src/supervisor/index.js';
 import * as realProcessManager from '../../src/services/infrastructure/ProcessManager.js';
 import * as realKillProcessTree from '../../src/shared/kill-process-tree.js';
 import { logger } from '../../src/utils/logger.js';
+import { identityProofFor } from '../helpers/worker-identity.js';
 
 const PLUGIN_VERSION = '13.12.4';
 const STALE_VERSION = '13.12.1';
@@ -123,7 +124,7 @@ describe('Windows orphaned-listener wedge after the version recycle (#3416)', ()
           successorUp = true;
           return okResponse({ status: 'promoted' });
         }
-        return okResponse({ pid: STANDBY_PID, standby: true, version: PLUGIN_VERSION });
+        return okResponse({ pid: STANDBY_PID, standby: true, version: PLUGIN_VERSION, ...identityProofFor(target) });
       }
       if (!(staleWorkerAlive || successorUp)) {
         return Promise.reject(Object.assign(new Error('connect ECONNREFUSED 127.0.0.1'), { code: 'ECONNREFUSED' }));

@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, 
 import { request as httpRequest } from 'node:http';
 import path from 'node:path';
 import { Server } from '../src/services/server/Server';
-import { authenticatedViewerUrl, getOrCreateWorkerSecret, readWorkerSecret, withWorkerAuth, WORKER_SECRET_HEADER } from '../src/shared/worker-auth';
+import { authenticatedViewerUrl, forgetVerifiedWorker, getOrCreateWorkerSecret, readWorkerSecret, recordVerifiedWorker, withWorkerAuth, WORKER_SECRET_HEADER } from '../src/shared/worker-auth';
 import { clearPortCache, workerHttpRequest } from '../src/shared/worker-utils';
 import { createHarnessWorkerClient } from '../src/integrations/harness-worker';
 import { buildWorkerOriginPolicy } from '../src/services/worker/http/middleware';
@@ -255,10 +255,15 @@ describe('per-install worker secret', () => {
     writeFileSync(path.join(dir, 'worker-secret'), 'invalid', { mode: 0o600 });
     expect(() => withWorkerAuth({ method: 'POST' }, dir)).toThrow(/Invalid worker secret/);
   });
-  it('puts a launcher secret only in the viewer URL fragment', () => {
+  it('puts a launcher secret only in the viewer URL fragment, and only for a worker that proved itself', () => {
     const dir = fixture();
     const secret = getOrCreateWorkerSecret(dir);
-    const url = new URL(authenticatedViewerUrl('http://localhost:38777/restart?tab=settings#existing=keep', dir));
+    const link = 'http://localhost:38777/restart?tab=settings#existing=keep';
+    expect(authenticatedViewerUrl(link, dir)).toBe(link);
+    recordVerifiedWorker('http://127.0.0.1:38777', dir);
+    const url = new URL(authenticatedViewerUrl(link, dir));
+    forgetVerifiedWorker();
+    expect(url.hostname).toBe('127.0.0.1');
     expect(url.pathname).toBe('/restart');
     expect(url.search).toBe('?tab=settings');
     expect(new URLSearchParams(url.hash.slice(1)).get('worker-secret')).toBe(secret);

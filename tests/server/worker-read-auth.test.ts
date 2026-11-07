@@ -143,8 +143,8 @@ describe('reading memory from the worker needs the install secret', () => {
     expect((await fetch(url('/api/settings'), { method: 'POST', headers: authed() })).status).toBe(200);
   });
 
-  it('refuses every GET route the server registers, except the two open ones and the pages', async () => {
-    const open = new Set(['/api/health', '/api/readiness', '/', '/tv', '/restart', '<static files>']);
+  it('refuses every GET route the server registers, except the three probes and the pages', async () => {
+    const open = new Set(['/api/health', '/api/readiness', '/api/ready', '/', '/tv', '/restart', '<static files>']);
     const routes = server.listRoutes().filter(route => route.method === 'GET' && !open.has(route.path));
     expect(routes.length).toBeGreaterThan(8);
     for (const route of routes) {

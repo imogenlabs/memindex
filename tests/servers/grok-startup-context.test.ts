@@ -9,6 +9,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { sanitizeEnv } from '../../src/supervisor/env-sanitizer.js';
 import { removeTree } from '../../src/shared/safe-remove.js';
+import { identityProofFor } from '../helpers/worker-identity.js';
 
 interface FixtureOptions {
   grok?: boolean;
@@ -62,7 +63,7 @@ async function withMcp(
   writeFileSync(join(root, 'worker-service.cjs'), hookScript);
   const hits: URL[] = [];
   const app = express();
-  app.get('/api/health', (_req, res) => res.json({ status: 'ok' }));
+  app.get('/api/health', (req, res) => res.json({ status: 'ok', ...identityProofFor(`http://worker${req.originalUrl}`, join(root, 'data')) }));
   app.get('/api/version', (_req, res) => res.json({ version: 'fixture' }));
   app.get('/api/ready', (_req, res) => res.status(404).end());
   app.get('/api/readiness', (_req, res) => res.json({ ready: true }));
