@@ -26,6 +26,7 @@ import { isPidAlive } from "../supervisor/process-registry.js";
 import { emitDiagnostic } from "./hook-io.js";
 import { captureCliEvent } from "../services/telemetry/cli-telemetry.js";
 import { checkVersionMatch, isPortInUse } from "../services/infrastructure/index.js";
+import { workerVersionChange } from "./version-order.js";
 import { classifyPortOccupancy } from "../services/infrastructure/HealthMonitor.js";
 import { UNBINDABLE_PORT_REMEDIATION } from "./connection-errors.js";
 import {
@@ -1323,6 +1324,8 @@ async function handOverToStandby(options: {
   }
 }
 
+let keptNewerWorkerLogged = false;
+
 export async function ensureWorkerRunning(timeoutMs?: number): Promise<boolean> {
   const deadlineAt = timeoutMs === undefined ? null : Date.now() + timeoutMs;
   const outOfBudget = (step: string): boolean => {
@@ -1395,6 +1398,22 @@ export async function ensureWorkerRunning(timeoutMs?: number): Promise<boolean> 
         version: workerVersion,
       });
     } else {
+      const change = workerVersion === null ? 'unreadable' : workerVersionChange(pluginVersion, workerVersion);
+      if (change !== 'upgrade') {
+        // Only a strictly newer plugin replaces the worker. An older session (one started before an
+        // update) used to swap the newer worker back out, cutting off notes being written.
+        if (!keptNewerWorkerLogged) {
+          keptNewerWorkerLogged = true;
+          logger.info('SYSTEM', change === 'plugin-older'
+            ? 'This plugin is older than the running worker, so the running worker stays; update this session (npx memindex update) to use the newer one'
+            : 'Could not tell which of the plugin and the running worker is newer, so the running worker stays', {
+            pluginVersion,
+            workerVersion,
+          });
+        }
+        if (outOfBudget('readiness wait')) return false;
+        return (await waitForWorkerReadiness(boundedByBudget(HOOK_READINESS_TIMEOUT_MS, deadlineAt))).outcome === 'ready';
+      }
       if (autostartDisabled) {
         logger.warn('SYSTEM', 'Worker version differs from the installed plugin; MEMINDEX_WORKER_AUTOSTART=false, so using it as is', {
           pluginVersion,
