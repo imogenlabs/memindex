@@ -5,7 +5,7 @@ import { normalizePlatformSource } from "../../shared/platform-source.js";
 import { isConnectionRefusedError } from "../../shared/connection-errors.js";
 import { formatHostForUrl } from "../../shared/worker-url.js";
 import { retryWhileRefused } from "./worker-retry.js";
-import { withWorkerAuth } from "../../shared/worker-auth.js";
+import { verifiedWorkerAuth, WorkerIdentityError } from "../../shared/worker-auth.js";
 
 export interface OpenCodeClient {
   session?: {
@@ -60,18 +60,23 @@ function errorMessage(error: unknown): string {
 
 async function postToWorker(fetchImpl: typeof fetch, path: string, payload: string): Promise<boolean> {
   try {
-    const response = await fetchImpl(`${WORKER_BASE_URL}${path}`, withWorkerAuth({
+    const url = `${WORKER_BASE_URL}${path}`;
+    const response = await fetchImpl(url, await verifiedWorkerAuth(url, {
       method: "POST",
       headers: JSON_HEADERS,
       body: payload,
       signal: AbortSignal.timeout(WORKER_REQUEST_TIMEOUT_MS),
-    }));
+    }, { fetchImpl, timeoutMs: WORKER_REQUEST_TIMEOUT_MS }));
     if (!response.ok) {
       console.warn(`[memindex] Worker POST ${path} returned ${response.status}`);
     }
     return false;
   } catch (error: unknown) {
     if (isConnectionRefusedError(error)) return true;
+    if (error instanceof WorkerIdentityError) {
+      console.warn(`[memindex] ${error.message}`);
+      return false;
+    }
     console.warn(`[memindex] Worker POST ${path} failed: ${errorMessage(error)}`);
     return false;
   }
@@ -90,10 +95,11 @@ async function workerPost(path: string, body: Record<string, unknown>): Promise<
 
 async function workerGetText(path: string): Promise<string | null> {
   try {
-    const response = await fetch(`${WORKER_BASE_URL}${path}`, withWorkerAuth({
+    const url = `${WORKER_BASE_URL}${path}`;
+    const response = await fetch(url, await verifiedWorkerAuth(url, {
       headers: JSON_HEADERS,
       signal: AbortSignal.timeout(WORKER_REQUEST_TIMEOUT_MS),
-    }));
+    }, { timeoutMs: WORKER_REQUEST_TIMEOUT_MS }));
     if (!response.ok) {
       console.warn(`[memindex] Worker GET ${path} returned ${response.status}`);
       return null;

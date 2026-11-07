@@ -1,4 +1,4 @@
-import { withWorkerAuth } from '../shared/worker-auth.js';
+import { verifiedWorkerAuth } from '../shared/worker-auth.js';
 
 import { buildWorkerUrl, fetchStreamWithIdleTimeout } from '../shared/worker-utils.js';
 import { readSseEvents } from '../shared/sse-reader.js';
@@ -30,9 +30,10 @@ export async function postCorpusRequestOverSse(
   body: Record<string, unknown>,
   timing: CorpusStreamTiming = DEFAULT_CORPUS_STREAM_TIMING
 ): Promise<unknown> {
+  const url = buildWorkerUrl(endpoint);
   const streamed = await fetchStreamWithIdleTimeout(
-    buildWorkerUrl(endpoint),
-    withWorkerAuth({
+    url,
+    await verifiedWorkerAuth(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
       body: JSON.stringify(body),

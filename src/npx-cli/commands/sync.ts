@@ -3,7 +3,7 @@ import { USER_SETTINGS_PATH } from '../../shared/paths.js';
 import { updateSettingsDocument } from '../../shared/settings-document.js';
 import { readFlatSettings } from '../utils/settings.js';
 import { buildWorkerUrl } from '../../shared/worker-utils.js';
-import { withWorkerAuth } from '../../shared/worker-auth.js';
+import { verifiedWorkerAuth, WorkerIdentityError } from '../../shared/worker-auth.js';
 
 const DEFAULT_HUB_URL = 'https://memindex.ai';
 const SYNC_KEYS = [
@@ -108,8 +108,13 @@ export function describeStatus(status: Record<string, any>): string[] {
 async function printStatus(): Promise<number> {
   let response: Response;
   try {
-    response = await fetch(buildWorkerUrl('/api/sync/status'), withWorkerAuth({ signal: AbortSignal.timeout(20_000) }));
-  } catch {
+    const url = buildWorkerUrl('/api/sync/status');
+    response = await fetch(url, await verifiedWorkerAuth(url, { signal: AbortSignal.timeout(20_000) }));
+  } catch (error: unknown) {
+    if (error instanceof WorkerIdentityError) {
+      console.error(styleText('red', error.message));
+      return 1;
+    }
     console.error(styleText('red', 'The worker is not running.'));
     console.error(`Start it with: ${styleText('bold', 'npx memindex start')}`);
     return 1;

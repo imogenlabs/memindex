@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { createCliFixture } from './data-cli-fixture.js';
+import { workerChallengeAnswer } from '../helpers/worker-identity.js';
 
 let fixture: ReturnType<typeof createCliFixture>;
 let server: ReturnType<typeof Bun.serve>;
@@ -13,6 +14,8 @@ beforeEach(() => {
     port: 0,
     hostname: '127.0.0.1',
     async fetch(request) {
+      const challenge = workerChallengeAnswer(request, fixture.data);
+      if (challenge) return challenge;
       const url = new URL(request.url);
       const text = await request.text();
       seen.push({ method: request.method, path: url.pathname + url.search, body: text ? JSON.parse(text) : null, secret: request.headers.get('x-memindex-secret') });

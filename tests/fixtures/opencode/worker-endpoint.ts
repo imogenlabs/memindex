@@ -6,6 +6,7 @@ import { SessionManager } from '../../../src/services/worker/SessionManager.js';
 import { ingestObservation, setIngestContext } from '../../../src/services/worker/http/shared.js';
 import { SettingsDefaultsManager } from '../../../src/shared/SettingsDefaultsManager.js';
 import { getOrCreateWorkerSecret } from '../../../src/shared/worker-auth.js';
+import { workerChallengeAnswer } from '../../helpers/worker-identity.js';
 assert.ok(process.env.MEMINDEX_DATA_DIR, 'Fixture requires a disposable MEMINDEX_DATA_DIR');
 getOrCreateWorkerSecret(process.env.MEMINDEX_DATA_DIR!);
 const scenario=process.argv[2];
@@ -18,6 +19,7 @@ const manager=new SessionManager(db);
 setIngestContext({dbManager:db,sessionManager:manager,eventBroadcaster:{broadcastObservationQueued(){}} as any,ensureGeneratorRunning:async()=>{}});
 let posts=0;const urls:string[]=[];
 const server=Bun.serve({hostname:host,port:0,async fetch(request){
+ const challenge=workerChallengeAnswer(request,process.env.MEMINDEX_DATA_DIR!);if(challenge)return challenge;
  const url=new URL(request.url);urls.push(url.hostname);
  if(url.pathname==='/api/context/inject')return new Response('owned endpoint memory');
  const body:any=await request.json();posts++;

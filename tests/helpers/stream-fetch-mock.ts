@@ -1,3 +1,5 @@
+import { answeringWorkerChallenge } from './worker-identity.js';
+
 export type StreamBodyStep =
   | { chunk: string | Uint8Array; delayMs?: number }
   | { pings: number; intervalMs: number; text?: string }
@@ -95,7 +97,8 @@ export function createStreamFetchMock(...scripts: StreamFetchScript[]): StreamFe
     return new Response(stream, { status: script.status ?? 200, headers: script.headers });
   };
 
-  return { fetch: mockFetch as typeof fetch, calls };
+  // Our worker answers the identity challenge before the scripted request; the scripts describe only that request.
+  return { fetch: answeringWorkerChallenge(mockFetch) as typeof fetch, calls };
 }
 
 export interface LiveTimerTracker {

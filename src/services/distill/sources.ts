@@ -1,5 +1,5 @@
 import { isConnectionRefusedError } from '../../shared/connection-errors.js';
-import { withWorkerAuth } from '../../shared/worker-auth.js';
+import { verifiedWorkerAuth, WorkerIdentityError } from '../../shared/worker-auth.js';
 import { buildWorkerUrl } from '../../shared/worker-utils.js';
 import type { ServerClient } from '../hooks/server-client.js';
 import { groupByNearest, groupByWords, NEIGHBOURS, shareWording, type DistillNote } from './group.js';
@@ -24,7 +24,10 @@ const PAGE = 100;
 const PARALLEL = 4;
 
 type Fetcher = (path: string, init?: RequestInit) => Promise<Response>;
-const defaultFetch: Fetcher = (path, init) => fetch(buildWorkerUrl(path), withWorkerAuth(init ?? {}));
+const defaultFetch: Fetcher = async (path, init) => {
+  const url = buildWorkerUrl(path);
+  return fetch(url, await verifiedWorkerAuth(url, init ?? {}));
+};
 
 interface WorkerRow { id: number | string; type?: string; title?: string | null; narrative?: string | null; text?: string | null; created_at_epoch?: number }
 
@@ -43,6 +46,7 @@ export function workerSource(project: string, request: Fetcher = defaultFetch): 
       response = await request(path);
     } catch (error) {
       if (isConnectionRefusedError(error)) throw new SourceUnavailableError('The MemIndex worker is not running. Start it with: npx memindex start');
+      if (error instanceof WorkerIdentityError) throw new SourceUnavailableError(error.message);
       throw error;
     }
     if (response.status === 401 || response.status === 403) throw new SourceUnavailableError(`The worker refused the request (${response.status}).`);

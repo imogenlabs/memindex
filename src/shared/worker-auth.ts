@@ -140,6 +140,8 @@ export function healthUrlWithChallenge(baseUrl: string, challenge: string): stri
 export interface VerifyWorkerIdentityOptions {
   timeoutMs?: number;
   dataDir?: string;
+  /** Also stops the challenge, for a caller that can be cancelled. */
+  signal?: AbortSignal;
   fetchImpl?: (url: string, init: RequestInit) => Promise<Response>;
 }
 
@@ -151,7 +153,9 @@ export async function verifyWorkerIdentity(baseUrl: string, options: VerifyWorke
   const response = await fetchImpl(healthUrlWithChallenge(baseUrl, challenge), {
     method: 'GET',
     redirect: 'error',
-    signal: AbortSignal.timeout(Math.max(1, options.timeoutMs ?? 2000)),
+    signal: options.signal
+      ? AbortSignal.any([options.signal, AbortSignal.timeout(Math.max(1, options.timeoutMs ?? 2000))])
+      : AbortSignal.timeout(Math.max(1, options.timeoutMs ?? 2000)),
   });
   let body: unknown = null;
   try {
@@ -162,6 +166,35 @@ export async function verifyWorkerIdentity(baseUrl: string, options: VerifyWorke
   if (!workerProofMatches(proof, challenge, dataDir)) return false;
   recordVerifiedWorker(baseUrl, dataDir);
   return true;
+}
+
+export const UNVERIFIED_WORKER_REFUSAL =
+  'The program answering on the MemIndex worker port could not be verified as this install\'s worker, so MemIndex sent it nothing. '
+  + 'If you just updated, run npx memindex restart. If it keeps happening, run npx memindex doctor.';
+
+/**
+ * The only way a client outside the hook transport should attach the install secret: the listener
+ * at `url` must first answer a fresh challenge with an HMAC of this data folder's secret. A read
+ * with no usable secret goes out plain, as withWorkerAuth would send it, because there is nothing
+ * to give away. A connection error from the challenge is passed through unchanged, so callers keep
+ * telling the user the worker is not running.
+ */
+export async function verifiedWorkerAuth(url: string, init: RequestInit = {}, options: VerifyWorkerIdentityOptions = {}): Promise<RequestInit> {
+  const dataDir = options.dataDir ?? resolveDataDir();
+  const method = (init.method ?? 'GET').toUpperCase();
+  if (method === 'GET' || method === 'HEAD') {
+    try {
+      readWorkerSecret(dataDir);
+    } catch {
+      return init;
+    }
+  } else {
+    getOrCreateWorkerSecret(dataDir);
+  }
+  if (!(await verifyWorkerIdentity(new URL(url).origin, { ...options, dataDir }))) {
+    throw new WorkerIdentityError(UNVERIFIED_WORKER_REFUSAL);
+  }
+  return withWorkerAuth(init, dataDir);
 }
 
 export function authenticatedViewerUrl(url: string, dataDir = resolveDataDir()): string {

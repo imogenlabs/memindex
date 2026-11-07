@@ -10,6 +10,7 @@ import { ingestObservation, setIngestContext } from '../../../src/services/worke
 import { ModeManager } from '../../../src/services/domain/ModeManager.js';
 import { SettingsDefaultsManager } from '../../../src/shared/SettingsDefaultsManager.js';
 import { getOrCreateWorkerSecret } from '../../../src/shared/worker-auth.js';
+import { workerChallengeAnswer } from '../../helpers/worker-identity.js';
 assert.ok(process.env.MEMINDEX_DATA_DIR, 'Fixture requires a disposable MEMINDEX_DATA_DIR');
 getOrCreateWorkerSecret(process.env.MEMINDEX_DATA_DIR!);
 const kind = process.argv[2];
@@ -36,6 +37,7 @@ try {
  let captured:any;
  const realFetch=globalThis.fetch;
  const server = Bun.serve({hostname:'127.0.0.1',port:0,async fetch(req){
+  const challenge=workerChallengeAnswer(req,process.env.MEMINDEX_DATA_DIR!);if(challenge)return challenge;
   const url=new URL(req.url);const body:any=await req.json();
   if(url.pathname==='/api/sessions/observations'){
    captured=body;const result=await ingestObservation({contentSessionId:body.contentSessionId,cwd:body.cwd,platformSource:body.platform_source,

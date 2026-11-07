@@ -1,6 +1,6 @@
 import { parseArgs, styleText } from 'node:util';
 import { buildWorkerUrl, resolvePluginRoot } from '../../shared/worker-utils.js';
-import { withWorkerAuth } from '../../shared/worker-auth.js';
+import { verifiedWorkerAuth } from '../../shared/worker-auth.js';
 import { isConnectionRefusedError } from '../../shared/connection-errors.js';
 import { currentBranch } from '../../shared/git-branch.js';
 import { getProjectContext } from '../../utils/project-name.js';
@@ -29,7 +29,8 @@ async function callWorker(method: 'POST' | 'DELETE', path: string, body?: unknow
     process.exit(1);
   }
   try {
-    const response = await fetch(buildWorkerUrl(path), withWorkerAuth({
+    const url = buildWorkerUrl(path);
+    const response = await fetch(url, await verifiedWorkerAuth(url, {
       method,
       ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
     }));

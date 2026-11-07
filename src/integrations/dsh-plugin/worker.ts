@@ -1,6 +1,6 @@
 import * as Api from './types.js'
 import { dedupeObservations as uniqueObservations, dedupeRenderedTable as uniqueRows } from './dedupe.js'
-import { withWorkerAuth as authorizeWrite } from '../../shared/worker-auth.js'
+import { verifiedWorkerAuth, WorkerIdentityError } from '../../shared/worker-auth.js'
 
 export type WorkerLimits = {
   baseUrl: string
@@ -91,7 +91,8 @@ export class WorkerClient {
         options.headers = { 'Content-Type': 'application/json' }
         options.body = JSON.stringify(body)
       }
-      const response = await fetch(this.settings.baseUrl.replace(/\/+$/u, '') + route, authorizeWrite(options))
+      const url = this.settings.baseUrl.replace(/\/+$/u, '') + route
+      const response = await fetch(url, await verifiedWorkerAuth(url, options, { signal: controller.signal }))
       if (!response.ok) {
         const detail = await response.text()
         throw new Api.MemError(`Worker HTTP ${response.status}: ${detail.substring(0, 500)}`, 'MEM_PROVIDER_ERROR')
@@ -101,6 +102,7 @@ export class WorkerClient {
       if (expired) throw new Api.MemError(`Memory operation exceeded ${this.settings.timeoutMs} ms.`, 'MEM_TIMEOUT')
       if (cancellation?.aborted) throw new Api.MemError('Memory operation cancelled.', 'MEM_ABORTED')
       if (failure instanceof Api.MemError) throw failure
+      if (failure instanceof WorkerIdentityError) throw new Api.MemError(failure.message, 'MEM_PROVIDER_ERROR', { cause: failure })
       const reason = failure instanceof Error ? failure.message : String(failure)
       throw new Api.MemError(`Unable to read the memory worker: ${reason}`, 'MEM_PROVIDER_ERROR', { cause: failure })
     } finally {

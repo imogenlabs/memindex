@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
 import { isConnectionRefusedError } from '../shared/connection-errors.js';
 import { expandHome } from '../shared/expand-home.js';
 import { isMemindexKey, legacyNamesOf } from '../shared/env-compat.js';
-import { withWorkerAuth } from '../shared/worker-auth.js';
+import { verifiedWorkerAuth } from '../shared/worker-auth.js';
 import { defaultWorkerPort } from '../shared/worker-isolation.js';
 
 const TIMEOUT_MS = 5_000;
@@ -66,11 +66,12 @@ export function createHarnessWorkerClient() {
       }
     },
     async request(route: string, init: RequestInit = {}): Promise<Response> {
-      const response = await fetch(baseUrl + route, withWorkerAuth({
+      const url = baseUrl + route;
+      const response = await fetch(url, await verifiedWorkerAuth(url, {
         ...init, signal: init.signal
           ? AbortSignal.any([init.signal, AbortSignal.timeout(TIMEOUT_MS)])
           : AbortSignal.timeout(TIMEOUT_MS),
-      }));
+      }, { timeoutMs: TIMEOUT_MS, signal: init.signal ?? undefined }));
       if (!response.ok) throw new Error('memindex ' + route + ' returned ' + response.status);
       return response;
     },

@@ -1,13 +1,14 @@
 import { afterEach, describe, expect, it } from 'bun:test'
 import { WorkerClient } from '../../src/integrations/dsh-plugin/worker.js'
 import { dedupeObservations, dedupeRenderedTable } from '../../src/integrations/dsh-plugin/dedupe.js'
+import { answeringWorkerChallenge } from '../helpers/worker-identity.js'
 
 const fetchBeforeTest = globalThis.fetch
 afterEach(() => { globalThis.fetch = fetchBeforeTest })
 
 describe('DSH worker request boundaries', () => {
   it('reports the request deadline when the response body stalls', async () => {
-    globalThis.fetch = (async (_url, options) => ({
+    globalThis.fetch = answeringWorkerChallenge(async (_url, options) => ({
       ok: true,
       json: () => new Promise((_resolve, reject) => {
         options!.signal!.addEventListener('abort', () => reject(options!.signal!.reason), { once: true })
@@ -19,7 +20,7 @@ describe('DSH worker request boundaries', () => {
 
   it('classifies cancellation after dispatch as an aborted request', async () => {
     const caller = new AbortController()
-    globalThis.fetch = (async (_url, options) => {
+    globalThis.fetch = answeringWorkerChallenge(async (_url, options) => {
       const pending = new Promise<Response>((_resolve, reject) => {
         options!.signal!.addEventListener('abort', () => reject(options!.signal!.reason), { once: true })
       })
