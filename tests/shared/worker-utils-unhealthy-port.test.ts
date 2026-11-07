@@ -92,6 +92,7 @@ describe('ensureWorkerRunning — unhealthy port guard', () => {
   const originalFetch = global.fetch;
   const originalDataDir = process.env.MEMINDEX_DATA_DIR;
   const originalScript = process.env.MEMINDEX_WORKER_SCRIPT_PATH;
+  const originalDevSource = process.env.MEMINDEX_DEV_HOOK_SOURCE;
   let dataDir: string;
   let scriptPath: string;
 
@@ -124,6 +125,8 @@ describe('ensureWorkerRunning — unhealthy port guard', () => {
     else process.env.MEMINDEX_DATA_DIR = originalDataDir;
     if (originalScript === undefined) delete process.env.MEMINDEX_WORKER_SCRIPT_PATH;
     else process.env.MEMINDEX_WORKER_SCRIPT_PATH = originalScript;
+    if (originalDevSource === undefined) delete process.env.MEMINDEX_DEV_HOOK_SOURCE;
+    else process.env.MEMINDEX_DEV_HOOK_SOURCE = originalDevSource;
     mock.restore();
   });
 
@@ -201,6 +204,8 @@ describe('ensureWorkerRunning — unhealthy port guard', () => {
     versionMatch = { matches: false, pluginVersion: '13.15.2', workerVersion: '13.14.0' };
     occupancy = 'free';
     delete process.env.MEMINDEX_WORKER_SCRIPT_PATH;
+    // Resolve this checkout's worker, with its version, as the expected build.
+    process.env.MEMINDEX_DEV_HOOK_SOURCE = '1';
     const workerUtils = await importWorkerUtilsFresh();
     ownedPidInfo = { pid: 4242, port: workerUtils.getWorkerPort(), startedAt: new Date().toISOString() };
     let nowCalls = 0;

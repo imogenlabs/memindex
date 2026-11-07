@@ -21,6 +21,15 @@ npm run build
 bun test tests
 ```
 
+### Run your own build
+
+MemIndex never runs or registers a worker, hook or MCP script from the folder you are in, so a cloned repository cannot run its code with your memory and keys. That includes this checkout. To try your build, do one of these:
+
+- Set `MEMINDEX_WORKER_SCRIPT_PATH` to `plugin/scripts/worker-service.cjs` in your checkout (an absolute path). MemIndex uses that file first.
+- Set `MEMINDEX_DEV_HOOK_SOURCE=1` and run the command from the checkout. The current folder is then used only when no MemIndex is installed: an installed copy always wins, whatever version the checkout claims. The same setting lets the integration installers read their files from the checkout.
+
+Use a separate data folder for a development worker, for example `MEMINDEX_DATA_DIR=/tmp/mi-dev MEMINDEX_WORKER_PORT=38799`, so it never touches your real memory.
+
 ## Branches
 
 Create a branch from `main`. Name it with a type, a slash and a short description:

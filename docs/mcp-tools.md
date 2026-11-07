@@ -52,10 +52,10 @@ The local server is the script `mcp-server.cjs`. It runs on standard input and o
 The plugin launcher looks for `scripts/mcp-server.cjs` in this order and uses the first match:
 
 1. The directory in `CLAUDE_PLUGIN_ROOT` or `PLUGIN_ROOT`.
-2. `./plugin` and `.` in the current directory.
-3. The Codex plugin caches under `~/.codex/plugins/cache`.
-4. The Claude plugin cache `plugins/cache/memindex/memindex` under `CLAUDE_CONFIG_DIR` (default `~/.claude`).
-5. The marketplace copy `plugins/marketplaces/memindex/plugin` under the same directory.
+2. The Codex plugin caches under `~/.codex/plugins/cache`.
+3. The Claude plugin cache `plugins/cache/memindex/memindex` under `CLAUDE_CONFIG_DIR` (default `~/.claude`).
+4. The marketplace copy `plugins/marketplaces/memindex/plugin` under the same directory.
+5. Only when `MEMINDEX_DEV_HOOK_SOURCE=1`: `./plugin` and `.` in the current directory. Without it the current directory is never searched, so a cloned repository cannot supply the server.
 
 If no script is found, the launcher prints `memindex: mcp server not found` and exits with code 1.
 
@@ -94,7 +94,7 @@ Topic type: Concept.
 2. Every `POST` request carries the header `X-Memindex-Secret`. Its value is the secret that the worker keeps in the data directory. `GET` requests carry no secret.
 3. After the transport connects, the server sends `GET /api/health`. If the worker answers, the server uses it.
 4. If the worker does not answer, the server starts one. It skips this step when the runtime is `server`.
-5. The worker script is the file in `MEMINDEX_WORKER_SCRIPT_PATH`, if that file exists. If not, it is the highest version among the plugin cache, the marketplace copy and `./plugin/scripts/worker-service.cjs`, limited to copies that have all dependencies. If none resolves, the server uses `worker-service.cjs` in its own directory.
+5. The worker script is the file in `MEMINDEX_WORKER_SCRIPT_PATH`, if that file exists. If not, it is the highest version among the plugin cache and the marketplace copy, limited to copies that have all dependencies. The current folder is never searched, except with `MEMINDEX_DEV_HOOK_SOURCE=1` when neither copy exists; then `./plugin/scripts/worker-service.cjs` is used. If none resolves, the server uses `worker-service.cjs` in its own directory.
 6. If `MEMINDEX_WORKER_AUTOSTART` is `false`, the server uses a running worker. It never starts, stops or restarts a worker.
 7. If a tool call gets a refused connection, the server starts the worker once and sends the same request one more time. The server retries only a refused connection, because a refused connection proves that no worker received the request. It does not retry a timeout, a reset or an HTTP error status. It does not retry when the runtime is `server`.
 8. Ordinary calls use the worker request timeout (`MEMINDEX_API_TIMEOUT_MS`). The five corpus calls send `Accept: text/event-stream`. The worker sends a ping every 10 seconds. A corpus call fails after 30 seconds without a ping and after 15 minutes in total.

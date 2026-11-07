@@ -120,6 +120,10 @@ describe('Grok Build public CLI', () => {
     writeFileSync(config, originalConfig);
     writeFileSync(userHook, '{"hooks":{}}\n');
     writeFileSync(memory, 'preserve this memory');
+    // Uninstall only runs when an installed copy exists; the current folder never counts as one.
+    const installed = join(env.CLAUDE_CONFIG_DIR!, 'plugins', 'cache', 'memindex', 'memindex', '1.0.0', 'scripts');
+    mkdirSync(installed, { recursive: true });
+    writeFileSync(join(installed, 'worker-service.cjs'), 'throw new Error("Installer executed runtime asset");');
     expect((await run(['grok', 'install'])).code).toBe(0);
     const result = await run([`
       const { mock } = await import('bun:test');

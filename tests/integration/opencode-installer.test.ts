@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'bun:test';
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
@@ -33,6 +33,16 @@ const opencodeMcpFixture = JSON.parse(
   };
   memindex_entry: { key: string; type: string; command: string[] };
 };
+
+// The current folder is never a plugin source; name this checkout's plugin as the installed one.
+const previousPluginRoot = process.env.CLAUDE_PLUGIN_ROOT;
+beforeAll(() => {
+  process.env.CLAUDE_PLUGIN_ROOT = join(import.meta.dir, '../../plugin');
+});
+afterAll(() => {
+  if (previousPluginRoot === undefined) delete process.env.CLAUDE_PLUGIN_ROOT;
+  else process.env.CLAUDE_PLUGIN_ROOT = previousPluginRoot;
+});
 
 describe('OpenCode installer config registration', () => {
   let tempDir: string;

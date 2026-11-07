@@ -1,8 +1,16 @@
 import path from 'path';
 import { homedir } from 'os';
 import { existsSync } from 'fs';
-import { MARKETPLACE_ROOT } from '../../shared/paths.js';
+import { MARKETPLACE_ROOT, devSourceFromCwdEnabled } from '../../shared/paths.js';
 import { lookupWindowsCommand } from '../../shared/spawn.js';
+
+export const PLUGIN_NOT_INSTALLED_HINT = 'MemIndex is not installed yet. Run: npx memindex install';
+
+// A checkout in the current folder is only a source with MEMINDEX_DEV_HOOK_SOURCE=1, and always
+// after the installed copy: an installer must never save a cloned repository's script as a hook.
+function devCheckoutRoots(): string[] {
+  return devSourceFromCwdEnabled() ? [path.join(process.cwd(), 'plugin'), process.cwd()] : [];
+}
 
 function firstExisting(candidates: string[]): string | null {
   for (const candidate of candidates) {
@@ -18,8 +26,7 @@ export function getPluginRootAbsolutePath(): string | null {
     process.env.CLAUDE_PLUGIN_ROOT,
     process.env.PLUGIN_ROOT,
     path.join(MARKETPLACE_ROOT, 'plugin'),
-    path.join(process.cwd(), 'plugin'),
-    process.cwd(),
+    ...devCheckoutRoots(),
   ].filter((value): value is string => Boolean(value));
 
   for (const candidate of candidates) {
@@ -36,7 +43,7 @@ function resolvePluginScript(scriptName: string): string | null {
   const candidates = [
     root ? path.join(root, 'scripts', scriptName) : '',
     path.join(MARKETPLACE_ROOT, 'plugin', 'scripts', scriptName),
-    path.join(process.cwd(), 'plugin', 'scripts', scriptName),
+    ...devCheckoutRoots().map((root) => path.join(root, 'scripts', scriptName)),
   ];
   return firstExisting(candidates);
 }

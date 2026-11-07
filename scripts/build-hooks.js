@@ -125,11 +125,11 @@ function shellTemplateManifest(buildShellCommand, buildCodexWindowsCommand) {
       command: buildShellCommand({
         host: 'mcp', requireFile: 'mcp-server.cjs',
         notFoundMessage: 'memindex: mcp server not found',
-        mcpExtraCandidates: ['$PWD/plugin', '$PWD'],
         mcpExtraCacheRoots: [
           '$HOME/.codex/plugins/cache/memindex-local/memindex',
           '$HOME/.codex/plugins/cache/memindex/memindex',
         ],
+        mcpDevCandidates: ['$PWD/plugin', '$PWD'],
       }),
     },
   };

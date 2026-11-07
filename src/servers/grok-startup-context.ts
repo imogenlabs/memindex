@@ -7,7 +7,7 @@ const STARTUP_TIMEOUT_MS = 10_000;
 const MAX_CONTEXT_BYTES = 128 * 1024;
 
 export async function grokStartupInstructions(args: string[], cwd: string, workerScript: string): Promise<string | undefined> {
-  if (!args.includes('--grok')) return undefined;
+  if (!args.includes('--grok') || !workerScript) return undefined;
 
   try {
     // Grok ignores passive hook stdout and loads rules before SessionStart. Its
