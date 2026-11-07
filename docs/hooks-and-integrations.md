@@ -1137,7 +1137,7 @@ Each entry describes one agent. Section 8 gives the install steps. Entry 7.1 des
 - **Parameters:** None.
 - **Behavior:**
   1. The manifest points to the skills folder `./skills/`, the MCP file `./qoder.mcp.json` and the hook file `./hooks/qoder-hooks.json`.
-  2. `qoder.mcp.json` registers the server `mcp-search`. It finds the plugin through `QODER_PLUGIN_ROOT`, else the current folder.
+  2. `qoder.mcp.json` registers the server `mcp-search`. It finds the plugin through `QODER_PLUGIN_ROOT`. It uses the current folder only with `MEMINDEX_DEV_HOOK_SOURCE=1`.
   3. The five hooks are in 6.3.
 - **Output:** As the hook events in section 5.
 - **Errors:**

@@ -15,11 +15,14 @@ import {
 } from '../../src/services/integrations/KimiHooksInstaller.js';
 
 const ORIGINAL_HOME = process.env.KIMI_CODE_HOME;
+const ORIGINAL_PLUGIN_ROOT = process.env.CLAUDE_PLUGIN_ROOT;
 let scratch: string | undefined;
 
 afterEach(() => {
   if (ORIGINAL_HOME === undefined) delete process.env.KIMI_CODE_HOME;
   else process.env.KIMI_CODE_HOME = ORIGINAL_HOME;
+  if (ORIGINAL_PLUGIN_ROOT === undefined) delete process.env.CLAUDE_PLUGIN_ROOT;
+  else process.env.CLAUDE_PLUGIN_ROOT = ORIGINAL_PLUGIN_ROOT;
   if (scratch) rmSync(scratch, { recursive: true, force: true });
   scratch = undefined;
 });
@@ -28,6 +31,8 @@ function makeScratchHome(): string {
   scratch = path.join(tmpdir(), `kimi-install-test-${process.pid}-${Date.now()}`);
   mkdirSync(scratch, { recursive: true });
   process.env.KIMI_CODE_HOME = scratch;
+  // The current folder is never a plugin source; name this checkout's plugin as the installed one.
+  process.env.CLAUDE_PLUGIN_ROOT = path.join(import.meta.dir, '../../plugin');
   return scratch;
 }
 

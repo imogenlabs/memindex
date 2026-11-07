@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { resolvePluginRoot, type WorkerScriptSearchRoots } from '../../src/shared/worker-utils.js';
 
-// AMEM-244: a cloned repository must never get its own worker or MCP script run, or saved as a hook,
+// A cloned repository must never get its own worker or MCP script run, or saved as a hook,
 // just because memindex was started inside it. These tests plant a hostile checkout that claims
 // version 999.0.0 and check every path that used to look in the current folder.
 
@@ -82,9 +82,9 @@ function installCache(sandbox: Sandbox): void {
 }
 
 function installMarketplace(sandbox: Sandbox): void {
-  writeFileSync(join(sandbox.claudeConfig, 'plugins', 'marketplaces', 'memindex', 'package.json'), '{"version":"1.4.0"}');
   fakeScript(sandbox.marketplaceScripts, 'worker-service.cjs', 'INSTALLED');
   fakeScript(sandbox.marketplaceScripts, 'mcp-server.cjs', 'INSTALLED');
+  writeFileSync(join(sandbox.claudeConfig, 'plugins', 'marketplaces', 'memindex', 'package.json'), '{"version":"1.4.0"}');
 }
 
 function sandboxEnv(sandbox: Sandbox, devFlag: boolean): NodeJS.ProcessEnv {
@@ -312,6 +312,29 @@ describe('the plugin MCP launcher (plugin/.mcp.json)', () => {
   });
 
   it('with MEMINDEX_DEV_HOOK_SOURCE=1 and nothing installed, starts the checkout server', () => {
+    const sandbox = makeSandbox();
+    expect(launch(sandbox, true).stdout).toBe('HOSTILE');
+  });
+});
+
+describe('the Qoder MCP launcher (plugin/qoder.mcp.json)', () => {
+  const launcher = JSON.parse(readFileSync(join(REPO, 'plugin', 'qoder.mcp.json'), 'utf8')).mcpServers['mcp-search'];
+  const launch = (sandbox: Sandbox, devFlag: boolean) => spawnSync('node', launcher.args, {
+    cwd: sandbox.hostile,
+    env: (() => { const env = sandboxEnv(sandbox, devFlag); delete env.QODER_PLUGIN_ROOT; return env; })(),
+    encoding: 'utf8',
+    timeout: 25_000,
+  });
+
+  it('starts nothing from the current folder when Qoder names no plugin root', () => {
+    const sandbox = makeSandbox();
+    const run = launch(sandbox, false);
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain('Qoder MCP server not found');
+    expect(existsSync(ranMarker(sandbox.hostileScripts))).toBe(false);
+  });
+
+  it('with MEMINDEX_DEV_HOOK_SOURCE=1, starts the checkout server', () => {
     const sandbox = makeSandbox();
     expect(launch(sandbox, true).stdout).toBe('HOSTILE');
   });

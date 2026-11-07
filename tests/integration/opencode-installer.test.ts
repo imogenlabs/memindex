@@ -37,12 +37,15 @@ const opencodeMcpFixture = JSON.parse(
 describe('OpenCode installer config registration', () => {
   let tempDir: string;
   let previousConfigDir: string | undefined;
+  const previousPluginRoot = process.env.CLAUDE_PLUGIN_ROOT;
 
   beforeEach(() => {
     tempDir = join(tmpdir(), `opencode-installer-test-${Date.now()}-${Math.random().toString(36).slice(2)}`);
     mkdirSync(tempDir, { recursive: true });
     previousConfigDir = process.env.OPENCODE_CONFIG_DIR;
     process.env.OPENCODE_CONFIG_DIR = tempDir;
+    // The current folder is never a plugin source; name this checkout's plugin as the installed one.
+    process.env.CLAUDE_PLUGIN_ROOT = join(import.meta.dir, '../../plugin');
   });
 
   afterEach(() => {
@@ -51,6 +54,8 @@ describe('OpenCode installer config registration', () => {
     } else {
       process.env.OPENCODE_CONFIG_DIR = previousConfigDir;
     }
+    if (previousPluginRoot === undefined) delete process.env.CLAUDE_PLUGIN_ROOT;
+    else process.env.CLAUDE_PLUGIN_ROOT = previousPluginRoot;
     rmSync(tempDir, { recursive: true, force: true });
   });
 

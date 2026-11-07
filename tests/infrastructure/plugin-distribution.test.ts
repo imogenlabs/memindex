@@ -737,11 +737,11 @@ const RULE_A_EXPECTATIONS: Record<string, Record<string, RuleAExpectation>> = {
 const MCP_EXPECTED = buildShellCommand({
   host: 'mcp', requireFile: 'mcp-server.cjs',
   notFoundMessage: 'memindex: mcp server not found',
-  mcpExtraCandidates: ['$PWD/plugin', '$PWD'],
   mcpExtraCacheRoots: [
     '$HOME/.codex/plugins/cache/memindex-local/memindex',
     '$HOME/.codex/plugins/cache/memindex/memindex',
   ],
+  mcpDevCandidates: ['$PWD/plugin', '$PWD'],
 });
 
 function hookEntryByPath(parsed: any, dottedPath: string): any | null {

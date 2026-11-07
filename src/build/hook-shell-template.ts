@@ -9,8 +9,10 @@ export interface ShellTemplateOptions {
   trailingJson?: object;
   notFoundMessage: string;
   failOpen?: boolean;
-  mcpExtraCandidates?: string[];
   mcpExtraCacheRoots?: string[];
+  // Searched last, and only with MEMINDEX_DEV_HOOK_SOURCE=1: a cloned repository in the current
+  // folder must never supply the MCP server that a session starts.
+  mcpDevCandidates?: string[];
 }
 
 import { legacyNamesOf } from '../shared/env-compat.js';
@@ -55,11 +57,6 @@ function candidateBlock(options: ShellTemplateOptions): string {
 
   if (isMcp) {
     lines.push(`[ -n "$_E" ] && printf '%s\\n' "$_E";`);
-  }
-
-  if (isMcp && options.mcpExtraCandidates && options.mcpExtraCandidates.length > 0) {
-    const quoted = options.mcpExtraCandidates.map((candidate) => `"${candidate}"`).join(' ');
-    lines.push(`printf '%s\\n' ${quoted};`);
   }
 
   const extraCacheRoots = isMcp && options.mcpExtraCacheRoots ? options.mcpExtraCacheRoots : [];
@@ -124,7 +121,7 @@ function shTokenToNode(token: string): string {
 }
 
 function buildMcpNodeLauncher(options: ShellTemplateOptions): string {
-  const candidates = (options.mcpExtraCandidates ?? []).map(shTokenToNode);
+  const devCandidates = (options.mcpDevCandidates ?? []).map(shTokenToNode);
   const cacheRoots = [
     ...(options.mcpExtraCacheRoots ?? []),
     '$_C/plugins/cache/memindex/memindex',
@@ -135,9 +132,11 @@ function buildMcpNodeLauncher(options: ShellTemplateOptions): string {
 
   const kParts = [
     'E',
-    ...candidates,
     ...cacheRoots.map((root) => `...L(${root})`),
     marketplace,
+    ...(devCandidates.length > 0
+      ? [`...(process.env.MEMINDEX_DEV_HOOK_SOURCE==='1'?[${devCandidates.join(',')}]:[])`]
+      : []),
   ].join(',');
 
   return (

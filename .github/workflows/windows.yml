@@ -133,6 +133,8 @@ jobs:
         shell: pwsh
         env:
           MEMINDEX_DATA_DIR: ${{ runner.temp }}\memindex-ghost-data
+          # The gate drives this checkout's own worker; the current folder is only searched with this set.
+          MEMINDEX_DEV_HOOK_SOURCE: '1'
         run: |
           $bun = Join-Path $env:USERPROFILE '.bun\\bin\\bun.exe'
           & $bun test tests/integration/worker-ghost-port-recovery.test.ts --timeout 600000
