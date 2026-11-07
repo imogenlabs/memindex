@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [1.4.1] — Safer with cloned repositories and mixed versions
+
+### Fixed
+
+- A session started before an update no longer swaps the newer MemIndex worker back for its older one, which used to cut off notes that were being written. The worker is replaced only by a strictly newer plugin; an older or unreadable version leaves the running worker in place and says so once in the log. A session from before 1.4.0 that cannot read memory from a newer worker now sees a line telling it to update, and the worker logs that once.
+
+### Security
+
+- Running memindex inside a cloned repository can no longer run that repository's code. The commands, the hooks, the MCP server and the integration installers now take the worker and MCP scripts from your installed copy and never search the current folder, whatever version it claims. A standalone integration install such as `npx memindex kimi install` on a machine with no installed copy now stops and asks you to run `npx memindex install` first. Developers who want their checkout used can set MEMINDEX_DEV_HOOK_SOURCE=1 or MEMINDEX_WORKER_SCRIPT_PATH (see CONTRIBUTING.md).
+
 ## [1.4.0] — Locked reads, installs that finish on their own, and past chats in memory
 
 ### Added
