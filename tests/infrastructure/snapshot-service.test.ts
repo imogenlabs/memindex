@@ -702,11 +702,13 @@ describe('local memory snapshots', () => {
       import { SnapshotService } from ${JSON.stringify(modulePath)};
       const service = new SnapshotService({ dataDir: ${JSON.stringify(dataDir)}, intervalHours: 24 });
       service.start();
-      setTimeout(() => { service.stop(); process.exitCode = 9; }, 1000).unref();
+      // The sentinel is unref'd, so a passing child exits long before it fires. Give a busy build
+      // machine time to finish the first snapshot; only a timer that pins the process reaches it.
+      setTimeout(() => { service.stop(); process.exitCode = 9; }, 8000).unref();
     `], { env: { ...process.env, MEMINDEX_DATA_DIR: dataDir }, stdout: 'pipe', stderr: 'pipe' });
 
     const exit = await child.exited;
     await new Response(child.stderr).text();
     expect(exit).toBe(0);
-  }, 5000);
+  }, 15000);
 });
