@@ -12,7 +12,7 @@ async function bundledCli(pkg: string, sourceWorker: boolean): Promise<string> {
   if (sourceWorker) {
     // Test both sides of delegation at the same revision, even before the
     // repository's committed plugin bundles have been regenerated.
-    const { build } = await import('esbuild');
+    const { build } = await import('../helpers/esbuild-build');
     await build({
       entryPoints: [join(repo, 'src/services/worker-service.ts')],
       outfile: join(pkg, 'plugin/scripts/worker-service.cjs'),
