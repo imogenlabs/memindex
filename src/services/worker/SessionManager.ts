@@ -338,7 +338,7 @@ export class SessionManager {
           sessionDbId,
         );
     const latestPromptText = storedLatestPrompt ? stripMemoryTags(storedLatestPrompt).trim() || null : null;
-    const storedSessionPrompt = stripMemoryTags(dbSession.user_prompt ?? '').trim();
+    const storedSessionPrompt = dbSession.user_prompt == null ? dbSession.user_prompt : stripMemoryTags(dbSession.user_prompt).trim();
     const userPrompt = currentUserPrompt || latestPromptText || storedSessionPrompt;
 
     if (!currentUserPrompt) {
@@ -348,7 +348,7 @@ export class SessionManager {
         sessionDbId,
         promptNumber,
         latestPrompt: latestPromptText?.substring(0, 80) ?? '',
-        dbPrompt: storedSessionPrompt.substring(0, 80)
+        dbPrompt: storedSessionPrompt?.substring(0, 80) ?? ''
       });
     } else {
       logger.debug('SESSION', 'Initializing session with fresh userPrompt', {
