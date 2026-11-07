@@ -1,6 +1,6 @@
 {
   "name": "memindex-cursor",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "description": "Persistent memory for Cursor. Hooks ingest tool use; MCP searches past sessions. Works with a local worker or a remote MemIndex server you run, and a local host-login observer or remote inference.",
   "author": {
     "name": "Imogen Labs"
