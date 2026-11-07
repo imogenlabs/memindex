@@ -258,6 +258,7 @@ export class SessionManager {
     currentProject?: string,
   ): ActiveSession {
     const suppliedProject = currentProject && currentProject !== 'unknown' ? currentProject : undefined;
+    currentUserPrompt = currentUserPrompt ? stripMemoryTags(currentUserPrompt).trim() || undefined : undefined;
 
     logger.debug('SESSION', 'initializeSession called', {
       sessionDbId,
@@ -330,12 +331,13 @@ export class SessionManager {
       });
     }
 
-    const latestPromptText = currentUserPrompt
+    const storedLatestPrompt = currentUserPrompt
       ? null
       : this.dbManager.getSessionStore().getLatestPromptTextFromUserPrompts(
           dbSession.content_session_id,
           sessionDbId,
         );
+    const latestPromptText = storedLatestPrompt ? stripMemoryTags(storedLatestPrompt).trim() || null : null;
     const storedSessionPrompt = stripMemoryTags(dbSession.user_prompt ?? '').trim();
     const userPrompt = currentUserPrompt || latestPromptText || storedSessionPrompt;
 

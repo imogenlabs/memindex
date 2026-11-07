@@ -182,7 +182,7 @@ received = [];
 await run('observation', {
   session_id: 's1', cwd: '/home/claude', tool_name: 'Bash', tool_use_id: 'tu_2q',
   tool_input: { command: 'export DB_PASSWORD="Sup3rS3cretQ1" && mysql --password="An0therS3cretQ2" app' },
-  tool_response: { file: '.env', content: '{"password": "J50nS3cretQ3", "SECRET_KEY": "Y4mlS3cretQ4"}\nAPI_TOKEN=\'Sh3llS3cretQ5\'', password: 'D1rectS3cretQ6', accessToken: 'Camel5ecretQ7', note: 'kept words' }
+  tool_response: { file: '.env', content: '{"password": "J50nS3cretQ3", "SECRET_KEY": "Y4mlS3cretQ4"}\nAPI_TOKEN=\'Sh3llS3cretQ5\'', password: 'D1rectS3cretQ6', accessToken: 'Camel5ecretQ7', secret_key: 'Snake5ecretQ8', secretKey: 'Camel5ecretQ9', note: 'kept words' }
 });
 const ing2q = received.find(r => r.body?.payload?.tool_use_id === 'tu_2q');
 const sent2q = JSON.stringify(ing2q?.body.payload ?? {});

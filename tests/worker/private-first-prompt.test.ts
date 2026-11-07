@@ -50,4 +50,27 @@ describe('a wholly private first prompt never reaches the note writer', () => {
     expect(session.userPrompt).not.toContain('Hunter2');
     expect(JSON.stringify(spies.map(spy => spy.mock.calls))).not.toContain('Hunter2');
   });
+
+  it('strips a private prompt that arrives with the request or from the latest saved prompt', () => {
+    const dbManager = {
+      getSessionById: () => ({
+        content_session_id: 'private-first',
+        memory_session_id: null,
+        project: 'project',
+        platform_source: 'claude',
+        user_prompt: '',
+      }),
+      getSessionStore: () => ({
+        getPromptNumberFromUserPrompts: () => 1,
+        getLatestPromptTextFromUserPrompts: () => `deploy it ${PRIVATE_PROMPT}`,
+      }),
+    } as unknown as DatabaseManager;
+
+    const fromRequest = new SessionManager(dbManager).initializeSession(1, `ship it ${PRIVATE_PROMPT}`);
+    expect(fromRequest.userPrompt).toBe('ship it');
+
+    const fromLatest = new SessionManager(dbManager).initializeSession(2);
+    expect(fromLatest.userPrompt).toBe('deploy it');
+    expect(JSON.stringify(spies.map(spy => spy.mock.calls))).not.toContain('Hunter2');
+  });
 });
