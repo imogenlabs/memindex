@@ -14,6 +14,7 @@ mock.module('../../src/services/worker/http/middleware.js', () => ({
 import { Server } from '../../src/services/server/Server.js';
 import type { ServerOptions } from '../../src/services/server/Server.js';
 import { WorkerService } from '../../src/services/worker-service.js';
+import { readWorkerSecret } from '../../src/shared/worker-auth.js';
 import {
   recordDependencyStatus,
   resetDependencyStatusesForTesting,
@@ -210,10 +211,10 @@ describe('Worker API Endpoints Integration', () => {
         server = (worker as unknown as { server: Server }).server;
         testPort = await listenOnEphemeralPort(server);
 
-        const guardedResponse = await fetch(`http://127.0.0.1:${testPort}/api/settings`);
+        const guardedResponse = await fetch(`http://127.0.0.1:${testPort}/api/settings`, { headers: { 'X-Memindex-Secret': readWorkerSecret() } });
         expect(guardedResponse.status).toBe(503);
 
-        const response = await fetch(`http://127.0.0.1:${testPort}/api/settings/dependency-health`);
+        const response = await fetch(`http://127.0.0.1:${testPort}/api/settings/dependency-health`, { headers: { 'X-Memindex-Secret': readWorkerSecret() } });
         expect(response.status).toBe(200);
 
         const body = await response.json();

@@ -17,7 +17,7 @@ This document lists the 83 HTTP routes of the MemIndex local worker. Each route 
 
 - **Worker**: the local Express process that stores observations and serves the routes in this document.
 - **Data folder**: the folder `$HOME/.memindex`, or the value of `MEMINDEX_DATA_DIR`. It holds `settings.json`, `memindex.db`, `worker-secret`, `corpora/`, `logs/`, `bottles/` and `state/hook-spool`.
-- **Write secret**: the 64-character hexadecimal string in the file `worker-secret` in the data folder.
+- **Install secret** (also called the write secret): the 64-character hexadecimal string in the file `worker-secret` in the data folder.
 - **Observation**: one stored note about work done in a session.
 - **Session**: one run of a coding agent. A session has a content session identifier and a platform source.
 - **Content session ID**: the identifier the coding agent gives to its session.
@@ -49,7 +49,7 @@ The default port is `38700` plus the user ID modulo 100. If the computer gives n
 
 A setting is overridden by an environment variable with the same key name.
 
-In the examples, `$WORKER` is `http://127.0.0.1:<port>`. `$SECRET` is the content of `$HOME/.memindex/worker-secret`.
+In the examples, `$WORKER` is `http://127.0.0.1:<port>`. `$SECRET` is the content of `$HOME/.memindex/worker-secret`. `memcurl` is `curl` with the install secret added without putting it on the command line: `memcurl() { printf 'X-Memindex-Secret: %s\n' "$(cat "$HOME/.memindex/worker-secret")" | curl -H @- "$@"; }`. Examples that read memory or write use `memcurl`; the open routes use plain `curl`.
 
 ### 3.2 Request pipeline
 
@@ -65,9 +65,11 @@ The worker applies these steps in order.
 8. Static viewer files, then the core routes (`/api/health`, `/api/readiness`, `/api/ready`, `/api/version`, `/api/instructions`, `/api/admin/*`).
 9. Initialization gate (section 3.6), then the route modules.
 
-### 3.3 Authentication with the write secret
+### 3.3 Authentication with the install secret
 
-The worker requires the write secret on every request whose method is not `GET`, `HEAD` or `OPTIONS`. All `POST` and `DELETE` routes need it. This includes `POST` routes that only read data: `/api/observations/batch`, `/api/sdk-sessions/batch`, `/api/tool-uses/batch`, `/api/mem-search`, `/api/context/semantic` and `/api/corpus/:name/query`.
+The worker requires the secret on every request whose method is not `GET`, `HEAD` or `OPTIONS`. All `POST` and `DELETE` routes need it. This includes `POST` routes that only read data: `/api/observations/batch`, `/api/sdk-sessions/batch`, `/api/tool-uses/batch`, `/api/mem-search`, `/api/context/semantic` and `/api/corpus/:name/query`.
+
+The worker also requires the secret on every `GET` or `HEAD` request to `/api/*`, `/v1/*` and `/stream`, because those routes return memory. A read without it gets 401 `{"error":"Unauthorized","message":"Reading memory from the worker needs the install secret"}`. Two routes are open: `/api/health` and `/api/readiness`. The viewer pages (`/`, `/tv`, `/restart`) and their static files are open too, because they hold no memory. A remote viewer with a valid `MEMINDEX_TV_TOKEN` may still read `/stream` and `/api/observations` without the secret (section 3.4). Reads skip the Host and Origin check; writes keep it.
 
 The client MUST send the header `X-Memindex-Secret` with the exact secret value. The worker compares it in constant time.
 
@@ -111,7 +113,7 @@ When `MEMINDEX_TV_TOKEN` is set, the worker treats a non-loopback request as a r
 
 Until the database is ready, every path under `/api` and `/v1` returns 503 `{"error":"Service initializing","message":"Database is still initializing, please retry"}`.
 
-These paths are exempt: `/chroma/status`, `/health`, `/readiness`, `/ready`, `/version`, `/settings/dependency-health`. The core and admin routes register before the gate. `GET /api/context/inject` returns 200 `{"content":[{"type":"text","text":""}]}` before initialization. The search and corpus routes register after the search manager starts.
+These paths are exempt from the initialization gate, not from the secret: `/chroma/status`, `/health`, `/readiness`, `/ready`, `/version`, `/settings/dependency-health`. The core and admin routes register before the gate. `GET /api/context/inject` returns 200 `{"content":[{"type":"text","text":""}]}` before initialization. The search and corpus routes register after the search manager starts.
 
 ### 3.7 Error shapes
 
@@ -166,9 +168,9 @@ These paths are exempt: `/chroma/status`, `/health`, `/readiness`, `/ready`, `/v
 - **Syntax:** `GET /health`
 - **Parameters:** None.
 - **Behavior:**
-  1. The worker reads the active session count and the process ID.
-  2. The worker returns them.
-- **Output:** `{"status":"ok","timestamp","activeSessions","pid"}`.
+  1. The worker reads the process ID.
+  2. The worker returns it.
+- **Output:** `{"status":"ok","timestamp","pid"}`.
 - **Errors:**
 
 | Condition | Result |
@@ -176,21 +178,21 @@ These paths are exempt: `/chroma/status`, `/health`, `/readiness`, `/ready`, `/v
 | None | None. |
 
 - **Side effects:** None.
-- **Security:** No write secret. The initialization gate does not apply.
-- **Example:** `curl $WORKER/health` returns `{"status":"ok","timestamp":1,"activeSessions":0,"pid":123}`.
+- **Security:** Open: no secret needed. The initialization gate does not apply.
+- **Example:** `curl $WORKER/health` returns `{"status":"ok","timestamp":1,"pid":123}`.
 - **Related:** 4.2, 4.3.
 
 ### 4.2 GET /api/health
 
 - **Name:** `GET /api/health`
-- **Synopsis:** Returns the full worker health report.
+- **Synopsis:** Returns the worker health report. Anyone gets the short form; a caller with the install secret gets the full form.
 - **Syntax:** `GET /api/health`
 - **Parameters:** None.
 - **Behavior:**
   1. The worker reads version, path, uptime, management mode and platform.
   2. The worker reads the observer provider and the dependency statuses.
   3. The worker sets `status` to `degraded` when a dependency is degraded, else `ok`.
-- **Output:** `{"status":"ok"|"degraded","version","workerPath","uptime","managed","hasIpc","platform","pid","initialized","standby"?,"mcpReady","ai":{"provider","authMethod","lastInteraction"},"dependencies":{"degraded","statuses":[]},"rateLimits":{"five_hour","seven_day","seven_day_opus","seven_day_sonnet","seven_day_overage_included","overage"}}`. The worker passes no queue health field.
+- **Output:** Without the secret: `{"status","version","dataDir","uptime","pid","initialized","standby"?,"mcpReady"}`. With the secret, also the fields below: `{"status":"ok"|"degraded","version","workerPath","uptime","managed","hasIpc","platform","pid","initialized","standby"?,"mcpReady","ai":{"provider","authMethod","lastInteraction"},"dependencies":{"degraded","statuses":[]},"rateLimits":{"five_hour","seven_day","seven_day_opus","seven_day_sonnet","seven_day_overage_included","overage"}}`. The worker passes no queue health field.
 - **Errors:**
 
 | Condition | Result |
@@ -198,7 +200,7 @@ These paths are exempt: `/chroma/status`, `/health`, `/readiness`, `/ready`, `/v
 | None | None. |
 
 - **Side effects:** None.
-- **Security:** No write secret. Exempt from the initialization gate.
+- **Security:** Open: no secret needed for the short form. The worker file path, platform, observer provider, dependency statuses and rate limits need the install secret. Exempt from the initialization gate.
 - **Example:** `curl $WORKER/api/health`.
 - **Related:** 4.1, 4.3, 10.3.
 
@@ -219,7 +221,7 @@ These paths are exempt: `/chroma/status`, `/health`, `/readiness`, `/ready`, `/v
 | Not initialized | 503 `{"status":"initializing","message":"Worker is still initializing, please retry"}` |
 
 - **Side effects:** None.
-- **Security:** No write secret. Exempt from the initialization gate.
+- **Security:** Open: no secret needed. Exempt from the initialization gate.
 - **Example:** `curl $WORKER/api/readiness` returns 200 `{"status":"ready","mcpReady":true}`.
 - **Related:** 4.4.
 
@@ -242,8 +244,8 @@ These paths are exempt: `/chroma/status`, `/health`, `/readiness`, `/ready`, `/v
 | Startup fails | Phase `failed` with `message`, then the stream ends. |
 
 - **Side effects:** None.
-- **Security:** No write secret. Exempt from the initialization gate.
-- **Example:** `curl -N $WORKER/api/ready`.
+- **Security:** Needs the install secret to read. Exempt from the initialization gate.
+- **Example:** `memcurl -N $WORKER/api/ready`.
 - **Related:** 4.3.
 
 ### 4.5 GET /api/version
@@ -262,8 +264,8 @@ These paths are exempt: `/chroma/status`, `/health`, `/readiness`, `/ready`, `/v
 | None | None. |
 
 - **Side effects:** None.
-- **Security:** No write secret. Exempt from the initialization gate.
-- **Example:** `curl $WORKER/api/version`.
+- **Security:** Needs the install secret to read. Exempt from the initialization gate.
+- **Example:** `memcurl $WORKER/api/version`.
 - **Related:** 4.2.
 
 ### 4.6 GET /api/instructions
@@ -292,8 +294,8 @@ These paths are exempt: `/chroma/status`, `/health`, `/readiness`, `/ready`, `/v
 | No text found | 404 `Instruction not found` |
 
 - **Side effects:** None.
-- **Security:** No write secret.
-- **Example:** `curl "$WORKER/api/instructions?topic=workflow"`.
+- **Security:** Needs the install secret to read.
+- **Example:** `memcurl "$WORKER/api/instructions?topic=workflow"`.
 - **Related:** 8.1.
 
 ### 4.7 GET /api/admin/doctor
@@ -314,8 +316,8 @@ These paths are exempt: `/chroma/status`, `/health`, `/readiness`, `/ready`, `/v
 | Client not loopback | 403 (section 3.4) |
 
 - **Side effects:** None.
-- **Security:** Loopback only. The method is `GET`, so no write secret.
-- **Example:** `curl $WORKER/api/admin/doctor`.
+- **Security:** Loopback only. A read, so it needs the install secret.
+- **Example:** `memcurl $WORKER/api/admin/doctor`.
 - **Related:** 4.2, 4.10.
 
 ### 4.8 POST /api/admin/restart
@@ -337,7 +339,7 @@ These paths are exempt: `/chroma/status`, `/health`, `/readiness`, `/ready`, `/v
 
 - **Side effects:** The worker process stops and starts again. Open requests end.
 - **Security:** Loopback only. Write secret required.
-- **Example:** `curl -X POST -H "X-Memindex-Secret: $SECRET" $WORKER/api/admin/restart`.
+- **Example:** `memcurl -X POST $WORKER/api/admin/restart`.
 - **Related:** 4.9, 12.3.
 
 ### 4.9 POST /api/admin/shutdown
@@ -364,7 +366,7 @@ These paths are exempt: `/chroma/status`, `/health`, `/readiness`, `/ready`, `/v
 
 - **Side effects:** The worker process stops.
 - **Security:** Loopback only. Write secret required.
-- **Example:** `curl -X POST -H "X-Memindex-Secret: $SECRET" "$WORKER/api/admin/shutdown?reason=restart"`.
+- **Example:** `memcurl -X POST "$WORKER/api/admin/shutdown?reason=restart"`.
 - **Related:** 4.8.
 
 ### 4.10 POST /api/admin/promote
@@ -388,7 +390,7 @@ These paths are exempt: `/chroma/status`, `/health`, `/readiness`, `/ready`, `/v
 
 - **Side effects:** The worker binds the main port.
 - **Security:** Loopback only. Write secret required.
-- **Example:** `curl -X POST -H "X-Memindex-Secret: $SECRET" $WORKER/api/admin/promote`.
+- **Example:** `memcurl -X POST $WORKER/api/admin/promote`.
 - **Related:** 4.7.
 
 ### 4.11 GET /api/chroma/status
@@ -413,8 +415,8 @@ These paths are exempt: `/chroma/status`, `/health`, `/readiness`, `/ready`, `/v
 | Probe fails | `probe.ok` is false and `probe.error` names the cause. |
 
 - **Side effects:** The deep probe runs one query. In the `chroma-mcp` modes it opens a Chroma connection first.
-- **Security:** No write secret. Exempt from the initialization gate.
-- **Example:** `curl "$WORKER/api/chroma/status?deep=true"`.
+- **Security:** Needs the install secret to read. Exempt from the initialization gate.
+- **Example:** `memcurl "$WORKER/api/chroma/status?deep=true"`.
 - **Related:** 10.3.
 
 ### 4.12 GET /api/stats
@@ -434,8 +436,8 @@ These paths are exempt: `/chroma/status`, `/health`, `/readiness`, `/ready`, `/v
 | Worker not initialized | 503 (section 3.6) |
 
 - **Side effects:** None.
-- **Security:** No write secret. The response exposes the database path.
-- **Example:** `curl $WORKER/api/stats`.
+- **Security:** Needs the install secret to read. The response exposes the database path.
+- **Example:** `memcurl $WORKER/api/stats`.
 - **Related:** 6.15.
 
 ### 4.13 GET /api/processing-status
@@ -454,8 +456,8 @@ These paths are exempt: `/chroma/status`, `/health`, `/readiness`, `/ready`, `/v
 | Worker not initialized | 503 (section 3.6) |
 
 - **Side effects:** None.
-- **Security:** No write secret.
-- **Example:** `curl $WORKER/api/processing-status`.
+- **Security:** Needs the install secret to read.
+- **Example:** `memcurl $WORKER/api/processing-status`.
 - **Related:** 4.14, 5.6.
 
 ### 4.14 POST /api/processing
@@ -483,7 +485,7 @@ These paths are exempt: `/chroma/status`, `/health`, `/readiness`, `/ready`, `/v
 
 - **Side effects:** Buffered sessions restart their generators.
 - **Security:** Loopback only. Write secret required.
-- **Example:** `curl -X POST -H "X-Memindex-Secret: $SECRET" -H "Content-Type: application/json" -d '{"isProcessing":false}' $WORKER/api/processing`.
+- **Example:** `memcurl -X POST -H "Content-Type: application/json" -d '{"isProcessing":false}' $WORKER/api/processing`.
 - **Related:** 4.13.
 
 ### 4.15 GET /api/logs
@@ -508,8 +510,8 @@ These paths are exempt: `/chroma/status`, `/health`, `/readiness`, `/ready`, `/v
 | `lines` not a non-negative safe integer | 400 `lines must be a nonnegative safe integer` |
 
 - **Side effects:** None.
-- **Security:** No write secret. Log lines MAY hold project names and file paths.
-- **Example:** `curl "$WORKER/api/logs?lines=50"`.
+- **Security:** Needs the install secret to read. Log lines MAY hold project names and file paths.
+- **Example:** `memcurl "$WORKER/api/logs?lines=50"`.
 - **Related:** 4.16.
 
 ### 4.16 POST /api/logs/clear
@@ -529,7 +531,7 @@ These paths are exempt: `/chroma/status`, `/health`, `/readiness`, `/ready`, `/v
 
 - **Side effects:** The worker truncates the log file.
 - **Security:** Write secret required.
-- **Example:** `curl -X POST -H "X-Memindex-Secret: $SECRET" $WORKER/api/logs/clear`.
+- **Example:** `memcurl -X POST $WORKER/api/logs/clear`.
 - **Related:** 4.15.
 
 ## 5. Session and hook ingestion
@@ -579,7 +581,7 @@ The body accepts extra fields.
 
 - **Side effects:** Rows in `sdk_sessions` and `user_prompts`. A Chroma sync. SSE events `new_prompt` and `session_started`. A generator start.
 - **Security:** Write secret required.
-- **Example:** `curl -X POST -H "X-Memindex-Secret: $SECRET" -H "Content-Type: application/json" -d '{"contentSessionId":"s1","project":"demo","prompt":"fix the build"}' $WORKER/api/sessions/init`.
+- **Example:** `memcurl -X POST -H "Content-Type: application/json" -d '{"contentSessionId":"s1","project":"demo","prompt":"fix the build"}' $WORKER/api/sessions/init`.
 - **Related:** 5.2, 5.5.
 
 ### 5.2 POST /api/sessions/observations
@@ -620,7 +622,7 @@ The body accepts extra fields.
 
 - **Side effects:** A `tool_uses` row. A queued message. SSE event `observation_queued`.
 - **Security:** Write secret required. The route stores tool input and output.
-- **Example:** `curl -X POST -H "X-Memindex-Secret: $SECRET" -H "Content-Type: application/json" -d '{"contentSessionId":"s1","tool_name":"Read","tool_input":{"file_path":"a.ts"}}' $WORKER/api/sessions/observations`.
+- **Example:** `memcurl -X POST -H "Content-Type: application/json" -d '{"contentSessionId":"s1","tool_name":"Read","tool_input":{"file_path":"a.ts"}}' $WORKER/api/sessions/observations`.
 - **Related:** 5.1, 6.9.
 
 ### 5.3 POST /api/sessions/summarize
@@ -654,7 +656,7 @@ The body accepts extra fields.
 
 - **Side effects:** A queued message for the generator.
 - **Security:** Write secret required.
-- **Example:** `curl -X POST -H "X-Memindex-Secret: $SECRET" -H "Content-Type: application/json" -d '{"contentSessionId":"s1","last_assistant_message":"Done."}' $WORKER/api/sessions/summarize`.
+- **Example:** `memcurl -X POST -H "Content-Type: application/json" -d '{"contentSessionId":"s1","last_assistant_message":"Done."}' $WORKER/api/sessions/summarize`.
 - **Related:** 5.4.
 
 ### 5.4 POST /api/sessions/session-end
@@ -684,7 +686,7 @@ The body accepts extra fields.
 
 - **Side effects:** SSE event `session_completed`.
 - **Security:** Write secret required.
-- **Example:** `curl -X POST -H "X-Memindex-Secret: $SECRET" -H "Content-Type: application/json" -d '{"contentSessionId":"s1"}' $WORKER/api/sessions/session-end`.
+- **Example:** `memcurl -X POST -H "Content-Type: application/json" -d '{"contentSessionId":"s1"}' $WORKER/api/sessions/session-end`.
 - **Related:** 5.3.
 
 ### 5.5 GET /api/sessions/native-prompt-capability
@@ -703,8 +705,8 @@ The body accepts extra fields.
 | Worker not initialized | 503 (section 3.6) |
 
 - **Side effects:** None.
-- **Security:** No write secret.
-- **Example:** `curl $WORKER/api/sessions/native-prompt-capability`.
+- **Security:** Needs the install secret to read.
+- **Example:** `memcurl $WORKER/api/sessions/native-prompt-capability`.
 - **Related:** 5.1.
 
 ### 5.6 POST /api/sessions/resend-parked
@@ -734,7 +736,7 @@ The body accepts extra fields.
 
 - **Side effects:** Parked messages return to the queue.
 - **Security:** Loopback only. Write secret required.
-- **Example:** `curl -X POST -H "X-Memindex-Secret: $SECRET" -H "Content-Type: application/json" -d '{"sessionDbId":12}' $WORKER/api/sessions/resend-parked`.
+- **Example:** `memcurl -X POST -H "Content-Type: application/json" -d '{"sessionDbId":12}' $WORKER/api/sessions/resend-parked`.
 - **Related:** 4.13.
 
 ### 5.7 POST /api/spool/nudge
@@ -768,7 +770,7 @@ An empty body is allowed.
 
 - **Side effects:** The worker reads and removes spool entries after it ingests them.
 - **Security:** Write secret required.
-- **Example:** `curl -X POST -H "X-Memindex-Secret: $SECRET" -H "Content-Type: application/json" -d '{}' $WORKER/api/spool/nudge` returns 202 `{"status":"draining"}`.
+- **Example:** `memcurl -X POST -H "Content-Type: application/json" -d '{}' $WORKER/api/spool/nudge` returns 202 `{"status":"draining"}`.
 - **Related:** 5.1, 5.2.
 
 ### 5.8 POST /api/advisor-calls
@@ -805,7 +807,7 @@ An empty body is allowed.
 
 - **Side effects:** Rows in `advisor_calls`.
 - **Security:** Write secret required.
-- **Example:** `curl -X POST -H "X-Memindex-Secret: $SECRET" -H "Content-Type: application/json" -d '{"contentSessionId":"s1","calls":[{"toolUseId":"t1","advice":"Use a map.","occurredAtEpoch":1}]}' $WORKER/api/advisor-calls`.
+- **Example:** `memcurl -X POST -H "Content-Type: application/json" -d '{"contentSessionId":"s1","calls":[{"toolUseId":"t1","advice":"Use a map.","occurredAtEpoch":1}]}' $WORKER/api/advisor-calls`.
 - **Related:** 6.19, 6.20.
 
 ### 5.9 POST /api/sessions/render-bottle
@@ -840,7 +842,7 @@ An empty body is allowed.
 
 - **Side effects:** The worker writes a bottle file in the data folder.
 - **Security:** Loopback only. Write secret required.
-- **Example:** `curl -X POST -H "X-Memindex-Secret: $SECRET" -H "Content-Type: application/json" -d '{"contentSessionId":"s1","transcript_path":"/work/s1.jsonl","wait":true}' $WORKER/api/sessions/render-bottle`.
+- **Example:** `memcurl -X POST -H "Content-Type: application/json" -d '{"contentSessionId":"s1","transcript_path":"/work/s1.jsonl","wait":true}' $WORKER/api/sessions/render-bottle`.
 - **Related:** 5.2.
 
 ## 6. Stored data
@@ -874,8 +876,8 @@ All routes in this section fail with 503 (section 3.6) before initialization.
 | Worker not initialized | 503 |
 
 - **Side effects:** None.
-- **Security:** No write secret. Remote viewers with the token MAY call this route (section 3.5).
-- **Example:** `curl "$WORKER/api/observations?project=demo&limit=5"`.
+- **Security:** Needs the install secret to read. Remote viewers with the token MAY call this route (section 3.5).
+- **Example:** `memcurl "$WORKER/api/observations?project=demo&limit=5"`.
 - **Related:** 6.4, 6.12.
 
 ### 6.2 GET /api/summaries
@@ -894,8 +896,8 @@ All routes in this section fail with 503 (section 3.6) before initialization.
 | Worker not initialized | 503 |
 
 - **Side effects:** None.
-- **Security:** No write secret.
-- **Example:** `curl "$WORKER/api/summaries?limit=3"`.
+- **Security:** Needs the install secret to read.
+- **Example:** `memcurl "$WORKER/api/summaries?limit=3"`.
 - **Related:** 6.7, 6.13.
 
 ### 6.3 GET /api/prompts
@@ -916,8 +918,8 @@ All routes in this section fail with 503 (section 3.6) before initialization.
 | Worker not initialized | 503 |
 
 - **Side effects:** None.
-- **Security:** No write secret.
-- **Example:** `curl "$WORKER/api/prompts?limit=3"`.
+- **Security:** Needs the install secret to read.
+- **Example:** `memcurl "$WORKER/api/prompts?limit=3"`.
 - **Related:** 6.11, 6.14.
 
 ### 6.4 GET /api/observation/:id
@@ -943,8 +945,8 @@ All routes in this section fail with 503 (section 3.6) before initialization.
 | Row missing | 404 `Observation #N not found` |
 
 - **Side effects:** None.
-- **Security:** No write secret.
-- **Example:** `curl $WORKER/api/observation/42`.
+- **Security:** Needs the install secret to read.
+- **Example:** `memcurl $WORKER/api/observation/42`.
 - **Related:** 6.1, 6.6.
 
 ### 6.5 GET /api/observations/by-file
@@ -972,8 +974,8 @@ All routes in this section fail with 503 (section 3.6) before initialization.
 | No `path` | 400 `path query parameter is required` |
 
 - **Side effects:** None.
-- **Security:** No write secret. The file-read hook calls this route.
-- **Example:** `curl "$WORKER/api/observations/by-file?path=src/a.ts"`.
+- **Security:** Needs the install secret to read. The file-read hook calls this route.
+- **Example:** `memcurl "$WORKER/api/observations/by-file?path=src/a.ts"`.
 - **Related:** 8.5.
 
 ### 6.6 POST /api/observations/batch
@@ -1005,7 +1007,7 @@ All routes in this section fail with 503 (section 3.6) before initialization.
 
 - **Side effects:** None.
 - **Security:** Write secret required, although the route only reads.
-- **Example:** `curl -X POST -H "X-Memindex-Secret: $SECRET" -H "Content-Type: application/json" -d '{"ids":[1,2]}' $WORKER/api/observations/batch`.
+- **Example:** `memcurl -X POST -H "Content-Type: application/json" -d '{"ids":[1,2]}' $WORKER/api/observations/batch`.
 - **Related:** 6.4.
 
 ### 6.7 GET /api/session/:id
@@ -1031,8 +1033,8 @@ All routes in this section fail with 503 (section 3.6) before initialization.
 | Row missing | 404 `Session #N not found` |
 
 - **Side effects:** None.
-- **Security:** No write secret.
-- **Example:** `curl $WORKER/api/session/7`.
+- **Security:** Needs the install secret to read.
+- **Example:** `memcurl $WORKER/api/session/7`.
 - **Related:** 6.2.
 
 ### 6.8 POST /api/sdk-sessions/batch
@@ -1060,7 +1062,7 @@ All routes in this section fail with 503 (section 3.6) before initialization.
 
 - **Side effects:** None.
 - **Security:** Write secret required, although the route only reads.
-- **Example:** `curl -X POST -H "X-Memindex-Secret: $SECRET" -H "Content-Type: application/json" -d '{"memorySessionIds":["m1"]}' $WORKER/api/sdk-sessions/batch`.
+- **Example:** `memcurl -X POST -H "Content-Type: application/json" -d '{"memorySessionIds":["m1"]}' $WORKER/api/sdk-sessions/batch`.
 - **Related:** 6.17.
 
 ### 6.9 GET /api/tool-uses
@@ -1094,8 +1096,8 @@ All routes in this section fail with 503 (section 3.6) before initialization.
 | Worker not initialized | 503 |
 
 - **Side effects:** None.
-- **Security:** No write secret.
-- **Example:** `curl "$WORKER/api/tool-uses?tool_name=Bash&limit=10"`.
+- **Security:** Needs the install secret to read.
+- **Example:** `memcurl "$WORKER/api/tool-uses?tool_name=Bash&limit=10"`.
 - **Related:** 6.10.
 
 ### 6.10 POST /api/tool-uses/batch
@@ -1125,7 +1127,7 @@ All routes in this section fail with 503 (section 3.6) before initialization.
 
 - **Side effects:** None.
 - **Security:** Write secret required. The rows MAY hold sensitive tool input and output.
-- **Example:** `curl -X POST -H "X-Memindex-Secret: $SECRET" -H "Content-Type: application/json" -d '{"ids":[1]}' $WORKER/api/tool-uses/batch`.
+- **Example:** `memcurl -X POST -H "Content-Type: application/json" -d '{"ids":[1]}' $WORKER/api/tool-uses/batch`.
 - **Related:** 6.9.
 
 ### 6.11 GET /api/prompt/:id
@@ -1149,8 +1151,8 @@ All routes in this section fail with 503 (section 3.6) before initialization.
 | Row missing | 404 `Prompt #N not found` |
 
 - **Side effects:** None.
-- **Security:** No write secret.
-- **Example:** `curl $WORKER/api/prompt/5`.
+- **Security:** Needs the install secret to read.
+- **Example:** `memcurl $WORKER/api/prompt/5`.
 - **Related:** 6.3.
 
 ### 6.12 DELETE /api/observation/:id
@@ -1181,7 +1183,7 @@ All routes in this section fail with 503 (section 3.6) before initialization.
 
 - **Side effects:** A SQLite delete. The handler does not call Chroma. The vector entry stays until the next sync.
 - **Security:** Write secret required.
-- **Example:** `curl -X DELETE -H "X-Memindex-Secret: $SECRET" $WORKER/api/observation/42`.
+- **Example:** `memcurl -X DELETE $WORKER/api/observation/42`.
 - **Related:** 6.13, 6.14.
 
 ### 6.13 DELETE /api/summary/:id
@@ -1195,7 +1197,7 @@ All routes in this section fail with 503 (section 3.6) before initialization.
 - **Errors:** The same as 6.12, with `summary #N not found`.
 - **Side effects:** A SQLite delete, a context invalidation and the SSE event `item_deleted`. No Chroma call.
 - **Security:** Write secret required.
-- **Example:** `curl -X DELETE -H "X-Memindex-Secret: $SECRET" $WORKER/api/summary/7`.
+- **Example:** `memcurl -X DELETE $WORKER/api/summary/7`.
 - **Related:** 6.12, 6.14.
 
 ### 6.14 DELETE /api/prompt/:id
@@ -1209,7 +1211,7 @@ All routes in this section fail with 503 (section 3.6) before initialization.
 - **Errors:** The same as 6.12, with `prompt #N not found`.
 - **Side effects:** A SQLite delete, a context invalidation and the SSE event `item_deleted`. No Chroma call.
 - **Security:** Write secret required.
-- **Example:** `curl -X DELETE -H "X-Memindex-Secret: $SECRET" $WORKER/api/prompt/5`.
+- **Example:** `memcurl -X DELETE $WORKER/api/prompt/5`.
 - **Related:** 6.12, 6.13.
 
 ### 6.15 GET /api/projects
@@ -1233,8 +1235,8 @@ All routes in this section fail with 503 (section 3.6) before initialization.
 | Worker not initialized | 503 |
 
 - **Side effects:** None.
-- **Security:** No write secret.
-- **Example:** `curl $WORKER/api/projects`.
+- **Security:** Needs the install secret to read.
+- **Example:** `memcurl $WORKER/api/projects`.
 - **Related:** 6.16.
 
 ### 6.16 POST /api/projects/merge
@@ -1266,7 +1268,7 @@ All routes in this section fail with 503 (section 3.6) before initialization.
 
 - **Side effects:** SQLite updates and Chroma metadata updates.
 - **Security:** Loopback only. Write secret required.
-- **Example:** `curl -X POST -H "X-Memindex-Secret: $SECRET" -H "Content-Type: application/json" -d '{"from":"old","into":"new","dryRun":true}' $WORKER/api/projects/merge`.
+- **Example:** `memcurl -X POST -H "Content-Type: application/json" -d '{"from":"old","into":"new","dryRun":true}' $WORKER/api/projects/merge`.
 - **Related:** 6.15.
 
 ### 6.17 GET /api/sessions
@@ -1293,8 +1295,8 @@ All routes in this section fail with 503 (section 3.6) before initialization.
 | Worker not initialized | 503 |
 
 - **Side effects:** None.
-- **Security:** No write secret.
-- **Example:** `curl "$WORKER/api/sessions?limit=10"`.
+- **Security:** Needs the install secret to read.
+- **Example:** `memcurl "$WORKER/api/sessions?limit=10"`.
 - **Related:** 6.18.
 
 ### 6.18 DELETE /api/sessions/:platformSource/:contentSessionId
@@ -1326,7 +1328,7 @@ All routes in this section fail with 503 (section 3.6) before initialization.
 
 - **Side effects:** Rows removed in SQLite.
 - **Security:** Write secret required.
-- **Example:** `curl -X DELETE -H "X-Memindex-Secret: $SECRET" $WORKER/api/sessions/claude/s1`.
+- **Example:** `memcurl -X DELETE $WORKER/api/sessions/claude/s1`.
 - **Related:** 5.4, 6.17.
 
 ### 6.19 GET /api/advisor-calls
@@ -1353,8 +1355,8 @@ All routes in this section fail with 503 (section 3.6) before initialization.
 | Worker not initialized | 503 |
 
 - **Side effects:** None.
-- **Security:** No write secret.
-- **Example:** `curl "$WORKER/api/advisor-calls?limit=5"`.
+- **Security:** Needs the install secret to read.
+- **Example:** `memcurl "$WORKER/api/advisor-calls?limit=5"`.
 - **Related:** 5.8, 6.20.
 
 ### 6.20 GET /api/advisor-call/:id
@@ -1378,8 +1380,8 @@ All routes in this section fail with 503 (section 3.6) before initialization.
 | Row missing | 404 `Advisor call #N not found` |
 
 - **Side effects:** None.
-- **Security:** No write secret.
-- **Example:** `curl $WORKER/api/advisor-call/3`.
+- **Security:** Needs the install secret to read.
+- **Example:** `memcurl $WORKER/api/advisor-call/3`.
 - **Related:** 6.19.
 
 ## 7. Memory, import and work state
@@ -1418,7 +1420,7 @@ The schema is strict. An unknown field causes a validation error.
 
 - **Side effects:** An observation row and a Chroma entry. SSE event `new_observation`.
 - **Security:** Write secret required.
-- **Example:** `curl -X POST -H "X-Memindex-Secret: $SECRET" -H "Content-Type: application/json" -d '{"text":"Use port 38700.","project":"demo"}' $WORKER/api/memory/save`.
+- **Example:** `memcurl -X POST -H "Content-Type: application/json" -d '{"text":"Use port 38700.","project":"demo"}' $WORKER/api/memory/save`.
 - **Related:** 7.2.
 
 ### 7.2 POST /api/memory/ingest
@@ -1449,7 +1451,7 @@ The schema is strict. An unknown field causes a validation error.
 
 - **Side effects:** Observation rows. The worker reads files outside the data folder.
 - **Security:** Write secret required.
-- **Example:** `curl -X POST -H "X-Memindex-Secret: $SECRET" -H "Content-Type: application/json" -d '{"all":true}' $WORKER/api/memory/ingest`.
+- **Example:** `memcurl -X POST -H "Content-Type: application/json" -d '{"all":true}' $WORKER/api/memory/ingest`.
 - **Related:** 7.1.
 
 ### 7.3 POST /api/import
@@ -1483,7 +1485,7 @@ The body limit is 5 MB.
 
 - **Side effects:** Rows in SQLite and entries in Chroma.
 - **Security:** Write secret required.
-- **Example:** `curl -X POST -H "X-Memindex-Secret: $SECRET" -H "Content-Type: application/json" -d '{"observations":[]}' $WORKER/api/import`.
+- **Example:** `memcurl -X POST -H "Content-Type: application/json" -d '{"observations":[]}' $WORKER/api/import`.
 - **Related:** 7.4, 7.5.
 
 ### 7.4 GET /api/export
@@ -1508,8 +1510,8 @@ The body limit is 5 MB.
 | Export source error | 422 `{"error"}` |
 
 - **Side effects:** None.
-- **Security:** No write secret. The export holds all stored text for the scope.
-- **Example:** `curl -o all.memindex.jsonl "$WORKER/api/export?project=demo"`.
+- **Security:** Needs the install secret to read. The export holds all stored text for the scope.
+- **Example:** `memcurl -o all.memindex.jsonl "$WORKER/api/export?project=demo"`.
 - **Related:** 7.3.
 
 ### 7.5 POST /api/memory/import-existing
@@ -1541,7 +1543,7 @@ The body limit is 5 MB.
 
 - **Side effects:** A backup file, database writes and Chroma writes.
 - **Security:** Loopback only. Write secret required.
-- **Example:** `curl -X POST -H "X-Memindex-Secret: $SECRET" -H "Content-Type: application/json" -d '{"from":"/path/to/memory.db","dryRun":true}' $WORKER/api/memory/import-existing`.
+- **Example:** `memcurl -X POST -H "Content-Type: application/json" -d '{"from":"/path/to/memory.db","dryRun":true}' $WORKER/api/memory/import-existing`.
 - **Related:** 7.3.
 
 ### 7.6 POST /api/work-state/entries
@@ -1571,7 +1573,7 @@ The body limit is 5 MB.
 
 - **Side effects:** A row in the work state table.
 - **Security:** Write secret required.
-- **Example:** `curl -X POST -H "X-Memindex-Secret: $SECRET" -H "Content-Type: application/json" -d '{"cwd":"/work/demo","list":"todo","fields":{"task":"fix","status":"doing"}}' $WORKER/api/work-state/entries`.
+- **Example:** `memcurl -X POST -H "Content-Type: application/json" -d '{"cwd":"/work/demo","list":"todo","fields":{"task":"fix","status":"doing"}}' $WORKER/api/work-state/entries`.
 - **Related:** 7.7.
 
 ### 7.7 GET /api/work-state
@@ -1598,8 +1600,8 @@ The body limit is 5 MB.
 | `cwd` missing | 400 `cwd is required` |
 
 - **Side effects:** None.
-- **Security:** No write secret.
-- **Example:** `curl "$WORKER/api/work-state?cwd=/work/demo"`.
+- **Security:** Needs the install secret to read.
+- **Example:** `memcurl "$WORKER/api/work-state?cwd=/work/demo"`.
 - **Related:** 7.6.
 
 ## 8. Search, timeline and context
@@ -1644,8 +1646,8 @@ Shared search parameters:
 | Bad `projects` | 400 `INVALID_PROJECTS` |
 
 - **Side effects:** None.
-- **Security:** No write secret.
-- **Example:** `curl "$WORKER/api/search?query=auth&format=json"`.
+- **Security:** Needs the install secret to read.
+- **Example:** `memcurl "$WORKER/api/search?query=auth&format=json"`.
 - **Related:** 8.2, 8.4.
 
 ### 8.2 POST /api/mem-search
@@ -1684,7 +1686,7 @@ Shared search parameters:
 
 - **Side effects:** The worker stores the continuation in memory for 15 minutes.
 - **Security:** Write secret required, although the route only reads.
-- **Example:** `curl -X POST -H "X-Memindex-Secret: $SECRET" -H "Content-Type: application/json" -d '{"query":"auth bug","mode":"auto"}' $WORKER/api/mem-search`.
+- **Example:** `memcurl -X POST -H "Content-Type: application/json" -d '{"query":"auth bug","mode":"auto"}' $WORKER/api/mem-search`.
 - **Related:** 8.1, 8.3.
 
 ### 8.3 GET /api/timeline
@@ -1714,8 +1716,8 @@ Shared search parameters:
 | Any error | HTTP 200 `{"content":[…],"isError":true}` |
 
 - **Side effects:** None.
-- **Security:** No write secret.
-- **Example:** `curl "$WORKER/api/timeline?anchor=42&depth_before=3&depth_after=3"`.
+- **Security:** Needs the install secret to read.
+- **Example:** `memcurl "$WORKER/api/timeline?anchor=42&depth_before=3&depth_after=3"`.
 - **Related:** 8.11.
 
 ### 8.4 GET /api/search/observations
@@ -1734,8 +1736,8 @@ Shared search parameters:
 | Request invalid | 400 |
 
 - **Side effects:** None.
-- **Security:** No write secret.
-- **Example:** `curl "$WORKER/api/search/observations?query=cache"`.
+- **Security:** Needs the install secret to read.
+- **Example:** `memcurl "$WORKER/api/search/observations?query=cache"`.
 - **Related:** 8.1.
 
 ### 8.5 GET /api/search/by-file
@@ -1754,8 +1756,8 @@ Shared search parameters:
 | Request invalid | 400 |
 
 - **Side effects:** None.
-- **Security:** No write secret.
-- **Example:** `curl "$WORKER/api/search/by-file?filePath=src/a.ts"`.
+- **Security:** Needs the install secret to read.
+- **Example:** `memcurl "$WORKER/api/search/by-file?filePath=src/a.ts"`.
 - **Related:** 6.5.
 
 ### 8.6 GET /api/context/recent
@@ -1780,8 +1782,8 @@ Shared search parameters:
 | Worker not initialized | 503 |
 
 - **Side effects:** None.
-- **Security:** No write secret.
-- **Example:** `curl "$WORKER/api/context/recent?project=demo"`.
+- **Security:** Needs the install secret to read.
+- **Example:** `memcurl "$WORKER/api/context/recent?project=demo"`.
 - **Related:** 8.8.
 
 ### 8.7 GET /api/context/preview
@@ -1805,8 +1807,8 @@ Shared search parameters:
 | `project` missing | 400 `Project parameter is required` |
 
 - **Side effects:** None.
-- **Security:** No write secret.
-- **Example:** `curl "$WORKER/api/context/preview?project=demo"`.
+- **Security:** Needs the install secret to read.
+- **Example:** `memcurl "$WORKER/api/context/preview?project=demo"`.
 - **Related:** 8.8.
 
 ### 8.8 GET /api/context/inject
@@ -1840,8 +1842,8 @@ Shared search parameters:
 | Before initialization | 200 `{"content":[{"type":"text","text":""}]}` |
 
 - **Side effects:** An entry in the context cache.
-- **Security:** No write secret.
-- **Example:** `curl "$WORKER/api/context/inject?projects=demo&cwd=/work/demo"`.
+- **Security:** Needs the install secret to read.
+- **Example:** `memcurl "$WORKER/api/context/inject?projects=demo&cwd=/work/demo"`.
 - **Related:** 8.6, 8.7.
 
 ### 8.9 POST /api/context/semantic
@@ -1872,7 +1874,7 @@ Shared search parameters:
 
 - **Side effects:** None.
 - **Security:** Write secret required, although the route only reads.
-- **Example:** `curl -X POST -H "X-Memindex-Secret: $SECRET" -H "Content-Type: application/json" -d '{"q":"how did we fix the login redirect loop","project":"demo"}' $WORKER/api/context/semantic`.
+- **Example:** `memcurl -X POST -H "Content-Type: application/json" -d '{"q":"how did we fix the login redirect loop","project":"demo"}' $WORKER/api/context/semantic`.
 - **Related:** 8.8.
 
 ### 8.10 GET /api/onboarding/explainer
@@ -1891,8 +1893,8 @@ Shared search parameters:
 | File missing | 404 `{"error":"Onboarding explainer not available"}` |
 
 - **Side effects:** None.
-- **Security:** No write secret.
-- **Example:** `curl $WORKER/api/onboarding/explainer`.
+- **Security:** Needs the install secret to read.
+- **Example:** `memcurl $WORKER/api/onboarding/explainer`.
 - **Related:** 8.8.
 
 ### 8.11 GET /api/timeline/by-query
@@ -1922,8 +1924,8 @@ Shared search parameters:
 | Request invalid | 400 |
 
 - **Side effects:** None.
-- **Security:** No write secret.
-- **Example:** `curl "$WORKER/api/timeline/by-query?query=login&mode=interactive"`.
+- **Security:** Needs the install secret to read.
+- **Example:** `memcurl "$WORKER/api/timeline/by-query?query=login&mode=interactive"`.
 - **Related:** 8.3.
 
 ## 9. Corpus
@@ -1968,7 +1970,7 @@ A missing corpus returns 404 `{"error":"Corpus \"x\" not found","fix","available
 
 - **Side effects:** A corpus file.
 - **Security:** Write secret required.
-- **Example:** `curl -X POST -H "X-Memindex-Secret: $SECRET" -H "Content-Type: application/json" -d '{"name":"auth","query":"login"}' $WORKER/api/corpus`.
+- **Example:** `memcurl -X POST -H "Content-Type: application/json" -d '{"name":"auth","query":"login"}' $WORKER/api/corpus`.
 - **Related:** 9.5, 9.6.
 
 ### 9.2 GET /api/corpus
@@ -1987,8 +1989,8 @@ A missing corpus returns 404 `{"error":"Corpus \"x\" not found","fix","available
 | None | None. |
 
 - **Side effects:** None.
-- **Security:** No write secret.
-- **Example:** `curl $WORKER/api/corpus`.
+- **Security:** Needs the install secret to read.
+- **Example:** `memcurl $WORKER/api/corpus`.
 - **Related:** 9.3.
 
 ### 9.3 GET /api/corpus/:name
@@ -2012,8 +2014,8 @@ A missing corpus returns 404 `{"error":"Corpus \"x\" not found","fix","available
 | Corpus missing | 404 (section 9 introduction) |
 
 - **Side effects:** None.
-- **Security:** No write secret.
-- **Example:** `curl $WORKER/api/corpus/auth`.
+- **Security:** Needs the install secret to read.
+- **Example:** `memcurl $WORKER/api/corpus/auth`.
 - **Related:** 9.1, 9.4.
 
 ### 9.4 DELETE /api/corpus/:name
@@ -2039,7 +2041,7 @@ A missing corpus returns 404 `{"error":"Corpus \"x\" not found","fix","available
 
 - **Side effects:** The corpus file is removed.
 - **Security:** Write secret required.
-- **Example:** `curl -X DELETE -H "X-Memindex-Secret: $SECRET" $WORKER/api/corpus/auth`.
+- **Example:** `memcurl -X DELETE $WORKER/api/corpus/auth`.
 - **Related:** 9.1.
 
 ### 9.5 POST /api/corpus/:name/rebuild
@@ -2068,7 +2070,7 @@ A missing corpus returns 404 `{"error":"Corpus \"x\" not found","fix","available
 
 - **Side effects:** The corpus file changes.
 - **Security:** Write secret required.
-- **Example:** `curl -X POST -H "X-Memindex-Secret: $SECRET" -H "Content-Type: application/json" -d '{"force":true}' $WORKER/api/corpus/auth/rebuild`.
+- **Example:** `memcurl -X POST -H "Content-Type: application/json" -d '{"force":true}' $WORKER/api/corpus/auth/rebuild`.
 - **Related:** 9.6, 9.7.
 
 ### 9.6 POST /api/corpus/:name/prime
@@ -2095,7 +2097,7 @@ A missing corpus returns 404 `{"error":"Corpus \"x\" not found","fix","available
 
 - **Side effects:** A model call. The corpus file changes.
 - **Security:** Write secret required. The route sends corpus text to the configured model provider.
-- **Example:** `curl -X POST -H "X-Memindex-Secret: $SECRET" $WORKER/api/corpus/auth/prime`.
+- **Example:** `memcurl -X POST $WORKER/api/corpus/auth/prime`.
 - **Related:** 9.7, 9.8.
 
 ### 9.7 POST /api/corpus/:name/reprime
@@ -2122,7 +2124,7 @@ A missing corpus returns 404 `{"error":"Corpus \"x\" not found","fix","available
 
 - **Side effects:** A model call. The corpus file changes.
 - **Security:** Write secret required. The route sends corpus text to the configured model provider.
-- **Example:** `curl -X POST -H "X-Memindex-Secret: $SECRET" $WORKER/api/corpus/auth/reprime`.
+- **Example:** `memcurl -X POST $WORKER/api/corpus/auth/reprime`.
 - **Related:** 9.6.
 
 ### 9.8 POST /api/corpus/:name/query
@@ -2152,7 +2154,7 @@ A missing corpus returns 404 `{"error":"Corpus \"x\" not found","fix","available
 
 - **Side effects:** A model call.
 - **Security:** Write secret required, although the route reads.
-- **Example:** `curl -X POST -H "X-Memindex-Secret: $SECRET" -H "Content-Type: application/json" -d '{"question":"What changed in auth?"}' $WORKER/api/corpus/auth/query`.
+- **Example:** `memcurl -X POST -H "Content-Type: application/json" -d '{"question":"What changed in auth?"}' $WORKER/api/corpus/auth/query`.
 - **Related:** 9.6.
 
 ## 10. Settings and integration
@@ -2174,8 +2176,8 @@ A missing corpus returns 404 `{"error":"Corpus \"x\" not found","fix","available
 | Settings file corrupt | 500 |
 
 - **Side effects:** The first call creates `settings.json`.
-- **Security:** No write secret. Secrets are masked in the response.
-- **Example:** `curl $WORKER/api/settings`.
+- **Security:** Needs the install secret to read. Secrets are masked in the response.
+- **Example:** `memcurl $WORKER/api/settings`.
 - **Related:** 10.2. The full key list is in [settings.md](settings.md).
 
 ### 10.2 POST /api/settings
@@ -2232,7 +2234,7 @@ The keys `CLAUDE_CODE_PATH`, `MEMINDEX_CODEX_PATH` and `MEMINDEX_CHROMA_UVX_PATH
 
 **CAUTION:** A change to `WORKER_HOST` or `WORKER_PORT` applies after the next worker start.
 
-- **Example:** `curl -X POST -H "X-Memindex-Secret: $SECRET" -H "Content-Type: application/json" -d '{"MEMINDEX_LOG_LEVEL":"DEBUG"}' $WORKER/api/settings`.
+- **Example:** `memcurl -X POST -H "Content-Type: application/json" -d '{"MEMINDEX_LOG_LEVEL":"DEBUG"}' $WORKER/api/settings`.
 - **Related:** 10.1.
 
 ### 10.3 GET /api/settings/dependency-health
@@ -2251,8 +2253,8 @@ The keys `CLAUDE_CODE_PATH`, `MEMINDEX_CODEX_PATH` and `MEMINDEX_CHROMA_UVX_PATH
 | None | None. |
 
 - **Side effects:** None.
-- **Security:** No write secret. Exempt from the initialization gate.
-- **Example:** `curl $WORKER/api/settings/dependency-health`.
+- **Security:** Needs the install secret to read. Exempt from the initialization gate.
+- **Example:** `memcurl $WORKER/api/settings/dependency-health`.
 - **Related:** 4.2, 4.11.
 
 ### 10.4 GET /api/mcp/status
@@ -2271,8 +2273,8 @@ The keys `CLAUDE_CODE_PATH`, `MEMINDEX_CODEX_PATH` and `MEMINDEX_CHROMA_UVX_PATH
 | None | None. |
 
 - **Side effects:** None.
-- **Security:** No write secret.
-- **Example:** `curl $WORKER/api/mcp/status`.
+- **Security:** Needs the install secret to read.
+- **Example:** `memcurl $WORKER/api/mcp/status`.
 - **Related:** 10.5.
 
 ### 10.5 POST /api/mcp/toggle
@@ -2299,7 +2301,7 @@ The keys `CLAUDE_CODE_PATH`, `MEMINDEX_CODEX_PATH` and `MEMINDEX_CHROMA_UVX_PATH
 
 - **Side effects:** A file rename in the plugin folder.
 - **Security:** Write secret required.
-- **Example:** `curl -X POST -H "X-Memindex-Secret: $SECRET" -H "Content-Type: application/json" -d '{"enabled":false}' $WORKER/api/mcp/toggle`.
+- **Example:** `memcurl -X POST -H "Content-Type: application/json" -d '{"enabled":false}' $WORKER/api/mcp/toggle`.
 - **Related:** 10.4.
 
 ## 11. Deduplication
@@ -2329,8 +2331,8 @@ The dedup routes work only when `MEMINDEX_DEDUP_ENABLED` is `true`. The default 
 | `status` not in the list | 400 |
 
 - **Side effects:** None.
-- **Security:** No write secret.
-- **Example:** `curl "$WORKER/api/dedup/candidates?status=pending"`.
+- **Security:** Needs the install secret to read.
+- **Example:** `memcurl "$WORKER/api/dedup/candidates?status=pending"`.
 - **Related:** 11.2, 11.3.
 
 ### 11.2 POST /api/dedup/candidates/:id/resolve
@@ -2360,7 +2362,7 @@ The dedup routes work only when `MEMINDEX_DEDUP_ENABLED` is `true`. The default 
 
 - **Side effects:** A status update in SQLite.
 - **Security:** Write secret required.
-- **Example:** `curl -X POST -H "X-Memindex-Secret: $SECRET" -H "Content-Type: application/json" -d '{"status":"distinct"}' $WORKER/api/dedup/candidates/4/resolve`.
+- **Example:** `memcurl -X POST -H "Content-Type: application/json" -d '{"status":"distinct"}' $WORKER/api/dedup/candidates/4/resolve`.
 - **Related:** 11.1.
 
 ### 11.3 POST /api/dedup/scan
@@ -2383,7 +2385,7 @@ The dedup routes work only when `MEMINDEX_DEDUP_ENABLED` is `true`. The default 
 
 - **Side effects:** Rows added to the candidate table.
 - **Security:** Write secret required.
-- **Example:** `curl -X POST -H "X-Memindex-Secret: $SECRET" $WORKER/api/dedup/scan`.
+- **Example:** `memcurl -X POST $WORKER/api/dedup/scan`.
 - **Related:** 11.1.
 
 ## 12. Viewer and streams
@@ -2404,7 +2406,7 @@ The dedup routes work only when `MEMINDEX_DEDUP_ENABLED` is `true`. The default 
 | Page file missing | Error response |
 
 - **Side effects:** None.
-- **Security:** No write secret.
+- **Security:** Needs the install secret to read.
 - **Example:** Open `$WORKER/` in a browser.
 - **Related:** 12.2, 12.4.
 
@@ -2424,7 +2426,7 @@ The dedup routes work only when `MEMINDEX_DEDUP_ENABLED` is `true`. The default 
 | Remote client without token | 401 (section 3.5) |
 
 - **Side effects:** None.
-- **Security:** No write secret. Remote clients need `MEMINDEX_TV_TOKEN`.
+- **Security:** Needs the install secret to read. Remote clients need `MEMINDEX_TV_TOKEN`.
 - **Example:** Open `$WORKER/tv`.
 - **Related:** 12.4.
 
@@ -2466,8 +2468,8 @@ The dedup routes work only when `MEMINDEX_DEDUP_ENABLED` is `true`. The default 
 | Database not ready | 503 `{"error":"Service initializing"}` |
 
 - **Side effects:** The worker holds one connection per client. `GET /api/stats` counts them in `sseClients`.
-- **Security:** No write secret. Remote clients need `MEMINDEX_TV_TOKEN`.
-- **Example:** `curl -N $WORKER/stream`.
+- **Security:** Needs the install secret to read. Remote clients need `MEMINDEX_TV_TOKEN`.
+- **Example:** `memcurl -N $WORKER/stream`.
 - **Related:** 12.2, 4.12.
 
 ## 14. Pins and branch tags
@@ -2506,7 +2508,7 @@ The schema is strict. An unknown field causes a validation error.
 
 - **Side effects:** One row in `memory_pins`.
 - **Security:** Write secret required.
-- **Example:** `curl -X POST -H "X-Memindex-Secret: $SECRET" -H "Content-Type: application/json" -d '{"observationId":411,"branch":"feature/payment","why":"Rounding bugs in v1"}' $WORKER/api/pins`.
+- **Example:** `memcurl -X POST -H "Content-Type: application/json" -d '{"observationId":411,"branch":"feature/payment","why":"Rounding bugs in v1"}' $WORKER/api/pins`.
 - **Related:** 14.2, 14.3.
 
 ### 14.2 DELETE /api/pins/:observationId
@@ -2535,7 +2537,7 @@ The schema is strict. An unknown field causes a validation error.
 
 - **Side effects:** Rows removed from `memory_pins`.
 - **Security:** Write secret required.
-- **Example:** `curl -X DELETE -H "X-Memindex-Secret: $SECRET" "$WORKER/api/pins/411?branch=feature/payment"`.
+- **Example:** `memcurl -X DELETE "$WORKER/api/pins/411?branch=feature/payment"`.
 - **Related:** 14.1.
 
 ### 14.3 GET /api/pins
@@ -2558,8 +2560,8 @@ The schema is strict. An unknown field causes a validation error.
 | No project | 400 |
 
 - **Side effects:** None.
-- **Security:** No write secret.
-- **Example:** `curl "$WORKER/api/pins?project=shop&branch=feature/payment"`.
+- **Security:** Needs the install secret to read.
+- **Example:** `memcurl "$WORKER/api/pins?project=shop&branch=feature/payment"`.
 - **Related:** 14.1.
 
 ### 14.4 POST /api/pins/unpromote
@@ -2589,14 +2591,14 @@ The schema is strict. An unknown field causes a validation error.
 - **Errors:** None specific.
 - **Side effects:** Sets the `branch` column on untagged notes.
 - **Security:** Write secret required.
-- **Example:** `curl -X POST -H "X-Memindex-Secret: $SECRET" $WORKER/api/branches/backfill`.
+- **Example:** `memcurl -X POST $WORKER/api/branches/backfill`.
 - **Related:** 14.1.
 
 ## 13. Source
 
 This document was written from these repository paths.
 
-- Section 3: `src/services/worker/http/worker-write-auth.ts`, `src/services/worker/http/middleware.ts`, `src/services/worker/http/BaseRouteHandler.ts`, `src/services/worker/http/middleware/validateBody.ts`, `src/services/server/Server.ts`, `src/services/server/ErrorHandler.ts`, `src/services/server/init-phase.ts`, `src/shared/worker-auth.ts`, `src/shared/platform-source.ts`, `src/shared/date-bounds.ts`, `src/shared/paths.ts`, `src/services/worker-service.ts`.
+- Section 3: `src/services/worker/http/worker-access-auth.ts`, `src/services/worker/http/middleware.ts`, `src/services/worker/http/BaseRouteHandler.ts`, `src/services/worker/http/middleware/validateBody.ts`, `src/services/server/Server.ts`, `src/services/server/ErrorHandler.ts`, `src/services/server/init-phase.ts`, `src/shared/worker-auth.ts`, `src/shared/platform-source.ts`, `src/shared/date-bounds.ts`, `src/shared/paths.ts`, `src/services/worker-service.ts`.
 - Section 4: `src/services/server/Server.ts`, `src/services/worker/http/routes/ChromaRoutes.ts`, `src/services/worker/http/routes/LogsRoutes.ts`, `src/services/worker/http/routes/DataRoutes.ts`, `src/services/worker/http/routes/SessionRoutes.ts`, `src/shared/dependency-health.ts`.
 - Section 5: `src/services/worker/http/routes/SessionRoutes.ts`, `src/services/worker/http/routes/HookSpoolRoutes.ts`, `src/services/worker/http/routes/AdvisorRoutes.ts`, `src/services/worker/http/routes/BottleRoutes.ts`, `src/services/worker/http/shared.ts`, `src/shared/hook-spool.ts`, `src/shared/bottle-files.ts`, `src/services/endless/BottleService.ts`.
 - Section 6: `src/services/worker/http/routes/DataRoutes.ts`, `src/services/worker/http/routes/AdvisorRoutes.ts`, `src/services/worker/PaginationHelper.ts`, `src/services/sqlite/SessionStore.ts`, `src/services/sqlite/tool-uses.ts`, `src/services/infrastructure/ProjectMerge.ts`.

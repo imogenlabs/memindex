@@ -108,7 +108,14 @@ else
   kill $MOCK_PID 2>/dev/null || true
 fi
 
-SSE_TEST=$(curl -s --max-time 2 http://localhost:38777/stream 2>/dev/null || true)
+# A real worker refuses /stream without the install secret; send it when there is one,
+# without putting it on the command line.
+SECRET_FILE="${MEMINDEX_DATA_DIR:-$HOME/.memindex}/worker-secret"
+if [ -r "$SECRET_FILE" ]; then
+  SSE_TEST=$(printf 'X-Memindex-Secret: %s\n' "$(cat "$SECRET_FILE")" | curl -s --max-time 2 -H @- http://localhost:38777/stream 2>/dev/null || true)
+else
+  SSE_TEST=$(curl -s --max-time 2 http://localhost:38777/stream 2>/dev/null || true)
+fi
 if echo "$SSE_TEST" | grep -q "connected"; then
   pass "SSE stream returns connected event"
 else

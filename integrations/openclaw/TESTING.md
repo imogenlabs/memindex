@@ -113,7 +113,7 @@ Verify it's running:
 curl -s http://localhost:38777/health
 # → {"status":"ok"}
 
-curl -s --max-time 3 http://localhost:38777/stream
+printf 'X-Memindex-Secret: %s\n' "$(cat ~/.memindex/worker-secret)" | curl -s --max-time 3 -H @- http://localhost:38777/stream
 # → data: {"type":"connected","message":"Mock worker SSE stream"}
 # → data: {"type":"new_observation","observation":{...}}
 ```

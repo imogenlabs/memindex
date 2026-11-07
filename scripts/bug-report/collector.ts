@@ -6,6 +6,7 @@ import * as os from "os";
 import { SettingsDefaultsManager } from "../../src/shared/SettingsDefaultsManager.js";
 import { DATA_DIR, USER_SETTINGS_PATH } from "../../src/shared/paths.js";
 import { formatHostForUrl } from "../../src/shared/worker-url.js";
+import { withWorkerAuth } from "../../src/shared/worker-auth.js";
 
 const execAsync = promisify(exec);
 
@@ -122,9 +123,9 @@ async function checkWorkerHealth(host: string, port: number): Promise<any> {
 
 async function getWorkerStats(host: string, port: number): Promise<any> {
   try {
-    const response = await fetch(`http://${formatHostForUrl(host)}:${port}/api/stats`, {
+    const response = await fetch(`http://${formatHostForUrl(host)}:${port}/api/stats`, withWorkerAuth({
       signal: AbortSignal.timeout(2000),
-    });
+    }));
     return await response.json();
   } catch (error) {
     return null;

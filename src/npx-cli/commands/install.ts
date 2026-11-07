@@ -1,4 +1,4 @@
-import { authenticatedViewerUrl, getOrCreateWorkerSecret } from '../../shared/worker-auth.js';
+import { authenticatedViewerUrl, getOrCreateWorkerSecret, withWorkerAuth } from '../../shared/worker-auth.js';
 import * as p from '@clack/prompts';
 import { styleText } from 'node:util';
 import { randomUUID } from 'crypto';
@@ -1955,9 +1955,9 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
     // can't answer yet, and the state is always visible via the cloud-sync skill.
     if (cloudSyncConfigured && workerReady) {
       try {
-        const syncResponse = await fetch(`http://${workerUrlHost}:${actualPort}/api/sync/status`, {
+        const syncResponse = await fetch(`http://${workerUrlHost}:${actualPort}/api/sync/status`, withWorkerAuth({
           signal: AbortSignal.timeout(3000),
-        });
+        }));
         if (syncResponse.ok) {
           const sync = await syncResponse.json() as { configured?: boolean };
           if (sync && sync.configured === false) {

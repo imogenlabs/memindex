@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { Observation, Summary, UserPrompt, StreamEvent, FeedItemType } from '../types';
 import { API_ENDPOINTS } from '../constants/api';
 import { TIMING } from '../constants/timing';
+import { openEventStream } from '../utils/event-stream';
 import { itemDeletedTarget } from '../utils/feed-deletion';
 import { removeSessionRows, sessionDeletedTarget, sessionRefOf, type SessionRef } from '../utils/sessions';
 
@@ -24,7 +25,7 @@ export function useSSE(handlers: StreamHandlers) {
   const [projects, setProjects] = useState<string[]>([]);
   const [isProcessing, setIsProcessing] = useState(false);
   const [queueDepth, setQueueDepth] = useState(0);
-  const eventSourceRef = useRef<EventSource | null>(null);
+  const streamRef = useRef<{ close: () => void } | null>(null);
   const reconnectTimeoutRef = useRef<NodeJS.Timeout | undefined>(undefined);
   const handlersRef = useRef(handlers);
   handlersRef.current = handlers;
@@ -56,33 +57,15 @@ export function useSSE(handlers: StreamHandlers) {
 
   useEffect(() => {
     const connect = () => {
-      if (eventSourceRef.current) {
-        eventSourceRef.current.close();
-      }
+      streamRef.current?.close();
 
-      const eventSource = new EventSource(API_ENDPOINTS.STREAM);
-      eventSourceRef.current = eventSource;
-
-      eventSource.onopen = () => {
-        console.log('[SSE] Connected');
-        if (reconnectTimeoutRef.current) {
-          clearTimeout(reconnectTimeoutRef.current);
+      const handleMessage = (raw: string) => {
+        let data: StreamEvent;
+        try {
+          data = JSON.parse(raw);
+        } catch {
+          return;
         }
-      };
-
-      eventSource.onerror = (error) => {
-        console.error('[SSE] Connection error:', error);
-        eventSource.close();
-
-        reconnectTimeoutRef.current = setTimeout(() => {
-          reconnectTimeoutRef.current = undefined;
-          console.log('[SSE] Attempting to reconnect...');
-          connect();
-        }, TIMING.SSE_RECONNECT_DELAY_MS);
-      };
-
-      eventSource.onmessage = (event) => {
-        const data: StreamEvent = JSON.parse(event.data);
 
         switch (data.type) {
           case 'initial_load':
@@ -140,14 +123,32 @@ export function useSSE(handlers: StreamHandlers) {
             break;
         }
       };
+
+      streamRef.current = openEventStream(API_ENDPOINTS.STREAM, {
+        onOpen: () => {
+          console.log('[SSE] Connected');
+          if (reconnectTimeoutRef.current) {
+            clearTimeout(reconnectTimeoutRef.current);
+          }
+        },
+        onMessage: handleMessage,
+        onRefused: () => console.error('[SSE] The worker refused the live stream; not retrying'),
+        onError: () => {
+          console.error('[SSE] Connection error');
+          streamRef.current?.close();
+          reconnectTimeoutRef.current = setTimeout(() => {
+            reconnectTimeoutRef.current = undefined;
+            console.log('[SSE] Attempting to reconnect...');
+            connect();
+          }, TIMING.SSE_RECONNECT_DELAY_MS);
+        },
+      });
     };
 
     connect();
 
     return () => {
-      if (eventSourceRef.current) {
-        eventSourceRef.current.close();
-      }
+      streamRef.current?.close();
       if (reconnectTimeoutRef.current) {
         clearTimeout(reconnectTimeoutRef.current);
       }

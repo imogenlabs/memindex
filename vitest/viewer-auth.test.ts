@@ -136,3 +136,86 @@ describe('viewer write authorization', () => {
     expect(options?.signal).toBeInstanceOf(AbortSignal);
   });
 });
+
+describe('viewer read authorization', () => {
+  async function installed(hash = `#worker-secret=${SECRET}`) {
+    browser(hash);
+    const original = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ ok: true }));
+    const events: string[] = [];
+    Object.assign(window as object, { fetch: original, dispatchEvent: (event: Event) => { events.push(event.type); return true; } });
+    const { installViewerFetchAuth, ACCESS_REFUSED_EVENT } = await import('../src/ui/viewer/utils/worker-auth');
+    installViewerFetchAuth();
+    return { original, events, refused: ACCESS_REFUSED_EVENT, send: (input: RequestInfo | URL, init?: RequestInit) => window.fetch(input, init) };
+  }
+
+  it('sends the secret on every read of the worker, including the live stream', async () => {
+    const { original, send } = await installed();
+    for (const path of ['/api/observations?limit=5', '/stream', '/v1/info']) await send(path);
+    for (const [, options] of original.mock.calls) {
+      expect(new Headers(options?.headers).get('X-Memindex-Secret')).toBe(SECRET);
+      expect(options?.redirect).toBe('error');
+    }
+    expect(original).toHaveBeenCalledTimes(3);
+  });
+
+  it('keeps the headers a caller already set', async () => {
+    const { original, send } = await installed();
+    await send('/api/search', { headers: { Accept: 'text/event-stream' } });
+    const headers = new Headers(original.mock.calls[0][1]?.headers);
+    expect(headers.get('Accept')).toBe('text/event-stream');
+    expect(headers.get('X-Memindex-Secret')).toBe(SECRET);
+  });
+
+  it('leaves other addresses alone, so the secret never leaves the worker', async () => {
+    const { original, send } = await installed();
+    await send('https://example.com/api/search');
+    await send('/assets/viewer.js');
+    for (const [, options] of original.mock.calls) expect(options).toBeUndefined();
+  });
+
+  it('tells the page when the worker refuses a read', async () => {
+    const { original, events, refused, send } = await installed('');
+    original.mockResolvedValue(new Response('no', { status: 401 }));
+    const response = await send('/api/observations');
+    expect(response.status).toBe(401);
+    expect(events).toEqual([refused]);
+    expect(new Headers(original.mock.calls[0][1]?.headers).get('X-Memindex-Secret')).toBeNull();
+  });
+});
+
+describe('viewer live stream', () => {
+  it('reads data lines from a fetch stream, across chunk boundaries', async () => {
+    const encoder = new TextEncoder();
+    const chunks = ['data: {"type":"a"}\n\nda', 'ta: {"type":"b"}\r\n\r\n: keep-alive\n\n'];
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(new ReadableStream({
+      start(controller) { for (const chunk of chunks) controller.enqueue(encoder.encode(chunk)); controller.close(); },
+    }))));
+    const { openEventStream } = await import('../src/ui/viewer/utils/event-stream');
+    const seen: string[] = [];
+    const ended = await new Promise<string>(resolve => {
+      openEventStream('/stream', { onOpen: () => seen.push('open'), onMessage: data => seen.push(data), onError: () => resolve('ended') });
+    });
+    expect(ended).toBe('ended');
+    expect(seen).toEqual(['open', '{"type":"a"}', '{"type":"b"}']);
+  });
+
+  it('reports a failed stream as an error, so the page retries', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('down', { status: 503 })));
+    const { openEventStream } = await import('../src/ui/viewer/utils/event-stream');
+    await new Promise<void>(resolve => {
+      openEventStream('/stream', { onOpen: () => { throw new Error('should not open'); }, onMessage: () => {}, onError: resolve });
+    });
+  });
+
+  it('reports a refused stream as refused, not as an error, so the page stops retrying', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('no', { status: 401 })));
+    const { openEventStream } = await import('../src/ui/viewer/utils/event-stream');
+    const outcome = await new Promise<string>(resolve => {
+      openEventStream('/stream', {
+        onOpen: () => resolve('opened'), onMessage: () => {}, onError: () => resolve('error'), onRefused: () => resolve('refused'),
+      });
+    });
+    expect(outcome).toBe('refused');
+  });
+});
+
