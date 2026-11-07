@@ -4,7 +4,7 @@ import { copyFileSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } fro
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { build } from 'esbuild';
+import { build } from '../helpers/esbuild-build';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { sanitizeEnv } from '../../src/supervisor/env-sanitizer.js';
@@ -19,6 +19,9 @@ interface FixtureOptions {
 }
 
 const repository = join(import.meta.dir, '../..');
+// A hung hook is abandoned after the MCP server's own 10 s startup limit, so this test spends 10 s
+// waiting by design. Give it that wait plus the 20 s every other test has.
+const HUNG_HOOK_TEST_LIMIT_MS = 30_000;
 let bundleRoot: string;
 beforeAll(async () => {
   bundleRoot = mkdtempSync(join(tmpdir(), 'memindex-grok-node-'));
@@ -35,7 +38,12 @@ beforeAll(async () => {
   // The MCP consumer is Node. A Bun runner would hide accidental transitive
   // SQLite imports, even when every protocol assertion happened to pass.
   expect(readFileSync(join(bundleRoot, 'mcp-server.cjs'), 'utf8')).not.toMatch(/require\(["']bun:/);
-});
+  // The first launch pays for loading Node and compiling the hook's TypeScript from a cold
+  // disk, which a busy runner stretches past a test's budget. Launch once untimed so each
+  // test measures only its own startup. A failure here is not the tests' business: each one
+  // reports its own.
+  await withMcp({ grok: true }, async client => { await client.listTools(); }).catch(() => {});
+}, 120_000);
 afterAll(() => { if (bundleRoot) removeTree(bundleRoot, tmpdir()); });
 
 async function withMcp(
@@ -169,6 +177,6 @@ describe('Grok --grok MCP startup context over stdio', () => {
         expect(client.getInstructions()).toBeUndefined();
         await expectSearchAvailable(client);
       });
-    }, 20_000);
+    }, hookFixture === 'hang' ? HUNG_HOOK_TEST_LIMIT_MS : 20_000);
   }
 });
