@@ -1,6 +1,6 @@
 import { closeSync, existsSync, fstatSync, openSync, readSync } from 'fs';
 import { logger } from '../utils/logger.js';
-import { SYSTEM_REMINDER_REGEX } from '../utils/tag-stripping.js';
+import { stripSystemReminders as removeSystemReminders } from '../utils/tag-stripping.js';
 
 export const TRANSCRIPT_TAIL_INITIAL_BYTES = 256 * 1024;
 
@@ -312,7 +312,7 @@ export function findLastMessageInJsonl(
     }
 
     if (stripSystemReminders) {
-      text = text.replace(SYSTEM_REMINDER_REGEX, '');
+      text = removeSystemReminders(text);
       text = text.replace(/\n{3,}/g, '\n\n').trim();
     }
 

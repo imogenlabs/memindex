@@ -7,6 +7,7 @@ import { isProjectExcluded } from '../../../../utils/project-filter.js';
 import { SettingsDefaultsManager } from '../../../../shared/SettingsDefaultsManager.js';
 import { USER_SETTINGS_PATH } from '../../../../shared/paths.js';
 import { getProjectContextAsync } from '../../../../utils/project-name.js';
+import { localCheckoutPathProblem } from '../../../../shared/local-checkout-path.js';
 import { logger } from '../../../../utils/logger.js';
 import type { WorkStateFields } from '../../../sqlite/work-state.js';
 import {
@@ -49,6 +50,11 @@ export class WorkStateRoutes extends BaseRouteHandler {
 
   private handleWrite = this.wrapHandler(async (req: Request, res: Response): Promise<void> => {
     const { cwd, list, fields } = req.body as z.infer<typeof workStateWriteSchema>;
+    const cwdProblem = localCheckoutPathProblem(cwd);
+    if (cwdProblem) {
+      this.badRequest(res, cwdProblem);
+      return;
+    }
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
 
     const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
@@ -73,6 +79,11 @@ export class WorkStateRoutes extends BaseRouteHandler {
     const cwd = typeof req.query.cwd === 'string' ? req.query.cwd.trim() : '';
     if (!cwd) {
       this.badRequest(res, 'cwd is required');
+      return;
+    }
+    const cwdProblem = localCheckoutPathProblem(cwd);
+    if (cwdProblem) {
+      this.badRequest(res, cwdProblem);
       return;
     }
     const list = typeof req.query.list === 'string' && req.query.list.trim() ? req.query.list.trim() : undefined;

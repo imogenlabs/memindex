@@ -90,7 +90,22 @@ function stripBalancedMemoryTags(input: string): {
   return { text: out, counts, total };
 }
 
-export const SYSTEM_REMINDER_REGEX = /<system-reminder>[\s\S]*?<\/system-reminder>/g;
+const SYSTEM_REMINDER_OPEN = '<system-reminder>';
+const SYSTEM_REMINDER_CLOSE = '</system-reminder>';
+
+export function stripSystemReminders(text: string): string {
+  let out = '';
+  let cursor = 0;
+  for (;;) {
+    const start = text.indexOf(SYSTEM_REMINDER_OPEN, cursor);
+    if (start === -1) break;
+    const end = text.indexOf(SYSTEM_REMINDER_CLOSE, start + SYSTEM_REMINDER_OPEN.length);
+    if (end === -1) break;
+    out += text.slice(cursor, start);
+    cursor = end + SYSTEM_REMINDER_CLOSE.length;
+  }
+  return cursor === 0 ? text : out + text.slice(cursor);
+}
 
 const MAX_TAG_COUNT = 100;
 
@@ -113,14 +128,14 @@ export function stripMemoryTags(content: string): string {
   return stripTags(content).stripped;
 }
 
-const CONTAINS_MEMORY_TAG_REGEX = new RegExp(
-  `<(${TAG_NAMES.join('|')})\\b[^>]*>[\\s\\S]*?</\\1>`
-);
+function hasMemoryTagOpener(text: string): boolean {
+  return text.includes('<') && TAG_NAMES.some(name => text.includes(`<${name}`));
+}
 
 export function stripMemoryTagsFromJsonStrings<T>(value: T): T {
   const walk = (node: unknown): unknown => {
     if (typeof node === 'string') {
-      return CONTAINS_MEMORY_TAG_REGEX.test(node) ? stripMemoryTags(node) : node;
+      return hasMemoryTagOpener(node) && stripBalancedMemoryTags(node).total > 0 ? stripMemoryTags(node) : node;
     }
     if (Array.isArray(node)) return node.map(walk);
     if (node !== null && typeof node === 'object') {
