@@ -161,7 +161,7 @@ The command ignores unknown options. `--provider host` sets up the host editor o
 2. On a terminal, show the banner. Ask "Overwrite existing installation?" when an install exists.
 3. Select integrations: the `--ide` value, a prompt on a terminal, or `claude-code` without a terminal.
 4. Select the runtime from `--runtime` or a prompt. Without a terminal and without `--runtime`, use `worker`.
-5. For `--runtime server`, save the runtime and the server URL (default `https://memindex.ai`). Print where to put the account key and project id from the hosting welcome email.
+5. For `--runtime server`, save the runtime and the server URL (default `https://memindex.ai`). Print where to put the account key and project id. Make the key in your MemIndex account at memindex.ai/v1/account (it is shown once); the project id is on the same page.
 6. Stop a running worker so that it does not outlive the file overwrite. When another process holds the worker port, the command prints a warning and continues.
 7. Copy the plugin to the plugin directory and to the versioned cache. Register the marketplace and the plugin. Set `enabledPlugins["memindex@memindex"]` to `true` in Claude Code settings.
 8. Check Bun and uv and install them when missing. Install the plugin dependencies. Download the tree-sitter command-line tool. A failure of the download prints a warning only.
@@ -370,7 +370,7 @@ npx memindex version
 1. Read `version` from `plugin/.claude-plugin/plugin.json`. When the file is absent or has no version, read `package.json`.
 2. Print it.
 
-**Output:** One line with the version, for example `1.4.0`.
+**Output:** One line with the version, for example `1.4.1`.
 
 **Errors:** None.
 
@@ -378,7 +378,7 @@ npx memindex version
 
 **Security:** None.
 
-**Example:** `npx memindex version` prints `1.4.0`.
+**Example:** `npx memindex version` prints `1.4.1`.
 
 **Related:** 5.6.
 
@@ -408,7 +408,7 @@ npx memindex help
 
 **Security:** None.
 
-**Example:** `npx memindex --help` prints a header line `memindex v1.4.0 — persistent memory for AI coding assistants`, then the command groups.
+**Example:** `npx memindex --help` prints a header line `memindex v1.4.1 — persistent memory for AI coding assistants`, then the command groups.
 
 **Related:** 5.5.
 
@@ -535,7 +535,7 @@ npx memindex restart [--json]
 
 **Security:** None.
 
-**Example:** `npx memindex restart` prints `Worker restart verified (pid: 12345, version: 1.4.0)`.
+**Example:** `npx memindex restart` prints `Worker restart verified (pid: 12345, version: 1.4.1)`.
 
 **Related:** 5.7, 5.8.
 
@@ -560,7 +560,7 @@ npx memindex status [--json]
 3. When the port is in use but health does not answer, print that the worker is wedged or booting.
 4. Otherwise print that the worker is not running.
 
-**Output:** By default one sentence, for example `MemIndex is running (version 1.4.0, port 38777, process 4242).` or `MemIndex is not running. Start it with: npx memindex start`. Where the worker's own report is shown (the worker script run by hand), it reads `Worker is running`, then the lines `PID`, `Port`, `Version`, `Uptime` (seconds) and `Worker path`, then a dependency hint and queue counts when they apply. Other outputs: `Worker port <n> is in use but health is unreachable (worker may be wedged or still booting)` and `Worker is not running`.
+**Output:** By default one sentence, for example `MemIndex is running (version 1.4.1, port 38777, process 4242).` or `MemIndex is not running. Start it with: npx memindex start`. Where the worker's own report is shown (the worker script run by hand), it reads `Worker is running`, then the lines `PID`, `Port`, `Version`, `Uptime` (seconds) and `Worker path`, then a dependency hint and queue counts when they apply. Other outputs: `Worker port <n> is in use but health is unreachable (worker may be wedged or still booting)` and `Worker is not running`.
 
 **Errors:** Plugin or Bun missing: exit 1 as in 5.7. Every worker state exits 0.
 
@@ -1871,7 +1871,7 @@ npx memindex sync disconnect
 
 | Name | Type | Required | Default | Constraints |
 |---|---|---|---|---|
-| `--key` | string | No | `MEMINDEX_SERVER_API_KEY` from the settings file | The account key from the welcome email. Not a read-only or single-project key. |
+| `--key` | string | No | `MEMINDEX_SERVER_API_KEY` from the settings file | The account key you made in your MemIndex account. Not a read-only or single-project key. |
 | `--server-url` | string | No | `MEMINDEX_SERVER_URL` from the settings file, else `https://memindex.ai` | A MemIndex hosting address. |
 
 **Behavior:**

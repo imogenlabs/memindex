@@ -51,7 +51,7 @@ export async function connectSync(options: {
   if (response.status === 401 || response.status === 403) {
     return {
       ok: false,
-      message: 'That key cannot sync. Sync needs the account key from your welcome email, not a read-only or single-project key, and the account must still be active.',
+      message: 'That key cannot sync. Sync needs the account key you made in your account at memindex.ai/v1/account, not a read-only or single-project key, and the account must still be active.',
     };
   }
   if (!response.ok) {
@@ -146,7 +146,7 @@ export async function runSyncCommand(args: string[]): Promise<void> {
     const key = readOption(rest, '--key') ?? (typeof settings.MEMINDEX_SERVER_API_KEY === 'string' ? settings.MEMINDEX_SERVER_API_KEY.trim() : '');
     if (!key) {
       console.error(styleText('red', 'No key found.'));
-      console.error('Put the key from your welcome email in ~/.memindex/settings.json as MEMINDEX_SERVER_API_KEY and run this again,');
+      console.error('Make a key in your account at memindex.ai/v1/account (it is shown once), put it in ~/.memindex/settings.json as MEMINDEX_SERVER_API_KEY and run this again,');
       console.error('or run: npx memindex sync connect --key <your key>');
       process.exit(1);
     }

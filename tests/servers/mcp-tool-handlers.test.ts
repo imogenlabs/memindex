@@ -22,6 +22,7 @@ import { clearPortCache } from '../../src/shared/worker-utils.js';
 import { loadFromFileOnce } from '../../src/shared/hook-settings.js';
 import { ModeManager } from '../../src/services/domain/ModeManager.js';
 import { nativeTest } from '../services/smart-file-read/native-prerequisite.js';
+import { identityProofFor } from '../helpers/worker-identity.js';
 
 // mcp-server.ts runs main() when it is imported. It is imported here, in the
 // test process, so its lines are measured: stdio is swapped for an in-memory
@@ -88,7 +89,7 @@ beforeAll(async () => {
   mode.loadMode('code');
   const app = express();
   app.use(express.json());
-  app.get('/api/health', (_req, res) => res.json({ status: 'ok' }));
+  app.get('/api/health', (req, res) => res.json({ status: 'ok', ...identityProofFor(`http://worker${req.originalUrl}`) }));
   // The real inject route renders from the worker's own database, not this
   // in-memory store, so the context text is stood in for here; what is under
   // test is the project chain and flags the tool sends and the text it returns.

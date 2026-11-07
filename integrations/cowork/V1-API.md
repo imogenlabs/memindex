@@ -3,7 +3,7 @@
 All requests use the configured MemIndex hosting origin (default
 `https://memindex.ai`), `Content-Type: application/json`, and
 `Authorization: Bearer <MemIndex API key>`. Every request is scoped to the
-configured `projectId`, supplied in the welcome email.
+configured `projectId`, shown in your MemIndex account.
 
 | Request | Body | Purpose |
 | --- | --- | --- |

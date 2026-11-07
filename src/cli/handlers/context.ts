@@ -1,4 +1,4 @@
-import { authenticatedViewerUrl } from '../../shared/worker-auth.js';
+import { authenticatedViewerUrl, verifiedViewerLink } from '../../shared/worker-auth.js';
 import { workerRestartUrl } from '../../shared/observer-health.js';
 import type { EventHandler, NormalizedHookInput, HookResult } from '../types.js';
 import {
@@ -200,14 +200,18 @@ export const contextHandler: EventHandler = {
 
     const displayContent = coloredTimeline || (platform === 'antigravity-cli' ? additionalContext : '');
 
-    const viewerUrl = serverRuntime ? serverRuntime.serverBaseUrl : authenticatedViewerUrl(getViewerBaseUrl(port));
+    const printsLinks = !serverRuntime && showTerminalOutput && Boolean(displayContent);
+    const viewerUrl = serverRuntime
+      ? serverRuntime.serverBaseUrl
+      : printsLinks ? await verifiedViewerLink(getViewerBaseUrl(port)) : getViewerBaseUrl(port);
+    const restartLink = printsLinks ? authenticatedViewerUrl(workerRestartUrl()) : workerRestartUrl();
     const tunnelHint = serverRuntime ? '' : getViewerSshTunnelHint(port);
     // The hosting offer sits right under the live-view link, where people read.
     const hostingOffer = showTerminalOutput && !serverRuntime
       ? sessionStartOfferLine(settings.MEMINDEX_HOSTING_OFFER, platform === 'claude-code')
       : '';
     const viewerMessage = showTerminalOutput && displayContent
-      ? `${serverRuntime ? displayContent : displayContent.replace(workerRestartUrl(), authenticatedViewerUrl(workerRestartUrl()))}\n\nView Observations Live @ ${viewerUrl}${hostingOffer ? `\n${hostingOffer}` : ''}${tunnelHint ? `\n${tunnelHint}` : ''}`
+      ? `${serverRuntime ? displayContent : displayContent.replace(workerRestartUrl(), restartLink)}\n\nView Observations Live @ ${viewerUrl}${hostingOffer ? `\n${hostingOffer}` : ''}${tunnelHint ? `\n${tunnelHint}` : ''}`
       : undefined;
     const systemMessage = viewerMessage ?? (hostingOffer || undefined);
 
