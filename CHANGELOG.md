@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [1.4.3] — Every command checks the worker
+
+### Security
+
+- Every command and integration that talks to your local worker now checks it is the real worker before it sends the install secret or your notes. That covers search, savings, pin and unpin, sync status, doctor, distill, the Jira import, the corpus tools and the OpenCode, DSH, Pi and Windsurf integrations. If another program is answering on the worker port, they send it nothing and say the worker could not be verified.
+
 ## [1.4.2] — The worker proves who it is
 
 ### Security
