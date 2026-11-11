@@ -175,7 +175,7 @@
     "typescript-api": "npm:typescript@^6.0.3",
     "unified": "^11.0.5",
     "unist-util-visit": "^5.2.0",
-    "vitest": "^4.1.12",
+    "vitest": "^5.1.0",
     "zod": "^4.6.6"
   },
   "trustedDependencies": [
