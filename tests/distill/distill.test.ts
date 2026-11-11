@@ -4,10 +4,11 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { removeTree } from '../../src/shared/safe-remove.js';
 import { applyProposals, DistillWriteError, ruleLine, SECTION_END, SECTION_START, spliceSection } from '../../src/services/distill/apply.js';
-import { groupByNearest, groupByWords, type DistillNote } from '../../src/services/distill/group.js';
-import { buildProposals, extractSteps } from '../../src/services/distill/propose.js';
+import { groupByNearest, groupByWords, shareWording, type DistillNote } from '../../src/services/distill/group.js';
+import { buildProposals, extractSteps, statedDecision } from '../../src/services/distill/propose.js';
 import { runDistill, parseDistillArgs } from '../../src/npx-cli/commands/distill.js';
-import type { DistillSource } from '../../src/services/distill/sources.js';
+import { serverSource, type DistillSource } from '../../src/services/distill/sources.js';
+import type { ServerSearchObservationsRequest } from '../../src/services/hooks/server-client.js';
 
 const note = (id: number, type: string, title: string, text = '', epoch = id): DistillNote => ({ id: String(id), type, title, text, epoch });
 
@@ -28,7 +29,7 @@ describe('grouping', () => {
     const nearest = new Map([['1', ['2', '3']], ['2', []], ['3', []]]);
     expect(groupByNearest(['1', '2', '3'], nearest)).toEqual([]);
   });
-  it('groups by shared words for hosting', () => {
+  it('groups by shared words when search is unavailable', () => {
     expect(groupByWords(NOTES.slice(0, 4))).toEqual([['1', '2', '3']]);
   });
 });
@@ -42,6 +43,22 @@ describe('proposals', () => {
   });
   it('proposes nothing for fewer notes than the minimum', () => {
     expect(buildProposals([['1', '2']], byId, 3)).toEqual([]);
+  });
+  it('prefers the oldest decision over an older bugfix without changing the key', () => {
+    const notes = [
+      note(1, 'bugfix', 'Cart rounding bug fixed'),
+      note(2, 'decision', 'Decision: keep money in integer cents'),
+      note(3, 'decision', 'Decision: store prices as whole cents'),
+    ];
+    expect(buildProposals([['3', '2', '1']], new Map(notes.map(n => [n.id, n])), 3)).toEqual([
+      { kind: 'rule', key: 'note-1', rule: 'Keep money in integer cents', noteIds: ['1', '2', '3'] },
+    ]);
+  });
+  it('uses the oldest bugfix when there is no decision', () => {
+    const notes = [note(1, 'bugfix', 'Fix: keep money in integer cents'), note(2, 'bugfix', 'Cart rounding bug fixed')];
+    expect(buildProposals([['2', '1']], new Map(notes.map(n => [n.id, n])), 2)).toEqual([
+      { kind: 'rule', key: 'note-1', rule: 'Keep money in integer cents', noteIds: ['1', '2'] },
+    ]);
   });
   it('turns repeated numbered procedures into a skill', () => {
     const steps = '1. Bump the version\n2. Run the release script\n3. Tag the commit';
@@ -150,11 +167,22 @@ describe('the command', () => {
     await run(['--apply', '--yes']);
     expect(await run([])).toContain('already written down');
   });
+  it('reports the word fallback after hosted search fails', async () => {
+    const hosted = serverSource({
+      contextObservations: async () => ({ observations: [], context: '' }),
+      searchObservations: async () => { throw new Error('search unavailable'); },
+    }, 'proj');
+    hosted.load = async () => NOTES;
+    const out: string[] = [];
+    await runDistill(parseDistillArgs([]), hosted, 'demo', root, line => out.push(line ?? ''));
+    const summary = out.find(line => line.startsWith('Looked at'));
+    expect(summary).toContain('by shared words');
+    expect(summary).toContain('search failed');
+  });
 });
 
 describe('hosting', () => {
   it('reads hosted note kinds and metadata, including numbered procedures, and ignores summaries', async () => {
-    const { serverSource } = await import('../../src/services/distill/sources.js');
     const procedure = '1. Check the migration\n2. Back up the database\n3. Apply the migration';
     const rows = [
       { id: 'mem-1', kind: 'bugfix', content: 'Fix totals\n\nDetails\n\nRounding with floats broke totals.', createdAtEpoch: 1,
@@ -176,14 +204,76 @@ describe('hosting', () => {
     ]);
   });
 
-  it('reads the newest notes from the server and groups them by shared words', async () => {
-    const { serverSource } = await import('../../src/services/distill/sources.js');
+  it('reads the newest notes from the server and groups them by meaning with shared wording', async () => {
     const rows = NOTES.map(n => ({ id: `mem-${n.id}`, type: n.type, title: n.title, narrative: n.text, createdAtEpoch: n.epoch }));
-    const source = serverSource({ contextObservations: async () => ({ memories: rows }) } as never, 'proj');
+    const source = serverSource({
+      contextObservations: async () => ({ memories: rows }),
+      searchObservations: async () => ({ observations: rows }),
+    } as never, 'proj');
     const notes = await source.load();
     expect(notes.map(n => n.id)).toEqual(['mem-1', 'mem-2', 'mem-3', 'mem-4']);
     expect(source.limitNote).toContain('50 newest');
     expect(await source.group(notes, 3)).toEqual([['mem-1', 'mem-2', 'mem-3']]);
+    expect(source.grouping.startsWith('grouped by meaning')).toBe(true);
+  });
+
+  it('skips summaries and unread notes that search ranks first, so real matches still group', async () => {
+    // Seen on hosting 11 Nov 2026: the top results were summaries and older notes outside the 50 read in.
+    const rows = NOTES.map(n => ({ id: `mem-${n.id}`, type: n.type, title: n.title, narrative: n.text, createdAtEpoch: n.epoch }));
+    const noise = Array.from({ length: 6 }, (_, i) => ({ id: `old-${i}` }));
+    const source = serverSource({
+      contextObservations: async () => ({ memories: rows }),
+      searchObservations: async () => ({ observations: [...noise, ...rows] }),
+    } as never, 'proj');
+    const notes = await source.load();
+    expect(await source.group(notes, 3)).toEqual([['mem-1', 'mem-2', 'mem-3']]);
+  });
+
+  it('keeps a differently worded note connected through a shared-wording neighbour', async () => {
+    const notes = [
+      note(1, 'bugfix', 'Checkout rounding drift', 'money integer cents'),
+      note(2, 'decision', 'Keep money integer cents', 'whole units'),
+      note(3, 'decision', 'Whole units prevent fractions across subtotal discounts'),
+    ];
+    expect(shareWording(notes[0], notes[2])).toBe(false);
+    const requests: ServerSearchObservationsRequest[] = [];
+    const source = serverSource({
+      contextObservations: async () => ({ observations: [], context: '' }),
+      searchObservations: async input => {
+        requests.push(input);
+        return { observations: notes.map(n => ({ id: n.id, projectId: 'proj', content: n.title })) };
+      },
+    }, 'proj');
+    expect(await source.group(notes, 2)).toEqual([['1', '2', '3']]);
+    expect(requests).toEqual([
+      { projectId: 'proj', query: 'Checkout rounding drift money integer cents', limit: 25 },
+      { projectId: 'proj', query: 'Keep money integer cents whole units', limit: 25 },
+      { projectId: 'proj', query: 'Whole units prevent fractions across subtotal discounts', limit: 25 },
+    ]);
+    expect(source.grouping).toContain('by meaning');
+  });
+
+  it.each(['1', '2', '3'])('falls back for the whole run when search fails for note %s', async failedId => {
+    const notes = NOTES.slice(0, 3);
+    const source = serverSource({
+      contextObservations: async () => ({ observations: [], context: '' }),
+      searchObservations: async input => {
+        if (input.query.startsWith(notes.find(n => n.id === failedId)!.title)) throw new Error('search unavailable');
+        return { observations: [] };
+      },
+    }, 'proj');
+    expect(await source.group(notes, 3)).toEqual([['1', '2', '3']]);
+    expect(source.grouping).toContain('by shared words');
+    expect(source.grouping).toContain('search failed');
+  });
+
+  it('does not use word grouping when search succeeds with no neighbours', async () => {
+    const source = serverSource({
+      contextObservations: async () => ({ observations: [], context: '' }),
+      searchObservations: async () => ({ observations: [] }),
+    }, 'proj');
+    expect(await source.group(NOTES.slice(0, 3), 3)).toEqual([]);
+    expect(source.grouping).toContain('by meaning');
   });
 });
 
@@ -199,5 +289,42 @@ describe('the npx-cli entry', () => {
     } finally {
       removeTree(dir, tmpdir());
     }
+  });
+});
+
+describe('rules worded from a stated decision', () => {
+  // The three hosted notes from the 11 Nov 2026 run: all typed as fixes, the decision only in their facts.
+  const fixes: DistillNote[] = [
+    { id: 'a', type: 'bugfix', title: 'Cart money rounding fix', epoch: 1,
+      text: 'The agent edited the cart money code.\nThe stated decision is to keep every money amount in integer cents and format only at display, because float dollars lose cents.' },
+    { id: 'b', type: 'bugfix', title: 'Checkout money rounding', epoch: 2, text: 'The session reports a checkout rounding fix.' },
+    { id: 'c', type: 'bugfix', title: 'Invoice rounding bug fix', epoch: 3,
+      text: 'The stated decision was to keep every money amount in integer cents and format only at display, because float dollars lose cents.' },
+  ];
+
+  it('finds the decision a note states', () => {
+    expect(statedDecision(fixes[0].text)).toBe('Keep every money amount in integer cents and format only at display, because float dollars lose cents');
+    expect(statedDecision('Decision: use one migration per release.')).toBe('Use one migration per release');
+    expect(statedDecision('We decided to pin the API version')).toBe('Pin the API version');
+    expect(statedDecision('No decision here, only a fix.')).toBe('');
+  });
+
+  it('words a fixes-only group from the decision its notes state, keeping the oldest note as the key', () => {
+    const [proposal] = buildProposals([['a', 'b', 'c']], new Map(fixes.map(n => [n.id, n])), 3);
+    expect(proposal).toMatchObject({ kind: 'rule', key: 'note-a', rule: 'Keep every money amount in integer cents and format only at display, because float dollars lose cents' });
+  });
+
+  it('still prefers a decision note title over a stated decision', () => {
+    const notes = [...fixes, { id: 'd', type: 'decision', title: 'Decision: money is integer cents', text: '', epoch: 4 }];
+    const [proposal] = buildProposals([['a', 'b', 'c', 'd']], new Map(notes.map(n => [n.id, n])), 3);
+    expect(proposal).toMatchObject({ key: 'note-a', rule: 'Money is integer cents' });
+  });
+
+  it('reads hosted facts into the note text', async () => {
+    const rows = [{ id: 'm1', kind: 'bugfix', createdAtEpoch: 1,
+      metadata: { title: 'Cart money rounding fix', narrative: 'The agent edited the cart money code.', facts: ['The stated decision is to keep money in cents.'] } }];
+    const source = serverSource({ contextObservations: async () => ({ observations: rows }) } as never, 'proj');
+    const [loaded] = await source.load();
+    expect(loaded.text).toContain('The stated decision is to keep money in cents.');
   });
 });
