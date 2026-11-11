@@ -1,6 +1,7 @@
 import { isConnectionRefusedError } from '../../shared/connection-errors.js';
 import { verifiedWorkerAuth, WorkerIdentityError } from '../../shared/worker-auth.js';
 import { buildWorkerUrl } from '../../shared/worker-utils.js';
+import { toLocalObservationShape } from '../context/ServerContextRows.js';
 import type { ServerClient } from '../hooks/server-client.js';
 import { groupByNearest, groupByWords, NEIGHBOURS, shareWording, type DistillNote } from './group.js';
 
@@ -93,10 +94,10 @@ export function serverSource(client: ServerReader, projectId: string): DistillSo
     limitNote: `Read the ${SERVER_LIST_LIMIT} newest notes: that is the most the server lists at once.`,
     async load() {
       const reply = await client.contextObservations({ projectId, limit: SERVER_LIST_LIMIT }) as unknown as { memories?: any[]; observations?: any[] };
-      return (reply.memories ?? reply.observations ?? []).map((row): DistillNote => ({
-        id: String(row.id), type: String(row.type ?? ''), title: String(row.title ?? ''),
-        text: String(row.narrative ?? row.text ?? row.content ?? ''), epoch: Number(row.createdAtEpoch ?? row.created_at_epoch ?? 0),
-      })).filter(interesting);
+      return (reply.memories ?? reply.observations ?? [])
+        .filter(row => row.kind !== 'summary')
+        .map(row => toNote(toLocalObservationShape(row, projectId, undefined)))
+        .filter(interesting);
     },
     async group(notes, minNotes) {
       return groupByWords(notes, 0.2, minNotes);
