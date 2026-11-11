@@ -153,6 +153,29 @@ describe('the command', () => {
 });
 
 describe('hosting', () => {
+  it('reads hosted note kinds and metadata, including numbered procedures, and ignores summaries', async () => {
+    const { serverSource } = await import('../../src/services/distill/sources.js');
+    const procedure = '1. Check the migration\n2. Back up the database\n3. Apply the migration';
+    const rows = [
+      { id: 'mem-1', kind: 'bugfix', content: 'Fix totals\n\nDetails\n\nRounding with floats broke totals.', createdAtEpoch: 1,
+        metadata: { title: 'Fix totals', narrative: 'Rounding with floats broke totals.' } },
+      { id: 'mem-2', kind: 'decision', content: 'Use integer cents\n\nDetails\n\nFloats drifted in invoice totals.', createdAtEpoch: 2,
+        metadata: { title: 'Use integer cents', narrative: 'Floats drifted in invoice totals.' } },
+      { id: 'mem-3', kind: 'change', content: 'Apply a migration', createdAtEpoch: 3,
+        metadata: { title: 'Apply a migration', narrative: procedure } },
+      { id: 'mem-4', kind: 'summary', content: 'Session summary', createdAtEpoch: 4,
+        metadata: { title: 'Session summary', narrative: procedure } },
+      { id: 'mem-5', kind: 'discovery', content: 'One-off finding', createdAtEpoch: 5,
+        metadata: { title: 'One-off finding', narrative: 'No decision, fix or procedure here.' } },
+    ];
+    const source = serverSource({ contextObservations: async () => ({ observations: rows }) } as never, 'proj');
+    expect(await source.load()).toEqual([
+      { id: 'mem-1', type: 'bugfix', title: 'Fix totals', text: 'Rounding with floats broke totals.', epoch: 1 },
+      { id: 'mem-2', type: 'decision', title: 'Use integer cents', text: 'Floats drifted in invoice totals.', epoch: 2 },
+      { id: 'mem-3', type: 'change', title: 'Apply a migration', text: procedure, epoch: 3 },
+    ]);
+  });
+
   it('reads the newest notes from the server and groups them by shared words', async () => {
     const { serverSource } = await import('../../src/services/distill/sources.js');
     const rows = NOTES.map(n => ({ id: `mem-${n.id}`, type: n.type, title: n.title, narrative: n.text, createdAtEpoch: n.epoch }));
