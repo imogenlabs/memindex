@@ -1,1 +1,1 @@
-Distill groups hosted notes by meaning and words rules from the oldest decision, using a fix only when there is no decision. If the server's search fails, the run falls back to shared words and says so in its summary. Rules already applied are not proposed again.
+Distill groups hosted notes by meaning and words rules from the oldest decision, or a decision stated in the notes' text, using a fix's title only when there is neither. If the server's search fails, the run falls back to shared words and says so in its summary. Rules already applied are not proposed again.

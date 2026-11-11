@@ -23,6 +23,8 @@ const SCAN_LIMIT = 1000;
 const SEED_LIMIT = 150;
 const PAGE = 100;
 const PARALLEL = 4;
+/** How many search results to read per note before keeping only the notes being grouped. */
+const SEARCH_WIDTH = 25;
 
 type Fetcher = (path: string, init?: RequestInit) => Promise<Response>;
 const defaultFetch: Fetcher = async (path, init) => {
@@ -30,10 +32,23 @@ const defaultFetch: Fetcher = async (path, init) => {
   return fetch(url, await verifiedWorkerAuth(url, init ?? {}));
 };
 
-interface WorkerRow { id: number | string; type?: string; title?: string | null; narrative?: string | null; text?: string | null; created_at_epoch?: number }
+interface WorkerRow { id: number | string; type?: string; title?: string | null; narrative?: string | null; text?: string | null; facts?: string | string[] | null; created_at_epoch?: number }
+
+/** Facts arrive as a JSON list of strings (or already a list). A note's decision is often stated only there. */
+function factLines(facts: WorkerRow['facts']): string[] {
+  if (Array.isArray(facts)) return facts.filter((f): f is string => typeof f === 'string');
+  if (typeof facts !== 'string' || !facts.trim()) return [];
+  try {
+    const parsed: unknown = JSON.parse(facts);
+    return Array.isArray(parsed) ? parsed.filter((f): f is string => typeof f === 'string') : [];
+  } catch {
+    return [];
+  }
+}
 
 function toNote(row: WorkerRow): DistillNote {
-  return { id: String(row.id), type: String(row.type ?? ''), title: String(row.title ?? ''), text: String(row.narrative ?? row.text ?? ''), epoch: Number(row.created_at_epoch ?? 0) };
+  const text = [String(row.narrative ?? row.text ?? ''), ...factLines(row.facts)].filter(Boolean).join('\n');
+  return { id: String(row.id), type: String(row.type ?? ''), title: String(row.title ?? ''), text, epoch: Number(row.created_at_epoch ?? 0) };
 }
 
 function interesting(note: DistillNote): boolean {
@@ -43,12 +58,15 @@ function interesting(note: DistillNote): boolean {
 async function groupWithSearch(notes: DistillNote[], minNotes: number, search: (query: string, limit: number) => Promise<Array<number | string>>): Promise<string[][]> {
   const nearest = new Map<string, string[]>();
   const near = Math.max(NEIGHBOURS, minNotes - 1);
+  // Search also returns summaries and older notes that were not read in; they would fill the nearest slots and keep
+  // real matches apart. Ask for more, then keep only notes being grouped.
+  const known = new Set(notes.map(note => note.id));
   const queue = [...notes];
   const worker = async (): Promise<void> => {
     for (let note = queue.shift(); note; note = queue.shift()) {
       const query = `${note.title} ${note.text}`.replace(/\s+/g, ' ').trim().slice(0, 300);
-      const found = await search(query, near + 1);
-      nearest.set(note.id, found.map(String).filter(id => id !== note.id).slice(0, near));
+      const found = await search(query, SEARCH_WIDTH);
+      nearest.set(note.id, found.map(String).filter(id => id !== note.id && known.has(id)).slice(0, near));
     }
   };
   await Promise.all(Array.from({ length: PARALLEL }, worker));

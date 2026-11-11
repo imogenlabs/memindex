@@ -77,7 +77,7 @@ New notes use the new mode. Notes you already have stay as they were.
 
 Prefer not to run anything yourself? MemIndex hosting writes your notes on our server and keeps one memory across all your machines. Lite is $30 a month after a 30-day trial, Plus is $70, Power is $100, and Team is $40 a seat. Everything above works without it. See [memindex.ai/pricing](https://memindex.ai/pricing).
 
-`npx memindex distill` groups hosted notes by meaning, keeping only notes that also share wording. If the server's search fails, it groups by shared words and says so in the run summary. Rules use the oldest decision's title, or the oldest fix's when there is no decision. Rules you have already applied are not proposed again.
+`npx memindex distill` groups hosted notes by meaning, keeping only notes that also share wording. If the server's search fails, it groups by shared words and says so in the run summary. Rules use the oldest decision's title, or a decision the notes state in their text, or else the oldest fix's title. Rules you have already applied are not proposed again.
 
 ## Learn more
 

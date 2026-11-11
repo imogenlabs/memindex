@@ -81,7 +81,7 @@ export async function runDistill(args: DistillArgs, source: DistillSource, proje
   const groups = notes.length >= args.minNotes ? await source.group(notes, args.minNotes) : [];
   log(`Looked at ${notes.length} decision, fix and procedure notes, ${source.grouping}.`);
   if (source.limitNote) log(source.limitNote);
-  log('No AI writer model is called. Rules use the oldest decision\'s title, or the oldest fix\'s when there is no decision; skills use the latest procedure.');
+  log('No AI writer model is called. Rules use the oldest decision\'s title, or a decision the notes state, or else the oldest fix\'s title; skills use the latest procedure.');
   const targets = ['CLAUDE.md', ...(existsSync(join(root, 'AGENTS.md')) ? ['AGENTS.md'] : [])];
   const haveIn = targets.map(file => (existsSync(join(root, file)) ? keysIn(readFileSync(join(root, file), 'utf8')) : new Set<string>()));
   const written = (key: string) => haveIn.every(keys => keys.has(key));
