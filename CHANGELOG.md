@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [1.4.4] — Distill reads hosted notes
+
+### Fixed
+
+- `npx memindex distill` now reads the notes on a MemIndex server. Before, it looked at none of them, because hosted notes keep their type and title in a different place than local ones.
+
 ## [1.4.3] — Every command checks the worker
 
 ### Security
