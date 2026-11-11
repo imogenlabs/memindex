@@ -43,8 +43,8 @@ export function citeIds(ids: string[]): string {
 /**
  * Turns groups of notes into proposals. A group where several notes carry the same kind of
  * numbered procedure becomes a skill; a group of decisions or fixes becomes one rule line.
- * Rules are worded from the oldest note's own title, so no model is needed and the line
- * does not change when later notes join the group.
+ * Rules use the oldest decision's title, or the oldest bugfix's when there is no decision.
+ * The oldest note in the whole group still supplies the stable key.
  */
 export function buildProposals(groups: string[][], notes: Map<string, DistillNote>, minNotes: number): Proposal[] {
   const proposals: Proposal[] = [];
@@ -62,7 +62,7 @@ export function buildProposals(groups: string[][], notes: Map<string, DistillNot
     }
     const decisive = members.filter(note => note.type === 'decision' || note.type === 'bugfix');
     if (decisive.length < minNotes) continue;
-    const rule = ruleText(decisive[0]);
+    const rule = ruleText(decisive.find(note => note.type === 'decision') ?? decisive[0]);
     if (rule) proposals.push({ kind: 'rule', key, noteIds, rule });
   }
   return proposals;

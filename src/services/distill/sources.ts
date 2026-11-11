@@ -40,6 +40,22 @@ function interesting(note: DistillNote): boolean {
   return note.type === 'decision' || note.type === 'bugfix' || /^\s*(?:\d{1,2}[.)]|step\s*\d)/im.test(note.text);
 }
 
+async function groupWithSearch(notes: DistillNote[], minNotes: number, search: (query: string, limit: number) => Promise<Array<number | string>>): Promise<string[][]> {
+  const nearest = new Map<string, string[]>();
+  const near = Math.max(NEIGHBOURS, minNotes - 1);
+  const queue = [...notes];
+  const worker = async (): Promise<void> => {
+    for (let note = queue.shift(); note; note = queue.shift()) {
+      const query = `${note.title} ${note.text}`.replace(/\s+/g, ' ').trim().slice(0, 300);
+      const found = await search(query, near + 1);
+      nearest.set(note.id, found.map(String).filter(id => id !== note.id).slice(0, near));
+    }
+  };
+  await Promise.all(Array.from({ length: PARALLEL }, worker));
+  const byId = new Map(notes.map(note => [note.id, note]));
+  return groupByNearest(notes.map(note => note.id), nearest, minNotes, (a, b) => shareWording(byId.get(a)!, byId.get(b)!));
+}
+
 export function workerSource(project: string, request: Fetcher = defaultFetch): DistillSource {
   const get = async (path: string): Promise<any> => {
     let response: Response;
@@ -67,30 +83,23 @@ export function workerSource(project: string, request: Fetcher = defaultFetch): 
       return notes.sort((a, b) => b.epoch - a.epoch).slice(0, SEED_LIMIT);
     },
     async group(notes, minNotes) {
-      const nearest = new Map<string, string[]>();
-      const near = Math.max(NEIGHBOURS, minNotes - 1);
-      const queue = [...notes];
-      const worker = async (): Promise<void> => {
-        for (let note = queue.shift(); note; note = queue.shift()) {
-          const query = `${note.title} ${note.text}`.replace(/\s+/g, ' ').trim().slice(0, 300);
-          const found = await get(`/api/search?query=${encodeURIComponent(query)}&type=observations&limit=${near + 1}&format=json&project=${encodeURIComponent(project)}`) as { observations?: Array<{ id: number | string }> };
-          nearest.set(note.id, (found.observations ?? []).map(row => String(row.id)).filter(id => id !== note.id).slice(0, near));
-        }
-      };
-      await Promise.all(Array.from({ length: PARALLEL }, worker));
-      const byId = new Map(notes.map(note => [note.id, note]));
-      return groupByNearest(notes.map(note => note.id), nearest, minNotes, (a, b) => shareWording(byId.get(a)!, byId.get(b)!));
+      return groupWithSearch(notes, minNotes, async (query, limit) => {
+        const found = await get(`/api/search?query=${encodeURIComponent(query)}&type=observations&limit=${limit}&format=json&project=${encodeURIComponent(project)}`) as { observations?: Array<{ id: number | string }> };
+        return (found.observations ?? []).map(row => row.id);
+      });
     },
   };
 }
 
-type ServerReader = Pick<ServerClient, 'contextObservations'>;
+type ServerReader = Pick<ServerClient, 'contextObservations' | 'searchObservations'>;
 export const SERVER_LIST_LIMIT = 50;
 
 export function serverSource(client: ServerReader, projectId: string): DistillSource {
+  const byMeaning = 'grouped by meaning with your server\'s search, keeping only notes that also share wording';
+  let grouping = byMeaning;
   return {
     label: 'your MemIndex server',
-    grouping: 'grouped by shared words (the server lists notes but does not group by meaning)',
+    get grouping() { return grouping; },
     limitNote: `Read the ${SERVER_LIST_LIMIT} newest notes: that is the most the server lists at once.`,
     async load() {
       const reply = await client.contextObservations({ projectId, limit: SERVER_LIST_LIMIT }) as unknown as { memories?: any[]; observations?: any[] };
@@ -100,7 +109,17 @@ export function serverSource(client: ServerReader, projectId: string): DistillSo
         .filter(interesting);
     },
     async group(notes, minNotes) {
-      return groupByWords(notes, 0.2, minNotes);
+      try {
+        const groups = await groupWithSearch(notes, minNotes, async (query, limit) => {
+          const found = await client.searchObservations({ projectId, query, limit });
+          return found.observations.map(row => row.id);
+        });
+        grouping = byMeaning;
+        return groups;
+      } catch {
+        grouping = 'grouped by shared words because the server\'s search failed';
+        return groupByWords(notes, 0.2, minNotes);
+      }
     },
   };
 }

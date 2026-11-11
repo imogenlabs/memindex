@@ -86,7 +86,7 @@ export function shareWording(a: Pick<DistillNote, 'title' | 'text'>, b: Pick<Dis
   return false;
 }
 
-/** Groups by shared words. Used where the server only offers word search (MemIndex hosting). */
+/** Groups by shared words as a fallback when the server's search fails. */
 export function groupByWords(notes: DistillNote[], threshold = 0.2, minNotes = MIN_NOTES): string[][] {
   const words = new Map(notes.map(note => [note.id, contentWords(note)]));
   const links = new Map<string, Set<string>>(notes.map(note => [note.id, new Set<string>()]));

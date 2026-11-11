@@ -78,10 +78,10 @@ async function ask(question: string): Promise<boolean> {
 export async function runDistill(args: DistillArgs, source: DistillSource, project: string, root: string, log: (line?: string) => void = console.log): Promise<number> {
   log(`Reading notes for "${project}" from ${source.label}...`);
   const notes = await source.load();
+  const groups = notes.length >= args.minNotes ? await source.group(notes, args.minNotes) : [];
   log(`Looked at ${notes.length} decision, fix and procedure notes, ${source.grouping}.`);
   if (source.limitNote) log(source.limitNote);
-  log('No AI writer model is called, so this costs nothing: each line is worded from the title of the oldest note in its group.');
-  const groups = notes.length >= args.minNotes ? await source.group(notes, args.minNotes) : [];
+  log('No AI writer model is called. Rules use the oldest decision\'s title, or the oldest fix\'s when there is no decision; skills use the latest procedure.');
   const targets = ['CLAUDE.md', ...(existsSync(join(root, 'AGENTS.md')) ? ['AGENTS.md'] : [])];
   const haveIn = targets.map(file => (existsSync(join(root, file)) ? keysIn(readFileSync(join(root, file), 'utf8')) : new Set<string>()));
   const written = (key: string) => haveIn.every(keys => keys.has(key));
