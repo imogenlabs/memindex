@@ -196,8 +196,8 @@ describe('groupByDate', () => {
 
   it('should handle numeric timestamps as date input', () => {
     const items = [
-      { id: 1, date: '2025-01-04T00:00:00Z' },
-      { id: 2, date: '2025-01-06T00:00:00Z' },
+      { id: 1, date: '2025-01-04T12:00:00Z' },
+      { id: 2, date: '2025-01-06T12:00:00Z' },
     ];
 
     const result = groupByDate(items, (item) => item.date);

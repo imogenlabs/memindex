@@ -749,11 +749,14 @@ describe('precomputed context end to end', () => {
 
       expect(result.filledAgent).toBe(result.liveAgent);
       expect(result.filledColors).toBe(result.liveColors);
+      expect(result.liveColors).not.toMatch(/Mode:|Legend:|Stats:|Context Index:|Access /);
+      expect(Buffer.byteLength(result.liveColors)).toBeLessThan(2_000);
+      expect(result.liveColors).toContain('FIRST_OBSERVATION');
 
       expect(result.fetchCalls).toBe(0);
       expect(result.hookContext).toBe(`${result.liveAgent.trim()}\n\n${MEMORY_PLUGIN_INSTRUCTIONS}`);
       expect(result.liveAgent).not.toContain(MEMORY_PLUGIN_INSTRUCTIONS);
-      // No worker runs in this child, so the panel opens with the not-saving warning, then the cached timeline.
+      // No worker runs in this child, so the panel opens with the not-saving warning, then the cached panel.
       expect(result.hookSystemMessage).toStartWith('MemIndex is NOT saving your memory right now');
       expect(result.hookSystemMessage).toContain(`\n\n${result.liveColors.trim()}`);
 

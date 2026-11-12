@@ -15,7 +15,7 @@ const OTHER_RENDER_SETTINGS = [
   'MEMINDEX_BRANCH_MEMORY_ENABLED',
 ];
 
-const PANEL_FORMAT = 'branch-panel-1';
+const PANEL_FORMAT = 'branch-panel-2';
 
 function settingsStamp(): string {
   const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH, false, { readOnly: true }) as unknown as Record<string, unknown>;

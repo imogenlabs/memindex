@@ -266,6 +266,8 @@ describe('session-start context from the shared store', () => {
     expect(model).toContain('Observation 1');
     expect(terminal).toContain('Observation 1');
     expect(terminal).not.toBe(model);
+    expect(terminal).not.toMatch(/Mode:|Legend:|Stats:|Context Index:|Access /);
+    expect(Buffer.byteLength(terminal!)).toBeLessThan(2_000);
   });
 
   it('renders only the model block when no terminal copy is wanted', async () => {
@@ -277,6 +279,26 @@ describe('session-start context from the shared store', () => {
     expect(contextCalls).toHaveLength(1);
     expect(model).toContain('Observation 1');
     expect(terminal).toBeNull();
+  });
+
+  it('shows only the newest branch notes in the server terminal and leaves its model context intact', async () => {
+    respond = async () => ({ observations: [
+      ...Array.from({ length: 8 }, (_, i) => observationRow(i + 1, { branch: 'feature/payment' })),
+      observationRow(0, { branch: 'other' }),
+    ], branchCounts: { onBranch: 38, onProject: 232 } });
+    const request = { ...input, branch: 'feature/payment', timePlaceholders: true };
+    const expectedModel = await generateServerContextWithStats(serverRuntime(), request);
+    const { model, terminal } = await generateServerSessionStartContext(serverRuntime(), request, {
+      withTerminalRender: true, timeoutMs: 12_000,
+    });
+    expect(model).toBe(expectedModel.text);
+    expect(model).toContain('Observation 0');
+    expect(terminal).toContain('feature/payment');
+    expect(terminal).toContain('tagged: 38 on branch · 232 on project');
+    expect(terminal!.match(/Observation \d+/g)).toEqual([
+      'Observation 1', 'Observation 2', 'Observation 3', 'Observation 4', 'Observation 5',
+    ]);
+    expect(Buffer.byteLength(terminal!)).toBeLessThan(2_000);
   });
 
   it('never consults the store in worker runtime', async () => {

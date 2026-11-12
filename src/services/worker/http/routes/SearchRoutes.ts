@@ -448,7 +448,7 @@ export class SearchRoutes extends BaseRouteHandler {
 
     const hintEnabledRaw = process.env.MEMINDEX_WELCOME_HINT_ENABLED ?? settings.MEMINDEX_WELCOME_HINT_ENABLED;
     const hintEnabled = String(hintEnabledRaw ?? '').toLowerCase() === 'true';
-    if (hintEnabled && !full) {
+    if (hintEnabled && !full && !forHuman) {
       const sessionStore = this.searchManager.getSessionStore();
       if (!this.projectsHaveObservations(sessionStore, projects, platformSource)) {
         const port = process.env.MEMINDEX_WORKER_PORT ?? settings.MEMINDEX_WORKER_PORT;
@@ -472,6 +472,7 @@ export class SearchRoutes extends BaseRouteHandler {
       full,
       reserveChars: workStateSection ? workStateSection.length + 2 : 0,
       timePlaceholders: true,
+      terminalPanel: forHuman,
       includePriorMessage: request.includePriorMessage,
       ...(request.branch !== undefined ? { branch: request.branch } : {}),
     }, forHuman);

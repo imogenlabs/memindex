@@ -8,6 +8,7 @@ export interface ContextInput {
   projects?: string[];
   platformSource?: string;
   full?: boolean;
+  terminalPanel?: boolean;
   includeHealthWarning?: boolean;
   includePriorMessage?: boolean;
   reserveChars?: number;
