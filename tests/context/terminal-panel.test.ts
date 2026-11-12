@@ -74,6 +74,14 @@ describe('short terminal branch panel', () => {
       '[memindex] recent context · feature/payment · shop · 4:12pm\ntagged: 38 on branch · 232 on project · source: startup');
   });
 
+  it("shows the project's newest notes when the branch has none yet (new branch or detached HEAD)", () => {
+    expect(fixed(terminal([note(1, 'main'), note(3, null), note(2, 'other')], { ...panel, pins: [] }))).toBe([
+      '[memindex] recent context · feature/payment · shop · 4:12pm',
+      'tagged: 38 on branch · 232 on project · source: startup', '',
+      '#3 ○ Recent note 3', '#2 ○ Recent note 2', '#1 ○ Recent note 1',
+    ].join('\n'));
+  });
+
   it('caps UTF-8 bytes including ANSI and drops the oldest notes before pins', () => {
     const observations = Array.from({ length: 60 }, (_, i) => note(i + 1, panel.branch, `NOTE_${i + 1} ` + '界😀'.repeat(100)));
     const pins = Array.from({ length: 6 }, (_, i) => ({ ...panel.pins[0], id: 400 + i,

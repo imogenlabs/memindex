@@ -25,10 +25,12 @@ export function renderTerminalPanel(
   const branch = panel?.branch ?? null;
   const pins = branch ? panel!.pins : [];
   const pinned = new Set(pins.map(pin => String(pin.id)));
-  const recent = observations
-    .filter(note => (!branch || note.branch === branch) && !pinned.has(String(note.id)))
-    .sort((a, b) => b.created_at_epoch - a.created_at_epoch)
-    .slice(0, 5);
+  const newest = observations
+    .filter(note => !pinned.has(String(note.id)))
+    .sort((a, b) => b.created_at_epoch - a.created_at_epoch);
+  // A branch with no notes yet (a new branch, or a detached HEAD) shows the project's newest instead of nothing.
+  const onBranch = branch ? newest.filter(note => note.branch === branch) : newest;
+  const recent = (onBranch.length ? onBranch : newest).slice(0, 5);
   const modes = ModeManager.getInstance();
   const row = (note: Pick<Observation, 'id' | 'type' | 'title'>, titleMax: number) =>
     `${paint(`#${clip(formatContextReferenceId(note.id, config), 40)}`, colors.dim)} ${modes.getTypeIcon(note.type)} ${clip(note.title || 'Untitled', titleMax)}`;
