@@ -2029,7 +2029,7 @@ When `MEMINDEX_WELCOME_HINT_ENABLED` is `true` and no observation exists for the
 This project has no memory yet. The current session will seed it; subsequent sessions will receive auto-injected context for relevant past work.
 ```
 
-It also names `/learn-codebase`, the live viewer address and `/how-it-works`. After the first observation lands, the worker remembers that the projects are not empty and stops counting.
+It also names the live viewer address and `/how-it-works`. After the first observation lands, the worker remembers that the projects are not empty and stops counting.
 
 ### 8.10 Context cache
 

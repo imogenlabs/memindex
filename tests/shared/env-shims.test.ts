@@ -7,7 +7,6 @@ const SHIMS = [
   'plugin/scripts/statusline-counts.js',
   'plugin/scripts/version-check.js',
   'plugin/skills/mode-creator/scripts/install-mode.mjs',
-  'plugin/skills/screenpipe/screenpipe.mjs',
   'scripts/resolve-data-dir.cjs',
   'integrations/cowork/scripts/memindex-hook.mjs',
   'integrations/omp/hooks/memindex.ts',

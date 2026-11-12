@@ -434,8 +434,8 @@ describe('Install Non-TTY Support', () => {
       expect(installSource).toContain('Only the AI provider you chose sees your observations');
     });
 
-    it('keeps /learn-codebase as the optional front-load path', () => {
-      expect(installSource).toContain('/learn-codebase');
+    it('keeps the memory explainer available', () => {
+      expect(installSource).toContain('How it works: /how-it-works');
     });
 
     it('keeps uninstall trivia and env-var opt-outs off the install screen', () => {

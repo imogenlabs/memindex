@@ -26,6 +26,12 @@ Claude Code, Codex, Grok Build, Muse Code, Cursor, OpenCode, Windsurf, Hermes Ag
 
 To install for one agent, name it: `npx memindex@latest install --ide codex-cli`. Check your setup any time with `npx memindex doctor`.
 
+## Memory skills
+
+The plugin ships 14 memory skills. Use `/import-jira`, `/import-reviews` or `/import-chats` to preview an import, `/distill` to choose rules from recurring notes, `/savings` to see tokens and estimated dollars saved, and `/pin` to keep a note at the top of the next session on this branch.
+
+The other skills are `/mem-search`, `/how-it-works`, `/cloud-sync`, `/handoff`, `/knowledge-agent`, `/mode-creator`, `/timeline-report` and `/weekly-digests`. See the [skills reference](docs/hooks-and-integrations.md#9-plugin-skills-reference) for details.
+
 ## Modes
 
 A mode decides what MemIndex writes down, and in which language. The default is `code`, which writes in English and records the work that matters for software projects.
@@ -142,7 +148,7 @@ The [MemIndex product docs](https://memindex.ai/docs) are maintained separately.
 - `integrations/grok-bot/` — Grok Bot plugin package with skills and search configuration.
 - `integrations/hermes/` — Hermes Agent memory provider and setup guide.
 - `integrations/omp/` — Oh My Pi lifecycle hook adapter and setup guide.
-- `integrations/openclaw/` — OpenClaw memory integration, installers, skills and tests.
+- `integrations/openclaw/` — OpenClaw memory integration, installers and tests.
 - `integrations/pi/` — Pi extension license and provenance files required by its bundle and installer.
 - `plugin/` — Distributed hooks, skills, observation modes and the built scripts and viewer. A workflow commits the built files after each merge; a pull request never does.
 - `scripts/` — Build, release, safety checks and maintenance commands.

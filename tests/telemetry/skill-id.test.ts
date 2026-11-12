@@ -72,15 +72,15 @@ describe('classifySkillId', () => {
   });
 
   it('strips a memindex: prefix', () => {
-    expect(classifySkillId('memindex:make-plan')).toEqual({
-      skill_id: 'make-plan',
+    expect(classifySkillId('memindex:import-jira')).toEqual({
+      skill_id: 'import-jira',
       skill_source: 'first_party',
     });
   });
 
-  it('lowercases and accepts MEMINDEX:DO', () => {
-    expect(classifySkillId('MEMINDEX:DO')).toEqual({
-      skill_id: 'do',
+  it('lowercases and accepts MEMINDEX:PIN', () => {
+    expect(classifySkillId('MEMINDEX:PIN')).toEqual({
+      skill_id: 'pin',
       skill_source: 'first_party',
     });
   });
@@ -127,8 +127,8 @@ describe('skillNameFromToolInput', () => {
 describe('firstPartySkillFromSlashPrompt', () => {
   it('returns the first-party id for a leading /skill token', () => {
     expect(firstPartySkillFromSlashPrompt('/mem-search how did we do auth?')).toBe('mem-search');
-    expect(firstPartySkillFromSlashPrompt('/make-plan')).toBe('make-plan');
-    expect(firstPartySkillFromSlashPrompt('  /memindex:do\nnext line')).toBe('do');
+    expect(firstPartySkillFromSlashPrompt('/import-jira')).toBe('import-jira');
+    expect(firstPartySkillFromSlashPrompt('  /memindex:pin\nnext line')).toBe('pin');
   });
 
   it('emits nothing (null) for unknown /foo and non-slash prompts', () => {
@@ -141,7 +141,7 @@ describe('firstPartySkillFromSlashPrompt', () => {
   });
 
   it('does not treat the rest of the prompt as an id', () => {
-    const id = firstPartySkillFromSlashPrompt('/standup secret project /Users/alice/repo');
-    expect(id).toBe('standup');
+    const id = firstPartySkillFromSlashPrompt('/savings secret project /Users/alice/repo');
+    expect(id).toBe('savings');
   });
 });
