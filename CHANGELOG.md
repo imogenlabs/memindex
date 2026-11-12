@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [1.4.6] — Memory skills only, and the branch panel you can see
+
+### Changed
+
+- The plugin now ships only memory skills. Removed 13 workflow skills because they were not memory features: babysit, do, make-plan, design-is, oh-my-issues, pathfinder, standup, what-the, wowerpoint, learn-codebase, smart-explore, agent-cost-report and screenpipe. Six new skills give each memory feature a slash command: import-jira, import-reviews, import-chats, distill, savings and pin.
+
+### Fixed
+
+- Session start shows a compact branch panel with pinned notes and up to five recent branch notes (the project's newest when the branch has none yet), kept under 2,000 bytes so it stays visible in the terminal. The agent still receives its full context.
+
 ## [1.4.5] — Distill finds the rule behind your fixes
 
 ### Fixed
