@@ -1,13 +1,13 @@
 {
   "schema": "memindex.pi.typebox-attribution.v1",
   "name": "typebox",
-  "version": "1.1.24",
+  "version": "1.4.3",
   "license": "MIT",
   "licenseFile": "TYPEBOX-LICENSE.txt",
   "licenseSha256": "e8a7cc256941a26ba8234f04390165243a4d42f74fd6491934140605bf7eae2d",
-  "packageJsonSha256": "abcd4ed84049ca96fc14169210d4e3e567a10d26a304d206bf666b9f043075aa",
+  "packageJsonSha256": "70351a31a81275e3a15cd1060b0d9db9f068ae4c2d8bdee46299638d9e252c04",
   "resolvedEntry": "build/index.mjs",
-  "source": "https://github.com/sinclairzx81/typebox/tree/1.1.24",
-  "licenseSource": "https://github.com/sinclairzx81/typebox/blob/1.1.24/license",
+  "source": "https://github.com/sinclairzx81/typebox/tree/1.4.3",
+  "licenseSource": "https://github.com/sinclairzx81/typebox/blob/1.4.3/license",
   "buildBinding": "Release build checks the resolved package and license and aliases the Pi import to that same entry."
 }

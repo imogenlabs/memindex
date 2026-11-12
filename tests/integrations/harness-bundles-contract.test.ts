@@ -21,7 +21,7 @@ describe('installed harness bundles', () => {
       expect(readFileSync(join(dir, 'UPSTREAM-NOTICE.txt'))).toEqual(readFileSync('NOTICE'));
       expect(readFileSync(join(dir, 'TYPEBOX-LICENSE.txt'))).toEqual(readFileSync('integrations/pi/TYPEBOX-LICENSE.txt'));
       const provenance = JSON.parse(readFileSync(join(dir, 'TYPEBOX-PROVENANCE.json'), 'utf8'));
-      expect(provenance.version).toBe('1.1.24');
+      expect(provenance.version).toBe('1.4.3');
       expect(createHash('sha256').update(readFileSync(join(dir, 'TYPEBOX-LICENSE.txt'))).digest('hex')).toBe(provenance.licenseSha256);
       const built = readFileSync(file, 'utf8');
       for (const name of ['LICENSE.txt', 'UPSTREAM-LICENSE.txt', 'UPSTREAM-NOTICE.txt', 'TYPEBOX-LICENSE.txt', 'TYPEBOX-PROVENANCE.json']) expect(built).toContain(name);
@@ -52,10 +52,10 @@ describe('installed harness bundles', () => {
     try {
       mkdirSync(join(dir, 'integrations', 'pi'), { recursive: true });
       for (const file of ['LICENSE', 'NOTICE', 'integrations/pi/THIRD-PARTY-LICENSE.txt', 'integrations/pi/TYPEBOX-LICENSE.txt', 'integrations/pi/TYPEBOX-PROVENANCE.json']) writeFileSync(join(dir, file), readFileSync(file));
-      writeFileSync(join(dir, 'package.json'), JSON.stringify({ devDependencies: { typebox: '1.1.24' } }));
+      writeFileSync(join(dir, 'package.json'), JSON.stringify({ devDependencies: { typebox: '1.4.3' } }));
       const dependency = join(dir, 'node_modules', 'typebox');
       mkdirSync(join(dependency, 'build'), { recursive: true });
-      writeFileSync(join(dependency, 'package.json'), JSON.stringify({ name: 'typebox', version: '1.1.25', license: 'MIT', exports: { '.': './build/index.mjs' } }));
+      writeFileSync(join(dependency, 'package.json'), JSON.stringify({ name: 'typebox', version: '1.4.4', license: 'MIT', exports: { '.': './build/index.mjs' } }));
       writeFileSync(join(dependency, 'build', 'index.mjs'), 'export {};');
       writeFileSync(join(dependency, 'license'), readFileSync('integrations/pi/TYPEBOX-LICENSE.txt'));
       expect(() => preparePiExtensionBuild(dir)).toThrow('Resolved TypeBox does not match');
