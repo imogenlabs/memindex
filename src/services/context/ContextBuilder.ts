@@ -57,6 +57,7 @@ import {
 import { currentBranch } from '../../shared/git-branch.js';
 import { CONTEXT_BRANCH_BONUS, rankByBranch } from '../../shared/branch-rank.js';
 import { branchPoolSize, readBranchPanel, readNoteBranches, withBranches } from './BranchContext.js';
+import { renderTerminalPanel } from './sections/TerminalPanelRenderer.js';
 
 const VERSION_MARKER_PATH = path.join(
   homedir(),
@@ -390,6 +391,11 @@ export function renderContextFromRows(
   const headerTime = input?.timePlaceholders ? CONTEXT_HEADER_TIME_PLACEHOLDER : formatHeaderDateTime();
   const headerTimeReserveChars = input?.timePlaceholders ? HEADER_TIME_EXPANSION_RESERVE_CHARS : 0;
 
+  if (input?.terminalPanel) {
+    return { text: renderTerminalPanel(project, observations, panel, config, headerTime, source, forHuman),
+      stats: buildInjectStats(observations, summaries, Boolean(input.full)) };
+  }
+
   if (observations.length === 0 && summaries.length === 0 && !panel?.pins.length) {
     return { text: appendObserverHealthWarning(healthWarningForContext(input, forHuman), renderEmptyState(project, forHuman, headerTime, panel)), stats: null };
   }
@@ -460,7 +466,7 @@ export async function generateServerSessionStartContext(
   const read = await readServerContext(runtime, input, options.timeoutMs);
   return {
     model: renderServerContext(read, input, false).text,
-    terminal: options.withTerminalRender ? renderServerContext(read, input, true).text : null,
+    terminal: options.withTerminalRender ? renderServerContext(read, { ...input, terminalPanel: true }, true).text : null,
   };
 }
 
