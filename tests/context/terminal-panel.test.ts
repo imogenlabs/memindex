@@ -82,6 +82,15 @@ describe('short terminal branch panel', () => {
     ].join('\n'));
   });
 
+  it('drops the last pins and says how many when shortening pins is not enough', () => {
+    const pins = Array.from({ length: 200 }, (_, i) => ({ ...panel.pins[0], id: 1000 + i, title: `PIN_${i}` }));
+    const text = terminal([note(1)], { ...panel, pins });
+    expect(Buffer.byteLength(text)).toBeLessThan(2_000);
+    expect(plain(text)).toContain('#1000 ');
+    expect(plain(text)).toMatch(/\+\d+ more pinned/);
+    expect(plain(text)).not.toContain('#1199 ');
+  });
+
   it('caps UTF-8 bytes including ANSI and drops the oldest notes before pins', () => {
     const observations = Array.from({ length: 60 }, (_, i) => note(i + 1, panel.branch, `NOTE_${i + 1} ` + '界😀'.repeat(100)));
     const pins = Array.from({ length: 6 }, (_, i) => ({ ...panel.pins[0], id: 400 + i,

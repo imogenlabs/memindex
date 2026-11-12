@@ -37,23 +37,24 @@ export function renderTerminalPanel(
   const header = [paint(panelTitle(project, branch, headerTime), colors.bright + colors.cyan)];
   if (branch) header.push(...renderPanelStats(panel!, source, forHuman).slice(0, 1));
 
-  const render = (pinMax: number, noteCount: number) => {
+  const render = (pinMax: number, noteCount: number, pinCount = pins.length) => {
     const output = [...header];
     if (pins.length) {
       output.push('', paint('📌 Pinned on this branch', colors.bright));
-      for (const pin of pins) {
+      for (const pin of pins.slice(0, pinCount)) {
         const suffix = pin.gone ? ` [branch gone: ${clip(pin.gone, pinMax)}]` : pin.shared ? ' [shared]' : '';
         output.push(row(pin, pinMax) + suffix);
         const why = pin.why ? clip(pin.why, Math.min(80, pinMax)) : '';
         if (why) output.push(paint(`   ↳ why: ${JSON.stringify(why)}`, colors.dim));
       }
+      if (pinCount < pins.length) output.push(paint(`+${pins.length - pinCount} more pinned`, colors.dim));
     }
     if (noteCount) output.push('', ...recent.slice(0, noteCount).map(note => row(note, 90)));
     return output.join('\n');
   };
 
   // Preserve pins first. Drop the oldest recent rows, then shorten verbose pins
-  // (including reasons) until their UTF-8 text and all ANSI codes fit together.
+  // (including reasons), then drop the last pins until UTF-8 text and ANSI codes fit.
   let noteCount = recent.length;
   let pinMax = 90;
   let text = render(pinMax, noteCount);
@@ -62,6 +63,10 @@ export function renderTerminalPanel(
   }
   while (Buffer.byteLength(text) > TERMINAL_PANEL_MAX_BYTES && pinMax > 1) {
     text = render(--pinMax, noteCount);
+  }
+  let pinCount = pins.length;
+  while (Buffer.byteLength(text) > TERMINAL_PANEL_MAX_BYTES && pinCount > 0) {
+    text = render(pinMax, noteCount, --pinCount);
   }
   return text;
 }
