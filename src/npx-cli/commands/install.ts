@@ -2026,7 +2026,7 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
       : `Your memory stays in ${styleText('cyan', '~/.memindex')} on this machine. Only the AI provider you chose sees your observations, to compress them (telemetry is separate, and off unless you say yes: npx memindex telemetry).`,
     ...hostingOfferNote,
     ``,
-    `${styleText('dim', `Optional: ${'/learn-codebase'} ingests a whole repo up front (~5 min)   ·   How it works: /how-it-works`)}`,
+    `${styleText('dim', 'How it works: /how-it-works')}`,
   ];
 
   if (isInteractive) {

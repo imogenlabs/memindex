@@ -101,7 +101,7 @@ function selfTest() {
     ['hand-written runner', 'plugin/scripts/bun-runner.js', false],
     ['hand-written launcher', 'plugin/scripts/qoder-hook-launcher.cjs', false],
     ['hooks config', 'plugin/hooks/hooks.json', false],
-    ['a skill', 'plugin/skills/do/SKILL.md', false],
+    ['a skill', 'plugin/skills/mem-search/SKILL.md', false],
     ['plugin manifest', 'plugin/.claude-plugin/plugin.json', false],
     ['lockfile', 'plugin/bun.lock', false],
     ['source file', 'src/services/worker-service.ts', false],

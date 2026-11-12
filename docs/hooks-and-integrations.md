@@ -653,7 +653,7 @@ Each entry describes one agent. Section 8 gives the install steps. Entry 7.1 des
   - Command: `npx memindex install --ide claude-code`
   - Capture uses the 10 registrations in 6.1: prompts, tool calls (including failed tool calls), turn ends, compaction and session end.
   - Recall uses the `context` hook, the `file-context` hook and the `mcp-search` MCP server in `plugin/.mcp.json`.
-  - The plugin also ships 20 skills (section 9).
+  - The plugin also ships 14 memory skills (section 9).
   - Known limit: a resumed session gets no new timeline unless Endless Mode applies (5.1).
 - **Related:** 5.1 to 5.9, 6.1, 8.2.
 
@@ -716,7 +716,7 @@ Each entry describes one agent. Section 8 gives the install steps. Entry 7.1 des
   - Command: `npx memindex install --ide cursor`
   - Capture: prompts, MCP calls, shell commands, file edits and stops.
   - Recall: the `context` hook output, and the rules file only for a `project` install.
-  - The plugin package `integrations/cursor` (hooks, `mcp.json` with servers `memindex-local` and `memindex-remote`, and skills `install`, `mem-search`, `agent-cost-report`) installs from the plugin store as `memindex-cursor`.
+  - The plugin package `integrations/cursor` (hooks, `mcp.json` with servers `memindex-local` and `memindex-remote`, and skills `install`, `mem-search`) installs from the plugin store as `memindex-cursor`.
   - `memindex-remote` reads `MEMINDEX_MCP_URL` and `MEMINDEX_MCP_TOKEN`.
 - **Related:** 5.8, 6.4, 8.4.
 
@@ -881,7 +881,7 @@ Each entry describes one agent. Section 8 gives the install steps. Entry 7.1 des
   - It sends new observations to `telegram`, `discord`, `signal`, `slack`, `whatsapp`, `imessage` or `line`.
   - Detailed messages (types `security_alert`, `security_note`, `sensitive`, `bugfix`, `decision`) have up to 2,200 characters. Compact messages have up to 900 characters.
   - Limits: a circuit breaker opens for 30 s after 3 failures. The plugin sets no timeout on its requests.
-  - The plugin ships the skills `make-plan`, `do` and `agent-cost-report`.
+  - The plugin provides memory capture and search; it ships no separate skills.
 - **Related:** 4.10, 8.9.
 
 ### 7.10 OMP
@@ -1084,7 +1084,7 @@ Each entry describes one agent. Section 8 gives the install steps. Entry 7.1 des
   - Command: `npx memindex install --ide grok-bot`
   - Capture: user messages, assistant text, tool use and tool results from the transcript files. Grok Bot has no hooks.
   - Plugin package `integrations/grok-bot` installs from the plugin store as `memindex-grok-bot`.
-  - It holds `mcp.json` (servers `memindex-local` and `memindex-remote`) and the skills `install`, `host-observer`, `mem-search`, `agent-cost-report`.
+  - It holds `mcp.json` (servers `memindex-local` and `memindex-remote`) and the skills `install`, `host-observer`, `mem-search`.
 - **Related:** 8.15.
 
 ### 7.16 Cowork
@@ -1126,7 +1126,7 @@ Each entry describes one agent. Section 8 gives the install steps. Entry 7.1 des
   - Command: `node "${CLAUDE_PLUGIN_ROOT}/scripts/memindex-hook.mjs" context`
   - The package has no default server.
   - The code does not specify which MemIndex server routes accept these calls.
-  - The package skills are `mem-search`, `mem-setup` and `agent-cost-report`.
+  - The package skills are `mem-search` and `mem-setup`.
 - **Related:** 8.16.
 
 ### 7.17 Qoder
@@ -1495,80 +1495,17 @@ Postconditions: Muse's user settings hold the five managed hooks and the `mcp-se
 
 ## 9. Plugin skills reference
 
-The folder `plugin/skills` holds 20 skills. The Claude Code, Codex and Qoder plugin manifests load this folder. An agent starts a skill when the user's request matches the skill description, or when the user types `/<name>`. Skills that call the worker read the port from `MEMINDEX_WORKER_PORT`.
+The folder `plugin/skills` holds 14 memory skills. The Claude Code, Codex and Qoder plugin manifests discover this folder. An agent starts a skill when the request matches its description, or when the user types `/<name>`. Skills that call the worker read the port from `MEMINDEX_WORKER_PORT`.
 
-### 9.1 `agent-cost-report`
+### 9.1 `cloud-sync`
 
-- **Name:** `agent-cost-report`
-- **Synopsis:** Builds a printable report of the cost and failures of agent work.
-- **Syntax:** `python3 "${CLAUDE_SKILL_DIR}/scripts/acr.py" <prices|collect|rollup|review|render> --out <dir>`
-- **Parameters:** `--start`, `--end` (dates, end exclusive), `--session <id>`, `--project <name>`, `--no-gh`, `--classify`, `--rules-dir <path>`, `--prices <file>`.
-- **Behavior:**
-  1. `prices` fetches public list prices.
-  2. `collect` reads the Claude Code transcripts for the period.
-  3. `rollup` writes `report.json`, `line-items.csv`, `evidence.json`, `labels.review.json`.
-  4. The agent reviews each line item with the MemIndex search tools. `review --apply` stores the result.
-  5. `render` writes the report.
-- **Output:** One folder of report files. Dollar values are estimates.
-- **Errors:** If time-zone data is missing, `acr.py` exits and prints instructions.
-- **Side effects:** Writes the output folder. `--classify` sends text to an inference provider (limit US$2.00 for each run, needs `OPENROUTER_API_KEY`).
-- **Security:** Run `--classify` only with an inference key you accept for this use.
-- **Example:** `python3 scripts/acr.py rollup --out $OUT --start 2026-10-01 --end 2026-10-08`
-- **Related:** 9.10.
+Use `/cloud-sync` to check or set up synchronization with a sync hub you run yourself. The skill inspects the existing setup before changing it. It covers the local worker; MemIndex hosting already keeps one server memory across machines.
 
-### 9.2 `babysit`
+### 9.2 `distill`
 
-- **Name:** `babysit`
-- **Synopsis:** Watches a pull request until checks pass and no review comment is open.
-- **Syntax:** `/babysit`
-- **Parameters:** The pull request number (optional).
-- **Behavior:**
-  1. Read the pull request state with `gh pr view`.
-  2. Wait for pending checks, polling every 30 to 60 seconds.
-  3. Read new comments and open threads. Fix real issues in focused commits, then push.
-  4. Stop when checks pass, the review is acceptable and no thread is open.
-- **Output:** A status report.
-- **Errors:** None.
-- **Side effects:** Commits and pushes to the pull request branch.
-- **Security:** Uses your `gh` login.
-- **Example:** "Babysit this PR".
-- **Related:** 9.5.
+Use `/distill` to propose project rules from recurring notes. `npx memindex distill` previews proposals and their source notes without writing. Show each proposal and its destination; wait for the user to choose. Apply only those item numbers, for example `npx memindex distill --apply --only 1`. Rules go into `CLAUDE.md` and an existing `AGENTS.md`; selected procedure skills go under `.claude/skills`. There is no `--dry-run` flag.
 
-### 9.3 `design-is`
-
-- **Name:** `design-is`
-- **Synopsis:** Audits a design against ten design principles and hands off a plan prompt.
-- **Syntax:** `/design-is`
-- **Parameters:** The design to audit.
-- **Behavior:**
-  1. Score each of the ten principles from 0 to 3 with at least one piece of evidence.
-  2. Choose a verdict: new, refine or redesign.
-  3. Write a ready-to-run `/make-plan` prompt.
-- **Output:** Scores, a verdict and a `/make-plan` prompt. The skill writes no code.
-- **Errors:** None.
-- **Side effects:** None.
-- **Security:** None.
-- **Example:** "Audit this design".
-- **Related:** 9.12.
-
-### 9.4 `do`
-
-- **Name:** `do`
-- **Synopsis:** Runs a phased plan with subagents.
-- **Syntax:** `/do`
-- **Parameters:** A plan, usually from `make-plan`.
-- **Behavior:**
-  1. Start an implementation subagent for each phase.
-  2. Require evidence (commands, outputs, changed files) from each subagent.
-  3. Verify each phase before the next one starts.
-- **Output:** The executed plan and the evidence.
-- **Errors:** The skill tells subagents to stop when an API seems missing.
-- **Side effects:** Edits files through subagents.
-- **Security:** None.
-- **Example:** "Execute this plan".
-- **Related:** 9.12.
-
-### 9.5 `handoff`
+### 9.3 `handoff`
 
 - **Name:** `handoff`
 - **Synopsis:** Writes `HANDOFF.md` so a new session continues the work.
@@ -1582,9 +1519,8 @@ The folder `plugin/skills` holds 20 skills. The Claude Code, Codex and Qoder plu
 - **Side effects:** Writes one file.
 - **Security:** Do not keep secrets in the file.
 - **Example:** "Generate a handoff".
-- **Related:** 9.2.
 
-### 9.6 `how-it-works`
+### 9.4 `how-it-works`
 
 - **Name:** `how-it-works`
 - **Synopsis:** Explains capture, injection and data location to a new user.
@@ -1599,9 +1535,20 @@ The folder `plugin/skills` holds 20 skills. The Claude Code, Codex and Qoder plu
 - **Side effects:** None.
 - **Security:** None.
 - **Example:** "How does memindex work?"
-- **Related:** 9.11.
 
-### 9.7 `knowledge-agent`
+### 9.5 `import-chats`
+
+Use `/import-chats` for saved Codex, Gemini or Claude Code chats. Start with `npx memindex import chats --from codex --dry-run`, choosing `codex`, `gemini` or `claude-code`. Show the chat and event counts, note writer and estimated cost. Wait for yes before repeating without `--dry-run`; keep any `--dir`, `--since` and `--until` filters the same. There is no `--yes` flag.
+
+### 9.6 `import-jira`
+
+Use `/import-jira` to bring Jira tickets into memory. Preview first with `npx memindex import jira --project KEY --dry-run`. Show the counts, sample note, destination and cost or hosting allowance, then wait for yes before `npx memindex import jira --project KEY --yes`. Keep any selected `--limit`, `--since` or `--jql` filters the same.
+
+### 9.7 `import-reviews`
+
+Use `/import-reviews` for settled GitHub PR review rulings. Preview with `npx memindex import reviews --repo owner/name --dry-run`. Show the counts, sample ruling, project and destination, then wait for yes before `npx memindex import reviews --repo owner/name --yes`. Keep any selected `--limit`, `--since` or `--project` filters the same.
+
+### 9.8 `knowledge-agent`
 
 - **Name:** `knowledge-agent`
 - **Synopsis:** Builds a corpus from observations and answers questions about it.
@@ -1616,40 +1563,8 @@ The folder `plugin/skills` holds 20 skills. The Claude Code, Codex and Qoder plu
 - **Side effects:** Stores the corpus files in the data directory.
 - **Security:** The corpus holds observation text.
 - **Example:** The `build_corpus` line above.
-- **Related:** 9.11.
 
-### 9.8 `learn-codebase`
-
-- **Name:** `learn-codebase`
-- **Synopsis:** Reads every source file in full so the observations cover the project.
-- **Syntax:** `/learn-codebase`
-- **Parameters:** None.
-- **Behavior:**
-  1. Read every source file with the Read tool, in chunks of 500 lines for large files.
-- **Output:** None. The reads become observations.
-- **Errors:** None.
-- **Side effects:** Uses many tokens.
-- **Security:** None.
-- **Example:** "Learn the codebase".
-- **Related:** 9.6.
-
-### 9.9 `make-plan`
-
-- **Name:** `make-plan`
-- **Synopsis:** Writes a phased plan after a documentation discovery phase.
-- **Syntax:** `/make-plan`
-- **Parameters:** The feature or task.
-- **Behavior:**
-  1. Phase 0 sends discovery subagents to collect documentation and examples. Each subagent reports sources, findings, snippet locations and confidence.
-  2. The orchestrator writes phases that run one after another in new contexts.
-- **Output:** A phased plan.
-- **Errors:** The skill rejects subagent reports without sources.
-- **Side effects:** None.
-- **Security:** None.
-- **Example:** "Plan this feature".
-- **Related:** 9.4.
-
-### 9.10 `mem-search`
+### 9.9 `mem-search`
 
 - **Name:** `mem-search`
 - **Synopsis:** Finds earlier decisions and work in three steps: index, context, details.
@@ -1664,9 +1579,8 @@ The folder `plugin/skills` holds 20 skills. The Claude Code, Codex and Qoder plu
 - **Side effects:** None.
 - **Security:** None.
 - **Example:** The `search` call above.
-- **Related:** 9.7.
 
-### 9.11 `mode-creator`
+### 9.10 `mode-creator`
 
 - **Name:** `mode-creator`
 - **Synopsis:** Creates, installs and checks a custom mode.
@@ -1683,105 +1597,16 @@ The folder `plugin/skills` holds 20 skills. The Claude Code, Codex and Qoder plu
 - **Side effects:** Writes one file in `modes/`. Restarts the worker.
 - **Security:** None.
 - **Example:** `--mode-id code--architecture-practice`
-- **Related:** Section 10.
 
-### 9.12 `oh-my-issues`
+### 9.11 `pin`
 
-- **Name:** `oh-my-issues`
-- **Synopsis:** Groups an issue backlog by root cause into plan issues.
-- **Syntax:** `/oh-my-issues`
-- **Parameters:** The repository.
-- **Behavior:**
-  1. Cluster issues that share one architectural defect.
-  2. Create one plan issue and one design file for each cluster.
-  3. Close child issues with a standard comment.
-- **Output:** Plan issues and files.
-- **Errors:** The skill advises against use with fewer than about 15 open issues.
-- **Side effects:** Creates and closes issues.
-- **Security:** Uses your GitHub login.
-- **Example:** "Cluster these issues".
-- **Related:** 9.13.
+Use `/pin` to keep a note first at session start on this branch, or unpin it. Show the note ID, text, branch and reason before the change. Use `pin_memory({id: 123, why: "Keep this decision visible"})` or `unpin_memory({id: 123})`, replacing 123 with the chosen ID. With no branch override these tools use the current branch. CLI alternatives are `npx memindex pin 123 --why "Keep this decision visible"` and `npx memindex unpin 123`. Pins become project-wide when the branch merges. There is no dry run.
 
-### 9.13 `pathfinder`
+### 9.12 `savings`
 
-- **Name:** `pathfinder`
-- **Synopsis:** Maps a codebase into feature flowcharts and proposes one unified design.
-- **Syntax:** `/pathfinder`
-- **Parameters:** None.
-- **Behavior:**
-  1. Subagents trace flows and draw diagrams labeled `file:line`.
-  2. The orchestrator finds duplicated concerns and proposes a unified flowchart.
-  3. It writes per-system `/make-plan` prompts.
-- **Output:** The folder `PATHFINDER-<YYYY-MM-DD>/` at the repository root, with `00-features.md` and more files.
-- **Errors:** None.
-- **Side effects:** Writes that folder.
-- **Security:** None.
-- **Example:** "Find the ideal path".
-- **Related:** 9.9.
+Use `/savings` for tokens and estimated dollars saved, by project and day. `npx memindex savings --days 7` shows all projects; `npx memindex savings --days 7 --here` selects the current project. Use `--project NAME` for a named project, or `--json` for structured output. Show the period and project scope, then report totals, daily and project rows, and unmeasured notes. This is read-only and has no dry-run flag.
 
-### 9.14 `screenpipe`
-
-- **Name:** `screenpipe`
-- **Synopsis:** Searches Screenpipe screen and audio history and saves a note when asked.
-- **Syntax:** `node "${CLAUDE_SKILL_DIR}/screenpipe.mjs" search --start <ISO> --end <ISO> --query "<text>" --type ocr --limit 20`
-- **Parameters:** `--start`, `--end`, `--query`, `--type` (`ocr`, `audio`, `all`), `--limit`, `--app`, `--offset`, `--worker-url`. `SCREENPIPE_URL` sets the Screenpipe address.
-- **Behavior:**
-  1. Search the history for the window. The default window is the last hour.
-  2. Wrap results in `<private>` so automatic capture does not store them.
-  3. `save --file -` stores a note the user chose, through the local worker.
-- **Output:** Search results, or a save result.
-- **Errors:** Needs Screenpipe running, Node.js 20 or later and, for save, the local worker.
-- **Side effects:** `save` writes one note.
-- **Security:** Retrieved text goes to the agent provider. Tell the user before the first search.
-- **Example:** The `search` line above.
-- **Related:** 9.10.
-
-### 9.15 `smart-explore`
-
-- **Name:** `smart-explore`
-- **Synopsis:** Explores code by structure with MCP tools instead of reading whole files.
-- **Syntax:** `smart_search(query="<topic>", path="./src")`, `smart_outline(file_path="<file>")`, `smart_unfold(file_path="<file>", symbol_name="<name>")`
-- **Parameters:** As in the syntax line.
-- **Behavior:**
-  1. `smart_search` ranks symbols across a folder.
-  2. `smart_outline` shows the structure of one file.
-  3. `smart_unfold` shows the source of one symbol.
-- **Output:** Symbols, outlines and source.
-- **Errors:** None.
-- **Side effects:** None.
-- **Security:** None.
-- **Example:** The `smart_search` call above.
-- **Related:** 9.8.
-
-### 9.16 `standup`
-
-- **Name:** `standup`
-- **Synopsis:** Runs a read-only shared chat between branch agents to produce one merge plan.
-- **Syntax:** `node "${CLAUDE_SKILL_DIR}/standup.mjs" <command> [--flags]`
-- **Parameters:**
-
-| Name | Type | Required | Default | Constraints |
-|---|---|---|---|---|
-| `worktrees [--since <N{m,h,d,w}>] [--json]` | command | No | none | Lists worktrees. |
-| `prs [--since] [--json]` | command | No | none | Lists open pull requests through `gh`. |
-| `open --goal "..." --prompt "..." [--force]` | command | No | none | Creates the room. |
-| `join [--message]`, `post --message [--agree]`, `agree --deliverable` | command | No | none | Speak in the room. |
-| `watch [--timeout SEC] [--interval SEC]` | command | No | none | Exit code 2 on timeout. |
-| `read [--tail N] [--since AGENT]` | command | No | none | Prints the chat. |
-| `summation --agent facilitator --text` | command | No | none | Writes the final plan. |
-
-- **Behavior:**
-  1. The facilitator fills the room with worktrees and pull requests.
-  2. Each branch agent joins and posts its position in rounds.
-  3. The facilitator writes the summation. Real git work happens afterward with `/do`.
-- **Output:** The chat file and the summation.
-- **Errors:** `watch` exits with code 2 on timeout.
-- **Side effects:** Writes the room file, default `~/.memindex/STANDUP.md`, with locked atomic writes.
-- **Security:** The room is read-only for code. Nobody commits or merges in it.
-- **Example:** `node standup.mjs worktrees --since 4h --json`
-- **Related:** 9.4.
-
-### 9.17 `timeline-report`
+### 9.13 `timeline-report`
 
 - **Name:** `timeline-report`
 - **Synopsis:** Writes a narrative report of a project's whole history.
@@ -1796,9 +1621,8 @@ The folder `plugin/skills` holds 20 skills. The Claude Code, Codex and Qoder plu
 - **Side effects:** None.
 - **Security:** The timeline text goes to the agent provider.
 - **Example:** "Write a timeline report".
-- **Related:** 9.18.
 
-### 9.18 `weekly-digests`
+### 9.14 `weekly-digests`
 
 - **Name:** `weekly-digests`
 - **Synopsis:** Writes one digest chapter for each ISO week of a project's timeline.
@@ -1813,37 +1637,6 @@ The folder `plugin/skills` holds 20 skills. The Claude Code, Codex and Qoder plu
 - **Side effects:** Writes the week files and chapters.
 - **Security:** None.
 - **Example:** "Weekly digests".
-- **Related:** 9.17.
-
-### 9.19 `what-the`
-
-- **Name:** `what-the`
-- **Synopsis:** Gives a plain-language breakdown of a technical topic.
-- **Syntax:** `/what-the`
-- **Parameters:** The topic.
-- **Behavior:** The skill asks for the who, what, where, why and when of the topic in plain words.
-- **Output:** A plain-language explanation.
-- **Errors:** None.
-- **Side effects:** None.
-- **Security:** None.
-- **Example:** "That sounds mad technical."
-- **Related:** None.
-
-### 9.20 `wowerpoint`
-
-- **Name:** `wowerpoint`
-- **Synopsis:** Turns one document into a slide-deck PDF.
-- **Syntax:** `/wowerpoint <file>`
-- **Parameters:** One document.
-- **Behavior:**
-  1. Check `notebooklm auth check` and `jq`. If they are missing, install `notebooklm-py` with `uv tool install` and `playwright install chromium`.
-  2. Render the document as a slide deck PDF.
-- **Output:** One PDF. The skill makes slide decks only.
-- **Errors:** Needs `jq` and a signed-in `notebooklm` command.
-- **Side effects:** Installs tools once for each computer.
-- **Security:** The document goes to the `notebooklm` service.
-- **Example:** "Make a slide deck about report.md".
-- **Related:** None.
 
 ## 10. Plugin modes reference
 
@@ -1877,7 +1670,7 @@ The folder `plugin/modes` holds 31 mode files: `code`, `code--chill` and 29 lang
 - **Side effects:** None.
 - **Security:** None.
 - **Example:** `MEMINDEX_MODE=code--chill`
-- **Related:** 10.2, 10.3, 10.4, 9.11.
+- **Related:** 10.2, 10.3, 10.4, 9.10.
 
 ### 10.2 `code`
 

@@ -7,10 +7,6 @@
   "license": "Apache-2.0",
   "author": "memindex",
   "homepage": "https://memindex.ai",
-  "skills": [
-    "skills/make-plan",
-    "skills/do"
-  ],
   "configSchema": {
     "type": "object",
     "additionalProperties": false,

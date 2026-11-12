@@ -34,7 +34,6 @@ The workflow runs on every pull request and on every push to `main`.
 | tests on macOS | The full suite on a Mac runner. |
 | chroma round-trip · worker-recycle orphan gate | A Chroma round trip works. Recycling the worker leaves no orphan process. |
 | clean-room dependency closure smoke | The package works with only the dependencies that it declares. |
-| agent-cost-report skill (Python) | The tests of the Python skill. |
 
 The first job also refuses a pull request that changes a built file under `plugin/` or edits `CHANGELOG.md`. See section 5.
 

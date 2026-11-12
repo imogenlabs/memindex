@@ -1,4 +1,0 @@
-{
-  "source": "Your own rules, scored for effectiveness: each entry is {rule_key, name, landed_pt (YYYY-MM-DD), pattern}. Empty as shipped; --rules-dir adds rules from dated HARD headers in your rule files.",
-  "rules": []
-}

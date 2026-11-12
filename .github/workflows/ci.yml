@@ -252,24 +252,6 @@ jobs:
       - name: Coverage gate self-test (every floor must fire)
         run: node scripts/coverage-check.cjs --self-test
 
-  agent-cost-report:
-    name: agent-cost-report skill (Python)
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, linux, x64, t320, docker-build, visual-baselines]
-    timeout-minutes: 10
-    steps:
-      - name: Give the workspace back to the runner user
-        run: |
-          if [ -d "$GITHUB_WORKSPACE" ]; then
-            docker run --rm -v "$GITHUB_WORKSPACE:/w" alpine:3 chown -R "$(id -u):$(id -g)" /w
-          fi
-
-      - uses: actions/checkout@v7
-      - name: Test (agent-cost-report skill, Python)
-        run: |
-          python3 --version
-          python3 -B -m unittest discover -s plugin/skills/agent-cost-report/scripts/tests -t plugin/skills/agent-cost-report/scripts/tests -v
-
   macos:
     name: tests on macOS
     if: (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (vars.MEMINDEX_MACOS_RUNNER == 'true')

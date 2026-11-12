@@ -24,6 +24,16 @@ describe('repository hygiene', () => {
     expect(checkRoot(['screenshot.png'], '- `screenshot.png` — Image')).toContain('Root artifact: screenshot.png');
   });
 
+  it('allows hosts without skills while requiring hosts with expected copies', () => {
+    const root = mkdtempSync(join(tmpdir(), 'skill-hosts-'));
+    mkdirSync(join(root, 'plugin/skills/shared'), { recursive: true });
+    writeFileSync(join(root, 'plugin/skills/shared/SKILL.md'), 'shared instructions');
+    expect(checkSkillCopies(root, { shared: [] })).toEqual([]);
+    expect(checkSkillCopies(root, { shared: ['openclaw'] })).toContain(
+      `${join(root, 'integrations/openclaw/skills')}: missing skill tree`,
+    );
+  });
+
   it('detects changed, missing and extra files in hand-copied skills', () => {
     const root = mkdtempSync(join(tmpdir(), 'skill-drift-'));
     const roots = ['plugin', ...['cowork', 'cursor', 'grok-bot', 'openclaw'].map(host => `integrations/${host}`)];

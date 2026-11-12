@@ -1,6 +1,5 @@
-// Dollars per million input tokens. The values come from the OpenRouter price
-// list the agent-cost-report skill ships (prices_sample.json, fetched
-// 2026-09-25). Update both together.
+// Dollars per million input tokens from the OpenRouter price list fetched
+// 2026-09-25.
 const PRICE_BY_MODEL: Record<string, number> = {
   'fable-5-1': 10,
   'opus-5-5': 15,

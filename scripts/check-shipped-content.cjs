@@ -76,7 +76,7 @@ function report(hits) {
 function selfTest() {
   const file = (p, text) => ({ path: p, buffer: Buffer.from(text) });
   const clean = [
-    file('plugin/skills/agent-cost-report/SKILL.md', 'A cost report for the user. Alexander and Alexa are other names.\n'),
+    file('plugin/skills/mem-search/SKILL.md', 'Search memory for the user. Alexander and Alexa are other names.\n'),
     file('plugin/scripts/worker-service.cjs', 'let AJ=1;const p=join(cwd,"agent-data");\n'),
     file('NOTICE', 'Copyright Alex Newman\n'),
     file('integrations/dsh/NOTICE', 'Historical Bleed00 attribution retained pending private archival.\n'),
@@ -117,7 +117,7 @@ function selfTest() {
     }
   }
   const found = new Set(shippedFiles().map((f) => f.path));
-  for (const must of ['package.json', 'plugin/plugin.json', 'plugin/hooks.json', 'plugin/mcp_config.json', 'plugin/skills/mem-search/SKILL.md', 'integrations/cowork/hooks/hooks.json', 'integrations/cursor/skills/agent-cost-report/SKILL.md']) {
+  for (const must of ['package.json', 'plugin/plugin.json', 'plugin/hooks.json', 'plugin/mcp_config.json', 'plugin/skills/mem-search/SKILL.md', 'integrations/cowork/hooks/hooks.json', 'integrations/cursor/skills/mem-search/SKILL.md']) {
     if (!found.has(must)) {
       console.error(`self-test: file discovery missed ${must}`);
       failures++;

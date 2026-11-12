@@ -14,10 +14,7 @@ function files(dir, prefix = '') {
 }
 function hash(file) { return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex'); }
 function checkSkillCopies(base = root, expected = {
-  'agent-cost-report': hosts,
   'mem-search': ['cowork', 'cursor', 'grok-bot'],
-  'do': ['openclaw'],
-  'make-plan': ['openclaw'],
 }) {
   const errors = [];
   for (const [skill, copies] of Object.entries(expected)) {
@@ -25,9 +22,13 @@ function checkSkillCopies(base = root, expected = {
       if (!fs.existsSync(path.join(base, tree, 'skills', skill))) errors.push(`${tree}/skills/${skill}: missing skill`);
     }
   }
+  const expectedHosts = new Set(Object.values(expected).flat());
   for (const host of hosts) {
     const copyRoot = path.join(base, 'integrations', host, 'skills');
-    if (!fs.existsSync(copyRoot)) { errors.push(`${copyRoot}: missing skill tree`); continue; }
+    if (!fs.existsSync(copyRoot)) {
+      if (expectedHosts.has(host)) errors.push(`${copyRoot}: missing skill tree`);
+      continue;
+    }
     for (const skill of fs.readdirSync(copyRoot)) {
       const source = path.join(base, 'plugin/skills', skill);
       const copy = path.join(copyRoot, skill);
