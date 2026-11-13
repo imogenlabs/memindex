@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import type { Request, Response, NextFunction } from 'express';
-import { SessionManager } from '../../../../src/services/worker/SessionManager.js';
+import { AUTH_PAUSE_RECHECK_MS, SessionManager } from '../../../../src/services/worker/SessionManager.js';
 import { SessionRoutes } from '../../../../src/services/worker/http/routes/SessionRoutes.js';
 import * as providerDispatch from '../../../../src/services/worker/provider-dispatch.js';
 import {
@@ -182,7 +182,7 @@ describe('paused in-memory session recovery', () => {
     expect(buffer.getPendingCount(1)).toBe(1);
     expect(routes.resumePendingSessions('periodic-resume')).toBe(0);
 
-    now += QUOTA_EXHAUSTED_RECHECK_COOLDOWN_MS - 1;
+    now += AUTH_PAUSE_RECHECK_MS - 1;
     expect(routes.resumePendingSessions('periodic-resume')).toBe(0);
     now += 1;
     expect(routes.resumePendingSessions('periodic-resume')).toBe(1);
@@ -193,7 +193,7 @@ describe('paused in-memory session recovery', () => {
     expect(routes.resumePendingSessions('periodic-resume')).toBe(0);
 
     signedIn = true;
-    now += QUOTA_EXHAUSTED_RECHECK_COOLDOWN_MS;
+    now += AUTH_PAUSE_RECHECK_MS;
     expect(routes.resumePendingSessions('periodic-resume')).toBe(1);
     await flushStarts();
     expect(agent.startSession).toHaveBeenCalledTimes(3);

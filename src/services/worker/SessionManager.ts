@@ -8,9 +8,11 @@ import { getSdkProcessForSession, ensureSdkProcessExit, getParkedSlotWaiterCount
 import { getSupervisor } from '../../supervisor/index.js';
 import { telemetryBuffer } from '../telemetry/buffer.js';
 import { claudeCredentialFingerprint } from '../../shared/claude-credential-fingerprint.js';
-import { QUOTA_EXHAUSTED_RECHECK_COOLDOWN_MS } from '../../shared/quota-cooldown.js';
 import { MAX_LLM_TIMEOUT_MS, resolveLlmTimeoutMs } from './retry.js';
 import type { ToolUseDisposition } from '../sqlite/tool-uses.js';
+
+// A sign-in pause is retried on this schedule even when the credential change cannot be seen.
+export const AUTH_PAUSE_RECHECK_MS = 30 * 60_000;
 
 export interface TransportResumeClock {
   setTimeout(callback: () => void, delayMs: number): ReturnType<typeof setTimeout>;
@@ -735,7 +737,7 @@ export class SessionManager {
     let currentCredential: string | undefined;
     const authRecheckDue = (session: ActiveSession): boolean => session.pausedReason === 'auth'
       && session.authPausedAt !== undefined
-      && Date.now() - session.authPausedAt >= QUOTA_EXHAUSTED_RECHECK_COOLDOWN_MS;
+      && Date.now() - session.authPausedAt >= AUTH_PAUSE_RECHECK_MS;
     const credentialChangedSincePause = (session: ActiveSession): boolean => {
       if (session.pausedReason !== 'auth' || session.authPausedCredential === undefined) return false;
       try {
