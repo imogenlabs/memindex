@@ -56,6 +56,39 @@ export function useSSE(handlers: StreamHandlers) {
   };
 
   useEffect(() => {
+    let closed = false;
+    let processingVersion = 0;
+    let statusRequest: AbortController | null = null;
+    let statusTimeout: ReturnType<typeof setTimeout> | undefined;
+
+    const refreshProcessingStatus = async () => {
+      if (closed || document.visibilityState === 'hidden' || statusRequest) return;
+      const controller = new AbortController();
+      statusRequest = controller;
+      const version = processingVersion;
+      // Finish a hung read before the next visible refresh can begin.
+      const timeout = setTimeout(() => controller.abort(), 10_000);
+      statusTimeout = timeout;
+      try {
+        const response = await fetch('/api/processing-status', { cache: 'no-store', signal: controller.signal });
+        if (!response.ok) return;
+        const status = await response.json();
+        if (!closed && !controller.signal.aborted && version === processingVersion
+          && typeof status.isProcessing === 'boolean' && Number.isSafeInteger(status.queueDepth) && status.queueDepth >= 0) {
+          setIsProcessing(status.isProcessing);
+          setQueueDepth(status.queueDepth);
+        }
+      } catch {
+        // Keep the last known status while the worker is unavailable.
+      } finally {
+        clearTimeout(timeout);
+        if (statusRequest === controller) {
+          statusRequest = null;
+          statusTimeout = undefined;
+        }
+      }
+    };
+
     const connect = () => {
       streamRef.current?.close();
 
@@ -116,6 +149,7 @@ export function useSSE(handlers: StreamHandlers) {
 
           case 'processing_status':
             if (typeof data.isProcessing === 'boolean') {
+              processingVersion++;
               console.log('[SSE] Processing status:', data.isProcessing, 'Queue depth:', data.queueDepth);
               setIsProcessing(data.isProcessing);
               setQueueDepth(data.queueDepth || 0);
@@ -127,6 +161,7 @@ export function useSSE(handlers: StreamHandlers) {
       streamRef.current = openEventStream(API_ENDPOINTS.STREAM, {
         onOpen: () => {
           console.log('[SSE] Connected');
+          void refreshProcessingStatus();
           if (reconnectTimeoutRef.current) {
             clearTimeout(reconnectTimeoutRef.current);
           }
@@ -136,6 +171,7 @@ export function useSSE(handlers: StreamHandlers) {
         onError: () => {
           console.error('[SSE] Connection error');
           streamRef.current?.close();
+          void refreshProcessingStatus();
           reconnectTimeoutRef.current = setTimeout(() => {
             reconnectTimeoutRef.current = undefined;
             console.log('[SSE] Attempting to reconnect...');
@@ -146,8 +182,18 @@ export function useSSE(handlers: StreamHandlers) {
     };
 
     connect();
+    void refreshProcessingStatus();
+    const statusInterval = setInterval(() => void refreshProcessingStatus(), 15_000);
+    window.addEventListener('focus', refreshProcessingStatus);
+    document.addEventListener('visibilitychange', refreshProcessingStatus);
 
     return () => {
+      closed = true;
+      clearInterval(statusInterval);
+      clearTimeout(statusTimeout);
+      statusRequest?.abort();
+      window.removeEventListener('focus', refreshProcessingStatus);
+      document.removeEventListener('visibilitychange', refreshProcessingStatus);
       streamRef.current?.close();
       if (reconnectTimeoutRef.current) {
         clearTimeout(reconnectTimeoutRef.current);

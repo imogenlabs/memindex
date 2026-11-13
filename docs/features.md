@@ -337,6 +337,10 @@ The environment cleaner removes `CLAUDE_CODE_*` and `CLAUDECODE_*` variables, `C
 
 Hook timeouts in milliseconds: health check 3000, API request 30000, session init hook cap 15000, session init request 10000, hook readiness wait 10000, post-spawn wait 15000, readiness wait 30000, port-in-use wait 3000. Windows multiplies these by 1.5. The hook process adds 5000 milliseconds of overhead (8000 on Windows).
 
+A silent worker with a fresh heartbeat and a recently completed response gets a bounded recovery grace period. `MEMINDEX_WORKER_HEARTBEAT_STALE_MS` controls heartbeat freshness (default two minutes); the response grace lasts at most ten minutes. Process identity checks use a fixed timezone.
+
+A full observer pool waits for a free slot. Idle sessions yield to waiting sessions. Rate-limit and account-verification refusals keep captured work pending. Repeated response stalls have a bounded resume budget; once it is spent, the abandoned batch is discarded and later activity can start fresh. Transcript checkpoints stay behind work that has not been stored, so a worker restart can replay it.
+
 ### 5.2 Standby and promotion
 
 If a hook finds an older worker on the port, it starts the new bundle as a standby. Only a strictly newer plugin does this, by semver order (a pre-release ranks below its release). A hook whose plugin is older than the running worker, or whose version or the worker's cannot be read, keeps the running worker and logs that once per process. The standby uses `MEMINDEX_WORKER_STANDBY=1` and a free loopback port. It answers `/api/health` with `standby:true`. It opens no database, no Chroma and no PID file.
@@ -593,7 +597,7 @@ The package exposes one binary, `memindex` (`dist/npx-cli/index.js`). Its only m
 | `parser.ts` | `parseAgentXml` | Turns the observer output into observations and a summary. |
 | `output-classifier.ts` | `classifyObserverOutput` and the `is...ObserverOutput` checks | Classifies observer output as `xml`, `idle` or `prose`, and detects failure text. |
 
-The hardened options set `tools: []`, `allowedTools: []`, the deny list, `permissionMode: 'dontAsk'`, `additionalDirectories: []`, `mcpServers: {}`, `settingSources: []` and `strictMcpConfig: true`. A `canUseTool` function denies every call, writes an audit entry, and logs a `SECURITY` warning. The working folder is `<data folder>/observer-sessions` unless the caller sets one. The observer runs with thinking turned off. The audit file is `<data folder>/observer-audit.log`. The deny list holds `Bash`, `Read`, `Write`, `Edit`, `Grep`, `Glob`, `WebFetch`, `WebSearch`, `Task`, `NotebookEdit`, `AskUserQuestion`, `TodoWrite`, `SendMessage` and `ListAgents`.
+The hardened options set `tools: []`, `allowedTools: []`, the deny list, `permissionMode: 'dontAsk'`, `additionalDirectories: []`, `mcpServers: {}`, `settingSources: []` and `strictMcpConfig: true`. A `canUseTool` function denies every call, writes an audit entry, and logs a `SECURITY` warning. The working folder is `<data folder>/observer-sessions` unless the caller sets one. The observer disables thinking by default. If a gateway rejects that parameter, the session retries once with it omitted and keeps its tool restrictions. The audit file is `<data folder>/observer-audit.log`. The deny list holds `Bash`, `Read`, `Write`, `Edit`, `Grep`, `Glob`, `WebFetch`, `WebSearch`, `Task`, `NotebookEdit`, `AskUserQuestion`, `TodoWrite`, `SendMessage` and `ListAgents`.
 
 The prompt builders put the mode instructions first and the per-session text after them. Prompts for init and continuation share the same first part. A field in an observation prompt is cut to 16000 characters (`OBS_PROMPT_FIELD_MAX_CHARS`). The summary prompt uses the marker `MODE SWITCH: PROGRESS SUMMARY`.
 
