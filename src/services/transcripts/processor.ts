@@ -79,6 +79,7 @@ export interface TranscriptFileContext {
   pendingTools?: Record<string, Record<string, { toolName: string; toolInput?: unknown }>>;
   sessionId?: string;
   sessions?: Map<string, string>;
+  toolConsumptions?: Array<{ owner: TranscriptFileContext; sessionKey: string; toolId: string; tool: PendingTool }>;
 }
 
 const MAX_REMEMBERED_SUBAGENT_SESSIONS = 4096;
@@ -116,6 +117,7 @@ export class TranscriptEventProcessor {
     this.fileContexts.delete(file);
     this.fileSessionKeys.delete(file);
     file.pendingTools = {};
+    file.toolConsumptions = [];
   }
 
   private sessionKeysOf(file: TranscriptFileContext): Set<string> {
@@ -476,7 +478,12 @@ export class TranscriptEventProcessor {
       if (toolId) {
         if (session.pendingTools && session.pendingTools.get(toolId) === pending) session.pendingTools.delete(toolId);
         const ownerTools = owner?.pendingTools?.[this.getSessionKey(watch, session.sessionId)];
-        if (ownerTools) delete ownerTools[toolId];
+        if (ownerTools) {
+          delete ownerTools[toolId];
+          if (file && owner && owner !== file && pending) {
+            (file.toolConsumptions ??= []).push({ owner, sessionKey: this.getSessionKey(watch, session.sessionId), toolId, tool: pending });
+          }
+        }
       }
     } else {
       logger.debug('TRANSCRIPT', 'Dropping tool_result with no resolvable toolName', {

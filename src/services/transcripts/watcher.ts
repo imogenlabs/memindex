@@ -412,7 +412,8 @@ export class TranscriptWatcher {
   private fileContexts = new Map<string, TranscriptFileContext>();
   private retirementCandidates = new Set<string>();
   private retirementTimer: ReturnType<typeof setTimeout> | null = null;
-  private heldCheckpoints = new Map<string, Array<{ sequence: number; apply: () => void }>>();
+  private heldCheckpoints = new Map<string, Array<{ sequence: number; apply: () => void; consumeTools: Array<() => void> }>>();
+  private consumedToolCalls = new WeakSet<object>();
   private heldCheckpointTimer: ReturnType<typeof setInterval> | null = null;
   private missingTranscriptGraceMs = MISSING_TRANSCRIPT_GRACE_MS;
   private rootWatchers: Array<ReturnType<typeof fsWatch>> = [];
@@ -483,6 +484,9 @@ export class TranscriptWatcher {
         }
         if (newest < 0) continue;
         held[newest].apply();
+        for (let index = 0; index <= newest; index++) {
+          for (const consume of held[index].consumeTools) consume();
+        }
         held.splice(0, newest + 1);
         if (held.length === 0) this.heldCheckpoints.delete(file);
         changed = true;
@@ -497,11 +501,14 @@ export class TranscriptWatcher {
     }
   }
 
-  private holdCheckpoint(file: string, apply: () => void, commitNow: boolean): void {
+  private holdCheckpoint(file: string, apply: () => void, commitNow: boolean, consumeTools: Array<() => void>): void {
     const sequence = this.checkpointGate!.sequence();
     const held = this.heldCheckpoints.get(file) ?? [];
-    if (held.at(-1)?.sequence === sequence) held[held.length - 1] = { sequence, apply };
-    else held.push({ sequence, apply });
+    const previous = held.at(-1);
+    if (previous?.sequence === sequence) {
+      previous.apply = apply;
+      previous.consumeTools.push(...consumeTools);
+    } else held.push({ sequence, apply, consumeTools });
     this.heldCheckpoints.set(file, held);
     if (commitNow) this.commitHeldCheckpoints();
     if (this.heldCheckpoints.size > 0 && !this.heldCheckpointTimer) {
@@ -892,8 +899,25 @@ export class TranscriptWatcher {
         const pendingTools = this.checkpointGate && fileContext.pendingTools
           ? Object.fromEntries(Object.entries(fileContext.pendingTools).map(([key, tools]) => [key, { ...tools }]))
           : undefined;
+        const consumeTools = (fileContext.toolConsumptions?.splice(0) ?? []).flatMap(({ owner, sessionKey, toolId, tool }) => {
+          const ownerFile = [...this.fileContexts].find(([, context]) => context === owner)?.[0];
+          if (!ownerFile) return [];
+          return [() => {
+            this.consumedToolCalls.add(tool);
+            const savedTools = this.state.pendingTools?.[ownerFile]?.[sessionKey];
+            if (savedTools?.[toolId] === tool) delete savedTools[toolId];
+          }];
+        });
         const apply = () => {
-          if (pendingTools) (this.state.pendingTools ??= {})[filePath] = pendingTools;
+          if (pendingTools) {
+            for (const [sessionKey, tools] of Object.entries(pendingTools)) {
+              for (const [toolId, tool] of Object.entries(tools)) {
+                if (this.consumedToolCalls.has(tool)) delete tools[toolId];
+              }
+              if (Object.keys(tools).length === 0) delete pendingTools[sessionKey];
+            }
+            (this.state.pendingTools ??= {})[filePath] = pendingTools;
+          }
           if (fileIdentity !== undefined) (this.state.fileIdentities ??= {})[filePath] = fileIdentity;
           if (checkpointFingerprint !== undefined) {
             (this.state.checkpointFingerprints ??= {})[filePath] = checkpointFingerprint;
@@ -915,10 +939,11 @@ export class TranscriptWatcher {
           }
         };
         if (this.checkpointGate) {
-          this.holdCheckpoint(filePath, apply, !recoveryPointOnly);
+          this.holdCheckpoint(filePath, apply, !recoveryPointOnly, consumeTools);
           return;
         }
         apply();
+        for (const consume of consumeTools) consume();
         saveWatchState(this.statePath, this.state);
       },
       this.state.partials?.[filePath] ?? '',

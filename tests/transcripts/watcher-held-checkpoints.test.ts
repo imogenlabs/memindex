@@ -1,5 +1,5 @@
 import { afterAll, expect, it, spyOn } from 'bun:test';
-import { mkdtempSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { TranscriptWatcher } from '../../src/services/transcripts/watcher.js';
@@ -15,6 +15,136 @@ async function readAll(watcher: TranscriptWatcher, file: string, watch: object, 
   await (watcher as any).addTailer(file, watch, schema);
   await (watcher as any).tailers.get(file).readTask;
 }
+
+for (const restart of [false, true]) it(`commits a cross-file tool consumption only with its stored result${restart ? ' after replay' : ''}`, async () => {
+  const a = join(root, `cross-owner-${restart}.jsonl`);
+  const b = join(root, `cross-result-${restart}.jsonl`);
+  const c = join(root, `cross-other-${restart}.jsonl`);
+  const state = join(root, `cross-state-${restart}.json`);
+  const record = (value: unknown) => JSON.stringify(value) + '\n';
+  const use = record({ type: 'use', session: 'held-session', id: 'tool-1', name: 'Read', input: { path: 'A' } });
+  const result = record({ type: 'result', session: 'held-session', id: 'tool-1', output: 'B result' });
+  writeFileSync(a, use);
+  writeFileSync(b, result);
+  writeFileSync(c, record({ type: 'assistant', session: 'other-session', text: 'finished' }));
+  const schema: TranscriptSchema = { name: 'cross', sessionIdPath: 'session', events: [
+    { name: 'use', match: { path: 'type', equals: 'use' }, action: 'tool_use', fields: { toolId: 'id', toolName: 'name', toolInput: 'input' } },
+    { name: 'result', match: { path: 'type', equals: 'result' }, action: 'tool_result', fields: { toolId: 'id', toolResponse: 'output' } },
+    { name: 'assistant', match: { path: 'type', equals: 'assistant' }, action: 'assistant_message', fields: { message: 'text' } },
+  ] };
+  const watch = { name: 'cross', path: a, workspace: '/repo', project: 'fixture-project', schema };
+  saveWatchState(state, { offsets: { [a]: Buffer.byteLength(use), [b]: 0 }, cwds: { [a]: '/repo' },
+    pendingTools: { [a]: { 'cross:held-session': { 'tool-1': { toolName: 'Read', toolInput: { path: 'A' } } } } } });
+  let sequence = 0;
+  let stored = 0;
+  const queued: ingest.ObservationPayload[] = [];
+  const observation = spyOn(ingest, 'ingestObservation').mockImplementation(async (payload, handoff) => {
+    queued.push(payload);
+    sequence++;
+    handoff?.markHandedOff?.();
+    return { ok: true, sessionDbId: 1 };
+  });
+  const gate = { sequence: () => sequence,
+    drainedThrough: (sessions: ReadonlyMap<string, string>, through: number) => !sessions.has('held-session') || through <= stored };
+  const first = new TranscriptWatcher({ version: 1, watches: [] }, state, 'in-process', gate);
+  let resumed: TranscriptWatcher | undefined;
+  try {
+    await readAll(first, a, watch, schema);
+    await readAll(first, b, { ...watch, path: b }, schema);
+    expect(queued).toHaveLength(1);
+    if (restart) {
+      appendFileSync(a, record({ type: 'use', session: 'held-session', id: 'later', name: 'Write', input: { path: 'later' } }));
+      await (first as any).tailers.get(a).readNewData();
+    }
+    await readAll(first, c, { ...watch, path: c }, schema);
+    const held = loadWatchState(state);
+    expect(held.offsets[b]).toBe(0);
+    expect(held.pendingTools?.[a]?.['cross:held-session']?.['tool-1']).toMatchObject({ toolName: 'Read' });
+    expect(held.pendingTools?.[a]?.['cross:held-session']?.later).toBeUndefined();
+    let current = first;
+    if (restart) {
+      first.stop();
+      queued.length = 0;
+      resumed = new TranscriptWatcher({ version: 1, watches: [] }, state, 'in-process', gate);
+      current = resumed;
+      await readAll(current, a, watch, schema);
+      await readAll(current, b, { ...watch, path: b }, schema);
+      expect(queued).toHaveLength(1);
+    }
+    expect(queued[0]).toMatchObject({ toolName: 'Read', toolInput: { path: 'A' }, toolResponse: 'B result' });
+    stored = sequence;
+    (current as any).commitHeldCheckpoints();
+    const done = loadWatchState(state);
+    expect(done.offsets[b]).toBe(Buffer.byteLength(result));
+    expect(done.pendingTools?.[a]?.['cross:held-session']?.['tool-1']).toBeUndefined();
+    if (restart) expect(done.pendingTools?.[a]?.['cross:held-session']?.later).toMatchObject({ toolName: 'Write' });
+  } finally {
+    first.stop();
+    resumed?.stop();
+    observation.mockRestore();
+  }
+});
+
+it('keeps coalesced result consumption selective when an older owner checkpoint drains later', async () => {
+  const a = join(root, 'delayed-owner.jsonl');
+  const b = join(root, 'coalesced-result.jsonl');
+  const c = join(root, 'independent-checkpoint.jsonl');
+  const state = join(root, 'delayed-owner-state.json');
+  const record = (value: unknown) => JSON.stringify(value) + '\n';
+  const use = record({ type: 'use', session: 'held-session', id: 'tool-1', name: 'Read', input: { path: 'A' } });
+  writeFileSync(a, use
+    + record({ type: 'observe', session: 'blocked-session', name: 'Write', input: { path: 'blocked' }, output: 'blocked' })
+    + record({ type: 'use', session: 'blocked-session', id: 'later', name: 'Write', input: { path: 'later' } }));
+  writeFileSync(b, record({ type: 'result', session: 'held-session', id: 'tool-1', output: 'B result' })
+    + record({ type: 'assistant', session: 'held-session', text: 'finished' }));
+  writeFileSync(c, record({ type: 'assistant', session: 'other-session', text: 'finished' }));
+  const schema: TranscriptSchema = { name: 'selective', sessionIdPath: 'session', events: [
+    { name: 'use', match: { path: 'type', equals: 'use' }, action: 'tool_use', fields: { toolId: 'id', toolName: 'name', toolInput: 'input' } },
+    { name: 'result', match: { path: 'type', equals: 'result' }, action: 'tool_result', fields: { toolId: 'id', toolResponse: 'output' } },
+    { name: 'observe', match: { path: 'type', equals: 'observe' }, action: 'observation', fields: { toolName: 'name', toolInput: 'input', toolResponse: 'output' } },
+    { name: 'assistant', match: { path: 'type', equals: 'assistant' }, action: 'assistant_message', fields: { message: 'text' } },
+  ] };
+  const watch = { name: 'selective', path: a, workspace: '/repo', project: 'fixture-project', schema };
+  saveWatchState(state, { offsets: { [a]: Buffer.byteLength(use), [b]: 0 }, cwds: { [a]: '/repo' },
+    pendingTools: { [a]: { 'selective:held-session': { 'tool-1': { toolName: 'Read', toolInput: { path: 'A' } } } } } });
+  let sequence = 0;
+  const pending = new Map<string, number>();
+  const queued: ingest.ObservationPayload[] = [];
+  const observation = spyOn(ingest, 'ingestObservation').mockImplementation(async (payload, handoff) => {
+    queued.push(payload);
+    pending.set(payload.contentSessionId, ++sequence);
+    handoff?.markHandedOff?.();
+    return { ok: true, sessionDbId: sequence };
+  });
+  const gate = { sequence: () => sequence,
+    drainedThrough: (sessions: ReadonlyMap<string, string>, through: number) =>
+      ![...sessions.keys()].some(session => (pending.get(session) ?? Infinity) <= through) };
+  const watcher = new TranscriptWatcher({ version: 1, watches: [] }, state, 'in-process', gate);
+  try {
+    await readAll(watcher, a, watch, schema);
+    await readAll(watcher, b, { ...watch, path: b }, schema);
+    await readAll(watcher, c, { ...watch, path: c }, schema);
+    expect(queued).toHaveLength(2);
+    expect(queued[1]).toMatchObject({ toolName: 'Read', toolInput: { path: 'A' }, toolResponse: 'B result' });
+    expect(loadWatchState(state).pendingTools?.[a]?.['selective:held-session']?.['tool-1']).toBeDefined();
+    pending.delete('held-session');
+    (watcher as any).commitHeldCheckpoints();
+    const storedResult = loadWatchState(state);
+    expect(storedResult.offsets[b]).toBe(statSync(b).size);
+    expect(storedResult.offsets[a]).toBe(Buffer.byteLength(use));
+    expect(storedResult.pendingTools?.[a]?.['selective:held-session']?.['tool-1']).toBeUndefined();
+    expect(storedResult.pendingTools?.[a]?.['selective:blocked-session']?.later).toBeUndefined();
+    pending.delete('blocked-session');
+    (watcher as any).commitHeldCheckpoints();
+    const storedOwner = loadWatchState(state);
+    expect(storedOwner.offsets[a]).toBe(statSync(a).size);
+    expect(storedOwner.pendingTools?.[a]?.['selective:held-session']?.['tool-1']).toBeUndefined();
+    expect(storedOwner.pendingTools?.[a]?.['selective:blocked-session']?.later).toMatchObject({ toolName: 'Write' });
+  } finally {
+    watcher.stop();
+    observation.mockRestore();
+  }
+});
 
 it('retains saved tool inputs while a resumed result waits for storage and another file checkpoints', async () => {
   const file = join(root, 'resumed-tool.jsonl');
