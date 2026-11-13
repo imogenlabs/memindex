@@ -21,7 +21,7 @@ export function gitRun(
 ): Promise<GitCommandResult> {
   const command = `git -C ${cwd} ${args.join(' ')}`;
   const startTime = Date.now();
-  return new Promise(resolve => {
+  return new Promise<GitCommandResult>(resolve => {
     let settled = false;
     let timedOut = false;
     let stdout = '';
@@ -70,7 +70,11 @@ export function gitRun(
       }
       finish({ status, stdout: stdout.trim(), error: undefined });
     });
-  });
+  }).catch((error: unknown) => ({
+    status: null,
+    stdout: '',
+    error: error instanceof Error ? error : new Error(String(error)),
+  }));
 }
 
 export function gitRunSync(
