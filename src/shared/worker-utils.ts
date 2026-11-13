@@ -1474,7 +1474,7 @@ export async function ensureWorkerRunning(timeoutMs?: number): Promise<boolean> 
   const spawnLockHeld = spawnLockFromHandover || acquireSpawnLock();
   try {
     if (spawnLockHeld && !promotedStandby) {
-      if (!recycledStaleWorker && !(await preSpawnPortIsFree(preSpawnDeadline, deadlineAt))) return false;
+      if (!recycledStaleWorker && !(await preSpawnPortIsFree(preSpawnDeadline, deadlineAt, scriptPath))) return false;
       const runtimePath = resolveWorkerRuntimePath();
       if (!runtimePath) {
         logger.warn('SYSTEM', 'Cannot lazy-spawn worker: Bun runtime not found (PATH, BUN / BUN_PATH / BUN_INSTALL, or ~/.bun/bin)');
@@ -1556,7 +1556,7 @@ let orphanedPortDiagnosis: number | null = null;
 
 let unbindablePortDiagnosis: number | null = null;
 
-async function preSpawnPortIsFree(deadline: number, hookDeadlineAt: number | null): Promise<boolean> {
+async function preSpawnPortIsFree(deadline: number, hookDeadlineAt: number | null, scriptPath: string | null): Promise<boolean> {
   const port = getWorkerPort();
   const remainingMs = deadline - Date.now();
   if (remainingMs <= 0) return false;
@@ -1582,6 +1582,9 @@ async function preSpawnPortIsFree(deadline: number, hookDeadlineAt: number | nul
     logger.info('SYSTEM', 'Reclaimed the worker port before lazy-spawn', { port, killedPids: reclaim.killedPids });
     return true;
   }
+  if (reclaim.reason === 'out-of-budget' && hookDeadlineAt !== null) {
+    handOffReclaimToDaemon(port, scriptPath);
+  }
   if (readOwnedWorkerPidInfo() === null) {
     orphanedPortDiagnosis = port;
   }
@@ -1591,6 +1594,61 @@ async function preSpawnPortIsFree(deadline: number, hookDeadlineAt: number | nul
     ...(orphanedPortDiagnosis === port ? { fix: ORPHANED_PORT_REMEDIATION } : {}),
   });
   return false;
+}
+
+const RECLAIM_HANDOFF_MIN_SPACING_MS = 30_000;
+const RECLAIM_HANDOFF_MAX_IN_FLIGHT_MS = 120_000;
+
+function reclaimHandoffInFlight(markerPath: string): boolean {
+  let ageMs: number;
+  try { ageMs = Date.now() - statSync(markerPath).mtimeMs; } catch { return false; }
+  if (ageMs < RECLAIM_HANDOFF_MIN_SPACING_MS) return true;
+  if (ageMs >= RECLAIM_HANDOFF_MAX_IN_FLIGHT_MS) return false;
+  try {
+    const { daemonPid } = JSON.parse(readFileSync(markerPath, 'utf8'));
+    // An unreadable or pid-less marker remains protected until the upper bound.
+    return !Number.isInteger(daemonPid) || daemonPid <= 0 || isPidAlive(daemonPid);
+  } catch { return true; }
+}
+
+function handOffReclaimToDaemon(port: number, scriptPath: string | null): void {
+  const markerPath = path.join(resolveDataDir(), 'reclaim-handoff.json');
+  if (reclaimHandoffInFlight(markerPath)) return;
+  const runtimePath = resolveWorkerRuntimePath();
+  if (!runtimePath || !scriptPath) return;
+  const writeMarker = (daemonPid: number | null) => {
+    writeJsonFileAtomic(markerPath, { hookPid: process.pid, daemonPid, port });
+  };
+  const clearMarker = () => {
+    try { unlinkSync(markerPath); } catch { }
+  };
+  try {
+    writeMarker(null);
+  } catch (error: unknown) {
+    logger.warn('SYSTEM', 'Could not record the reclaim handoff; skipping detached reclaim', { port },
+      error instanceof Error ? error : new Error(String(error)));
+    return;
+  }
+  // The existing daemon rechecks ownership and health without the hook's
+  // deadline. The caller holds the spawn lock; the marker bounds later hooks.
+  try {
+    const daemonPid = spawnDetachedWorkerDaemon(runtimePath, scriptPath, sanitizeEnv({
+      ...process.env,
+      MEMINDEX_WORKER_PORT: String(port),
+    }), process.platform);
+    if (daemonPid === undefined) {
+      clearMarker();
+      return;
+    }
+    if (daemonPid > 0) {
+      try { writeMarker(daemonPid); } catch { /* The pid-less marker stays bounded. */ }
+    }
+    logger.info('SYSTEM', 'Handed the port reclaim to a detached worker daemon', { port, daemonPid });
+  } catch (error: unknown) {
+    clearMarker();
+    logger.warn('SYSTEM', 'Could not launch the detached reclaim daemon', { port },
+      error instanceof Error ? error : new Error(String(error)));
+  }
 }
 
 let aliveCache: boolean | null = null;
