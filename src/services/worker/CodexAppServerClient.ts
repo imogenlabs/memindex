@@ -370,6 +370,7 @@ export class CodexAppServerClient {
   private queueTail: Promise<void> = Promise.resolve();
   private closed = false;
   private closePromise: Promise<void> | null = null;
+  private cleanupPromise: Promise<void> = Promise.resolve();
 
   constructor(options: CodexAppServerClientOptions = {}) {
     this.nativeCodexHome = resolveNativeCodexHome(options.nativeCodexHome);
@@ -896,7 +897,7 @@ export class CodexAppServerClient {
   }
 
   private invalidate(error: Error, expectedChild?: ChildProcessWithoutNullStreams): Promise<void> {
-    if (expectedChild && this.child !== expectedChild) return Promise.resolve();
+    if (expectedChild && this.child !== expectedChild) return this.cleanupPromise;
     const child = this.child;
     if (child) logger.debug('SDK', 'Stopping persistent Codex app-server', { pid: child.pid }, error);
     this.child = null;
@@ -922,12 +923,18 @@ export class CodexAppServerClient {
       this.activeTurn.protocolError = error;
       this.activeTurn.complete();
     }
-    if (this.privateRoot) {
-      try { removeTree(this.privateRoot, dirname(this.privateRoot)); } catch { }
-      this.privateRoot = null;
-      this.workspace = null;
-    }
-    return termination;
+    const privateRoot = this.privateRoot;
+    this.privateRoot = null;
+    this.workspace = null;
+    // The child can still write here until its process tree has stopped.
+    // Capture this generation's root so a replacement runtime is untouched.
+    const cleanup = termination.then(() => {
+      if (privateRoot) {
+        try { removeTree(privateRoot, dirname(privateRoot)); } catch { }
+      }
+    });
+    this.cleanupPromise = Promise.all([this.cleanupPromise, cleanup]).then(() => {});
+    return this.cleanupPromise;
   }
 }
 

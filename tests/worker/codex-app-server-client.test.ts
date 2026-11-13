@@ -27,7 +27,7 @@ interface FakeCodex {
 interface FakeCodexOptions {
   instructionSources?: string[];
   mode?: 'normal' | 'terminal-response' | 'slow-first-turn' | 'reject-first-init' | 'usage-limit' | 'retried-error'
-    | 'empty-first-turn' | 'empty-always' | 'missing-message';
+    | 'empty-first-turn' | 'empty-always' | 'missing-message' | 'slow-exit';
 }
 
 function createFakeCodex(options: FakeCodexOptions = {}): FakeCodex {
@@ -48,6 +48,7 @@ function createFakeCodex(options: FakeCodexOptions = {}): FakeCodex {
     "const rejectInit = mode === 'reject-first-init' && !existsSync(trace);",
     "const record = value => appendFileSync(trace, JSON.stringify(value) + '\\n');",
     "record({ method: 'process/start', args: process.argv.slice(2), codexHome: process.env.CODEX_HOME, pid: process.pid });",
+    "if (mode === 'slow-exit') process.on('SIGTERM', () => setTimeout(() => process.exit(0), 250));",
     "const send = value => process.stdout.write(JSON.stringify(value) + '\\n');",
     'let buffer = "";',
     'let turn = 0;',
@@ -465,6 +466,49 @@ describe('CodexAppServerClient transport', () => {
       await client.runTurn(options);
       expect(readTrace(fake.trace).filter(entry => entry.method === 'process/start')).toHaveLength(2);
     } finally {
+      await client.close();
+      rmSync(fake.root, { recursive: true, force: true });
+    }
+  });
+
+  itPosix('keeps the private runtime until persistent child teardown finishes', async () => {
+    const fake = createFakeCodex({ mode: 'slow-exit' });
+    const client = new CodexAppServerClient({ nativeCodexHome: fake.authHome });
+    let teardown: Promise<void> | undefined;
+    try {
+      await client.runTurn({ codexPath: fake.executable, model: '', reasoningEffort: null,
+        prompt: 'Return one durable observation.', timeoutMs: 5_000 });
+      const root = (client as any).privateRoot as string;
+      teardown = (client as any).invalidate(new Error('test transport failure'));
+      expect(existsSync(root)).toBe(true);
+      await teardown;
+      expect(existsSync(root)).toBe(false);
+    } finally {
+      await teardown;
+      await client.close();
+      rmSync(fake.root, { recursive: true, force: true });
+    }
+  });
+
+  itPosix('close joins persistent child teardown already in progress', async () => {
+    const fake = createFakeCodex({ mode: 'slow-exit' });
+    const client = new CodexAppServerClient({ nativeCodexHome: fake.authHome });
+    let teardown: Promise<void> | undefined;
+    try {
+      await client.runTurn({ codexPath: fake.executable, model: '', reasoningEffort: null,
+        prompt: 'Return one durable observation.', timeoutMs: 5_000 });
+      const root = (client as any).privateRoot as string;
+      const child = (client as any).child;
+      teardown = (client as any).invalidate(new Error('test transport failure'), child);
+      let closed = false;
+      const closing = client.close().then(() => { closed = true; });
+      await new Promise(resolve => setImmediate(resolve));
+      expect(closed).toBe(false);
+      await closing;
+      expect(existsSync(root)).toBe(false);
+      expect(() => process.kill(child.pid, 0)).toThrow();
+    } finally {
+      await teardown;
       await client.close();
       rmSync(fake.root, { recursive: true, force: true });
     }
