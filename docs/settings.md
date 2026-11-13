@@ -318,7 +318,8 @@ Search by meaning runs inside the worker. It needs no Python, no `uv` and no `ch
 | `MEMINDEX_CONTEXT_SESSION_COUNT` | number | No | `10` | 1 to 50 over HTTP. Number of summaries. |
 | `MEMINDEX_CONTEXT_SHOW_LAST_SUMMARY` | boolean | No | `true` | Shows the last summary. |
 | `MEMINDEX_CONTEXT_SHOW_LAST_MESSAGE` | boolean | No | `false` | Shows the last assistant reply of the prior session, read from the transcript. It forces a live render. |
-| `MEMINDEX_BRANCH_MEMORY_ENABLED` | boolean | No | `true` | Tags each note with the git branch it was written on, ranks the current branch first and shows pins in the session-start panel. `false` stops tagging and ranking. |
+| `MEMINDEX_BRANCH_MEMORY_ENABLED` | boolean | No | `true` | Tags each note with its active git branch, ranks that branch first and shows pins in the session-start panel. `false` stops tagging and ranking. |
+| `MEMINDEX_BRANCH_ACTIVE_DAYS` | number | No | `14` | A branch is active while its checkout's latest HEAD reflog entry is less than this many days old. Commits, checkouts, merges, rebases and resets count as activity. Detached HEAD and missing or unreadable reflogs give no branch. Use a positive whole number; invalid values use `14`. Settings files and environment overrides are read when checking activity. Existing notes keep their tags. |
 | `MEMINDEX_SEND_BRANCH_TO_HOSTING` | boolean | No | `true` | Sends the git branch name to MemIndex hosting with each event, search and session-start request so the server can rank by branch. `false` keeps branch names on this machine: local ranking and pins still work, and hosting receives none. It has no effect when `MEMINDEX_BRANCH_MEMORY_ENABLED` is `false`, which sends none either. |
 | `MEMINDEX_CONTEXT_SHOW_READ_TOKENS` | boolean | No | `false` | Shows the read-token column. |
 | `MEMINDEX_CONTEXT_SHOW_WORK_TOKENS` | boolean | No | `false` | Shows the work-token column. |

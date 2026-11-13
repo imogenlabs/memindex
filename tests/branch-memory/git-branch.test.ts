@@ -36,9 +36,9 @@ function git(cwd: string, ...args: string[]): string {
 }
 
 describe('parseHeadFile', () => {
-  it('reads a branch name, a detached sha, and nothing else', () => {
+  it('reads a branch name and returns no branch for a detached sha', () => {
     expect(parseHeadFile('ref: refs/heads/feature/payment\n')).toBe('feature/payment');
-    expect(parseHeadFile('0123456789abcdef0123456789abcdef01234567\n')).toBe('0123456');
+    expect(parseHeadFile('0123456789abcdef0123456789abcdef01234567\n')).toBeNull();
     expect(parseHeadFile('ref: refs/remotes/origin/main')).toBeUndefined();
     expect(parseHeadFile('garbage')).toBeUndefined();
   });
@@ -57,12 +57,12 @@ describe('parseHeadReflog order', () => {
 });
 
 describe('parseHeadReflog commit ids', () => {
-  it('shortens a commit id the way a detached HEAD is named', () => {
+  it('does not treat detached commit ids as historical branches', () => {
     const sha = '0123456789abcdef0123456789abcdef01234567';
     const raw = `HEAD@{1700000100}|checkout: moving from main to ${sha}\nHEAD@{1700000200}|checkout: moving from ${sha} to main`;
     expect(parseHeadReflog(raw)).toEqual([
-      { atEpochSeconds: 1700000100, fromBranch: 'main', toBranch: '0123456' },
-      { atEpochSeconds: 1700000200, fromBranch: '0123456', toBranch: 'main' },
+      { atEpochSeconds: 1700000100, fromBranch: 'main', toBranch: null },
+      { atEpochSeconds: 1700000200, fromBranch: null, toBranch: 'main' },
     ]);
   });
 });
@@ -128,10 +128,9 @@ describe('with a real repository', () => {
     expect(currentBranch(repo)).toBe('main');
   });
 
-  it('gives the short sha on a detached HEAD', () => {
-    const sha = git(repo, 'rev-parse', 'HEAD');
+  it('gives no branch on a detached HEAD', () => {
     git(repo, 'checkout', '-q', '--detach');
-    expect(currentBranch(repo)).toBe(sha.slice(0, 7));
+    expect(currentBranch(repo)).toBeNull();
     git(repo, 'checkout', '-q', 'main');
   });
 
