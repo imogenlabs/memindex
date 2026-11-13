@@ -1,4 +1,4 @@
-import { Database } from 'bun:sqlite';
+import { Database, type Statement } from 'bun:sqlite';
 import { TableNameRow } from '../../types/database.js';
 import { DATA_DIR, DB_PATH, ensureDir } from '../../shared/paths.js';
 import { logger } from '../../utils/logger.js';
@@ -27,6 +27,12 @@ import { pageMatchingRows } from './stream-rows.js';
 
 const UNSEGMENTED_SCRIPT_RANGES =
   '\\u0E00-\\u0EFF\\u1000-\\u109F\\u1780-\\u17FF\\u3040-\\u30FF\\u3100-\\u318F\\u3400-\\u4DBF\\u4E00-\\u9FFF\\uAC00-\\uD7AF\\uF900-\\uFAFF';
+
+type AnyTermFtsTable = 'observations_fts' | 'session_summaries_fts';
+interface DocFrequency {
+  total: number;
+  rows(word: string): number;
+}
 
 export const OBSERVATIONS_FTS_TRIGGER_NAMES = ['observations_ai', 'observations_ad', 'observations_au'];
 export const SESSION_SUMMARIES_FTS_TRIGGER_NAMES = [
@@ -345,15 +351,90 @@ export class SessionSearch {
       .join(' AND ');
   }
 
-  private static buildFTSAnyTermQuery(query: string): string | null {
+  private readonly vocabLookups = new Map<AnyTermFtsTable, Statement | null>();
+
+  private buildFTSAnyTermQuery(query: string, ftsTable: AnyTermFtsTable): string | null {
     const tokens = (query.match(/\S+/g) ?? []).filter(token => /[\p{L}\p{N}]/u.test(token));
     if (tokens.length < SessionSearch.MIN_ANY_TERM_TOKENS) {
       return null;
     }
 
-    return tokens
+    const seen = new Set<string>();
+    const distinct = tokens.filter(token => {
+      const key = token.toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+    const frequency = this.termDocFrequency(ftsTable);
+    const length = [...query].length;
+    let picked: string[];
+    if (!frequency) {
+      picked = distinct.slice(0, 40);
+    } else if (length < 600) {
+      const cap = length < 200 ? 40 : 60;
+      const commonLimit = Math.max(frequency.total * 0.30, 2);
+      const ranked = distinct.map(token => {
+        const words = token.match(/[\p{L}\p{N}]+/gu) ?? [];
+        return { token, rows: words.length ? Math.min(...words.map(word => frequency.rows(word))) : 0 };
+      }).filter(item => item.rows < commonLimit);
+      if (ranked.length > cap) ranked.sort((a, b) => a.rows - b.rows);
+      picked = ranked.slice(0, cap).map(item => item.token);
+    } else {
+      const commonLimit = Math.max(frequency.total * 0.02, 2);
+      const words = new Set((query.match(/[\p{L}\p{N}]+/gu) ?? [])
+        .filter(word => [...word].length >= 3).map(word => word.toLowerCase()));
+      picked = [];
+      for (const word of words) {
+        const rows = frequency.rows(word);
+        if (rows > 0 && rows < commonLimit) {
+          picked.push(word);
+          if (picked.length === 40) break;
+        }
+      }
+    }
+
+    if (picked.length === 0) return null;
+    return picked
       .map(token => `"${token.replace(/"/g, '""')}"`)
       .join(' OR ');
+  }
+
+  // FTS scores every matching row before LIMIT, so broad OR terms need a bound too.
+  private termDocFrequency(ftsTable: AnyTermFtsTable): DocFrequency | null {
+    if (!this.vocabLookups.has(ftsTable)) {
+      let lookup: Statement | null = null;
+      try {
+        this.db.run(`CREATE VIRTUAL TABLE IF NOT EXISTS temp.${ftsTable}_vocab USING fts5vocab(main, '${ftsTable}', 'row')`);
+        lookup = this.db.prepare(`SELECT doc FROM temp.${ftsTable}_vocab WHERE term = ?`);
+      } catch (error) {
+        logger.debug('DB', 'FTS vocabulary unavailable; capping fallback terms without frequencies', { ftsTable }, error instanceof Error ? error : undefined);
+      }
+      this.vocabLookups.set(ftsTable, lookup);
+    }
+    const lookup = this.vocabLookups.get(ftsTable);
+    if (!lookup) return null;
+    try {
+      const table = ftsTable === 'observations_fts' ? 'observations' : 'session_summaries';
+      const total = (this.db.prepare(`SELECT count(*) AS n FROM ${table}`).get() as { n: number }).n;
+      const counts = new Map<string, number>();
+      return {
+        total,
+        rows: word => {
+          const term = word.toLowerCase().normalize('NFD').replace(/\p{Mn}/gu, '');
+          let count = counts.get(term);
+          if (count === undefined) {
+            count = (lookup.get(term) as { doc: number } | null)?.doc ?? 0;
+            counts.set(term, count);
+          }
+          return count;
+        },
+      };
+    } catch (error) {
+      logger.debug('DB', 'FTS vocabulary lookup failed; capping fallback terms without frequencies', { ftsTable }, error instanceof Error ? error : undefined);
+      this.vocabLookups.set(ftsTable, null);
+      return null;
+    }
   }
 
   private buildOrderClause(orderBy: SearchOptions['orderBy'] = 'relevance', hasFTS: boolean = true, ftsTable: string = 'observations_fts'): string {
@@ -482,7 +563,7 @@ export class SessionSearch {
       if (substringRows.length > 0 || (offset > 0 && this.searchObservationsBySubstring(query, filters, orderBy, 1, 0).length > 0)) {
         return substringRows;
       }
-      return this.searchFtsAnyTerm<ObservationSearchResult>(sql, query, params, limit, offset) ?? substringRows;
+      return this.searchFtsAnyTerm<ObservationSearchResult>(sql, query, params, limit, offset, 'observations_fts') ?? substringRows;
     }
 
     return this.searchObservationsBySubstring(query, filters, orderBy, limit, offset);
@@ -557,14 +638,14 @@ export class SessionSearch {
       if (substringRows.length > 0 || (offset > 0 && this.searchSessionsBySubstring(query, filters, orderBy, 1, 0).length > 0)) {
         return substringRows;
       }
-      return this.searchFtsAnyTerm<SessionSummarySearchResult>(sql, query, params, limit, offset) ?? substringRows;
+      return this.searchFtsAnyTerm<SessionSummarySearchResult>(sql, query, params, limit, offset, 'session_summaries_fts') ?? substringRows;
     }
 
     return this.searchSessionsBySubstring(query, filters, orderBy, limit, offset);
   }
 
-  private searchFtsAnyTerm<T>(sql: string, query: string, params: any[], limit: number, offset: number): T[] | null {
-    const anyTermQuery = SessionSearch.buildFTSAnyTermQuery(query);
+  private searchFtsAnyTerm<T>(sql: string, query: string, params: any[], limit: number, offset: number, ftsTable: AnyTermFtsTable): T[] | null {
+    const anyTermQuery = this.buildFTSAnyTermQuery(query, ftsTable);
     if (!anyTermQuery) {
       return null;
     }
