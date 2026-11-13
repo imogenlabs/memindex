@@ -17,6 +17,9 @@ let saveWarning: string | null = null;
 
 const calls: unknown[][] = [];
 let includeAllSources = false;
+let contextProjects = 'current';
+let excludedProjects = '';
+let projectCatalog: unknown = ['other-project', 'repo-project', 'third-project'];
 let showTerminalOutput = false;
 let hostingOffer = 'true';
 let workerUnreachable = false;
@@ -32,6 +35,8 @@ mock.module('../../../src/shared/hook-settings.js', () => ({
     MEMINDEX_CONTEXT_SHOW_TERMINAL_OUTPUT: String(showTerminalOutput),
     MEMINDEX_HOSTING_OFFER: hostingOffer,
     MEMINDEX_SESSION_START_INCLUDE_ALL_SOURCES: String(includeAllSources),
+    MEMINDEX_CONTEXT_PROJECTS: contextProjects,
+    MEMINDEX_EXCLUDED_PROJECTS: excludedProjects,
     MEMINDEX_PROVIDER: provider,
     MEMINDEX_QUOTA_FALLBACK_PROVIDER: quotaFallbackProvider,
     MEMINDEX_MEMORY_INSTRUCTIONS_ENABLED: memoryInstructions,
@@ -58,6 +63,10 @@ mock.module('../../../src/utils/project-name.js', () => ({
 mock.module('../../../src/shared/worker-utils.js', () => ({
   executeWithWorkerFallback: async (...args: unknown[]) => {
     calls.push(args);
+    if (args[0] === '/api/projects') {
+      if (projectCatalog === 'reject') throw new Error('catalog unavailable');
+      return { projects: projectCatalog };
+    }
     return 'context from worker';
   },
   getWorkerPort: () => 38777,
@@ -77,6 +86,9 @@ afterAll(() => {
 });
 
 beforeEach(() => {
+  contextProjects = 'current';
+  excludedProjects = '';
+  projectCatalog = ['other-project', 'repo-project', 'third-project'];
   saveWarning = null;
   provider = 'claude';
   quotaFallbackProvider = '';
@@ -86,6 +98,53 @@ beforeEach(() => {
 });
 
 describe('contextHandler SessionStart path', () => {
+  it('expands opted-in SessionStart context with sorted non-excluded projects and keeps checkout keys last', async () => {
+    contextProjects = 'all';
+    excludedProjects = 'secret-*';
+    projectCatalog = ['zeta', 'secret-client', 'alpha', 'repo-project', 'alpha'];
+    calls.length = 0;
+    const { contextHandler } = await import('../../../src/cli/handlers/context.js');
+    await contextHandler.execute({ sessionId: 'all-projects', cwd: '/tmp/repo', platform: 'codex' });
+    const url = String(calls.find(call => String(call[0]).startsWith('/api/context/inject'))?.[0]);
+    expect(new URL(url, 'http://fixture').searchParams.get('projects')).toBe('alpha,zeta,parent-project,repo-project');
+  });
+
+  it('keeps checkout scope when path exclusions cannot be checked against catalog names', async () => {
+    contextProjects = 'all';
+    projectCatalog = ['client', 'other-project'];
+    const { contextHandler } = await import('../../../src/cli/handlers/context.js');
+    for (const pattern of ['/work/private/**', 'C:\\work\\private\\**', 'secret-*, ~/private/**']) {
+      excludedProjects = pattern;
+      calls.length = 0;
+      await contextHandler.execute({ sessionId: 'path-excluded-projects', cwd: '/tmp/repo', platform: 'codex' });
+      const url = String(calls.find(call => String(call[0]).startsWith('/api/context/inject'))?.[0]);
+      expect(new URL(url, 'http://fixture').searchParams.get('projects')).toBe('parent-project,repo-project');
+    }
+  });
+
+  it('falls back to checkout context when the opted-in project catalog rejects', async () => {
+    contextProjects = 'all';
+    projectCatalog = 'reject';
+    calls.length = 0;
+    const { contextHandler } = await import('../../../src/cli/handlers/context.js');
+    await contextHandler.execute({ sessionId: 'catalog-failure', cwd: '/tmp/repo', platform: 'codex' });
+    expect(calls[0]?.[0]).toBe('/api/projects');
+    expect(calls[0]?.[3]).toMatchObject({ timeoutMs: 2_000 });
+    expect(String(calls[1]?.[0])).toContain('projects=parent-project%2Crepo-project');
+  });
+
+  it('uses checkout scope for a malformed catalog or a server runtime', async () => {
+    const { contextHandler, resolveSessionStartProjects } = await import('../../../src/cli/handlers/context.js');
+    contextProjects = 'all';
+    projectCatalog = { invalid: 'catalog' };
+    calls.length = 0;
+    await contextHandler.execute({ sessionId: 'malformed-catalog', cwd: '/tmp/repo', platform: 'codex' });
+    expect(String(calls[1]?.[0])).toContain('projects=parent-project%2Crepo-project');
+    calls.length = 0;
+    expect(await resolveSessionStartProjects({ MEMINDEX_CONTEXT_PROJECTS: 'all' }, ['checkout'], 'server')).toEqual(['checkout']);
+    expect(calls).toEqual([]);
+  });
+
   it('renders the worker timeline for a fresh Codex subagent through the registered handler', async () => {
     const { getEventHandler } = await import('../../../src/cli/handlers/index.js');
     const { codexAdapter } = await import('../../../src/cli/adapters/codex.js');

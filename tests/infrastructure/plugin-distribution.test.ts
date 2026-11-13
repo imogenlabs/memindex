@@ -731,6 +731,7 @@ const RULE_A_EXPECTATIONS: Record<string, Record<string, RuleAExpectation>> = {
     'PreToolUse.0.0': codexHookPair(['hook', 'codex', 'file-context']),
     'PostToolUse.0.0': codexHookPair(['hook', 'codex', 'observation']),
     'Stop.0.0': codexHookPair(['hook', 'codex', 'summarize']),
+    'PostCompact.0.0': codexHookPair(['hook', 'codex', 'post-compact']),
   },
 };
 

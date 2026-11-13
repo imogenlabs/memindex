@@ -13,6 +13,7 @@ import { getProjectContext } from '../../utils/project-name.js';
 import { HOOK_EXIT_CODES, HOOK_TIMEOUTS } from '../../shared/hook-constants.js';
 import { logger } from '../../utils/logger.js';
 import { loadFromFileOnce } from '../../shared/hook-settings.js';
+import { isProjectExcluded } from '../../utils/project-filter.js';
 import { shouldTrackProject } from '../../shared/should-track-project.js';
 import { readStaleMarker } from '../../shared/oauth-token.js';
 import { normalizePlatformSource } from '../../shared/platform-source.js';
@@ -27,6 +28,7 @@ import { endlessModePointer } from './endless-mode.js';
 import { sessionStartOfferLine } from '../../npx-cli/install/hosting-offer.js';
 import { probeHostFor, sessionStartSaveWarning } from '../../shared/save-status.js';
 import { parseProviderBySource } from '../../shared/note-writer-switches.js';
+import { clearTimelinePending } from '../../shared/codex-compaction-gate.js';
 import { DATA_DIR } from '../../shared/paths.js';
 
 async function renderSessionStartFromServer(
@@ -48,12 +50,42 @@ async function renderSessionStartFromServer(
   return { model, terminal: terminal ?? model };
 }
 
+export async function resolveSessionStartProjects(
+  settings: { MEMINDEX_CONTEXT_PROJECTS?: string; MEMINDEX_EXCLUDED_PROJECTS?: string },
+  checkoutProjects: string[],
+  runtime: 'worker' | 'server',
+): Promise<string[]> {
+  if (settings.MEMINDEX_CONTEXT_PROJECTS !== 'all' || runtime === 'server') return checkoutProjects;
+  // The catalog has names only, so it cannot enforce path-based exclusions.
+  if (/[\\/]/.test(settings.MEMINDEX_EXCLUDED_PROJECTS ?? '')) return checkoutProjects;
+  try {
+    const catalog = await executeWithWorkerFallback<{ projects?: unknown }>('/api/projects', 'GET', undefined, {
+      workerStartupTimeoutMs: HOOK_TIMEOUTS.POST_SPAWN_WAIT,
+      timeoutMs: 2_000,
+    });
+    if (isWorkerFallback(catalog) || !Array.isArray(catalog?.projects)) return checkoutProjects;
+    const otherProjects = [...new Set(catalog.projects
+      .filter((project): project is string => typeof project === 'string' && project.length > 0)
+      .filter(project => !checkoutProjects.includes(project)
+        && !isProjectExcluded(project, settings.MEMINDEX_EXCLUDED_PROJECTS ?? '')))]
+      .sort();
+    return [...otherProjects, ...checkoutProjects];
+  } catch (error) {
+    logger.debug('HOOK', 'Project catalog unavailable; using checkout context', {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return checkoutProjects;
+  }
+}
+
 export const contextHandler: EventHandler = {
   async execute(input: NormalizedHookInput): Promise<HookResult> {
     const emptyResult: HookResult = {
       hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: '' },
       exitCode: HOOK_EXIT_CODES.SUCCESS,
     };
+
+    if (input.platform === 'codex') clearTimelinePending(input.sessionId, input.agentId);
 
     const cwd = input.cwd ?? process.cwd();
 
@@ -89,7 +121,10 @@ export const contextHandler: EventHandler = {
       settings.MEMINDEX_CONTEXT_SHOW_TERMINAL_OUTPUT === 'true'
       && input.platform !== 'codex';
 
-    const projectsParam = context.allProjects.join(',');
+    const runtime = resolveRuntimeContext();
+    const serverRuntime = runtime.runtime === 'server' ? runtime : null;
+    const scopeProjects = await resolveSessionStartProjects(settings, context.allProjects, runtime.runtime);
+    const projectsParam = scopeProjects.join(',');
     const normalizedPlatformSource = input.platform
       ? normalizePlatformSource(input.platform)
       : undefined;
@@ -101,15 +136,13 @@ export const contextHandler: EventHandler = {
     const apiPath = `/api/context/inject?projects=${encodeURIComponent(projectsParam)}${platformSourceParam}&cwd=${encodeURIComponent(cwd)}${sourceParam}${sessionParam}`;
     const colorApiPath = input.platform === 'claude-code' ? `${apiPath}&colors=true` : apiPath;
 
-    const runtime = resolveRuntimeContext();
-    const serverRuntime = runtime.runtime === 'server' ? runtime : null;
     const serverRender = serverRuntime
       ? await renderSessionStartFromServer(
           serverRuntime,
           {
             session_id: input.sessionId,
             cwd,
-            projects: context.allProjects,
+            projects: scopeProjects,
             source: sessionSource,
             branch: sendBranchToHosting(settings) ? branch : null,
             ...(platformSourceParam ? { platformSource: normalizedPlatformSource } : {}),
@@ -123,7 +156,7 @@ export const contextHandler: EventHandler = {
     const cacheNowEpochMs = Date.now();
     const readCachedRender = (colors: boolean): string | null => {
       if (serverRuntime) return null;
-      const keys = contextCacheKeys(context.allProjects, platformSourceParam ? normalizedPlatformSource : undefined, colors, cwd, branch, branch ? mergeStateToken(cwd) : null);
+      const keys = contextCacheKeys(scopeProjects, platformSourceParam ? normalizedPlatformSource : undefined, colors, cwd, branch, branch ? mergeStateToken(cwd) : null);
       const cached = readContextCache(keys, cacheNowEpochMs);
       if (!cached) return null;
       logger.debug('HOOK', 'SessionStart context served from the context cache', {

@@ -8,6 +8,8 @@ import { logger } from '../../utils/logger.js';
 import { contextHandler } from './context.js';
 import { sessionInitHandler } from './session-init.js';
 import { hasInjected, markInjected } from '../../shared/kimi-context-gate.js';
+import { takeTimelinePending } from '../../shared/codex-compaction-gate.js';
+import { postCompactHandler } from './post-compact.js';
 import { observationHandler } from './observation.js';
 import { summarizeHandler } from './summarize.js';
 import { sessionEndHandler } from './session-end.js';
@@ -26,7 +28,8 @@ export type EventType =
   | 'user-message'      
   | 'file-edit'         
   | 'file-context'
-  | 'subagent-context';
+  | 'subagent-context'
+  | 'post-compact';
 
 // agy has no prompt-submit hook, so session-init rides on PreInvocation, which
 // fires before every model call. Only the first call of a turn (the newest
@@ -99,17 +102,36 @@ export const sessionInitContextHandler: EventHandler = {
   }
 };
 
+export const observationWithPendingTimelineHandler: EventHandler = {
+  async execute(input) {
+    const observationResult = await observationHandler.execute(input);
+    if (input.platform !== 'codex' || !takeTimelinePending(input.sessionId, input.agentId)) {
+      return observationResult;
+    }
+    const contextResult = await contextHandler.execute(input);
+    const outageNotice = contextResult.systemMessage ? { systemMessage: contextResult.systemMessage } : {};
+    const timeline = contextResult.hookSpecificOutput?.additionalContext;
+    if (!timeline) return { ...observationResult, ...outageNotice };
+    return {
+      ...observationResult,
+      hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: timeline },
+      ...outageNotice,
+    };
+  },
+};
+
 const handlers: Record<EventType, EventHandler> = {
   'context': contextHandler,
   'session-init': sessionInitWithAntigravityTurnsHandler,
   'session-init-context': sessionInitContextHandler,
-  'observation': observationHandler,
+  'observation': observationWithPendingTimelineHandler,
   'summarize': summarizeHandler,
   'session-end': sessionEndHandler,
   'user-message': userMessageHandler,
   'file-edit': fileEditHandler,
   'file-context': fileContextHandler,
-  'subagent-context': subagentContextHandler
+  'subagent-context': subagentContextHandler,
+  'post-compact': postCompactHandler
 };
 
 export function getEventHandler(eventType: string): EventHandler {

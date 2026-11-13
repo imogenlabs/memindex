@@ -45,7 +45,7 @@ Install command form: `npx memindex install --ide <id>`. Valid ids: `claude-code
 | Integration | Install id | Capture | Recall | Installer file written |
 |---|---|---|---|---|
 | Claude Code | `claude-code` | Hooks (10 registrations) | `context` hook, file-context hook, MCP | Plugin cache, plugin registry, Claude settings |
-| Codex CLI | `codex-cli` | Hooks (6 registrations) | `context` hook, subagent context, MCP | `~/.codex/config.toml` |
+| Codex CLI | `codex-cli` | Hooks (7 registrations) | `context` hook, subagent context, MCP | `~/.codex/config.toml` |
 | Cursor | `cursor` | Hooks (5 events) | `context` hook, optional rules file, MCP | `~/.cursor/hooks.json`, `~/.cursor/mcp.json` |
 | Windsurf | `windsurf` | Hooks (5 events) | Rules file snapshot | `~/.codeium/windsurf/hooks.json` |
 | Kimi | `kimi` | Hooks (7 rules) | Prompt-time context, MCP | `$KIMI_CODE_HOME/config.toml` |
@@ -481,6 +481,10 @@ All 10 events use the invocation `worker-service.cjs hook <platform> <event>`. S
 - **Security:** None.
 - **Example:** Codex `SubagentStart`, timeout 20 s.
 - **Related:** 5.1, 7.3.
+
+### Codex after compaction
+
+`PostCompact` marks the thread by session and agent ID. Its next `PostToolUse` records the tool call and returns the memory timeline once. Other threads keep their own markers. Root `SessionStart` clears its marker to avoid duplicate context. The handler is `worker-service.cjs hook codex post-compact`; its timeout is 20 seconds.
 
 ## 6. Host hook registration reference
 
