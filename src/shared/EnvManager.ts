@@ -48,6 +48,8 @@ const BLOCKED_ENV_VARS = [
   'CLAUDE_CODE_ALWAYS_ENABLE_EFFORT',
 ];
 
+const MODEL_OVERRIDE_ENV_VAR = /^ANTHROPIC_(?:MODEL|SMALL_FAST_MODEL|DEFAULT_(?:[A-Z0-9]+_)?MODEL)(?:_(?:NAME|DESCRIPTION|SUPPORTED_CAPABILITIES))?$/;
+
 export interface MemIndexEnv {
   ANTHROPIC_API_KEY?: string;
   ANTHROPIC_BASE_URL?: string;
@@ -189,6 +191,17 @@ export function buildIsolatedEnv(includeCredentials: boolean = true): Record<str
       if (value) isolatedEnv[key] = value;
     }
 
+  }
+
+  const usesCloudBackend = ['CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY']
+    .some(key => {
+      const value = isolatedEnv[key]?.trim().toLowerCase();
+      return !!value && value !== '0' && value !== 'false';
+    });
+  if (!isolatedEnv.ANTHROPIC_BASE_URL && !usesCloudBackend) {
+    for (const key of Object.keys(isolatedEnv)) {
+      if (MODEL_OVERRIDE_ENV_VAR.test(key) || key === 'CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY') delete isolatedEnv[key];
+    }
   }
 
   return isolatedEnv;

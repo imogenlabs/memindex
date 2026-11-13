@@ -3,6 +3,7 @@ import type { PendingMessage, PendingMessageWithId } from '../worker-types.js';
 import { logger } from '../../utils/logger.js';
 
 export const IDLE_TIMEOUT_MS = 3 * 60 * 1000;
+const IDLE_WAIT_SLICE_MS = 1_000;
 
 export type SummaryOutcome = 'stored' | 'skipped' | 'discarded';
 
@@ -20,6 +21,7 @@ export interface DrainOptions {
   signal: AbortSignal;
   onIdleTimeout?: () => void;
   idleTimeoutMs?: number;
+  shouldReleaseIdleSlot?: () => boolean;
 }
 
 export class SessionMessageBuffer {
@@ -170,6 +172,14 @@ export class SessionMessageBuffer {
     return cleared;
   }
 
+  discardKeepingDedup(sessionDbId: number): number {
+    const discarded = this.buffers.get(sessionDbId)?.length ?? 0;
+    this.buffers.delete(sessionDbId);
+    this.events.get(sessionDbId)?.emit('summary-discarded');
+    if (discarded > 0) this.onMutate?.();
+    return discarded;
+  }
+
   dispose(sessionDbId: number): void {
     this.buffers.delete(sessionDbId);
     this.events.get(sessionDbId)?.emit('summary-discarded');
@@ -182,6 +192,18 @@ export class SessionMessageBuffer {
     return (this.buffers.get(sessionDbId) ?? []).filter(m => !m.parked).length;
   }
 
+  getLastAssignedId(): number {
+    return this.nextId - 1;
+  }
+
+  getOldestPendingId(sessionDbId: number): number | null {
+    let oldest: number | null = null;
+    for (const message of this.buffers.get(sessionDbId) ?? []) {
+      if (oldest === null || message.id < oldest) oldest = message.id;
+    }
+    return oldest;
+  }
+
   getTotalDepth(): number {
     let total = 0;
     for (const list of this.buffers.values()) {
@@ -190,8 +212,8 @@ export class SessionMessageBuffer {
     return total;
   }
 
-  getMessagesByIds(sessionDbId: number, messageIds: number[]): PendingMessageWithId[] {
-    if (messageIds.length === 0) {
+  getMessagesByIds(sessionDbId: number, messageIds?: number[]): PendingMessageWithId[] {
+    if (messageIds?.length === 0) {
       return [];
     }
 
@@ -205,7 +227,7 @@ export class SessionMessageBuffer {
     }
 
     const messages: PendingMessageWithId[] = [];
-    for (const messageId of messageIds) {
+    for (const messageId of messageIds ?? lookup.keys()) {
       const message = lookup.get(messageId);
       if (message) {
         messages.push(message);
@@ -228,20 +250,20 @@ export class SessionMessageBuffer {
     while (!signal.aborted) {
       const claimed = this.claimNext(sessionDbId);
       if (claimed) {
-        lastActivityTime = Date.now();
         yield {
           ...claimed.message,
           _persistentId: claimed.id,
           _originalTimestamp: claimed.enqueuedAt
         };
+        lastActivityTime = Date.now();
         continue;
       }
 
-      const received = await this.waitForMessage(sessionDbId, signal, idleTimeoutMs);
+      const received = await this.waitForMessage(sessionDbId, signal, Math.min(idleTimeoutMs, IDLE_WAIT_SLICE_MS));
       if (!received && !signal.aborted) {
         const idleDuration = Date.now() - lastActivityTime;
-        if (idleDuration >= idleTimeoutMs) {
-          logger.info('SESSION', 'Idle timeout reached, triggering abort to kill subprocess', {
+        if (idleDuration >= idleTimeoutMs || options.shouldReleaseIdleSlot?.()) {
+          logger.info('SESSION', 'Releasing idle generator subprocess', {
             sessionDbId,
             idleDurationMs: idleDuration,
             thresholdMs: idleTimeoutMs

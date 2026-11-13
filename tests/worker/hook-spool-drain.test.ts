@@ -126,21 +126,22 @@ describe('drainHookSpool', () => {
     expect(sessionManager.requestSessionWrapup).not.toHaveBeenCalled();
   });
 
-  it('retires a session_end whose session never registered once it passes the grace window; summarize keeps waiting', async () => {
+  it('retires summaries and session ends whose session never registered after the grace window', async () => {
     const spool = new HookSpool(join(spoolDir, 'spool'));
     const staleEpochMs = Date.now() - HOOK_SPOOL_SESSION_END_UNKNOWN_GRACE_MS - 60_000;
     spool.enqueue('session_end', { contentSessionId: 'never-registered', platformSource: 'claude' }, staleEpochMs);
     spool.enqueue('summarize', { contentSessionId: 'never-registered', platformSource: 'claude', lastAssistantMessage: 'hello' }, staleEpochMs);
 
-    expect(await drainHookSpool(spool)).toEqual({ drained: 0, retained: 1, quarantined: 0, expired: 1 });
-    expect(spoolFiles(spool)).toEqual([expect.stringMatching(/^summarize-/)]);
-    expect(readdirSync(spool.expiredDirectory)).toHaveLength(1);
+    expect(await drainHookSpool(spool)).toEqual({ drained: 0, retained: 0, quarantined: 0, expired: 2 });
+    expect(spoolFiles(spool)).toEqual([]);
+    expect(readdirSync(spool.expiredDirectory)).toHaveLength(2);
     expect(sessionManager.requestSessionWrapup).not.toHaveBeenCalled();
 
     const fresh = new HookSpool(join(spoolDir, 'spool-fresh'));
     fresh.enqueue('session_end', { contentSessionId: 'another-never-registered', platformSource: 'claude' });
-    expect(await drainHookSpool(fresh)).toEqual({ drained: 0, retained: 1, quarantined: 0, expired: 0 });
-    expect(spoolFiles(fresh)).toHaveLength(1);
+    fresh.enqueue('summarize', { contentSessionId: 'another-never-registered', platformSource: 'claude', lastAssistantMessage: 'hello' });
+    expect(await drainHookSpool(fresh)).toEqual({ drained: 0, retained: 2, quarantined: 0, expired: 0 });
+    expect(spoolFiles(fresh)).toHaveLength(2);
   });
 
   it('attributes a late-drained observation to the prompt current when the hook saw it, not at drain time', async () => {

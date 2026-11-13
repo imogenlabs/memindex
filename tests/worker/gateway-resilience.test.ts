@@ -222,3 +222,60 @@ describe('presets that expect a plain body', () => {
     expect('reasoning_effort' in sentBodies(fetchSpy)[0]).toBe(false);
   });
 });
+
+describe('reasoning refusal boundaries', () => {
+  it('recognizes a refusal phrased as effort not supporting none', async () => {
+    const fetchSpy = spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(reply({ error: { message: 'Reasoning effort does not support none.', code: 400 } }, 400))
+      .mockResolvedValueOnce(reply(fixture('finished-after-retry.json')));
+    spies.push(fetchSpy);
+    const result = await openRouter();
+    expect(result.content).toContain('<observation>');
+    expect('reasoning' in sentBodies(fetchSpy)[1]).toBe(false);
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not resend a mandatory-reasoning refusal when reasoning was already enabled', async () => {
+    const fetchSpy = spyOn(globalThis, 'fetch').mockResolvedValue(reply(fixture('openrouter-mandatory-reasoning.json'), 400));
+    spies.push(fetchSpy);
+    await expect(openRouter({ reasoningEffort: 'low' })).rejects.toThrow();
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not resend a reasoning refusal after streamed output starts', async () => {
+    const frames = [
+      { choices: [{ delta: { reasoning: 'billed reasoning' } }] },
+      { error: { code: 400, message: 'Reasoning is mandatory for this endpoint and cannot be disabled.' } },
+    ];
+    const fetchSpy = spyOn(globalThis, 'fetch').mockResolvedValue(new Response(
+      frames.map(frame => `data: ${JSON.stringify(frame)}\n\n`).join(''),
+      { headers: { 'Content-Type': 'text/event-stream' } },
+    ));
+    spies.push(fetchSpy);
+    const error = await openRouter().catch((caught: unknown) => caught);
+    expect((error as { paidSendOutcome?: string }).paidSendOutcome).toBe('output_failure');
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('reasoning endpoint memory', () => {
+  it('does not remember a mandatory-reasoning refusal as an unknown field', async () => {
+    const fetchSpy = spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(reply(fixture('openrouter-mandatory-reasoning.json'), 400))
+      .mockResolvedValueOnce(reply(fixture('finished-after-retry.json')))
+      .mockResolvedValueOnce(reply(fixture('finished-after-retry.json')));
+    spies.push(fetchSpy);
+    await openRouter();
+    await openRouter({ reasoningEffort: 'low' });
+    expect(sentBodies(fetchSpy)[2].reasoning).toEqual({ effort: 'low' });
+  });
+
+  it('leaves an invalid reasoning effort refusal in place', async () => {
+    const fetchSpy = spyOn(globalThis, 'fetch').mockResolvedValue(reply({ error: {
+      message: 'Invalid reasoning effort: low. Supported values are medium and high.', code: 400,
+    } }, 400));
+    spies.push(fetchSpy);
+    await expect(openRouter({ reasoningEffort: 'low' })).rejects.toThrow();
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+});

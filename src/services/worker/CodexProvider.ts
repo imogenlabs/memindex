@@ -65,6 +65,9 @@ const CODEX_PROTOCOL_REFUSAL = /RPC error -3260[0-2]\b|unexpected argument|unrec
 
 const CODEX_SERVER_FAULT = /RPC error -(?:32603|32700)\b/;
 
+// The longest CLI refusal spans seven lines; older stderr belongs to earlier turns.
+const CODEX_EXIT_REPORT_LINES = 7;
+
 const MAX_TRACKED_FAULT_SESSIONS = 256;
 
 const CODEX_REQUEST_REMEDY =
@@ -87,14 +90,24 @@ function classifyCodexErrorInfo(info: unknown): CodexErrorKind | typeof CODEX_RE
   return null;
 }
 
+function codexStoredMessage(message: string): string {
+  return `Codex: ${message.replace(/\b(Bearer|Basic)\s+[^\s"']+/gi, '$1 …').slice(0, 500)}`;
+}
+
 export function classifyCodexError(cause: unknown): ClassifiedProviderError {
   const message = cause instanceof Error ? cause.message : String(cause);
   const code = (cause as { code?: unknown } | null)?.code;
   const structuredKind = classifyCodexErrorInfo((cause as { codexErrorInfo?: unknown } | null)?.codexErrorInfo);
   let kind: CodexErrorKind = 'transient';
   let action: string | undefined;
+  let verdictCode: string | undefined;
+  const isExit = /^Codex app-server exited with code \S+ signal \S+/.test(message);
+  const decidingText = isExit ? message.split(/\r?\n/).slice(-CODEX_EXIT_REPORT_LINES).join('\n') : message;
+  const exitSignal = (cause as { exitSignal?: unknown } | null)?.exitSignal;
+  const signaledExit = (typeof exitSignal === 'string' && exitSignal !== '' && exitSignal !== 'null')
+    || /^Codex app-server exited with code \S+ signal (?!null\b)\S+/.test(message);
   if (code === CODEX_NO_AGENT_MESSAGE_CODE || code === CODEX_MALFORMED_OUTPUT_CODE) {
-    return new ClassifiedProviderError(`Codex: ${message.slice(0, 500)}`, {
+    return new ClassifiedProviderError(codexStoredMessage(message), {
       kind: 'unrecoverable', paidSendOutcome: 'output_failure', cause, code,
     });
   } else if (code === CODEX_ISOLATION_UNATTESTED_CODE) {
@@ -102,23 +115,26 @@ export function classifyCodexError(cause: unknown): ClassifiedProviderError {
     action = CODEX_ISOLATION_REMEDY;
   } else if (structuredKind && structuredKind !== CODEX_REFUSED_REQUEST) {
     kind = structuredKind;
-  } else if (CODEX_SERVER_FAULT.test(message)) {
+  } else if (signaledExit) {
     kind = 'transient';
-  } else if (code === CODEX_SETUP_REQUIRED_CODE || code === 'ENOENT' || /executable not found|command not found|ENOENT/i.test(message)) {
+  } else if (CODEX_SERVER_FAULT.test(decidingText)) {
+    kind = 'transient';
+  } else if (code === CODEX_SETUP_REQUIRED_CODE || code === 'ENOENT' || /executable not found|command not found|ENOENT/i.test(decidingText)) {
     kind = 'setup_required';
-  } else if (/not logged in|codex login|unauthorized|authentication|ChatGPT auth|requires Codex CLI|\b40[13]\b/i.test(message)) {
+  } else if (/not logged in|codex login|unauthorized|authentication|ChatGPT auth|requires Codex CLI|\b40[13]\b/i.test(decidingText)) {
     kind = 'auth_invalid';
-  } else if (/usage limit|quota|insufficient credits|plan limit|billing/i.test(message)) {
+    if (isExit) verdictCode = 'codex_auth_from_exit_text';
+  } else if (/usage limit|quota|insufficient credits|plan limit|billing/i.test(decidingText)) {
     kind = 'quota_exhausted';
-  } else if (/rate limit|\b429\b/i.test(message)) {
+  } else if (/rate limit|\b429\b/i.test(decidingText)) {
     kind = 'rate_limit';
-  } else if (/context (length|window)|prompt (is )?too long/i.test(message)) {
+  } else if (/context (length|window)|prompt (is )?too long/i.test(decidingText)) {
     kind = 'context_overflow';
-  } else if (structuredKind === CODEX_REFUSED_REQUEST || CODEX_PROTOCOL_REFUSAL.test(message)) {
+  } else if (structuredKind === CODEX_REFUSED_REQUEST || CODEX_PROTOCOL_REFUSAL.test(decidingText)) {
     kind = 'setup_required';
     action = CODEX_REQUEST_REMEDY;
   }
-  return new ClassifiedProviderError(`Codex: ${message.slice(0, 500)}`, { kind, cause, ...(action ? { action } : {}) });
+  return new ClassifiedProviderError(codexStoredMessage(message), { kind, cause, ...(action ? { action } : {}), ...(verdictCode ? { code: verdictCode } : {}) });
 }
 
 function cooldownRefusal(cooldown: QuotaCooldownState): ClassifiedProviderError {

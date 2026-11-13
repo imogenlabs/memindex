@@ -356,6 +356,7 @@ export class HookSpool {
       mkdirSync(this.expiredDirectory, { recursive: true });
       renameSync(file.path, join(this.expiredDirectory, file.filename));
     } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return true;
       logger.error('HOOK', `Hook spool entry is past its ${windowDescription} but could not be moved to expired/; keeping it`, details,
         error instanceof Error ? error : new Error(String(error)));
       return false;
@@ -388,6 +389,7 @@ export class HookSpool {
       });
       return true;
     } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return true;
       logger.error('HOOK', 'Corrupt hook spool entry could not be quarantined; leaving it in place', {
         file: filename,
         reason,

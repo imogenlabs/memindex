@@ -89,6 +89,23 @@ describe('observer-health ledger', () => {
     expect(second.lastErrorMessage).toBe('boom two');
   });
 
+  it('dates a changed failure kind from its first occurrence while preserving the failure count', () => {
+    const earlier = 1_754_700_000_000;
+    writeFileSync(healthPath, JSON.stringify(unhealthyState({
+      consecutiveFailures: 4, failingSinceAt: earlier, lastErrorKind: 'quota_exhausted',
+    })));
+    recordObserverFailure('openrouter', { message: 'credential refused', kind: 'auth_invalid' }, healthPath);
+    const changed = readObserverHealth(healthPath)!;
+    expect(changed.consecutiveFailures).toBe(5);
+    expect(changed.failingSinceAt).toBe(changed.lastErrorAt);
+    expect(changed.failingSinceAt).toBeGreaterThan(earlier);
+    recordObserverFailure('openrouter', { message: 'still refused', kind: 'auth_invalid' }, healthPath);
+    expect(readObserverHealth(healthPath)!.failingSinceAt).toBe(changed.failingSinceAt);
+    recordObserverFailure('openrouter', 'unclassified error', healthPath);
+    const unclassified = readObserverHealth(healthPath)!;
+    expect(unclassified.failingSinceAt).toBe(unclassified.lastErrorAt);
+  });
+
   it('success resets the streak but keeps last error details for diagnostics', () => {
     recordObserverFailure('openrouter', 'boom', healthPath);
     recordObserverSuccess(healthPath);

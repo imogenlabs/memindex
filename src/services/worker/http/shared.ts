@@ -17,6 +17,7 @@ import { captureEvent } from '../../telemetry/telemetry.js';
 import { classifySkillId, skillNameFromToolInput } from '../../telemetry/skill-id.js';
 import { isObserverEnabled, isSummaryDisabled } from '../../../shared/note-writer-switches.js';
 import { isRecursiveMemoryTool, isExplicitMemoryWrite } from '../../../shared/memory-retrieval-tools.js';
+import type { TranscriptCheckpointGate } from '../../transcripts/types.js';
 
 export interface IngestContext {
   sessionManager: SessionManager;
@@ -105,6 +106,21 @@ export function requireIngestContext(): IngestContext {
   }
   return ctx;
 }
+
+export const transcriptCheckpointGate: TranscriptCheckpointGate = {
+  sequence: () => requireIngestContext().sessionManager.getMessageBuffer().getLastAssignedId(),
+  drainedThrough: (sessions, sequence) => {
+    const { sessionManager, dbManager } = requireIngestContext();
+    const store = dbManager.getSessionStore();
+    for (const [contentSessionId, platformSource] of sessions) {
+      const sessionDbId = store.findSessionDbIdByContentSessionId(contentSessionId, normalizePlatformSource(platformSource));
+      if (sessionDbId === null) continue;
+      const oldest = sessionManager.getMessageBuffer().getOldestPendingId(sessionDbId);
+      if (oldest !== null && oldest <= sequence) return false;
+    }
+    return true;
+  },
+};
 
 export interface IngestHandoff {
   markHandedOff?: (messageId?: number) => void;

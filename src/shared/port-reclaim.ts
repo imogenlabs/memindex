@@ -1,14 +1,15 @@
 import { execFile } from 'node:child_process';
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, readlinkSync, statSync, promises as fsPromises } from 'node:fs';
 import { promisify } from 'node:util';
 import { logger } from '../utils/logger.js';
 import { killProcessTree } from './kill-process-tree.js';
 import { isPidAlive, type PidInfo } from '../supervisor/process-registry.js';
 import { readOwnedWorkerPidInfo } from '../supervisor/index.js';
 import { waitForHealth } from '../services/infrastructure/HealthMonitor.js';
-import { captureProcessStartToken, isSameProcess, normalizeProcessName } from './process-identity.js';
+import { captureProcessStartToken, isSameProcess, normalizeProcessName, withUtcStartTokenPrefix } from './process-identity.js';
 import { readWedgedWorkerUptimeSeconds } from './hook-constants.js';
-import { DATA_DIR } from './paths.js';
+import { DATA_DIR, USER_SETTINGS_PATH, paths } from './paths.js';
+import { SettingsDefaultsManager } from './SettingsDefaultsManager.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -152,7 +153,7 @@ async function readMacProcessTableWithNames(capMs?: number): Promise<WindowsProc
     const result = await execFileAsync('ps', ['-eo', 'pid=,ppid=,uid=,lstart=,command='], {
       timeout: cappedTimeoutMs(10_000, capMs),
       maxBuffer: 32 * 1024 * 1024,
-      env: { ...process.env, LC_ALL: 'C', LANG: 'C' },
+      env: { ...process.env, LC_ALL: 'C', LANG: 'C', TZ: 'UTC' },
     });
     stdout = result.stdout;
   } catch (error) {
@@ -179,7 +180,7 @@ export function parseMacProcessTable(stdout: string): WindowsProcessRow[] {
       uid: Number.parseInt(match[3]!, 10),
       name: normalizeProcessName(match[5]!.split(' ')[0] ?? ''),
       cmdline: match[5]!.trim().length > 0 ? match[5]! : null,
-      startToken: match[4]!.trim(),
+      startToken: withUtcStartTokenPrefix(match[4]!.trim()),
     });
   }
   return rows;
@@ -238,7 +239,66 @@ export function parsePidLines(output: string): number[] {
   return [...pids];
 }
 
+export function parseProcNetTcpListenInodes(table: string, port: number): string[] {
+  const portHex = port.toString(16).toUpperCase().padStart(4, '0');
+  const inodes: string[] = [];
+  for (const line of table.split(/\r?\n/).slice(1)) {
+    const fields = line.trim().split(/\s+/);
+    if (fields.length < 10) continue;
+    if (fields[1].split(':').pop()?.toUpperCase() === portHex && fields[3] === '0A' && fields[9] !== '0') {
+      inodes.push(fields[9]);
+    }
+  }
+  return inodes;
+}
+
+export function listListeningOwnerPidsLinux(port: number, options: {
+  deadlineAt?: number | null;
+  now?: () => number;
+} = {}): number[] | null {
+  const deadlineAt = options.deadlineAt ?? null;
+  const now = options.now ?? Date.now;
+  const expired = () => deadlineAt !== null && now() >= deadlineAt;
+  if (expired()) return null;
+  const inodes = new Set<string>();
+  let readTable = false;
+  for (const file of ['/proc/net/tcp', '/proc/net/tcp6']) {
+    if (expired()) return null;
+    try {
+      for (const inode of parseProcNetTcpListenInodes(readFileSync(file, 'utf8'), port)) inodes.add(inode);
+      readTable = true;
+    } catch { }
+  }
+  if (!readTable || expired()) return null;
+  if (inodes.size === 0) return [];
+  let entries: string[];
+  try { entries = readdirSync('/proc'); } catch { return null; }
+  const owners = new Set<number>();
+  for (const entry of entries) {
+    if (expired()) return null;
+    if (!/^\d+$/.test(entry)) continue;
+    let fds: string[];
+    try { fds = readdirSync(`/proc/${entry}/fd`); } catch { continue; }
+    for (const fd of fds) {
+      if (expired()) return null;
+      try {
+        const socket = /^socket:\[(\d+)\]$/.exec(readlinkSync(`/proc/${entry}/fd/${fd}`));
+        if (socket && inodes.has(socket[1])) {
+          owners.add(Number.parseInt(entry, 10));
+          break;
+        }
+      } catch { }
+    }
+  }
+  return expired() ? null : [...owners];
+}
+
 async function readPosixCommandLine(pid: number, capMs?: number): Promise<string | null> {
+  if (process.platform === 'linux') {
+    try { return readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0').filter(Boolean).join(' ') || null; }
+    catch { return null; }
+  }
+
   try {
     const result = await execFileAsync('ps', ['-p', String(pid), '-o', 'command='], { timeout: cappedTimeoutMs(5_000, capMs) });
     const cmdline = result.stdout.trim();
@@ -279,6 +339,7 @@ export type GhostPortReclaimResult =
         | 'still-bound'
         | 'owner-booting'
         | 'owner-responding'
+        | 'owner-progressing'
         | 'owner-identity-mismatch'
         | 'out-of-budget';
       killedPids?: number[];
@@ -312,6 +373,9 @@ export interface GhostPortReclaimDeps {
   probeHealth?: (port: number) => Promise<boolean>;
   readIdentity?: (pid: number, capMs?: number) => Promise<ProcessIdentity>;
   minOwnerAgeSeconds?: number;
+  readHeartbeat?: () => WorkerHeartbeat | null;
+  heartbeatStaleMs?: number;
+  maxSilentProtectionMs?: number;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
   deadlineAt?: number | null;
@@ -324,6 +388,9 @@ interface WedgedReclaimDeps {
   probeHealth: (port: number) => Promise<boolean>;
   readIdentity: (pid: number) => Promise<ProcessIdentity>;
   minOwnerAgeSeconds: number;
+  readHeartbeat: () => WorkerHeartbeat | null;
+  heartbeatStaleMs: number;
+  maxSilentProtectionMs: number;
   now: () => number;
   sleep: (ms: number) => Promise<void>;
   hasKillBudget: () => boolean;
@@ -336,7 +403,7 @@ async function reclaimWedgedOwnedWorker(
   const owned = deps.readOwnedWorker();
   if (owned === null || owned.port !== port) return null;
   const refuse = (
-    reason: 'owner-booting' | 'owner-responding' | 'owner-identity-mismatch' | 'netstat-unreadable' | 'out-of-budget',
+    reason: 'owner-booting' | 'owner-responding' | 'owner-progressing' | 'owner-identity-mismatch' | 'netstat-unreadable' | 'out-of-budget',
     details: Record<string, unknown> = {},
   ): GhostPortReclaimResult => {
     logger.info('PROCESS', 'Wedged-worker reclaim declined', { port, pid: owned.pid, reason, ...details });
@@ -362,6 +429,16 @@ async function reclaimWedgedOwnedWorker(
       listeners,
     });
     return null;
+  }
+
+  const heartbeat = deps.readHeartbeat();
+  if (heartbeat?.pid === owned.pid) {
+    const nowMs = deps.now();
+    const heartbeatAgeMs = Math.max(0, nowMs - heartbeat.beatAtMs);
+    const sinceLastResponseMs = Math.max(0, nowMs - heartbeat.lastResponseAtMs);
+    if (heartbeatAgeMs < deps.heartbeatStaleMs && sinceLastResponseMs < deps.maxSilentProtectionMs) {
+      return refuse('owner-progressing', { heartbeatAgeMs, sinceLastResponseMs });
+    }
   }
 
   const identity = await deps.readIdentity(owned.pid);
@@ -440,7 +517,11 @@ export async function reclaimGhostListeningPort(
   }
 
   const readOwners = deps.listOwners
-    ?? ((p: number, capMs?: number) => (isWin32() ? listListeningOwnerPids(p, capMs) : listListeningOwnerPidsPosix(p, capMs)));
+    ?? ((p: number, capMs?: number) => (isWin32()
+      ? listListeningOwnerPids(p, capMs)
+      : process.platform === 'linux'
+        ? Promise.resolve(listListeningOwnerPidsLinux(p, { deadlineAt, now }))
+        : listListeningOwnerPidsPosix(p, capMs)));
   const listOwners = (p: number) => readOwners(p, readCapMs());
   const readProcessTable = deps.readTable ?? readWindowsProcessTableWithNames;
   const readTable = () => readProcessTable(readCapMs());
@@ -456,6 +537,9 @@ export async function reclaimGhostListeningPort(
     probeHealth: deps.probeHealth ?? ((p: number) => waitForHealth(p, WEDGED_HEALTH_PROBE_TIMEOUT_MS)),
     readIdentity: (pid: number) => readIdentity(pid, readCapMs()),
     minOwnerAgeSeconds: deps.minOwnerAgeSeconds ?? readWedgedWorkerUptimeSeconds(),
+    readHeartbeat: deps.readHeartbeat ?? (() => readWorkerHeartbeat()),
+    heartbeatStaleMs: deps.heartbeatStaleMs ?? readWorkerHeartbeatStaleMs(),
+    maxSilentProtectionMs: deps.maxSilentProtectionMs ?? MAX_SILENT_PROTECTION_MS,
     now,
     sleep: deps.sleep ?? ((ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))),
     hasKillBudget: () => !lacksBudget(RECLAIM_KILL_BUDGET_MS),
@@ -648,4 +732,66 @@ export async function reclaimOrphanChromaDataDirWriters(deps: OrphanSweepDeps): 
     }
   }
   return { killedPids };
+}
+
+
+export const WORKER_HEARTBEAT_INTERVAL_MS = 5_000;
+export const MAX_SILENT_PROTECTION_MS = 600_000;
+const WORKER_HEARTBEAT_STALE_DEFAULT_MS = 120_000;
+
+export interface WorkerHeartbeat {
+  pid: number;
+  beatAtMs: number;
+  lastResponseAtMs: number;
+}
+
+export function readWorkerHeartbeatStaleMs(
+  env: NodeJS.ProcessEnv = process.env,
+  settingsPath: string = USER_SETTINGS_PATH,
+): number {
+  const raw = env.MEMINDEX_WORKER_HEARTBEAT_STALE_MS
+    ?? SettingsDefaultsManager.loadFromFile(settingsPath, false, { readOnly: true }).MEMINDEX_WORKER_HEARTBEAT_STALE_MS;
+  const value = Number(raw);
+  return Number.isSafeInteger(value) && value >= 10_000 && value <= 3_600_000
+    ? value : WORKER_HEARTBEAT_STALE_DEFAULT_MS;
+}
+
+export function readWorkerHeartbeat(heartbeatPath: string = paths.workerHeartbeat()): WorkerHeartbeat | null {
+  try {
+    const parsed = JSON.parse(readFileSync(heartbeatPath, 'utf8')) as Partial<WorkerHeartbeat> | null;
+    if (parsed && Number.isSafeInteger(parsed.pid) && Number.isFinite(parsed.beatAtMs) && Number.isFinite(parsed.lastResponseAtMs)) {
+      return { pid: parsed.pid!, beatAtMs: parsed.beatAtMs!, lastResponseAtMs: parsed.lastResponseAtMs! };
+    }
+  } catch { }
+  return null;
+}
+
+export function startWorkerHeartbeat(options: {
+  readLastResponseAtMs: () => number | null;
+  heartbeatPath?: string;
+  intervalMs?: number;
+  pid?: number;
+  now?: () => number;
+}): () => void {
+  const heartbeatPath = options.heartbeatPath ?? paths.workerHeartbeat();
+  const pid = options.pid ?? process.pid;
+  const now = options.now ?? Date.now;
+  const startedAtMs = now();
+  const tmpPath = `${heartbeatPath}.${pid}.tmp`;
+  let writing = false;
+  const beat = () => {
+    if (writing) return;
+    writing = true;
+    const heartbeat: WorkerHeartbeat = {
+      pid, beatAtMs: now(), lastResponseAtMs: options.readLastResponseAtMs() ?? startedAtMs,
+    };
+    void fsPromises.writeFile(tmpPath, JSON.stringify(heartbeat))
+      .then(() => fsPromises.rename(tmpPath, heartbeatPath))
+      .catch(() => {})
+      .finally(() => { writing = false; });
+  };
+  beat();
+  const timer = setInterval(beat, options.intervalMs ?? WORKER_HEARTBEAT_INTERVAL_MS);
+  timer.unref?.();
+  return () => clearInterval(timer);
 }

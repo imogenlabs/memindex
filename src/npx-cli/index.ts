@@ -127,7 +127,7 @@ function parseInstallOptions(argv: string[]): InstallOptions {
 }
 
 const HELP_AWARE_COMMANDS = new Set([
-  '', 'install', 'update', 'upgrade', 'uninstall', 'remove', 'repair', 'prune', 'start', 'stop', 'restart', 'import', 'export', 'snapshot', 'distill',
+  '', 'install', 'update', 'upgrade', 'uninstall', 'remove', 'repair', 'prune', 'start', 'stop', 'restart', 'import', 'export', 'snapshot', 'distill', 'adopt', 'cleanup',
 ]);
 
 async function main(): Promise<void> {

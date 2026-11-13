@@ -6,8 +6,6 @@ export const REASONING_OFF_FIELD = { reasoning_effort: 'none' } as const;
 
 const endpointsThatRefuseReasoningFields = new Set<string>();
 
-const REJECTION_WORDS = /\b(unsupported|unrecogni[sz]ed|unknown|not supported|not allowed|invalid|extra|unexpected|cannot|mandatory|required|forbidden)\b/i;
-
 function endpointKey(url: string, body: Record<string, unknown>): string {
   const model = typeof body.model === 'string' ? body.model : Array.isArray(body.models) ? String(body.models[0]) : '';
   return `${url}|${model}`;
@@ -32,9 +30,19 @@ export function endpointRefusesReasoningFields(url: string, body: Record<string,
   return endpointsThatRefuseReasoningFields.has(endpointKey(url, body));
 }
 
-export function isReasoningFieldRefusal(status: number, bodyText: string): boolean {
+export function isMandatoryReasoningRefusal(text: string): boolean {
+  return /\breasoning\b/i.test(text)
+    && /\b(mandatory|cannot be disabled|cannot disable|does not support none|reasoning is required|requires reasoning)\b/i.test(text);
+}
+
+export function isReasoningFieldRefusal(status: number, bodyText: string, body?: Record<string, unknown>): boolean {
   if (status !== 400 && status !== 404 && status !== 422) return false;
-  return /\b(reasoning|reasoning_effort|thinking)\b/i.test(bodyText) && REJECTION_WORDS.test(bodyText);
+  if (!/\b(reasoning|reasoning_effort|thinking)\b/i.test(bodyText)) return false;
+  if (isMandatoryReasoningRefusal(bodyText)) {
+    const reasoning = body?.reasoning as { enabled?: unknown; effort?: unknown } | undefined;
+    return reasoning?.enabled === false || reasoning?.effort === 'none' || body?.reasoning_effort === 'none';
+  }
+  return /unknown (?:parameter|field|argument)|unrecogni[sz]ed (?:parameter|field|argument)|unexpected (?:parameter|field|argument)|unsupported parameter|extra (?:fields?|inputs?)|additional propert|not permitted/i.test(bodyText);
 }
 
 export function rememberEndpointRefusesReasoningFields(label: string, url: string, body: Record<string, unknown>, status: number, bodyText: string): void {

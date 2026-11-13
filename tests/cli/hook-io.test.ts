@@ -7,6 +7,7 @@ import {
   resetHookIoState,
   HookStdoutError,
 } from '../../src/shared/hook-io.js';
+import * as hookIo from '../../src/shared/hook-io.js';
 import type { PlatformAdapter, HookResult } from '../../src/cli/types.js';
 
 function captureRealStderr(): { chunks: string[]; restore: () => void } {
@@ -245,5 +246,18 @@ describe('exitGraceful', () => {
     } finally {
       process.stdout.write = original;
     }
+  });
+});
+
+describe('closed hook stdout', () => {
+  it('recognizes only a wrapped EPIPE as an already-closed session', () => {
+    expect(hookIo).toHaveProperty('isHookStdoutClosed', expect.any(Function));
+    const closed = (hookIo as any).isHookStdoutClosed as (error: unknown) => boolean;
+    const epipe = Object.assign(new Error('write EPIPE'), { code: 'EPIPE' });
+    expect(closed(new HookStdoutError(epipe))).toBe(true);
+    expect(closed(new HookStdoutError(Object.assign(new Error('write EIO'), { code: 'EIO' })))).toBe(false);
+    expect(closed(new HookStdoutError('boom'))).toBe(false);
+    expect(closed(epipe)).toBe(false);
+    expect(closed(undefined)).toBe(false);
   });
 });

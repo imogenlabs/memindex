@@ -371,6 +371,30 @@ function wedgedDeps(overrides: WedgedOverrides = {}): {
 }
 
 describe('reclaimWedgedOwnedWorker (via reclaimGhostListeningPort)', () => {
+  it('spares a silent worker with a fresh heartbeat and a recently completed response', async () => {
+    const { deps, killed } = wedgedDeps();
+    const result = await reclaimGhostListeningPort(38777, {
+      ...deps,
+      readHeartbeat: () => ({ pid: WEDGED_WORKER_PID, beatAtMs: NOW_MS - 1_000, lastResponseAtMs: NOW_MS - 60_000 }),
+    });
+    expect(result).toEqual({ reclaimed: false, reason: 'owner-progressing', killedPids: [] });
+    expect(killed).toEqual([]);
+  });
+
+  it.each([
+    [WEDGED_WORKER_PID, 120_000, 60_000],
+    [WEDGED_WORKER_PID, 1_000, 600_000],
+    [WEDGED_WORKER_PID + 1, 1_000, 60_000],
+  ])('retains reclaim for heartbeat pid %d, age %d and response age %d', async (pid, beatAge, responseAge) => {
+    const { deps, killed } = wedgedDeps();
+    const result = await reclaimGhostListeningPort(38777, {
+      ...deps,
+      readHeartbeat: () => ({ pid, beatAtMs: NOW_MS - beatAge, lastResponseAtMs: NOW_MS - responseAge }),
+    });
+    expect(result.reclaimed).toBe(true);
+    expect(killed.map(item => item.pid)).toEqual([WEDGED_WORKER_PID]);
+  });
+
   it('reclaims a wedged worker we own on POSIX: graceful tree-kill pinned to the recorded start token', async () => {
     const { deps: testDeps, killed, healthProbes, sleeps } = wedgedDeps({ isWin32: false });
     const result = await reclaimGhostListeningPort(38777, testDeps);

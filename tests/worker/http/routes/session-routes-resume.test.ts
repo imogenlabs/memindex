@@ -81,6 +81,25 @@ describe('paused in-memory session recovery', () => {
     mock.restore();
   });
 
+  it('reports only timerless exhausted stalls that still hold buffered work', () => {
+    const { manager } = fixture();
+    const session = manager.getSession(1)!;
+    session.stallResumesExhaustedAt = 123;
+    expect(manager.getAbandonedStallSessions()).toEqual([{ sessionDbId: 1, pendingCount: 1 }]);
+    const timer = setTimeout(() => {}, 60_000);
+    timer.unref?.();
+    try {
+      session.scheduledResumeTimer = timer;
+      expect(manager.getAbandonedStallSessions()).toEqual([]);
+      session.scheduledResumeTimer = undefined;
+      session.stallResumeTimer = timer;
+      expect(manager.getAbandonedStallSessions()).toEqual([]);
+      session.stallResumeTimer = undefined;
+      session.generatorPromise = Promise.resolve();
+      expect(manager.getAbandonedStallSessions()).toEqual([]);
+    } finally { clearTimeout(timer); }
+  });
+
   it('only returns buffered active sessions without a generator, including unconfirmed claimed work', async () => {
     const { manager, buffer, messageId, db, mutate } = fixture();
     buffer.enqueue(99, { type: 'summarize' });

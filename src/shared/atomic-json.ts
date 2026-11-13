@@ -19,6 +19,27 @@ import { emitDiagnostic } from './hook-io.js';
 
 export const IS_WINDOWS_PLATFORM = process.platform === 'win32';
 
+const WINDOWS_RENAME_RETRY_CODES = new Set(['EPERM', 'EBUSY', 'EACCES']);
+const WINDOWS_RENAME_RETRY_DELAYS_MS = [10, 20, 40, 80, 160, 320];
+
+export function renameWithWindowsRetry(
+  from: string,
+  to: string,
+  rename: (from: string, to: string) => void = renameSync,
+  onWindows = IS_WINDOWS_PLATFORM,
+): void {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      rename(from, to);
+      return;
+    } catch (error) {
+      if (!onWindows || attempt >= WINDOWS_RENAME_RETRY_DELAYS_MS.length
+        || !WINDOWS_RENAME_RETRY_CODES.has((error as NodeJS.ErrnoException).code ?? '')) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, WINDOWS_RENAME_RETRY_DELAYS_MS[attempt]);
+    }
+  }
+}
+
 export function stripUtf8Bom(raw: string): string {
   return raw.replace(/^\uFEFF/, '');
 }
@@ -112,7 +133,7 @@ export function writeFileAtomic(
     fsyncSync(fd);
     closeSync(fd);
     fd = undefined;
-    renameSync(tmpPath, resolved);
+    renameWithWindowsRetry(tmpPath, resolved);
 
     if (!IS_WINDOWS_PLATFORM) {
       let dirFd: number | undefined;

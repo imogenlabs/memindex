@@ -41,7 +41,8 @@ async function ingestHookSpoolEntry(entry: HookSpoolEntry, markHandedOff: () => 
         markHandedOff();
         recordConfirmation();
       }
-      return outcome.status !== 'unknown_session';
+      if (outcome.status !== 'unknown_session') return true;
+      return Date.now() - entry.enqueuedAtEpochMs > HOOK_SPOOL_SESSION_END_UNKNOWN_GRACE_MS ? 'expired' : false;
     }
     case 'session_end': {
       const outcome = (await ingestSessionEnd(entry.payload, undefined, { markHandedOff })).status;

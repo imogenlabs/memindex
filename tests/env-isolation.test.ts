@@ -366,7 +366,7 @@ describe('proxy and beta settings kept only in Claude settings.json reach the ob
     expect(result.HTTPS_PROXY).toBeUndefined();
   });
 
-  it('nothing else in settings.json env is passed through', () => {
+  it('passes proxy settings without passing unrelated settings.json env variables', () => {
     writeClaudeSettings({
       HTTPS_PROXY: 'http://proxy.test:3128',
       ANTHROPIC_AUTH_TOKEN: 'secret-token',
@@ -384,8 +384,8 @@ describe('proxy and beta settings kept only in Claude settings.json reach the ob
     expect(result.ANTHROPIC_BASE_URL).toBeUndefined();
     expect(result.MY_OWN_VAR).toBeUndefined();
     expect(result.CLAUDE_CODE_EFFORT_LEVEL).toBeUndefined();
-    expect(result.NODE_USE_ENV_PROXY).toBeUndefined();
-    expect(result.ALL_PROXY).toBeUndefined();
+    expect(result.NODE_USE_ENV_PROXY).toBe('1');
+    expect(result.ALL_PROXY).toBe('socks5://other.test:1080');
   });
 
   it('a missing, broken or env-less settings.json changes nothing', () => {

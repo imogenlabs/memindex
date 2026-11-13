@@ -2,7 +2,7 @@ import { execFile } from 'child_process';
 import { readdirSync, readFileSync } from 'fs';
 import { promisify } from 'util';
 import { logger } from '../utils/logger.js';
-import { captureProcessStartToken, isSameProcess } from './process-identity.js';
+import { captureProcessStartToken, isSameProcess, withUtcStartTokenPrefix } from './process-identity.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -197,7 +197,7 @@ async function readProcessTablePosix(): Promise<ProcessTableRow[]> {
     const result = await execFileAsync('ps', ['-eo', 'pid=,ppid=,lstart='], {
       timeout: 10_000,
       maxBuffer: 32 * 1024 * 1024,
-      env: { ...process.env, LC_ALL: 'C', LANG: 'C' },
+      env: { ...process.env, LC_ALL: 'C', LANG: 'C', TZ: 'UTC' },
     });
     stdout = result.stdout;
   } catch (error) {
@@ -215,7 +215,7 @@ async function readProcessTablePosix(): Promise<ProcessTableRow[]> {
     rows.push({
       pid: Number.parseInt(match[1]!, 10),
       ppid: Number.parseInt(match[2]!, 10),
-      startToken: startToken.length > 0 ? startToken : null,
+      startToken: startToken.length > 0 ? withUtcStartTokenPrefix(startToken) : null,
     });
   }
   return rows;

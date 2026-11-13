@@ -11,7 +11,7 @@
 
 ## 1. Purpose and scope
 
-This document lists all 158 MemIndex user settings. For each setting it gives the default, the accepted values and the effect. It also describes how MemIndex resolves a setting from the settings file and the environment. It does not describe the HTTP routes, the command line or the hooks in detail. See [worker-api.md](worker-api.md), [cli.md](cli.md) and [hooks-and-integrations.md](hooks-and-integrations.md) for those.
+This document lists the MemIndex user settings. For each setting it gives the default, the accepted values and the effect. It also describes how MemIndex resolves a setting from the settings file and the environment. It does not describe the HTTP routes, the command line or the hooks in detail. See [worker-api.md](worker-api.md), [cli.md](cli.md) and [hooks-and-integrations.md](hooks-and-integrations.md) for those.
 
 ## 2. Terms used in this document
 
@@ -136,6 +136,7 @@ The route rejects a changed value with an error in these cases:
 | `MEMINDEX_IDLE_EXIT_SEC` | number | No | `0` | Seconds of idle time before the worker exits. `0` means never. A value below 60 is raised to 60. A value that is not a non-negative integer is ignored with a warning. The monitor does not arm when `MEMINDEX_WORKER_AUTOSTART` is `false`, or when transcript watches or memory-file watches are active. |
 | `MEMINDEX_TV_TOKEN` | string | No | empty (off) | Secret. A non-empty trimmed value turns on a read-only guard for non-loopback requests. See the notes below. |
 | `MEMINDEX_WORKER_AUTOSTART` | boolean | No | `true` | `false` means hooks, the MCP server and the `start` command use a running worker and never launch, stop or recycle one. |
+| `MEMINDEX_WORKER_HEARTBEAT_STALE_MS` | number | No | `120000` | Maximum age in milliseconds of a worker heartbeat before it stops protecting a silent worker from recovery. Bounds 10000 to 3600000; the environment wins over the file. A recently completed response protects the worker for at most ten minutes. |
 | `MEMINDEX_HOOK_FAIL_LOUD_THRESHOLD` | number | No | `3` | After this many consecutive hook runs that cannot reach the worker (minimum 1), MemIndex shows the outage notice once per session. |
 
 **Behavior of the guard for `MEMINDEX_TV_TOKEN`**:
@@ -160,8 +161,9 @@ The route rejects a changed value with an error in these cases:
 | `MEMINDEX_DATA_DIR` | path | No | `~/.memindex` | Resolution is described in section 4.2. |
 | `MEMINDEX_LOG_LEVEL` | string | No | `INFO` | `DEBUG`, `INFO`, `WARN`, `ERROR` or `SILENT`. An invalid value gives `INFO`. The loader reads it from the settings file (flat or wrapped). |
 | `MEMINDEX_PYTHON_VERSION` | string | No | `3.13` | Form `3.X` or `3.XX`. The environment wins. MemIndex passes it as `--python` to `uvx` when it starts the Chroma server. |
-| `MEMINDEX_MODE` | string | No | `code` | A mode id. The file `plugin/modes/<id>.json` MUST exist. The id form is `parent--override`, with one level of inheritance (for example `code--chill`). A missing file falls back to `code`. |
+| `MEMINDEX_MODE` | string | No | `code` | A mode id. The file `plugin/modes/<id>.json` MUST exist. Overrides can chain, for example `code--chill--ko`. Each override loads from the same parent (`code--chill.json`, then `code--ko.json`) and applies left to right. A missing override keeps the parent mode. |
 | `MEMINDEX_HOSTING_OFFER` | boolean | No | `true` | The installer and the start of each session show a one-line hosting offer. Users on the hosted service do not see it at session start. The values `1`, `true`, `yes` and `on` (any case) mean on. Any other value means off. |
+| `MEMINDEX_LOG_RETENTION_DAYS` | number | No | `30` | Removes daily logs older than this many UTC days at worker startup and once a day. Recently modified files and today’s and yesterday’s logs are kept. `0` or an invalid value keeps logs forever. |
 | `MEMINDEX_TOOL_USES_RETENTION_DAYS` | number | No | `0` | `0` keeps `tool_uses` rows forever. A positive integer deletes `tool_uses` rows older than that many days when the worker starts. Only rows linked to an existing observation are deleted. An invalid value keeps rows forever. |
 
 **Behavior of `MEMINDEX_MODE`**: the mode `code` has these observation types: `bugfix`, `feature`, `refactor`, `change`, `discovery`, `decision`, `security_alert`, `security_note`, `sensitive`. It has these concepts: `how-it-works`, `why-it-exists`, `what-changed`, `problem-solution`, `gotcha`, `pattern`, `trade-off`.
@@ -185,7 +187,7 @@ The route rejects a changed value with an error in these cases:
 | `MEMINDEX_TIER_SUMMARY_MODEL` | string | No | empty | Model for summaries. Empty means the default model. |
 | `MEMINDEX_TIER_FAST_MODEL` | string | No | `haiku` | The target of `$TIER:fast`. |
 | `MEMINDEX_TIER_SMART_MODEL` | string | No | `sonnet` | The target of `$TIER:smart`. |
-| `MEMINDEX_MAX_CONCURRENT_AGENTS` | number | No | `2` | Number of Claude SDK subprocess slots. The worker re-reads it on every check, so no restart is needed. |
+| `MEMINDEX_MAX_CONCURRENT_AGENTS` | number | No | `2` | Number of Claude SDK subprocess slots, capped at 10. A full pool waits for a slot; an idle session yields when others wait. The worker re-reads it on every check, so no restart is needed. |
 | `MEMINDEX_PROVIDER_BY_SOURCE` | JSON object | No | empty | Picks the note writer per agent, for example `{"codex":"codex","claude":"claude"}` puts Codex sessions on Codex and Claude Code sessions on Claude. Keys are agent names as MemIndex shows them (`claude`, `codex`, `cursor`, `kimi`, ...); `claude-code` also works for `claude`. An agent that is not listed uses `MEMINDEX_PROVIDER`. Values are the same names as `MEMINDEX_PROVIDER`; one that is not ready falls through to `claude`. A value that is not valid JSON is ignored, with a warning in the worker log. |
 | `MEMINDEX_OBSERVER_ENABLED` | `true` or `false` | No | `true` | `false` pauses note writing: no new model calls for notes or summaries. Existing memory, search and the session-start panel keep working, and the status line reads "memory: notes paused" instead of "MEMORY NOT SAVING". Events from agents are not stored while it is off, so turning it back on starts fresh. Work already running when you switch it off finishes. |
 | `MEMINDEX_DISABLE_SUMMARY` | `true` or `false` | No | `false` | `true` skips the end-of-session summary, which suits headless and scripted runs. Notes are still written. |
@@ -309,6 +311,7 @@ Search by meaning runs inside the worker. It needs no Python, no `uv` and no `ch
 
 | Name | Type | Required | Default | Constraints |
 |---|---|---|---|---|
+| `MEMINDEX_CONTEXT_PROJECTS` | string | No | `current` | `all` includes other non-excluded projects in local-worker session-start context. Checkout projects stay last. A missing catalog, server runtime or path-based exclusion keeps checkout scope; the catalog cannot check paths. Context counts still bound the output. |
 | `MEMINDEX_CONTEXT_OBSERVATIONS` | number | No | `50` | 1 to 200 over HTTP. Total timeline items. |
 | `MEMINDEX_CONTEXT_FULL_COUNT` | number | No | `0` | 0 to 20 over HTTP. Number of observations that show the full field. |
 | `MEMINDEX_CONTEXT_FULL_FIELD` | string | No | `narrative` | `narrative` or `facts`. |

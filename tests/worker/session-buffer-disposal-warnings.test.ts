@@ -82,6 +82,24 @@ const disposalPaths = [
 ] as const;
 
 describe('SessionManager pending-buffer disposal warnings', () => {
+  it.each(disposalPaths)('cancels pending stall and scheduled resumes when %s removes a session', async (_, dispose) => {
+    const manager = makeManager();
+    const session = manager.initializeSession(44);
+    let resumed = false;
+    session.stallResumeTimer = setTimeout(() => { resumed = true; }, 20);
+    session.scheduledResumeTimer = setTimeout(() => { resumed = true; }, 20);
+    try {
+      await dispose(manager, 44);
+      await new Promise(resolve => setTimeout(resolve, 30));
+      expect(resumed).toBe(false);
+      expect(session.stallResumeTimer).toBeUndefined();
+      expect(session.scheduledResumeTimer).toBeUndefined();
+    } finally {
+      clearTimeout(session.stallResumeTimer);
+      clearTimeout(session.scheduledResumeTimer);
+    }
+  });
+
   it.each(disposalPaths)('should warn with only the pending count when %s disposes buffered work', async (_, dispose) => {
     const manager = makeManager();
     await enqueue(manager, 10, 'tool-a');

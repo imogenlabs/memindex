@@ -3,6 +3,7 @@ import { Observation, Summary, UserPrompt, StreamEvent, FeedItemType } from '../
 import { API_ENDPOINTS } from '../constants/api';
 import { TIMING } from '../constants/timing';
 import { openEventStream } from '../utils/event-stream';
+import { createProcessingStatusRefresher } from '../utils/processing-status';
 import { itemDeletedTarget } from '../utils/feed-deletion';
 import { removeSessionRows, sessionDeletedTarget, sessionRefOf, type SessionRef } from '../utils/sessions';
 
@@ -56,6 +57,12 @@ export function useSSE(handlers: StreamHandlers) {
   };
 
   useEffect(() => {
+    const processingStatus = createProcessingStatusRefresher(status => {
+      setIsProcessing(status.isProcessing);
+      setQueueDepth(status.queueDepth);
+    });
+    const refreshProcessingStatus = processingStatus.refresh;
+
     const connect = () => {
       streamRef.current?.close();
 
@@ -116,6 +123,7 @@ export function useSSE(handlers: StreamHandlers) {
 
           case 'processing_status':
             if (typeof data.isProcessing === 'boolean') {
+              processingStatus.streamUpdated();
               console.log('[SSE] Processing status:', data.isProcessing, 'Queue depth:', data.queueDepth);
               setIsProcessing(data.isProcessing);
               setQueueDepth(data.queueDepth || 0);
@@ -127,6 +135,7 @@ export function useSSE(handlers: StreamHandlers) {
       streamRef.current = openEventStream(API_ENDPOINTS.STREAM, {
         onOpen: () => {
           console.log('[SSE] Connected');
+          void refreshProcessingStatus();
           if (reconnectTimeoutRef.current) {
             clearTimeout(reconnectTimeoutRef.current);
           }
@@ -136,6 +145,7 @@ export function useSSE(handlers: StreamHandlers) {
         onError: () => {
           console.error('[SSE] Connection error');
           streamRef.current?.close();
+          void refreshProcessingStatus();
           reconnectTimeoutRef.current = setTimeout(() => {
             reconnectTimeoutRef.current = undefined;
             console.log('[SSE] Attempting to reconnect...');
@@ -146,8 +156,16 @@ export function useSSE(handlers: StreamHandlers) {
     };
 
     connect();
+    void refreshProcessingStatus();
+    const statusInterval = setInterval(() => void refreshProcessingStatus(), 15_000);
+    window.addEventListener('focus', refreshProcessingStatus);
+    document.addEventListener('visibilitychange', refreshProcessingStatus);
 
     return () => {
+      processingStatus.close();
+      clearInterval(statusInterval);
+      window.removeEventListener('focus', refreshProcessingStatus);
+      document.removeEventListener('visibilitychange', refreshProcessingStatus);
       streamRef.current?.close();
       if (reconnectTimeoutRef.current) {
         clearTimeout(reconnectTimeoutRef.current);

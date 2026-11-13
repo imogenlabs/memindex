@@ -11,7 +11,7 @@ import { expandHomePath, shouldSuppressNativeCodexAgentsContext } from './config
 import type { TranscriptSchema, WatchTarget, SchemaEvent } from './types.js';
 import { normalizePlatformSource } from '../../shared/platform-source.js';
 import { spoolHookEvent } from '../../cli/spool-hook-event.js';
-import { ingestObservation } from '../worker/http/shared.js';
+import { ingestObservation, ingestSummarize } from '../worker/http/shared.js';
 
 const AGENT_ID_IN_PATH =
   /agent-transcripts[/\\]([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:[/\\]|$)/i;
@@ -35,6 +35,14 @@ export class TranscriptObservationError extends Error {
   constructor(sessionId: string, cause: unknown) {
     super(`observation not accepted for transcript session ${sessionId}: ${cause instanceof Error ? cause.message : String(cause)}`);
     this.name = 'TranscriptObservationError';
+    this.cause = cause;
+  }
+}
+
+export class TranscriptSummaryError extends Error {
+  constructor(sessionId: string, cause: unknown) {
+    super(`summary not accepted for transcript session ${sessionId}: ${cause instanceof Error ? cause.message : String(cause)}`);
+    this.name = 'TranscriptSummaryError';
     this.cause = cause;
   }
 }
@@ -70,6 +78,8 @@ export interface TranscriptFileContext {
   cwd?: string;
   pendingTools?: Record<string, Record<string, { toolName: string; toolInput?: unknown }>>;
   sessionId?: string;
+  sessions?: Map<string, string>;
+  toolConsumptions?: Array<{ owner: TranscriptFileContext; sessionKey: string; toolId: string; tool: PendingTool }>;
 }
 
 const MAX_REMEMBERED_SUBAGENT_SESSIONS = 4096;
@@ -107,6 +117,7 @@ export class TranscriptEventProcessor {
     this.fileContexts.delete(file);
     this.fileSessionKeys.delete(file);
     file.pendingTools = {};
+    file.toolConsumptions = [];
   }
 
   private sessionKeysOf(file: TranscriptFileContext): Set<string> {
@@ -246,6 +257,7 @@ export class TranscriptEventProcessor {
     const session = this.getOrCreateSession(watch, sessionId);
     const sessionKey = this.getSessionKey(watch, sessionId);
     if (file) {
+      (file.sessions ??= new Map()).set(sessionId, session.platformSource);
       const keys = this.fileSessionKeys.get(file) ?? new Set<string>();
       keys.add(sessionKey);
       this.fileSessionKeys.set(file, keys);
@@ -466,7 +478,12 @@ export class TranscriptEventProcessor {
       if (toolId) {
         if (session.pendingTools && session.pendingTools.get(toolId) === pending) session.pendingTools.delete(toolId);
         const ownerTools = owner?.pendingTools?.[this.getSessionKey(watch, session.sessionId)];
-        if (ownerTools) delete ownerTools[toolId];
+        if (ownerTools) {
+          delete ownerTools[toolId];
+          if (file && owner && owner !== file && pending) {
+            (file.toolConsumptions ??= []).push({ owner, sessionKey: this.getSessionKey(watch, session.sessionId), toolId, tool: pending });
+          }
+        }
       }
     } else {
       logger.debug('TRANSCRIPT', 'Dropping tool_result with no resolvable toolName', {
@@ -599,27 +616,22 @@ export class TranscriptEventProcessor {
       }
       return;
     }
-    const workerReady = await ensureWorkerRunning();
-    if (!workerReady) return;
-
-    const lastAssistantMessage = session.lastAssistantMessage ?? '';
-    const requestBody = JSON.stringify({
-      contentSessionId: session.sessionId,
-      last_assistant_message: lastAssistantMessage,
-      platformSource: session.platformSource,
-      ...(session.cwd ? { cwd: session.cwd } : {}),
-    });
-
+    let accepted = false;
     try {
-      await workerHttpRequest('/api/sessions/summarize', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: requestBody
-      });
-    } catch (error: unknown) {
-      logger.warn('TRANSCRIPT', 'Summary request failed', {
-        error: error instanceof Error ? error.message : String(error)
-      });
+      await ingestSummarize({
+        contentSessionId: session.sessionId,
+        lastAssistantMessage: session.lastAssistantMessage ?? '',
+        platformSource: session.platformSource,
+        ...(session.cwd ? { cwd: session.cwd } : {}),
+      }, undefined, { markHandedOff: () => { accepted = true; } });
+    } catch (error) {
+      if (accepted) {
+        logger.warn('TRANSCRIPT', 'Summary accepted before generator kick failed', {
+          sessionId: session.sessionId,
+        }, error instanceof Error ? error : undefined);
+        return;
+      }
+      throw new TranscriptSummaryError(session.sessionId, error);
     }
   }
 

@@ -21,6 +21,7 @@ import {
 import { paths, CLAUDE_CONFIG_DIR, DEFAULT_CLAUDE_CONFIG_DIR } from '../../src/shared/paths.js';
 import { buildIsolatedEnvWithFreshOAuth } from '../../src/shared/EnvManager.js';
 import { SettingsDefaultsManager } from '../../src/shared/SettingsDefaultsManager.js';
+import { logger } from '../../src/utils/logger.js';
 
 const ORIGINAL_EXEC_FILE = childProcess.execFile;
 const ORIGINAL_PLATFORM = process.platform;
@@ -440,6 +441,52 @@ describe('resolveClaudeCredentialProfile (#4149)', () => {
 });
 
 describe('readMacOsKeychain with an injected execImpl (#2753)', () => {
+  it('retries the explicit login keychain after a search-list miss without logging the credential', async () => {
+    const serviceName = deriveMacKeychainServiceName({ configDir: '/profiles/isolated', explicitConfigDir: true });
+    const token = 'sk-ant-oat01-login-retry-fixture';
+    const payload = JSON.stringify({ claudeAiOauth: { accessToken: token, expiresAt: Date.now() + 60_000 } });
+    const loginKeychain = join(homedir(), 'Library', 'Keychains', 'login.keychain-db');
+    const warn = spyOn(logger, 'warn').mockImplementation(() => {});
+    const info = spyOn(logger, 'info').mockImplementation(() => {});
+    const calls: string[][] = [];
+    const execImpl = mock(async (command: string, args: string[], options: { timeout: number }) => {
+      expect(command).toBe('security');
+      expect(options.timeout).toBe(5000);
+      expect(args.slice(0, 6)).toEqual(['find-generic-password', '-s', serviceName, '-a', 'claude-code-user', '-w']);
+      calls.push(args);
+      if (args.length === 6) throw Object.assign(new Error('Credential lookup failed'), { stderr: Buffer.from('security: item not found') });
+      expect(args).toEqual(['find-generic-password', '-s', serviceName, '-a', 'claude-code-user', '-w', loginKeychain]);
+      return { stdout: payload, stderr: '' };
+    });
+    try {
+      expect(await readMacOsKeychain(serviceName, execImpl as any, 'profile user')).toMatchObject({ kind: 'present', token, source: 'keychain' });
+      expect(calls).toHaveLength(2);
+      expect(JSON.stringify([...warn.mock.calls, ...info.mock.calls])).not.toContain(token);
+    } finally {
+      warn.mockRestore();
+      info.mockRestore();
+    }
+  });
+
+  it('does not retry the login keychain after permission errors or timeouts', async () => {
+    for (const message of ['User interaction is not allowed', 'security timed out']) {
+      const execImpl = mock(async () => { throw new Error(message); });
+      expect(await readMacOsKeychain('Claude Code-credentials', execImpl as any)).toMatchObject({ kind: 'absent' });
+      expect(execImpl).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('keeps the credentials-file fallback when both login keychain lookups miss', async () => {
+    setPlatform('darwin');
+    const configDir = isolatedConfigDir();
+    fs.mkdirSync(configDir);
+    const token = 'sk-ant-oat01-file-after-retry-fixture';
+    fs.writeFileSync(join(configDir, '.credentials.json'), JSON.stringify({ claudeAiOauth: { accessToken: token, expiresAt: Date.now() + 60_000 } }));
+    const execImpl = mock(async () => { throw new Error('The specified item could not be found in the keychain.'); });
+    expect(await readClaudeOAuthToken(execImpl as any)).toMatchObject({ kind: 'present', token, source: 'credentials-file' });
+    expect(execImpl).toHaveBeenCalledTimes(2);
+  });
+
   it('the default service name returns absent while a per-config-dir suffixed service name returns present ("default item empty, instance item valid")', async () => {
     const instanceServiceName = deriveMacKeychainServiceName({
       configDir: '/Users/fixture/.ccs/instances/alpha',
@@ -472,7 +519,7 @@ describe('readMacOsKeychain with an injected execImpl (#2753)', () => {
       expect(instanceResult.expiresAt).toBe(futureExpiresAt);
     }
 
-    expect(fakeExecImpl).toHaveBeenCalledTimes(2);
+    expect(fakeExecImpl).toHaveBeenCalledTimes(3);
   });
 });
 

@@ -90,6 +90,21 @@ describe('CorpusRoutes Type Coercion', () => {
     routes.setupRoutes(mockApp as any);
   });
 
+  it('rejects invalid corpus dates before starting work or sending SSE headers', async () => {
+    for (const key of ['dateStart', 'dateEnd', 'date_start', 'date_end']) {
+      const { req, res, jsonSpy, statusSpy } = createMockReqRes({ name: 'bad-date', [key]: 'not-a-date' });
+      const setHeader = mock(() => {});
+      Object.assign(res, { setHeader });
+      Object.assign(req, { headers: { accept: 'text/event-stream' } });
+      handler(req as Request, res as Response);
+      await flushPromises();
+      expect(statusSpy).toHaveBeenCalledWith(400);
+      expect(jsonSpy).toHaveBeenCalledWith(expect.objectContaining({ code: 'INVALID_DATE' }));
+      expect(setHeader).not.toHaveBeenCalled();
+    }
+    expect(mockBuild).not.toHaveBeenCalled();
+  });
+
   it('accepts native array filters and numeric limit', async () => {
     const { req, res, jsonSpy } = createMockReqRes({
       name: 'native',

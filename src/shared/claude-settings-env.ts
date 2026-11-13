@@ -3,11 +3,11 @@ import { join } from 'path';
 import { logger } from '../utils/logger.js';
 import { parseJsonWithBom } from './atomic-json.js';
 
-const PROXY_VAR = /^(?:https?|no)_proxy$/i;
+const PROXY_VAR = /^(?:https?|all|no)_proxy$|^npm_config_(?:proxy|https_proxy|noproxy)$/i;
 const BETAS_VAR = 'CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS';
 
 function isPassedThrough(key: string): boolean {
-  return PROXY_VAR.test(key) || key === BETAS_VAR;
+  return PROXY_VAR.test(key) || key === 'NODE_USE_ENV_PROXY' || key === BETAS_VAR;
 }
 
 export function readClaudeSettingsEnv(configDir: string): Record<string, string> {

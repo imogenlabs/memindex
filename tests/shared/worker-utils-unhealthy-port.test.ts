@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, afterAll, mock, spyOn } from 'bun:test';
-import { writeFileSync, mkdtempSync, rmSync } from 'fs';
+import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync, mkdtempSync, rmSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
 import { getOrCreateWorkerSecret } from '../../src/shared/worker-auth.js';
@@ -23,6 +23,8 @@ const STANDBY_PORT = 47666;
 let standbyAnswers = false;
 const standbyVersion = '13.15.2';
 const spawnCalls: string[] = [];
+const daemonCalls: Array<{ scriptPath: string; env: NodeJS.ProcessEnv }> = [];
+let spawnedPid: number | undefined = 4343;
 const classifierTimeouts: number[] = [];
 type Occupancy = 'free' | 'occupied' | 'unbindable' | 'indeterminate';
 let occupancy: Occupancy = 'occupied';
@@ -62,14 +64,15 @@ mock.module('../../src/supervisor/index.js', () => ({
 }));
 mock.module('../../src/services/infrastructure/ProcessManager.js', () => ({
   ...realProcessManagerSnapshot,
-  spawnDetachedWorkerDaemon: (runtimePath: string, _scriptPath: string, env: NodeJS.ProcessEnv) => {
+  spawnDetachedWorkerDaemon: (runtimePath: string, scriptPath: string, env: NodeJS.ProcessEnv) => {
     spawnCalls.push(runtimePath);
+    daemonCalls.push({ scriptPath, env });
     if (env?.MEMINDEX_WORKER_STANDBY === '1' && standbyAnswers) {
       writeFileSync(join(process.env.MEMINDEX_DATA_DIR!, 'worker-standby.json'), JSON.stringify({
         pid: STANDBY_PID, port: STANDBY_PORT, version: standbyVersion, startedAt: new Date().toISOString(),
       }));
     }
-    return 4343;
+    return spawnedPid;
   },
 }));
 mock.module('../../src/shared/port-reclaim.js', () => ({
@@ -105,6 +108,8 @@ describe('ensureWorkerRunning — unhealthy port guard', () => {
     process.env.MEMINDEX_DATA_DIR = dataDir;
     process.env.MEMINDEX_WORKER_SCRIPT_PATH = scriptPath;
     spawnCalls.length = 0;
+    daemonCalls.length = 0;
+    spawnedPid = 4343;
     reclaimDeadlines.length = 0;
     classifierTimeouts.length = 0;
     classifierResults = [];
@@ -359,6 +364,57 @@ describe('ensureWorkerRunning — unhealthy port guard', () => {
     const workerUtils = await importWorkerUtilsFresh();
     expect(await workerUtils.ensureWorkerRunning(7000)).toBe(true);
     expect(spawnCalls).toHaveLength(1);
+  });
+
+  it('hands an out-of-budget reclaim to one detached daemon across hook processes', async () => {
+    reclaimResult = { reclaimed: false, reason: 'out-of-budget', killedPids: [] };
+    const workerUtils = await importWorkerUtilsFresh();
+    expect(await workerUtils.ensureWorkerRunning(7000)).toBe(false);
+    expect(spawnCalls).toHaveLength(1);
+    expect(daemonCalls[0].scriptPath).toBe(scriptPath);
+    expect(daemonCalls[0].env.MEMINDEX_WORKER_PORT).toBe(String(workerUtils.getWorkerPort()));
+    const marker = join(dataDir, 'reclaim-handoff.json');
+    expect(JSON.parse(readFileSync(marker, 'utf8'))).toMatchObject({ daemonPid: 4343 });
+    const nextHook = await importWorkerUtilsFresh();
+    expect(await nextHook.ensureWorkerRunning(7000)).toBe(false);
+    expect(spawnCalls).toHaveLength(1);
+  });
+
+  it('bounds an in-flight reclaim handoff even while its daemon is alive', async () => {
+    reclaimResult = { reclaimed: false, reason: 'out-of-budget', killedPids: [] };
+    const marker = join(dataDir, 'reclaim-handoff.json');
+    writeFileSync(marker, JSON.stringify({ daemonPid: process.pid }));
+    const recent = new Date(Date.now() - 31_000);
+    utimesSync(marker, recent, recent);
+    const workerUtils = await importWorkerUtilsFresh();
+    expect(await workerUtils.ensureWorkerRunning(7000)).toBe(false);
+    expect(spawnCalls).toHaveLength(0);
+    const expired = new Date(Date.now() - 121_000);
+    utimesSync(marker, expired, expired);
+    const nextHook = await importWorkerUtilsFresh();
+    expect(await nextHook.ensureWorkerRunning(7000)).toBe(false);
+    expect(spawnCalls).toHaveLength(1);
+  });
+
+  it('clears a reclaim handoff marker when no daemon was started', async () => {
+    reclaimResult = { reclaimed: false, reason: 'out-of-budget', killedPids: [] };
+    spawnedPid = undefined;
+    const workerUtils = await importWorkerUtilsFresh();
+    expect(await workerUtils.ensureWorkerRunning(7000)).toBe(false);
+    expect(spawnCalls).toHaveLength(1);
+    expect(existsSync(join(dataDir, 'reclaim-handoff.json'))).toBe(false);
+    spawnedPid = 4343;
+    const nextHook = await importWorkerUtilsFresh();
+    expect(await nextHook.ensureWorkerRunning(7000)).toBe(false);
+    expect(spawnCalls).toHaveLength(2);
+  });
+
+  it('does not launch a reclaim daemon when its marker cannot be recorded', async () => {
+    reclaimResult = { reclaimed: false, reason: 'out-of-budget', killedPids: [] };
+    mkdirSync(join(dataDir, 'reclaim-handoff.json'));
+    const workerUtils = await importWorkerUtilsFresh();
+    expect(await workerUtils.ensureWorkerRunning(7000)).toBe(false);
+    expect(spawnCalls).toHaveLength(0);
   });
 
   it('caches the failed fallback for later calls in the same hook process', async () => {

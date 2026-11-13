@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { SearchManager } from '../../SearchManager.js';
 import type { SearchTelemetryEnvelope } from '../../SearchManager.js';
 import { BaseRouteHandler } from '../BaseRouteHandler.js';
+import { resolveDateBound } from '../../../../shared/date-bounds.js';
 import { AppError } from '../../../server/ErrorHandler.js';
 import { scopedProjects } from '../../../sqlite/project-read-keys.js';
 import { validateBody } from '../middleware/validateBody.js';
@@ -606,6 +607,8 @@ export class SearchRoutes extends BaseRouteHandler {
 
   private searchArgsFromRequest(req: Request): Record<string, any> {
     const searchArgs: Record<string, any> = { ...(req.query as Record<string, any>) };
+    SearchRoutes.assertValidDateBounds(searchArgs);
+    SearchRoutes.assertValidPagination(searchArgs);
     const platformSource = this.getOptionalPlatformSourceFromRequest(req);
     if (platformSource) {
       searchArgs.platformSource = platformSource;
@@ -617,6 +620,37 @@ export class SearchRoutes extends BaseRouteHandler {
       delete searchArgs.projects;
     }
     return searchArgs;
+  }
+
+  private static assertValidDateBounds(searchArgs: Record<string, any>): void {
+    for (const [keys, boundary] of [
+      [['dateStart', 'date_start', 'date_from'], 'start'],
+      [['dateEnd', 'date_end', 'date_to'], 'end'],
+    ] as const) {
+      for (const key of keys) {
+        const value = searchArgs[key];
+        if (value === undefined || value === '') continue;
+        if (typeof value !== 'string') {
+          throw new AppError(`${key} must be a single date string`, 400, 'INVALID_DATE');
+        }
+        resolveDateBound(value, boundary);
+      }
+    }
+  }
+
+  private static assertValidPagination(searchArgs: Record<string, any>): void {
+    for (const [key, minimum] of [['limit', 1], ['offset', 0]] as const) {
+      const value = searchArgs[key];
+      if (value === undefined || value === '') {
+        delete searchArgs[key];
+        continue;
+      }
+      const parsed = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : NaN;
+      if (!Number.isSafeInteger(parsed) || parsed < minimum) {
+        throw new AppError(`${key} must be ${minimum === 1 ? 'a positive' : 'a non-negative'} integer`, 400, 'INVALID_PAGINATION');
+      }
+      searchArgs[key] = String(parsed);
+    }
   }
 
   private static parseProjectsParam(value: unknown): string[] {

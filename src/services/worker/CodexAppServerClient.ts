@@ -7,8 +7,10 @@ import {
   readFileSync,
   statSync,
   symlinkSync,
+  writeFileSync,
   type Stats,
 } from 'node:fs';
+import { lstat, opendir, readFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { executableFingerprint } from '../../shared/executable-fingerprint.js';
@@ -17,9 +19,11 @@ import { buildSpawnSyncInvocation, lookupWindowsCommand, spawnHidden } from '../
 import { sanitizeEnv } from '../../supervisor/env-sanitizer.js';
 import { getSupervisor } from '../../supervisor/index.js';
 import { logger } from '../../utils/logger.js';
-import { removeTree } from '../../shared/safe-remove.js';
+import { removeTree, removeTreeAsync } from '../../shared/safe-remove.js';
 
 const APP_SERVER_WORKDIR_PREFIX = 'memindex-codex-app-server-';
+const APP_SERVER_OWNER_FILE = 'owner.json';
+let sweptStaleWorkdirs = false;
 const MAX_PROTOCOL_LINE_BYTES = 8 * 1024 * 1024;
 const MAX_STDERR_TAIL_BYTES = 64 * 1024;
 const INTERRUPT_TIMEOUT_MS = 5_000;
@@ -224,9 +228,61 @@ function codexIsolationError(message: string): Error {
   return Object.assign(new Error(message), { code: CODEX_ISOLATION_UNATTESTED_CODE });
 }
 
+function isOwnerPidAlive(pid: number): boolean | null {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ESRCH' ? false : null;
+  }
+}
+
+export interface SweepStaleAppServerWorkdirsOptions {
+  baseDir?: string;
+  isPidAlive?: (pid: number) => boolean | null;
+  removeRoot?: typeof removeTreeAsync;
+}
+
+export async function sweepStaleAppServerWorkdirs(options: SweepStaleAppServerWorkdirsOptions = {}): Promise<string[]> {
+  const { baseDir = tmpdir(), isPidAlive = isOwnerPidAlive, removeRoot = removeTreeAsync } = options;
+  const removed: string[] = [];
+  try {
+    const entries = await opendir(baseDir);
+    let scanned = 0;
+    for await (const entry of entries) {
+      if (!entry.name.startsWith(APP_SERVER_WORKDIR_PREFIX) || !entry.isDirectory()) continue;
+      if (++scanned > 256) break;
+      const root = join(baseDir, entry.name);
+      try {
+        const before = await lstat(root);
+        if (!before.isDirectory()) continue;
+        const ownerPath = join(root, APP_SERVER_OWNER_FILE);
+        const ownerStat = await lstat(ownerPath);
+        if (!ownerStat.isFile() || ownerStat.size > 4096) continue;
+        const owner = JSON.parse(await readFile(ownerPath, 'utf8'));
+        if (owner?.version !== 1 || !Number.isSafeInteger(owner.pid) || owner.pid <= 0) continue;
+        if (isPidAlive(owner.pid) !== false) continue;
+        const current = await lstat(root);
+        if (!current.isDirectory() || current.ino !== before.ino || current.dev !== before.dev) continue;
+        await removeRoot(root, baseDir);
+        removed.push(root);
+      } catch (error) {
+        logger.debug('SDK', 'Kept a Codex private runtime during cleanup', { root },
+          error instanceof Error ? error : undefined);
+      }
+    }
+  } catch { /* A missing or unreadable temporary folder is left alone. */ }
+  return removed;
+}
+
 function createPrivateRuntime(nativeCodexHome: string): PrivateRuntime {
+  if (!sweptStaleWorkdirs) {
+    sweptStaleWorkdirs = true;
+    void sweepStaleAppServerWorkdirs();
+  }
   const root = mkdtempSync(join(tmpdir(), APP_SERVER_WORKDIR_PREFIX));
   try {
+    writeFileSync(join(root, APP_SERVER_OWNER_FILE), JSON.stringify({ version: 1, pid: process.pid }), { mode: 0o600 });
     const workspace = join(root, 'workspace');
     const codexHome = join(root, 'codex-home');
     mkdirSync(workspace, { mode: 0o700 });
@@ -314,6 +370,7 @@ export class CodexAppServerClient {
   private queueTail: Promise<void> = Promise.resolve();
   private closed = false;
   private closePromise: Promise<void> | null = null;
+  private cleanupPromise: Promise<void> = Promise.resolve();
 
   constructor(options: CodexAppServerClientOptions = {}) {
     this.nativeCodexHome = resolveNativeCodexHome(options.nativeCodexHome);
@@ -840,7 +897,7 @@ export class CodexAppServerClient {
   }
 
   private invalidate(error: Error, expectedChild?: ChildProcessWithoutNullStreams): Promise<void> {
-    if (expectedChild && this.child !== expectedChild) return Promise.resolve();
+    if (expectedChild && this.child !== expectedChild) return this.cleanupPromise;
     const child = this.child;
     if (child) logger.debug('SDK', 'Stopping persistent Codex app-server', { pid: child.pid }, error);
     this.child = null;
@@ -866,12 +923,18 @@ export class CodexAppServerClient {
       this.activeTurn.protocolError = error;
       this.activeTurn.complete();
     }
-    if (this.privateRoot) {
-      try { removeTree(this.privateRoot, dirname(this.privateRoot)); } catch { }
-      this.privateRoot = null;
-      this.workspace = null;
-    }
-    return termination;
+    const privateRoot = this.privateRoot;
+    this.privateRoot = null;
+    this.workspace = null;
+    // The child can still write here until its process tree has stopped.
+    // Capture this generation's root so a replacement runtime is untouched.
+    const cleanup = termination.then(() => {
+      if (privateRoot) {
+        try { removeTree(privateRoot, dirname(privateRoot)); } catch { }
+      }
+    });
+    this.cleanupPromise = Promise.all([this.cleanupPromise, cleanup]).then(() => {});
+    return this.cleanupPromise;
   }
 }
 

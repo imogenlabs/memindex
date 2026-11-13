@@ -1627,6 +1627,8 @@ Shared search parameters:
 | format | string | `json` returns structured data |
 | isFolder | boolean | None |
 
+Search, timeline and observation-search routes reject an unparseable date with HTTP 400 `INVALID_DATE`. Digit-only date values are epoch milliseconds. A supplied `limit` must be a positive safe integer, and `offset` a non-negative safe integer; invalid paging returns HTTP 400 `INVALID_PAGINATION`. Empty paging values use defaults. Validation happens before search strategies run.
+
 ### 8.1 GET /api/search
 
 - **Name:** `GET /api/search`
@@ -1713,7 +1715,8 @@ Shared search parameters:
 
 | Condition | Result |
 |-----------|--------|
-| Any error | HTTP 200 `{"content":[…],"isError":true}` |
+| Invalid date or paging | HTTP 400 `INVALID_DATE` or `INVALID_PAGINATION` |
+| Other timeline errors | HTTP 200 `{"content":[…],"isError":true}` |
 
 - **Side effects:** None.
 - **Security:** Needs the install secret to read.

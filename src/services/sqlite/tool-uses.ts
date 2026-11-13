@@ -456,16 +456,7 @@ export function toolUsesTableExists(db: Database): boolean {
   return true;
 }
 
-export function resolveToolUsesRetentionDays(raw: unknown): number {
-  if (typeof raw === 'number') {
-    return Number.isSafeInteger(raw) && raw > 0 ? raw : 0;
-  }
-  if (typeof raw !== 'string') return 0;
-  const trimmed = raw.trim();
-  if (!/^\d+$/.test(trimmed)) return 0;
-  const days = Number(trimmed);
-  return Number.isSafeInteger(days) ? days : 0;
-}
+export { parseRetentionDays as resolveToolUsesRetentionDays } from '../../shared/retention-days.js';
 
 export function purgeLinkedToolUses(db: Database, retentionDays: number, nowEpoch: number = Date.now()): number {
   if (!Number.isSafeInteger(retentionDays) || retentionDays <= 0) return 0;

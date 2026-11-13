@@ -3,6 +3,17 @@ import { classifyPostKillState } from './ghost-state.js';
 import { reapOwnedLiveTree, reapSnapshottedDescendants, runForMatchingProcess, snapshotDescendants, survivingProcesses, type ProcessIdentity } from './process-tree.js';
 
 describe('ghost fixture descendant cleanup', () => {
+  it('keeps UTC-pinned descendant chronology while refusing children older than the parent', () => {
+    const rows = [
+      { pid: 20, ppid: 1, name: 'fixture', startToken: 'utc:Mon Oct  5 09:03:07 2026' },
+      { pid: 21, ppid: 20, name: 'new-child', startToken: 'utc:Mon Oct  5 09:03:08 2026' },
+      { pid: 22, ppid: 20, name: 'old-child', startToken: 'utc:Mon Oct  5 09:03:06 2026' },
+    ];
+    const found = snapshotDescendants(20, rows[0].startToken, rows);
+    expect(found.find(entry => entry.pid === 21)?.startToken).toBe(rows[1].startToken);
+    expect(found.find(entry => entry.pid === 22)?.startToken).toBeNull();
+  });
+
   const snapshot: ProcessIdentity[] = [
     { pid: 21, startToken: 'root-1', name: 'chroma-mcp.exe' },
     { pid: 22, startToken: 'python-1', name: 'python.exe' },

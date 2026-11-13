@@ -73,7 +73,7 @@ const RATE_LIMIT_ERROR_CODES = new Set([
   'tokens_rate_limit_exceeded',
 ]);
 
-const UPSTREAM_OUTPUT_FAILURE_MARKERS = ['unable to get json', 'expecting value'];
+const BILLED_OUTPUT_FAILURE_MARKERS = ['unable to get json', 'expecting value'];
 
 interface ErrorEnvelope {
   code?: unknown;
@@ -98,9 +98,31 @@ function structuredErrorMarkers(envelope: ErrorEnvelope | null): string[] {
     .map(marker => String(marker).toLowerCase());
 }
 
+const SERVER_FAILURE_ERROR_CODES: ReadonlyMap<string, number> = new Map([
+  ['bad_gateway', 502],
+  ['service_unavailable', 503],
+  ['gateway_timeout', 504],
+  ['server_error', 500],
+  ['internal_server_error', 500],
+]);
+
+function textualEnvelopeStatus(envelope: ErrorEnvelope | null): number {
+  const message = typeof envelope?.message === 'string' ? envelope.message : '';
+  if (BILLED_OUTPUT_FAILURE_MARKERS.some(marker => message.toLowerCase().includes(marker))) return NaN;
+  const statuses = [...message.matchAll(/\(HTTP (\d{3})\)/g)].map(match => Number(match[1]));
+  const retryable = statuses.find(status => status === 429 || (status >= 500 && status < 600));
+  if (retryable !== undefined) return retryable;
+  if (statuses.length > 0) return NaN;
+  for (const marker of structuredErrorMarkers(envelope)) {
+    const status = SERVER_FAILURE_ERROR_CODES.get(marker);
+    if (status !== undefined) return status;
+  }
+  return NaN;
+}
+
 function effectiveStatus(status: number | undefined, envelope: ErrorEnvelope | null): number | undefined {
   const code = envelope?.code;
-  const numeric = typeof code === 'number' ? code : typeof code === 'string' && /^\d{3}$/.test(code) ? Number(code) : NaN;
+  const numeric = typeof code === 'number' ? code : typeof code === 'string' && /^\d{3}$/.test(code) ? Number(code) : textualEnvelopeStatus(envelope);
   if (status !== undefined && status >= 200 && status < 300 && numeric >= 400 && numeric < 600) {
     return numeric;
   }
@@ -204,7 +226,7 @@ export function classifyOpenAICompatError(input: {
     });
   }
 
-  if (UPSTREAM_OUTPUT_FAILURE_MARKERS.some(marker => lower.includes(marker))) {
+  if (BILLED_OUTPUT_FAILURE_MARKERS.some(marker => lower.includes(marker))) {
     return new ClassifiedProviderError(describe('upstream output failure'), {
       kind: 'unrecoverable',
       paidSendOutcome: 'output_failure',

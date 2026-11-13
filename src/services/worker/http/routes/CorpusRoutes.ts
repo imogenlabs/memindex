@@ -7,6 +7,7 @@ import { CorpusStore, CORPUS_NAME_PATTERN, CORPUS_NAME_ERROR } from '../../knowl
 import { CorpusBuilder } from '../../knowledge/CorpusBuilder.js';
 import { KnowledgeAgent } from '../../knowledge/KnowledgeAgent.js';
 import type { CorpusFilter } from '../../knowledge/types.js';
+import { resolveDateBound } from '../../../../shared/date-bounds.js';
 import { logger } from '../../../../utils/logger.js';
 
 const ALLOWED_CORPUS_TYPES = ['decision', 'bugfix', 'feature', 'refactor', 'discovery', 'change', 'security_alert', 'security_note', 'sensitive'] as const;
@@ -190,11 +191,21 @@ export class CorpusRoutes extends BaseRouteHandler {
     }
   }
 
-  private handleBuildCorpus = this.wrapHandler((req: Request, res: Response) => this.runLongCorpusWork(req, res, async () => {
+  private handleBuildCorpus = this.wrapHandler((req: Request, res: Response) => {
     const body = req.body as z.infer<typeof buildCorpusSchema>;
-    const { name, description, project, types, concepts, files, query, limit } = body;
     const dateStart = body.date_start ?? body.dateStart;
     const dateEnd = body.date_end ?? body.dateEnd;
+    if (dateStart) resolveDateBound(dateStart, 'start');
+    if (dateEnd) resolveDateBound(dateEnd, 'end');
+    return this.runLongCorpusWork(req, res, () => this.buildCorpus(body, dateStart, dateEnd));
+  });
+
+  private async buildCorpus(
+    body: z.infer<typeof buildCorpusSchema>,
+    dateStart: string | undefined,
+    dateEnd: string | undefined,
+  ): Promise<CorpusOutcome> {
+    const { name, description, project, types, concepts, files, query, limit } = body;
 
     const filter: CorpusFilter = {};
     if (project) filter.project = project;
@@ -211,7 +222,7 @@ export class CorpusRoutes extends BaseRouteHandler {
 
     const { observations, ...metadata } = corpus;
     return { status: 200, body: metadata };
-  }));
+  }
 
   private handleListCorpora = this.wrapHandler((_req: Request, res: Response): void => {
     const corpora = this.corpusStore.list();

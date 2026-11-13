@@ -157,3 +157,47 @@ export function openGuardedSqliteDatabase(dbPath: string): Database {
   applySqliteConnectionPragmas(db);
   return db;
 }
+
+function probeReader(db: Database): void {
+  db.run(`PRAGMA busy_timeout = ${SQLITE_BUSY_TIMEOUT_MS}`);
+  db.run('PRAGMA schema_version');
+}
+
+function openReadonlyReader(dbPath: string): Database {
+  const db = new Database(dbPath, { readonly: true, create: false });
+  try {
+    probeReader(db);
+    return db;
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+}
+
+export function openReaderDatabase(dbPath: string): Database {
+  let readonlyError: unknown;
+  try {
+    return openReadonlyReader(dbPath);
+  } catch (error) {
+    readonlyError = error;
+  }
+
+  try {
+    // A WAL database can need a writer to establish its missing journal/index.
+    // Hold that handle until the new readonly handle has proved it can read.
+    const establish = new Database(dbPath, { readwrite: true, create: false });
+    try {
+      probeReader(establish);
+      const reader = openReadonlyReader(dbPath);
+      logger.warn('DB', 'Recovered a read-only database open by establishing its WAL index', { dbPath },
+        readonlyError instanceof Error ? readonlyError : new Error(String(readonlyError)));
+      return reader;
+    } finally {
+      establish.close();
+    }
+  } catch (error) {
+    logger.warn('DB', 'Could not establish a WAL index after a read-only database open failed', { dbPath },
+      error instanceof Error ? error : new Error(String(error)));
+    throw readonlyError;
+  }
+}

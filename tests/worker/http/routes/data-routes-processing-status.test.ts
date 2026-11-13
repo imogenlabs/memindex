@@ -45,6 +45,7 @@ describe('DataRoutes GET /api/processing-status — parkedSessions (#2756)', () 
     const mockSessionManager = {
       isAnySessionProcessing: mock(() => Promise.resolve(false)),
       getTotalActiveWork: mock(() => Promise.resolve(0)),
+      getAbandonedStallSessions: () => [],
     };
 
     const routes = new DataRoutes(
@@ -59,7 +60,7 @@ describe('DataRoutes GET /api/processing-status — parkedSessions (#2756)', () 
     const { req, res, waitForJson } = createMockReqRes();
     (routes as any).handleGetProcessingStatus(req as Request, res as Response);
 
-    expect(await waitForJson()).toEqual({ isProcessing: false, queueDepth: 0, parkedSessions: 0 });
+    expect(await waitForJson()).toEqual({ isProcessing: false, queueDepth: 0, parkedSessions: 0, abandonedStallSessions: [] });
   });
 
   it('reports a positive parkedSessions count while a session is parked in waitForSlot, without touching isProcessing/queueDepth', async () => {
@@ -78,6 +79,7 @@ describe('DataRoutes GET /api/processing-status — parkedSessions (#2756)', () 
       const mockSessionManager = {
         isAnySessionProcessing: mock(() => Promise.resolve(true)),
         getTotalActiveWork: mock(() => Promise.resolve(5)),
+        getAbandonedStallSessions: () => [{ sessionDbId: 8, pendingCount: 2 }],
       };
 
       const routes = new DataRoutes(
@@ -92,7 +94,7 @@ describe('DataRoutes GET /api/processing-status — parkedSessions (#2756)', () 
       const { req, res, waitForJson } = createMockReqRes();
       (routes as any).handleGetProcessingStatus(req as Request, res as Response);
 
-      expect(await waitForJson()).toEqual({ isProcessing: true, queueDepth: 5, parkedSessions: 1 });
+      expect(await waitForJson()).toEqual({ isProcessing: true, queueDepth: 5, parkedSessions: 1, abandonedStallSessions: [{ sessionDbId: 8, pendingCount: 2 }] });
     } finally {
       registry.unregister(occupantId);
       const reservation = await parkedPromise;

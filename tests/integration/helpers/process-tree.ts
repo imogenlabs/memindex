@@ -1,7 +1,7 @@
 import { execFileSync } from 'child_process';
 import { readFileSync, readdirSync } from 'fs';
 import { captureProcessStartToken, isPidAlive } from '../../../src/supervisor/process-registry.js';
-import { hasMatchingProcessStartToken } from '../../../src/shared/process-identity.js';
+import { hasMatchingProcessStartToken, withUtcStartTokenPrefix, UTC_START_TOKEN_PREFIX } from '../../../src/shared/process-identity.js';
 import { sanitizeEnv } from '../../../src/supervisor/env-sanitizer.js';
 
 export interface ProcessIdentity {
@@ -75,7 +75,7 @@ function readProcessTablePosix(): ProcessRow[] {
     encoding: 'utf-8',
     timeout: 30_000,
     maxBuffer: 32 * 1024 * 1024,
-    env: { ...sanitizeEnv(process.env), LC_ALL: 'C', LANG: 'C' },
+    env: { ...sanitizeEnv(process.env), LC_ALL: 'C', LANG: 'C', TZ: 'UTC' },
   });
 
   const rows: ProcessRow[] = [];
@@ -86,7 +86,7 @@ function readProcessTablePosix(): ProcessRow[] {
       pid: Number.parseInt(match[1]!, 10),
       ppid: Number.parseInt(match[2]!, 10),
       name: match[4]!.trim(),
-      startToken: match[3]!.trim() || null,
+      startToken: match[3]!.trim() ? withUtcStartTokenPrefix(match[3]!.trim()) : null,
     });
   }
   return rows;
@@ -113,8 +113,10 @@ function childStartedAfterParent(parentToken: string | null, childToken: string 
   if (/^\d+$/.test(parentToken) && /^\d+$/.test(childToken)) {
     return BigInt(childToken) >= BigInt(parentToken);
   }
-  const parentTime = Date.parse(parentToken);
-  const childTime = Date.parse(childToken);
+  const parentTime = Date.parse(parentToken.startsWith(UTC_START_TOKEN_PREFIX)
+    ? `${parentToken.slice(UTC_START_TOKEN_PREFIX.length)} UTC` : parentToken);
+  const childTime = Date.parse(childToken.startsWith(UTC_START_TOKEN_PREFIX)
+    ? `${childToken.slice(UTC_START_TOKEN_PREFIX.length)} UTC` : childToken);
   return Number.isFinite(parentTime) && Number.isFinite(childTime) && childTime >= parentTime;
 }
 

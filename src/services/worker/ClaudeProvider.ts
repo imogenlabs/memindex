@@ -43,9 +43,8 @@ import {
 } from '../../shared/observer-recycle.js';
 import { resolveContextWindowTokens, observationFieldMaxChars } from './context-window.js';
 import { recycleObserverConversation, loadSessionStartContext, openObserverGeneration, observesBarePrompts } from './session/recycle-conversation.js';
-import { MAX_CONSECUTIVE_SDK_STREAM_EXITS, ObserverResponsePacer } from './session/response-pacer.js';
+import { MAX_CONSECUTIVE_SDK_STREAM_EXITS, ObserverResponsePacer, RESPONSE_STALL_MS } from './session/response-pacer.js';
 import { recordObserverFailure } from '../../shared/observer-health.js';
-import { IDLE_TIMEOUT_MS } from './SessionMessageBuffer.js';
 import { optimizeObservationFields, buildFieldCompressionPrompt, type CompressedField, type FieldCompressor } from './field-optimizer.js';
 import { resolveFieldOptimizeTimeoutMs } from './retry.js';
 import { telemetryBuffer } from '../telemetry/buffer.js';
@@ -67,6 +66,31 @@ function isSpawnFailure(error: unknown): boolean {
     if (typeof message === 'string' && /\bspawn\b.*\b(ENOENT|EINVAL)\b/.test(message)) return true;
   }
   return false;
+}
+
+function providerFeedbackText(error: unknown): string {
+  if (typeof error === 'string') return error;
+  const detail = error as { message?: unknown; body?: unknown; status?: unknown; statusCode?: unknown } | null;
+  let body = '';
+  try { body = typeof detail?.body === 'string' ? detail.body : JSON.stringify(detail?.body) ?? ''; } catch {}
+  return `${detail?.message ?? ''}\nstatus ${detail?.status ?? detail?.statusCode ?? ''}\n${body}`;
+}
+
+function thinkingWasRejected(error: unknown): boolean {
+  const text = providerFeedbackText(error);
+  return /\bthinking\b|该模型始终思考|不支持关闭思考/i.test(text)
+    && /\binvalid_request_error\b|\b1210\b|\bstatus:?\s*400\b|\bHTTP\s*400\b/i.test(text);
+}
+
+const CLAUDE_MODEL_REFUSAL_STATUS_LINE = /^There's an issue with the selected model \([^)\n]*\)\. It may not exist or you may not have access to it\.(?: Run --model to pick a different model\.)?$/;
+
+function claudeModelRefused(message: string, cause: unknown): ClassifiedProviderError {
+  return new ClassifiedProviderError(message, {
+    kind: 'unrecoverable',
+    code: 'model_unavailable',
+    action: 'Set MEMINDEX_MODEL in ~/.memindex/settings.json to a model this account or gateway serves.',
+    cause,
+  });
 }
 
 export function classifyClaudeError(err: unknown): ClassifiedProviderError {
@@ -112,7 +136,7 @@ export function classifyClaudeError(err: unknown): ClassifiedProviderError {
     return new ClassifiedProviderError(message, { kind: 'rate_limit', cause: err });
   }
 
-  if (message.toLowerCase().includes('quota exceeded')) {
+  if (message.toLowerCase().includes('quota exceeded') || /\bcredit balance is too low\b/i.test(providerFeedbackText(err))) {
     return new ClassifiedProviderError(message, { kind: 'quota_exhausted', cause: err });
   }
 
@@ -159,6 +183,13 @@ export function classifyClaudeError(err: unknown): ClassifiedProviderError {
     return new ClassifiedProviderError(message, { kind: 'unrecoverable', cause: err });
   }
 
+  if (
+    typeof errAny.status !== 'number' &&
+    (/\bunrecognized_model\b/i.test(message) || /\bthere's an issue with the selected model\b/i.test(message))
+  ) {
+    return claudeModelRefused(message, err);
+  }
+
   if (typeof errAny.status === 'number' && errAny.status >= 500 && errAny.status < 600) {
     return new ClassifiedProviderError(message, { kind: 'transient', cause: err });
   }
@@ -195,7 +226,7 @@ export class ClaudeProvider {
   }
 
   private responseStallMs(): number {
-    return IDLE_TIMEOUT_MS;
+    return RESPONSE_STALL_MS;
   }
 
   constructor(dbManager: DatabaseManager, sessionManager: SessionManager) {
@@ -304,6 +335,7 @@ export class ClaudeProvider {
           env: isolatedEnv,
           pathToClaudeCodeExecutable: claudePath,
           abortController: session.abortController,
+          omitThinking: session.observerThinkingStripped,
           ...(shouldResume && session.memorySessionId ? { resume: session.memorySessionId } : {}),
           spawnClaudeCodeProcess: createSdkSpawnFactory(session.sessionDbId, slotReservation, observerExtraArgs),
         });
@@ -460,6 +492,10 @@ export class ClaudeProvider {
             throw new Error('Invalid API key: check your API key configuration in ~/.memindex/settings.json or ~/.memindex/.env');
           }
 
+          if (message.error === 'model_not_found' || CLAUDE_MODEL_REFUSAL_STATUS_LINE.test(textContent.trim())) {
+            throw claudeModelRefused(textContent.trim(), null);
+          }
+
           const reportedModel = message.message.model;
           const servedModel = typeof reportedModel === 'string' && reportedModel ? reportedModel : modelId;
 
@@ -556,6 +592,15 @@ export class ClaudeProvider {
           const resultIsError = (message as any).is_error === true || resultSubtype !== 'success';
 
           if (!turnDispatchedText) {
+            const feedback = [
+              typeof (message as any).result === 'string' ? (message as any).result : '',
+              ...((message as any).errors ?? []),
+            ].join('\n');
+            if (resultIsError && !session.observerThinkingStripped && thinkingWasRejected(feedback)) {
+              session.observerThinkingStripped = true;
+              await this.releaseClaimedBatchForTransportExit(session, 'transport:thinking_rejected');
+              break;
+            }
             if (resultIsError && !retriedAfterErrorResult) {
               retriedAfterErrorResult = true;
               logger.warn('SDK', 'SDK turn failed before emitting text, re-queueing the claimed batch', {
@@ -603,6 +648,19 @@ export class ClaudeProvider {
       }
     } catch (error) {
       if (isSpawnFailure(error)) this.recordAndThrowClassified(error, claudePath);
+      if (!session.abortReason && !responseProcessingThrew && !session.observerThinkingStripped && thinkingWasRejected(error)) {
+        session.observerThinkingStripped = true;
+        await this.releaseClaimedBatchForTransportExit(session, 'transport:thinking_rejected');
+      }
+      if (!session.abortReason && !responseProcessingThrew && !isClassified(error)) {
+        const classified = classifyClaudeError(error);
+        if (classified.kind === 'quota_exhausted') {
+          session.abortReason = 'quota:unknown:quota_exhausted';
+          session.abortController.abort();
+          await this.sessionManager.resetProcessingToPending(session.sessionDbId);
+          throw classified;
+        }
+      }
       if (
         !session.abortReason &&
         !responseProcessingThrew &&
@@ -663,6 +721,7 @@ export class ClaudeProvider {
       contentSessionId: string;
       project: string;
       signals?: AbortSignal[];
+      omitThinking?: boolean;
     },
     modelId: string,
     claudePath: string,
@@ -689,6 +748,7 @@ export class ClaudeProvider {
             env: isolatedEnv,
             pathToClaudeCodeExecutable: claudePath,
             abortController: controller,
+            omitThinking: context.omitThinking,
           }),
           maxTurns: 1,
         },
@@ -724,6 +784,7 @@ export class ClaudeProvider {
         contentSessionId: session.contentSessionId,
         project: session.project,
         signals: [signal, session.abortController.signal],
+        omitThinking: session.observerThinkingStripped,
       },
       modelId,
       claudePath,

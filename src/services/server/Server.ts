@@ -153,6 +153,7 @@ export class Server {
   readonly app: Application;
   private server: http.Server | null = null;
   private lastRequestAt: number | null = null;
+  private lastResponseFinishedAt: number | null = null;
   private inFlightRequests = 0;
   private readonly options: ServerOptions;
   private readonly startTime: number = Date.now();
@@ -215,6 +216,10 @@ export class Server {
     return this.lastRequestAt;
   }
 
+  getLastResponseFinishedAt(): number | null {
+    return this.lastResponseFinishedAt;
+  }
+
   getInFlightRequestCount(): number {
     return this.inFlightRequests;
   }
@@ -233,6 +238,7 @@ export class Server {
       this.inFlightRequests--;
       this.lastRequestAt = Date.now();
     };
+    res.once('finish', () => { this.lastResponseFinishedAt = Date.now(); });
     res.on('finish', settle);
     res.on('close', settle);
     socket?.on('close', settle);

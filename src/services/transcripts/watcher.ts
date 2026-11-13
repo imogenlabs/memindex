@@ -5,11 +5,12 @@ import { basename, join, resolve as resolvePath, sep as pathSep } from 'path';
 import { logger } from '../../utils/logger.js';
 import { expandHomePath } from './config.js';
 import { loadWatchState, saveWatchState, type TranscriptWatchState } from './state.js';
-import type { TranscriptWatchConfig, TranscriptSchema, WatchTarget } from './types.js';
+import type { TranscriptCheckpointGate, TranscriptWatchConfig, TranscriptSchema, WatchTarget } from './types.js';
 import {
   TranscriptAnchorError,
   TranscriptEventProcessor,
   TranscriptObservationError,
+  TranscriptSummaryError,
   TranscriptSpoolError,
   type TranscriptFileContext,
   type TranscriptObservationTransport,
@@ -25,6 +26,7 @@ interface TailState {
 const WRITTEN_SINCE_STARTUP_SLACK_MS = 2000;
 
 const MISSING_TRANSCRIPT_GRACE_MS = 1000;
+const HELD_CHECKPOINT_POLL_MS = 2000;
 
 const NEW_TRANSCRIPT_REPLAY_MAX_BYTES = 256 * 1024;
 
@@ -153,6 +155,7 @@ class FileTailer {
   private zstdPartialBytes?: Buffer;
   private fileIdentity?: string;
   private checkpointFingerprint?: string;
+  checkpointEachLine = false;
 
   constructor(
     private filePath: string,
@@ -164,7 +167,8 @@ class FileTailer {
       frameLinesDone: number,
       fileIdentity?: string,
       checkpointFingerprint?: string,
-      partialBytes?: string
+      partialBytes?: string,
+      recoveryPointOnly?: boolean
     ) => void,
     initialPartial = '',
     initialFrameLinesDone = 0,
@@ -273,14 +277,14 @@ class FileTailer {
     }
   }
 
-  private checkpoint(offset: number, partial = '', partialBytes = this.zstdPartialBytes): void {
+  private checkpoint(offset: number, partial = '', partialBytes = this.zstdPartialBytes, recoveryPointOnly = false): void {
     this.zstdPartialBytes = partialBytes;
     this.tailState.offset = offset;
     this.tailState.partial = partial;
     this.checkpointFingerprint = this.fileIdentity === undefined
       ? undefined
       : fingerprintBeforeOffset(this.filePath, offset, this.fileIdentity) ?? undefined;
-    this.onOffset(offset, partial, this.frameLinesDone, this.fileIdentity, this.checkpointFingerprint, this.zstdPartialBytes?.toString('base64'));
+    this.onOffset(offset, partial, this.frameLinesDone, this.fileIdentity, this.checkpointFingerprint, this.zstdPartialBytes?.toString('base64'), recoveryPointOnly);
   }
 
   private async readNewJsonl(size: number): Promise<void> {
@@ -320,6 +324,8 @@ class FileTailer {
       if (line && ++dispatched % YIELD_EVERY_N_LINES === 0) {
         this.checkpoint(this.tailState.offset);
         await yieldToEventLoop();
+      } else if (line && this.checkpointEachLine) {
+        this.checkpoint(this.tailState.offset, '', undefined, true);
       }
     }
 
@@ -406,6 +412,9 @@ export class TranscriptWatcher {
   private fileContexts = new Map<string, TranscriptFileContext>();
   private retirementCandidates = new Set<string>();
   private retirementTimer: ReturnType<typeof setTimeout> | null = null;
+  private heldCheckpoints = new Map<string, Array<{ sequence: number; apply: () => void; consumeTools: Array<() => void> }>>();
+  private consumedToolCalls = new WeakSet<object>();
+  private heldCheckpointTimer: ReturnType<typeof setInterval> | null = null;
   private missingTranscriptGraceMs = MISSING_TRANSCRIPT_GRACE_MS;
   private rootWatchers: Array<ReturnType<typeof fsWatch>> = [];
   private rootWatchSettleTimers = new Set<ReturnType<typeof setTimeout>>();
@@ -417,7 +426,8 @@ export class TranscriptWatcher {
   constructor(
     private config: TranscriptWatchConfig,
     private statePath: string,
-    observationTransport: TranscriptObservationTransport = 'in-process'
+    observationTransport: TranscriptObservationTransport = 'in-process',
+    private checkpointGate?: TranscriptCheckpointGate,
   ) {
     this.processor = new TranscriptEventProcessor(observationTransport);
     this.state = loadWatchState(statePath);
@@ -450,6 +460,61 @@ export class TranscriptWatcher {
     if (this.retirementTimer) clearTimeout(this.retirementTimer);
     this.retirementTimer = null;
     this.retirementCandidates.clear();
+    if (this.heldCheckpointTimer) clearInterval(this.heldCheckpointTimer);
+    this.heldCheckpointTimer = null;
+    this.heldCheckpoints.clear();
+  }
+
+  private commitHeldCheckpoints(): void {
+    const gate = this.checkpointGate;
+    if (!gate) return;
+    let changed = false;
+    try {
+      for (const [file, held] of this.heldCheckpoints) {
+        const sessions = this.fileContexts.get(file)?.sessions ?? new Map<string, string>();
+        let lo = 0;
+        let hi = held.length - 1;
+        let newest = -1;
+        while (lo <= hi) {
+          const mid = (lo + hi) >> 1;
+          if (gate.drainedThrough(sessions, held[mid].sequence)) {
+            newest = mid;
+            lo = mid + 1;
+          } else hi = mid - 1;
+        }
+        if (newest < 0) continue;
+        held[newest].apply();
+        for (let index = 0; index <= newest; index++) {
+          for (const consume of held[index].consumeTools) consume();
+        }
+        held.splice(0, newest + 1);
+        if (held.length === 0) this.heldCheckpoints.delete(file);
+        changed = true;
+      }
+    } catch (error) {
+      logger.warn('TRANSCRIPT', 'Could not check buffered work for held checkpoints', {}, error instanceof Error ? error : undefined);
+    }
+    if (changed) saveWatchState(this.statePath, this.state);
+    if (this.heldCheckpoints.size === 0 && this.heldCheckpointTimer) {
+      clearInterval(this.heldCheckpointTimer);
+      this.heldCheckpointTimer = null;
+    }
+  }
+
+  private holdCheckpoint(file: string, apply: () => void, commitNow: boolean, consumeTools: Array<() => void>): void {
+    const sequence = this.checkpointGate!.sequence();
+    const held = this.heldCheckpoints.get(file) ?? [];
+    const previous = held.at(-1);
+    if (previous?.sequence === sequence) {
+      previous.apply = apply;
+      previous.consumeTools.push(...consumeTools);
+    } else held.push({ sequence, apply, consumeTools });
+    this.heldCheckpoints.set(file, held);
+    if (commitNow) this.commitHeldCheckpoints();
+    if (this.heldCheckpoints.size > 0 && !this.heldCheckpointTimer) {
+      this.heldCheckpointTimer = setInterval(() => this.commitHeldCheckpoints(), HELD_CHECKPOINT_POLL_MS);
+      this.heldCheckpointTimer.unref?.();
+    }
   }
 
   private async setupWatch(watch: WatchTarget): Promise<void> {
@@ -568,9 +633,12 @@ export class TranscriptWatcher {
   private getFileContext(file: string): TranscriptFileContext {
     let context = this.fileContexts.get(file);
     if (!context) {
+      const pendingTools = this.state.pendingTools?.[file];
       context = {
         cwd: this.state.cwds?.[file],
-        pendingTools: this.state.pendingTools?.[file],
+        pendingTools: pendingTools
+          ? Object.fromEntries(Object.entries(pendingTools).map(([key, tools]) => [key, { ...tools }]))
+          : undefined,
         isCurrent: () => this.isCheckpointedFile(file),
       };
       this.fileContexts.set(file, context);
@@ -604,6 +672,7 @@ export class TranscriptWatcher {
       const context = this.fileContexts.get(file);
       if (context) this.processor.retireFileContext(context);
       this.fileContexts.delete(file);
+      this.heldCheckpoints.delete(file);
       if (this.state.pendingTools?.[file]) {
         delete this.state.pendingTools[file];
         retired = true;
@@ -613,6 +682,7 @@ export class TranscriptWatcher {
   }
 
   private forgetReplacedTranscript(filePath: string, fileContext: TranscriptFileContext): void {
+    this.heldCheckpoints.delete(filePath);
     this.processor.resetFileContext(fileContext);
     delete this.state.pendingTools?.[filePath];
     delete this.state.cwds?.[filePath];
@@ -817,7 +887,7 @@ export class TranscriptWatcher {
           }
           await this.handleLine(line, watch, schema, filePath, sessionIdOverride, fileContext);
         } finally {
-          if (fileContext.pendingTools) {
+          if (fileContext.pendingTools && !this.checkpointGate) {
             (this.state.pendingTools ??= {})[filePath] = fileContext.pendingTools;
           }
           if (fileContext.cwd && fileContext.cwd !== this.state.cwds?.[filePath]) {
@@ -825,26 +895,55 @@ export class TranscriptWatcher {
           }
         }
       },
-      (newOffset: number, partial: string, frameLinesDone: number, fileIdentity?: string, checkpointFingerprint?: string, partialBytes?: string) => {
-        if (fileIdentity !== undefined) (this.state.fileIdentities ??= {})[filePath] = fileIdentity;
-        if (checkpointFingerprint !== undefined) {
-          (this.state.checkpointFingerprints ??= {})[filePath] = checkpointFingerprint;
-        } else if (this.state.checkpointFingerprints) {
-          delete this.state.checkpointFingerprints[filePath];
+      (newOffset: number, partial: string, frameLinesDone: number, fileIdentity?: string, checkpointFingerprint?: string, partialBytes?: string, recoveryPointOnly = false) => {
+        const pendingTools = this.checkpointGate && fileContext.pendingTools
+          ? Object.fromEntries(Object.entries(fileContext.pendingTools).map(([key, tools]) => [key, { ...tools }]))
+          : undefined;
+        const consumeTools = (fileContext.toolConsumptions?.splice(0) ?? []).flatMap(({ owner, sessionKey, toolId, tool }) => {
+          const ownerFile = [...this.fileContexts].find(([, context]) => context === owner)?.[0];
+          if (!ownerFile) return [];
+          return [() => {
+            this.consumedToolCalls.add(tool);
+            const savedTools = this.state.pendingTools?.[ownerFile]?.[sessionKey];
+            if (savedTools?.[toolId] === tool) delete savedTools[toolId];
+          }];
+        });
+        const apply = () => {
+          if (pendingTools) {
+            for (const [sessionKey, tools] of Object.entries(pendingTools)) {
+              for (const [toolId, tool] of Object.entries(tools)) {
+                if (this.consumedToolCalls.has(tool)) delete tools[toolId];
+              }
+              if (Object.keys(tools).length === 0) delete pendingTools[sessionKey];
+            }
+            (this.state.pendingTools ??= {})[filePath] = pendingTools;
+          }
+          if (fileIdentity !== undefined) (this.state.fileIdentities ??= {})[filePath] = fileIdentity;
+          if (checkpointFingerprint !== undefined) {
+            (this.state.checkpointFingerprints ??= {})[filePath] = checkpointFingerprint;
+          } else if (this.state.checkpointFingerprints) {
+            delete this.state.checkpointFingerprints[filePath];
+          }
+          this.state.offsets[filePath] = newOffset;
+          if (partial) {
+            (this.state.partials ??= {})[filePath] = partial;
+          } else if (this.state.partials) {
+            delete this.state.partials[filePath];
+          }
+          if (partialBytes) (this.state.partialBytes ??= {})[filePath] = partialBytes;
+          else if (this.state.partialBytes) delete this.state.partialBytes[filePath];
+          if (frameLinesDone > 0) {
+            (this.state.frameLines ??= {})[filePath] = frameLinesDone;
+          } else if (this.state.frameLines) {
+            delete this.state.frameLines[filePath];
+          }
+        };
+        if (this.checkpointGate) {
+          this.holdCheckpoint(filePath, apply, !recoveryPointOnly, consumeTools);
+          return;
         }
-        this.state.offsets[filePath] = newOffset;
-        if (partial) {
-          (this.state.partials ??= {})[filePath] = partial;
-        } else if (this.state.partials) {
-          delete this.state.partials[filePath];
-        }
-        if (partialBytes) (this.state.partialBytes ??= {})[filePath] = partialBytes;
-        else if (this.state.partialBytes) delete this.state.partialBytes[filePath];
-        if (frameLinesDone > 0) {
-          (this.state.frameLines ??= {})[filePath] = frameLinesDone;
-        } else if (this.state.frameLines) {
-          delete this.state.frameLines[filePath];
-        }
+        apply();
+        for (const consume of consumeTools) consume();
         saveWatchState(this.statePath, this.state);
       },
       this.state.partials?.[filePath] ?? '',
@@ -855,6 +954,7 @@ export class TranscriptWatcher {
       this.state.partialBytes?.[filePath]
     );
 
+    tailer.checkpointEachLine = Boolean(this.checkpointGate);
     tailer.start();
     this.tailers.set(filePath, tailer);
     logger.info('TRANSCRIPT', 'Watching transcript file', {
@@ -902,7 +1002,7 @@ export class TranscriptWatcher {
       const entry = JSON.parse(line);
       await this.processor.processEntry(entry, watch, schema, sessionIdOverride ?? undefined, fileContext);
     } catch (error: unknown) {
-      if (error instanceof TranscriptAnchorError || error instanceof TranscriptObservationError || error instanceof TranscriptSpoolError) {
+      if (error instanceof TranscriptAnchorError || error instanceof TranscriptObservationError || error instanceof TranscriptSummaryError || error instanceof TranscriptSpoolError) {
         logger.warn('TRANSCRIPT', 'Transcript event not accepted; it is retried from its own line', {
           watch: watch.name,
           file: basename(filePath),

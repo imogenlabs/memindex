@@ -136,6 +136,21 @@ export function isQuotaLimitedObserverOutput(raw: unknown): boolean {
   );
 }
 
+export function isRateLimitedObserverOutput(raw: unknown): boolean {
+  if (typeof raw !== 'string' || raw.trim() === '') return false;
+  if (/<(observation|summary)\b/i.test(raw) || /<skip_summary\b/i.test(raw)) return false;
+  const text = raw.toLowerCase().replace(/\s+/g, ' ').trim();
+  return /^api error:?\s*(?:request rejected\s*)?\(?429\)?(?=$|[\s·:{.,])/.test(text)
+    || /^the request was rate limited\. its source could not be identified\. retry after the indicated delay\.?$/.test(text);
+}
+
+export function isAnthropicVerificationHoldObserverOutput(raw: unknown): boolean {
+  if (typeof raw !== 'string' || raw.trim() === '') return false;
+  if (/<(observation|summary)\b/i.test(raw) || /<skip_summary\b/i.test(raw)) return false;
+  const text = raw.toLowerCase().replace(/\s+/g, ' ').trim();
+  return /^api error:\s*your account can(?:not|'t|’t) receive replies from claude right now[.!]?\s+you can find the next step in the anthropic verification portal:\s*https:\/\/portal\.anthropic\.com\/verify\?org=[^\s]+[.!]?$/.test(text);
+}
+
 export function isContextOverflowObserverOutput(raw: unknown): boolean {
   if (typeof raw !== 'string' || raw.trim() === '') {
     return false;

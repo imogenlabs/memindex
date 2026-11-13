@@ -720,6 +720,23 @@ describe('ResponseProcessor', () => {
   });
 
   describe('non-XML observer responses', () => {
+    it.each([
+      ['API Error: 429 Too Many Requests', 'rate_limit:observer_text'],
+      ['API Error: Your account cannot receive replies from Claude right now. You can find the next step in the Anthropic verification portal: https://portal.anthropic.com/verify?org=synthetic-account', 'auth:observer_verification_hold'],
+    ])('preserves a refused batch on %s', async (text, reason) => {
+      const session = createMockSession();
+      await processAgentResponse(text, session, mockDbManager, mockSessionManager, mockWorker, 100, null, 'SDK');
+      expect(session.abortReason).toBe(reason);
+      expect(session.abortController.signal.aborted).toBe(true);
+      expect(session.conversationHistory).toEqual([]);
+      expect(mockSessionManager.resetProcessingToPending).toHaveBeenCalledWith(1);
+      expect(mockSessionManager.confirmClaimedMessages).not.toHaveBeenCalled();
+      expect(mockStoreObservations).not.toHaveBeenCalled();
+      if (reason === 'auth:observer_verification_hold') {
+        expect(JSON.stringify((logger.error as any).mock.calls)).not.toContain('synthetic-account');
+      }
+    });
+
     it('warns and clears pending work when the observer returns non-XML prose', async () => {
       const confirmClaimedMessages = mock(() => Promise.resolve(0));
       mockSessionManager = {

@@ -7,6 +7,7 @@ export const ENV_EXACT_MATCHES = new Set([
 ]);
 
 export const ENV_PROXY_VARS = new Set([
+  'NODE_USE_ENV_PROXY',
   'HTTP_PROXY',
   'HTTPS_PROXY',
   'ALL_PROXY',

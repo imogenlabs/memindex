@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from 'bun:test';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'fs';
+import { mkdtempSync, mkdirSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import path from 'path';
+import { removeTree } from '../../src/shared/safe-remove.js';
 import { spawnSync } from 'child_process';
 
 const projectRoot = path.resolve(import.meta.dir, '../..');
@@ -14,7 +15,7 @@ function makeTempDir(): string {
 }
 
 afterEach(() => {
-  for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  for (const dir of tempDirs.splice(0)) removeTree(dir, tmpdir());
 });
 
 function runModeProbe(dataDir: string, modeId: string) {
@@ -26,6 +27,8 @@ function runModeProbe(dataDir: string, modeId: string) {
       id: manager.getActiveModeId(),
       name: mode.name,
       types: mode.observation_types.map(item => item.id),
+      guidance: mode.prompts.type_guidance,
+      footer: mode.prompts.footer,
       hasInheritedFooter: typeof mode.prompts.footer === 'string' && mode.prompts.footer.length > 0,
     }));
   `;
@@ -60,12 +63,34 @@ describe('ModeManager user modes', () => {
       },
     }));
 
-    expect(runModeProbe(dataDir, 'code--studio-notes')).toEqual({
+    expect(runModeProbe(dataDir, 'code--studio-notes')).toMatchObject({
       id: 'code--studio-notes',
       name: 'Studio Notes',
       types: ['design-decision'],
       hasInheritedFooter: true,
     });
+  });
+
+  it('merges chained overrides left to right against the same parent', () => {
+    const dataDir = makeTempDir();
+    const modesDir = path.join(dataDir, 'modes');
+    mkdirSync(modesDir, { recursive: true });
+    writeFileSync(path.join(modesDir, 'code--selective.json'), JSON.stringify({ prompts: { type_guidance: 'select durable work', footer: 'first footer' } }));
+    writeFileSync(path.join(modesDir, 'code--language.json'), JSON.stringify({ prompts: { footer: 'translated footer' } }));
+    expect(runModeProbe(dataDir, 'code--selective--language')).toMatchObject({
+      id: 'code--selective--language', guidance: 'select durable work', footer: 'translated footer',
+    });
+  });
+
+  it('keeps the parent when an override in a chain is missing', () => {
+    const result = runModeProbe(makeTempDir(), 'code--absent--language');
+    expect(result.id).toBe('code');
+    expect(result.types).toContain('bugfix');
+  });
+
+  it('rejects traversal inside a chained override', () => {
+    const result = runModeProbe(makeTempDir(), 'code--../code--language');
+    expect(result.id).toBe('code');
   });
 
   it('rejects unsafe mode IDs and falls back to bundled code mode', () => {
