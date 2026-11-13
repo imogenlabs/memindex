@@ -2,7 +2,7 @@ import { execFile } from 'child_process';
 import { promisify, parseEnv } from 'util';
 import { createHash } from 'crypto';
 import { existsSync, readFileSync, writeFileSync, mkdirSync, unlinkSync } from 'fs';
-import { userInfo } from 'os';
+import { homedir, userInfo } from 'os';
 import { join } from 'path';
 import { paths, CLAUDE_CONFIG_DIR, DEFAULT_CLAUDE_CONFIG_DIR, expandTilde } from './paths.js';
 import { SettingsDefaultsManager } from './SettingsDefaultsManager.js';
@@ -100,12 +100,29 @@ export async function readMacOsKeychain(
       { timeout: READ_TIMEOUT_MS, windowsHide: true },
     ));
   } catch (error) {
-    const err = error instanceof Error ? error : new Error(String(error));
-    logger.warn('OAUTH', 'macOS keychain lookup failed', { service: serviceName, account }, err);
-    return {
-      kind: 'absent',
-      reason: `macOS keychain lookup failed for service "${serviceName}" (account=${account}): ${err.message}`,
+    const absent = (failure: unknown): OAuthTokenResult => {
+      const err = failure instanceof Error ? failure : new Error(String(failure));
+      logger.warn('OAUTH', 'macOS keychain lookup failed', { service: serviceName, account }, err);
+      return {
+        kind: 'absent',
+        reason: `macOS keychain lookup failed for service "${serviceName}" (account=${account}): ${err.message}`,
+      };
     };
+    const stderr = (error as { stderr?: unknown } | null)?.stderr;
+    const diagnostic = typeof stderr === 'string' ? stderr : Buffer.isBuffer(stderr) ? stderr.toString('utf8') : '';
+    const message = error instanceof Error ? error.message : String(error);
+    if (!/could not be found in the keychain|item not found/i.test(`${diagnostic}\n${message}`)) return absent(error);
+
+    // Desktop workers can inherit a search list that omits the login keychain.
+    try {
+      ({ stdout } = await execImpl(
+        'security',
+        ['find-generic-password', '-s', serviceName, '-a', account, '-w', join(homedir(), 'Library', 'Keychains', 'login.keychain-db')],
+        { timeout: READ_TIMEOUT_MS, windowsHide: true },
+      ));
+    } catch (loginKeychainError) {
+      return absent(loginKeychainError);
+    }
   }
   const raw = stdout.trim();
   if (!raw) {
