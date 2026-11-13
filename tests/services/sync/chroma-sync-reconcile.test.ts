@@ -6,6 +6,7 @@ const realChromaMcpManagerSnapshot = { ...realChromaMcpManager };
 const calls: Array<{ tool: string; args: any }> = [];
 let createCollectionImpl: () => Promise<unknown> = async () => ({});
 const stored = new Set<string>();
+const storedText = new Map<string, string>();
 
 mock.module('../../../src/services/sync/ChromaMcpManager.js', () => ({
   ChromaMcpManager: {
@@ -20,12 +21,15 @@ mock.module('../../../src/services/sync/ChromaMcpManager.js', () => ({
             if (ids.some(id => stored.has(id))) {
               throw new Error(`IDs already exist in collection: ${ids.filter(id => stored.has(id)).join(', ')}`);
             }
-            ids.forEach(id => stored.add(id));
+            ids.forEach((id, index) => { stored.add(id); storedText.set(id, args.documents[index]); });
             return {};
           }
-          case 'chroma_get_documents':
-            return { ids: ids.filter(id => stored.has(id)) };
+          case 'chroma_get_documents': {
+            const found = ids.filter(id => stored.has(id));
+            return { ids: found, documents: found.map(id => storedText.get(id)) };
+          }
           case 'chroma_update_documents':
+            if (args.documents) ids.forEach((id, index) => storedText.set(id, args.documents[index]));
             return {};
           default:
             return {};
@@ -44,6 +48,7 @@ afterAll(() => {
 beforeEach(() => {
   calls.length = 0;
   stored.clear();
+  storedText.clear();
   createCollectionImpl = async () => ({});
 });
 
@@ -85,7 +90,7 @@ describe('ChromaSync duplicate-ID reconcile', () => {
     expect(calls.filter(call => call.tool === 'chroma_create_collection')).toHaveLength(1);
   });
 
-  it('reconciles a fully-duplicate batch with an in-place update, never delete+add', async () => {
+  it('reconciles an unchanged batch without embedding its documents again', async () => {
     const sync = newSync();
     const docs = [{ id: 'obs_1_narrative', document: 'hello world', metadata: { sqlite_id: 1 } }];
 
@@ -100,7 +105,8 @@ describe('ChromaSync duplicate-ID reconcile', () => {
 
     const update = calls.find(c => c.tool === 'chroma_update_documents');
     expect(update?.args.ids).toEqual(['obs_1_narrative']);
-    expect(update?.args.documents).toEqual(['hello world']);
+    expect(update?.args.documents).toBeUndefined();
+    expect(storedText.get('obs_1_narrative')).toBe('hello world');
   });
 
   it('splits a mixed batch: updates the existing ID and INSERTS the new one', async () => {
@@ -119,6 +125,8 @@ describe('ChromaSync duplicate-ID reconcile', () => {
     const update = calls.find(c => c.tool === 'chroma_update_documents');
     const add = calls.filter(c => c.tool === 'chroma_add_documents').at(-1);
     expect(update?.args.ids).toEqual(['obs_1_narrative']);
+    expect(update?.args.documents).toEqual(['v2']);
+    expect(storedText.get('obs_1_narrative')).toBe('v2');
     expect(add?.args.ids).toEqual(['obs_2_narrative']);
     expect(calls.map(c => c.tool)).not.toContain('chroma_delete_documents');
   });

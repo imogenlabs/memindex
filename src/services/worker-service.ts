@@ -11,7 +11,10 @@ import { formatHostForUrl, getWorkerPort, getWorkerHost, fetchWithTimeout, resol
 import { getCurrentWorkerPid, stopForeignWorker, stopStaleUnlabelledWorker, verifyRestartedWorker } from './restart-verify.js';
 import { runShutdownSequence, type WorkerShutdownReason } from './worker-shutdown.js';
 import { SnapshotService, acquireSnapshotLifecycleLock } from './infrastructure/SnapshotService.js';
-import { DATA_DIR, DB_PATH, USER_SETTINGS_PATH, ensureDir } from '../shared/paths.js';
+import { DATA_DIR, DB_PATH, USER_SETTINGS_PATH, ensureDir, paths } from '../shared/paths.js';
+import { parseRetentionDays } from '../shared/retention-days.js';
+import { isHookStdoutClosed } from '../shared/hook-io.js';
+import { pruneOldLogs } from './worker/log-retention.js';
 import { verifyWorkerIdentity, withWorkerAuth } from '../shared/worker-auth.js';
 import {
   STANDBY_SELF_EXIT_MS,
@@ -73,7 +76,7 @@ import {
 } from './infrastructure/ProcessManager.js';
 import { runOneTimeV12_4_3Cleanup } from './infrastructure/CleanupV12_4_3.js';
 import { scheduleOneTimeFtsBloatReclaim } from './infrastructure/FtsMaintenance.js';
-import { reclaimGhostListeningPort } from '../shared/port-reclaim.js';
+import { reclaimGhostListeningPort, startWorkerHeartbeat } from '../shared/port-reclaim.js';
 import {
   isPortInUse,
   probePortBind,
@@ -132,7 +135,7 @@ import { FormattingService } from './worker/FormattingService.js';
 import { TimelineService } from './worker/TimelineService.js';
 import { SessionEventBroadcaster } from './worker/events/SessionEventBroadcaster.js';
 import { SessionCompletionHandler } from './worker/session/SessionCompletionHandler.js';
-import { setIngestContext, attachIngestGeneratorStarter } from './worker/http/shared.js';
+import { setIngestContext, attachIngestGeneratorStarter, transcriptCheckpointGate } from './worker/http/shared.js';
 import { DEFAULT_CONFIG_PATH, DEFAULT_STATE_PATH, expandHomePath, scopeNativeHookBackedCodexWatches, loadTranscriptWatchConfig } from './transcripts/config.js';
 import { TranscriptWatcher } from './transcripts/watcher.js';
 import { runMemoryCommand } from './memory/cli.js';
@@ -252,10 +255,12 @@ export class WorkerService implements WorkerRef {
   readonly initPhaseTracker = new InitPhaseTracker();
   private isShuttingDown: boolean = false;
   private snapshotService: SnapshotService | null = null;
+  private stopHeartbeat: (() => void) | null = null;
   private bootWatchdog: ReturnType<typeof setTimeout> | null = null;
   private inStandby = false;
   private standbyExitTimer: ReturnType<typeof setTimeout> | null = null;
   private pendingSessionResumeTimer: ReturnType<typeof setInterval> | null = null;
+  private logRetentionTimer: ReturnType<typeof setTimeout> | null = null;
   private sessionRoutes: SessionRoutes | null = null;
   private readonly hookSpool = new HookSpool();
   private readonly hookSpoolDrainer = new HookSpoolDrainer(this.hookSpool);
@@ -473,6 +478,35 @@ export class WorkerService implements WorkerRef {
     }
   }
 
+  private startLogRetention(): void {
+    if (this.logRetentionTimer != null || this.isShuttingDown) return;
+    const sweep = async (): Promise<void> => {
+      if (this.isShuttingDown) return;
+      try {
+        const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
+        await pruneOldLogs(paths.logsDir(), parseRetentionDays(settings.MEMINDEX_LOG_RETENTION_DAYS));
+      } catch (error) {
+        logger.warn('SYSTEM', 'Log retention sweep failed; keeping logs until the next sweep', {},
+          error instanceof Error ? error : new Error(String(error)));
+      }
+    };
+    this.logRetentionTimer = setTimeout(() => {
+      void sweep();
+      if (this.isShuttingDown) return;
+      this.logRetentionTimer = setInterval(() => void sweep(), 24 * 60 * 60 * 1000);
+      this.logRetentionTimer.unref?.();
+    }, 5 * 60_000);
+    this.logRetentionTimer.unref?.();
+  }
+
+  private stopLogRetention(): void {
+    if (this.logRetentionTimer != null) {
+      clearTimeout(this.logRetentionTimer);
+      clearInterval(this.logRetentionTimer);
+      this.logRetentionTimer = null;
+    }
+  }
+
   private registerRoutes(): void {
 
     this.server.registerRoutes(new ChromaRoutes());
@@ -650,6 +684,8 @@ export class WorkerService implements WorkerRef {
   }
 
   private finishBoot(host: string, port: number): void {
+    this.stopHeartbeat?.();
+    this.stopHeartbeat = startWorkerHeartbeat({ readLastResponseAtMs: () => this.server.getLastResponseFinishedAt() });
     if (this.tvToken) {
       logger.info('SYSTEM', 'Observation TV remote broadcast enabled', {
         host,
@@ -754,6 +790,7 @@ export class WorkerService implements WorkerRef {
         }
       }
 
+      this.startLogRetention();
       this.startHookSpoolDrain();
 
       runOneTimeV12_4_3Cleanup();
@@ -1062,7 +1099,7 @@ export class WorkerService implements WorkerRef {
     }
 
     try {
-      this.transcriptWatcher = new TranscriptWatcher(transcriptConfig, statePath);
+      this.transcriptWatcher = new TranscriptWatcher(transcriptConfig, statePath, 'in-process', transcriptCheckpointGate);
       await this.transcriptWatcher.start();
     } catch (error) {
       this.transcriptWatcher?.stop();
@@ -1104,8 +1141,11 @@ export class WorkerService implements WorkerRef {
       isShuttingDown: () => this.isShuttingDown,
       markShuttingDown: () => { this.isShuttingDown = true; },
       beforeGracefulShutdown: async () => {
+        this.stopHeartbeat?.();
+        this.stopHeartbeat = null;
         await this.snapshotService?.stop();
         this.snapshotService = null;
+        this.stopLogRetention();
         this.stopPendingSessionResume();
         this.hookSpoolDrainer.stop();
         this.idleExitMonitor?.stop();
@@ -1923,6 +1963,10 @@ const isMainModule = typeof require !== 'undefined' && typeof module !== 'undefi
 
 if (isMainModule) {
   main().catch((error) => {
+    if (isHookStdoutClosed(error)) {
+      logger.debug('SYSTEM', 'Hook output not delivered: session already closed');
+      process.exit(0);
+    }
     logger.error('SYSTEM', 'Fatal error in main', {}, error instanceof Error ? error : undefined);
     const { command } = parseWorkerServiceCommand(process.argv.slice(2));
     const isDaemonBoot = command === undefined || command === '--daemon';

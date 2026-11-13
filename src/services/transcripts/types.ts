@@ -77,3 +77,8 @@ export interface TranscriptWatchConfig {
   watches: WatchTarget[];
   stateFile?: string;
 }
+
+export interface TranscriptCheckpointGate {
+  sequence(): number;
+  drainedThrough(sessions: ReadonlyMap<string, string>, sequence: number): boolean;
+}

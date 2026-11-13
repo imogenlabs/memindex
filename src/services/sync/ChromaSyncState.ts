@@ -33,6 +33,7 @@ function statePath(): string {
 }
 
 let cache: Record<string, ProjectWatermarks> | null = null;
+let persistBlockedUntil = 0;
 
 function normalizePendingIds(ids: unknown): number[] {
   if (!Array.isArray(ids)) {
@@ -109,20 +110,34 @@ function load(): Record<string, ProjectWatermarks> {
   return cache;
 }
 
-function persist(): void {
+function persistOrThrow(): void {
   if (!cache) return;
   writeJsonFileAtomic(statePath(), cache);
+}
+
+function persist(): void {
+  if (Date.now() < persistBlockedUntil) return;
+  try {
+    persistOrThrow();
+    persistBlockedUntil = 0;
+  } catch (error) {
+    persistBlockedUntil = Date.now() + 5_000;
+    logger.warn('CHROMA_SYNC', 'Could not save search progress; the next change will retry', {
+      path: statePath(),
+    }, error instanceof Error ? error : new Error(String(error)));
+  }
 }
 
 export const ChromaSyncState = {
   resetForRestore(): void {
     cache = {};
-    persist();
+    persistOrThrow();
   },
 
   resetCacheForTests(): void {
     cache = null;
     stateFile = null;
+    persistBlockedUntil = 0;
   },
 
   exists(): boolean {
@@ -156,7 +171,7 @@ export const ChromaSyncState = {
     for (const project of Object.keys(all)) {
       all[project] = { ...normalizeProjectWatermarks(all[project]), rebuildPending: true };
     }
-    persist();
+    persistOrThrow();
   },
 
   isRebuildPending(project: string): boolean {
@@ -224,13 +239,14 @@ export const ChromaSyncState = {
     const existing = current.pending?.[kind] ?? [];
     const merged = [...new Set([...existing, ...normalizedIds])].sort((a, b) => a - b);
     if (merged.length === existing.length && merged.every((id, index) => id === existing[index])) {
+      persistOrThrow();
       return;
     }
 
     current.pending = current.pending ?? {};
     current.pending[kind] = merged;
     all[project] = current;
-    persist();
+    persistOrThrow();
   },
 
   markFragmentReconciliation(project: string, kind: DocKind, id: number): void {
@@ -241,7 +257,7 @@ export const ChromaSyncState = {
     current.fragmentReconciliation = current.fragmentReconciliation ?? {};
     current.fragmentReconciliation[kind] = normalizePendingIds([...(current.fragmentReconciliation[kind] ?? []), id]);
     all[project] = current;
-    persist();
+    persistOrThrow();
   },
 
   needsFragmentReconciliation(project: string, kind: DocKind, id: number): boolean {

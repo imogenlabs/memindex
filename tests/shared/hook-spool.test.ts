@@ -11,6 +11,7 @@ import {
   resolveLegacySessionEndReplayDirectory,
 } from '../../src/shared/hook-spool.js';
 import { logger } from '../../src/utils/logger.js';
+import * as fs from 'fs';
 
 let dataDir: string;
 let savedDataDir: string | undefined;
@@ -52,6 +53,42 @@ afterEach(() => {
 });
 
 describe('HookSpool', () => {
+  it('treats a concurrent drain moving an expired entry as already handled', async () => {
+    const spool = new HookSpool();
+    const source = spool.enqueue('observation', observation('raced-expiry'), Date.now() - HOOK_SPOOL_RETRY_WINDOW_MS - 1000);
+    const originalRename = fs.renameSync;
+    const rename = spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+      originalRename(from, to);
+      throw Object.assign(new Error('another drain moved it'), { code: 'ENOENT' });
+    });
+    try {
+      const result = await spool.drain(() => false);
+      expect(result).toMatchObject({ expired: 1, retained: 0 });
+      expect(existsSync(source)).toBe(false);
+      expect(loggerSpies[3].mock.calls.filter(call => String(call[1]).includes('could not be moved'))).toEqual([]);
+    } finally {
+      rename.mockRestore();
+    }
+  });
+
+  it('does not report corruption when a concurrent drain already quarantined the file', async () => {
+    const spool = new HookSpool();
+    mkdirSync(spool.directory, { recursive: true });
+    writeFileSync(join(spool.directory, 'observation-broken.json'), '{');
+    const originalRename = fs.renameSync;
+    const rename = spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+      originalRename(from, to);
+      throw Object.assign(new Error('another drain moved it'), { code: 'ENOENT' });
+    });
+    try {
+      expect(await spool.drain(() => true)).toMatchObject({ quarantined: 1 });
+      expect(spoolFiles(spool)).toEqual([]);
+      expect(loggerSpies[3].mock.calls.filter(call => String(call[1]).includes('could not be quarantined'))).toEqual([]);
+    } finally {
+      rename.mockRestore();
+    }
+  });
+
   it('resolves its directory from MEMINDEX_DATA_DIR at use time', () => {
     const spool = new HookSpool();
     expect(spool.directory).toBe(join(dataDir, 'state', 'hook-spool'));
