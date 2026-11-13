@@ -38,6 +38,12 @@ type ReadyTransportResume = {
   state: TransportResumeState;
 };
 
+// The SDK asks for its next input while it is still answering the claimed batch,
+// so an empty queue alone does not mean the observer is idle.
+export function shouldYieldIdleSlot(claimedCount: number, slotWaiters: number): boolean {
+  return claimedCount === 0 && slotWaiters > 0;
+}
+
 export class SessionManager {
   private dbManager: DatabaseManager;
   private sessions: Map<number, ActiveSession> = new Map();
@@ -778,7 +784,7 @@ export class SessionManager {
     for await (const message of this.buffer.drain({
       sessionDbId,
       signal: session.abortController.signal,
-      shouldReleaseIdleSlot: () => getParkedSlotWaiterCount() > 0,
+      shouldReleaseIdleSlot: () => shouldYieldIdleSlot(session!.claimedMessageIds.length, getParkedSlotWaiterCount()),
       onIdleTimeout: () => {
         logger.info('SESSION', 'Triggering abort due to idle timeout to kill subprocess', { sessionDbId });
         session.idleTimedOut = true;
