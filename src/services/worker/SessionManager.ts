@@ -4,7 +4,7 @@ import { stripMemoryTags } from '../../utils/tag-stripping.js';
 import { redactForLog } from '../../utils/redaction.js';
 import type { ActiveSession, PendingMessage, PendingMessageWithId, ObservationData } from '../worker-types.js';
 import { SessionMessageBuffer, type SummaryOutcome } from './SessionMessageBuffer.js';
-import { getSdkProcessForSession, ensureSdkProcessExit } from '../../supervisor/process-registry.js';
+import { getSdkProcessForSession, ensureSdkProcessExit, getParkedSlotWaiterCount } from '../../supervisor/process-registry.js';
 import { getSupervisor } from '../../supervisor/index.js';
 import { telemetryBuffer } from '../telemetry/buffer.js';
 import { claudeCredentialFingerprint } from '../../shared/claude-credential-fingerprint.js';
@@ -490,6 +490,16 @@ export class SessionManager {
     return this.buffer.clear(sessionDbId);
   }
 
+  discardBufferedWork(sessionDbId: number): number {
+    const session = this.sessions.get(sessionDbId);
+    if (!this.recordDisposition(sessionDbId, this.buffer.getMessagesByIds(sessionDbId), 'done', ['pending', 'sent', 'parked', null])) return 0;
+    if (session) {
+      session.claimedMessageIds = [];
+      session.earliestPendingTimestamp = null;
+    }
+    return this.buffer.discardKeepingDedup(sessionDbId);
+  }
+
   async resetProcessingToPending(sessionDbId: number, options: { nothingReachedTheModel?: boolean } = {}): Promise<number> {
     const session = this.sessions.get(sessionDbId);
     if (session) {
@@ -556,6 +566,15 @@ export class SessionManager {
       if (session.respawnTimer) {
         clearTimeout(session.respawnTimer);
         session.respawnTimer = undefined;
+      }
+
+      if (session.stallResumeTimer !== undefined) {
+        clearTimeout(session.stallResumeTimer);
+        session.stallResumeTimer = undefined;
+      }
+      if (session.scheduledResumeTimer !== undefined) {
+        clearTimeout(session.scheduledResumeTimer);
+        session.scheduledResumeTimer = undefined;
       }
 
       session.abortReason = 'shutdown';
@@ -641,6 +660,15 @@ export class SessionManager {
       session.respawnTimer = undefined;
     }
 
+    if (session.stallResumeTimer !== undefined) {
+      clearTimeout(session.stallResumeTimer);
+      session.stallResumeTimer = undefined;
+    }
+    if (session.scheduledResumeTimer !== undefined) {
+      clearTimeout(session.scheduledResumeTimer);
+      session.scheduledResumeTimer = undefined;
+    }
+
     this.clearTransportResume(sessionDbId);
     this.logParkedMessagesEndingWithSession(sessionDbId);
     this.disposeSessionBuffer(sessionDbId);
@@ -717,6 +745,16 @@ export class SessionManager {
       .map(session => session.sessionDbId);
   }
 
+  getAbandonedStallSessions(): Array<{ sessionDbId: number; pendingCount: number }> {
+    return Array.from(this.sessions.values())
+      .filter(session => session.stallResumesExhaustedAt !== undefined
+        && !session.generatorPromise
+        && session.stallResumeTimer === undefined
+        && session.scheduledResumeTimer === undefined
+        && this.buffer.getPendingCount(session.sessionDbId) > 0)
+      .map(session => ({ sessionDbId: session.sessionDbId, pendingCount: this.buffer.getPendingCount(session.sessionDbId) }));
+  }
+
   getTotalQueueDepth(): number {
     return this.buffer.getTotalDepth();
   }
@@ -740,6 +778,7 @@ export class SessionManager {
     for await (const message of this.buffer.drain({
       sessionDbId,
       signal: session.abortController.signal,
+      shouldReleaseIdleSlot: () => getParkedSlotWaiterCount() > 0,
       onIdleTimeout: () => {
         logger.info('SESSION', 'Triggering abort due to idle timeout to kill subprocess', { sessionDbId });
         session.idleTimedOut = true;

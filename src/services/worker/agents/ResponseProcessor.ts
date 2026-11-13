@@ -4,6 +4,8 @@ import { hasStorableTitle } from '../../sqlite/observations/store.js';
 import { parseAgentXml, type ParsedObservation, type ParsedSummary } from '../../../sdk/parser.js';
 import {
   classifyObserverOutput,
+  isRateLimitedObserverOutput,
+  isAnthropicVerificationHoldObserverOutput,
   isAuthFailureObserverOutput,
   isContextOverflowObserverOutput,
   isOrgDisabledSubscriptionObserverOutput,
@@ -383,6 +385,8 @@ export async function processAgentResponse(
     !!text &&
     (isContextOverflowObserverOutput(text) ||
       isQuotaLimitedObserverOutput(text) ||
+      isRateLimitedObserverOutput(text) ||
+      isAnthropicVerificationHoldObserverOutput(text) ||
       isAuthFailureObserverOutput(text) ||
       isTransportFailureObserverOutput(text));
 
@@ -423,6 +427,26 @@ export async function processAgentResponse(
       } catch {
       }
       worker?.broadcastProcessingStatus?.();
+      return null;
+    }
+
+    if (isRateLimitedObserverOutput(text) || isAnthropicVerificationHoldObserverOutput(text)) {
+      const verificationHold = isAnthropicVerificationHoldObserverOutput(text);
+      await sessionManager.resetProcessingToPending(session.sessionDbId);
+      session.abortReason = verificationHold ? 'auth:observer_verification_hold' : 'rate_limit:observer_text';
+      session.abortController.abort();
+      worker?.broadcastProcessingStatus?.();
+      if (verificationHold) {
+        worker?.recordAiInteraction?.({ success: false, error: 'unauthenticated', provider: providerName });
+        // The verification URL includes an account identifier, so omit the response preview.
+        logger.error('PARSER', `${agentName} refused: Claude account verification is required; queued batch preserved`, {
+          sessionId: session.sessionDbId, outputClass: 'prose', remediation: 'anthropic_verification_portal',
+        });
+      } else {
+        logger.warn('PARSER', `${agentName} returned a rate-limit reply; queued batch preserved`, {
+          sessionId: session.sessionDbId, outputClass: 'prose',
+        });
+      }
       return null;
     }
 

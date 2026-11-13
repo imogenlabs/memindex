@@ -4,6 +4,7 @@ import { getQuotaCooldown, resetQuotaCooldownsForTesting } from '../../src/share
 import { resetDependencyStatusesForTesting } from '../../src/shared/dependency-health.js';
 import { globalRateLimitStore } from '../../src/services/worker/RateLimitStore.js';
 import * as observerHealth from '../../src/shared/observer-health.js';
+import { SessionMessageBuffer } from '../../src/services/worker/SessionMessageBuffer.js';
 
 const { SessionRoutes } = await import('../../src/services/worker/http/routes/SessionRoutes.js');
 const { OBSERVER_TEXT_QUOTA_MESSAGE, quotaPauseForExit } = await import('../../src/services/worker/session/GeneratorRunner.js');
@@ -46,9 +47,16 @@ function buildRoutes(session: ActiveSession, startSession: () => Promise<void>) 
   let removed = 0;
   let active: ActiveSession | undefined = session;
 
+  const buffer = new SessionMessageBuffer();
+  const firstId = buffer.enqueue(session.sessionDbId, { type: 'observation', tool_name: 'Read', toolUseId: 'held-work' });
   const sessionManager = {
     getSession: () => active,
-    getMessageBuffer: () => ({ getPendingCount: () => 1, peekTypes: () => [] }),
+    getMessageBuffer: () => buffer,
+    discardBufferedWork: () => {
+      session.claimedMessageIds = [];
+      session.earliestPendingTimestamp = null;
+      return buffer.discardKeepingDedup(session.sessionDbId);
+    },
     removeSessionImmediate: () => {
       removed += 1;
       active = undefined;
@@ -66,7 +74,7 @@ function buildRoutes(session: ActiveSession, startSession: () => Promise<void>) 
     { finalizeSession: async () => { finalizeCalls += 1; } } as any,
   );
 
-  return { routes, stats: () => ({ finalizeCalls, removed, active }) };
+  return { routes, buffer, firstId, stats: () => ({ finalizeCalls, removed, active }) };
 }
 
 describe('observer resumes itself after recycling its conversation (#3800)', () => {
@@ -289,7 +297,7 @@ describe('observer resumes itself after recycling its conversation (#3800)', () 
       session.consecutiveResponseStalls = MAX_CONSECUTIVE_STALL_RESUMES;
       let starts = 0;
 
-      const { routes, stats } = buildRoutes(session, async () => {
+      const { routes, stats, buffer } = buildRoutes(session, async () => {
         starts += 1;
         session.abortReason = 'transport:response_stall';
       });
@@ -301,6 +309,10 @@ describe('observer resumes itself after recycling its conversation (#3800)', () 
       expect(requestedDelays).toEqual([]);
       expect(starts).toBe(1);
       expect(session.pausedReason).toBe('transport');
+      expect(session.stallResumesExhaustedAt).toBeGreaterThan(0);
+      expect(buffer.getPendingCount(session.sessionDbId)).toBe(0);
+      expect(buffer.enqueue(session.sessionDbId, { type: 'observation', toolUseId: 'held-work' })).toBe(0);
+      expect(buffer.enqueue(session.sessionDbId, { type: 'observation', toolUseId: 'fresh-work' })).toBeGreaterThan(0);
       expect(stats().finalizeCalls).toBe(0);
       expect(stats().active).toBe(session);
     });

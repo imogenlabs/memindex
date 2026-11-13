@@ -146,6 +146,7 @@ export async function startGeneratorWithProvider(
     historyLength: session.conversationHistory.length
   });
 
+  session.stallResumesExhaustedAt = undefined;
   session.currentProvider = provider;
   session.lastGeneratorActivity = Date.now();
   session.lastGeneratorSource = source;
@@ -291,6 +292,22 @@ export async function startGeneratorWithProvider(
         recordQuotaExhausted(provider, pause.message, reason?.split(':')[1], undefined, session.observerProfile);
         recordObserverFailure(provider, pause);
       }
+      if (reason === 'rate_limit:observer_text' && !failureBooked) {
+        const message = 'The observer replied that the provider rate limited the request (429)';
+        if (routeAroundUnservableProvider(provider, message, 'rate_limit', session.observerProfile) !== null) {
+          scheduledResume = { afterMs: 0, source: 'provider-fallback' };
+        } else {
+          recordQuotaExhausted(provider, message, 'rate_limit', undefined, session.observerProfile);
+        }
+        recordObserverFailure(provider, { message, kind: 'rate_limit' });
+      }
+      if (reason === 'auth:observer_verification_hold' && provider === 'claude' && !failureBooked) {
+        recordObserverFailure(provider, {
+          message: 'Claude Code cannot receive replies until the account verification hold is resolved',
+          kind: 'auth_invalid',
+          action: 'Complete the account check in the Anthropic Verification Portal, then retry the preserved work',
+        });
+      }
       if (reason === 'auth:observer_text' && provider === 'claude' && !failureBooked) {
         recordObserverFailure(provider, {
           message: 'Claude Code reported the observer as signed out',
@@ -299,9 +316,9 @@ export async function startGeneratorWithProvider(
         });
       }
       const claudeStandInSignedOut = provider === 'claude' && session.fallbackFrom != null && !failureBooked
-        && (reason === 'auth:observer_text' || reason === 'auth:observer_org_policy');
+        && (reason === 'auth:observer_text' || reason === 'auth:observer_org_policy' || reason === 'auth:observer_verification_hold');
       if (claudeStandInSignedOut) {
-        recordAuthCooldown('claude', 'Claude Code reported the fallback observer as signed out', session.observerProfile);
+        recordAuthCooldown('claude', 'Claude Code refused the fallback observer', session.observerProfile);
       }
       if (reason === 'auth:observer_org_policy' && provider === 'claude' && !failureBooked) {
         recordObserverFailure(provider, {
@@ -355,11 +372,24 @@ export async function startGeneratorWithProvider(
       if (reason === 'transport:response_stall' && !nothingLeftAfterParking) {
         const { resume, attempts } = planResponseStallResume(session);
         if (!resume) {
-          logger.error('SESSION', `Observer went unanswered ${attempts} times in a row — not resuming until the next captured event`, {
-            sessionId: session.sessionDbId,
-            consecutiveStalls: attempts,
-            maxResumes: MAX_CONSECUTIVE_STALL_RESUMES,
-          });
+          const newerGeneratorRunning = session.generatorPromise != null && session.generatorPromise !== generatorPromise;
+          if (!newerGeneratorRunning) {
+            session.stallResumesExhaustedAt = Date.now();
+            const buffer = sessionManager.getMessageBuffer();
+            const pendingCount = buffer.getPendingCount(session.sessionDbId);
+            const parkedCount = buffer.getParkedMessages(session.sessionDbId).length;
+            const discarded = sessionManager.discardBufferedWork(session.sessionDbId);
+            logger.warn('SESSION', discarded > 0
+              ? `Observer went unanswered ${attempts} times in a row; discarded its buffered work`
+              : `Observer went unanswered ${attempts} times in a row; its buffered work remains paused`, {
+              sessionId: session.sessionDbId,
+              consecutiveStalls: attempts,
+              maxResumes: MAX_CONSECUTIVE_STALL_RESUMES,
+              pendingCount,
+              parkedCount,
+              discarded,
+            });
+          }
         } else {
           session.pausedReason = 'response_stall';
           const resume = setTimeout(() => {

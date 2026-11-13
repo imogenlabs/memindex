@@ -21,6 +21,39 @@ async function drainAll(buffer: SessionMessageBuffer, sessionDbId: number): Prom
 }
 
 describe('SessionMessageBuffer (in-RAM observation buffer)', () => {
+  test('releases an idle generator while another session waits for its slot', async () => {
+    const buffer = new SessionMessageBuffer();
+    const controller = new AbortController();
+    let idleReleased = false;
+    const drain = buffer.drain({
+      sessionDbId: 1, signal: controller.signal, idleTimeoutMs: 60_000,
+      shouldReleaseIdleSlot: () => true,
+      onIdleTimeout: () => { idleReleased = true; },
+    });
+    const next = drain.next();
+    const deadline = setTimeout(() => controller.abort(), 1_500);
+    try {
+      expect((await next).done).toBe(true);
+      expect(idleReleased).toBe(true);
+    } finally {
+      clearTimeout(deadline);
+      controller.abort();
+      await drain.return(undefined);
+    }
+  });
+
+  test('discarding buffered work wakes summary waiters while keeping deduplication', async () => {
+    const buffer = new SessionMessageBuffer();
+    buffer.enqueue(1, obs('Read', 'discarded-id'));
+    const summary = buffer.enqueue(1, { type: 'summarize' });
+    const stored = buffer.waitForSummaries(1, 100, summary);
+    expect(buffer.discardKeepingDedup(1)).toBe(2);
+    expect(await stored).toBe(false);
+    expect(buffer.getTotalDepth()).toBe(0);
+    expect(buffer.enqueue(1, obs('Read', 'discarded-id'))).toBe(0);
+    expect(buffer.enqueue(1, obs('Read', 'new-id'))).toBeGreaterThan(0);
+  });
+
   test('enqueue assigns increasing ids and reports depth', () => {
     const buffer = new SessionMessageBuffer();
     const id1 = buffer.enqueue(1, obs('Read'));
