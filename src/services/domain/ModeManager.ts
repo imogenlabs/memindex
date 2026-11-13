@@ -36,24 +36,13 @@ export class ModeManager {
   private parseInheritance(modeId: string): {
     hasParent: boolean;
     parentId: string;
-    overrideId: string;
+    overrideIds: string[];
   } {
-    const parts = modeId.split('--');
-
-    if (parts.length === 1) {
-      return { hasParent: false, parentId: '', overrideId: '' };
-    }
-
-    if (parts.length > 2) {
-      throw new Error(
-        `Invalid mode inheritance: ${modeId}. Only one level of inheritance supported (parent--override)`
-      );
-    }
-
+    const [parentId, ...overrides] = modeId.split('--');
     return {
-      hasParent: true,
-      parentId: parts[0],
-      overrideId: modeId 
+      hasParent: overrides.length > 0,
+      parentId,
+      overrideIds: overrides.map(override => `${parentId}--${override}`),
     };
   }
 
@@ -125,7 +114,7 @@ export class ModeManager {
       }
     }
 
-    const { parentId, overrideId } = inheritance;
+    const { parentId, overrideIds } = inheritance;
 
     let parentMode: ModeConfig;
     try {
@@ -139,33 +128,28 @@ export class ModeManager {
       parentMode = this.loadMode('code');
     }
 
-    let overrideConfig: Partial<ModeConfig>;
+    let mergedMode = parentMode;
     try {
-      overrideConfig = this.loadModeFile(overrideId);
-      logger.debug('SYSTEM', `Loaded override file: ${overrideId} for parent ${parentId}`);
-    } catch (error) {
-      if (error instanceof Error) {
-        logger.warn('WORKER', `Override file '${overrideId}' not found, using parent mode '${parentId}' only`, { message: error.message });
-      } else {
-        logger.warn('WORKER', `Override file '${overrideId}' not found, using parent mode '${parentId}' only`, { error: String(error) });
+      for (const overrideId of overrideIds) {
+        const overrideConfig = this.loadModeFile(overrideId);
+        if (!overrideConfig) throw new Error(`Invalid override file: ${overrideId}`);
+        mergedMode = this.deepMerge(mergedMode, overrideConfig);
+        logger.debug('SYSTEM', `Loaded override file: ${overrideId} for parent ${parentId}`);
       }
+    } catch (error) {
+      logger.warn('WORKER', `Override for '${modeId}' unavailable, using parent mode '${parentId}' only`, {
+        message: error instanceof Error ? error.message : String(error),
+      });
       this.activeMode = parentMode;
       return parentMode;
     }
 
-    if (!overrideConfig) {
-      logger.warn('SYSTEM', `Invalid override file: ${overrideId}, using parent mode '${parentId}' only`);
-      this.activeMode = parentMode;
-      return parentMode;
-    }
-
-    const mergedMode = this.deepMerge(parentMode, overrideConfig);
     this.activeMode = mergedMode;
     this.activeModeId = modeId;
 
-    logger.debug('SYSTEM', `Loaded mode with inheritance: ${mergedMode.name} (${modeId} = ${parentId} + ${overrideId})`, undefined, {
+    logger.debug('SYSTEM', `Loaded mode with inheritance: ${mergedMode.name} (${modeId} = ${parentId} + ${overrideIds.join(' + ')})`, undefined, {
       parent: parentId,
-      override: overrideId,
+      overrides: overrideIds,
       types: mergedMode.observation_types.map(t => t.id),
       concepts: mergedMode.observation_concepts.map(c => c.id)
     });

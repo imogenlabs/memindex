@@ -69,7 +69,7 @@ To switch, add the mode to `~/.memindex/settings.json`, then run `npx memindex r
 }
 ```
 
-New notes use the new mode. Notes you already have stay as they were.
+New notes use the new mode. Notes you already have stay as they were. Combine overrides with another `--`: `code--chill--ko` keeps fewer notes and writes them in Korean. Overrides apply from left to right.
 
 ## Private and local
 
