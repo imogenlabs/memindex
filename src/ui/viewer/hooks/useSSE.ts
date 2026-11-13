@@ -3,6 +3,7 @@ import { Observation, Summary, UserPrompt, StreamEvent, FeedItemType } from '../
 import { API_ENDPOINTS } from '../constants/api';
 import { TIMING } from '../constants/timing';
 import { openEventStream } from '../utils/event-stream';
+import { createProcessingStatusRefresher } from '../utils/processing-status';
 import { itemDeletedTarget } from '../utils/feed-deletion';
 import { removeSessionRows, sessionDeletedTarget, sessionRefOf, type SessionRef } from '../utils/sessions';
 
@@ -56,38 +57,11 @@ export function useSSE(handlers: StreamHandlers) {
   };
 
   useEffect(() => {
-    let closed = false;
-    let processingVersion = 0;
-    let statusRequest: AbortController | null = null;
-    let statusTimeout: ReturnType<typeof setTimeout> | undefined;
-
-    const refreshProcessingStatus = async () => {
-      if (closed || document.visibilityState === 'hidden' || statusRequest) return;
-      const controller = new AbortController();
-      statusRequest = controller;
-      const version = processingVersion;
-      // Finish a hung read before the next visible refresh can begin.
-      const timeout = setTimeout(() => controller.abort(), 10_000);
-      statusTimeout = timeout;
-      try {
-        const response = await fetch('/api/processing-status', { cache: 'no-store', signal: controller.signal });
-        if (!response.ok) return;
-        const status = await response.json();
-        if (!closed && !controller.signal.aborted && version === processingVersion
-          && typeof status.isProcessing === 'boolean' && Number.isSafeInteger(status.queueDepth) && status.queueDepth >= 0) {
-          setIsProcessing(status.isProcessing);
-          setQueueDepth(status.queueDepth);
-        }
-      } catch {
-        // Keep the last known status while the worker is unavailable.
-      } finally {
-        clearTimeout(timeout);
-        if (statusRequest === controller) {
-          statusRequest = null;
-          statusTimeout = undefined;
-        }
-      }
-    };
+    const processingStatus = createProcessingStatusRefresher(status => {
+      setIsProcessing(status.isProcessing);
+      setQueueDepth(status.queueDepth);
+    });
+    const refreshProcessingStatus = processingStatus.refresh;
 
     const connect = () => {
       streamRef.current?.close();
@@ -149,7 +123,7 @@ export function useSSE(handlers: StreamHandlers) {
 
           case 'processing_status':
             if (typeof data.isProcessing === 'boolean') {
-              processingVersion++;
+              processingStatus.streamUpdated();
               console.log('[SSE] Processing status:', data.isProcessing, 'Queue depth:', data.queueDepth);
               setIsProcessing(data.isProcessing);
               setQueueDepth(data.queueDepth || 0);
@@ -188,10 +162,8 @@ export function useSSE(handlers: StreamHandlers) {
     document.addEventListener('visibilitychange', refreshProcessingStatus);
 
     return () => {
-      closed = true;
+      processingStatus.close();
       clearInterval(statusInterval);
-      clearTimeout(statusTimeout);
-      statusRequest?.abort();
       window.removeEventListener('focus', refreshProcessingStatus);
       document.removeEventListener('visibilitychange', refreshProcessingStatus);
       streamRef.current?.close();
