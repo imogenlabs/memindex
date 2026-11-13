@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import express from 'express';
 import { SessionStore } from '../../src/services/sqlite/SessionStore.js';
@@ -8,7 +8,7 @@ import { FormattingService } from '../../src/services/worker/FormattingService.j
 import { TimelineService } from '../../src/services/worker/TimelineService.js';
 import { ProgressiveMemorySearch } from '../../src/services/worker/ProgressiveMemorySearch.js';
 import { SearchRoutes } from '../../src/services/worker/http/routes/SearchRoutes.js';
-import { progressiveSearchToolResult, PROGRESSIVE_RESPONSE_BYTES } from '../../src/shared/progressive-search.js';
+import { progressiveSearchToolResult, PROGRESSIVE_RESPONSE_BYTES, type MemoryIndexRow } from '../../src/shared/progressive-search.js';
 
 describe('progressive worker search with real SQLite fixtures', () => {
   let db: Database;
@@ -85,6 +85,65 @@ describe('progressive worker search with real SQLite fixtures', () => {
     const second = await progressive.run({ continuation: first.continuation!, selectedIds: [authId] }, 'checkout-scope');
     expect(second.index.some(row => row.title === 'Authentication tied sibling')).toBe(true);
     expect(second.index.every(row => row.project === project)).toBe(true);
+  });
+
+  it('bounds each SQLite timeline UNION arm before merging its candidates', () => {
+    for (let i = 0; i < 300; i++) seed(project, `Timeline filler ${i}`, '', epoch + 10_000 + i);
+    const prepare = spyOn(db, 'prepare');
+    let statements: string[];
+    try {
+      const anchor: MemoryIndexRow = {
+        id: authId, kind: 'observation', project, title: 'Authentication expiry fixed', createdAt: epoch, type: 'decision',
+      };
+      const timeline = progressive as unknown as { timeline(anchor: MemoryIndexRow, before: number, after: number): MemoryIndexRow[] };
+      expect(timeline.timeline(anchor, 2, 2).length).toBeLessThanOrEqual(5);
+      statements = prepare.mock.calls.map(([sql]) => sql).filter(sql => sql.includes('WITH memory_index AS'));
+    } finally {
+      prepare.mockRestore();
+    }
+    expect(statements).toHaveLength(2);
+    for (const sql of statements) {
+      type PlanRow = { id: number; parent: number; detail: string };
+      const plan = db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(
+        ...Array.from({ length: (sql.match(/\?/g) ?? []).length }, () => null),
+      ) as PlanRow[];
+      const descendants = (id: number): PlanRow[] => plan.filter(row => row.parent === id)
+        .flatMap(row => [row, ...descendants(row.id)]);
+      const arms = plan.filter(row => row.detail === 'LEFT-MOST SUBQUERY' || row.detail === 'UNION ALL');
+      expect(arms).toHaveLength(3);
+      // A separate co-routine prevents SQLite from flattening an arm into the
+      // unbounded project-wide UNION before applying the outer window limit.
+      expect(arms.filter(arm => descendants(arm.id).some(row => row.detail.startsWith('CO-ROUTINE (subquery-')))).toHaveLength(3);
+    }
+  });
+
+  it('preserves mixed-kind timeline ties, project scope and asymmetric windows', () => {
+    const memory = store.getOrCreateManualSession(project);
+    const summaryId = store.storeSummary(memory, project, {
+      request: 'Tied summary', investigated: '', learned: '', completed: '', next_steps: '', notes: null,
+    }, 1, 0, epoch).id;
+    const session = db.prepare('SELECT id, content_session_id FROM sdk_sessions WHERE memory_session_id = ?').get(memory) as {
+      id: number; content_session_id: string;
+    };
+    const promptId = store.saveUserPrompt(session.content_session_id, 1, 'Tied prompt', session.id);
+    db.prepare('UPDATE user_prompts SET created_at_epoch = ? WHERE id = ?').run(epoch, promptId);
+    const ordered: MemoryIndexRow[] = [
+      { id: String(Number(authId) - 1), kind: 'observation', project, title: 'Authentication retry context', createdAt: epoch - 1000, type: 'decision' },
+      { id: authId, kind: 'observation', project, title: 'Authentication expiry fixed', createdAt: epoch, type: 'decision' },
+      { id: String(Number(authId) + 1), kind: 'observation', project, title: 'Authentication tied sibling', createdAt: epoch, type: 'decision' },
+      { id: `P${promptId}`, kind: 'prompt', project, title: 'Tied prompt', createdAt: epoch, type: null },
+      { id: `S${summaryId}`, kind: 'summary', project, title: 'Tied summary', createdAt: epoch, type: null },
+      { id: String(Number(authId) + 2), kind: 'observation', project, title: 'Unrelated gardening', createdAt: epoch + 1000, type: 'decision' },
+    ];
+    const timeline = progressive as unknown as { timeline(anchor: MemoryIndexRow, before: number, after: number): MemoryIndexRow[] };
+    for (const index of [0, 1, 3, 4, 5]) {
+      const anchor = { ...ordered[index], project: project.toUpperCase() };
+      for (const [before, after] of [[3, 3], [1, 3], [3, 1], [0, 2], [2, 0]]) {
+        expect(timeline.timeline(anchor, before, after)).toEqual([
+          ...ordered.slice(Math.max(0, index - before), index), anchor, ...ordered.slice(index + 1, index + 1 + after),
+        ]);
+      }
+    }
   });
 
   it('keeps a strongly matching summary when observations fill their entire candidate budget', async () => {
