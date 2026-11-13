@@ -18,6 +18,7 @@ import { stripForeignPythonEnv } from '../../shared/uvx-env.js';
 import { sanitizeEnv } from '../../supervisor/env-sanitizer.js';
 import { getSupervisor } from '../../supervisor/index.js';
 import { captureProcessName, captureProcessStartToken, isSameProcess, isSameProcessName, isPidAlive, normalizeProcessName } from '../../supervisor/process-registry.js';
+import { UTC_START_TOKEN_PREFIX } from '../../shared/process-identity.js';
 import { clearDependencyStatus, recordChromaVectorSearchUnavailable, recordUvxVectorSearchUnavailable } from '../../shared/dependency-health.js';
 import { ChromaUnavailableError } from '../worker/search/errors.js';
 import type { ChromaCollectionDrop } from './ChromaSync.js';
@@ -386,7 +387,10 @@ export class ChromaMcpManager {
     const transportChild = (this.transport as unknown as { _process?: ChildProcess })._process;
     const currentTracked = transportChild ? trackChild(transportChild) : null;
     const currentTrackedPid = currentTracked?.pid;
+    // The SDK close handler rejects requests that were still waiting for a reply.
+    const sdkOnClose = this.transport.onclose;
     this.transport.onclose = () => {
+      sdkOnClose?.();
       if (this.transport !== currentTransport) {
         logger.debug('CHROMA_MCP', 'Ignoring stale onclose from previous transport');
         return;
@@ -404,7 +408,9 @@ export class ChromaMcpManager {
         code: transportChild?.exitCode ?? null,
         signal: transportChild?.signalCode ?? null,
       };
+      const stderrTail = transportStderrTail();
       logger.warn('CHROMA_MCP', 'chroma-mcp subprocess closed unexpectedly, applying reconnect backoff', {
+        ...(stderrTail ? { stderrTail } : {}),
         count: this.chromaCrashCount,
         exitCode: this.chromaLastExit.code,
         signalCode: this.chromaLastExit.signal,
@@ -697,8 +703,8 @@ export class ChromaMcpManager {
   private static isChromaWriterLockAbandoned(lockPath: string): boolean {
     try {
       return Date.now() - fs.statSync(lockPath).mtimeMs >= CHROMA_WRITER_LOCK_UNREADABLE_GRACE_MS;
-    } catch {
-      return true;
+    } catch (error) {
+      return error instanceof Error && (error as NodeJS.ErrnoException).code === 'ENOENT';
     }
   }
 
@@ -713,6 +719,8 @@ export class ChromaMcpManager {
       return isSameProcessName(currentName, normalizeProcessName(process.execPath)) || CHROMA_WRITER_RUNTIMES.has(currentName);
     }
     const currentStartToken = captureProcessStartToken(lock.pid);
+    // A legacy local-time token cannot prove that this live writer is stale.
+    if (currentStartToken?.startsWith(UTC_START_TOKEN_PREFIX) && !lock.startToken.startsWith(UTC_START_TOKEN_PREFIX)) return true;
     return currentStartToken === null || currentStartToken === lock.startToken;
   }
 

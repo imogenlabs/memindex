@@ -1,4 +1,5 @@
-import { describe, it, expect, beforeEach, afterAll, mock } from 'bun:test';
+import { describe, it, expect, beforeEach, afterAll, mock, spyOn } from 'bun:test';
+import fs from 'node:fs';
 import { forceBuiltInVectorSearchForTesting } from '../../../src/services/sync/native-vector/backend.js';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
@@ -907,6 +908,36 @@ describe('ChromaMcpManager singleton enforcement (#2313)', () => {
     expect(transportInstances.length).toBe(2);
   });
 
+  it('rejects an in-flight mutation promptly when the transport closes unexpectedly', async () => {
+    let rejectRequest: ((error: Error) => void) | undefined;
+    let sdkRequestRejected = false;
+    connectImpl = async transport => {
+      transport.onclose = () => rejectRequest?.(new Error('Connection closed'));
+    };
+    const mgr = ChromaMcpManager.getInstance();
+    await mgr.callTool('chroma_list_collections', { limit: 1 });
+    callToolImpl = async () => new Promise((_, reject) => { rejectRequest = reject; }).catch(error => {
+      sdkRequestRejected = true;
+      throw error;
+    });
+    const pending = mgr.callTool('chroma_add_documents', { ids: ['in-flight'] });
+    const observed = pending.then(() => 'resolved', error => error.message);
+    while (!rejectRequest) await new Promise(resolve => setTimeout(resolve, 0));
+    transportInstances[0]._process.stderr.write('fatal transport failure');
+    transportInstances[0].onclose?.();
+    try {
+      await new Promise<void>(resolve => setImmediate(resolve));
+      expect(sdkRequestRejected).toBe(true);
+      // The public call also awaits process-tree cleanup before its reconnect is refused.
+      expect(await observed).toContain('connection in backoff');
+      expect(logEntries.find(entry => entry.message === 'chroma-mcp subprocess closed unexpectedly, applying reconnect backoff')?.meta?.stderrTail)
+        .toContain('fatal transport failure');
+    } finally {
+      rejectRequest?.(new Error('test cleanup'));
+      await observed;
+    }
+  });
+
   it('records exact active-child exit details and retains them across reconnect', async () => {
     const mgr = ChromaMcpManager.getInstance();
     await mgr.callTool('chroma_list_collections', { limit: 1 });
@@ -1493,6 +1524,44 @@ describe('ChromaMcpManager singleton enforcement (#2313)', () => {
     const lock = JSON.parse(readFileSync(chromaWriterLockPath(), 'utf-8'));
     expect(lock.pid).toBe(process.pid);
     expect(transportInstances.length).toBe(1);
+  });
+
+  it.skipIf(process.platform === 'linux' || process.platform === 'win32')('preserves a live writer lock recorded before UTC token pinning', async () => {
+    const registry = await import('../../../src/supervisor/process-registry.js');
+    const currentToken = registry.captureProcessStartToken(process.pid)!;
+    expect(currentToken.startsWith('utc:')).toBe(true);
+    mkdirSync(mockedChromaDir, { recursive: true });
+    const lockPath = chromaWriterLockPath();
+    const legacy = {
+      pid: process.pid, ownerId: 'legacy-worker', dataDir: path.resolve(mockedChromaDir),
+      acquiredAt: new Date().toISOString(), startToken: currentToken.slice(4),
+    };
+    writeFileSync(lockPath, JSON.stringify(legacy));
+    const mgr = ChromaMcpManager.getInstance();
+    await expect(mgr.callTool('chroma_list_collections', { limit: 1 })).rejects.toThrow('already owned by PID');
+    expect(JSON.parse(readFileSync(lockPath, 'utf8'))).toEqual(legacy);
+    expect(transportInstances).toHaveLength(0);
+  });
+
+  it('refuses to reap an unreadable writer lock when stat fails transiently', async () => {
+    mkdirSync(mockedChromaDir, { recursive: true });
+    const lockPath = chromaWriterLockPath();
+    writeFileSync(lockPath, '');
+    const stale = new Date(Date.now() - 60_000);
+    utimesSync(lockPath, stale, stale);
+    const originalStat = fs.statSync;
+    const stat = spyOn(fs, 'statSync').mockImplementation(((file: fs.PathLike, ...args: unknown[]) => {
+      if (String(file) === lockPath) {
+        throw Object.assign(new Error('synthetic lock stat EACCES'), { code: 'EACCES' });
+      }
+      return (originalStat as any)(file, ...args);
+    }) as typeof fs.statSync);
+    try {
+      const mgr = ChromaMcpManager.getInstance();
+      await expect(mgr.callTool('chroma_list_collections', { limit: 1 })).rejects.toThrow('is unreadable');
+      expect(readFileSync(lockPath, 'utf8')).toBe('');
+      expect(transportInstances).toHaveLength(0);
+    } finally { stat.mockRestore(); }
   });
 
   it('still refuses a freshly written unreadable Chroma writer lock', async () => {

@@ -115,6 +115,9 @@ itPosix('leaves model and effort selection to Codex when no override is configur
   try {
     await client.runTurn({ codexPath: fake.executable, model: '', reasoningEffort: null,
       prompt: 'Summarize the supplied text.', timeoutMs: 5000 });
+    const ownerPath = join((client as any).privateRoot, 'owner.json');
+    expect(existsSync(ownerPath)).toBe(true);
+    expect(JSON.parse(readFileSync(ownerPath, 'utf8'))).toMatchObject({ version: 1, pid: process.pid });
     const messages = readTrace(fake.trace).filter(entry => ['thread/start', 'turn/start'].includes(entry.method as string));
     expect(messages).toHaveLength(2);
     for (const entry of messages) {

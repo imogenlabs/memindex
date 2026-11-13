@@ -96,6 +96,7 @@ export function expandTilde(
 export const paths = {
   dataDir: () => DATA_DIR,
   workerPid: () => join(DATA_DIR, 'worker.pid'),
+  workerHeartbeat: () => join(DATA_DIR, 'worker-heartbeat.json'),
   serverPid: () => join(DATA_DIR, '.server-beta.pid'),
   serverPort: () => join(DATA_DIR, '.server-beta.port'),
   serverRuntime: () => join(DATA_DIR, '.server-beta.runtime.json'),

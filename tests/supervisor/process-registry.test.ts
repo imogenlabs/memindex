@@ -655,13 +655,28 @@ describe('waitForSlot / parked waiters (#2756)', () => {
   });
 
   it('rejects immediately when the hard cap is already exceeded, without parking', async () => {
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 11; i++) {
       registerFakeSdk(`hardcap-${i}`);
     }
 
     await expect(waitForSlot(1, undefined, 'sess-hardcap')).rejects.toThrow(/Hard cap exceeded/);
     expect(isSessionParkedForSlot('sess-hardcap')).toBe(false);
     expect(getParkedSlotWaiterCount()).toBe(0);
+  });
+
+  it.each([10, 20])('parks at a full hard cap with configured limit %d and resumes when a slot frees', async limit => {
+    const occupants = Array.from({ length: 10 }, (_, i) => registerFakeSdk(`full-${i}`));
+    const controller = new AbortController();
+    const waiting = waitForSlot(limit, controller.signal, 'full-cap-waiter');
+    try {
+      expect(isSessionParkedForSlot('full-cap-waiter')).toBe(true);
+      registry.unregister(occupants[0]);
+      grantedReservations.push(await waiting);
+      expect(isSessionParkedForSlot('full-cap-waiter')).toBe(false);
+    } finally {
+      controller.abort();
+      await waiting.catch(() => {});
+    }
   });
 
   it('resolves immediately (no parking) when the active count is already under the limit', async () => {

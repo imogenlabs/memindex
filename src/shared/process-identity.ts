@@ -3,6 +3,12 @@ import { readFileSync } from 'fs';
 import { logger } from '../utils/logger.js';
 import { sanitizeEnv } from '../supervisor/env-sanitizer.js';
 
+export const UTC_START_TOKEN_PREFIX = 'utc:';
+
+export function withUtcStartTokenPrefix(rawToken: string): string {
+  return `${UTC_START_TOKEN_PREFIX}${rawToken}`;
+}
+
 const WINDOWS_START_TOKEN_CACHE_TTL_MS = 5_000;
 const windowsStartTokenCache = new Map<number, { token: string | null; capturedAtMs: number }>();
 
@@ -43,7 +49,7 @@ function queryWindowsCreationDate(pid: number): string | null {
       encoding: 'utf-8',
       timeout: 5000,
       windowsHide: true,
-      env: { ...sanitizeEnv(process.env), LC_ALL: 'C', LANG: 'C' }
+      env: { ...sanitizeEnv(process.env), LC_ALL: 'C', LANG: 'C', TZ: 'UTC' }
     }
   );
   return startTokenFromSpawnResult('powershell-cim', pid, result);
@@ -104,9 +110,10 @@ function readStartToken(pid: number, bypassCache: boolean): string | null {
     const result = spawnSync('ps', ['-p', String(pid), '-o', 'lstart='], {
       encoding: 'utf-8',
       timeout: 2000,
-      env: { ...sanitizeEnv(process.env), LC_ALL: 'C', LANG: 'C' }
+      env: { ...sanitizeEnv(process.env), LC_ALL: 'C', LANG: 'C', TZ: 'UTC' }
     });
-    return startTokenFromSpawnResult('ps-lstart', pid, result);
+    const token = startTokenFromSpawnResult('ps-lstart', pid, result);
+    return token === null ? null : withUtcStartTokenPrefix(token);
   } catch (error: unknown) {
     logger.debug('SYSTEM', 'captureProcessStartToken: ps exec failed', {
       pid,
@@ -127,12 +134,12 @@ export function captureProcessName(pid: number): string | null {
       ? spawnSync(
           'powershell.exe',
           ['-NoProfile', '-NonInteractive', '-Command', `(Get-Process -Id ${pid} -ErrorAction Stop).ProcessName`],
-          { encoding: 'utf-8', timeout: 5000, windowsHide: true, env: { ...sanitizeEnv(process.env), LC_ALL: 'C', LANG: 'C' } }
+          { encoding: 'utf-8', timeout: 5000, windowsHide: true, env: { ...sanitizeEnv(process.env), LC_ALL: 'C', LANG: 'C', TZ: 'UTC' } }
         )
       : spawnSync('ps', ['-p', String(pid), '-o', 'comm='], {
           encoding: 'utf-8',
           timeout: 2000,
-          env: { ...sanitizeEnv(process.env), LC_ALL: 'C', LANG: 'C' }
+          env: { ...sanitizeEnv(process.env), LC_ALL: 'C', LANG: 'C', TZ: 'UTC' }
         });
     if (result.status !== 0) return null;
     const name = normalizeProcessName(result.stdout.trim());
