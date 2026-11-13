@@ -35,7 +35,9 @@ export interface ActiveSession {
   consecutiveContextOverflows: number;
   overflowPausedUntilMs?: number;
   consecutiveResponseStalls?: number;
+  stallResumesExhaustedAt?: number;
   consecutiveSdkStreamExits?: number;
+  observerThinkingStripped?: boolean;
   consecutiveRateLimitResumes?: number;
   paidSendBudget?: PaidSendBudget;
   stallResumeTimer?: ReturnType<typeof setTimeout>;

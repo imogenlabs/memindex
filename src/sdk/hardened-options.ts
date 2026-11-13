@@ -22,6 +22,7 @@ export const OBSERVER_DISALLOWED_TOOLS = [
 
 export interface HardenedSdkOptionsInput {
   source: 'Observer' | 'KnowledgeAgent';
+  omitThinking?: boolean;
   sessionDbId?: number;
   contentSessionId?: string;
   project?: string;
@@ -65,7 +66,7 @@ export function buildHardenedSdkOptions(input: HardenedSdkOptionsInput): Options
     ...(input.abortController ? { abortController: input.abortController } : {}),
     ...(input.resume ? { resume: input.resume } : {}),
     ...(input.spawnClaudeCodeProcess ? { spawnClaudeCodeProcess: input.spawnClaudeCodeProcess } : {}),
-    ...(input.source === 'Observer' ? { thinking: { type: 'disabled' as const } } : {}),
+    ...(input.source === 'Observer' && !input.omitThinking ? { thinking: { type: 'disabled' as const } } : {}),
 
     tools: [],
     allowedTools: [],

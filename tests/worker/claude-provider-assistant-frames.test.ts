@@ -466,3 +466,21 @@ describe('ClaudeProvider MEMORY_ID_CAPTURED spawn-health line (#4150)', () => {
     expect(lines[0]).toStartWith(`MEMORY_ID_CAPTURED | sessionDbId=3492 | memorySessionId=${MEMORY_SESSION_ID} |`);
   });
 });
+
+describe('Claude model refusal frames', () => {
+  const refusal = "There's an issue with the selected model (missing). It may not exist or you may not have access to it.";
+  it.each([true, false])('preserves queued work on a model refusal (structured: %s)', async structured => {
+    const session = createSession();
+    const harness = createHarness(session);
+    const frame = assistantFrame([{ type: 'text', text: refusal }]);
+    scriptedMessages = [{ ...frame, ...(structured ? { error: 'model_not_found' } : {}) }];
+    try {
+      await harness.provider.startSession(session);
+      throw new Error('Expected a classified model refusal');
+    } catch (error) {
+      expect((error as { code?: string }).code).toBe('model_unavailable');
+    }
+    expect(harness.confirmClaimedMessages).not.toHaveBeenCalled();
+    expect(harness.storeObservations).not.toHaveBeenCalled();
+  });
+});

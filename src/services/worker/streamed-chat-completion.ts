@@ -8,6 +8,7 @@ import {
   endpointRefusesReasoningFields,
   hasReasoningField,
   isReasoningFieldRefusal,
+  isMandatoryReasoningRefusal,
   rememberEndpointRefusesReasoningFields,
   withoutReasoningFields,
 } from './gateway-compat.js';
@@ -252,8 +253,10 @@ export async function sendChatCompletion(request: ChatCompletionRequest): Promis
       continue;
     }
 
-    if (!opened.ok && hasReasoningField(sentBody) && isReasoningFieldRefusal(opened.status, bodyText)) {
-      rememberEndpointRefusesReasoningFields(request.label, request.url, request.body, opened.status, bodyText);
+    if (!opened.ok && hasReasoningField(sentBody) && isReasoningFieldRefusal(opened.status, bodyText, sentBody)) {
+      if (!isMandatoryReasoningRefusal(bodyText)) {
+        rememberEndpointRefusesReasoningFields(request.label, request.url, request.body, opened.status, bodyText);
+      }
       sentBody = withoutReasoningFields(sentBody);
       bodies = bodiesFor(sentBody);
       bodyIndex--;

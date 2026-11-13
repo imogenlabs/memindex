@@ -3,6 +3,8 @@ import { logger } from '../../../utils/logger.js';
 
 export type PacerWaitOutcome = 'answered' | 'aborted' | 'closed' | 'stalled';
 
+export const RESPONSE_STALL_MS = 3 * 60 * 1000;
+
 export const RESPONSE_STALL_RESUME_DELAY_MS = 30_000;
 
 export const MAX_CONSECUTIVE_STALL_RESUMES = 3;
