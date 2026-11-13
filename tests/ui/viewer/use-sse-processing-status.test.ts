@@ -23,7 +23,7 @@ function probe(scenario: string) {
     expect(child.status, child.stderr).toBe(0);
     return JSON.parse(child.stdout.trim().split('\n').at(-1)!);
   } finally {
-    removeTree(dir, tmpdir());
+    removeTree(dir, realpathSync(tmpdir()));
   }
 }
 

@@ -66,7 +66,7 @@ describe('pruneOldLogs', () => {
   });
 
   it('keeps an old-named file that is still being written inside the window', async () => {
-    // A pre-#4063 daemon appended to its start-date file for weeks.
+    // An older daemon appended to its start-date file for weeks.
     const latched = dailyLog(60, 0);
 
     const result = await pruneOldLogs(dir, 30, NOW);

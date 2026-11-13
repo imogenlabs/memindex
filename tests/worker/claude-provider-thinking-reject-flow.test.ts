@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterAll, mock } from 'bun:test';
 import type { ActiveSession } from '../../src/services/worker-types.js';
 
-// Provider-level coverage for #4732: drives ClaudeProvider.startSession over a
+// Provider-level coverage: drives ClaudeProvider.startSession over a
 // scripted SDK stream and asserts what the session and the next generation's
 // SDK options look like after a gateway rejects the thinking param.
 //
@@ -166,7 +166,7 @@ async function runNextGeneration(provider: InstanceType<typeof ClaudeProvider>, 
   return capturedSdkOptions[capturedSdkOptions.length - 1];
 }
 
-describe('ClaudeProvider thinking-param rejection (#4732)', () => {
+describe('ClaudeProvider thinking-param rejection', () => {
   beforeEach(() => {
     scriptedSteps = [];
     capturedSdkOptions.length = 0;
