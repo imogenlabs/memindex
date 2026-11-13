@@ -63,6 +63,11 @@ export class HookStdoutError extends Error {
   }
 }
 
+export function isHookStdoutClosed(error: unknown): boolean {
+  if (!(error instanceof HookStdoutError)) return false;
+  return (error.cause as { code?: unknown } | undefined)?.code === 'EPIPE';
+}
+
 export function emitModelContext(adapter: PlatformAdapter, result: HookResult): void {
   if (moduleHasEmitted) {
     throw new Error('emitModelContext called twice');
