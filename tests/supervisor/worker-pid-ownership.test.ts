@@ -73,15 +73,25 @@ describe('signalOwnedWorker', () => {
     const exited = new Promise<NodeJS.Signals | null>(resolve => child.once('exit', (_code, signal) => resolve(signal)));
     await new Promise(resolve => child.once('spawn', resolve));
     const record: PidInfo = { pid: child.pid!, port: 38777, startedAt: new Date().toISOString(), startToken: captureProcessStartToken(child.pid!) ?? undefined };
-    expect(signalOwnedWorker(record)).toBe(true);
+    expect(await signalOwnedWorker(record)).toBe(true);
     expect(await exited).toBe('SIGTERM');
+  });
+
+  it('signals nothing for a record without a start token, since it cannot rule out a reused PID', async () => {
+    const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { stdio: 'ignore' });
+    await new Promise(resolve => child.once('spawn', resolve));
+    try {
+      expect(await signalOwnedWorker({ pid: child.pid!, port: 38777, startedAt: new Date().toISOString() })).toBe(false);
+    } finally {
+      child.kill('SIGKILL');
+    }
   });
 
   it('signals nothing when the recorded process was replaced by another one with the same PID', async () => {
     const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { stdio: 'ignore' });
     await new Promise(resolve => child.once('spawn', resolve));
     try {
-      expect(signalOwnedWorker({ pid: child.pid!, port: 38777, startedAt: new Date().toISOString(), startToken: 'some-other-process' })).toBe(false);
+      expect(await signalOwnedWorker({ pid: child.pid!, port: 38777, startedAt: new Date().toISOString(), startToken: 'some-other-process' })).toBe(false);
     } finally {
       child.kill('SIGKILL');
     }

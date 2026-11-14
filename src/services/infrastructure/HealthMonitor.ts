@@ -212,7 +212,7 @@ export async function httpShutdown(
   port: number,
   reason: 'stop' | 'restart' = 'stop',
   readOwnedWorker: () => PidInfo | null = () => readOwnedWorkerPidInfo(),
-  stopOwnedWorker: (worker: PidInfo) => boolean = signalOwnedWorker,
+  stopOwnedWorker: (worker: PidInfo) => Promise<boolean> | boolean = signalOwnedWorker,
 ): Promise<boolean> {
   try {
     getOrCreateWorkerSecret();
@@ -225,7 +225,7 @@ export async function httpShutdown(
     if (!proven) {
       // Workers before 1.4.2 cannot answer the challenge, so the one the PID file names is stopped by signal instead.
       const owned = readOwnedWorker();
-      if (owned !== null && Number(owned.port) === port && stopOwnedWorker(owned)) {
+      if (owned !== null && Number(owned.port) === port && await stopOwnedWorker(owned)) {
         logger.info('SYSTEM', 'Stopped the worker by its PID; the listener on its port did not prove its identity, so it was sent nothing', { port, pid: owned.pid });
       } else {
         logger.warn('SECURITY', 'Did not send a shutdown: the listener on the worker port did not prove it is this install\'s worker', { port });

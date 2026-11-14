@@ -42,7 +42,7 @@ for (const command of ['worker stop/restart', 'installer/uninstaller']) describe
       readOwnedWorker: ownedWorker,
       isOwnedWorkerAlive: () => false,
       probePort: async () => 'open',
-      readAnsweringWorkerPid: async () => null,
+      readAnsweringWorkerPid: async () => owned ? process.pid : null,
       stopOwnedWorker,
     });
   }

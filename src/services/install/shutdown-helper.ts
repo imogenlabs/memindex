@@ -20,7 +20,7 @@ export interface ShutdownProbes {
   probePort: (port: number, timeoutMs: number) => Promise<PortProbeResult>;
   readAnsweringWorkerPid: (port: number, timeoutMs: number) => Promise<number | null>;
   provesIdentity?: (port: number, timeoutMs: number) => Promise<boolean>;
-  stopOwnedWorker?: (worker: PidInfo) => boolean;
+  stopOwnedWorker?: (worker: PidInfo) => Promise<boolean> | boolean;
 }
 
 const SHUTDOWN_REQUEST_TIMEOUT_MS = 5000;
@@ -96,8 +96,13 @@ export async function shutdownWorkerAndWait(
           : { workerWasRunning: false, stopped: false, blocker: { kind: 'port-held-by-other-process' } };
       }
       shutdownAccepted = true;
-    } else if (!ownedWorker || !stopOwnedWorker(ownedWorker)) {
-      // An unproven listener gets nothing. Our own worker from before 1.4.2 cannot prove itself, so it was signalled instead.
+    } else if (
+      !ownedWorker
+      || (await probes.readAnsweringWorkerPid(portNumber, HEALTH_PID_TIMEOUT_MS)) !== ownedWorker.pid
+      || !(await stopOwnedWorker(ownedWorker))
+    ) {
+      // An unproven listener gets nothing. Our own worker from before 1.4.2 cannot prove itself, so when the port
+      // reports the PID the PID file names, that process is signalled instead.
       throw Object.assign(new Error('The listener on the worker port did not prove it is this install\'s worker'), { code: 'EUNVERIFIED' });
     }
   } catch (error) {

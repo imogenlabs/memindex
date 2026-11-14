@@ -56,13 +56,29 @@ describe('shutdown during the first secret upgrade', () => {
     let alive = true;
     const result = await shutdownWorkerAndWait(port, 1000, {
       readOwnedWorker: oldWorker,
-      readAnsweringWorkerPid: async () => null,
+      readAnsweringWorkerPid: async () => alive ? 4242 : null,
       isOwnedWorkerAlive: () => alive,
       probePort: async () => alive ? 'open' : 'refused',
       stopOwnedWorker: worker => { alive = false; return stopByPid(worker); },
     });
     expect(result).toEqual({ workerWasRunning: true, stopped: true });
     expect(stopped).toEqual([4242]);
+    expect(received.some(request => request.url === '/api/admin/shutdown' || request.secret !== undefined)).toBe(false);
+  });
+
+  it.each([
+    ['nothing answers on its port', null],
+    ['another process answers on its port', 5151],
+  ])('leaves the recorded worker alone when %s', async (_case, answeringPid) => {
+    const result = await shutdownWorkerAndWait(port, 0, {
+      readOwnedWorker: oldWorker,
+      readAnsweringWorkerPid: async () => answeringPid,
+      isOwnedWorkerAlive: () => true,
+      probePort: async () => 'open',
+      stopOwnedWorker: stopByPid,
+    });
+    expect(result).toEqual({ workerWasRunning: true, stopped: false, blocker: { kind: 'worker-still-running', pid: 4242 } });
+    expect(stopped).toEqual([]);
     expect(received.some(request => request.url === '/api/admin/shutdown' || request.secret !== undefined)).toBe(false);
   });
 });
