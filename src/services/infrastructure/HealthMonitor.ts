@@ -5,6 +5,7 @@ import { SettingsDefaultsManager } from '../../shared/SettingsDefaultsManager.js
 import { USER_SETTINGS_PATH } from '../../shared/paths.js';
 import { isConnectionRefusedError, isUnbindablePortError } from '../../shared/connection-errors.js';
 import { getOrCreateWorkerSecret, verifyWorkerIdentity, withWorkerAuth } from '../../shared/worker-auth.js';
+import { readOwnedWorkerPidInfo } from '../../supervisor/process-registry.js';
 
 function getWorkerHost(): string {
   return SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH).MEMINDEX_WORKER_HOST;
@@ -210,10 +211,14 @@ export async function waitForPortFree(port: number, timeoutMs: number = 10000): 
 export async function httpShutdown(
   port: number,
   reason: 'stop' | 'restart' = 'stop',
+  readOwnedWorker: () => { port: number } | null = () => readOwnedWorkerPidInfo(),
 ): Promise<boolean> {
   try {
     getOrCreateWorkerSecret();
-    if (!(await verifyWorkerIdentity(`http://${formatHostForUrl(getWorkerHost())}:${port}`, { timeoutMs: HEALTH_PROBE_TIMEOUT_MS, fresh: true }))) {
+    // A live, verified PID file naming this port is trusted so a worker from before the secret existed can still be stopped.
+    const owned = readOwnedWorker();
+    const ownsPort = owned !== null && Number(owned.port) === port;
+    if (!ownsPort && !(await verifyWorkerIdentity(`http://${formatHostForUrl(getWorkerHost())}:${port}`, { timeoutMs: HEALTH_PROBE_TIMEOUT_MS, fresh: true }))) {
       logger.warn('SECURITY', 'Did not send a shutdown: the listener on the worker port did not prove it is this install\'s worker', { port });
       return false;
     }

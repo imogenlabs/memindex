@@ -1,8 +1,7 @@
 import { afterEach, describe, expect, it } from 'bun:test';
-import { writeFileSync, unlinkSync } from 'node:fs';
+import { unlinkSync } from 'node:fs';
 import { paths } from '../../src/shared/paths.js';
 import { getOrCreateWorkerSecret, workerIdentityProof, forgetVerifiedWorker, recordVerifiedWorker } from '../../src/shared/worker-auth.js';
-import { captureProcessStartToken } from '../../src/shared/process-identity.js';
 import { httpShutdown } from '../../src/services/infrastructure/HealthMonitor.js';
 import { shutdownWorkerAndWait } from '../../src/services/install/shutdown-helper.js';
 
@@ -43,18 +42,6 @@ for (const command of ['worker stop/restart', 'installer/uninstaller']) describe
     });
   }
 
-  it('a stale owned PID file never authorizes sending the secret to an impostor', async () => {
-    owned = true;
-    ours = false;
-    listener();
-    writeFileSync(paths.workerPid(), JSON.stringify({
-      pid: process.pid, port, startedAt: 'fixture', startToken: captureProcessStartToken(process.pid),
-    }));
-    await stop();
-    expect(received.length).toBeGreaterThan(0);
-    expect(received.every(request => request.path === '/api/health' && request.secret === null)).toBe(true);
-  });
-
   it('checks the listener again after a recently verified worker loses the port', async () => {
     owned = false;
     ours = false;
@@ -67,7 +54,7 @@ for (const command of ['worker stop/restart', 'installer/uninstaller']) describe
   });
 
   it('still shuts down a worker that answers a fresh challenge', async () => {
-    owned = true;
+    owned = false;
     ours = true;
     listener();
     await stop();

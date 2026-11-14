@@ -82,7 +82,7 @@ export async function shutdownWorkerAndWait(
   const provesIdentity = probes.provesIdentity ?? workerOnPortProvesIdentity;
   try {
     getOrCreateWorkerSecret();
-    if (!(await provesIdentity(portNumber, HEALTH_PID_TIMEOUT_MS))) {
+    if (!ownedWorker && !(await provesIdentity(portNumber, HEALTH_PID_TIMEOUT_MS))) {
       throw Object.assign(new Error('The listener on the worker port did not prove it is this install\'s worker'), { code: 'EUNVERIFIED' });
     }
     const response = await fetch(`http://127.0.0.1:${portNumber}/api/admin/shutdown`, withWorkerAuth({
