@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'bun:test';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'fs';
+import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { dirname, join } from 'path';
 import { removeTree } from '../src/shared/safe-remove.js';
@@ -116,5 +116,29 @@ describe('context writers refuse repository symlinks', () => {
     expect(output + error).toMatch(/symlink/i);
     expect(readFileSync(victim, 'utf8')).toBe('keep this');
     expect(() => readFileSync(join(outside, 'rules/memindex-context.md'))).toThrow();
+  });
+});
+
+describe('context writers keep ordinary repository files usable', () => {
+  it('writes through a link that stays in the workspace and keeps the link', () => {
+    const { workspace } = fixture();
+    const real = join(workspace, 'CLAUDE.md');
+    writeFileSync(real, '# Project\n');
+    symlinkSync('CLAUDE.md', join(workspace, 'WARP.md'));
+    injectContextIntoMarkdownFile(join(workspace, 'WARP.md'), 'context');
+    expect(lstatSync(join(workspace, 'WARP.md')).isSymbolicLink()).toBe(true);
+    expect(readFileSync(real, 'utf8')).toContain('context');
+  });
+
+  it('keeps an existing file mode and gives a new file 0644', () => {
+    const { workspace } = fixture();
+    const existing = join(workspace, 'WARP.md');
+    writeFileSync(existing, '# Project\n');
+    chmodSync(existing, 0o664);
+    injectContextIntoMarkdownFile(existing, 'context');
+    expect(statSync(existing).mode & 0o777).toBe(0o664);
+    const fresh = join(workspace, '.github/copilot-instructions.md');
+    injectContextIntoMarkdownFile(fresh, 'context', undefined, workspace);
+    expect(statSync(fresh).mode & 0o777).toBe(0o644);
   });
 });
