@@ -1775,7 +1775,7 @@ In `remote` mode, `chroma-mcp` connects to a Chroma server over HTTP:
 ... chroma-mcp --client-type http --host <MEMINDEX_CHROMA_HOST> --port <MEMINDEX_CHROMA_PORT> --ssl <true|false>
 ```
 
-The worker adds `--tenant` only when the tenant is not `default_tenant`. It adds `--database` only when the database is not `default_database`. It adds `--api-key` only when a key is set.
+The worker adds `--tenant` only when the tenant is not `default_tenant`. It adds `--database` only when the database is not `default_database`. When a key is set, the worker passes it through the child process environment as `CHROMA_API_KEY`, keeping it out of command arguments and startup logs.
 
 `MEMINDEX_PYTHON_VERSION` (default `3.13`) sets the `--python` value.
 
@@ -1848,7 +1848,7 @@ All settings are text values in `settings.json`. An environment variable with th
 | `MEMINDEX_MEMORY_SEARCH_HOOK_ENABLED` | `true` | `false` turns off the search on native memory reads. |
 | `MEMINDEX_MEMORY_INSTRUCTIONS_ENABLED` | `true` | `false` removes the memory instruction block from SessionStart. |
 
-**WARNING:** `MEMINDEX_CHROMA_API_KEY` is a secret. In remote mode the worker passes it to `chroma-mcp` as a command-line argument.
+`MEMINDEX_CHROMA_API_KEY` is a secret. In remote mode the worker passes it to `chroma-mcp` through `CHROMA_API_KEY` in the child environment.
 
 **NOTE:** A change to `MEMINDEX_CHROMA_EMBEDDING_FUNCTION` applies to a new collection only. The code does not change the embedding function of an existing collection (`src/services/sync/ChromaSync.ts`).
 
@@ -2664,7 +2664,9 @@ Redaction runs inside `stripTags` in `src/utils/tag-stripping.ts`. Every capture
 | Session start | Prompt | Before the prompt is stored | `src/services/worker/http/routes/SessionRoutes.ts`, `src/services/sqlite/prompt-storage.ts` |
 | Transcript import | Imported prompt text | Before storage | `src/services/transcripts/claude-code-import.ts` |
 | Server runtime event storage (SQLite) | Event `payload`, every string at any depth | At the one write all ingest paths use | `src/storage/sqlite/agent-events.ts` |
-| Logs | Tool name and input summary | Before the log line is written | `src/cli/handlers/observation.ts`, `src/services/worker/SessionManager.ts`, `src/services/worker/http/middleware.ts` |
+| Logs | Every formatted log line, including context and errors | Always, using the built-in secret patterns independently of storage redaction settings | `src/utils/logger.ts`, `src/utils/redaction.ts` |
+
+Tool capture logs include the tool name without the raw command, URL, or payload. Oversized prompt warnings include the length without a prompt preview. The data and logs directories use owner-only permissions (0700); daily logs, hook-spool entries, and context-cache files use 0600. Log masking always uses all built-in patterns and retains custom patterns when memory redaction is enabled. Disabling a built-in pattern for storage does not disable it in logs.
 
 **CAUTION:** Server runtime session and event `metadata` gets tag removal only. Redaction does not run on `metadata`. Source: `src/storage/sqlite/server-sessions.ts`.
 
@@ -2876,6 +2878,8 @@ With no match, it returns `No matching symbols or files found.`
 **`smart_outline`** returns the outline of one file. A code file starts with `📁 <path> (<language>, <n> lines)`. It lists up to 10 import lines, then `... +<n> more`. Each symbol shows its icon, name, `[exported]` when exported, its line range and its signature. A Markdown file starts with `📄` and lists headings, code blocks, front matter and link references with line numbers. If the file has no symbols, the tool returns `Could not parse <file_path>. File may use an unsupported language or be empty.`
 
 **`smart_unfold`** returns the source of one symbol. The text starts with `// 📍 <path> L<start>-<end>`. Comment, decorator and blank lines directly above the symbol are included. A Markdown section starts with `<!-- 📍 <path> L<start>-<end> -->` and runs to the next heading of the same or a higher level.
+
+`smart_outline` and `smart_unfold` accept files up to 512 KiB, matching the search limit. Larger files return `Source file exceeds 512 KiB; read it directly instead.` before parsing. Source reads stop after 524,289 bytes, even if a file grows while it is being read.
 
 | Condition | Result of `smart_unfold` |
 |---|---|

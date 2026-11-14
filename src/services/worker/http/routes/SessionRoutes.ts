@@ -637,8 +637,7 @@ export class SessionRoutes extends BaseRouteHandler {
         project,
         contentSessionId,
         promptByteLength,
-        maxBytes: MAX_USER_PROMPT_BYTES,
-        preview: stripMemoryTags(prompt).slice(0, 200)
+        maxBytes: MAX_USER_PROMPT_BYTES
       });
       const buf = Buffer.from(prompt, 'utf8');
       let end = MAX_USER_PROMPT_BYTES;

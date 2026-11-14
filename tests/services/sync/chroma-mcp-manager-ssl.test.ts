@@ -29,8 +29,9 @@ const savedSettingEnv = Object.fromEntries(settingCases.map(([key]) => [key, pro
 const savedUvCacheDir = process.env.UV_CACHE_DIR;
 
 let currentSettings: Record<string, string> = {};
+const loggedInfo: unknown[][] = [];
 
-let capturedTransportOpts: { command: string; args: string[] } | null = null;
+let capturedTransportOpts: { command: string; args: string[]; env: Record<string, string> } | null = null;
 
 class FakeChildProcess extends EventEmitter {
   pid = 200_000;
@@ -55,8 +56,8 @@ mock.module('@modelcontextprotocol/sdk/client/stdio.js', () => ({
   StdioClientTransport: class FakeTransport {
     onclose: (() => void) | null = null;
     stderr = new PassThrough();
-    constructor(opts: { command: string; args: string[] }) {
-      capturedTransportOpts = { command: opts.command, args: opts.args };
+    constructor(opts: { command: string; args: string[]; env: Record<string, string> }) {
+      capturedTransportOpts = { command: opts.command, args: opts.args, env: opts.env };
     }
     async close() {}
   },
@@ -95,7 +96,7 @@ mock.module('../../../src/shared/paths.js', () => ({
 
 mock.module('../../../src/utils/logger.js', () => ({
   logger: {
-    info: () => {},
+    info: (...args: unknown[]) => { loggedInfo.push(args); },
     debug: () => {},
     warn: () => {},
     error: () => {},
@@ -174,10 +175,26 @@ async function assertSslFlag(sslSetting: string | undefined, expectedValue: stri
 let mgr: ChromaMcpManager;
 
 describe('ChromaMcpManager SSL flag regression (#1286)', () => {
+  it('keeps a remote API key out of argv and passes it through the child environment (AMEM-247 F27)', async () => {
+    currentSettings = { MEMINDEX_CHROMA_MODE: 'remote', MEMINDEX_CHROMA_API_KEY: 'chroma-test-credential' };
+    await mgr.callTool('chroma_list_collections', {});
+    expect(capturedTransportOpts!.args).not.toContain('--api-key');
+    expect(capturedTransportOpts!.args.join(' ')).not.toContain('chroma-test-credential');
+    expect(capturedTransportOpts!.env.CHROMA_API_KEY).toBe('chroma-test-credential');
+  });
+
+  it('keeps the remote API key out of connection log context (AMEM-247 F25)', async () => {
+    currentSettings = { MEMINDEX_CHROMA_MODE: 'remote', MEMINDEX_CHROMA_API_KEY: 'chroma-test-credential' };
+    await mgr.callTool('chroma_list_collections', {});
+    expect(loggedInfo.some(args => args[1] === 'Connecting to chroma-mcp via MCP stdio')).toBe(true);
+    expect(JSON.stringify(loggedInfo)).not.toContain('chroma-test-credential');
+  });
+
   beforeEach(async () => {
     await ChromaMcpManager.reset();
     capturedTransportOpts = null;
     currentSettings = {};
+    loggedInfo.length = 0;
     for (const [key] of settingCases) delete process.env[key];
     process.env.UV_CACHE_DIR = join(fixtureRoot, 'uv-cache');
     ChromaMcpManager.setUvxAvailabilityProbeForTesting(() => true);

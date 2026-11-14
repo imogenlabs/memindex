@@ -428,7 +428,7 @@ Search by meaning runs inside the worker. It needs no Python, no `uv` and no `ch
 4. MemIndex caches the configuration for 5 seconds.
 5. When the settings file is unreadable, redaction stays on if it was requested, unless the environment sets `MEMINDEX_REDACT_ENABLED` to `false`.
 
-**Security**: log lines also pass a redaction step.
+**Security**: log lines always use the built-in secret patterns, even when memory redaction is off or individual storage patterns are disabled. Enabled custom patterns also apply to logs.
 **Related**: [features.md](features.md).
 
 ## 14. Telemetry settings

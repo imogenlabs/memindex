@@ -1,10 +1,11 @@
 
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'fs';
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { paths } from '../shared/paths.js';
 import { emitDiagnostic } from '../shared/hook-io.js';
 import { readJsonFileWithBom } from '../shared/atomic-json.js';
 import { settingsTarget } from '../shared/settings-document.js';
+import { redactForLog } from './redaction.js';
 
 export enum LogLevel {
   DEBUG = 0,
@@ -92,11 +93,14 @@ class Logger {
     try {
       const logsDir = paths.logsDir();
 
-      if (!existsSync(logsDir)) {
-        mkdirSync(logsDir, { recursive: true });
-      }
+      mkdirSync(paths.dataDir(), { recursive: true, mode: 0o700 });
+      chmodSync(paths.dataDir(), 0o700);
+      mkdirSync(logsDir, { recursive: true, mode: 0o700 });
+      chmodSync(logsDir, 0o700);
 
       this.logFilePath = join(logsDir, `memindex-${date}.log`);
+      appendFileSync(this.logFilePath, '', { mode: 0o600 });
+      chmodSync(this.logFilePath, 0o600);
       this.logFileInitialized = true;
     } catch (error: unknown) {
       if (firstAttemptToday) {
@@ -309,11 +313,11 @@ class Logger {
       }
     }
 
-    const logLine = `[${timestamp}] [${levelStr}] [${componentStr}] ${correlationStr}${message}${contextStr}${dataStr}`;
+    const logLine = redactForLog(`[${timestamp}] [${levelStr}] [${componentStr}] ${correlationStr}${message}${contextStr}${dataStr}`);
 
     if (this.logFilePath) {
       try {
-        appendFileSync(this.logFilePath, logLine + '\n', 'utf8');
+        appendFileSync(this.logFilePath, logLine + '\n', { encoding: 'utf8', mode: 0o600 });
       } catch (error: unknown) {
         const err = error instanceof Error ? error : new Error(String(error));
         emitDiagnostic(`[LOGGER] Failed to write to log file: ${err.message}\n${err.stack ?? ''}\n`);

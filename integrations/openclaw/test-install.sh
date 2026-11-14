@@ -1452,7 +1452,8 @@ test_provider_flag_gemini_with_api_key() {
     tmp=$(mktemp)
     sed "$ d" "'"${INSTALL_SCRIPT}"'" > "$tmp"
     echo "main() { :; }" >> "$tmp"
-    set -- "--provider=gemini" "--api-key=test-key-123"
+    export MEMINDEX_GEMINI_API_KEY="test-key-123"
+    set -- "--provider=gemini"
     source "$tmp"
     rm -f "$tmp"
     setup_ai_provider >/dev/null 2>&1
@@ -1461,7 +1462,7 @@ test_provider_flag_gemini_with_api_key() {
   ' 2>/dev/null)" || true
 
   assert_contains "$result" "PROVIDER=gemini" "--provider=gemini sets AI_PROVIDER to gemini"
-  assert_contains "$result" "KEY=test-key-123" "--api-key=test-key-123 sets API key"
+  assert_contains "$result" "KEY=test-key-123" "MEMINDEX_GEMINI_API_KEY sets API key"
 }
 
 test_provider_flag_gemini_with_api_key
@@ -1474,16 +1475,18 @@ test_provider_flag_openrouter() {
     tmp=$(mktemp)
     sed "$ d" "'"${INSTALL_SCRIPT}"'" > "$tmp"
     echo "main() { :; }" >> "$tmp"
-    set -- "--provider=openrouter" "--api-key=sk-or-test"
+    keyfile=$(mktemp)
+    printf "%s" "sk-or-test" > "$keyfile"
+    set -- "--provider=openrouter" "--api-key-file=$keyfile"
     source "$tmp"
-    rm -f "$tmp"
+    rm -f "$tmp" "$keyfile"
     setup_ai_provider >/dev/null 2>&1
     echo "PROVIDER=$AI_PROVIDER"
     echo "KEY=$AI_PROVIDER_API_KEY"
   ' 2>/dev/null)" || true
 
   assert_contains "$result" "PROVIDER=openrouter" "--provider=openrouter sets AI_PROVIDER"
-  assert_contains "$result" "KEY=sk-or-test" "--api-key sets API key for openrouter"
+  assert_contains "$result" "KEY=sk-or-test" "--api-key-file sets API key for openrouter"
 }
 
 test_provider_flag_openrouter
@@ -1541,7 +1544,8 @@ test_non_interactive_with_provider() {
     tmp=$(mktemp)
     sed "$ d" "'"${INSTALL_SCRIPT}"'" > "$tmp"
     echo "main() { :; }" >> "$tmp"
-    set -- "--non-interactive" "--provider=gemini" "--api-key=my-key"
+    export MEMINDEX_GEMINI_API_KEY="my-key"
+    set -- "--non-interactive" "--provider=gemini"
     source "$tmp"
     rm -f "$tmp"
     setup_ai_provider >/dev/null 2>&1
@@ -1551,7 +1555,7 @@ test_non_interactive_with_provider() {
   ' 2>/dev/null)" || true
 
   assert_contains "$result" "PROVIDER=gemini" "--non-interactive + --provider: provider set correctly"
-  assert_contains "$result" "KEY=my-key" "--non-interactive + --api-key: key set correctly"
+  assert_contains "$result" "KEY=my-key" "--non-interactive + provider environment: key set correctly"
   assert_contains "$result" "NON_INTERACTIVE=true" "--non-interactive flag parsed alongside --provider"
 }
 
@@ -1613,7 +1617,8 @@ test_write_settings_via_provider_flag() {
     tmp=$(mktemp)
     sed "$ d" "'"${INSTALL_SCRIPT}"'" > "$tmp"
     echo "main() { :; }" >> "$tmp"
-    set -- "--provider=gemini" "--api-key=test-end-to-end-key"
+    export MEMINDEX_GEMINI_API_KEY="test-end-to-end-key"
+    set -- "--provider=gemini"
     source "$tmp"
     rm -f "$tmp"
     setup_ai_provider >/dev/null 2>&1
@@ -1669,9 +1674,11 @@ test_upgrade_flag_with_provider() {
     tmp=$(mktemp)
     sed "$ d" "'"${INSTALL_SCRIPT}"'" > "$tmp"
     echo "main() { :; }" >> "$tmp"
-    set -- "--upgrade" "--provider=gemini" "--api-key=upgrade-key"
+    keyfile=$(mktemp)
+    printf "%s" "upgrade-key" > "$keyfile"
+    set -- "--upgrade" "--provider=gemini" "--api-key-file" "$keyfile"
     source "$tmp"
-    rm -f "$tmp"
+    rm -f "$tmp" "$keyfile"
     echo "UPGRADE=$UPGRADE_MODE"
     echo "PROVIDER=$CLI_PROVIDER"
     echo "KEY=$CLI_API_KEY"
@@ -1679,7 +1686,7 @@ test_upgrade_flag_with_provider() {
 
   assert_contains "$result" "UPGRADE=true" "--upgrade + --provider: upgrade flag parsed"
   assert_contains "$result" "PROVIDER=gemini" "--upgrade + --provider: provider flag parsed"
-  assert_contains "$result" "KEY=upgrade-key" "--upgrade + --api-key: API key parsed"
+  assert_contains "$result" "KEY=upgrade-key" "--upgrade + --api-key-file: API key parsed"
 }
 
 test_upgrade_flag_with_provider
@@ -1930,14 +1937,14 @@ test_install_sh_points_only_at_memindex
 test_install_sh_documents_all_flags() {
   local missing_flags=()
 
-  for flag in "--non-interactive" "--upgrade" "--provider" "--api-key"; do
+  for flag in "--non-interactive" "--upgrade" "--provider" "--api-key-file"; do
     if ! grep -Fq -- "$flag" "$INSTALL_SCRIPT"; then
       missing_flags+=("$flag")
     fi
   done
 
   if [[ ${#missing_flags[@]} -eq 0 ]]; then
-    test_pass "install.sh documents all CLI flags (--non-interactive, --upgrade, --provider, --api-key)"
+    test_pass "install.sh documents all CLI flags (--non-interactive, --upgrade, --provider, --api-key-file)"
   else
     test_fail "install.sh missing documentation for flags: ${missing_flags[*]}"
   fi

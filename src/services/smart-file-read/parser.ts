@@ -534,7 +534,7 @@ const LANGUAGE_CONTAINER_KINDS: Partial<Record<string, ReadonlySet<CodeSymbol["k
   haskell: new Set(["function"]),
 };
 
-function extractSignatureFromLines(lines: string[], startRow: number, endRow: number, maxLen: number = 200, startCol: number = 0): string {
+export function extractSignatureFromLines(lines: string[], startRow: number, endRow: number, maxLen: number = 200, startCol: number = 0): string {
   const firstLine = Buffer.from(lines[startRow] || "").subarray(startCol).toString();
   let sig = firstLine;
 
@@ -546,7 +546,9 @@ function extractSignatureFromLines(lines: string[], startRow: number, endRow: nu
     }
   }
 
-  sig = sig.replace(/\s*[{:]\s*$/, "").trim();
+  sig = sig.trimEnd();
+  if (sig.endsWith("{") || sig.endsWith(":")) sig = sig.slice(0, -1);
+  sig = sig.trim();
   if (sig.length > maxLen) sig = sig.slice(0, maxLen - 3) + "...";
   return sig;
 }

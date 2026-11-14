@@ -116,7 +116,7 @@ export function writeContextCache(keys: ContextCacheKeys, body: string, rendered
     placeholderNonce: CONTEXT_PLACEHOLDER_NONCE,
     freshness: freshness ?? currentContextFreshness(keys.projects),
   };
-  writeJsonFileAtomic(contextCacheFilePath(keys), file);
+  writeJsonFileAtomic(contextCacheFilePath(keys), file, { mode: 0o600 });
 }
 
 export function removeContextCache(keys: ContextCacheKeys): void {

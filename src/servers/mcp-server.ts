@@ -21,7 +21,7 @@ import { searchCodebase, formatSearchResults } from '../services/smart-file-read
 import { parseFile, formatFoldedView, unfoldSymbol, formatAvailableSymbols } from '../services/smart-file-read/parser.js';
 import { isTreeSitterCliAvailable } from '../services/smart-file-read/tree-sitter-bin-path.js';
 import { resolveWithinWorkspace } from '../services/smart-file-read/workspace-path.js';
-import { readFile } from 'node:fs/promises';
+import { readSourceFile } from '../services/smart-file-read/read-source.js';
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { homedir } from 'node:os';
@@ -978,7 +978,7 @@ Optional mem_search guided mode provides the same disclosure order with continua
     handler: async (args: any) => {
       if (!isTreeSitterCliAvailable()) return treeSitterUnavailableResult('smart_unfold');
       const filePath = await resolveWithinWorkspace(args.file_path);
-      const content = await readFile(filePath, 'utf-8');
+      const content = await readSourceFile(filePath);
       const unfolded = unfoldSymbol(content, filePath, args.symbol_name);
       if (unfolded) {
         return {
@@ -1020,7 +1020,7 @@ Optional mem_search guided mode provides the same disclosure order with continua
     handler: async (args: any) => {
       if (!isTreeSitterCliAvailable()) return treeSitterUnavailableResult('smart_outline');
       const filePath = await resolveWithinWorkspace(args.file_path);
-      const content = await readFile(filePath, 'utf-8');
+      const content = await readSourceFile(filePath);
       const parsed = parseFile(content, filePath);
       if (parsed.symbols.length > 0) {
         return {

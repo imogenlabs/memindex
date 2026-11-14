@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import type { Server } from 'node:http';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import express from 'express';
@@ -9,6 +9,7 @@ import { SessionStore } from '../../../../src/services/sqlite/SessionStore.js';
 import { SessionRoutes } from '../../../../src/services/worker/http/routes/SessionRoutes.js';
 import { logger } from '../../../../src/utils/logger.js';
 import { getProjectContext } from '../../../../src/utils/project-name.js';
+import { removeTree } from '../../../../src/shared/safe-remove.js';
 
 let server: Server | undefined;
 let store: SessionStore | undefined;
@@ -38,7 +39,7 @@ beforeEach(async () => {
   );
 
   const app = express();
-  app.use(express.json());
+  app.use(express.json({ limit: '1mb' }));
   routes.setupRoutes(app);
 
   await new Promise<void>((resolve, reject) => {
@@ -118,7 +119,7 @@ describe('session-init keys a checkout-only host with the shared resolver (#3803
   let fixtureRoot: string | undefined;
 
   afterEach(() => {
-    if (fixtureRoot) rmSync(fixtureRoot, { recursive: true, force: true });
+    if (fixtureRoot) removeTree(fixtureRoot, tmpdir());
     fixtureRoot = undefined;
   });
 
@@ -180,5 +181,18 @@ describe('session-init keys a checkout-only host with the shared resolver (#3803
     } finally {
       delete process.env.MEMINDEX_EXCLUDED_PROJECTS;
     }
+  });
+});
+
+
+describe('session-init oversized prompt logging (AMEM-247 F30)', () => {
+  it('logs only sizes and session identity when a prompt exceeds the limit', async () => {
+    const response = await postInit({ contentSessionId: 'oversized-private', project: 'acme',
+      prompt: '<private>private-message</private>' + ' '.repeat(300000) });
+    expect(response.status).toBe(200);
+    const warning = loggerSpies[2].mock.calls.find(call => call[1].includes('oversized prompt'));
+    expect(warning).toBeDefined();
+    expect(warning![2].promptByteLength).toBeGreaterThan(256 * 1024);
+    expect(warning![2]).not.toHaveProperty('preview');
   });
 });

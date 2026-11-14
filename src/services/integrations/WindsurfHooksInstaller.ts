@@ -2,7 +2,7 @@ import { isMemIndexSourcePath } from '../../utils/repository-context-guard.js';
 
 import path from 'path';
 import { homedir } from 'os';
-import { existsSync, readFileSync, writeFileSync, unlinkSync, mkdirSync, renameSync } from 'fs';
+import { existsSync, readFileSync, writeFileSync, unlinkSync, mkdirSync } from 'fs';
 import { logger } from '../../utils/logger.js';
 import { getProjectContext } from '../../utils/project-name.js';
 import { formatHostForUrl, getWorkerHost, getWorkerPort } from '../../shared/worker-utils.js';
@@ -10,6 +10,7 @@ import { parseJsonWithBom } from '../../shared/atomic-json.js';
 import { verifiedWorkerAuth, WorkerIdentityError } from '../../shared/worker-auth.js';
 import { DATA_DIR } from '../../shared/paths.js';
 import { getBunAbsolutePath as findBunPath, getWorkerServiceAbsolutePath as findWorkerServicePath } from './install-paths.js';
+import { writeContextFileSafely } from '../../utils/safe-context-file.js';
 
 interface WindsurfHookEntry {
   command: string;
@@ -86,10 +87,6 @@ export function writeWindsurfContextFile(workspacePath: string, context: string)
   if (isMemIndexSourcePath(workspacePath)) return;
   const rulesDir = path.join(workspacePath, '.windsurf', 'rules');
   const rulesFile = path.join(rulesDir, 'memindex-context.md');
-  const tempFile = `${rulesFile}.tmp`;
-
-  mkdirSync(rulesDir, { recursive: true });
-
   let content = `# Memory Context from Past Sessions
 
 The following context is from memindex, a persistent memory system that tracks your coding sessions.
@@ -105,8 +102,7 @@ ${context}
       '\n\n*[Truncated — use MCP search for full history]*\n';
   }
 
-  writeFileSync(tempFile, content);
-  renameSync(tempFile, rulesFile);
+  writeContextFileSafely(rulesFile, content, workspacePath);
 }
 
 function buildHookCommand(bunPath: string, workerServicePath: string, eventName: string): string {
@@ -248,7 +244,6 @@ async function setupWindsurfProjectContext(workspaceRoot: string): Promise<void>
 
   if (!contextGenerated && !isMemIndexSourcePath(workspaceRoot)) {
     const rulesDir = path.join(workspaceRoot, '.windsurf', 'rules');
-    mkdirSync(rulesDir, { recursive: true });
     const rulesFile = path.join(rulesDir, 'memindex-context.md');
     const placeholderContent = `# Memory Context from Past Sessions
 
@@ -256,7 +251,7 @@ async function setupWindsurfProjectContext(workspaceRoot: string): Promise<void>
 
 Use memindex's MCP search tools for manual memory queries.
 `;
-    writeFileSync(rulesFile, placeholderContent);
+    writeContextFileSafely(rulesFile, placeholderContent, workspaceRoot);
     console.log(`  Created placeholder context file (will populate after first session)`);
   }
 

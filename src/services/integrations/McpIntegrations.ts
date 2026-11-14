@@ -96,7 +96,7 @@ function writeMcpConfigAndContext(
   config.afterWrite?.();
 
   if (contextPath) {
-    injectContextIntoMarkdownFile(contextPath, PLACEHOLDER_CONTEXT);
+    injectContextIntoMarkdownFile(contextPath, PLACEHOLDER_CONTEXT, undefined, process.cwd());
     console.log(`  Context placeholder written to: ${contextPath}`);
   }
 
