@@ -1,6 +1,8 @@
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'fs';
+import { closeSync, existsSync, fstatSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync } from 'fs';
 import path from 'path';
 import { gitRun, isGitTimeout, gitRunSync } from '../utils/git-run.js';
+import { SettingsDefaultsManager } from './SettingsDefaultsManager.js';
+import { USER_SETTINGS_PATH } from './paths.js';
 
 export const BRANCH_NAME_MAX_LENGTH = 255;
 
@@ -10,7 +12,7 @@ const BRANCH_GIT_TIMEOUT_MS = 1_000;
 const MAX_PARENT_WALK = 64;
 const HEAD_REF_PREFIX = 'ref: refs/heads/';
 const FULL_SHA = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
-const SHORT_SHA_LENGTH = 7;
+const REFLOG_TAIL_BYTES = 8_192;
 
 const branchCache = new Map<string, { at: number; branch: string | null }>();
 
@@ -48,13 +50,11 @@ function gitDirFor(dir: string): string | null {
 export function parseHeadFile(content: string): string | null | undefined {
   const head = content.trim();
   if (head.startsWith(HEAD_REF_PREFIX)) return cleanBranch(head.slice(HEAD_REF_PREFIX.length));
-  if (FULL_SHA.test(head)) return head.slice(0, SHORT_SHA_LENGTH);
+  if (FULL_SHA.test(head)) return null;
   return undefined;
 }
 
-function branchFromHeadFile(cwd: string): string | null | undefined {
-  const gitDir = gitDirFor(cwd);
-  if (!gitDir) return null;
+function branchFromHeadFile(gitDir: string): string | null | undefined {
   try {
     return parseHeadFile(readFileSync(path.join(gitDir, 'HEAD'), 'utf8'));
   } catch {
@@ -65,35 +65,60 @@ function branchFromHeadFile(cwd: string): string | null | undefined {
 function branchFromGit(cwd: string): string | null {
   const named = gitRunSync(cwd, ['rev-parse', '--abbrev-ref', 'HEAD'], BRANCH_GIT_TIMEOUT_MS);
   if (named.status !== 0 || !named.stdout) return null;
-  if (named.stdout !== 'HEAD') return cleanBranch(named.stdout);
-  const detached = gitRunSync(cwd, ['rev-parse', '--short', 'HEAD'], BRANCH_GIT_TIMEOUT_MS);
-  return detached.status === 0 ? cleanBranch(detached.stdout) : null;
+  return named.stdout === 'HEAD' ? null : cleanBranch(named.stdout);
 }
 
+function headActive(gitDir: string, now: number): boolean {
+  let fd: number | undefined;
+  try {
+    fd = openSync(path.join(gitDir, 'logs', 'HEAD'), 'r');
+    const size = fstatSync(fd).size;
+    const tail = Buffer.alloc(Math.min(size, REFLOG_TAIL_BYTES));
+    readSync(fd, tail, 0, tail.length, size - tail.length);
+    const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH, true, { readOnly: true });
+    const configured = Number(settings.MEMINDEX_BRANCH_ACTIVE_DAYS);
+    const days = Number.isSafeInteger(configured) && configured > 0 ? configured : 14;
+    for (const line of tail.toString('utf8').trimEnd().split('\n').reverse()) {
+      const timestamp = / (\d+) [+-]\d{4}(?:\t|$)/.exec(line);
+      if (!timestamp) return false;
+      const at = Number(timestamp[1]) * 1000;
+      if (at <= now) return now - at < days * 86_400_000;
+    }
+    return false;
+  } catch {
+    return false;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
+/** A named checkout with recent HEAD activity; detached or unproven checkouts have no branch. */
 export function currentBranch(cwd: string | null | undefined, now: number = Date.now()): string | null {
   if (!cwd || !path.isAbsolute(cwd)) return null;
-  const fromFile = branchFromHeadFile(cwd);
-  if (fromFile !== undefined) return fromFile;
+  const gitDir = gitDirFor(cwd);
+  if (!gitDir) return null;
+  const fromFile = branchFromHeadFile(gitDir);
+  if (fromFile !== undefined) return fromFile && headActive(gitDir, now) ? fromFile : null;
 
   const cached = branchCache.get(cwd);
-  if (cached && now - cached.at < BRANCH_CACHE_TTL_MS) return cached.branch;
+  if (cached && now - cached.at < BRANCH_CACHE_TTL_MS) return cached.branch && headActive(gitDir, now) ? cached.branch : null;
   const branch = branchFromGit(cwd);
   if (branchCache.size >= BRANCH_CACHE_MAX_ENTRIES) branchCache.clear();
   branchCache.set(cwd, { at: now, branch });
-  return branch;
+  return branch && headActive(gitDir, now) ? branch : null;
 }
 
 export interface BranchTransition {
   atEpochSeconds: number;
-  fromBranch: string;
-  toBranch: string;
+  fromBranch: string | null;
+  toBranch: string | null;
 }
 
 const CHECKOUT_SUBJECT = /^checkout: moving from (.+) to (.+)$/;
 const COMMIT_ID = /^[0-9a-f]{7,64}$/;
 
-function branchFromReflogName(name: string): string {
-  return COMMIT_ID.test(name) ? name.slice(0, SHORT_SHA_LENGTH) : name;
+function branchFromReflogName(name: string): string | null {
+  return COMMIT_ID.test(name) ? null : name;
 }
 const SELECTOR_EPOCH = /@\{(\d+)\}/;
 
@@ -141,14 +166,13 @@ export async function readHeadReflog(cwd: string): Promise<BranchTransition[] | 
  */
 export function branchAtEpochMs(transitions: BranchTransition[], epochMs: number, assumeInitial = false): string | null {
   const seconds = Math.floor(epochMs / 1000);
-  let found: string | null = null;
+  let found: string | null = assumeInitial && transitions.length > 0 ? transitions[0].fromBranch : null;
   for (const transition of transitions) {
     if (transition.atEpochSeconds > seconds) break;
     // The reflog has second precision: a note in the same second as a checkout could be on either side of it.
     if (transition.atEpochSeconds === seconds) return null;
     found = transition.toBranch;
   }
-  if (found === null && assumeInitial && transitions.length > 0) found = transitions[0].fromBranch;
   return cleanBranch(found);
 }
 
@@ -165,7 +189,10 @@ function headChangedAfter(cwd: string, epochMs: number): boolean {
 /** The branch checked out when something happened, which is not the current one if HEAD has moved since. */
 export async function branchAtTime(cwd: string | null | undefined, epochMs: number): Promise<string | null> {
   if (!cwd || !path.isAbsolute(cwd)) return null;
-  if (!headChangedAfter(cwd, epochMs)) return currentBranch(cwd);
+  // Judge the checkout as it was when the event happened, not when the note is processed.
+  if (!headChangedAfter(cwd, epochMs)) return currentBranch(cwd, epochMs);
+  const gitDir = gitDirFor(cwd);
+  if (!gitDir || !headActive(gitDir, epochMs)) return null;
   return branchAtEpochMs((await readHeadReflog(cwd)) ?? [], epochMs, true);
 }
 
