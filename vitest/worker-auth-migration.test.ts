@@ -10,16 +10,20 @@ const fixtureRoot = path.resolve('.scratch/auth-tests');
 let dataDir: string;
 let server: Server;
 let port: number;
-let received: { url?: string; secret?: string };
+let received: Array<{ url?: string; secret?: string }>;
+let stopped: number[];
+const stopByPid = (worker: { pid: number }) => { stopped.push(worker.pid); return true; };
+const oldWorker = () => ({ pid: 4242, port, startedAt: new Date().toISOString() });
 
 beforeEach(async () => {
   mkdirSync(fixtureRoot, { recursive: true });
   dataDir = mkdtempSync(path.join(fixtureRoot, 'migration-'));
   vi.stubEnv('MEMINDEX_DATA_DIR', dataDir);
   vi.stubEnv('MEMINDEX_WORKER_HOST', '127.0.0.1');
-  received = {};
+  received = [];
+  stopped = [];
   server = createServer((req, res) => {
-    received = { url: req.url, secret: req.headers['x-memindex-secret'] as string | undefined };
+    received.push({ url: req.url, secret: req.headers['x-memindex-secret'] as string | undefined });
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end('{}');
   });
@@ -33,29 +37,32 @@ afterEach(async () => {
 });
 
 describe('shutdown during the first secret upgrade', () => {
-  it.each(['stop', 'restart'] as const)('keeps native %s working before a secret exists, for the worker the PID file names', async reason => {
+  it.each(['stop', 'restart'] as const)('stops a worker from before the challenge by its PID for %s, and sends its port no secret', async reason => {
     expect(existsSync(path.join(dataDir, 'worker-secret'))).toBe(false);
-    expect(await httpShutdown(port, reason, () => ({ port }))).toBe(true);
-    expect(received.url).toBe(reason === 'restart' ? '/api/admin/shutdown?reason=restart' : '/api/admin/shutdown');
-    expect(received.secret).toBe(readWorkerSecret(dataDir));
+    expect(await httpShutdown(port, reason, oldWorker, stopByPid)).toBe(false);
+    expect(stopped).toEqual([4242]);
+    expect(received.every(request => request.url?.startsWith('/api/health?challenge=') && request.secret === undefined)).toBe(true);
   });
 
   it('sends no shutdown and no secret to a listener that neither the PID file names nor proves itself', async () => {
-    expect(await httpShutdown(port, 'stop', () => null)).toBe(false);
-    expect(received.url?.startsWith('/api/health?challenge=')).toBe(true);
-    expect(received.secret).toBeUndefined();
+    expect(await httpShutdown(port, 'stop', () => null, stopByPid)).toBe(false);
+    expect(stopped).toEqual([]);
+    expect(received.map(request => request.url?.startsWith('/api/health?challenge='))).toEqual([true]);
+    expect(received[0].secret).toBeUndefined();
   });
 
   it('lets the installer stop the old worker before overwriting its files', async () => {
     expect(existsSync(path.join(dataDir, 'worker-secret'))).toBe(false);
-    const result = await shutdownWorkerAndWait(port, 0, {
-      readOwnedWorker: () => ({ pid: 4242, port, startedAt: new Date().toISOString() }),
+    let alive = true;
+    const result = await shutdownWorkerAndWait(port, 1000, {
+      readOwnedWorker: oldWorker,
       readAnsweringWorkerPid: async () => null,
-      isOwnedWorkerAlive: () => false,
-      probePort: async () => 'refused',
+      isOwnedWorkerAlive: () => alive,
+      probePort: async () => alive ? 'open' : 'refused',
+      stopOwnedWorker: worker => { alive = false; return stopByPid(worker); },
     });
     expect(result).toEqual({ workerWasRunning: true, stopped: true });
-    expect(received.url).toBe('/api/admin/shutdown');
-    expect(received.secret).toBe(readWorkerSecret(dataDir));
+    expect(stopped).toEqual([4242]);
+    expect(received.some(request => request.url === '/api/admin/shutdown' || request.secret !== undefined)).toBe(false);
   });
 });

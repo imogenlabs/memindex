@@ -1,7 +1,7 @@
 import { createConnection } from 'node:net';
 import { isConnectionRefusedError } from '../../shared/connection-errors.js';
 import { getOrCreateWorkerSecret, verifyWorkerIdentity, withWorkerAuth } from '../../shared/worker-auth.js';
-import { readOwnedWorkerPidInfo, verifyWorkerPidFileOwnership, type PidInfo } from '../../supervisor/process-registry.js';
+import { readOwnedWorkerPidInfo, signalOwnedWorker, verifyWorkerPidFileOwnership, type PidInfo } from '../../supervisor/process-registry.js';
 
 export type ShutdownBlocker =
   | { kind: 'worker-still-running'; pid: number | null }
@@ -20,6 +20,7 @@ export interface ShutdownProbes {
   probePort: (port: number, timeoutMs: number) => Promise<PortProbeResult>;
   readAnsweringWorkerPid: (port: number, timeoutMs: number) => Promise<number | null>;
   provesIdentity?: (port: number, timeoutMs: number) => Promise<boolean>;
+  stopOwnedWorker?: (worker: PidInfo) => boolean;
 }
 
 const SHUTDOWN_REQUEST_TIMEOUT_MS = 5000;
@@ -59,6 +60,7 @@ export function workerOnPortProvesIdentity(port: number, timeoutMs: number): Pro
 
 const DEFAULT_PROBES: ShutdownProbes = {
   provesIdentity: workerOnPortProvesIdentity,
+  stopOwnedWorker: signalOwnedWorker,
   readOwnedWorker: () => readOwnedWorkerPidInfo(),
   isOwnedWorkerAlive: (worker) => verifyWorkerPidFileOwnership(worker),
   probePort: probeLoopbackPort,
@@ -80,21 +82,24 @@ export async function shutdownWorkerAndWait(
 
   let shutdownAccepted = false;
   const provesIdentity = probes.provesIdentity ?? workerOnPortProvesIdentity;
+  const stopOwnedWorker = probes.stopOwnedWorker ?? signalOwnedWorker;
   try {
     getOrCreateWorkerSecret();
-    if (!ownedWorker && !(await provesIdentity(portNumber, HEALTH_PID_TIMEOUT_MS))) {
+    if (await provesIdentity(portNumber, HEALTH_PID_TIMEOUT_MS)) {
+      const response = await fetch(`http://127.0.0.1:${portNumber}/api/admin/shutdown`, withWorkerAuth({
+        method: 'POST',
+        signal: AbortSignal.timeout(SHUTDOWN_REQUEST_TIMEOUT_MS),
+      }));
+      if (!response.ok) {
+        return ownedWorker
+          ? { workerWasRunning: true, stopped: false, blocker: { kind: 'worker-still-running', pid: ownedWorker.pid } }
+          : { workerWasRunning: false, stopped: false, blocker: { kind: 'port-held-by-other-process' } };
+      }
+      shutdownAccepted = true;
+    } else if (!ownedWorker || !stopOwnedWorker(ownedWorker)) {
+      // An unproven listener gets nothing. Our own worker from before 1.4.2 cannot prove itself, so it was signalled instead.
       throw Object.assign(new Error('The listener on the worker port did not prove it is this install\'s worker'), { code: 'EUNVERIFIED' });
     }
-    const response = await fetch(`http://127.0.0.1:${portNumber}/api/admin/shutdown`, withWorkerAuth({
-      method: 'POST',
-      signal: AbortSignal.timeout(SHUTDOWN_REQUEST_TIMEOUT_MS),
-    }));
-    if (!response.ok) {
-      return ownedWorker
-        ? { workerWasRunning: true, stopped: false, blocker: { kind: 'worker-still-running', pid: ownedWorker.pid } }
-        : { workerWasRunning: false, stopped: false, blocker: { kind: 'port-held-by-other-process' } };
-    }
-    shutdownAccepted = true;
   } catch (error) {
     if (isConnectionRefusedError(error)) return { workerWasRunning: false, stopped: true };
   }

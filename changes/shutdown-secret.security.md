@@ -1,0 +1,1 @@
+Stopping or upgrading MemIndex no longer sends the worker secret to a program that has taken over the worker's port. A worker that cannot prove it is yours is stopped directly instead, so upgrades from older versions still stop the old worker cleanly.

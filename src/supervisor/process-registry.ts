@@ -140,6 +140,17 @@ export function readOwnedWorkerPidInfo(pidFilePath: string = paths.workerPid()):
   return pidInfo !== null && verifyWorkerPidFileOwnership(pidInfo) ? pidInfo : null;
 }
 
+// Stops the worker the PID file names by signal, so nothing is sent to whatever answers on its port.
+export function signalOwnedWorker(info: PidInfo): boolean {
+  if (!verifyWorkerPidFileOwnership(info)) return false;
+  try {
+    process.kill(info.pid, 'SIGTERM');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export class ProcessRegistry {
   private readonly registryPath: string;
   private readonly entries = new Map<string, ManagedProcessInfo>();

@@ -11,6 +11,7 @@ const secret = getOrCreateWorkerSecret();
 let ours = false;
 let owned = true;
 let received: Array<{ path: string; secret: string | null }>;
+let signalled: number[] = [];
 
 afterEach(() => {
   globalThis.fetch = originalFetch;
@@ -33,12 +34,16 @@ function listener() {
 
 for (const command of ['worker stop/restart', 'installer/uninstaller']) describe(command, () => {
   async function stop() {
-    if (command === 'worker stop/restart') return httpShutdown(port);
+    signalled = [];
+    const ownedWorker = () => owned ? { pid: process.pid, port, startedAt: 'fixture' } : null;
+    const stopOwnedWorker = (worker: { pid: number }) => { signalled.push(worker.pid); return true; };
+    if (command === 'worker stop/restart') return httpShutdown(port, 'stop', ownedWorker, stopOwnedWorker);
     return shutdownWorkerAndWait(port, 0, {
-      readOwnedWorker: () => owned ? { pid: process.pid, port, startedAt: 'fixture' } : null,
+      readOwnedWorker: ownedWorker,
       isOwnedWorkerAlive: () => false,
       probePort: async () => 'open',
       readAnsweringWorkerPid: async () => null,
+      stopOwnedWorker,
     });
   }
 
@@ -60,5 +65,24 @@ for (const command of ['worker stop/restart', 'installer/uninstaller']) describe
     await stop();
     expect(received).toContainEqual({ path: '/api/admin/shutdown', secret });
     expect(received[0]).toEqual({ path: '/api/health', secret: null });
+  });
+
+  it('sends no secret to a listener that took the port from our own worker, and stops our worker by its PID', async () => {
+    owned = true;
+    ours = false;
+    listener();
+    await stop();
+    expect(received.length).toBeGreaterThan(0);
+    expect(received.every(request => request.path === '/api/health' && request.secret === null)).toBe(true);
+    expect(signalled).toEqual([process.pid]);
+  });
+
+  it('shuts our own worker down over HTTP when it answers the challenge, without signalling it', async () => {
+    owned = true;
+    ours = true;
+    listener();
+    await stop();
+    expect(received).toContainEqual({ path: '/api/admin/shutdown', secret });
+    expect(signalled).toEqual([]);
   });
 });
