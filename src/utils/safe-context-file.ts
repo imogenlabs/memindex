@@ -49,7 +49,8 @@ export function writeContextFileSafely(filePath: string, content: string, rootDi
   prepareContextDirectory(filePath, rootDirectory);
   // Write through an in-workspace link to its target, so the user's link survives.
   let destination = filePath;
-  let mode = 0o644;
+  // New files follow the user's umask, as a plain write would; existing files keep their mode.
+  let mode = 0o666 & ~process.umask();
   try {
     destination = realpathSync(filePath);
     mode = statSync(destination).mode & 0o777;

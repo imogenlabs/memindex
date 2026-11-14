@@ -130,7 +130,7 @@ describe('context writers keep ordinary repository files usable', () => {
     expect(readFileSync(real, 'utf8')).toContain('context');
   });
 
-  it('keeps an existing file mode and gives a new file 0644', () => {
+  it('keeps an existing file mode and gives a new file the umask default', () => {
     const { workspace } = fixture();
     const existing = join(workspace, 'WARP.md');
     writeFileSync(existing, '# Project\n');
@@ -139,6 +139,14 @@ describe('context writers keep ordinary repository files usable', () => {
     expect(statSync(existing).mode & 0o777).toBe(0o664);
     const fresh = join(workspace, '.github/copilot-instructions.md');
     injectContextIntoMarkdownFile(fresh, 'context', undefined, workspace);
-    expect(statSync(fresh).mode & 0o777).toBe(0o644);
+    expect(statSync(fresh).mode & 0o777).toBe(0o666 & ~process.umask());
+    const previous = process.umask(0o077);
+    try {
+      const strict = join(workspace, 'AGENTS.md');
+      injectContextIntoMarkdownFile(strict, 'context');
+      expect(statSync(strict).mode & 0o777).toBe(0o600);
+    } finally {
+      process.umask(previous);
+    }
   });
 });
