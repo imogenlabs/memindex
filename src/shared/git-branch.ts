@@ -189,10 +189,10 @@ function headChangedAfter(cwd: string, epochMs: number): boolean {
 /** The branch checked out when something happened, which is not the current one if HEAD has moved since. */
 export async function branchAtTime(cwd: string | null | undefined, epochMs: number): Promise<string | null> {
   if (!cwd || !path.isAbsolute(cwd)) return null;
-  const active = currentBranch(cwd);
-  if (!active) return null;
-  if (!headChangedAfter(cwd, epochMs)) return active;
-  if (!currentBranch(cwd, epochMs)) return null;
+  // Judge the checkout as it was when the event happened, not when the note is processed.
+  if (!headChangedAfter(cwd, epochMs)) return currentBranch(cwd, epochMs);
+  const gitDir = gitDirFor(cwd);
+  if (!gitDir || !headActive(gitDir, epochMs)) return null;
   return branchAtEpochMs((await readHeadReflog(cwd)) ?? [], epochMs, true);
 }
 

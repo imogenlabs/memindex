@@ -108,6 +108,19 @@ describe('active branches', () => {
     expect(await branchAtTime(repo, eventAt)).toBeNull();
   });
 
+  it('keeps the branch a note was written on when HEAD is detached before the note is processed', async () => {
+    const eventAt = now - DAY;
+    const sha = git('rev-parse', 'HEAD');
+    appendFileSync(join(repo, '.git/logs/HEAD'), `${sha} ${sha} Test <test@example.com> ${Math.floor(eventAt / 1000)} +0000\tcommit: work on main\n`);
+    const detach = Bun.spawnSync(['git', 'checkout', '-q', '--detach'], {
+      cwd: repo,
+      env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_COMMITTER_DATE: new Date(now).toISOString() },
+    });
+    expect(detach.exitCode).toBe(0);
+    expect(await branchAtTime(repo, eventAt)).toBe('main');
+    expect(currentBranch(repo, now)).toBeNull();
+  });
+
   it('uses each linked worktree HEAD reflog independently', () => {
     const tree = join(root, 'tree');
     git('worktree', 'add', '-q', '-b', 'feature/tree', tree);
