@@ -36,6 +36,7 @@ export async function handleGeneratorExit(
   if (PRESERVED_ABORT_CATEGORIES.has(abortCategory)) {
     session.pausedReason = abortCategory;
     if (abortCategory === 'auth') {
+      session.authPausedAt = Date.now();
       try {
         session.authPausedCredential = claudeCredentialFingerprint();
       } catch {

@@ -11,6 +11,9 @@ import { claudeCredentialFingerprint } from '../../shared/claude-credential-fing
 import { MAX_LLM_TIMEOUT_MS, resolveLlmTimeoutMs } from './retry.js';
 import type { ToolUseDisposition } from '../sqlite/tool-uses.js';
 
+// A sign-in pause is retried on this schedule even when the credential change cannot be seen.
+export const AUTH_PAUSE_RECHECK_MS = 30 * 60_000;
+
 export interface TransportResumeClock {
   setTimeout(callback: () => void, delayMs: number): ReturnType<typeof setTimeout>;
   clearTimeout(timer: ReturnType<typeof setTimeout>): void;
@@ -732,6 +735,9 @@ export class SessionManager {
   getResumableSessionIds(includeOperatorOnly: boolean = false): number[] {
     const automaticallyRetryable = new Set([null, undefined, 'quota', 'rate_limit', 'overflow', 'provider_switch', 'response_stall']);
     let currentCredential: string | undefined;
+    const authRecheckDue = (session: ActiveSession): boolean => session.pausedReason === 'auth'
+      && session.authPausedAt !== undefined
+      && Date.now() - session.authPausedAt >= AUTH_PAUSE_RECHECK_MS;
     const credentialChangedSincePause = (session: ActiveSession): boolean => {
       if (session.pausedReason !== 'auth' || session.authPausedCredential === undefined) return false;
       try {
@@ -747,7 +753,8 @@ export class SessionManager {
         && (includeOperatorOnly || !(session.pausedReason === 'response_stall' && session.stallResumeTimer !== undefined))
         && (includeOperatorOnly || session.overflowPausedUntilMs === undefined)
         && (includeOperatorOnly || session.scheduledResumeTimer === undefined)
-        && (includeOperatorOnly || automaticallyRetryable.has(session.pausedReason) || credentialChangedSincePause(session)))
+        && (includeOperatorOnly || automaticallyRetryable.has(session.pausedReason)
+          || authRecheckDue(session) || credentialChangedSincePause(session)))
       .map(session => session.sessionDbId);
   }
 

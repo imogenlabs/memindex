@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import type { Request, Response, NextFunction } from 'express';
-import { SessionManager } from '../../../../src/services/worker/SessionManager.js';
+import { AUTH_PAUSE_RECHECK_MS, SessionManager } from '../../../../src/services/worker/SessionManager.js';
 import { SessionRoutes } from '../../../../src/services/worker/http/routes/SessionRoutes.js';
 import * as providerDispatch from '../../../../src/services/worker/provider-dispatch.js';
 import {
@@ -77,6 +77,7 @@ describe('paused in-memory session recovery', () => {
   });
 
   afterEach(() => {
+    setCredentialFingerprintForTesting(null);
     resetQuotaCooldownsForTesting();
     mock.restore();
   });
@@ -152,6 +153,52 @@ describe('paused in-memory session recovery', () => {
     } finally {
       setCredentialFingerprintForTesting(null);
     }
+  });
+
+  it.each(['unchanged', 'unreadable'])('rechecks an auth pause after cooldown with an %s credential fingerprint', async fingerprint => {
+    let now = 1_800_000_000_000;
+    spyOn(Date, 'now').mockImplementation(() => now);
+    setCredentialFingerprintForTesting(() => {
+      if (fingerprint === 'unreadable') throw new Error('credential unavailable');
+      return 'token-a';
+    });
+    const { routes, manager, buffer, messageId, agent } = fixture();
+    const session = manager.getSession(1)!;
+    let signedIn = false;
+    agent.startSession.mockImplementation(async () => {
+      if (!signedIn) {
+        now += 5_000;
+        session.abortReason = 'auth:auth_invalid';
+        session.abortController.abort();
+        throw new ClassifiedProviderError('Please sign in', { kind: 'auth_invalid', cause: null });
+      }
+      buffer.confirm(messageId);
+      await new Promise<void>(() => {});
+    });
+
+    await routes.ensureGeneratorRunning(1, 'observation');
+    await session.generatorPromise;
+    expect(session.pausedReason).toBe('auth');
+    expect(buffer.getPendingCount(1)).toBe(1);
+    expect(routes.resumePendingSessions('periodic-resume')).toBe(0);
+
+    now += AUTH_PAUSE_RECHECK_MS - 1;
+    expect(routes.resumePendingSessions('periodic-resume')).toBe(0);
+    now += 1;
+    expect(routes.resumePendingSessions('periodic-resume')).toBe(1);
+    await flushStarts();
+    await session.generatorPromise;
+    expect(agent.startSession).toHaveBeenCalledTimes(2);
+    expect(buffer.getPendingCount(1)).toBe(1);
+    expect(routes.resumePendingSessions('periodic-resume')).toBe(0);
+
+    signedIn = true;
+    now += AUTH_PAUSE_RECHECK_MS;
+    expect(routes.resumePendingSessions('periodic-resume')).toBe(1);
+    await flushStarts();
+    expect(agent.startSession).toHaveBeenCalledTimes(3);
+    expect(session.pausedReason).toBeNull();
+    expect(buffer.getPendingCount(1)).toBe(0);
   });
 
   it('true is a compatible no-op and does not claim that the queue is empty', async () => {

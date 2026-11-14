@@ -52,6 +52,7 @@ export interface ActiveSession {
   abortReason?: 'idle' | 'shutdown' | 'overflow' | 'restart-guard' | 'quota' | 'provider_switch' | string | null;
   pausedReason?: string | null;
   authPausedCredential?: string;
+  authPausedAt?: number;
   respawnTimer?: ReturnType<typeof setTimeout>;
   lastPromptSentAt?: number | null;
   lastUsage?: { input: number; output: number; costUsd?: number } | null;

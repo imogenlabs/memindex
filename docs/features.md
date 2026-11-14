@@ -341,6 +341,8 @@ A silent worker with a fresh heartbeat and a recently completed response gets a 
 
 A full observer pool waits for a free slot. Idle sessions yield to waiting sessions. Rate-limit and account-verification refusals keep captured work pending. Repeated response stalls have a bounded resume budget; once it is spent, the abandoned batch is discarded and later activity can start fresh. Transcript checkpoints stay behind work that has not been stored, so a worker restart can replay it.
 
+After a refused login, buffered sessions retry when a changed credential is detected, or after the 30-minute sign-in cooldown. The worker checks once a minute. If sign-in still fails, the cooldown starts again; after a successful login, capture resumes without restarting the worker.
+
 ### 5.2 Standby and promotion
 
 If a hook finds an older worker on the port, it starts the new bundle as a standby. Only a strictly newer plugin does this, by semver order (a pre-release ranks below its release). A hook whose plugin is older than the running worker, or whose version or the worker's cannot be read, keeps the running worker and logs that once per process. The standby uses `MEMINDEX_WORKER_STANDBY=1` and a free loopback port. It answers `/api/health` with `standby:true`. It opens no database, no Chroma and no PID file.
