@@ -109,7 +109,7 @@ function logFixture(existing: boolean) {
   }
 }
 
-describe('private worker logs (AMEM-247 F25/F38/F44/F50/F51)', () => {
+describe('private worker logs', () => {
   it('redacts messages, context and errors with storage redaction disabled', () => {
     const result = logFixture(false);
     expect(result.log).toContain('secret-message');

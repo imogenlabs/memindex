@@ -185,7 +185,7 @@ describe('session-init keys a checkout-only host with the shared resolver (#3803
 });
 
 
-describe('session-init oversized prompt logging (AMEM-247 F30)', () => {
+describe('session-init oversized prompt logging', () => {
   it('logs only sizes and session identity when a prompt exceeds the limit', async () => {
     const response = await postInit({ contentSessionId: 'oversized-private', project: 'acme',
       prompt: '<private>private-message</private>' + ' '.repeat(300000) });

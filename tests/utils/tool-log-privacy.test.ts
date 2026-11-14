@@ -6,7 +6,7 @@ import { SessionManager } from '../../src/services/worker/SessionManager.js';
 const spies: Array<ReturnType<typeof spyOn>> = [];
 afterEach(() => { for (const spy of spies.splice(0)) spy.mockRestore(); });
 
-describe('tool log privacy (AMEM-247 F38/F44)', () => {
+describe('tool log privacy', () => {
   it('logs only the tool name at the observation hook', async () => {
     const log = spyOn(logger, 'dataIn').mockImplementation(() => {});
     spies.push(log);
