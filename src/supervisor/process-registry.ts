@@ -6,7 +6,7 @@ import { logger } from '../utils/logger.js';
 import { writeJsonFileAtomic } from '../shared/atomic-json.js';
 import { sanitizeEnv } from './env-sanitizer.js';
 import { ensureDir, OBSERVER_SESSIONS_DIR, paths } from '../shared/paths.js';
-import { captureProcessName, captureProcessStartToken, isSameProcess, isSameProcessName, normalizeProcessName } from '../shared/process-identity.js';
+import { captureProcessName, captureProcessStartToken, hasMatchingProcessStartToken, isSameProcess, isSameProcessName, normalizeProcessName } from '../shared/process-identity.js';
 export { captureProcessName, captureProcessStartToken, isSameProcess, isSameProcessName, normalizeProcessName };
 import { killProcessTree } from '../shared/kill-process-tree.js';
 
@@ -80,15 +80,11 @@ export function verifyPidFileOwnership(info: PidInfo | null): info is PidInfo {
 
   if (!info.startToken) return true;
 
-  const currentToken = captureProcessStartToken(info.pid);
-  if (currentToken === null) return true;
-
-  const match = currentToken === info.startToken;
+  const match = isSameProcess(info.pid, info.startToken);
   if (!match) {
     logger.debug('SYSTEM', 'verifyPidFileOwnership: start-token mismatch (PID reused)', {
       pid: info.pid,
       stored: info.startToken,
-      current: currentToken
     });
   }
   return match;
@@ -138,6 +134,23 @@ export function readOwnedWorkerPidInfo(pidFilePath: string = paths.workerPid()):
     return null;
   }
   return pidInfo !== null && verifyWorkerPidFileOwnership(pidInfo) ? pidInfo : null;
+}
+
+// Stops the worker the PID file names without sending anything to whatever answers on its port.
+// Only a record whose start token still matches is acted on, so a reused PID is never touched.
+export async function signalOwnedWorker(info: PidInfo): Promise<boolean> {
+  if (!info.startToken || !hasMatchingProcessStartToken(info.pid, info.startToken)) return false;
+  try {
+    if (process.platform === 'win32') {
+      // Windows has no catchable SIGTERM, so take the worker's child processes down with it.
+      await killProcessTree(info.pid, { expectedStartToken: info.startToken });
+    } else {
+      process.kill(info.pid, 'SIGTERM');
+    }
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export class ProcessRegistry {

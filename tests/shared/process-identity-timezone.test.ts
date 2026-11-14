@@ -1,5 +1,6 @@
 import { expect, it } from 'bun:test';
-import { captureProcessStartToken, isSameProcess } from '../../src/shared/process-identity.js';
+import { spawnSync } from 'node:child_process';
+import { captureProcessStartToken, isSameProcess, startTokenFromSpawnResult } from '../../src/shared/process-identity.js';
 
 it('captures the same process start token under different caller timezones', () => {
   const capture = (timezone: string): string => {
@@ -17,9 +18,23 @@ it('captures the same process start token under different caller timezones', () 
 });
 
 
-it.skipIf(process.platform === 'linux' || process.platform === 'win32')('refuses legacy unpinned timestamps as proof of process ownership', () => {
-  const token = captureProcessStartToken(process.pid)!;
-  expect(token.startsWith('utc:')).toBe(true);
-  expect(isSameProcess(process.pid, token)).toBe(true);
-  expect(isSameProcess(process.pid, token.slice(4))).toBe(false);
+it.skipIf(process.platform === 'linux' || process.platform === 'win32')('recognises a start token recorded in local time by older releases, and nothing else', () => {
+  const sameProcess = (token: string, timezone: string): boolean => {
+    const child = Bun.spawnSync([process.execPath, '-e', `
+      import { isSameProcess } from './src/shared/process-identity.ts';
+      console.log(JSON.stringify(isSameProcess(${process.pid}, ${JSON.stringify(token)})));
+    `], { cwd: process.cwd(), env: { ...process.env, TZ: timezone }, stdout: 'pipe', stderr: 'pipe' });
+    if (child.exitCode !== 0) throw new Error(new TextDecoder().decode(child.stderr));
+    return JSON.parse(new TextDecoder().decode(child.stdout).trim());
+  };
+  const localToken = (timezone: string): string => startTokenFromSpawnResult('ps-lstart', process.pid,
+    spawnSync('ps', ['-p', String(process.pid), '-o', 'lstart='], { encoding: 'utf-8', env: { ...process.env, LC_ALL: 'C', LANG: 'C', TZ: timezone } }))!;
+
+  const pinned = captureProcessStartToken(process.pid)!;
+  expect(pinned.startsWith('utc:')).toBe(true);
+  expect(isSameProcess(process.pid, pinned)).toBe(true);
+  expect(sameProcess(localToken('America/New_York'), 'America/New_York')).toBe(true);
+  expect(sameProcess(localToken('Asia/Kathmandu'), 'America/New_York')).toBe(false);
+  expect(sameProcess('Mon Jan  1 00:00:00 2001', 'America/New_York')).toBe(false);
+  expect(isSameProcess(process.pid, 'utc:Mon Jan  1 00:00:00 2001')).toBe(false);
 });

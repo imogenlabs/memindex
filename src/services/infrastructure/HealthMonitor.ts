@@ -5,7 +5,7 @@ import { SettingsDefaultsManager } from '../../shared/SettingsDefaultsManager.js
 import { USER_SETTINGS_PATH } from '../../shared/paths.js';
 import { isConnectionRefusedError, isUnbindablePortError } from '../../shared/connection-errors.js';
 import { getOrCreateWorkerSecret, verifyWorkerIdentity, withWorkerAuth } from '../../shared/worker-auth.js';
-import { readOwnedWorkerPidInfo } from '../../supervisor/process-registry.js';
+import { readOwnedWorkerPidInfo, signalOwnedWorker, type PidInfo } from '../../supervisor/process-registry.js';
 
 function getWorkerHost(): string {
   return SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH).MEMINDEX_WORKER_HOST;
@@ -211,15 +211,25 @@ export async function waitForPortFree(port: number, timeoutMs: number = 10000): 
 export async function httpShutdown(
   port: number,
   reason: 'stop' | 'restart' = 'stop',
-  readOwnedWorker: () => { port: number } | null = () => readOwnedWorkerPidInfo(),
+  readOwnedWorker: () => PidInfo | null = () => readOwnedWorkerPidInfo(),
+  stopOwnedWorker: (worker: PidInfo) => Promise<boolean> | boolean = signalOwnedWorker,
 ): Promise<boolean> {
   try {
     getOrCreateWorkerSecret();
-    // A live, verified PID file naming this port is trusted so a worker from before the secret existed can still be stopped.
-    const owned = readOwnedWorker();
-    const ownsPort = owned !== null && Number(owned.port) === port;
-    if (!ownsPort && !(await verifyWorkerIdentity(`http://${formatHostForUrl(getWorkerHost())}:${port}`, { timeoutMs: HEALTH_PROBE_TIMEOUT_MS, fresh: true }))) {
-      logger.warn('SECURITY', 'Did not send a shutdown: the listener on the worker port did not prove it is this install\'s worker', { port });
+    const proven = await verifyWorkerIdentity(`http://${formatHostForUrl(getWorkerHost())}:${port}`, { timeoutMs: HEALTH_PROBE_TIMEOUT_MS, fresh: true })
+      .catch((error: unknown) => {
+        if (error instanceof Error && isConnectionRefusedError(error)) throw error;
+        logger.error('SYSTEM', 'Could not check the worker\'s identity before shutdown', { port }, error as Error);
+        return false;
+      });
+    if (!proven) {
+      // Workers before 1.4.2 cannot answer the challenge, so the one the PID file names is stopped by signal instead.
+      const owned = readOwnedWorker();
+      if (owned !== null && Number(owned.port) === port && await stopOwnedWorker(owned)) {
+        logger.info('SYSTEM', 'Stopped the worker by its PID; the listener on its port did not prove its identity, so it was sent nothing', { port, pid: owned.pid });
+      } else {
+        logger.warn('SECURITY', 'Did not send a shutdown: the listener on the worker port did not prove it is this install\'s worker', { port });
+      }
       return false;
     }
     const endpointPath = reason === 'restart' ? '/api/admin/shutdown?reason=restart' : '/api/admin/shutdown';
