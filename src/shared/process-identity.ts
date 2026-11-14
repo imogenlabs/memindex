@@ -169,13 +169,32 @@ export function isSameProcessName(
   return currentName.slice(0, LINUX_COMM_MAX_CHARS) === recordedName.slice(0, LINUX_COMM_MAX_CHARS);
 }
 
+// Releases up to 1.4.6 recorded ps lstart in local time with no prefix. Read the same way when the
+// snapshot came from one of them, so a worker started by an older release is still recognised.
+function readComparableStartToken(pid: number, snapshotToken: string): string | null {
+  const currentToken = readStartToken(pid, true);
+  if (currentToken === null || !currentToken.startsWith(UTC_START_TOKEN_PREFIX) || snapshotToken.startsWith(UTC_START_TOKEN_PREFIX)) {
+    return currentToken;
+  }
+  try {
+    const result = spawnSync('ps', ['-p', String(pid), '-o', 'lstart='], {
+      encoding: 'utf-8',
+      timeout: 2000,
+      env: { ...sanitizeEnv(process.env), LC_ALL: 'C', LANG: 'C' }
+    });
+    return startTokenFromSpawnResult('ps-lstart', pid, result);
+  } catch {
+    return null;
+  }
+}
+
 export function isSameProcess(pid: number, snapshotToken: string | null): boolean {
   if (snapshotToken === null) return true;
-  const currentToken = readStartToken(pid, true);
+  const currentToken = readComparableStartToken(pid, snapshotToken);
   if (currentToken === null) return true;
   return currentToken === snapshotToken;
 }
 
 export function hasMatchingProcessStartToken(pid: number, snapshotToken: string): boolean {
-  return readStartToken(pid, true) === snapshotToken;
+  return readComparableStartToken(pid, snapshotToken) === snapshotToken;
 }

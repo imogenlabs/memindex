@@ -80,15 +80,11 @@ export function verifyPidFileOwnership(info: PidInfo | null): info is PidInfo {
 
   if (!info.startToken) return true;
 
-  const currentToken = captureProcessStartToken(info.pid);
-  if (currentToken === null) return true;
-
-  const match = currentToken === info.startToken;
+  const match = isSameProcess(info.pid, info.startToken);
   if (!match) {
     logger.debug('SYSTEM', 'verifyPidFileOwnership: start-token mismatch (PID reused)', {
       pid: info.pid,
       stored: info.startToken,
-      current: currentToken
     });
   }
   return match;
