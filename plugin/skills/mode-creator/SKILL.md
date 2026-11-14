@@ -105,8 +105,14 @@ Verify all of the following:
 1. Restart reports a new healthy worker and exits successfully.
 2. The installed file exists under the resolved data directory.
 3. `settings.json` names the intended `MEMINDEX_MODE` without displaying secrets.
-4. Request full startup context with the `session_start_context` MCP tool when available. Otherwise call `/api/context/inject?project=mode-creator-verification&full=true` on the configured local worker, sending the `X-Memindex-Secret` header (the contents of `worker-secret` in the data directory).
+4. Request full startup context with the `session_start_context` MCP tool when available. Otherwise use the helper below with the configured worker port. It checks the listener's identity before sending the install secret.
 5. Startup context contains `Mode: <mode name> (<mode id>)`.
+
+```bash
+# Set MEMINDEX_SKILL_DIR to the absolute directory containing this SKILL.md.
+memcurl() { node "${MEMINDEX_SKILL_DIR:?Set the installed skill directory}/../worker-request.mjs" "$@"; }
+memcurl "http://127.0.0.1:${MEMINDEX_WORKER_PORT:?Set the configured worker port}/api/context/inject?project=mode-creator-verification&full=true"
+```
 
 If the worker falls back to `code`, inspect the worker log for a mode validation or lookup error, repair the mode, and repeat the restart. Do not describe a fallback as successful activation.
 

@@ -40,13 +40,17 @@ while [[ $# -gt 0 ]]; do
       CLI_PROVIDER="${2:-}"
       shift 2
       ;;
-    --api-key=*)
-      CLI_API_KEY="${1#--api-key=}"
+    --api-key-file=*)
+      CLI_API_KEY="$(cat -- "${1#--api-key-file=}")"
       shift
       ;;
-    --api-key)
-      CLI_API_KEY="${2:-}"
+    --api-key-file)
+      CLI_API_KEY="$(cat -- "${2:?Missing API key file}")"
       shift 2
+      ;;
+    --api-key|--api-key=*)
+      echo "Use --api-key-file or MEMINDEX_GEMINI_API_KEY / MEMINDEX_OPENROUTER_API_KEY; keys in command arguments are unsafe." >&2
+      exit 2
       ;;
     *)
       shift
@@ -979,18 +983,18 @@ setup_ai_provider() {
         ;;
       gemini)
         AI_PROVIDER="gemini"
-        AI_PROVIDER_API_KEY="${CLI_API_KEY}"
+        AI_PROVIDER_API_KEY="${CLI_API_KEY:-${MEMINDEX_GEMINI_API_KEY:-}}"
         if [[ -n "$AI_PROVIDER_API_KEY" ]]; then
-          success "Selected via --provider: Gemini (API key set via --api-key)"
+          success "Selected via --provider: Gemini (API key configured)"
         else
           warn "Selected via --provider: Gemini (no API key — add later in ~/.memindex/settings.json)"
         fi
         ;;
       openrouter)
         AI_PROVIDER="openrouter"
-        AI_PROVIDER_API_KEY="${CLI_API_KEY}"
+        AI_PROVIDER_API_KEY="${CLI_API_KEY:-${MEMINDEX_OPENROUTER_API_KEY:-}}"
         if [[ -n "$AI_PROVIDER_API_KEY" ]]; then
-          success "Selected via --provider: OpenRouter (API key set via --api-key)"
+          success "Selected via --provider: OpenRouter (API key configured)"
         else
           warn "Selected via --provider: OpenRouter (no API key — add later in ~/.memindex/settings.json)"
         fi
@@ -1071,7 +1075,8 @@ write_settings() {
   local settings_dir="${HOME}/.memindex"
   local settings_file="${settings_dir}/settings.json"
 
-  mkdir -p "$settings_dir"
+  mkdir -p -m 700 "$settings_dir"
+  chmod 700 "$settings_dir"
 
   INSTALLER_AI_PROVIDER="$AI_PROVIDER" \
   INSTALLER_AI_API_KEY="$AI_PROVIDER_API_KEY" \
@@ -1154,7 +1159,8 @@ write_settings() {
       }
     }
 
-    fs.writeFileSync(settingsPath, JSON.stringify(settings, null, 2));
+    if (fs.existsSync(settingsPath)) fs.chmodSync(settingsPath, 0o600);
+    fs.writeFileSync(settingsPath, JSON.stringify(settings, null, 2), { mode: 0o600 });
   "
 
   success "Settings written to ${settings_file}"

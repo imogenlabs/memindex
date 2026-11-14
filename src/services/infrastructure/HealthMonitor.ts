@@ -215,9 +215,10 @@ export async function httpShutdown(
 ): Promise<boolean> {
   try {
     getOrCreateWorkerSecret();
+    // A live, verified PID file naming this port is trusted so a worker from before the secret existed can still be stopped.
     const owned = readOwnedWorker();
     const ownsPort = owned !== null && Number(owned.port) === port;
-    if (!ownsPort && !(await verifyWorkerIdentity(`http://${formatHostForUrl(getWorkerHost())}:${port}`, { timeoutMs: HEALTH_PROBE_TIMEOUT_MS }))) {
+    if (!ownsPort && !(await verifyWorkerIdentity(`http://${formatHostForUrl(getWorkerHost())}:${port}`, { timeoutMs: HEALTH_PROBE_TIMEOUT_MS, fresh: true }))) {
       logger.warn('SECURITY', 'Did not send a shutdown: the listener on the worker port did not prove it is this install\'s worker', { port });
       return false;
     }

@@ -54,7 +54,7 @@ export async function readAnsweringWorkerPid(port: number, timeoutMs: number): P
 }
 
 export function workerOnPortProvesIdentity(port: number, timeoutMs: number): Promise<boolean> {
-  return verifyWorkerIdentity(`http://127.0.0.1:${port}`, { timeoutMs }).catch(() => false);
+  return verifyWorkerIdentity(`http://127.0.0.1:${port}`, { timeoutMs, fresh: true }).catch(() => false);
 }
 
 const DEFAULT_PROBES: ShutdownProbes = {

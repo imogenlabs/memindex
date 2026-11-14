@@ -504,7 +504,6 @@ export class ChromaMcpManager {
       const chromaSsl = settings.MEMINDEX_CHROMA_SSL === 'true';
       const chromaTenant = settings.MEMINDEX_CHROMA_TENANT || 'default_tenant';
       const chromaDatabase = settings.MEMINDEX_CHROMA_DATABASE || 'default_database';
-      const chromaApiKey = settings.MEMINDEX_CHROMA_API_KEY || '';
 
       const args = [
         ...launcherPrefix,
@@ -521,10 +520,6 @@ export class ChromaMcpManager {
 
       if (chromaDatabase !== 'default_database') {
         args.push('--database', chromaDatabase);
-      }
-
-      if (chromaApiKey) {
-        args.push('--api-key', chromaApiKey);
       }
 
       return args;
@@ -1869,6 +1864,10 @@ export class ChromaMcpManager {
 
   private getSpawnEnv(preflightEnv?: Record<string, string>): Record<string, string> {
     const baseEnv = preflightEnv ? { ...preflightEnv } : ChromaMcpManager.getUvxPreflightEnv();
+    const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
+    if (settings.MEMINDEX_CHROMA_MODE === 'remote' && settings.MEMINDEX_CHROMA_API_KEY) {
+      baseEnv.CHROMA_API_KEY = settings.MEMINDEX_CHROMA_API_KEY;
+    }
 
     const combinedCertPath = this.getCombinedCertPath();
     if (!combinedCertPath) {

@@ -188,6 +188,7 @@ let cacheStamp = 0;
 const CACHE_TTL_MS = 5000;
 let lastLoadedConfig: RedactionConfig | null = null;
 let warnedUnreadableSettings = false;
+let redactingLog = false;
 
 const BUILTINS_ONLY: RedactionConfig = { enabled: true, disabledBuiltinPatterns: [], customPatterns: [], logMatches: false };
 const REDACTION_REQUESTED_IN_RAW = /"(?:MEMINDEX|AGENT_MEM)_REDACT_ENABLED"\s*:\s*"true"/;
@@ -230,21 +231,35 @@ export function getRedactionConfig(settingsPath: string = USER_SETTINGS_PATH): R
   if (cachedConfig && now - cacheStamp < CACHE_TTL_MS) {
     return cachedConfig;
   }
-  const settings = SettingsDefaultsManager.loadFromFile(settingsPath);
-  const loaded = loadRedactionConfig(settings as unknown as Partial<RedactionSettings>);
-  const text = loaded.enabled ? null : readSettingsText(settingsPath);
-  if (isUnreadableSettings(text)) {
-    cachedConfig = configForUnreadableSettings(settingsPath, text, loaded);
-  } else {
-    cachedConfig = loaded;
-    lastLoadedConfig = loaded;
+  const wasRedactingLog = redactingLog;
+  redactingLog = true;
+  try {
+    const settings = SettingsDefaultsManager.loadFromFile(settingsPath);
+    const loaded = loadRedactionConfig(settings as unknown as Partial<RedactionSettings>);
+    const text = loaded.enabled ? null : readSettingsText(settingsPath);
+    if (isUnreadableSettings(text)) {
+      cachedConfig = configForUnreadableSettings(settingsPath, text, loaded);
+    } else {
+      cachedConfig = loaded;
+      lastLoadedConfig = loaded;
+    }
+    cacheStamp = now;
+    return cachedConfig;
+  } finally {
+    redactingLog = wasRedactingLog;
   }
-  cacheStamp = now;
-  return cachedConfig;
 }
 
 export function redactForLog(text: string): string {
-  return redactSensitive(text, getRedactionConfig()).redacted;
+  const builtins = redactSensitive(text, BUILTINS_ONLY).redacted;
+  if (redactingLog) return builtins;
+  redactingLog = true;
+  try {
+    const config = existsSync(USER_SETTINGS_PATH) ? getRedactionConfig() : loadRedactionConfig(process.env);
+    return redactSensitive(builtins, { ...config, logMatches: false }).redacted;
+  } finally {
+    redactingLog = false;
+  }
 }
 
 export function redactJsonStrings<T>(value: T, config: RedactionConfig = getRedactionConfig()): T {

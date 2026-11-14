@@ -1,10 +1,11 @@
 import { isMemIndexSourcePath } from './repository-context-guard.js';
 
-import { existsSync, readFileSync, writeFileSync, mkdirSync, renameSync } from 'fs';
+import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'fs';
 import { join } from 'path';
 import { logger } from './logger.js';
 import { toBmpSafe } from './bmp-safe.js';
 import { parseJsonWithBom } from '../shared/atomic-json.js';
+import { writeContextFileSafely } from './safe-context-file.js';
 
 export interface CursorProjectRegistry {
   [projectName: string]: {
@@ -67,10 +68,6 @@ export function writeContextFile(workspacePath: string, context: string): void {
   if (isMemIndexSourcePath(workspacePath)) return;
   const rulesDir = join(workspacePath, '.cursor', 'rules');
   const rulesFile = join(rulesDir, 'memindex-context.mdc');
-  const tempFile = `${rulesFile}.tmp`;
-
-  mkdirSync(rulesDir, { recursive: true });
-
   const content = `---
 alwaysApply: true
 description: "MemIndex context from past sessions (auto-updated)"
@@ -86,8 +83,7 @@ ${toBmpSafe(context)}
 *Updated after last session. Use memindex's MCP search tools for more detailed queries.*
 `;
 
-  writeFileSync(tempFile, content);
-  renameSync(tempFile, rulesFile);
+  writeContextFileSafely(rulesFile, content, workspacePath);
 }
 
 export function configureCursorMcp(mcpJsonPath: string, mcpServerScriptPath: string): void {

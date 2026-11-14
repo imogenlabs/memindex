@@ -1,8 +1,9 @@
 
-import { readFile, readdir, stat } from "node:fs/promises";
+import { readdir, stat } from "node:fs/promises";
 import { basename, extname, join, relative } from "node:path";
 import { parseFilesBatch, formatFoldedView, qualifySymbolName, matchScore, type FoldedFile } from "./parser.js";
 import { logger } from "../../utils/logger.js";
+import { MAX_SOURCE_BYTES, readSourceFile } from "./read-source.js";
 
 const CODE_EXTENSIONS = new Set([
   ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts",
@@ -35,8 +36,6 @@ const IGNORE_DIRS = new Set([
   ".cache", ".turbo", "coverage", ".nyc_output",
   ".claude", ".smart-file-read",
 ]);
-
-const MAX_FILE_SIZE = 512 * 1024; 
 
 export interface SearchResult {
   foldedFiles: FoldedFile[];
@@ -96,10 +95,10 @@ async function* walkDir(dir: string, rootDir: string, maxDepth: number = 20): As
 async function safeReadFile(filePath: string): Promise<string | null> {
   try {
     const stats = await stat(filePath);
-    if (stats.size > MAX_FILE_SIZE) return null;
+    if (stats.size > MAX_SOURCE_BYTES) return null;
     if (stats.size === 0) return null;
 
-    const content = await readFile(filePath, "utf-8");
+    const content = await readSourceFile(filePath);
 
     if (content.slice(0, 1000).includes("\0")) return null;
 

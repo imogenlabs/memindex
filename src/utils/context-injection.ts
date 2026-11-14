@@ -1,8 +1,9 @@
 
 import path from 'path';
-import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'fs';
+import { existsSync, readFileSync } from 'fs';
 import { toBmpSafe } from './bmp-safe.js';
 import { isMemIndexSourcePath } from './repository-context-guard.js';
+import { prepareContextDirectory, writeContextFileSafely } from './safe-context-file.js';
 
 export const CONTEXT_TAG_OPEN = '<memindex-context>';
 export const CONTEXT_TAG_CLOSE = '</memindex-context>';
@@ -32,10 +33,10 @@ export function injectContextIntoMarkdownFile(
   filePath: string,
   contextContent: string,
   headerLine?: string,
+  rootDirectory = path.dirname(filePath),
 ): void {
   if (isMemIndexSourcePath(filePath)) return;
-  const parentDirectory = path.dirname(filePath);
-  mkdirSync(parentDirectory, { recursive: true });
+  prepareContextDirectory(filePath, rootDirectory);
 
   const wrappedContent = `${CONTEXT_TAG_OPEN}\n${toBmpSafe(contextContent)}\n${CONTEXT_TAG_CLOSE}`;
 
@@ -53,12 +54,12 @@ export function injectContextIntoMarkdownFile(
       existingContent = existingContent.trimEnd() + '\n\n' + wrappedContent + '\n';
     }
 
-    writeFileSync(filePath, existingContent, 'utf-8');
+    writeContextFileSafely(filePath, existingContent, rootDirectory);
   } else {
     if (headerLine) {
-      writeFileSync(filePath, `${headerLine}\n\n${wrappedContent}\n`, 'utf-8');
+      writeContextFileSafely(filePath, `${headerLine}\n\n${wrappedContent}\n`, rootDirectory);
     } else {
-      writeFileSync(filePath, wrappedContent + '\n', 'utf-8');
+      writeContextFileSafely(filePath, wrappedContent + '\n', rootDirectory);
     }
   }
 }

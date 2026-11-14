@@ -713,7 +713,7 @@ All three code tools read files below the current working directory of the MCP s
 
 | Name | Type | Required | Default | Constraints |
 |---|---|---|---|---|
-| `file_path` | string | Yes | None | A file inside the working directory. |
+| `file_path` | string | Yes | None | A file inside the working directory, at most 512 KiB. |
 
 - **Behavior:**
   1. The tool checks that tree-sitter runs.
@@ -725,6 +725,7 @@ All three code tools read files below the current working directory of the MCP s
 | Condition | Result |
 |---|---|
 | tree-sitter is missing | `smart_outline is unavailable: the tree-sitter program is missing or cannot run on this system. Read the file directly instead.` |
+| The file exceeds 512 KiB | `Tool execution failed: Source file exceeds 512 KiB; read it directly instead.` |
 | No symbols found | `Could not parse <path>. File may use an unsupported language or be empty.` |
 | The path is outside the working directory | `Tool execution failed: Access denied: ...` |
 | The file does not exist | `Tool execution failed: <system error>` |
@@ -743,7 +744,7 @@ All three code tools read files below the current working directory of the MCP s
 
 | Name | Type | Required | Default | Constraints |
 |---|---|---|---|---|
-| `file_path` | string | Yes | None | A file inside the working directory. |
+| `file_path` | string | Yes | None | A file inside the working directory, at most 512 KiB. |
 | `symbol_name` | string | Yes | None | The name of a function, class or method. |
 
 - **Behavior:**
@@ -757,6 +758,7 @@ All three code tools read files below the current working directory of the MCP s
 | Condition | Result |
 |---|---|
 | tree-sitter is missing | `smart_unfold is unavailable: the tree-sitter program is missing or cannot run on this system. Read the file directly instead.` |
+| The file exceeds 512 KiB | `Tool execution failed: Source file exceeds 512 KiB; read it directly instead.` |
 | The symbol does not exist | `Symbol "<name>" not found in <path>.` and `Available symbols:` with the list. |
 | The file has no symbols | `Could not parse <path>. File may be unsupported or empty.` |
 | The path is outside the working directory | `Tool execution failed: Access denied: ...` |

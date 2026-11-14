@@ -114,7 +114,7 @@ describe('tool summaries in logs are redacted while redaction is on', () => {
     expect(summary).toBe(`tool=Bash(export OPENAI_API_KEY=${MARKER})`);
   });
 
-  it('the PostToolUse hook logs the Bash command without its secret', async () => {
+  it('the PostToolUse hook logs the tool name without command text', async () => {
     const infoSpy = spyOn(logger, 'info').mockImplementation(() => {});
     try {
       await expect(observationHandler.execute({
@@ -124,8 +124,10 @@ describe('tool summaries in logs are redacted while redaction is on', () => {
         platform: 'claude-code',
       } as never)).rejects.toThrow('Missing cwd');
       const logged = infoSpy.mock.calls.map(call => String(call[1])).join('\n');
-      expect(logged).toContain(MARKER);
+      expect(logged).toBe('→ PostToolUse: Bash');
       expect(logged).not.toContain(OPENAI_KEY);
+      expect(logged).not.toContain('curl');
+      expect(logged).not.toContain('https://api.example.com');
     } finally {
       infoSpy.mockRestore();
     }

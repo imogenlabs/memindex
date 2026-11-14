@@ -64,7 +64,7 @@ function truncate(v, cap) {
 
 const REDACTED = '[memindex-redacted]';
 const SECRET_PATTERNS = [
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g,
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g,
   /\b(?:Bearer|Basic|Token)[ \t]+[A-Za-z0-9._~+/=-]{16,512}\b/gi,
   /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g,
   /\bsk-(?:ant-)?[A-Za-z0-9_-]{16,}\b/g,
@@ -103,7 +103,7 @@ function redactSecrets(s) {
 const STRIP_TAGS_RE = /<(private|memindex-context|system_instruction|system-instruction|persisted-output|system-reminder)\b[^>]*>[\s\S]*?<\/\1>/g;
 
 function redactLeaves(v, cap, depth = 0) {
-  if (typeof v === 'string') return redactSecrets(truncate(v.replace(STRIP_TAGS_RE, ''), cap));
+  if (typeof v === 'string') return truncate(redactSecrets(v.replace(STRIP_TAGS_RE, '')), cap);
   if (depth > 32 || v === null || typeof v !== 'object') return v;
   if (Array.isArray(v)) return v.map(item => redactLeaves(item, cap, depth + 1));
   return Object.fromEntries(Object.entries(v).map(([key, item]) => [
@@ -115,8 +115,7 @@ function redactLeaves(v, cap, depth = 0) {
 function clean(v, cap) {
   if (v == null) return v;
   const s = typeof v === 'string' ? v.replace(STRIP_TAGS_RE, '') : JSON.stringify(redactLeaves(v, cap));
-  const t = truncate(s, cap);
-  return redactSecrets(typeof t === 'string' ? t : JSON.stringify(t));
+  return truncate(redactSecrets(s), cap);
 }
 
 async function http(method, url, body, timeoutMs, headers = {}) {
