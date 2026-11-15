@@ -161,3 +161,24 @@ it('keeps tilde-fenced review examples intact', () => {
   const note = buildReviewNote('demo/app', 'demo', pr, { ...thread, comments: { nodes: [{ ...thread.comments.nodes[0], body: code }] } });
   expect(note.text).toContain('> <Button count={2 ** 3}>Save</Button>');
 });
+
+it('ends a bold review heading before the explanation that follows it', () => {
+  const heading = `${badge} **Caption promises a missing film**\n\nClearing the video leaves the page promising a film it no longer shows.`;
+  const thread = { ...ANSWERED, comments: { nodes: [{ ...ANSWERED.comments.nodes[0], body: heading }, ...ANSWERED.comments.nodes.slice(1)] } };
+  const note = buildReviewNote('demo/app', 'app', pr, thread as typeof ANSWERED);
+  expect(note.title).toContain(': Caption promises a missing film. (PR #81)');
+  expect(note.title).not.toContain('film Clearing');
+});
+
+it('skips section labels when it previews an imported Jira ticket', () => {
+  const ticket = buildNote(issue(2, '2026-11-01', { description: '## User Story\nAs a buyer, I want a page for my kind of work.\n\n## Context\nAsked for on launch day.' }) as any, SITE, []);
+  const saved = saveMemory(manager, 'demo', ticket);
+  expect(row(saved.id).subtitle).toBe('As a buyer, I want a page for my kind of work.');
+});
+
+it('previews the reviewer explanation, not the heading the title already shows', () => {
+  const heading = `${badge} **Caption promises a missing film**\n\nClearing the video leaves the page promising a film it no longer shows.`;
+  const thread = { ...ANSWERED, comments: { nodes: [{ ...ANSWERED.comments.nodes[0], body: heading }, ...ANSWERED.comments.nodes.slice(1)] } };
+  const saved = saveMemory(manager, 'app', buildReviewNote('demo/app', 'app', pr, thread as typeof ANSWERED));
+  expect(row(saved.id).subtitle).toBe('Clearing the video leaves the page promising a film it no longer shows.');
+});

@@ -1,4 +1,4 @@
-import { firstNoteSentence, plainNoteText } from '../memory/note-summary.js';
+import { endHeadings, firstNoteSentence, plainNoteText } from '../memory/note-summary.js';
 import { clean } from '../jira-import/note.js';
 import type { ImportNote } from '../jira-import/note.js';
 import type { PullRequestThreads, ReviewComment, ReviewThread } from './github-client.js';
@@ -25,7 +25,7 @@ const FENCED_CODE = /^[ \t]{0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?^[ \t]{0,3}\1[ \t]*
 const REVIEW_CODE = /^[ \t]{0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?^[ \t]{0,3}\1[ \t]*$|(`+)[^\n]*?\2/gm;
 
 function reviewProse(body: string): string {
-  return plainNoteText(body).replace(/\*\*/g, '')
+  return endHeadings(plainNoteText(body)).replace(/\*\*/g, '')
     .replace(/\[[^\]]*importance:[^\]]*\]/gi, '')
     .replace(/\[P[0-5]\]/gi, '')
     .replace(/^\s*(?:[>#\s]+)?(?:P[0-5]\b[\s:—-]*|(?:Suggestion|Bug|Issue):\s*)/gim, '')
