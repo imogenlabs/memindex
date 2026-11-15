@@ -502,8 +502,8 @@ describe('platform-source - antigravity-cli support', () => {
     const tv = readFileSync(join(import.meta.dir, '../src/ui/tv.html'), 'utf-8');
     expect(viewer).toContain('.source-antigravity-cli {');
     expect(viewer).toContain('color: var(--color-source-antigravity-cli-text);');
-    expect(viewer).toContain('--color-source-antigravity-cli-text: #0284c7;');
-    expect(viewer).toContain('--color-source-antigravity-cli-text: #38bdf8;');
+    expect(viewer).toContain('--color-source-antigravity-cli-text: #21647c;');
+    expect(viewer).toContain('--color-source-antigravity-cli-text: #8dd2e9;');
     expect(tv).toContain("'antigravity-cli': '#0284c7'");
   });
 });
