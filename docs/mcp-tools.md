@@ -546,7 +546,7 @@ Each entry follows one template. In every tool, a parameter that the entry does 
 
 - **Behavior:**
   1. On the `server` runtime, the tool returns an error and ends.
-  2. The tool sends `POST /api/memory/save` to the worker.
+  2. The tool sends `POST /api/memory/save` to the worker with the checkout path. If that checkout matches `MEMINDEX_EXCLUDED_PROJECTS`, nothing is stored and the tool explains that the save was skipped.
   3. If `metadata.sourceFingerprint` exists and the project already holds a note with that fingerprint, the worker returns that note.
   4. Otherwise the worker stores an observation of type `discovery` with the subtitle `Manual memory`. It uses a manual session of the project. No model is called.
   5. If the new note matches an existing observation, the worker merges it and counts a repeat.

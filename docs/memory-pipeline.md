@@ -2573,10 +2573,11 @@ The worker reads the configuration once and keeps it for 5 seconds. An edit to `
 
 ### 13.3 Built-in patterns
 
-The code applies custom patterns first. It then applies the built-in patterns in the order below. The vendor patterns are case-sensitive, except `aws_session_token`. The generic patterns, `bearer_token`, `basic_auth`, `cli_flag_secret` and `bare_secret` ignore case.
+Cookie headers in JSON payloads are masked first. The code then applies custom patterns and the built-in patterns below. Vendor keys also match immediately after JSON-escaped newlines, tabs and carriage returns in tool output. Vendor patterns are case-sensitive, except `aws_session_token`; Cookie headers and the generic patterns ignore case.
 
 | Name | What it matches | Replacement |
 |---|---|---|
+| `cookie` | `Cookie:` and `Set-Cookie:` values, including JSON header objects and arrays. | `<redacted type='cookie'/>` |
 | `aws_access_key` | `AKIA` followed by 16 characters from `0-9` and `A-Z`. | `<redacted type='aws_access_key'/>` |
 | `aws_secret_key` | 40 characters from `A-Za-z0-9/+=` that follow `AWS_SECRET_ACCESS_KEY`, then `=` or `:`, then an optional quote. Only the value is replaced. | `<redacted type='aws_secret_key'/>` |
 | `github_pat` | `gho_`, `ghp_`, `ghr_` or `ghs_` followed by 36 letters or digits; or `github_pat_` followed by 82 letters, digits or underscores. | `<redacted type='github_pat'/>` |
@@ -2602,6 +2603,12 @@ The code applies custom patterns first. It then applies the built-in patterns in
 | `npm_token` | `npm_` followed by 36 letters or digits. | `<redacted type='npm_token'/>` |
 | `groq_key` | `gsk_` followed by 40 or more letters or digits. | `<redacted type='groq_key'/>` |
 | `xai_key` | `xai-` followed by 40 or more letters or digits. | `<redacted type='xai_key'/>` |
+| `atlassian_token` | `ATATT3` followed by 186 token characters. | `<redacted type='atlassian_token'/>` |
+| `heroku_token` | `HRKU-AA` followed by 58 token characters. | `<redacted type='heroku_token'/>` |
+| `grafana_token` | Grafana service account (`glsa_`) and Cloud (`glc_`) tokens. | `<redacted type='grafana_token'/>` |
+| `postman_token` | `PMAK-` API keys. | `<redacted type='postman_token'/>` |
+| `pulumi_token` | `pul-` access tokens. | `<redacted type='pulumi_token'/>` |
+| `doppler_token` | `dp.pt.`, `dp.st.` and `dp.ct.` tokens. | `<redacted type='doppler_token'/>` |
 | `memindex_worker_secret` | The 64-character install secret after `worker-secret=` (the viewer link) or `X-Memindex-Secret:`. | `<redacted type='memindex_worker_secret'/>` |
 | `slack_webhook` | A full `https://hooks.slack.com/services/...` (or `workflows`, `triggers`) URL. | `<redacted type='slack_webhook'/>` |
 | `discord_webhook` | A full Discord `.../api/webhooks/<id>/<token>` URL. | `<redacted type='discord_webhook'/>` |

@@ -261,6 +261,21 @@ describe('pin_memory and unpin_memory', () => {
 });
 
 describe('save_memory', () => {
+  it('stores nothing from an excluded checkout and explains the skipped save', async () => {
+    const prior = process.env.MEMINDEX_EXCLUDED_PROJECTS;
+    process.env.MEMINDEX_EXCLUDED_PROJECTS = process.cwd();
+    try {
+      const before = db.query('SELECT count(*) AS count FROM observations').get() as { count: number };
+      const result = await call('save_memory', { text: 'Excluded note.', project: PROJECT });
+      const after = db.query('SELECT count(*) AS count FROM observations').get() as { count: number };
+      expect(after.count).toBe(before.count);
+      expect(result.text).toBe('Memory was not saved because this project is excluded.');
+      expect(result.isError).toBe(false);
+    } finally {
+      if (prior === undefined) delete process.env.MEMINDEX_EXCLUDED_PROJECTS;
+      else process.env.MEMINDEX_EXCLUDED_PROJECTS = prior;
+    }
+  });
   it('saves the note into the worker and confirms it without echoing it', async () => {
     const { text, isError } = await call('save_memory', { text: 'Use short-lived tokens.', title: 'Token lifetime', project: PROJECT });
     expect(isError).toBe(false);

@@ -91,6 +91,8 @@ function withoutEnvironmentEchoes(posted: Record<string, unknown>, settingsPath:
 }
 
 const FILE_ONLY_SETTING_KEYS = new Set([
+  'MEMINDEX_DATA_DIR',
+  'MEMINDEX_WORKER_HOST',
   'CLAUDE_CODE_PATH',
   'MEMINDEX_CODEX_PATH',
   'MEMINDEX_CHROMA_UVX_PATH',

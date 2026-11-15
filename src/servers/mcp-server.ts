@@ -598,7 +598,7 @@ const tools = [
     handler: async (args: any) => {
       if (selectRuntime() === 'server') return mcpTextResult('save_memory requires worker runtime. To save a note in the selected server, use observation_add with content and optional projectId.', true);
       const branch = branchMemoryEnabled() ? currentBranch(workspaceDir()) : null;
-      return callWorker('/api/memory/save', { body: { ...args, project: args?.project || currentCheckout().primary, ...(branch ? { branch } : {}) } });
+      return callWorker('/api/memory/save', { body: { ...args, cwd: workspaceDir(), project: args?.project || currentCheckout().primary, ...(branch ? { branch } : {}) } });
     },
   },
   {
