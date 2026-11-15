@@ -2,6 +2,24 @@
 
 ## [Unreleased]
 
+## [1.4.7] — Safer stops and upgrades, steadier memory capture
+
+### Fixed
+
+- Notes and session context now use a git branch only while the checkout is active. Detached checkouts and branches with no HEAD activity for 14 days use project context instead. You can change the activity window in settings. Existing notes keep their branch tags.
+
+- Notes resume after you sign in again, even when the login change cannot be detected right away. A paused note writer now retries after its sign-in cooldown without needing a restart.
+
+- Searches with a bad date or paging value now return a clear error. Language and writing modes can be combined, session context can include other projects, and daily logs expire after 30 days by default. Codex gets its memory back after compaction, and adopt and cleanup show help without running. Memory capture recovers more reliably from busy queues, interrupted connections and rate limits, while preserving work that can be retried. The memory viewer refreshes its busy status after a lost connection. Long searches stay responsive, and Macs find existing logins more reliably.
+
+### Security
+
+- Keeps credentials out of process arguments and routine tool logs, makes local memory files private, and checks the worker before skills or shutdown commands send its secret. Context updates refuse linked paths, memory search keeps retrieved text inside its data block, and code tools reject oversized files. OpenClaw keys now come from an environment variable or `--api-key-file`; memory sync streams exports without leaving temporary copies.
+
+- A library the memory search server depends on was updated to close two moderate security issues: a dropped connection could crash it, and a path with backslashes could get past its path checks.
+
+- Stopping or upgrading MemIndex no longer sends the worker secret to a program that has taken over the worker's port. A worker that cannot prove it is yours is stopped directly instead, so upgrades from older versions still stop the old worker cleanly.
+
 ## [1.4.6] — Memory skills only, and the branch panel you can see
 
 ### Changed
