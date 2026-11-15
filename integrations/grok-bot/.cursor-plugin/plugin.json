@@ -1,6 +1,6 @@
 {
   "name": "memindex-grok-bot",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "Persistent memory for Grok Bot. No host hooks: transcript watcher plus MCP. Local worker with your own provider or a host-login observer, or a remote MemIndex server you run. Install without Cursor.",
   "author": {
     "name": "Imogen Labs"
