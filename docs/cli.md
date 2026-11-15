@@ -74,6 +74,8 @@ The program has no option that applies to every command.
 | Server base URL for the server runtime | `http://127.0.0.1:38877` |
 | Plugin directory | `plugins` under `~/.claude`, or under `CLAUDE_CONFIG_DIR` when that variable is set |
 
+Secret redaction is on by default, including for existing installs through a one-time settings change. To turn it off afterwards, set `"MEMINDEX_REDACT_ENABLED": "false"` in `settings.json`. The environment override `MEMINDEX_REDACT_ENABLED=false` always turns it off. See [Redaction settings](settings.md#13-redaction-settings).
+
 ### 3.5 Integration identifiers
 
 The option `install --ide` accepts these identifiers: `claude-code`, `cursor`, `grok`, `grok-bot`, `opencode`, `openclaw`, `omp`, `hermes`, `pi`, `dsh`, `windsurf`, `codex-cli`, `t3code`, `kimi`, `copilot-cli`, `antigravity`, `goose`, `roo-code`, `warp`.

@@ -1,0 +1,1 @@
+Secret redaction is now on by default, including for existing installs through a one-time settings change. To turn it off afterwards, set `MEMINDEX_REDACT_ENABLED` to `false` in `settings.json`. Later loads preserve that choice. The environment variable `MEMINDEX_REDACT_ENABLED=false` also turns it off.

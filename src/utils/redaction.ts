@@ -213,7 +213,7 @@ function safeParseCustomPatterns(raw: string): { name: string; regex: string }[]
 
 export function loadRedactionConfig(settings: Partial<RedactionSettings>): RedactionConfig {
   return {
-    enabled: settings.MEMINDEX_REDACT_ENABLED === 'true',
+    enabled: (settings.MEMINDEX_REDACT_ENABLED ?? SettingsDefaultsManager.get('MEMINDEX_REDACT_ENABLED')) === 'true',
     disabledBuiltinPatterns: (settings.MEMINDEX_REDACT_DISABLED_BUILTINS ?? '')
       .split(',')
       .map((s) => s.trim())
@@ -231,7 +231,6 @@ let warnedUnreadableSettings = false;
 let redactingLog = false;
 
 const BUILTINS_ONLY: RedactionConfig = { enabled: true, disabledBuiltinPatterns: [], customPatterns: [], logMatches: false };
-const REDACTION_REQUESTED_IN_RAW = /"(?:MEMINDEX|AGENT_MEM)_REDACT_ENABLED"\s*:\s*"true"/;
 
 function readSettingsText(settingsPath: string): string | null {
   if (!existsSync(settingsPath)) return null;
@@ -252,10 +251,8 @@ function isUnreadableSettings(text: string | null): text is string {
   }
 }
 
-function configForUnreadableSettings(settingsPath: string, text: string, loaded: RedactionConfig): RedactionConfig {
+function configForUnreadableSettings(settingsPath: string, loaded: RedactionConfig): RedactionConfig {
   if (process.env.MEMINDEX_REDACT_ENABLED === 'false') return loaded;
-  const requested = lastLoadedConfig?.enabled === true || REDACTION_REQUESTED_IN_RAW.test(text);
-  if (!requested) return loaded;
   if (!warnedUnreadableSettings) {
     warnedUnreadableSettings = true;
     logger.warn('REDACT', 'settings.json could not be read; secret redaction stays on until it is repaired', {
@@ -276,9 +273,9 @@ export function getRedactionConfig(settingsPath: string = USER_SETTINGS_PATH): R
   try {
     const settings = SettingsDefaultsManager.loadFromFile(settingsPath);
     const loaded = loadRedactionConfig(settings as unknown as Partial<RedactionSettings>);
-    const text = loaded.enabled ? null : readSettingsText(settingsPath);
+    const text = readSettingsText(settingsPath);
     if (isUnreadableSettings(text)) {
-      cachedConfig = configForUnreadableSettings(settingsPath, text, loaded);
+      cachedConfig = configForUnreadableSettings(settingsPath, loaded);
     } else {
       cachedConfig = loaded;
       lastLoadedConfig = loaded;

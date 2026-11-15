@@ -413,12 +413,12 @@ Search by meaning runs inside the worker. It needs no Python, no `uv` and no `ch
 
 ## 13. Redaction settings
 
-**Synopsis**: These keys turn on removal of secret patterns before MemIndex stores text.
+**Synopsis**: Secret redaction is on by default. These keys control removal of recognized secret patterns before MemIndex stores text.
 **Syntax**: `MEMINDEX_REDACT_*`.
 
 | Name | Type | Required | Default | Constraints |
 |---|---|---|---|---|
-| `MEMINDEX_REDACT_ENABLED` | boolean | No | `false` | Only `true` turns it on. |
+| `MEMINDEX_REDACT_ENABLED` | boolean | No | `true` | Set to `false` to turn it off. |
 | `MEMINDEX_REDACT_DISABLED_BUILTINS` | list | No | empty | Comma-separated built-in names to turn off. |
 | `MEMINDEX_REDACT_CUSTOM_PATTERNS` | JSON array | No | `[]` | Entries `{"name": "...", "regex": "..."}`. MemIndex applies each expression with the `g` flag, before the built-ins. An invalid entry is skipped with a warning. |
 | `MEMINDEX_REDACT_LOG_MATCHES` | boolean | No | `false` | Writes the pattern name and match count to the debug log. It never logs the matched text. |
@@ -429,7 +429,9 @@ Search by meaning runs inside the worker. It needs no Python, no `uv` and no `ch
 2. The built-in names are `aws_access_key`, `aws_secret_key`, `github_pat`, `openai_key`, `anthropic_key`, `slack_token`, `jwt`, `private_key_pem`, `stripe_key`, `google_api_key`, `google_oauth_secret`, `google_oauth_token`, `databricks_token`, `vault_token`, `supabase_token`, `sentry_token`, `linear_key`, `notion_token`, `nvidia_key`, `perplexity_key`, `gitlab_token`, `huggingface_token`, `npm_token`, `groq_key`, `xai_key`, `slack_webhook`, `discord_webhook`, `stripe_webhook_secret`, `pypi_token`, `sendgrid_key`, `digitalocean_token`, `shopify_token`, `docker_hub_token`, `aws_temp_access_key`, `aws_session_token`, `memindex_worker_secret`, `memindex_key` (prefix `mi_`), `generic_password`, `generic_token`, `bearer_token`, `basic_auth`, `cli_flag_secret`, `url_password` and `bare_secret`.
 3. The replacement text is `<redacted type='NAME'/>`. A field longer than 1,048,576 characters becomes `<redacted type='oversize'/>`.
 4. MemIndex caches the configuration for 5 seconds.
-5. When the settings file is unreadable, redaction stays on if it was requested, unless the environment sets `MEMINDEX_REDACT_ENABLED` to `false`.
+5. When the settings file is unreadable, redaction stays on, using the last working configuration with redaction enabled or the built-in patterns. Setting `MEMINDEX_REDACT_ENABLED=false` in the environment turns it off even then.
+
+Existing settings files with `MEMINDEX_REDACT_ENABLED` set to `false` are switched to `true` once. To turn redaction off afterwards, set `"MEMINDEX_REDACT_ENABLED": "false"` in `settings.json`; later loads preserve that choice. An environment override of `MEMINDEX_REDACT_ENABLED=false` always takes priority.
 
 **Security**: log lines always use the built-in secret patterns, even when memory redaction is off or individual storage patterns are disabled. Enabled custom patterns also apply to logs.
 **Related**: [features.md](features.md).

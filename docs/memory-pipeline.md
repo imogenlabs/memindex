@@ -2552,7 +2552,7 @@ The hook sends this body:
 
 ### 13.1 What redaction is
 
-Redaction substitutes a marker for each recognized secret in captured text before MemIndex stores the text or sends it to the observer. Redaction is off by default. One function, `redactSensitive` in `src/utils/redaction.ts`, does the work. Each match becomes `<redacted type='<pattern name>'/>`.
+Redaction substitutes a marker for each recognized secret in captured text before MemIndex stores the text or sends it to the observer. Redaction is on by default. One function, `redactSensitive` in `src/utils/redaction.ts`, does the work. Each match becomes `<redacted type='<pattern name>'/>`.
 
 Example: with redaction on, `export OPENAI_API_KEY=sk-abcdefghijklmnopqrstuvwx` stores as `export OPENAI_API_KEY=<redacted type='openai_key'/>`.
 
@@ -2560,7 +2560,7 @@ Example: with redaction on, `export OPENAI_API_KEY=sk-abcdefghijklmnopqrstuvwx` 
 
 | Setting | Default | Format | Effect |
 |---|---|---|---|
-| `MEMINDEX_REDACT_ENABLED` | `false` | `true` or `false` | Turns redaction on. Only the exact string `true` turns it on. |
+| `MEMINDEX_REDACT_ENABLED` | `true` | `true` or `false` | Set to `false` to turn redaction off. |
 | `MEMINDEX_REDACT_DISABLED_BUILTINS` | empty | Comma-separated pattern names, for example `jwt,slack_token` | Skips the named built-in patterns. Spaces around names are trimmed. |
 | `MEMINDEX_REDACT_CUSTOM_PATTERNS` | `[]` | JSON array of `{ "name": "...", "regex": "..." }` | Adds your own patterns. |
 | `MEMINDEX_REDACT_LOG_MATCHES` | `false` | `true` or `false` | Writes a debug log line with the count per pattern name. The line never contains the matched text. |
@@ -2568,6 +2568,8 @@ Example: with redaction on, `export OPENAI_API_KEY=sk-abcdefghijklmnopqrstuvwx` 
 The settings live in `settings.json` in the data directory. The default data directory is `~/.memindex`. The `MEMINDEX_DATA_DIR` environment variable moves it. An environment variable with the same name as a setting overrides the file value.
 
 The settings HTTP route `POST /api/settings` does not accept these four keys. Set them in `settings.json` or in the environment.
+
+Existing settings files with redaction set to `false` are switched to `true` once. To turn it off afterwards, set `"MEMINDEX_REDACT_ENABLED": "false"` in `settings.json`. Later loads preserve that choice. The environment override `MEMINDEX_REDACT_ENABLED=false` always turns it off.
 
 The worker reads the configuration once and keeps it for 5 seconds. An edit to `settings.json` takes effect within 5 seconds. A restart is not necessary.
 
@@ -2687,12 +2689,11 @@ When a prompt for the observer contains a marker, the code adds one fixed instru
 
 ### 13.8 Behavior when settings.json does not parse
 
-A `settings.json` that does not parse makes every reader use the defaults. The default is redaction off. The redaction code does not accept that result when the file shows that you asked for redaction.
+A `settings.json` that does not parse makes readers use the defaults, including redaction on. The redaction code also preserves custom patterns from the last working configuration with redaction enabled.
 
 1. The code checks for the last configuration that loaded with redaction on.
-2. If none exists, it checks the broken file text for `"MEMINDEX_REDACT_ENABLED": "true"`. One older spelling of the key also counts.
-3. If either check succeeds, redaction stays on. It uses the last loaded configuration, or the built-in patterns only.
-4. The code logs one warning: `settings.json could not be read; secret redaction stays on until it is repaired`.
+2. If none exists, it uses the built-in patterns with redaction on.
+3. The code logs one warning: `settings.json could not be read; secret redaction stays on until it is repaired`.
 
 `MEMINDEX_REDACT_ENABLED=false` in the environment overrides this fallback.
 

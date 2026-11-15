@@ -30,22 +30,23 @@ function hasRetiredOpenRouterDefault(flatSettings: Record<string, any>): boolean
 
 export const DEFAULT_LLM_TIMEOUT_MS = 180_000;
 
-interface RaisedDeadlineDefault {
-  key: 'MEMINDEX_LLM_TIMEOUT_MS' | 'MEMINDEX_FIELD_OPTIMIZE_TIMEOUT_MS';
+interface RaisedDefault {
+  key: 'MEMINDEX_LLM_TIMEOUT_MS' | 'MEMINDEX_FIELD_OPTIMIZE_TIMEOUT_MS' | 'MEMINDEX_REDACT_ENABLED';
   legacy: string;
   markerTag: string;
 }
 
-const RAISED_DEADLINE_DEFAULTS: readonly RaisedDeadlineDefault[] = [
+const RAISED_DEFAULTS: readonly RaisedDefault[] = [
+  { key: 'MEMINDEX_REDACT_ENABLED', legacy: 'false', markerTag: 'redaction-default-migrated-v1' },
   { key: 'MEMINDEX_LLM_TIMEOUT_MS', legacy: '30000', markerTag: 'llm-timeout-migrated-v1' },
   { key: 'MEMINDEX_FIELD_OPTIMIZE_TIMEOUT_MS', legacy: '30000', markerTag: 'field-optimize-timeout-migrated-v1' },
 ];
 
-function raisedDefaultMarkerPath(settingsPath: string, raised: RaisedDeadlineDefault): string {
+function raisedDefaultMarkerPath(settingsPath: string, raised: RaisedDefault): string {
   return join(dirname(settingsPath), `.${basename(settingsPath)}.${raised.markerTag}`);
 }
 
-function markRaisedDefaultDone(settingsPath: string, raised: RaisedDeadlineDefault): void {
+function markRaisedDefaultDone(settingsPath: string, raised: RaisedDefault): void {
   try {
     writeFileSync(raisedDefaultMarkerPath(settingsPath, raised), new Date().toISOString(), {
       encoding: 'utf-8',
@@ -329,7 +330,7 @@ export class SettingsDefaultsManager {
     MEMINDEX_OBSERVER_MAX_OUTPUT_TOKENS: '4096',
     MEMINDEX_OBSERVE_BARE_PROMPTS: 'false',
     MEMINDEX_HOOK_FAIL_LOUD_THRESHOLD: '3',
-    MEMINDEX_REDACT_ENABLED: 'false',
+    MEMINDEX_REDACT_ENABLED: 'true',
     MEMINDEX_REDACT_DISABLED_BUILTINS: '',
     MEMINDEX_REDACT_CUSTOM_PATTERNS: '[]',
     MEMINDEX_REDACT_LOG_MATCHES: 'false',
@@ -444,7 +445,7 @@ export class SettingsDefaultsManager {
         if (!options.readOnly) {
           try {
             writeJsonFileAtomic(settingsPath, defaults, { mode: 0o600 });
-            for (const raised of RAISED_DEADLINE_DEFAULTS) markRaisedDefaultDone(settingsPath, raised);
+            for (const raised of RAISED_DEFAULTS) markRaisedDefaultDone(settingsPath, raised);
             console.warn('[SETTINGS] Created settings file with defaults:', settingsPath);
           } catch (error: unknown) {
             console.warn('[SETTINGS] Failed to create settings file, using in-memory defaults:', settingsPath, error instanceof Error ? error.message : String(error));
@@ -496,9 +497,9 @@ export class SettingsDefaultsManager {
         }
       }
 
-      for (const raised of RAISED_DEADLINE_DEFAULTS) {
+      for (const raised of RAISED_DEFAULTS) {
         if (existsSync(raisedDefaultMarkerPath(settingsPath, raised))) continue;
-        if (flatSettings[raised.key] !== raised.legacy) {
+        if (coercePersistedSettingValue(flatSettings[raised.key]) !== raised.legacy) {
           if (!options.readOnly) markRaisedDefaultDone(settingsPath, raised);
           continue;
         }
@@ -515,8 +516,9 @@ export class SettingsDefaultsManager {
               { mode: 0o600 },
             );
             markRaisedDefaultDone(settingsPath, raised);
+            const unit = raised.key.endsWith('_MS') ? 'ms' : '';
             console.warn(
-              `[SETTINGS] Migrated ${raised.key} off the old ${raised.legacy}ms default to ${this.DEFAULTS[raised.key]}ms:`,
+              `[SETTINGS] Migrated ${raised.key} off the old ${raised.legacy}${unit} default to ${this.DEFAULTS[raised.key]}${unit}:`,
               settingsPath,
             );
           } catch (error: unknown) {
