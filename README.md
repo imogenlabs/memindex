@@ -27,6 +27,10 @@ Every new session, your coding agent starts from zero. It reads the same files a
 
 MemIndex watches the work, writes short notes about what mattered, and starts the next session with them. Your agent picks up where you left off.
 
+<p align="center">
+  <img src="https://memindex.ai/screens/viewer-timeline.png" alt="The MemIndex viewer showing decisions saved from code review, each with its source and a one-line summary" width="720">
+</p>
+
 ## Quick start
 
 ```sh
