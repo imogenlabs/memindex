@@ -60,9 +60,10 @@ function getBashSkipPattern(pattern: string): RegExp | null {
 
 function shellCommandOf(toolName: string, toolInput: unknown): string {
   if (!toolInput || typeof toolInput !== 'object') return '';
-  const input = toolInput as { command?: unknown; cmd?: unknown };
+  const input = toolInput as { command?: unknown; cmd?: unknown; CommandLine?: unknown };
   const command =
     toolName === 'exec_command' ? input.cmd
+    : toolName === 'run_command' ? input.CommandLine
     : toolName === 'Bash' || toolName === 'PowerShell' ? input.command
     : undefined;
   return typeof command === 'string' ? command : '';

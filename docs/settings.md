@@ -91,7 +91,9 @@ Notes:
 
 ### 4.5 Keys that the HTTP route writes
 
-`MEMINDEX_MODEL`, `MEMINDEX_CONTEXT_OBSERVATIONS`, `MEMINDEX_SESSION_START_INCLUDE_ALL_SOURCES`, `MEMINDEX_WORKER_PORT`, `MEMINDEX_WORKER_HOST`, `MEMINDEX_PROVIDER`, `MEMINDEX_PROVIDER_BY_SOURCE`, `MEMINDEX_OBSERVER_ENABLED`, `MEMINDEX_DISABLE_SUMMARY`, `MEMINDEX_CODEX_MODEL`, `MEMINDEX_CODEX_REASONING_EFFORT`, `MEMINDEX_CLAUDE_AUTH_METHOD`, `MEMINDEX_GEMINI_API_KEY`, `MEMINDEX_GEMINI_API_KEYS`, `MEMINDEX_GEMINI_MODEL`, `MEMINDEX_GEMINI_RATE_LIMITING_ENABLED`, `MEMINDEX_OPENROUTER_API_KEY`, `MEMINDEX_OPENROUTER_API_KEYS`, `MEMINDEX_OPENROUTER_BASE_URL`, `MEMINDEX_OPENROUTER_MODEL`, `MEMINDEX_OPENROUTER_SITE_URL`, `MEMINDEX_OPENROUTER_APP_NAME`, `MEMINDEX_OPENROUTER_REASONING_EFFORT`, `MEMINDEX_OPENAI_COMPAT_PRESET`, `MEMINDEX_OPENAI_COMPAT_BASE_URL`, `MEMINDEX_OPENAI_COMPAT_MODEL`, `MEMINDEX_OBSERVER_CONTEXT_WINDOW`, `MEMINDEX_OBSERVER_MAX_OUTPUT_TOKENS`, `MEMINDEX_QUOTA_FALLBACK_PROVIDER`, `MEMINDEX_QUOTA_FALLBACK_MODEL`, `MEMINDEX_DATA_DIR`, `MEMINDEX_LOG_LEVEL`, `MEMINDEX_PYTHON_VERSION`, `MEMINDEX_CLAUDE_CONFIG_DIR`, `MEMINDEX_OBSERVER_CLAUDE_CONFIG_DIR`, `MEMINDEX_CONTEXT_SHOW_READ_TOKENS`, `MEMINDEX_CONTEXT_SHOW_WORK_TOKENS`, `MEMINDEX_CONTEXT_SHOW_SAVINGS_AMOUNT`, `MEMINDEX_CONTEXT_SHOW_SAVINGS_PERCENT`, `MEMINDEX_CONTEXT_OBSERVATION_TYPES`, `MEMINDEX_CONTEXT_OBSERVATION_CONCEPTS`, `MEMINDEX_CONTEXT_FULL_COUNT`, `MEMINDEX_CONTEXT_FULL_FIELD`, `MEMINDEX_CONTEXT_SESSION_COUNT`, `MEMINDEX_CONTEXT_SHOW_LAST_SUMMARY`, `MEMINDEX_CONTEXT_SHOW_LAST_MESSAGE`, `MEMINDEX_CONTEXT_MAIN_AGENT_ONLY`, `MEMINDEX_BRANCH_MEMORY_ENABLED`, `MEMINDEX_SEND_BRANCH_TO_HOSTING`, `MEMINDEX_FILE_READ_GATE_ENABLED`, `MEMINDEX_ENDLESS_MODE_ENABLED`, `MEMINDEX_FOLDER_CLAUDEMD_ENABLED`.
+`MEMINDEX_DATA_DIR` and `MEMINDEX_WORKER_HOST` are file-only settings: edit the settings file or set the environment variable. The settings API leaves their saved values unchanged.
+
+`MEMINDEX_MODEL`, `MEMINDEX_CONTEXT_OBSERVATIONS`, `MEMINDEX_SESSION_START_INCLUDE_ALL_SOURCES`, `MEMINDEX_WORKER_PORT`, `MEMINDEX_PROVIDER`, `MEMINDEX_PROVIDER_BY_SOURCE`, `MEMINDEX_OBSERVER_ENABLED`, `MEMINDEX_DISABLE_SUMMARY`, `MEMINDEX_CODEX_MODEL`, `MEMINDEX_CODEX_REASONING_EFFORT`, `MEMINDEX_CLAUDE_AUTH_METHOD`, `MEMINDEX_GEMINI_API_KEY`, `MEMINDEX_GEMINI_API_KEYS`, `MEMINDEX_GEMINI_MODEL`, `MEMINDEX_GEMINI_RATE_LIMITING_ENABLED`, `MEMINDEX_OPENROUTER_API_KEY`, `MEMINDEX_OPENROUTER_API_KEYS`, `MEMINDEX_OPENROUTER_BASE_URL`, `MEMINDEX_OPENROUTER_MODEL`, `MEMINDEX_OPENROUTER_SITE_URL`, `MEMINDEX_OPENROUTER_APP_NAME`, `MEMINDEX_OPENROUTER_REASONING_EFFORT`, `MEMINDEX_OPENAI_COMPAT_PRESET`, `MEMINDEX_OPENAI_COMPAT_BASE_URL`, `MEMINDEX_OPENAI_COMPAT_MODEL`, `MEMINDEX_OBSERVER_CONTEXT_WINDOW`, `MEMINDEX_OBSERVER_MAX_OUTPUT_TOKENS`, `MEMINDEX_QUOTA_FALLBACK_PROVIDER`, `MEMINDEX_QUOTA_FALLBACK_MODEL`, `MEMINDEX_LOG_LEVEL`, `MEMINDEX_PYTHON_VERSION`, `MEMINDEX_CLAUDE_CONFIG_DIR`, `MEMINDEX_OBSERVER_CLAUDE_CONFIG_DIR`, `MEMINDEX_CONTEXT_SHOW_READ_TOKENS`, `MEMINDEX_CONTEXT_SHOW_WORK_TOKENS`, `MEMINDEX_CONTEXT_SHOW_SAVINGS_AMOUNT`, `MEMINDEX_CONTEXT_SHOW_SAVINGS_PERCENT`, `MEMINDEX_CONTEXT_OBSERVATION_TYPES`, `MEMINDEX_CONTEXT_OBSERVATION_CONCEPTS`, `MEMINDEX_CONTEXT_FULL_COUNT`, `MEMINDEX_CONTEXT_FULL_FIELD`, `MEMINDEX_CONTEXT_SESSION_COUNT`, `MEMINDEX_CONTEXT_SHOW_LAST_SUMMARY`, `MEMINDEX_CONTEXT_SHOW_LAST_MESSAGE`, `MEMINDEX_CONTEXT_MAIN_AGENT_ONLY`, `MEMINDEX_BRANCH_MEMORY_ENABLED`, `MEMINDEX_SEND_BRANCH_TO_HOSTING`, `MEMINDEX_FILE_READ_GATE_ENABLED`, `MEMINDEX_ENDLESS_MODE_ENABLED`, `MEMINDEX_FOLDER_CLAUDEMD_ENABLED`.
 
 The route rejects a changed value with an error in these cases:
 
@@ -128,7 +130,7 @@ The route rejects a changed value with an error in these cases:
 | Name | Type | Required | Default | Constraints |
 |---|---|---|---|---|
 | `MEMINDEX_WORKER_PORT` | number | No | `38700` plus the user id modulo 100; on Windows, a port from 39000 to 39499 chosen from the user's profile folder | Port 1024 to 65535 over HTTP. The worker listens on this port. |
-| `MEMINDEX_WORKER_HOST` | string | No | `127.0.0.1` | `127.0.0.1`, `0.0.0.0`, `::1`, `::` or `localhost` over HTTP. `localhost` becomes `127.0.0.1`. The worker warns at start when the host is not loopback and `MEMINDEX_TV_TOKEN` is empty. |
+| `MEMINDEX_WORKER_HOST` | string | No | `127.0.0.1` | File or environment only. `localhost` becomes `127.0.0.1`. The worker warns at start when the host is not loopback and `MEMINDEX_TV_TOKEN` is empty. |
 | `MEMINDEX_ALLOWED_ORIGINS` | list | No | empty | Comma-separated full origins. MemIndex strips trailing slashes and lowercases them. Browser pages from these origins may call the worker, in addition to the viewer page the worker serves itself (on `localhost`, `127.0.0.1` or `[::1]` with the worker's own port). A page on any other port, even on `localhost`, is refused. Their host names also pass the Host check. |
 | `MEMINDEX_PUBLIC_URL` | string | No | empty | Base URL for the viewer link. The worker trusts its origin like an allowed origin. The environment variable wins over the file. The server runtime also uses it as the base for MCP links. |
 | `MEMINDEX_API_TIMEOUT_MS` | number | No | `30000` (`45000` on Windows) | Milliseconds. Bounds 500 to 300000. Read from the environment, then the file. |
@@ -351,7 +353,7 @@ Search by meaning runs inside the worker. It needs no Python, no `uv` and no `ch
 | Name | Type | Required | Default | Constraints |
 |---|---|---|---|---|
 | `MEMINDEX_SKIP_TOOLS` | list | No | `ListMcpResourcesTool,SlashCommand,Skill,TodoWrite,AskUserQuestion` | Comma-separated tool names. The match ignores case. |
-| `MEMINDEX_SKIP_BASH_PATTERNS` | regex | No | empty | One regular expression tested against shell commands. It applies to the tools Bash and PowerShell (the `command` field) and `exec_command` (the `cmd` field). An invalid expression is ignored with one warning. |
+| `MEMINDEX_SKIP_BASH_PATTERNS` | regex | No | empty | One regular expression tested against shell commands. It applies to Bash and PowerShell (`command`), `exec_command` (`cmd`), and Antigravity `run_command` (`CommandLine`). An invalid expression is ignored with one warning. |
 | `MEMINDEX_SKIP_SUBAGENT_OBSERVATIONS` | boolean | No | `false` | `true` skips every observation that has both an agent id and an agent type. |
 | `MEMINDEX_SKIP_AGENT_TYPES` | list | No | empty | Comma-separated `agent_type` values to skip. Subagent events only. |
 | `MEMINDEX_CAPTURE_ADVISOR_CALLS` | boolean | No | `false` | `true` makes the Stop hook scan the transcript tail for `advisor` calls and store the advice. The worker runtime only. At most 50 calls per request. |
@@ -411,12 +413,12 @@ Search by meaning runs inside the worker. It needs no Python, no `uv` and no `ch
 
 ## 13. Redaction settings
 
-**Synopsis**: These keys turn on removal of secret patterns before MemIndex stores text.
+**Synopsis**: Secret redaction is on by default. These keys control removal of recognized secret patterns before MemIndex stores text.
 **Syntax**: `MEMINDEX_REDACT_*`.
 
 | Name | Type | Required | Default | Constraints |
 |---|---|---|---|---|
-| `MEMINDEX_REDACT_ENABLED` | boolean | No | `false` | Only `true` turns it on. |
+| `MEMINDEX_REDACT_ENABLED` | boolean | No | `true` | Set to `false` to turn it off. |
 | `MEMINDEX_REDACT_DISABLED_BUILTINS` | list | No | empty | Comma-separated built-in names to turn off. |
 | `MEMINDEX_REDACT_CUSTOM_PATTERNS` | JSON array | No | `[]` | Entries `{"name": "...", "regex": "..."}`. MemIndex applies each expression with the `g` flag, before the built-ins. An invalid entry is skipped with a warning. |
 | `MEMINDEX_REDACT_LOG_MATCHES` | boolean | No | `false` | Writes the pattern name and match count to the debug log. It never logs the matched text. |
@@ -427,7 +429,9 @@ Search by meaning runs inside the worker. It needs no Python, no `uv` and no `ch
 2. The built-in names are `aws_access_key`, `aws_secret_key`, `github_pat`, `openai_key`, `anthropic_key`, `slack_token`, `jwt`, `private_key_pem`, `stripe_key`, `google_api_key`, `google_oauth_secret`, `google_oauth_token`, `databricks_token`, `vault_token`, `supabase_token`, `sentry_token`, `linear_key`, `notion_token`, `nvidia_key`, `perplexity_key`, `gitlab_token`, `huggingface_token`, `npm_token`, `groq_key`, `xai_key`, `slack_webhook`, `discord_webhook`, `stripe_webhook_secret`, `pypi_token`, `sendgrid_key`, `digitalocean_token`, `shopify_token`, `docker_hub_token`, `aws_temp_access_key`, `aws_session_token`, `memindex_worker_secret`, `memindex_key` (prefix `mi_`), `generic_password`, `generic_token`, `bearer_token`, `basic_auth`, `cli_flag_secret`, `url_password` and `bare_secret`.
 3. The replacement text is `<redacted type='NAME'/>`. A field longer than 1,048,576 characters becomes `<redacted type='oversize'/>`.
 4. MemIndex caches the configuration for 5 seconds.
-5. When the settings file is unreadable, redaction stays on if it was requested, unless the environment sets `MEMINDEX_REDACT_ENABLED` to `false`.
+5. When the settings file is unreadable, redaction stays on, using the last working configuration with redaction enabled or the built-in patterns. Setting `MEMINDEX_REDACT_ENABLED=false` in the environment turns it off even then.
+
+Existing settings files with `MEMINDEX_REDACT_ENABLED` set to `false` are switched to `true` once. To turn redaction off afterwards, set `"MEMINDEX_REDACT_ENABLED": "false"` in `settings.json`; later loads preserve that choice. An environment override of `MEMINDEX_REDACT_ENABLED=false` always takes priority.
 
 **Security**: log lines always use the built-in secret patterns, even when memory redaction is off or individual storage patterns are disabled. Enabled custom patterns also apply to logs.
 **Related**: [features.md](features.md).

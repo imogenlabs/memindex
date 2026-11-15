@@ -1,7 +1,8 @@
 
 import path from 'path';
 import { homedir, tmpdir } from 'os';
-import { existsSync, readFileSync, writeFileSync, mkdirSync, mkdtempSync } from 'fs';
+import { existsSync, readFileSync, mkdirSync, mkdtempSync } from 'fs';
+import { writeFileAtomic } from '../../shared/atomic-json.js';
 import { execSync, execFileSync } from 'child_process';
 import { logger } from '../../utils/logger.js';
 import {
@@ -210,7 +211,7 @@ function readAntigravitySettings(): AntigravitySettingsJson {
 
 function writeAntigravitySettings(settings: AntigravitySettingsJson): void {
   mkdirSync(GEMINI_CONFIG_DIR, { recursive: true });
-  writeFileSync(GEMINI_SETTINGS_PATH, JSON.stringify(settings, null, 2) + '\n');
+  writeFileAtomic(GEMINI_SETTINGS_PATH, JSON.stringify(settings, null, 2) + '\n');
 }
 
 function readAntigravityHooksConfig(): AntigravityHooksConfig {
@@ -236,7 +237,7 @@ function readAntigravityHooksConfig(): AntigravityHooksConfig {
 
 function writeAntigravityHooksConfig(hooksConfig: AntigravityHooksConfig): void {
   mkdirSync(path.dirname(GEMINI_HOOKS_CONFIG_PATH), { recursive: true });
-  writeFileSync(GEMINI_HOOKS_CONFIG_PATH, JSON.stringify(hooksConfig, null, 2) + '\n');
+  writeFileAtomic(GEMINI_HOOKS_CONFIG_PATH, JSON.stringify(hooksConfig, null, 2) + '\n');
 }
 
 function mergeNamedHook(
@@ -319,7 +320,7 @@ ${contextEndTag}`;
 
   if (content.includes('<agent-mem-context>')) {
     mkdirSync(GEMINI_CONFIG_DIR, { recursive: true });
-    writeFileSync(GEMINI_MD_PATH, content.replace(/<(\/?)agent-mem-context>/g, `<$1memindex-context>`));
+    writeFileAtomic(GEMINI_MD_PATH, content.replace(/<(\/?)agent-mem-context>/g, `<$1memindex-context>`));
     return;
   }
 
@@ -327,12 +328,12 @@ ${contextEndTag}`;
   const newContent = content + separator + placeholder + '\n';
 
   mkdirSync(GEMINI_CONFIG_DIR, { recursive: true });
-  writeFileSync(GEMINI_MD_PATH, newContent);
+  writeFileAtomic(GEMINI_MD_PATH, newContent);
 }
 
 function seedEmptyMcpConfigFile(mcpConfigPath: string): void {
   if (existsSync(mcpConfigPath) && readFileSync(mcpConfigPath, 'utf-8').trim() === '') {
-    writeFileSync(mcpConfigPath, '{}\n');
+    writeFileAtomic(mcpConfigPath, '{}\n');
   }
 }
 
@@ -442,7 +443,7 @@ function removeMemIndexFromMcpConfig(mcpConfigPath: string): boolean {
   }
 
   delete config.mcpServers['memindex'];
-  writeFileSync(mcpConfigPath, JSON.stringify(config, null, 2) + '\n');
+  writeFileAtomic(mcpConfigPath, JSON.stringify(config, null, 2) + '\n');
   return true;
 }
 
@@ -454,7 +455,7 @@ function removeContextTagBlock(filePath: string): boolean {
   if (!contextRegex.test(content)) return false;
 
   content = content.replace(contextRegex, '');
-  writeFileSync(filePath, content);
+  writeFileAtomic(filePath, content);
   return true;
 }
 

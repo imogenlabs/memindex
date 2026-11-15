@@ -3485,7 +3485,7 @@ export class SessionStore {
           }
         }
 
-        const inserted = obsStmt.get(
+        const inserted = obsStmt.all(
           memorySessionId,
           project,
           observation.type,
@@ -3509,7 +3509,7 @@ export class SessionStore {
           reinforcementSeed.dates,
           reinforcementSeed.lastReinforced,
           options.branch ?? null
-        ) as { id: number } | null;
+        )[0] as { id: number } | undefined;
 
         if (inserted) {
           if (dedup.enabled) this.maintainDedupOnInsert(project, inserted.id, observation.title, dedup);

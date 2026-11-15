@@ -74,6 +74,8 @@ The program has no option that applies to every command.
 | Server base URL for the server runtime | `http://127.0.0.1:38877` |
 | Plugin directory | `plugins` under `~/.claude`, or under `CLAUDE_CONFIG_DIR` when that variable is set |
 
+Secret redaction is on by default, including for existing installs through a one-time settings change. To turn it off afterwards, set `"MEMINDEX_REDACT_ENABLED": "false"` in `settings.json`. The environment override `MEMINDEX_REDACT_ENABLED=false` always turns it off. See [Redaction settings](settings.md#13-redaction-settings).
+
 ### 3.5 Integration identifiers
 
 The option `install --ide` accepts these identifiers: `claude-code`, `cursor`, `grok`, `grok-bot`, `opencode`, `openclaw`, `omp`, `hermes`, `pi`, `dsh`, `windsurf`, `codex-cli`, `t3code`, `kimi`, `copilot-cli`, `antigravity`, `goose`, `roo-code`, `warp`.
@@ -219,7 +221,7 @@ Result: `memindex installed successfully!`
 
 **Name:** `update` (alias `upgrade`)
 
-**Synopsis:** Reinstalls from the newest release and keeps the saved provider.
+**Synopsis:** Reinstalls from the newest release and keeps the saved provider and runtime.
 
 **Syntax:**
 
@@ -233,6 +235,7 @@ npx memindex@latest update
 
 1. Run the `install` flow with no options.
 2. Without a terminal, keep the provider saved in settings. The command uses `claude` only when no provider is saved.
+3. Without a terminal, keep a saved `worker` or `server` runtime, including the existing hosting connection. Use `worker` when no valid runtime is saved.
 
 You SHOULD use `@latest` so that `npx` fetches the newest release instead of a cached copy.
 
@@ -654,7 +657,7 @@ npx memindex prune [--dry-run] [--keep <n>]
 
 1. Read the version folders in `plugins/cache/memindex/memindex/`.
 2. Keep the newest `n` usable versions.
-3. Also keep: the version a live worker reports, the version in `installed_plugins.json`, the version the worker resolver launches, and the newest version whose dependencies are complete.
+3. Also keep: the version a live worker reports, the version in `installed_plugins.json`, the version the worker resolver launches, the running installer's version, versions with live Claude Code `.in_use` records, and the newest version whose dependencies are complete. An unreadable `.in_use` directory is kept conservatively.
 4. Do not count folders marked `.orphaned_at` toward `n`.
 5. When a worker runs and its version is unreadable, remove nothing.
 6. Delete the other versions. Report each version that the command fails to delete, with the reason.

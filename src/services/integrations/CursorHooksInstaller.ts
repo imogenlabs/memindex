@@ -2,7 +2,8 @@ import { isMemIndexSourcePath } from '../../utils/repository-context-guard.js';
 
 import path from 'path';
 import { homedir } from 'os';
-import { existsSync, readFileSync, writeFileSync, unlinkSync, mkdirSync } from 'fs';
+import { existsSync, readFileSync, unlinkSync, mkdirSync } from 'fs';
+import { writeFileAtomic } from '../../shared/atomic-json.js';
 import { logger } from '../../utils/logger.js';
 import { getProjectContext } from '../../utils/project-name.js';
 import { workerHttpRequest } from '../../shared/worker-utils.js';
@@ -190,7 +191,7 @@ async function writeHooksJsonAndSetupProject(
   targetDir: string,
   workspaceRoot: string,
 ): Promise<void> {
-  writeFileSync(hooksJsonPath, JSON.stringify(hooksJson, null, 2));
+  writeFileAtomic(hooksJsonPath, JSON.stringify(hooksJson, null, 2));
   console.log(`  Created hooks.json (unified CLI mode)`);
   console.log(`  Worker service: ${workerServicePath}`);
 
@@ -247,7 +248,7 @@ description: "MemIndex context from past sessions (auto-updated)"
 
 Use memindex's MCP search tools for manual memory queries.
 `;
-    writeFileSync(rulesFile, placeholderContent);
+    writeFileAtomic(rulesFile, placeholderContent);
     console.log(`  Created placeholder context file (will populate after first session)`);
   }
 

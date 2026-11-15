@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, readFileSync } from 'fs';
+import { writeFileAtomic } from '../../shared/atomic-json.js';
 import { kimiCodeHome, kimiConfigPath, kimiMcpJsonPath } from '../../shared/kimi-paths.js';
 import {
   getBunAbsolutePath,
@@ -58,7 +59,7 @@ function backupOnce(configPath: string): void {
   const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
   const backupPath = `${configPath}.bak-${stamp}`;
   if (existsSync(configPath) && !existsSync(backupPath)) {
-    writeFileSync(backupPath, readFileSync(configPath, 'utf-8'));
+    writeFileAtomic(backupPath, readFileSync(configPath, 'utf-8'));
   }
 }
 
@@ -75,7 +76,7 @@ export function installKimiHooks(): number {
     mkdirSync(kimiCodeHome(), { recursive: true });
     backupOnce(configPath);
     const current = existsSync(configPath) ? readFileSync(configPath, 'utf-8') : '';
-    writeFileSync(configPath, upsertManagedBlock(current, buildKimiHooksBlock(bunPath, workerPath)));
+    writeFileAtomic(configPath, upsertManagedBlock(current, buildKimiHooksBlock(bunPath, workerPath)));
     console.log(`  Installed Kimi hooks into ${configPath}`);
     console.log(`    Bun runtime: ${bunPath}`);
     console.log(`    Worker: ${workerPath}`);
@@ -109,7 +110,7 @@ export function configureKimiMcp(): number {
       command: getNodeAbsolutePath(),
       args: [serverPath],
     };
-    writeFileSync(mcpPath, `${JSON.stringify(config, null, 2)}\n`);
+    writeFileAtomic(mcpPath, `${JSON.stringify(config, null, 2)}\n`);
     console.log(`  Configured MCP server in ${mcpPath}`);
     return 0;
   } catch (error) {
@@ -126,7 +127,7 @@ function removeKimiMcpServer(): void {
   const isOurs = Array.isArray(args) && args.some((arg) => typeof arg === 'string' && arg.endsWith('mcp-server.cjs'));
   if (!isOurs) return;
   delete config.mcpServers!['mcp-search'];
-  writeFileSync(mcpPath, `${JSON.stringify(config, null, 2)}\n`);
+  writeFileAtomic(mcpPath, `${JSON.stringify(config, null, 2)}\n`);
   console.log(`  Removed MCP server mcp-search from ${mcpPath}`);
 }
 
@@ -146,7 +147,7 @@ export function uninstallKimiHooks(): number {
     const current = readFileSync(configPath, 'utf-8');
     const next = removeManagedBlock(current);
     if (next !== current) {
-      writeFileSync(configPath, next);
+      writeFileAtomic(configPath, next);
       console.log('  Removed memindex hooks from config.toml');
     } else {
       console.log('  No memindex hook block found in config.toml');

@@ -75,6 +75,10 @@ export function formatMcpPayload(purpose: McpTextPurpose, payload: unknown): Mcp
   let text: string;
   switch (purpose) {
     case 'save':
+      if (data.skipped === true && data.reason === 'project_excluded') {
+        text = 'Memory was not saved because this project is excluded.';
+        break;
+      }
       text = data.duplicate ? `Memory already saved as #${line(data.id, '?')}.`
         : `Saved memory #${line(data.id, '?')}: ${line(data.title, 'Untitled')}.`;
       if (data.project) text += ` Project: ${line(data.project)}.`;

@@ -41,8 +41,10 @@ describe('an unreadable settings.json does not silently turn redaction off', () 
     expect(config.disabledBuiltinPatterns).toEqual([]);
   });
 
-  it('stays off when the broken file never asked for it', () => {
-    expect(getRedactionConfig(settingsFile('{"MEMINDEX_LOG_LEVEL": "INFO",, }')).enabled).toBe(false);
+  it('uses the built-in patterns when a broken file never specified redaction', () => {
+    const config = getRedactionConfig(settingsFile('{"MEMINDEX_LOG_LEVEL": "INFO",, }'));
+    expect(config.enabled).toBe(true);
+    expect(redactJsonStrings({ token: OPENAI_KEY }, config)).toEqual({ token: MARKER });
   });
 
   it('keeps the last configuration that loaded, custom patterns included, when the file breaks later', () => {
@@ -61,9 +63,25 @@ describe('an unreadable settings.json does not silently turn redaction off', () 
     expect(config.customPatterns).toEqual(customPatterns);
   });
 
-  it('still honors a readable file that leaves redaction off', () => {
-    expect(getRedactionConfig(settingsFile(JSON.stringify({ MEMINDEX_REDACT_ENABLED: 'false' }))).enabled).toBe(false);
+  it('still honors a readable file switched off after migration', () => {
+    const path = settingsFile(JSON.stringify({ MEMINDEX_REDACT_ENABLED: 'false' }));
+    SettingsDefaultsManager.loadFromFile(path);
+    writeFileSync(path, JSON.stringify({ MEMINDEX_REDACT_ENABLED: 'false' }));
+    expect(getRedactionConfig(path).enabled).toBe(false);
   });
+
+  it.each(['{"MEMINDEX_REDACT_ENABLED": "true",, }', '{"MEMINDEX_LOG_LEVEL": '])(
+    'honors the environment opt-out with an unreadable file: %s', (raw) => {
+      const previous = process.env.MEMINDEX_REDACT_ENABLED;
+      process.env.MEMINDEX_REDACT_ENABLED = 'false';
+      try {
+        expect(getRedactionConfig(settingsFile(raw)).enabled).toBe(false);
+      } finally {
+        if (previous === undefined) delete process.env.MEMINDEX_REDACT_ENABLED;
+        else process.env.MEMINDEX_REDACT_ENABLED = previous;
+      }
+    },
+  );
 });
 
 describe('redactJsonStrings (server runtime event payloads)', () => {

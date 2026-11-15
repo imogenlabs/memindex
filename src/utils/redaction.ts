@@ -30,7 +30,15 @@ function genericBuiltinRegex(lookbehind: string): RegExp {
   return new RegExp(`${lookbehind}${GENERIC_VALUE}`, 'gi');
 }
 
+function matchAfterEscapedWhitespace(pattern: RedactionPattern): RedactionPattern {
+  // Tool payloads arrive as JSON text: the n in an escaped newline defeats \b.
+  const boundary = String.raw`(?:(?<=\\[nrt])|\b)`;
+  const source = pattern.regex.source.replace(/(^|\||\(\?:|\(\?<=)\\b/g, `$1${boundary}`);
+  return { ...pattern, regex: new RegExp(source, pattern.regex.flags) };
+}
+
 export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
+  { name: 'cookie', regex: /(?<=(?:^|[\r\n])[ \t]*(?:[<>][ \t]*)?(?:set-)?cookie[ \t]*:[ \t]*)(?![ \t])[^\r\n<]{4,}|(?<='(?:set-)?cookie[ \t]*:[ \t]*)(?![ \t])[^'\r\n<]{4,}|(?<="(?:set-)?cookie[ \t]*:[ \t]*)(?![ \t])(?:\\.|[^"\\\r\n<]){4,}|(?<=\b(?:set-)?cookie\\{0,2}["']?\s*:\s*\\{0,2}["']?)(?![ \t])[^\\\r\n"'`<]{4,}/gi },
   { name: 'aws_access_key',  regex: /AKIA[0-9A-Z]{16}/g },
   { name: 'aws_secret_key',  regex: /(?<=AWS_SECRET_ACCESS_KEY\s*[=:]\s*['"]?)[A-Za-z0-9/+=]{40}/g },
   { name: 'github_pat',      regex: /\bgh[oprs]_[A-Za-z0-9]{36}\b|\bgithub_pat_[A-Za-z0-9_]{82}\b/g },
@@ -60,6 +68,12 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   { name: 'npm_token',           regex: /\bnpm_[A-Za-z0-9]{36}(?!\w)/g },
   { name: 'groq_key',            regex: /\bgsk_[A-Za-z0-9]{40,}(?!\w)/g },
   { name: 'xai_key',             regex: /\bxai-[A-Za-z0-9]{40,}(?![\w-])/g },
+  { name: 'atlassian_token',     regex: /\bATATT3[A-Za-z0-9_=-]{186}(?![\w=-])/g },
+  { name: 'heroku_token',        regex: /\bHRKU-AA[A-Za-z0-9_-]{58}(?![\w-])/g },
+  { name: 'grafana_token',       regex: /\b(?:glsa_[A-Za-z0-9]{32}_[A-Fa-f0-9]{8}(?!\w)|glc_[A-Za-z0-9+/]{32,400}={0,2}(?![\w+/=]))/g },
+  { name: 'postman_token',       regex: /\bPMAK-[a-f0-9]{24}-[a-f0-9]{34}(?!\w)/g },
+  { name: 'pulumi_token',        regex: /\bpul-[a-f0-9]{40}(?!\w)/g },
+  { name: 'doppler_token',       regex: /\bdp\.(?:pt|st|ct)\.[A-Za-z0-9_-]{43,}(?![\w-])/g },
   { name: 'slack_webhook',       regex: /https:\/\/hooks\.slack\.com\/(?:services|workflows|triggers)\/[A-Za-z0-9\/_-]{20,}/g },
   { name: 'discord_webhook',     regex: /https:\/\/(?:ptb\.|canary\.)?discord(?:app)?\.com\/api\/(?:v\d+\/)?webhooks\/\d{15,}\/[A-Za-z0-9_-]{40,}/g },
   { name: 'stripe_webhook_secret', regex: /\bwhsec_[A-Za-z0-9]{24,}(?!\w)/g },
@@ -79,7 +93,7 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   { name: 'cli_flag_secret',    regex: new RegExp(String.raw`(?<=(?:^|\s)--(?:auth[-_]?token|access[-_]?token|api[-_]?key|client[-_]?secret|token|password|passwd|secret)(?:=|\s+)["']?)[^\s"'<>$%]{8,}`, 'gi') },
   { name: 'url_password',       regex: /\b[A-Za-z][A-Za-z0-9+.-]{1,20}:\/\/[^\s\/:@'"<>]{1,128}:[^\s\/@'"<>]{1,256}(?=@)/g },
   { name: 'bare_secret',        regex: genericBuiltinRegex(String.raw`(?<=\b(?:token|secret|api[_-]?key|apikey)\\{0,2}["']?\s*[=:]\s*\\{0,2}["']?)`) },
-];
+].map(matchAfterEscapedWhitespace);
 
 const MAX_INPUT_CHARS = 1024 * 1024;
 export const OVERSIZE_MARKER = "<redacted type='oversize'/>";
@@ -106,6 +120,60 @@ export function redactSensitive(input: string, config: RedactionConfig): Redacti
   const disabled = new Set(config.disabledBuiltinPatterns ?? []);
   const counts: Record<string, number> = {};
   let working = input;
+
+  // Decode individual JSON strings to find complete cookies, but replace only
+  // their source spans: re-serializing the payload would round large integers.
+  if (!disabled.has('cookie') && /cookie/i.test(input)) {
+    let isJson = false;
+    try { JSON.parse(input); isJson = true; } catch { }
+    if (isJson) {
+      const marker = "<redacted type='cookie'/>";
+      const pattern = BUILTIN_REDACTION_PATTERNS[0].regex;
+      const mask = (): string => { counts.cookie = (counts.cookie ?? 0) + 1; return marker; };
+      const cookieArrays: boolean[] = [];
+      let cookieKey = false;
+      working = input.replace(/"(?:\\.|[^"\\])*"|[{}\[\],]/g, (token: string, offset: number) => {
+        if (token === '{' || token === '[') {
+          cookieArrays.push(token === '[' && (cookieKey || cookieArrays.at(-1) === true));
+          cookieKey = false;
+          return token;
+        }
+        if (token === '}' || token === ']') cookieArrays.pop();
+        if (token === ',' || token === '}' || token === ']') {
+          cookieKey = false;
+          return token;
+        }
+        const decoded: string = JSON.parse(token);
+        if (/^\s*:/.test(input.slice(offset + token.length))) {
+          cookieKey = /^(?:set-)?cookie$/i.test(decoded);
+          return token;
+        }
+        const isCookie = cookieKey || cookieArrays.at(-1) === true;
+        cookieKey = false;
+        if (isCookie && decoded.length >= 4) return decoded === marker ? token : '"' + mask() + '"';
+
+        pattern.lastIndex = 0;
+        const matches = [...decoded.matchAll(pattern)];
+        if (matches.length === 0) return token;
+
+        // Map decoded UTF-16 offsets back to the original JSON escapes, so even
+        // escapes outside a header (such as \u0061 or \/) stay byte-for-byte intact.
+        const sourceOffsets: number[] = [];
+        for (let source = 1; source < token.length - 1;) {
+          sourceOffsets.push(source);
+          source += token[source] === '\\' ? (token[source + 1] === 'u' ? 6 : 2) : 1;
+        }
+        sourceOffsets.push(token.length - 1);
+        let redacted = token;
+        for (const match of matches.reverse()) {
+          const start = sourceOffsets[match.index];
+          const end = sourceOffsets[match.index + match[0].length];
+          redacted = redacted.slice(0, start) + mask() + redacted.slice(end);
+        }
+        return redacted;
+      });
+    }
+  }
 
   const compiledCustom: RedactionPattern[] = [];
   for (const cp of config.customPatterns ?? []) {
@@ -173,7 +241,7 @@ function safeParseCustomPatterns(raw: string): { name: string; regex: string }[]
 
 export function loadRedactionConfig(settings: Partial<RedactionSettings>): RedactionConfig {
   return {
-    enabled: settings.MEMINDEX_REDACT_ENABLED === 'true',
+    enabled: (settings.MEMINDEX_REDACT_ENABLED ?? SettingsDefaultsManager.get('MEMINDEX_REDACT_ENABLED')) === 'true',
     disabledBuiltinPatterns: (settings.MEMINDEX_REDACT_DISABLED_BUILTINS ?? '')
       .split(',')
       .map((s) => s.trim())
@@ -191,7 +259,6 @@ let warnedUnreadableSettings = false;
 let redactingLog = false;
 
 const BUILTINS_ONLY: RedactionConfig = { enabled: true, disabledBuiltinPatterns: [], customPatterns: [], logMatches: false };
-const REDACTION_REQUESTED_IN_RAW = /"(?:MEMINDEX|AGENT_MEM)_REDACT_ENABLED"\s*:\s*"true"/;
 
 function readSettingsText(settingsPath: string): string | null {
   if (!existsSync(settingsPath)) return null;
@@ -212,10 +279,8 @@ function isUnreadableSettings(text: string | null): text is string {
   }
 }
 
-function configForUnreadableSettings(settingsPath: string, text: string, loaded: RedactionConfig): RedactionConfig {
+function configForUnreadableSettings(settingsPath: string, loaded: RedactionConfig): RedactionConfig {
   if (process.env.MEMINDEX_REDACT_ENABLED === 'false') return loaded;
-  const requested = lastLoadedConfig?.enabled === true || REDACTION_REQUESTED_IN_RAW.test(text);
-  if (!requested) return loaded;
   if (!warnedUnreadableSettings) {
     warnedUnreadableSettings = true;
     logger.warn('REDACT', 'settings.json could not be read; secret redaction stays on until it is repaired', {
@@ -236,9 +301,9 @@ export function getRedactionConfig(settingsPath: string = USER_SETTINGS_PATH): R
   try {
     const settings = SettingsDefaultsManager.loadFromFile(settingsPath);
     const loaded = loadRedactionConfig(settings as unknown as Partial<RedactionSettings>);
-    const text = loaded.enabled ? null : readSettingsText(settingsPath);
+    const text = readSettingsText(settingsPath);
     if (isUnreadableSettings(text)) {
-      cachedConfig = configForUnreadableSettings(settingsPath, text, loaded);
+      cachedConfig = configForUnreadableSettings(settingsPath, loaded);
     } else {
       cachedConfig = loaded;
       lastLoadedConfig = loaded;
@@ -264,11 +329,15 @@ export function redactForLog(text: string): string {
 
 export function redactJsonStrings<T>(value: T, config: RedactionConfig = getRedactionConfig()): T {
   if (!config.enabled) return value;
-  const walk = (node: unknown): unknown => {
-    if (typeof node === 'string') return redactSensitive(node, config).redacted;
-    if (Array.isArray(node)) return node.map(walk);
+  const walk = (node: unknown, key?: string): unknown => {
+    if (typeof node === 'string') {
+      if (key && /^(?:set-)?cookie$/i.test(key) && node.trim().length >= 4
+        && !config.disabledBuiltinPatterns?.includes('cookie')) return "<redacted type='cookie'/>";
+      return redactSensitive(node, config).redacted;
+    }
+    if (Array.isArray(node)) return node.map(child => walk(child, key));
     if (node !== null && typeof node === 'object') {
-      return Object.fromEntries(Object.entries(node).map(([key, child]) => [key, walk(child)]));
+      return Object.fromEntries(Object.entries(node).map(([key, child]) => [key, walk(child, key)]));
     }
     return node;
   };

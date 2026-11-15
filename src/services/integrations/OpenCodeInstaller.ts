@@ -3,7 +3,8 @@ import path from 'path';
 import { homedir } from 'os';
 import { fileURLToPath } from 'url';
 import { spawnSync } from 'child_process';
-import { existsSync, readFileSync, writeFileSync, mkdirSync, copyFileSync, unlinkSync } from 'fs';
+import { existsSync, readFileSync, mkdirSync, unlinkSync } from 'fs';
+import { writeFileAtomic } from '../../shared/atomic-json.js';
 import { buildSpawnSyncInvocation, lookupWindowsCommand } from '../../shared/spawn.js';
 import { logger } from '../../utils/logger.js';
 import { CONTEXT_TAG_OPEN, findContextBlockRange } from '../../utils/context-injection.js';
@@ -187,7 +188,7 @@ export function registerOpenCodePluginInConfig(api: OpenCodePluginApi = 1): numb
       : addOpenCodePluginReference(config);
     const { config: updatedConfig, mcpServerResolved } = addOpenCodeMcpReferenceWithStatus(withPlugin);
 
-    writeFileSync(configPath, `${JSON.stringify(updatedConfig, null, 2)}\n`, 'utf-8');
+    writeFileAtomic(configPath, `${JSON.stringify(updatedConfig, null, 2)}\n`);
 
     if (!mcpServerResolved) {
       const message = 'MCP server script not found — memindex MCP server could not be registered';
@@ -217,7 +218,7 @@ export function deregisterOpenCodePluginFromConfig(): number {
     const config = JSON.parse(readFileSync(configPath, 'utf-8')) as OpenCodeConfig;
     const updatedConfig = removeOpenCodeMcpReference(removeOpenCodePluginReference(config));
 
-    writeFileSync(configPath, `${JSON.stringify(updatedConfig, null, 2)}\n`, 'utf-8');
+    writeFileAtomic(configPath, `${JSON.stringify(updatedConfig, null, 2)}\n`);
     console.log(`  Plugin deregistered from: ${configPath}`);
     logger.info('OPENCODE', 'Plugin deregistered from config', { path: configPath });
 
@@ -269,7 +270,7 @@ export function installOpenCodePlugin(version: OpenCodeVersion | null = detectOp
   try {
     mkdirSync(pluginsDirectory, { recursive: true });
 
-    copyFileSync(builtPluginPath, destinationPath);
+    writeFileAtomic(destinationPath, readFileSync(builtPluginPath, 'utf-8'));
 
     console.log(`  Plugin installed to: ${destinationPath}`);
     logger.info('OPENCODE', 'Plugin installed', { destination: destinationPath });
@@ -295,7 +296,7 @@ function writeOrRemoveCleanedAgentsMd(agentsMdPath: string, trimmedContent: stri
     unlinkSync(agentsMdPath);
     console.log(`  Removed empty AGENTS.md`);
   } else {
-    writeFileSync(agentsMdPath, trimmedContent + '\n', 'utf-8');
+    writeFileAtomic(agentsMdPath, trimmedContent + '\n');
     console.log(`  Cleaned context from AGENTS.md`);
   }
 }

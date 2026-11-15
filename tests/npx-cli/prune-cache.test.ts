@@ -1,7 +1,8 @@
 import { describe, it, expect, afterEach } from 'bun:test';
-import { mkdtempSync, mkdirSync, rmSync, existsSync, writeFileSync } from 'fs';
+import { chmodSync, mkdtempSync, mkdirSync, rmSync, existsSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
+import { removeTree } from '../../src/shared/safe-remove.js';
 import {
   planCachePrune,
   planPluginCachePrune,
@@ -236,5 +237,68 @@ describe('readRegisteredCacheVersions', () => {
 
     expect(result.removed).toEqual(['13.24.0']);
     expect(existsSync(join(cacheRoot, '13.20.0'))).toBe(true);
+  });
+});
+
+describe('cache versions still used by a session', () => {
+  let root: string;
+
+  afterEach(() => {
+    if (root && existsSync(root)) removeTree(root, tmpdir());
+  });
+
+  function setup(): void {
+    root = mkdtempSync(join(tmpdir(), 'memindex-prune-in-use-'));
+    for (const version of ['1.0.0', '1.1.0', '1.2.0', '1.3.0']) mkdirSync(join(root, version));
+  }
+
+  function record(version: string, filename: string, contents: string): void {
+    mkdirSync(join(root, version, '.in_use'), { recursive: true });
+    writeFileSync(join(root, version, '.in_use', filename), contents);
+  }
+
+  it('keeps an orphaned version whose in-use record names a running process in both preview and prune', () => {
+    setup();
+    writeFileSync(join(root, '1.0.0', '.orphaned_at'), '');
+    record('1.0.0', String(process.pid), JSON.stringify({ pid: process.pid, procStart: 'host-specific-token' }));
+
+    expect(planPluginCachePrune(root, 2)).toEqual({ keep: ['1.3.0', '1.2.0', '1.0.0'], prune: ['1.1.0'] });
+    expect(prunePluginCache({ cacheRoot: root }).removed).toEqual(['1.1.0']);
+    expect(existsSync(join(root, '1.0.0', '.in_use', String(process.pid)))).toBe(true);
+  });
+
+  it('keeps a live filename PID when its record is empty or interrupted', () => {
+    setup();
+    record('1.0.0', String(process.pid), '{ interrupted');
+    record('1.1.0', String(process.pid), '');
+    expect(planPluginCachePrune(root, 2).prune).toEqual([]);
+  });
+
+  it('ignores malformed records without a PID and records for an absent process', () => {
+    setup();
+    record('1.0.0', 'notes', '{}');
+    record('1.1.0', '2147483647', JSON.stringify({ pid: 2147483647 }));
+    expect(planPluginCachePrune(root, 2).prune).toEqual(['1.1.0', '1.0.0']);
+  });
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('keeps a version when its in-use directory cannot be read', () => {
+    setup();
+    record('1.0.0', String(process.pid), JSON.stringify({ pid: process.pid }));
+    const inUseDirectory = join(root, '1.0.0', '.in_use');
+    chmodSync(inUseDirectory, 0o000);
+    try {
+      expect(planPluginCachePrune(root, 2).keep).toContain('1.0.0');
+      expect(prunePluginCache({ cacheRoot: root }).removed).toEqual(['1.1.0']);
+    } finally {
+      chmodSync(inUseDirectory, 0o700);
+    }
+  });
+
+  it('keeps the running installer version even when a newer worker would be selected', () => {
+    setup();
+    const runningScriptPath = join(root, '1.0.0', 'scripts', 'npx-cli.cjs');
+    expect(planPluginCachePrune(root, 2, [], runningScriptPath).prune).toEqual(['1.1.0']);
+    expect(prunePluginCache({ cacheRoot: root, runningScriptPath }).removed).toEqual(['1.1.0']);
+    expect(existsSync(join(root, '1.0.0'))).toBe(true);
   });
 });

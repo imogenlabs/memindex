@@ -531,6 +531,66 @@ describe('SettingsDefaultsManager', () => {
       });
     });
 
+    describe('redaction default migration', () => {
+      const KEY = 'MEMINDEX_REDACT_ENABLED';
+
+      it('enables redaction in a fresh settings file', () => {
+        expect(SettingsDefaultsManager.loadFromFile(settingsPath)[KEY]).toBe('true');
+        expect(JSON.parse(readFileSync(settingsPath, 'utf-8'))[KEY]).toBe('true');
+      });
+
+      it('enables redaction once in a file written with the old defaults', () => {
+        writeFileSync(settingsPath, JSON.stringify({ [KEY]: 'false', MEMINDEX_PROVIDER: 'openrouter' }));
+        expect(SettingsDefaultsManager.loadFromFile(settingsPath)[KEY]).toBe('true');
+        expect(JSON.parse(readFileSync(settingsPath, 'utf-8'))).toEqual({
+          [KEY]: 'true', MEMINDEX_PROVIDER: 'openrouter',
+        });
+      });
+
+      it.each(['false', false])('preserves a later opt-out written as %s', (value) => {
+        writeFileSync(settingsPath, JSON.stringify({ [KEY]: 'false' }));
+        SettingsDefaultsManager.loadFromFile(settingsPath);
+        writeFileSync(settingsPath, JSON.stringify({ [KEY]: value }));
+        expect(SettingsDefaultsManager.loadFromFile(settingsPath)[KEY]).toBe('false');
+        expect(JSON.parse(readFileSync(settingsPath, 'utf-8'))[KEY]).toBe(value);
+      });
+
+      it('preserves an opt-out after creating a fresh settings file', () => {
+        SettingsDefaultsManager.loadFromFile(settingsPath);
+        writeFileSync(settingsPath, JSON.stringify({ [KEY]: 'false' }));
+        expect(SettingsDefaultsManager.loadFromFile(settingsPath)[KEY]).toBe('false');
+      });
+
+      it('keeps the migration separate for each settings file', () => {
+        SettingsDefaultsManager.loadFromFile(settingsPath);
+        const otherPath = join(tempDir, 'other-settings.json');
+        writeFileSync(otherPath, JSON.stringify({ [KEY]: 'false' }));
+        expect(SettingsDefaultsManager.loadFromFile(otherPath)[KEY]).toBe('true');
+      });
+
+      it('preserves nested settings and peer keys during the migration', () => {
+        writeFileSync(settingsPath, JSON.stringify({ env: { [KEY]: 'false' }, hooks: {} }));
+        expect(SettingsDefaultsManager.loadFromFile(settingsPath)[KEY]).toBe('true');
+        expect(JSON.parse(readFileSync(settingsPath, 'utf-8'))).toEqual({ env: { [KEY]: 'true' }, hooks: {} });
+      });
+
+      it('does not consume the one-time migration during a read-only load', () => {
+        const raw = JSON.stringify({ [KEY]: 'false' });
+        writeFileSync(settingsPath, raw);
+        expect(SettingsDefaultsManager.loadFromFile(settingsPath, false, { readOnly: true })[KEY]).toBe('true');
+        expect(readFileSync(settingsPath, 'utf-8')).toBe(raw);
+        expect(SettingsDefaultsManager.loadFromFile(settingsPath)[KEY]).toBe('true');
+        expect(JSON.parse(readFileSync(settingsPath, 'utf-8'))[KEY]).toBe('true');
+      });
+
+      it.each([null, 'false'])('honors the environment opt-out with initial setting %s', (initial) => {
+        if (initial !== null) writeFileSync(settingsPath, JSON.stringify({ [KEY]: initial }));
+        process.env[KEY] = 'false';
+        expect(SettingsDefaultsManager.loadFromFile(settingsPath)[KEY]).toBe('false');
+        expect(JSON.parse(readFileSync(settingsPath, 'utf-8'))[KEY]).toBe('true');
+      });
+    });
+
     describe.each([
       ['MEMINDEX_LLM_TIMEOUT_MS'],
       ['MEMINDEX_FIELD_OPTIMIZE_TIMEOUT_MS'],

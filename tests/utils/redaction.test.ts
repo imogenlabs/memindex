@@ -392,13 +392,22 @@ describe('redactSensitive robustness', () => {
 describe('loadRedactionConfig', () => {
   function settingsFrom(overrides: Record<string, string>): any {
     return {
-      MEMINDEX_REDACT_ENABLED: 'false',
+      MEMINDEX_REDACT_ENABLED: 'true',
       MEMINDEX_REDACT_DISABLED_BUILTINS: '',
       MEMINDEX_REDACT_CUSTOM_PATTERNS: '[]',
       MEMINDEX_REDACT_LOG_MATCHES: 'false',
       ...overrides,
     };
   }
+
+  it('redacts secrets when the enabled setting is absent', () => {
+    expect(redactSensitive('sk-ABCDEFGHIJ1234567890abcdef', loadRedactionConfig({})).redacted)
+      .toBe("<redacted type='openai_key'/>");
+  });
+
+  it('honors an explicit opt-out', () => {
+    expect(loadRedactionConfig({ MEMINDEX_REDACT_ENABLED: 'false' }).enabled).toBe(false);
+  });
 
   it('parses enabled and logMatches as booleans', () => {
     const cfg = loadRedactionConfig(settingsFrom({

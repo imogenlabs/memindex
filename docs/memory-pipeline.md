@@ -2552,7 +2552,7 @@ The hook sends this body:
 
 ### 13.1 What redaction is
 
-Redaction substitutes a marker for each recognized secret in captured text before MemIndex stores the text or sends it to the observer. Redaction is off by default. One function, `redactSensitive` in `src/utils/redaction.ts`, does the work. Each match becomes `<redacted type='<pattern name>'/>`.
+Redaction substitutes a marker for each recognized secret in captured text before MemIndex stores the text or sends it to the observer. Redaction is on by default. One function, `redactSensitive` in `src/utils/redaction.ts`, does the work. Each match becomes `<redacted type='<pattern name>'/>`.
 
 Example: with redaction on, `export OPENAI_API_KEY=sk-abcdefghijklmnopqrstuvwx` stores as `export OPENAI_API_KEY=<redacted type='openai_key'/>`.
 
@@ -2560,7 +2560,7 @@ Example: with redaction on, `export OPENAI_API_KEY=sk-abcdefghijklmnopqrstuvwx` 
 
 | Setting | Default | Format | Effect |
 |---|---|---|---|
-| `MEMINDEX_REDACT_ENABLED` | `false` | `true` or `false` | Turns redaction on. Only the exact string `true` turns it on. |
+| `MEMINDEX_REDACT_ENABLED` | `true` | `true` or `false` | Set to `false` to turn redaction off. |
 | `MEMINDEX_REDACT_DISABLED_BUILTINS` | empty | Comma-separated pattern names, for example `jwt,slack_token` | Skips the named built-in patterns. Spaces around names are trimmed. |
 | `MEMINDEX_REDACT_CUSTOM_PATTERNS` | `[]` | JSON array of `{ "name": "...", "regex": "..." }` | Adds your own patterns. |
 | `MEMINDEX_REDACT_LOG_MATCHES` | `false` | `true` or `false` | Writes a debug log line with the count per pattern name. The line never contains the matched text. |
@@ -2569,14 +2569,17 @@ The settings live in `settings.json` in the data directory. The default data dir
 
 The settings HTTP route `POST /api/settings` does not accept these four keys. Set them in `settings.json` or in the environment.
 
+Existing settings files with redaction set to `false` are switched to `true` once. To turn it off afterwards, set `"MEMINDEX_REDACT_ENABLED": "false"` in `settings.json`. Later loads preserve that choice. The environment override `MEMINDEX_REDACT_ENABLED=false` always turns it off.
+
 The worker reads the configuration once and keeps it for 5 seconds. An edit to `settings.json` takes effect within 5 seconds. A restart is not necessary.
 
 ### 13.3 Built-in patterns
 
-The code applies custom patterns first. It then applies the built-in patterns in the order below. The vendor patterns are case-sensitive, except `aws_session_token`. The generic patterns, `bearer_token`, `basic_auth`, `cli_flag_secret` and `bare_secret` ignore case.
+Cookie headers in JSON payloads are masked first. The code then applies custom patterns and the built-in patterns below. Vendor keys also match immediately after JSON-escaped newlines, tabs and carriage returns in tool output. Vendor patterns are case-sensitive, except `aws_session_token`; Cookie headers and the generic patterns ignore case.
 
 | Name | What it matches | Replacement |
 |---|---|---|
+| `cookie` | `Cookie:` and `Set-Cookie:` values, including JSON header objects and arrays. | `<redacted type='cookie'/>` |
 | `aws_access_key` | `AKIA` followed by 16 characters from `0-9` and `A-Z`. | `<redacted type='aws_access_key'/>` |
 | `aws_secret_key` | 40 characters from `A-Za-z0-9/+=` that follow `AWS_SECRET_ACCESS_KEY`, then `=` or `:`, then an optional quote. Only the value is replaced. | `<redacted type='aws_secret_key'/>` |
 | `github_pat` | `gho_`, `ghp_`, `ghr_` or `ghs_` followed by 36 letters or digits; or `github_pat_` followed by 82 letters, digits or underscores. | `<redacted type='github_pat'/>` |
@@ -2602,6 +2605,12 @@ The code applies custom patterns first. It then applies the built-in patterns in
 | `npm_token` | `npm_` followed by 36 letters or digits. | `<redacted type='npm_token'/>` |
 | `groq_key` | `gsk_` followed by 40 or more letters or digits. | `<redacted type='groq_key'/>` |
 | `xai_key` | `xai-` followed by 40 or more letters or digits. | `<redacted type='xai_key'/>` |
+| `atlassian_token` | `ATATT3` followed by 186 token characters. | `<redacted type='atlassian_token'/>` |
+| `heroku_token` | `HRKU-AA` followed by 58 token characters. | `<redacted type='heroku_token'/>` |
+| `grafana_token` | Grafana service account (`glsa_`) and Cloud (`glc_`) tokens. | `<redacted type='grafana_token'/>` |
+| `postman_token` | `PMAK-` API keys. | `<redacted type='postman_token'/>` |
+| `pulumi_token` | `pul-` access tokens. | `<redacted type='pulumi_token'/>` |
+| `doppler_token` | `dp.pt.`, `dp.st.` and `dp.ct.` tokens. | `<redacted type='doppler_token'/>` |
 | `memindex_worker_secret` | The 64-character install secret after `worker-secret=` (the viewer link) or `X-Memindex-Secret:`. | `<redacted type='memindex_worker_secret'/>` |
 | `slack_webhook` | A full `https://hooks.slack.com/services/...` (or `workflows`, `triggers`) URL. | `<redacted type='slack_webhook'/>` |
 | `discord_webhook` | A full Discord `.../api/webhooks/<id>/<token>` URL. | `<redacted type='discord_webhook'/>` |
@@ -2680,12 +2689,11 @@ When a prompt for the observer contains a marker, the code adds one fixed instru
 
 ### 13.8 Behavior when settings.json does not parse
 
-A `settings.json` that does not parse makes every reader use the defaults. The default is redaction off. The redaction code does not accept that result when the file shows that you asked for redaction.
+A `settings.json` that does not parse makes readers use the defaults, including redaction on. The redaction code also preserves custom patterns from the last working configuration with redaction enabled.
 
 1. The code checks for the last configuration that loaded with redaction on.
-2. If none exists, it checks the broken file text for `"MEMINDEX_REDACT_ENABLED": "true"`. One older spelling of the key also counts.
-3. If either check succeeds, redaction stays on. It uses the last loaded configuration, or the built-in patterns only.
-4. The code logs one warning: `settings.json could not be read; secret redaction stays on until it is repaired`.
+2. If none exists, it uses the built-in patterns with redaction on.
+3. The code logs one warning: `settings.json could not be read; secret redaction stays on until it is repaired`.
 
 `MEMINDEX_REDACT_ENABLED=false` in the environment overrides this fallback.
 

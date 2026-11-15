@@ -1,7 +1,8 @@
 
 import path from 'path';
 import { homedir } from 'os';
-import { existsSync, readFileSync, writeFileSync, mkdirSync, unlinkSync } from 'fs';
+import { existsSync, readFileSync, mkdirSync, unlinkSync } from 'fs';
+import { writeFileAtomic } from '../../shared/atomic-json.js';
 import { logger } from '../../utils/logger.js';
 import { getMcpServerAbsolutePath, getNodeAbsolutePath } from './install-paths.js';
 import { readJsonSafe } from '../../utils/json-utils.js';
@@ -38,7 +39,7 @@ export function writeMcpJsonConfig(
 
   existingConfig[serversKeyName]['memindex'] = { ...buildMcpServerEntry(mcpServerPath), ...entryExtras };
 
-  writeFileSync(configFilePath, JSON.stringify(existingConfig, null, 2) + '\n');
+  writeFileAtomic(configFilePath, JSON.stringify(existingConfig, null, 2) + '\n');
 }
 
 interface McpInstallerConfig {
@@ -137,7 +138,7 @@ function removeMemIndexServer(configPath: string, serversKeyName: string, delete
   if (onlyEmptyServersLeft) {
     unlinkSync(configPath);
   } else {
-    writeFileSync(configPath, JSON.stringify(config, null, 2) + '\n');
+    writeFileAtomic(configPath, JSON.stringify(config, null, 2) + '\n');
   }
   return true;
 }
@@ -247,7 +248,7 @@ function mergeGooseYamlConfig(configPath: string, mcpServerPath: string): void {
         throw new Error('Found mcpServers/memindex markers but could not locate a replaceable memindex block');
       }
       yamlContent = yamlContent.replace(memIndexPattern, newEntry);
-      writeFileSync(configPath, yamlContent);
+      writeFileAtomic(configPath, yamlContent);
       console.log(`  Updated existing memindex entry in: ${configPath}`);
     } else if (yamlContent.includes('mcpServers:')) {
       const mcpServersIndex = yamlContent.indexOf('mcpServers:');
@@ -259,17 +260,17 @@ function mergeGooseYamlConfig(configPath: string, mcpServerPath: string): void {
         newEntry +
         yamlContent.slice(insertionPoint);
 
-      writeFileSync(configPath, yamlContent);
+      writeFileAtomic(configPath, yamlContent);
       console.log(`  Added memindex to existing mcpServers in: ${configPath}`);
     } else {
       const mcpBlock = '\n' + buildGooseMemIndexEntryYaml(mcpServerPath, true) + '\n';
       yamlContent = yamlContent.trimEnd() + '\n' + mcpBlock;
-      writeFileSync(configPath, yamlContent);
+      writeFileAtomic(configPath, yamlContent);
       console.log(`  Appended mcpServers section to: ${configPath}`);
     }
   } else {
     const templateContent = buildGooseMemIndexEntryYaml(mcpServerPath, true) + '\n';
-    writeFileSync(configPath, templateContent);
+    writeFileAtomic(configPath, templateContent);
     console.log(`  Created config with MCP server: ${configPath}`);
   }
 

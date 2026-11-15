@@ -1,6 +1,7 @@
 
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
-import { ingestObservation, setIngestContext } from '../../../src/services/worker/http/shared.js';
+import { ingestObservation, isToolUseExcludedNow, setIngestContext } from '../../../src/services/worker/http/shared.js';
+import { SettingsDefaultsManager } from '../../../src/shared/SettingsDefaultsManager.js';
 import { logger } from '../../../src/utils/logger.js';
 
 describe('ingestObservation — MEMINDEX_SKIP_BASH_PATTERNS', () => {
@@ -32,6 +33,22 @@ describe('ingestObservation — MEMINDEX_SKIP_BASH_PATTERNS', () => {
     process.env.MEMINDEX_SKIP_BASH_PATTERNS = '^(ls|cat|pwd)\\b';
     const result = await bash('ls -la');
     expect(result).toEqual({ ok: true, status: 'skipped', reason: 'bash_pattern_excluded' });
+  });
+
+  it('skips an Antigravity run_command using CommandLine before storing or queuing', async () => {
+    process.env.MEMINDEX_SKIP_BASH_PATTERNS = '^private-command\\b';
+    expect(await ingestObservation({
+      contentSessionId: 'test-session', toolName: 'run_command',
+      toolInput: { CommandLine: 'private-command --secret' }, toolResponse: {},
+      platformSource: 'antigravity',
+    })).toEqual({ ok: true, status: 'skipped', reason: 'bash_pattern_excluded' });
+  });
+
+  it('applies the same Antigravity exclusion when rechecking stored tool uses', () => {
+    expect(isToolUseExcludedNow({
+      tool_name: 'run_command', tool_input: JSON.stringify({ CommandLine: 'private-command --secret' }),
+      cwd: null, agent_id: null, agent_type: null,
+    }, { ...SettingsDefaultsManager.getAllDefaults(), MEMINDEX_SKIP_BASH_PATTERNS: '^private-command\\b' })).toBe(true);
   });
 
   it('does not skip a Bash command that fails to match', async () => {
