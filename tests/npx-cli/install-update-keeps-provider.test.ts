@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'os';
 import { dirname, join } from 'path';
 import { USER_SETTINGS_PATH } from '../../src/shared/paths.js';
-import { promptProvider, validateNonInteractiveProvider, type InstallOptions } from '../../src/npx-cli/commands/install.js';
+import { promptProvider, promptRuntime, validateNonInteractiveProvider, type InstallOptions } from '../../src/npx-cli/commands/install.js';
 import { createInstallSummary, InstallAbortError } from '../../src/npx-cli/install/error-reporter.js';
 
 const ENV_KEYS = [
@@ -121,5 +121,45 @@ describe('npx memindex update keeps the configured provider', () => {
 
     await expect(runUpdateProviderStep()).rejects.toBeInstanceOf(InstallAbortError);
     expect(readFileSync(USER_SETTINGS_PATH, 'utf-8')).toBe(before);
+  });
+
+  it('keeps the saved server runtime and its custom hosting settings on an unattended update', async () => {
+    const before = writeSettings({
+      MEMINDEX_RUNTIME: 'server',
+      MEMINDEX_SERVER_URL: 'https://memory.example.test',
+      MEMINDEX_SERVER_API_KEY: 'account-test-key',
+      MEMINDEX_SERVER_PROJECT_ID: 'project-test',
+    });
+
+    expect(await promptRuntime({}, ['claude-code'])).toBe('server');
+    expect(readFileSync(USER_SETTINGS_PATH, 'utf-8')).toBe(before);
+  });
+
+  it('keeps an explicitly saved worker runtime', async () => {
+    const before = writeSettings({ MEMINDEX_RUNTIME: 'worker' });
+    expect(await promptRuntime({}, ['claude-code'])).toBe('worker');
+    expect(JSON.parse(readFileSync(USER_SETTINGS_PATH, 'utf-8'))).toEqual(JSON.parse(before));
+  });
+
+  it('uses the worker default when no valid runtime was saved', async () => {
+    for (const value of [undefined, 'invalid-runtime']) {
+      writeSettings(value === undefined ? {} : { MEMINDEX_RUNTIME: value });
+      expect(await promptRuntime({}, ['claude-code'])).toBe('worker');
+      expect(JSON.parse(readFileSync(USER_SETTINGS_PATH, 'utf-8')).MEMINDEX_RUNTIME).toBe('worker');
+    }
+  });
+
+  it('honors an explicit worker override of the saved server runtime', async () => {
+    writeSettings({ MEMINDEX_RUNTIME: 'server' });
+    expect(await promptRuntime({ runtime: 'worker' }, ['claude-code'])).toBe('worker');
+    expect(JSON.parse(readFileSync(USER_SETTINGS_PATH, 'utf-8')).MEMINDEX_RUNTIME).toBe('worker');
+  });
+
+  it('honors an explicit server override of the saved worker runtime', async () => {
+    writeSettings({ MEMINDEX_RUNTIME: 'worker' });
+    expect(await promptRuntime({ runtime: 'server', serverUrl: 'https://memory.example.test' }, ['claude-code'])).toBe('server');
+    expect(JSON.parse(readFileSync(USER_SETTINGS_PATH, 'utf-8'))).toMatchObject({
+      MEMINDEX_RUNTIME: 'server', MEMINDEX_SERVER_URL: 'https://memory.example.test',
+    });
   });
 });

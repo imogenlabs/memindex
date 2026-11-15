@@ -1074,7 +1074,7 @@ function requireSupportedRuntime(selectedIDEs: string[], runtime: RuntimeId): vo
   }
 }
 
-async function promptRuntime(options: InstallOptions, selectedIDEs: string[]): Promise<RuntimeId> {
+export async function promptRuntime(options: InstallOptions, selectedIDEs: string[]): Promise<RuntimeId> {
   if (options.runtime !== undefined) {
     const requested = normalizeRuntimeFlag(options.runtime);
     if (requested === null) {
@@ -1091,6 +1091,12 @@ async function promptRuntime(options: InstallOptions, selectedIDEs: string[]): P
   }
 
   if (!isInteractive) {
+    const persistedRuntime = readPersistedInstallerSettings().MEMINDEX_RUNTIME;
+    if (persistedRuntime === 'server' || persistedRuntime === 'worker') {
+      requireSupportedRuntime(selectedIDEs, persistedRuntime);
+      log.info(`Non-interactive run: keeping the configured runtime (${persistedRuntime}).`);
+      return persistedRuntime;
+    }
     mergeSettings({ MEMINDEX_RUNTIME: 'worker' });
     return 'worker';
   }

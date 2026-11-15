@@ -219,7 +219,7 @@ Result: `memindex installed successfully!`
 
 **Name:** `update` (alias `upgrade`)
 
-**Synopsis:** Reinstalls from the newest release and keeps the saved provider.
+**Synopsis:** Reinstalls from the newest release and keeps the saved provider and runtime.
 
 **Syntax:**
 
@@ -233,6 +233,7 @@ npx memindex@latest update
 
 1. Run the `install` flow with no options.
 2. Without a terminal, keep the provider saved in settings. The command uses `claude` only when no provider is saved.
+3. Without a terminal, keep a saved `worker` or `server` runtime, including the existing hosting connection. Use `worker` when no valid runtime is saved.
 
 You SHOULD use `@latest` so that `npx` fetches the newest release instead of a cached copy.
 
@@ -654,7 +655,7 @@ npx memindex prune [--dry-run] [--keep <n>]
 
 1. Read the version folders in `plugins/cache/memindex/memindex/`.
 2. Keep the newest `n` usable versions.
-3. Also keep: the version a live worker reports, the version in `installed_plugins.json`, the version the worker resolver launches, and the newest version whose dependencies are complete.
+3. Also keep: the version a live worker reports, the version in `installed_plugins.json`, the version the worker resolver launches, the running installer's version, versions with live Claude Code `.in_use` records, and the newest version whose dependencies are complete. An unreadable `.in_use` directory is kept conservatively.
 4. Do not count folders marked `.orphaned_at` toward `n`.
 5. When a worker runs and its version is unreadable, remove nothing.
 6. Delete the other versions. Report each version that the command fails to delete, with the reason.

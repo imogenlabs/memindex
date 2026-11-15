@@ -101,7 +101,7 @@ export function claimFileContextInjection(
     if (!db) return true;
     const now = Date.now();
     pruneExpiredRows(db, sessionId, now);
-    return db.query(CLAIM_GATE_SQL).get(sessionId, resolvedPath, newestObservationEpoch, now) != null;
+    return db.query(CLAIM_GATE_SQL).all(sessionId, resolvedPath, newestObservationEpoch, now)[0] != null;
   } catch (err) {
     if (isLockContention(err)) {
       logger.debug('HOOK', 'file-context gate busy, skipping supplementary history');

@@ -4,7 +4,6 @@ import { homedir } from 'os';
 import {
   existsSync,
   readFileSync,
-  writeFileSync,
   mkdirSync,
   cpSync,
   unlinkSync,
@@ -13,6 +12,7 @@ import { logger } from '../../utils/logger.js';
 import { getWorkerPort } from '../../shared/worker-utils.js';
 import { removeTree } from '../../shared/safe-remove.js';
 import { devSourceFromCwdEnabled } from '../../shared/paths.js';
+import { writeFileAtomic } from '../../shared/atomic-json.js';
 
 export function getOpenClawConfigDirectory(): string {
   return path.join(homedir(), '.openclaw');
@@ -90,7 +90,7 @@ function readOpenClawConfig(): Record<string, any> {
 function writeOpenClawConfig(config: Record<string, any>): void {
   const configDirectory = getOpenClawConfigDirectory();
   mkdirSync(configDirectory, { recursive: true });
-  writeFileSync(getOpenClawConfigFilePath(), JSON.stringify(config, null, 2) + '\n', 'utf-8');
+  writeFileAtomic(getOpenClawConfigFilePath(), JSON.stringify(config, null, 2) + '\n');
 }
 
 function registerPluginInOpenClawConfig(
@@ -193,7 +193,7 @@ function copyPluginFilesAndRegister(
 
   if (manifestPath) {
     const destinationManifest = path.join(extensionDirectory, 'openclaw.plugin.json');
-    cpSync(manifestPath, destinationManifest, { force: true });
+    writeFileAtomic(destinationManifest, readFileSync(manifestPath, 'utf-8'));
     console.log(`  Plugin manifest copied to: ${destinationManifest}`);
   }
 
@@ -203,10 +203,9 @@ function copyPluginFilesAndRegister(
     console.log(`  Skills copied to: ${destinationSkills}`);
   }
 
-  writeFileSync(
+  writeFileAtomic(
     path.join(extensionDirectory, 'package.json'),
     JSON.stringify(extensionPackageJson, null, 2) + '\n',
-    'utf-8',
   );
 
   const workerPort = getWorkerPort();

@@ -223,7 +223,7 @@ export function upsertToolUse(db: Database, input: UpsertToolUseInput): number |
       or_session_id     = COALESCE(excluded.or_session_id, tool_uses.or_session_id),
       content_hash      = excluded.content_hash
     RETURNING id
-  `).get(
+  `).all(
     input.toolUseId,
     input.contentSessionId,
     input.memorySessionId ?? null,
@@ -242,7 +242,7 @@ export function upsertToolUse(db: Database, input: UpsertToolUseInput): number |
     contentHash,
     createdAt,
     createdAtEpoch
-  ) as { id: number } | null;
+  )[0] as { id: number } | undefined;
 
   return row ? row.id : null;
 }

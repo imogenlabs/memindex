@@ -1,10 +1,10 @@
 import { isMemIndexSourcePath } from './repository-context-guard.js';
 
-import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'fs';
+import { existsSync, readFileSync, mkdirSync } from 'fs';
 import { join } from 'path';
 import { logger } from './logger.js';
 import { toBmpSafe } from './bmp-safe.js';
-import { parseJsonWithBom } from '../shared/atomic-json.js';
+import { parseJsonWithBom, writeFileAtomic } from '../shared/atomic-json.js';
 import { writeContextFileSafely } from './safe-context-file.js';
 
 export interface CursorProjectRegistry {
@@ -40,7 +40,7 @@ export function readCursorRegistry(registryFile: string): CursorProjectRegistry 
 export function writeCursorRegistry(registryFile: string, registry: CursorProjectRegistry): void {
   const dir = join(registryFile, '..');
   mkdirSync(dir, { recursive: true });
-  writeFileSync(registryFile, JSON.stringify(registry, null, 2));
+  writeFileAtomic(registryFile, JSON.stringify(registry, null, 2));
 }
 
 export function registerCursorProject(
@@ -111,5 +111,5 @@ export function configureCursorMcp(mcpJsonPath: string, mcpServerScriptPath: str
     args: [mcpServerScriptPath]
   };
 
-  writeFileSync(mcpJsonPath, JSON.stringify(config, null, 2));
+  writeFileAtomic(mcpJsonPath, JSON.stringify(config, null, 2));
 }

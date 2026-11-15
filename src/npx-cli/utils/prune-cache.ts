@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, statSync } from 'fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'fs';
 import { basename, isAbsolute, join, relative, sep } from 'path';
 import { installedPluginsPath, pluginCacheRootDirectory } from './paths.js';
 import {
@@ -9,7 +9,7 @@ import {
   workerHttpRequest,
   type WorkerScriptCandidate,
 } from '../../shared/worker-utils.js';
-import { readOwnedWorkerPidInfo } from '../../supervisor/process-registry.js';
+import { isPidAlive, readOwnedWorkerPidInfo } from '../../supervisor/process-registry.js';
 import { readJsonSafe } from '../../utils/json-utils.js';
 import { removeTree } from '../../shared/safe-remove.js';
 
@@ -86,6 +86,7 @@ export interface PrunePluginCacheOptions {
   cacheRoot?: string;
   keepCount?: number;
   protectedVersions?: Iterable<string>;
+  runningScriptPath?: string;
 }
 
 function cacheVersionContaining(root: string, filePath: string): string | null {
@@ -98,24 +99,60 @@ function cacheVersionContaining(root: string, filePath: string): string | null {
 export function workingCacheVersions(
   root: string,
   resolvedWorkerScript: WorkerScriptCandidate | null = resolveWorkerScript(),
+  runningScriptPath: string | undefined = process.argv[1],
 ): string[] {
   const versions = new Set<string>();
   const newestWorking = selectWorkerScript(cacheWorkerScriptCandidates(root))?.version;
   if (newestWorking) versions.add(newestWorking);
   const resolvedVersion = resolvedWorkerScript ? cacheVersionContaining(root, resolvedWorkerScript.scriptPath) : null;
   if (resolvedVersion) versions.add(resolvedVersion);
+  const runningVersion = runningScriptPath ? cacheVersionContaining(root, runningScriptPath) : null;
+  if (runningVersion) versions.add(runningVersion);
   return [...versions];
+}
+
+function hasLiveHostSession(versionDirectory: string, isAlive: (pid: number) => boolean): boolean {
+  const inUseDirectory = join(versionDirectory, '.in_use');
+  let entries: string[];
+  try {
+    entries = readdirSync(inUseDirectory);
+  } catch (error: unknown) {
+    return (error as NodeJS.ErrnoException).code !== 'ENOENT';
+  }
+  for (const entry of entries) {
+    let pid = /^\d+$/.test(entry) ? Number(entry) : undefined;
+    try {
+      const record = JSON.parse(readFileSync(join(inUseDirectory, entry), 'utf-8')) as { pid?: unknown } | null;
+      if (typeof record?.pid === 'number' && Number.isSafeInteger(record.pid) && record.pid > 0) pid = record.pid;
+    } catch {
+      // Interrupted records still identify their process by filename.
+      if (pid === undefined) return true;
+    }
+    // Host start tokens differ between platforms and timezones. A live PID is
+    // retained conservatively until it exits rather than risking session hooks.
+    if (pid !== undefined && Number.isSafeInteger(pid) && pid > 0 && isAlive(pid)) return true;
+  }
+  return false;
+}
+
+function hostInUseCacheVersions(root: string, names: string[]): string[] {
+  const alive = new Map<number, boolean>();
+  return names.filter(name => isVersionDirectoryName(name) && hasLiveHostSession(join(root, name), pid => {
+    if (!alive.has(pid)) alive.set(pid, isPidAlive(pid));
+    return alive.get(pid)!;
+  }));
 }
 
 export function planPluginCachePrune(
   root: string,
   keepCount: number,
   protectedVersions: Iterable<string> = [],
+  runningScriptPath: string | undefined = process.argv[1],
 ): CachePrunePlan {
   const names = readCacheVersionDirectories(root);
   const orphanedVersions = names.filter(name => isVersionDirectoryName(name) && isOrphanedVersion(root, name));
   return planCachePrune(names, keepCount, {
-    protectedVersions: [...protectedVersions, ...workingCacheVersions(root)],
+    protectedVersions: [...protectedVersions, ...workingCacheVersions(root, undefined, runningScriptPath), ...hostInUseCacheVersions(root, names)],
     orphanedVersions,
   });
 }
@@ -124,11 +161,16 @@ export function prunePluginCache(options: PrunePluginCacheOptions = {}): CachePr
   const root = options.cacheRoot ?? pluginCacheRootDirectory();
   const keepCount = options.keepCount ?? DEFAULT_CACHE_RETENTION;
 
-  const { keep, prune } = planPluginCachePrune(root, keepCount, options.protectedVersions ?? []);
+  const { keep, prune } = planPluginCachePrune(root, keepCount, options.protectedVersions ?? [], options.runningScriptPath);
   const removed: string[] = [];
   const failed: { version: string; reason: string }[] = [];
   for (const version of prune) {
     try {
+      // A session can load this version after the plan was read.
+      if (hasLiveHostSession(join(root, version), isPidAlive)) {
+        keep.push(version);
+        continue;
+      }
       removeTree(join(root, version), root);
       removed.push(version);
     } catch (error: unknown) {
