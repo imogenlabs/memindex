@@ -5,6 +5,8 @@ import { computeObservationContentHash } from '../sqlite/observations/store.js';
 import { computeTitleNormKey } from '../sqlite/dedup-store.js';
 import { normalizePlatformSource } from '../../shared/platform-source.js';
 import { emitContextInvalidation } from '../../shared/context-invalidation.js';
+import { memoryPlatform } from './note-platform.js';
+import { noteSubtitle } from './note-summary.js';
 import { incrementCanonicalDecimal } from '../sync/CanonicalContent.js';
 
 export interface SaveMemoryInput {
@@ -34,7 +36,7 @@ function persistMemory(dbManager: DatabaseManager, defaultProject: string, input
   const { title, metadata } = input;
   const metadataProject = typeof metadata?.project === 'string' ? metadata.project.trim() : '';
   const project = input.project?.trim() || metadataProject || defaultProject;
-  const platformSource = typeof metadata?.platformSource === 'string' ? metadata.platformSource.trim() : undefined;
+  const platformSource = memoryPlatform(metadata);
   const sourceFingerprint = typeof metadata?.sourceFingerprint === 'string' ? metadata.sourceFingerprint : undefined;
   if (sourceFingerprint) {
     const existing = dbManager.getConnection().query(`SELECT id, title FROM observations
@@ -47,7 +49,7 @@ function persistMemory(dbManager: DatabaseManager, defaultProject: string, input
   const sessionId = store.getOrCreateManualSession(project, platformSource);
   const observation = {
     type: input.type ?? 'discovery', title: title?.trim() || text.substring(0, 60).trim() + (text.length > 60 ? '...' : ''),
-    subtitle: 'Manual memory', facts: [] as string[], narrative: text, concepts: [] as string[],
+    subtitle: noteSubtitle(text), facts: [] as string[], narrative: text, concepts: [] as string[],
     files_read: [] as string[], files_modified: input.files ?? [], metadata: metadata ? JSON.stringify(metadata) : null,
   };
   // A note with a source fingerprint is identified by it, so a repeated title must not fold two different sources into one note.
@@ -82,26 +84,29 @@ function rewriteInPlace(
   }
   const title = input.title?.trim() || text.substring(0, 60).trim() + (text.length > 60 ? '...' : '');
   const db = dbManager.getConnection();
-  const platform = normalizePlatformSource(
-    (db.prepare('SELECT platform_source FROM sdk_sessions WHERE memory_session_id = ? LIMIT 1')
-      .get(existing.memory_session_id) as { platform_source: string | null } | undefined)?.platform_source);
+  const previousPlatform = (db.prepare('SELECT platform_source FROM sdk_sessions WHERE memory_session_id = ? LIMIT 1')
+    .get(existing.memory_session_id) as { platform_source: string | null } | undefined)?.platform_source;
+  const platform = normalizePlatformSource(memoryPlatform(input.metadata) ?? previousPlatform);
+  const sessionId = platform === normalizePlatformSource(previousPlatform) ? existing.memory_session_id
+    : dbManager.getSessionStore().getOrCreateManualSession(project, platform);
+  const subtitle = noteSubtitle(text);
   // Bump the sync revision and clear synced_at so cloud sync uploads the new text to the other devices.
   const rev = (db.prepare('SELECT CAST(sync_rev AS TEXT) AS rev FROM observations WHERE id = ?').get(existing.id) as { rev: string }).rev;
   const kind = input.type ?? 'discovery';
   const files = input.files ?? [];
-  db.prepare(`UPDATE observations SET title = ?, narrative = ?, metadata = ?, type = ?, files_modified = ?, content_hash = ?, title_norm_key = ?, sync_rev = ?, synced_at = NULL
+  db.prepare(`UPDATE observations SET memory_session_id = ?, title = ?, subtitle = ?, narrative = ?, metadata = ?, type = ?, files_modified = ?, content_hash = ?, title_norm_key = ?, sync_rev = ?, synced_at = NULL
     WHERE id = ? AND origin_device_id IS NULL`).run(
-    title, text, input.metadata ? JSON.stringify(input.metadata) : null, kind, JSON.stringify(files),
-    computeObservationContentHash(existing.memory_session_id, title, text),
+    sessionId, title, subtitle, text, input.metadata ? JSON.stringify(input.metadata) : null, kind, JSON.stringify(files),
+    computeObservationContentHash(sessionId, title, text),
     computeTitleNormKey(project, platform, title, false), incrementCanonicalDecimal(rev), existing.id);
   emitContextInvalidation({ projects: [project] }, 'rewriteManualMemory', 'removal');
   logger.info('HTTP', 'Manual observation rewritten in place', { id: existing.id, project });
   dbManager.getCloudSync()?.notify();
   const observation = {
-    type: kind, title, subtitle: 'Manual memory', facts: [] as string[], narrative: text, concepts: [] as string[],
+    type: kind, title, subtitle, facts: [] as string[], narrative: text, concepts: [] as string[],
     files_read: [] as string[], files_modified: files,
   };
-  dbManager.getChromaSync()?.syncObservation(existing.id, existing.memory_session_id, project, observation, 0, existing.created_at_epoch, platform, true).catch(error => {
+  dbManager.getChromaSync()?.syncObservation(existing.id, sessionId, project, observation, 0, existing.created_at_epoch, platform, true).catch(error => {
     logger.error('CHROMA', 'Manual memory re-sync failed', { id: existing.id }, error as Error);
   });
   return { success: true, id: existing.id, title, project, updated: true, message: `Memory #${existing.id} rewritten` };

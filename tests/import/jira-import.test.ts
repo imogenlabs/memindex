@@ -9,7 +9,7 @@ import { JiraClient, JiraError, parseRetryAfter } from '../../src/services/jira-
 import { areaFor, buildNote, clean, type JiraNote } from '../../src/services/jira-import/note.js';
 import { redact, secretsFor } from '../../src/services/jira-import/redact.js';
 import { serverNoteFields, serverSink, versionKey, workerSink } from '../../src/services/jira-import/sinks.js';
-import { JiraImportState, STATE_FILE_NAME } from '../../src/services/jira-import/state.js';
+import { IMPORT_NOTE_FORMAT, JiraImportState, STATE_FILE_NAME } from '../../src/services/jira-import/state.js';
 import { parseJiraArgs, readJiraCredentials, formatJiraReport } from '../../src/npx-cli/commands/jira-import.js';
 import { SettingsDefaultsManager } from '../../src/shared/SettingsDefaultsManager.js';
 import { ServerClient, ServerClientError } from '../../src/services/hooks/server-client.js';
@@ -527,7 +527,7 @@ describe('where notes go', () => {
 
     const { client } = fakeJira(() => json({ issues: [issue(2, '2026-11-01T10:00:00.000+0000')], isLast: true }));
     const state = JiraImportState.open(dataDir, 'server:u|p|x');
-    state.set('DEMO-2', { id: 'new-1', updated: '2026-11-01T10:00:00.000+0000', superseded: ['old-1'] });
+    state.set('DEMO-2', { id: 'new-1', updated: '2026-11-01T10:00:00.000+0000', noteFormat: IMPORT_NOTE_FORMAT, superseded: ['old-1'] });
     const healthy = fakeServer();
     const result = await importJiraTickets(client, serverSink(healthy.api, 'p'), state, { projectKey: 'DEMO', dryRun: false });
     expect(result.unchanged).toBe(1);

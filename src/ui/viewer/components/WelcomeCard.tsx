@@ -155,7 +155,7 @@ const FEATURES: Feature[] = [
     kind: 'recall',
     illustration: <RecallIllustration />,
     title: 'Recall it',
-    description: 'Ask Claude or run /mem-search to find past work.',
+    description: 'Ask your agent or run /mem-search to find past work.',
   },
 ];
 
@@ -187,7 +187,7 @@ export function WelcomeCard({ onDismiss }: WelcomeCardProps) {
 
         <header className="welcome-modal-header">
           <h2 id="welcome-modal-title">Welcome to MemIndex</h2>
-          <p>Persistent memory for Claude Code.</p>
+          <p>Persistent memory for your coding agents.</p>
         </header>
 
         <div className="welcome-modal-grid">

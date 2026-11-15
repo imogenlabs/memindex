@@ -173,6 +173,7 @@
 //     with status 'completed' and stay
 //     'completed' even if a live local session later adopts them.
 
+import { memoryPlatform } from '../memory/note-platform.js';
 import { emitContextInvalidation } from '../../shared/context-invalidation.js';
 import type { Database } from 'bun:sqlite';
 import type { CurrentRow, StoredObservation, StoredSummary, StoredUserPrompt } from './ChromaSync.js';
@@ -973,6 +974,11 @@ export class SyncApply {
       'SELECT id FROM sdk_sessions WHERE memory_session_id = ?'
     ).get(memorySessionId) as { id: number } | undefined;
     if (existing) {
+      if (platformSource) {
+        this.db.prepare(`UPDATE sdk_sessions SET platform_source = ?
+          WHERE id = ? AND content_session_id = memory_session_id AND ${SyncApply.SYNC_STUB_PREDICATE}`)
+          .run(platform, existing.id);
+      }
       // An op carrying the content↔memory association can satisfy a title
       // parked under the content key: obs-created stubs have a synthetic
       // content id, so the association first shows up here (via a prompt row
@@ -1009,10 +1015,16 @@ export class SyncApply {
     }
     const createdAt = fieldString(op, body, 'created_at') ?? new Date(createdAtEpoch).toISOString();
 
+    let platformSource: string | undefined;
+    try {
+      platformSource = memoryPlatform(JSON.parse(fieldString(op, body, 'metadata') ?? 'null'));
+    } catch {
+      // Older notes may contain non-JSON metadata; they keep the default source.
+    }
     const existing = this.findByOrigin('observations', op.origin_device, op.origin_id);
     if (existing) {
       if (compareCanonicalDecimals(op.rev, existing.sync_rev) <= 0) return 'stale';
-      this.ensureSessionForMemoryId(memorySessionId, project, createdAtEpoch); // FK holds even if the body re-homed the row
+      this.ensureSessionForMemoryId(memorySessionId, project, createdAtEpoch, null, platformSource); // FK holds even if the body re-homed the row
       this.db.prepare(`
         UPDATE observations SET
           memory_session_id = ?, project = ?, text = ?, type = ?, title = ?, subtitle = ?,
@@ -1033,7 +1045,7 @@ export class SyncApply {
       return 'applied';
     }
 
-    this.ensureSessionForMemoryId(memorySessionId, project, createdAtEpoch);
+    this.ensureSessionForMemoryId(memorySessionId, project, createdAtEpoch, null, platformSource);
     // synced_at is pre-stamped (NEVER NULL on an applied row) — the push
     // drain's WHERE synced_at IS NULL structurally cannot re-push this row.
     // ON CONFLICT on the content-hash identity (migration v29): identical

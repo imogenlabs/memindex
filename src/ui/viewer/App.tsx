@@ -52,6 +52,19 @@ function navigate(hash: string): void {
   window.location.hash = hash;
 }
 
+export function AccessNotice() {
+  return (
+    <section className="viewer-access-notice" role="alert">
+      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <rect x="4" y="10" width="16" height="11" rx="2" />
+        <path d="M8 10V7a4 4 0 0 1 8 0v3" />
+        <path d="M12 14v3" />
+      </svg>
+      <p>MemIndex will not show your notes to a page that did not come from it. Open the viewer with the link MemIndex prints when a session starts.</p>
+    </section>
+  );
+}
+
 export function App() {
   const [currentFilter, setCurrentFilter] = useState('');
   const [contextPreviewOpen, setContextPreviewOpen] = useState(false);
@@ -350,11 +363,7 @@ export function App() {
         }}
       />
 
-      {accessRefused && (
-        <div className="card-delete-error" role="alert">
-          MemIndex will not show your notes to a page that did not come from it. Open the viewer with the link MemIndex prints when a session starts.
-        </div>
-      )}
+      {accessRefused && <AccessNotice />}
 
       {content}
 

@@ -30,7 +30,9 @@ describe('the viewer app on first paint', () => {
     restoreGlobals = installViewerGlobals();
     const text = screenText(<App />);
     expect(text).toStartWith('MemIndex All Projects Timeline Sessions Savings No items to display');
-    expect(text).toContain('Welcome to MemIndex Persistent memory for Claude Code.');
+    expect(text).toContain('Welcome to MemIndex Persistent memory for your coding agents.');
+    expect(text).toContain('Ask your agent or run /mem-search to find past work.');
+    expect(text).not.toContain('Ask Claude');
     expect(text).toContain('How it works · memindex.ai');
   });
 

@@ -4,6 +4,7 @@ import { formatDate } from '../utils/formatters';
 import { DeleteButton } from './DeleteButton';
 import type { DeletableItemType } from '../utils/feed-deletion';
 import { parseStoredStringList } from '../utils/stored-string-list';
+import { platformSourceLabel } from '../utils/platform-source-label';
 
 interface ObservationCardProps {
   observation: Observation;
@@ -50,7 +51,7 @@ export function ObservationCard({ observation, onDeleted }: ObservationCardProps
             {observation.type}
           </span>
           <span className={`card-source source-${observation.platform_source || 'claude'}`}>
-            {observation.platform_source || 'claude'}
+            {platformSourceLabel(observation.platform_source)}
           </span>
           <span className="card-project">{observation.project}</span>
           {observation.merged_into_project && (

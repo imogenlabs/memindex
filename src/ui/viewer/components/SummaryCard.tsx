@@ -3,6 +3,7 @@ import { Summary } from "../types";
 import { formatDate } from "../utils/formatters";
 import { DeleteButton } from "./DeleteButton";
 import type { DeletableItemType } from "../utils/feed-deletion";
+import { platformSourceLabel } from "../utils/platform-source-label";
 
 interface SummaryCardProps {
   summary: Summary;
@@ -26,7 +27,7 @@ export function SummaryCard({ summary, onDeleted }: SummaryCardProps) {
         <div className="summary-badge-row">
           <span className="card-type summary-badge">Session Summary</span>
           <span className={`card-source source-${summary.platform_source || 'claude'}`}>
-            {summary.platform_source || 'claude'}
+            {platformSourceLabel(summary.platform_source)}
           </span>
           <span className="summary-project-badge">{summary.project}</span>
           <DeleteButton itemType="summary" id={summary.id} onDeleted={onDeleted} />

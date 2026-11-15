@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 export interface ImportedTicket {
   id: string;
   updated: string;
+  noteFormat?: number;
   /** Older notes for this ticket that could not be deleted yet; retried on the next run. */
   superseded?: string[];
 }
@@ -14,6 +15,8 @@ interface StateFile {
   version: 1;
   targets: Record<string, Tickets>;
 }
+
+export const IMPORT_NOTE_FORMAT = 2;
 
 export const STATE_FILE_NAME = 'jira-import-state.json';
 
