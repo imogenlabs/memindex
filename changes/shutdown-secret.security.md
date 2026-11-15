@@ -1,1 +1,0 @@
-Stopping or upgrading MemIndex no longer sends the worker secret to a program that has taken over the worker's port. A worker that cannot prove it is yours is stopped directly instead, and on macOS a worker started by an older version is recognised again, so upgrades stop the old worker cleanly.

@@ -1,1 +1,0 @@
-Notes and session context now use a git branch only while the checkout is active. Detached checkouts and branches with no HEAD activity for 14 days use project context instead. You can change the activity window in settings. Existing notes keep their branch tags.

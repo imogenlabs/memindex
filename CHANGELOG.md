@@ -2,6 +2,35 @@
 
 ## [Unreleased]
 
+## [1.5.0] — Safer stops and upgrades, steadier memory capture
+
+### Added
+
+- Language and writing modes can be combined, and session context can include notes from other projects.
+
+### Changed
+
+- Log files older than 30 days are now deleted. Set `MEMINDEX_LOG_RETENTION_DAYS` to `0` to keep every log, or to another number of days.
+- Notes and session context use a git branch only while it is active. Detached checkouts and branches with no activity for 14 days use project context instead. Set `MEMINDEX_BRANCH_ACTIVE_DAYS` to change the window. Existing notes keep their branch tags.
+- The OpenClaw installer no longer accepts `--api-key`. Pass `--api-key-file`, or set `MEMINDEX_GEMINI_API_KEY` or `MEMINDEX_OPENROUTER_API_KEY`.
+- The data and log folders, and the current log file, can now be read only by your own user account.
+- `smart_outline` and `smart_unfold` refuse source files over 512 KiB, as search already did. Read a larger file directly.
+- Context updates follow links that stay inside the workspace and refuse links that lead outside it. New context files follow your umask; existing files keep their permissions.
+- Searches with a bad date or paging value now return an error that says what is wrong.
+
+### Fixed
+
+- Notes resume after you sign in again, even when the login change cannot be detected right away. A paused note writer retries after its sign-in cooldown without needing a restart.
+- Codex gets its memory back after compaction, and `adopt` and `cleanup` show help without running.
+- Memory capture recovers more reliably from busy queues, interrupted connections and rate limits, and keeps work that can be retried.
+- The memory viewer refreshes its busy status after a lost connection, long searches stay responsive, and Macs find existing logins more reliably.
+
+### Security
+
+- Credentials stay out of process arguments and routine tool logs. Skills and shutdown commands check the worker before sending its secret. Retrieved memory stays inside its data block in search results, and memory sync streams exports without leaving temporary copies.
+- Stopping or upgrading MemIndex no longer sends the worker secret to a program that has taken over the worker's port. A worker that cannot prove it is yours is stopped directly instead, so upgrades from older versions still stop the old worker cleanly.
+- A library the memory search server depends on was updated to close two moderate issues: a dropped connection could crash it, and a path with backslashes could get past its path checks.
+
 ## [1.4.6] — Memory skills only, and the branch panel you can see
 
 ### Changed
