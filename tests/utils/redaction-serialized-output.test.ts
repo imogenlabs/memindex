@@ -18,6 +18,35 @@ const tokens: Array<[string, string]> = [
 ];
 
 describe('secrets in JSON-stringified tool output', () => {
+  it('preserves unsafe integer digits when masking a JSON Cookie value', () => {
+    const input = '{"id":9223372036854775807,"headers":{"Cookie":"session=private"}}';
+    const result = redactSensitive(input, { enabled: true });
+    expect(result.redacted).toBe('{"id":9223372036854775807,"headers":{"Cookie":"<redacted type=\'cookie\'/>"}}');
+    expect(result.redacted.match(/"id":(\d+)/)?.[1]).toBe('9223372036854775807');
+    expect(JSON.parse(result.redacted).headers.Cookie).toBe("<redacted type='cookie'/>");
+    expect(result.counts.cookie).toBe(1);
+  });
+
+  for (const cookie of [String.raw`session=\"private\"`, String.raw`session=private\\value\u003bother=secret`]) {
+    it(`preserves surrounding JSON bytes when masking ${cookie}`, () => {
+      const prefix = String.raw`{ "id":9223372036854775807, "number":1.2300e+04, "label":"\u0061\/b", "headers": { "Cookie" : "`;
+      const suffix = '" }, "same":1, "same":2 }\n';
+      const result = redactSensitive(prefix + cookie + suffix, { enabled: true });
+      expect(result.redacted).toBe(prefix + "<redacted type='cookie'/>" + suffix);
+      expect(JSON.parse(result.redacted).headers.Cookie).toBe("<redacted type='cookie'/>");
+      expect(result.counts.cookie).toBe(1);
+    });
+  }
+
+  it('preserves escapes outside a cookie inside a JSON output string', () => {
+    const input = String.raw`{ "id":9223372036854775807, "output":"\u0061\/b\nCookie: session=\"private\\value\"\r\nAccept: application\/json" }`;
+    const expected = String.raw`{ "id":9223372036854775807, "output":"\u0061\/b\nCookie: <redacted type='cookie'/>\r\nAccept: application\/json" }`;
+    const result = redactSensitive(input, { enabled: true });
+    expect(result.redacted).toBe(expected);
+    expect(JSON.parse(result.redacted).output).toContain("Cookie: <redacted type='cookie'/>\r\nAccept:");
+    expect(result.counts.cookie).toBe(1);
+  });
+
   for (const cookie of ['session="private-session"; other=private-other', "session=private's-session; other=private-other"]) {
     it(`redacts a complete quoted Cookie value ${JSON.stringify(cookie)}`, () => {
       const input = `Cookie: ${cookie}\r\nAccept: application/json`;

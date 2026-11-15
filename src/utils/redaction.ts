@@ -121,29 +121,57 @@ export function redactSensitive(input: string, config: RedactionConfig): Redacti
   const counts: Record<string, number> = {};
   let working = input;
 
-  // Decode JSON before masking cookies: an escaped quote may belong to the
-  // credential, and must not be mistaken for the end of its header value.
+  // Decode individual JSON strings to find complete cookies, but replace only
+  // their source spans: re-serializing the payload would round large integers.
   if (!disabled.has('cookie') && /cookie/i.test(input)) {
-    let parsed: unknown;
     let isJson = false;
-    try { parsed = JSON.parse(input); isJson = true; } catch { }
+    try { JSON.parse(input); isJson = true; } catch { }
     if (isJson) {
       const marker = "<redacted type='cookie'/>";
       const pattern = BUILTIN_REDACTION_PATTERNS[0].regex;
       const mask = (): string => { counts.cookie = (counts.cookie ?? 0) + 1; return marker; };
-      const walk = (node: unknown, key?: string): unknown => {
-        if (typeof node === 'string') {
-          if (key && /^(?:set-)?cookie$/i.test(key) && node.length >= 4) return node === marker ? node : mask();
-          return node.replace(pattern, mask);
+      const cookieArrays: boolean[] = [];
+      let cookieKey = false;
+      working = input.replace(/"(?:\\.|[^"\\])*"|[{}\[\],]/g, (token: string, offset: number) => {
+        if (token === '{' || token === '[') {
+          cookieArrays.push(token === '[' && (cookieKey || cookieArrays.at(-1) === true));
+          cookieKey = false;
+          return token;
         }
-        if (Array.isArray(node)) return node.map(child => walk(child, key));
-        if (node !== null && typeof node === 'object') {
-          return Object.fromEntries(Object.entries(node).map(([key, child]) => [key, walk(child, key)]));
+        if (token === '}' || token === ']') cookieArrays.pop();
+        if (token === ',' || token === '}' || token === ']') {
+          cookieKey = false;
+          return token;
         }
-        return node;
-      };
-      const redacted = walk(parsed);
-      if (counts.cookie) working = JSON.stringify(redacted);
+        const decoded: string = JSON.parse(token);
+        if (/^\s*:/.test(input.slice(offset + token.length))) {
+          cookieKey = /^(?:set-)?cookie$/i.test(decoded);
+          return token;
+        }
+        const isCookie = cookieKey || cookieArrays.at(-1) === true;
+        cookieKey = false;
+        if (isCookie && decoded.length >= 4) return decoded === marker ? token : '"' + mask() + '"';
+
+        pattern.lastIndex = 0;
+        const matches = [...decoded.matchAll(pattern)];
+        if (matches.length === 0) return token;
+
+        // Map decoded UTF-16 offsets back to the original JSON escapes, so even
+        // escapes outside a header (such as \u0061 or \/) stay byte-for-byte intact.
+        const sourceOffsets: number[] = [];
+        for (let source = 1; source < token.length - 1;) {
+          sourceOffsets.push(source);
+          source += token[source] === '\\' ? (token[source + 1] === 'u' ? 6 : 2) : 1;
+        }
+        sourceOffsets.push(token.length - 1);
+        let redacted = token;
+        for (const match of matches.reverse()) {
+          const start = sourceOffsets[match.index];
+          const end = sourceOffsets[match.index + match[0].length];
+          redacted = redacted.slice(0, start) + mask() + redacted.slice(end);
+        }
+        return redacted;
+      });
     }
   }
 
