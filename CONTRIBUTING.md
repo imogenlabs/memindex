@@ -74,3 +74,66 @@ It states the [Developer Certificate of Origin](https://developercertificate.org
 ## Code of conduct
 
 Everyone who takes part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
+
+## Verify a change
+
+Run tests and builds in an isolated verification environment with disposable
+data, separate from installed plugins and live memory stores. From the
+repository root:
+
+```sh
+npm ci
+npm run typecheck
+npm run test:worker-auth
+npm run build
+bun test tests
+```
+
+## Repository map
+
+Every tracked top-level folder and each package under `integrations/` is listed
+below. See [layout decisions and reference evidence](docs/repository-layout.md).
+The [documentation index](docs/README.md) covers the guides in this checkout.
+The [MemIndex product docs](https://memindex.ai/docs) are maintained separately.
+
+- `.agents/` — Local plugin marketplace registration used by agent installers.
+- `.claude-plugin/` — Claude Code plugin and marketplace manifests.
+- `.claude/` — Maintainer commands and release skill.
+- `.codex-plugin/` — Codex plugin manifest pointing to shared hooks, skills and search tools.
+- `.cursor-plugin/` — Marketplace entries for the separate Cursor and Grok Bot plugins.
+- `.github/` — CI, plugin bundle rebuild, npm release and Windows workflows, issue forms, the pull request template, Dependabot and release-note settings.
+- `.grok-plugin/` — Grok Bot plugin manifest pointing to its skills and search configuration.
+- `.qoder-plugin/` — Qoder plugin manifest pointing to shared hooks, skills and search configuration.
+- `changes/` — One small file per unreleased change, assembled into the changelog at release; see its README.
+- `docs/` — MemIndex operating guides, integration notes and implementation decisions.
+- `fixtures/` — OpenCode MCP configuration fixture consumed by installer tests.
+- `integrations/` — Agent integration packages and their manifests, installers, skills, tests and required notices.
+- `integrations/cowork/` — Cowork hooks and skills for MemIndex hosting; see its README for API key and project setup.
+- `integrations/cursor/` — Cursor plugin package with hooks, skills and search configuration.
+- `integrations/dsh/` — DeepSeek Harness plugin packaging, transcript schema and required license notices.
+- `integrations/grok-bot/` — Grok Bot plugin package with skills and search configuration.
+- `integrations/hermes/` — Hermes Agent memory provider and setup guide.
+- `integrations/omp/` — Oh My Pi lifecycle hook adapter and setup guide.
+- `integrations/openclaw/` — OpenClaw memory integration, installers and tests.
+- `integrations/pi/` — Pi extension license and provenance files required by its bundle and installer.
+- `plugin/` — Distributed hooks, skills, observation modes and the built scripts and viewer. A workflow commits the built files after each merge; a pull request never does.
+- `scripts/` — Build, release, safety checks and maintenance commands.
+- `src/` — Worker, server, command line, agent integrations and viewer source.
+- `tests/` — Automated regression tests, test helpers and isolated fixtures.
+- `vitest/` — Focused local-worker authorization and installer regression tests.
+
+Root files are kept for these purposes:
+
+- `AGENTS.md` and `CLAUDE.md` — Contributor workflow and current project context.
+- `README.md`, `CHANGELOG.md` and `SECURITY.md` — Product overview, MemIndex release history and security reporting.
+- `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md` and `SUPPORT.md` — How to contribute, the community rules and where to get help.
+- `.editorconfig` — Editor settings shared by every contributor.
+- `LICENSE` and `NOTICE` — License terms and required attribution.
+- `THIRD_PARTY_LICENSES` — The MIT license of the project that some of the branch handling is adapted from.
+- `package.json` and `package-lock.json` — Package metadata, commands and pinned dependencies.
+- `tsconfig.json`, `bunfig.toml` and `vitest.config.ts` — Compiler and test runner configuration.
+- `.gitignore`, `.gitattributes` and `.npmignore` — Source and package file boundaries.
+- `.npmrc` — Package manager settings.
+
+`.git/` is Git's local metadata and `node_modules/` holds installed dependencies;
+neither is tracked product source. Build output such as `dist/` is generated.

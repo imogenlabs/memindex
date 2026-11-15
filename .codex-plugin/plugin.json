@@ -1,12 +1,12 @@
 {
   "name": "memindex",
   "version": "1.5.0",
-  "description": "Memory compression system for Claude Code - persist context across sessions",
+  "description": "Memory for AI coding agents: what you decided, fixed and tried comes back in your next session.",
   "author": {
     "name": "Imogen Labs",
     "url": "https://github.com/imogenlabs"
   },
-  "homepage": "https://github.com/imogenlabs/memindex#readme",
+  "homepage": "https://memindex.ai",
   "repository": "https://github.com/imogenlabs/memindex",
   "license": "Apache-2.0",
   "keywords": [
@@ -27,8 +27,8 @@
   "hooks": "./plugin/hooks/codex-hooks.json",
   "interface": {
     "displayName": "MemIndex",
-    "shortDescription": "Persistent memory and context compression across coding sessions.",
-    "longDescription": "memindex captures coding-session activity, compresses it into reusable observations, and injects relevant context back into future Claude Code and Codex-compatible sessions.",
+    "shortDescription": "Memory that carries your decisions, fixes and dead ends into the next session.",
+    "longDescription": "MemIndex watches your coding sessions, writes short notes about what mattered, and starts your next session with them, so you never explain the same project twice.",
     "developerName": "Imogen Labs",
     "category": "Productivity",
     "capabilities": [

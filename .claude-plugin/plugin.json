@@ -1,7 +1,7 @@
 {
   "name": "memindex",
   "version": "1.5.0",
-  "description": "Memory compression system for Claude Code - persist context across sessions",
+  "description": "Memory for AI coding agents: what you decided, fixed and tried comes back in your next session.",
   "author": {
     "name": "Imogen Labs"
   },
@@ -20,5 +20,5 @@
     "typescript",
     "nodejs"
   ],
-  "homepage": "https://github.com/imogenlabs/memindex#readme"
+  "homepage": "https://memindex.ai"
 }

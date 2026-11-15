@@ -11,7 +11,7 @@
 
 ## 1. Purpose and scope
 
-This document lists the folders of `src/` and the top-level packages. The [repository map in the README](../README.md#repository-map) explains every top-level entry.
+This document lists the folders of `src/` and the top-level packages. The [repository map in CONTRIBUTING.md](../CONTRIBUTING.md#repository-map) explains every top-level entry.
 
 ## 2. Folders of `src/`
 
