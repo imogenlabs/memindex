@@ -1,1 +1,0 @@
-Excluded projects now stay out of manually saved memories, and command exclusions also cover Antigravity. Secret redaction catches keys printed at the start of output lines, Cookie headers, and more vendors' tokens. The data folder and worker listening address can now be changed only in the settings file or environment.

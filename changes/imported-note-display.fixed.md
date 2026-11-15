@@ -1,1 +1,0 @@
-Imported notes show clean review text, useful content summaries and their real source. Running an import again refreshes older notes without changing their links. The viewer welcomes all coding agents and presents access instructions in a clear, centered notice.

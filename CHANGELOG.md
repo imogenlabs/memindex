@@ -2,6 +2,27 @@
 
 ## [Unreleased]
 
+## [1.6.0] — A viewer that looks like MemIndex, and secrets kept out by default
+
+### Changed
+
+- Secret redaction is now on by default, including for existing installs through a one-time settings change. To turn it off, set `MEMINDEX_REDACT_ENABLED` to `false` in `settings.json`; that choice is kept. The environment variable `MEMINDEX_REDACT_ENABLED=false` also turns it off.
+- The memory viewer has the MemIndex look: the owl, our type and blue palette across Timeline, Sessions, Savings and settings, in light and dark. Fonts are bundled so it works offline, and it fits phone screens.
+- The data folder and the worker's listening address can now be changed only in `settings.json` or the environment, not from the settings page.
+
+### Fixed
+
+- Imported Jira tickets and code-review decisions show clean titles, a useful one-line summary and their real source. Running an import again refreshes older notes without changing their links.
+- Memory writes work with the older SQLite on macOS 12.
+- Unattended updates keep your choice of local or hosted memory.
+- Cache cleanup never removes the version an open session or the running installer is using.
+- An interrupted install or update can no longer leave an agent's config or hook files half written.
+
+### Security
+
+- Secret redaction now catches keys printed at the start of a line, Cookie headers, and Atlassian, Heroku, Grafana, Postman, Pulumi and Doppler tokens.
+- Excluded projects stay out of memories saved by hand, and command exclusions also cover Antigravity.
+
 ## [1.5.0] — Safer stops and upgrades, steadier memory capture
 
 ### Added

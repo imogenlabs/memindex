@@ -1,1 +1,0 @@
-Memory writes work with older macOS SQLite versions. Unattended updates keep your selected local or hosted storage, cache cleanup preserves versions used by open sessions and the running installer, and interrupted integration updates leave existing configuration and hook files intact.
