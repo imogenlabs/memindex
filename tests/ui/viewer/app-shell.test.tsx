@@ -21,7 +21,7 @@ describe('the viewer app on first paint', () => {
   it('opens on the timeline with the header, both tabs and an empty feed', () => {
     restoreGlobals = installViewerGlobals({ storage: WELCOME_DISMISSED });
     const html = renderToStaticMarkup(<App />);
-    expect(screenText(<App />)).toBe('MemIndex All Projects Timeline Sessions Savings No items to display');
+    expect(screenText(<App />)).toBe('MemIndex . All Projects Timeline Sessions Savings No items to display');
     expect(html).toContain('aria-pressed="true">Timeline');
     expect(html).toContain('title="Toggle Console"');
   });
@@ -29,7 +29,7 @@ describe('the viewer app on first paint', () => {
   it('greets a first-time visitor with the welcome card', () => {
     restoreGlobals = installViewerGlobals();
     const text = screenText(<App />);
-    expect(text).toStartWith('MemIndex All Projects Timeline Sessions Savings No items to display');
+    expect(text).toStartWith('MemIndex . All Projects Timeline Sessions Savings No items to display');
     expect(text).toContain('Welcome to MemIndex Persistent memory for your coding agents.');
     expect(text).toContain('Ask your agent or run /mem-search to find past work.');
     expect(text).not.toContain('Ask Claude');
@@ -39,13 +39,13 @@ describe('the viewer app on first paint', () => {
   it('opens the session list at #/sessions', () => {
     restoreGlobals = installViewerGlobals({ hash: '#/sessions', storage: WELCOME_DISMISSED });
     const html = renderToStaticMarkup(<App />);
-    expect(screenText(<App />)).toBe('MemIndex All Projects Timeline Sessions Savings No sessions to display');
+    expect(screenText(<App />)).toBe('MemIndex . All Projects Timeline Sessions Savings No sessions to display');
     expect(html).toContain('aria-pressed="true">Sessions');
   });
 
   it('opens one session at #/sessions/<platform>/<id>', () => {
     restoreGlobals = installViewerGlobals({ hash: '#/sessions/codex/sess%2F7', storage: WELCOME_DISMISSED });
-    expect(screenText(<App />)).toBe('MemIndex All Projects Timeline Sessions Savings ← Back to sessions codex · sess/7 No items to display');
+    expect(screenText(<App />)).toBe('MemIndex . All Projects Timeline Sessions Savings ← Back to sessions codex · sess/7 No items to display');
   });
 });
 

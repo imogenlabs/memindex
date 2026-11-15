@@ -1,0 +1,1 @@
+The memory viewer now shares the MemIndex owl, typography and blue palette across Timeline, Sessions, Savings and settings, in light and dark. Fonts are bundled for offline use, and the controls and cards fit phone screens.
