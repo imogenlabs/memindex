@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { UserPrompt } from '../types';
 import { formatDate } from '../utils/formatters';
+import { platformSourceLabel } from '../utils/platform-source-label';
 
 interface PromptCardProps {
   prompt: UserPrompt;
@@ -23,7 +24,7 @@ export function PromptCard({ prompt }: PromptCardProps) {
         <div className="card-header-left">
           <span className="card-type">Prompt</span>
           <span className={`card-source source-${prompt.platform_source || 'claude'}`}>
-            {prompt.platform_source || 'claude'}
+            {platformSourceLabel(prompt.platform_source)}
           </span>
           <span className="card-project">{prompt.project}</span>
         </div>

@@ -71,6 +71,7 @@ export function buildNote(issue: JiraIssue, site: string, comments: JiraComment[
     metadata: {
       title,
       source: 'jira',
+      platformSource: 'jira',
       untrusted: true,
       project: areaFor(projectKey),
       jiraKey: issue.key,

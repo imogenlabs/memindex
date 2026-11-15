@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { SessionCatalogEntry } from '../types';
 import { formatDate } from '../utils/formatters';
 import { SessionCardMenu } from './SessionCardMenu';
+import { platformSourceLabel } from '../utils/platform-source-label';
 
 interface SessionCardProps {
   session: SessionCatalogEntry;
@@ -79,7 +80,7 @@ export function SessionCard({ session, onOpen, onDelete }: SessionCardProps) {
       </div>
       <div className="session-card-meta">
         <span className="session-card-project">{session.project}</span>
-        <span className="session-card-platform">{session.platform_source}</span>
+        <span className="session-card-platform">{platformSourceLabel(session.platform_source)}</span>
         <span className="session-card-date">{date}</span>
       </div>
       {failure && (

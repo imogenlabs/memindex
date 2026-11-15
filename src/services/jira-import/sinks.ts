@@ -1,3 +1,5 @@
+import { noteSubtitle } from '../memory/note-summary.js';
+import { IMPORT_NOTE_FORMAT } from './state.js';
 import { createHash } from 'node:crypto';
 import { isConnectionRefusedError } from '../../shared/connection-errors.js';
 import { verifiedWorkerAuth, WorkerIdentityError } from '../../shared/worker-auth.js';
@@ -120,7 +122,7 @@ type ServerApi = Pick<ServerClient, 'addObservation' | 'deleteObservation' | 'up
  * Each strips what it does not know.
  */
 export function serverNoteFields(note: JiraNote): Record<string, unknown> {
-  return { type: note.type ?? 'discovery', text: note.text, narrative: note.text, title: note.title, ...(note.files?.length ? { filesModified: note.files } : {}) };
+  return { type: note.type ?? 'discovery', text: note.text, narrative: note.text, title: note.title, subtitle: noteSubtitle(note.text), ...(note.files?.length ? { filesModified: note.files } : {}) };
 }
 
 /**
@@ -133,7 +135,7 @@ export function serverSink(client: ServerApi, projectId: string): NoteSink {
     async write(note, previous): Promise<WriteOutcome> {
       if (previous) {
         // Fall back to store-then-delete only when the server has no PATCH or no such note; a refused key stops the run and any other failure keeps the note as it is.
-        const edited = await withRetry(() => client.updateObservation(previous.id, { title: note.title, text: note.text, narrative: note.text, metadata: note.metadata, ...(note.type ? { type: note.type } : {}), ...(note.files?.length ? { filesModified: note.files } : {}) })).then(() => true, error => {
+        const edited = await withRetry(() => client.updateObservation(previous.id, { ...serverNoteFields(note), metadata: note.metadata })).then(() => true, error => {
           if (error instanceof SinkRefusedError) throw error;
           // No PATCH route, or no such note: replace it. Any other failure leaves the note untouched.
           if (error instanceof ServerClientError && [404, 405, 501].includes(error.status ?? 0)) return false;
@@ -141,7 +143,7 @@ export function serverSink(client: ServerApi, projectId: string): NoteSink {
         });
         if (edited) return { id: previous.id, status: 'updated', superseded: previous.superseded };
       }
-      const version = versionKey(String(note.metadata.sourceFingerprint), String(note.metadata.sourceVersion ?? note.metadata.jiraUpdated ?? ''));
+      const version = versionKey(String(note.metadata.sourceFingerprint), `${note.metadata.sourceVersion ?? note.metadata.jiraUpdated ?? ''}:format-${IMPORT_NOTE_FORMAT}`);
       const reply = await withRetry(() => client.addObservation({
         projectId, kind: 'manual', content: note.text, metadata: note.metadata, generationKey: version, fields: serverNoteFields(note),
       }));

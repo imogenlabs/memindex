@@ -1,47 +1,101 @@
-# MemIndex
+<p align="center">
+  <a href="https://memindex.ai"><img src="https://memindex.ai/brand/memindex-owl.svg" alt="MemIndex" width="120"></a>
+</p>
 
-MemIndex gives your coding agent a memory: it writes short notes about your work and brings the right ones back at the start of the next session.
+<h1 align="center">MemIndex</h1>
+
+<p align="center"><strong>Never start from zero again.</strong><br>
+Memory for your coding agent. It remembers what you decided, fixed and tried, and brings it back when you need it.</p>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/memindex"><img src="https://img.shields.io/npm/v/memindex?color=1a2340&label=npm" alt="npm version"></a>
+  <a href="https://github.com/imogenlabs/memindex/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-1a2340" alt="License: Apache 2.0"></a>
+  <img src="https://img.shields.io/badge/node-%E2%89%A520.12-1a2340" alt="Node.js 20.12 or newer">
+  <img src="https://img.shields.io/badge/works%20with-19%20agents-1a2340" alt="Works with 19 agents">
+</p>
+
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#what-you-get">What you get</a> ·
+  <a href="#works-with">Works with</a> ·
+  <a href="#private-and-local">Privacy</a> ·
+  <a href="#hosting">Hosting</a> ·
+  <a href="https://memindex.ai/docs">Docs</a>
+</p>
+
+Every new session, your coding agent starts from zero. It reads the same files again, asks the same questions again, and walks back into mistakes you already fixed together.
+
+MemIndex watches the work, writes short notes about what mattered, and starts the next session with them. Your agent picks up where you left off.
+
+<p align="center">
+  <img src="https://memindex.ai/screens/viewer-timeline.png" alt="The MemIndex viewer showing decisions saved from code review, each with its source and a one-line summary" width="720">
+</p>
+
+## Quick start
 
 ```sh
 npx memindex@latest install
 ```
 
-The installer asks which agent and note writer you want, then starts everything. Restart your agent when it finishes.
+The installer asks which agent you use and who should write your notes, then starts everything. Restart your agent when it finishes. Memory builds from your first prompt, and your second session in a project starts with it.
+
+Open your memory in the browser any time:
+
+```sh
+npx memindex viewer
+```
+
+Something not right? `npx memindex doctor` checks your setup and says what to fix.
 
 ## What you get
 
-- **Your agent remembers.** Decisions, fixes and dead ends from past sessions show up when the next one starts, so you stop explaining the same project twice.
-- **Memory that knows your branch.** Notes from the branch you are on come first. Pin a note (`npx memindex pin <id>`) and every session on that branch starts with it.
+- **Your agent remembers.** Decisions, fixes and dead ends from past sessions come back when the next one starts, so you stop explaining the same project twice.
+- **Memory that knows your branch.** Notes from the branch you are on come first. Pin a note with `npx memindex pin <id>` and every session on that branch starts with it.
 - **Long sessions that keep going.** With Endless Mode, Claude Code picks up exactly where it was after it compacts a conversation.
 - **Search by meaning.** Ask for "the login timeout fix" and find the note even if it never uses those words. It runs on your machine.
-- **Bring your history in.** Import Jira tickets with `npx memindex import jira --project KEY`, or move memory between machines with `npx memindex export` and `npx memindex import`.
-- **Rules from your own habits.** `npx memindex distill` suggests CLAUDE.md and AGENTS.md rules and skills from what your memory keeps repeating. It changes nothing until you approve each one.
-- **A viewer for everything it knows.** Browse every session and note in your browser, with the link the installer prints.
-- **29 languages.** Have notes written in Korean, Portuguese, Arabic and more. See [Modes](#modes).
+- **Bring your history in.** Import Jira tickets, settled code-review decisions from GitHub, or past chats from other agents, so your agent starts out knowing your project.
+- **Rules from your own habits.** `npx memindex distill` suggests project rules from what your memory keeps repeating. Nothing changes until you approve each one.
+- **See everything it knows.** Browse every session and note in your browser.
+- **29 languages.** Have your notes written in Korean, Portuguese, Arabic and more.
 - **Yours to keep.** Memory lives on your computer, and you can export all of it any time.
 
 ## Works with
 
-Claude Code, Codex, Grok Build, Muse Code, Cursor, OpenCode, Windsurf, Hermes Agent, OpenClaw, Antigravity CLI, Kimi Code, DeepSeek Harness and OMP record your sessions and bring context back. Claude Desktop, Copilot CLI, Goose, Roo Code, Warp and Pi can search the memory you already have. Each agent's page on [memindex.ai/docs](https://memindex.ai/docs) says exactly what it can do.
+| Records your sessions and brings context back | Searches the memory you already have |
+| --- | --- |
+| Claude Code, Codex, Cursor, OpenCode, Windsurf, Grok Build, Muse Code, Hermes Agent, OpenClaw, Antigravity CLI, Kimi Code, DeepSeek Harness, OMP | Claude Desktop, Copilot CLI, Goose, Roo Code, Warp, Pi |
 
-To install for one agent, name it: `npx memindex@latest install --ide codex-cli`. Check your setup any time with `npx memindex doctor`.
+To set up one agent directly, name it: `npx memindex@latest install --ide codex-cli`. Each agent's page in the [docs](https://memindex.ai/docs) says exactly what it can do.
 
 ## Memory skills
 
-The plugin ships 14 memory skills. Use `/import-jira`, `/import-reviews` or `/import-chats` to preview an import, `/distill` to choose rules from recurring notes, `/savings` to see tokens and estimated dollars saved, and `/pin` to keep a note at the top of the next session on this branch.
+Slash commands for the things you do with memory:
 
-The other skills are `/mem-search`, `/how-it-works`, `/cloud-sync`, `/handoff`, `/knowledge-agent`, `/mode-creator`, `/timeline-report` and `/weekly-digests`. See the [skills reference](docs/hooks-and-integrations.md#9-plugin-skills-reference) for details.
-
-## Modes
-
-A mode decides what MemIndex writes down, and in which language. The default is `code`, which writes in English and records the work that matters for software projects.
-
-| Mode | What it does |
+| Command | What it does |
 | --- | --- |
-| `code` | The default. Notes in English. |
-| `code--chill` | Fewer notes. Keeps only what would be painful to rediscover: shipped features, fixed bugs, decisions and their reasons, gotchas. |
-| `personal` | For everyday conversations rather than code: people, rules, preferences, commitments and decisions. |
-| `code--<language>` | The same as `code`, with notes and summaries written in another language. 29 are built in. |
+| `/mem-search` | Search your memory |
+| `/pin` | Keep a note at the top of every session on this branch |
+| `/import-jira`, `/import-reviews`, `/import-chats` | Preview and run an import |
+| `/distill` | Turn repeated decisions into project rules |
+| `/savings` | See the tokens and money memory saved you |
+| `/handoff` | Write a handoff so a fresh session continues the work |
+
+More: `/how-it-works`, `/cloud-sync`, `/knowledge-agent`, `/mode-creator`, `/timeline-report`, `/weekly-digests`.
+
+## Modes and languages
+
+A mode decides what MemIndex writes down, and in which language. The default, `code`, writes in English and records the work that matters in software projects. `code--chill` keeps fewer notes, and `personal` is for everyday conversations rather than code.
+
+To switch, set the mode in `~/.memindex/settings.json` and run `npx memindex restart`:
+
+```json
+{ "MEMINDEX_MODE": "code--ko" }
+```
+
+New notes use the new mode. Notes you already have stay as they were. Combine overrides with another `--`: `code--chill--ko` keeps fewer notes and writes them in Korean. Overrides apply from left to right.
+
+<details>
+<summary>All 29 languages</summary>
 
 | Language | Mode | Language | Mode |
 | --- | --- | --- | --- |
@@ -61,113 +115,38 @@ A mode decides what MemIndex writes down, and in which language. The default is 
 | Hungarian | `code--hu` | Vietnamese | `code--vi` |
 | Indonesian | `code--id` |  | |
 
-To switch, add the mode to `~/.memindex/settings.json`, then run `npx memindex restart`:
-
-```json
-{
-  "MEMINDEX_MODE": "code--ko"
-}
-```
-
-New notes use the new mode. Notes you already have stay as they were. Combine overrides with another `--`: `code--chill--ko` keeps fewer notes and writes them in Korean. Overrides apply from left to right.
+</details>
 
 ## Private and local
 
-- Memory is stored in `~/.memindex` on your computer. Nothing is sent to MemIndex unless you choose hosting.
-- Notes are written by the service you pick during install (your Claude or Codex plan, Gemini, OpenRouter, or a model you run). That service sees the activity it is asked to summarize, under its own terms.
+- Your memory is stored in `~/.memindex` on your computer. Nothing is sent to MemIndex unless you choose hosting.
+- Notes are written by the service you pick: your Claude or Codex plan, Gemini, OpenRouter, or a model you run yourself. Only that service sees the activity it summarises.
 - Wrap anything in `<private>` tags and it stays out of your notes.
-- The worker on your machine needs a private key before it accepts changes. See [local worker security](docs/local-worker-security.md).
 - Usage reporting is off unless you turn it on.
+
+More in [Privacy](https://memindex.ai/docs/privacy).
 
 ## Hosting
 
-Prefer not to run anything yourself? MemIndex hosting writes your notes on our server and keeps one memory across all your machines. Lite is $30 a month after a 30-day trial, Plus is $70, Power is $100, and Team is $40 a seat. Everything above works without it. See [memindex.ai/pricing](https://memindex.ai/pricing).
-
-`npx memindex distill` groups hosted notes by meaning, keeping only notes that also share wording. If the server's search fails, it groups by shared words and says so in the run summary. Rules use the oldest decision's title, or a decision the notes state in their text, or else the oldest fix's title. Rules you have already applied are not proposed again.
+Prefer not to run anything yourself? MemIndex hosting writes your notes on our servers and keeps one memory across all your machines. Lite is $30 a month after a 30-day trial, Plus is $70, Power is $100, and Team is $40 a seat. Everything above works without it. See [pricing](https://memindex.ai/pricing).
 
 ## Learn more
 
 - [Documentation](https://memindex.ai/docs): install, settings, every agent, privacy and troubleshooting
-- [How it works](https://memindex.ai/docs/how-it-works)
-- [Changelog](CHANGELOG.md)
-- [Security](SECURITY.md)
-
-Built by Imogen Labs. Licensed under Apache 2.0.
-
-## How it works
-
-1. **Hooks** run when a session starts, when you send a message, after each tool call, and when a session ends. They hand what happened to the worker.
-2. **The worker** is a small local service. It turns raw activity into notes and summaries and serves search.
-3. **SQLite** stores sessions, notes and summaries, and a local vector store lets search match meaning, not just exact words.
-4. **The search tools** are what your agent calls to look things up: a short index first, then the timeline around a result, then full details only for what it needs.
+- [How MemIndex works](https://memindex.ai/docs/how-it-works)
+- [Troubleshooting](https://memindex.ai/docs/troubleshooting)
+- [What's new](https://github.com/imogenlabs/memindex/blob/main/CHANGELOG.md)
+- [Report a security issue](https://github.com/imogenlabs/memindex/blob/main/SECURITY.md)
+- [Contributing](https://github.com/imogenlabs/memindex/blob/main/CONTRIBUTING.md)
 
 ## Requirements
 
 - Node.js 20.12 or newer
-- Bun (installed automatically if missing)
+- Bun (installed for you if missing)
 - One of the agents above
 
 On Windows, install Git for Windows with Git Bash. If something looks off after an update, run `npx memindex repair` and restart your agent.
 
-## Development
+---
 
-Run tests and builds in an isolated verification environment with disposable
-data, separate from installed plugins and live memory stores. From the
-repository root:
-
-```sh
-npm ci
-npm run typecheck
-npm run test:worker-auth
-npm run build
-bun test tests
-```
-
-## Repository map
-
-Every tracked top-level folder and each package under `integrations/` is listed
-below. See [layout decisions and reference evidence](docs/repository-layout.md).
-The [documentation index](docs/README.md) covers the guides in this checkout.
-The [MemIndex product docs](https://memindex.ai/docs) are maintained separately.
-
-- `.agents/` — Local plugin marketplace registration used by agent installers.
-- `.claude-plugin/` — Claude Code plugin and marketplace manifests.
-- `.claude/` — Maintainer commands and release skill.
-- `.codex-plugin/` — Codex plugin manifest pointing to shared hooks, skills and search tools.
-- `.cursor-plugin/` — Marketplace entries for the separate Cursor and Grok Bot plugins.
-- `.github/` — CI, plugin bundle rebuild, npm release and Windows workflows, issue forms, the pull request template, Dependabot and release-note settings.
-- `.grok-plugin/` — Grok Bot plugin manifest pointing to its skills and search configuration.
-- `.qoder-plugin/` — Qoder plugin manifest pointing to shared hooks, skills and search configuration.
-- `changes/` — One small file per unreleased change, assembled into the changelog at release; see its README.
-- `docs/` — MemIndex operating guides, integration notes and implementation decisions.
-- `fixtures/` — OpenCode MCP configuration fixture consumed by installer tests.
-- `integrations/` — Agent integration packages and their manifests, installers, skills, tests and required notices.
-- `integrations/cowork/` — Cowork hooks and skills for MemIndex hosting; see its README for API key and project setup.
-- `integrations/cursor/` — Cursor plugin package with hooks, skills and search configuration.
-- `integrations/dsh/` — DeepSeek Harness plugin packaging, transcript schema and required license notices.
-- `integrations/grok-bot/` — Grok Bot plugin package with skills and search configuration.
-- `integrations/hermes/` — Hermes Agent memory provider and setup guide.
-- `integrations/omp/` — Oh My Pi lifecycle hook adapter and setup guide.
-- `integrations/openclaw/` — OpenClaw memory integration, installers and tests.
-- `integrations/pi/` — Pi extension license and provenance files required by its bundle and installer.
-- `plugin/` — Distributed hooks, skills, observation modes and the built scripts and viewer. A workflow commits the built files after each merge; a pull request never does.
-- `scripts/` — Build, release, safety checks and maintenance commands.
-- `src/` — Worker, server, command line, agent integrations and viewer source.
-- `tests/` — Automated regression tests, test helpers and isolated fixtures.
-- `vitest/` — Focused local-worker authorization and installer regression tests.
-
-Root files are kept for these purposes:
-
-- `AGENTS.md` and `CLAUDE.md` — Contributor workflow and current project context.
-- `README.md`, `CHANGELOG.md` and `SECURITY.md` — Product overview, MemIndex release history and security reporting.
-- `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md` and `SUPPORT.md` — How to contribute, the community rules and where to get help.
-- `.editorconfig` — Editor settings shared by every contributor.
-- `LICENSE` and `NOTICE` — License terms and required attribution.
-- `THIRD_PARTY_LICENSES` — The MIT license of the project that some of the branch handling is adapted from.
-- `package.json` and `package-lock.json` — Package metadata, commands and pinned dependencies.
-- `tsconfig.json`, `bunfig.toml` and `vitest.config.ts` — Compiler and test runner configuration.
-- `.gitignore`, `.gitattributes` and `.npmignore` — Source and package file boundaries.
-- `.npmrc` — Package manager settings.
-
-`.git/` is Git's local metadata and `node_modules/` holds installed dependencies;
-neither is tracked product source. Build output such as `dist/` is generated.
+<p align="center">Built by <a href="https://imogenlabs.ai">Imogen Labs</a>. Licensed under Apache 2.0.</p>

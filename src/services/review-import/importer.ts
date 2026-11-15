@@ -1,6 +1,6 @@
 import { CONFIRM_ABOVE, ImportDeclinedError, retireSuperseded, SinkRefusedError, type NoteSink } from '../jira-import/importer.js';
 import type { ImportNote } from '../jira-import/note.js';
-import type { JiraImportState } from '../jira-import/state.js';
+import { IMPORT_NOTE_FORMAT, type JiraImportState } from '../jira-import/state.js';
 import type { GitHubClient, PullRequestThreads, ReviewThread } from './github-client.js';
 import { buildReviewNote, isRuling, reviewFingerprint, versionOf } from './note.js';
 
@@ -68,7 +68,7 @@ export async function importReviewRulings(
   };
 
   try {
-    const current = found.filter(item => state.get(item.thread.id)?.updated === versionOf(item.thread));
+    const current = found.filter(item => state.get(item.thread.id)?.updated === versionOf(item.thread) && state.get(item.thread.id)?.noteFormat === IMPORT_NOTE_FORMAT);
     const currentIds = new Set(current.map(item => item.thread.id));
     const doubted = new Set<string>();
     if (sink?.verify && !options.dryRun && current.length > 0) {
@@ -100,7 +100,7 @@ export async function importReviewRulings(
             result.pending++;
             if (result.pendingExamples.length < EXAMPLES) result.pendingExamples.push({ key: `PR #${pr.number} ${thread.path}`, reason: outcome.reason ?? 'could not be updated' });
           } else {
-            state.set(thread.id, { id: outcome.id, updated: versionOf(thread), ...(outcome.superseded?.length ? { superseded: outcome.superseded } : {}) });
+            state.set(thread.id, { id: outcome.id, updated: versionOf(thread), noteFormat: IMPORT_NOTE_FORMAT, ...(outcome.superseded?.length ? { superseded: outcome.superseded } : {}) });
             if (outcome.status === 'created') result.created++; else result.updated++;
           }
         }

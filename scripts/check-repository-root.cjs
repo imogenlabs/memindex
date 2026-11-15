@@ -35,7 +35,7 @@ if (require.main === module) {
     console.log('Root guard self-test: clean fixture passes; screenshot, folder, lane report and context fixtures rejected');
   } else {
     const root = path.resolve(__dirname, '..');
-    const errors = checkRoot(trackedFiles(root), fs.readFileSync(path.join(root, 'README.md'), 'utf8'));
+    const errors = checkRoot(trackedFiles(root), fs.readFileSync(path.join(root, 'CONTRIBUTING.md'), 'utf8'));
     if (errors.length) { console.error(errors.join('\n')); process.exitCode = 1; }
     else console.log('Repository root: every entry explained; no root artifacts or generated context');
   }

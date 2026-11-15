@@ -1,6 +1,6 @@
 import type { JiraClient } from './jira-client.js';
 import { COMMENTS_KEPT, areaFor, buildNote, type JiraNote } from './note.js';
-import type { ImportedTicket, JiraImportState } from './state.js';
+import { IMPORT_NOTE_FORMAT, type ImportedTicket, type JiraImportState } from './state.js';
 
 export interface WriteOutcome {
   id: string;
@@ -113,7 +113,7 @@ export async function importJiraTickets(
 
   try {
     // A ticket is current only if its recorded note is still there and still that ticket's.
-    const unchanged = issues.filter(issue => state.get(issue.key)?.updated === (issue.fields.updated ?? ''));
+    const unchanged = issues.filter(issue => state.get(issue.key)?.updated === (issue.fields.updated ?? '') && state.get(issue.key)?.noteFormat === IMPORT_NOTE_FORMAT);
     const unchangedKeys = new Set(unchanged.map(issue => issue.key));
     const doubted = new Set<string>();
     if (sink?.verify && !options.dryRun && unchanged.length > 0) {
@@ -146,7 +146,7 @@ export async function importJiraTickets(
             result.pending++;
             if (result.pendingExamples.length < EXAMPLES) result.pendingExamples.push({ key: issue.key, reason: outcome.reason ?? 'could not be updated' });
           } else {
-            state.set(issue.key, { id: outcome.id, updated: issue.fields.updated ?? '', ...(outcome.superseded?.length ? { superseded: outcome.superseded } : {}) });
+            state.set(issue.key, { id: outcome.id, updated: issue.fields.updated ?? '', noteFormat: IMPORT_NOTE_FORMAT, ...(outcome.superseded?.length ? { superseded: outcome.superseded } : {}) });
             if (outcome.status === 'created') result.created++; else result.updated++;
           }
         }
