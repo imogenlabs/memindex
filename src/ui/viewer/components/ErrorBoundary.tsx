@@ -35,16 +35,16 @@ export class ErrorBoundary extends Component<Props, State> {
   render() {
     if (this.state.hasError) {
       return (
-        <div style={{ padding: '20px', color: '#ff6b6b', backgroundColor: '#1a1a1a', minHeight: '100vh' }}>
+        <div style={{ padding: '20px', color: 'var(--color-accent-error)', backgroundColor: 'var(--color-bg-primary)', minHeight: '100vh' }}>
           <h1 style={{ fontSize: '24px', marginBottom: '10px' }}>Something went wrong</h1>
-          <p style={{ marginBottom: '10px', color: '#8b949e' }}>
+          <p style={{ marginBottom: '10px', color: 'var(--color-text-secondary)' }}>
             The application encountered an error. Please refresh the page to try again.
           </p>
           {this.state.error && (
-            <details style={{ marginTop: '20px', color: '#8b949e' }}>
+            <details style={{ marginTop: '20px', color: 'var(--color-text-secondary)' }}>
               <summary style={{ cursor: 'pointer', marginBottom: '10px' }}>Error details</summary>
               <pre style={{
-                backgroundColor: '#0d1117',
+                backgroundColor: 'var(--color-bg-card)',
                 padding: '10px',
                 borderRadius: '6px',
                 overflow: 'auto'

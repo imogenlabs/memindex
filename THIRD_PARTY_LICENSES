@@ -28,3 +28,10 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+----------------------------------------------------------------------------
+
+The offline memory viewer bundles Latin subsets of DM Sans and Manrope, and
+IBM Plex Mono Regular, under the SIL Open Font License 1.1. The font files and
+full licenses are in src/ui/viewer/assets/fonts and the packaged ui/assets/fonts:
+dm-sans-OFL.txt, manrope-OFL.txt, and ibm-plex-mono-OFL.txt.

@@ -15,23 +15,23 @@ interface ParsedLogLine {
 }
 
 const LOG_LEVELS: { key: LogLevel; label: string; icon: string; color: string }[] = [
-  { key: 'DEBUG', label: 'Debug', icon: '🔍', color: '#8b8b8b' },
-  { key: 'INFO', label: 'Info', icon: 'ℹ️', color: '#58a6ff' },
-  { key: 'WARN', label: 'Warn', icon: '⚠️', color: '#d29922' },
-  { key: 'ERROR', label: 'Error', icon: '❌', color: '#f85149' },
+  { key: 'DEBUG', label: 'Debug', icon: '🔍', color: 'var(--color-text-secondary)' },
+  { key: 'INFO', label: 'Info', icon: 'ℹ️', color: 'var(--color-accent-primary)' },
+  { key: 'WARN', label: 'Warn', icon: '⚠️', color: 'var(--color-accent-warning)' },
+  { key: 'ERROR', label: 'Error', icon: '❌', color: 'var(--color-accent-error)' },
 ];
 
 const LOG_COMPONENTS: { key: LogComponent; label: string; icon: string; color: string }[] = [
-  { key: 'HOOK', label: 'Hook', icon: '🪝', color: '#a371f7' },
-  { key: 'WORKER', label: 'Worker', icon: '⚙️', color: '#58a6ff' },
-  { key: 'SDK', label: 'SDK', icon: '📦', color: '#3fb950' },
-  { key: 'PARSER', label: 'Parser', icon: '📄', color: '#79c0ff' },
-  { key: 'DB', label: 'DB', icon: '🗄️', color: '#f0883e' },
-  { key: 'SYSTEM', label: 'System', icon: '💻', color: '#8b949e' },
-  { key: 'HTTP', label: 'HTTP', icon: '🌐', color: '#39d353' },
-  { key: 'SESSION', label: 'Session', icon: '📋', color: '#db61a2' },
-  { key: 'CHROMA', label: 'Chroma', icon: '🔮', color: '#a855f7' },
-  { key: 'OTHER', label: 'Other', icon: '🧩', color: '#8b949e' },
+  { key: 'HOOK', label: 'Hook', icon: '🪝', color: 'var(--color-accent-observation)' },
+  { key: 'WORKER', label: 'Worker', icon: '⚙️', color: 'var(--color-accent-primary)' },
+  { key: 'SDK', label: 'SDK', icon: '📦', color: 'var(--color-accent-success)' },
+  { key: 'PARSER', label: 'Parser', icon: '📄', color: 'var(--color-accent-primary)' },
+  { key: 'DB', label: 'DB', icon: '🗄️', color: 'var(--color-accent-warning)' },
+  { key: 'SYSTEM', label: 'System', icon: '💻', color: 'var(--color-text-secondary)' },
+  { key: 'HTTP', label: 'HTTP', icon: '🌐', color: 'var(--color-accent-success)' },
+  { key: 'SESSION', label: 'Session', icon: '📋', color: 'var(--color-accent-prompt)' },
+  { key: 'CHROMA', label: 'Chroma', icon: '🔮', color: 'var(--color-accent-observation)' },
+  { key: 'OTHER', label: 'Other', icon: '🧩', color: 'var(--color-text-secondary)' },
 ];
 
 const LISTED_COMPONENT_KEYS = new Set<string>(LOG_COMPONENTS.map(component => component.key));
@@ -302,17 +302,17 @@ export function LogsDrawer({ isOpen, onClose }: LogsDrawerProps) {
     let backgroundColor = 'transparent';
 
     if (line.level === 'ERROR') {
-      color = '#f85149';
-      backgroundColor = 'rgba(248, 81, 73, 0.1)';
+      color = 'var(--color-accent-error)';
+      backgroundColor = 'var(--color-error-soft)';
     } else if (line.level === 'WARN') {
-      color = '#d29922';
-      backgroundColor = 'rgba(210, 153, 34, 0.05)';
+      color = 'var(--color-accent-warning)';
+      backgroundColor = 'var(--color-warning-soft)';
     } else if (line.isSpecial === 'success') {
-      color = '#3fb950';
+      color = 'var(--color-accent-success)';
     } else if (line.isSpecial === 'failure') {
-      color = '#f85149';
+      color = 'var(--color-accent-error)';
     } else if (line.isSpecial === 'happyPath') {
-      color = '#d29922';
+      color = 'var(--color-accent-warning)';
     } else if (levelConfig) {
       color = levelConfig.color;
     }
@@ -422,7 +422,7 @@ export function LogsDrawer({ isOpen, onClose }: LogsDrawerProps) {
               className={`console-filter-chip ${alignmentOnly ? 'active' : ''}`}
               onClick={() => setAlignmentOnly(!alignmentOnly)}
               style={{
-                '--chip-color': '#f0883e',
+                '--chip-color': 'var(--color-accent-warning)',
               } as React.CSSProperties}
               title="Show only session alignment logs"
             >

@@ -9,8 +9,8 @@ interface TerminalPreviewProps {
 }
 
 const ansiConverter = new AnsiToHtml({
-  fg: '#dcd6cc',
-  bg: '#252320',
+  fg: 'var(--color-text-primary)',
+  bg: 'var(--color-bg-card)',
   newline: false,
   escapeXML: true,
   stream: false
@@ -66,7 +66,7 @@ export function TerminalPreview({ content, isLoading = false, className = '' }: 
         height: '100%',
         display: 'flex',
         flexDirection: 'column',
-        boxShadow: '0 10px 40px rgba(0, 0, 0, 0.4), 0 4px 12px rgba(0, 0, 0, 0.3)'
+        boxShadow: 'var(--shadow-card)'
       }}
     >
       {}
@@ -80,9 +80,9 @@ export function TerminalPreview({ content, isLoading = false, className = '' }: 
           backgroundColor: 'var(--color-bg-header)'
         }}
       >
-        <div style={{ width: '12px', height: '12px', borderRadius: '50%', backgroundColor: '#ff5f57' }} />
-        <div style={{ width: '12px', height: '12px', borderRadius: '50%', backgroundColor: '#ffbd2e' }} />
-        <div style={{ width: '12px', height: '12px', borderRadius: '50%', backgroundColor: '#28c840' }} />
+        <div style={{ width: '12px', height: '12px', borderRadius: '50%', backgroundColor: 'var(--color-accent-error)' }} />
+        <div style={{ width: '12px', height: '12px', borderRadius: '50%', backgroundColor: 'var(--color-accent-warning)' }} />
+        <div style={{ width: '12px', height: '12px', borderRadius: '50%', backgroundColor: 'var(--color-accent-success)' }} />
 
         <button
           onClick={() => setWordWrap(!wordWrap)}

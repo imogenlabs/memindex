@@ -20,15 +20,23 @@ describe('header', () => {
 
   it('shows the name and a project picker listing every project', () => {
     const html = renderToStaticMarkup(<Header {...props} />);
-    expect(screenText(<Header {...props} />)).toBe('MemIndex All Projects billing-api web-app');
+    expect(screenText(<Header {...props} />)).toBe('MemIndex . All Projects billing-api web-app');
     expect(html).toContain('aria-label="Export your memory (all projects)"');
     expect(html).toContain('title="Documentation"');
     expect(html).toContain('title="Show welcome card"');
   });
 
+  it('renders the site owl and the wordmark with its accent period', () => {
+    const html = renderToStaticMarkup(<Header {...props} />);
+    expect(html).toContain('class="wordmark-owl" aria-hidden="true" focusable="false" viewBox="0 0 24 24"');
+    expect(html).toContain('fill-rule="evenodd"');
+    expect(html).toContain('d="m4.2.8 3 1.8');
+    expect(html).toContain('MemIndex<span class="wordmark-period" aria-hidden="true">.</span>');
+  });
+
   it('shows the queue depth while memories are being processed', () => {
     const html = renderToStaticMarkup(<Header {...props} isProcessing queueDepth={4} />);
-    expect(screenText(<Header {...props} isProcessing queueDepth={4} />)).toStartWith('MemIndex 4 All Projects');
+    expect(screenText(<Header {...props} isProcessing queueDepth={4} />)).toStartWith('MemIndex . 4 All Projects');
     expect(html).toContain('class="logo-text processing"');
   });
 
