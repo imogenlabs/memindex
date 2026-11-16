@@ -1,5 +1,6 @@
 import type { Database } from 'bun:sqlite';
 import { normalizePlatformSource } from '../../shared/platform-source.js';
+import { logger } from '../../utils/logger.js';
 
 export function createDeletedSessionsSchema(db: Database): void {
   db.run(`
@@ -24,11 +25,15 @@ export function isSessionDeleted(
   platformSource?: string | null,
   memorySessionId?: string | null,
 ): boolean {
-  return !!db.prepare(`
+  const deleted = !!db.prepare(`
     SELECT 1 FROM deleted_sessions
     WHERE (content_session_id = ? AND (? IS NULL OR platform_source = ?))
       OR (memory_session_id IS NOT NULL AND memory_session_id = ?)
     LIMIT 1
   `).get(contentSessionId, platformSource === null ? null : normalizePlatformSource(platformSource),
     normalizePlatformSource(platformSource), memorySessionId ?? null);
+  if (deleted) {
+    logger.debug('DB', 'Kept a deleted session deleted', { contentSessionId, memorySessionId: memorySessionId ?? undefined });
+  }
+  return deleted;
 }
