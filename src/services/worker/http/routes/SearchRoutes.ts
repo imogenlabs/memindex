@@ -140,7 +140,8 @@ export class SearchRoutes extends BaseRouteHandler {
     if (this.projectsKnownNonEmpty.has(cacheKey)) {
       return true;
     }
-    const observationCount = countObservationsByProjects(sessionStore, projects, platformSource);
+    const readKeys = sessionStore.getProjectReadKeys(projects);
+    const observationCount = countObservationsByProjects(sessionStore, readKeys, platformSource);
     if (observationCount > 0) {
       this.projectsKnownNonEmpty.add(cacheKey);
       return true;

@@ -33,6 +33,7 @@ describe('settings save refreshes the context settings snapshot', () => {
     const sessionStore = {
       db: { prepare: mock(() => ({ get: mock(() => ({ count: 0 })) })) },
       getWorkStateEntries: mock(() => []),
+      getProjectReadKeys: (projects: string[]) => projects,
     };
     const searchRoutes = new SearchRoutes({ getSessionStore: () => sessionStore } as any);
     const keys = contextCacheKeys(['settings-snapshot-proj'], 'claude', false);

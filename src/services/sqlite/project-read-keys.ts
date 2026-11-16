@@ -20,8 +20,32 @@ export function projectScopeSql(
   };
 }
 
+function withWorktreeChildren(db: Database, projects: string[]): string[] {
+  if (projects.length === 0) return projects;
+  const folded = projects.map(project => project.toLowerCase());
+  // A worktree already names both its parent and its own key. Do not add siblings.
+  if (folded.some(parent => folded.some(child => child.startsWith(`${parent}/`)))) return projects;
+
+  const statement = db.prepare(['sdk_sessions', 'observations', 'session_summaries'].map(table =>
+    `SELECT DISTINCT project AS key FROM ${table}
+     WHERE project COLLATE NOCASE >= ? AND project COLLATE NOCASE < ?`
+  ).join(' UNION '));
+  try {
+    const keys = new Set(projects);
+    for (const project of projects) {
+      // '/' immediately precedes '0': these bounds seek only the literal parent/ prefix.
+      const bounds = [`${project}/`, `${project}0`];
+      const rows = statement.all(...bounds, ...bounds, ...bounds) as Array<{ key: string }>;
+      for (const row of rows) keys.add(row.key);
+    }
+    return [...keys];
+  } finally {
+    statement.finalize();
+  }
+}
+
 export function projectReadKeys(db: Database, projects: string[]): string[] {
-  const requested = scopedProjects({ projects });
+  const requested = withWorktreeChildren(db, scopedProjects({ projects }));
   if (requested.length === 0) return [];
   const placeholders = requested.map(() => '?').join(',');
   const lookups = [
