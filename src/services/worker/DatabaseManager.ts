@@ -34,6 +34,27 @@ export class DatabaseManager {
         await new Promise(resolve => setTimeout(resolve, 250));
       }
     }
+    try {
+      for (let attempt = 0; ; attempt++) {
+        try {
+          this.initializeConnection();
+          return;
+        } catch (error) {
+          this.closeConnection();
+          const code = (error as { code?: unknown } | null)?.code;
+          if (typeof code !== 'string' || !/^SQLITE_BUSY(?:_|$)/.test(code) || attempt >= 4) throw error;
+          logger.warn('DB', 'Database busy during initialization; retrying', { attempt: attempt + 1, code });
+          await new Promise(resolve => setTimeout(resolve, 250 * (attempt + 1)));
+        }
+      }
+    } catch (error) {
+      this.releaseDatabaseLock?.();
+      this.releaseDatabaseLock = null;
+      throw error;
+    }
+  }
+
+  private initializeConnection(): void {
     this.db = openGuardedSqliteDatabase(DB_PATH);
 
     const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
@@ -78,21 +99,29 @@ export class DatabaseManager {
   }
 
   async close(): Promise<void> {
+    try {
+      this.closeConnection();
+    } finally {
+      this.releaseDatabaseLock?.();
+      this.releaseDatabaseLock = null;
+    }
+    logger.info('DB', 'Database closed');
+  }
+
+  private closeConnection(): void {
     this.chromaSync = null;
 
     this.cloudSync?.stop();
     this.cloudSync = null;
 
-    this.sessionStore = null;
-    this.sessionSearch = null;
-
-    if (this.db) {
-      this.db.close();
+    try {
+      if (this.sessionStore) this.sessionStore.close();
+      else this.db?.close(true);
+    } finally {
+      this.sessionStore = null;
+      this.sessionSearch = null;
       this.db = null;
     }
-    this.releaseDatabaseLock?.();
-    this.releaseDatabaseLock = null;
-    logger.info('DB', 'Database closed');
   }
 
   getSessionStore(): SessionStore {

@@ -1,3 +1,4 @@
+import { retainTextHeadTail } from '../../shared/text-truncation.js';
 import { OBS_PROMPT_FIELD_MAX_CHARS, stripImagePayloadsFromField } from '../../sdk/prompts.js';
 import { CHARS_PER_TOKEN_ESTIMATE } from '../context/types.js';
 import { logger } from '../../utils/logger.js';
@@ -104,14 +105,14 @@ export async function optimizeField(
   }
 
   const trimmed = condensed?.text.trim();
-  if (!trimmed || condensed?.truncated || trimmed.length > maxChars) {
+  if (!trimmed || condensed?.truncated) {
     logger.warn('SDK', 'Oversized field compression unusable; falling back to truncation', {
       sessionId: context.sessionDbId,
       field: context.field,
       toolName: context.toolName,
       originalChars: raw.length,
       returnedChars: trimmed?.length ?? 0,
-      reason: !trimmed ? 'empty-or-timeout' : condensed?.truncated ? 'cut-at-max-tokens' : 'still-over-budget',
+      reason: !trimmed ? 'empty-or-timeout' : 'cut-at-max-tokens',
     });
     return value;
   }
@@ -124,7 +125,19 @@ export async function optimizeField(
     condensedChars: trimmed.length,
   });
 
-  return `<condensed original_size_chars="${raw.length}" reason="oversize">\n${trimmed}\n</condensed>`;
+  const prefix = `<condensed original_size_chars="${raw.length}" reason="oversize">\n`;
+  const suffix = '\n</condensed>';
+  const contentBudget = maxChars - prefix.length - suffix.length;
+  if (contentBudget <= 0) return value;
+  let text = trimmed;
+  if (text.length > contentBudget) {
+    const marker = '\n[…]\n';
+    if (contentBudget <= marker.length) return value;
+    const available = contentBudget - marker.length;
+    const { head, tail } = retainTextHeadTail(text, Math.ceil(available / 2), Math.floor(available / 2));
+    text = head + marker + tail;
+  }
+  return prefix + text + suffix;
 }
 
 function compactEditOutput(fields: { toolInput: unknown; toolOutput: unknown }, maxChars: number): unknown {

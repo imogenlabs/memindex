@@ -35,7 +35,7 @@
     { "a": "Pinned ninja and meson versions in ffmpeg-7.1.conf", "b": "Pinned ninja and meson versions in ffmpeg-6.1.conf", "tier": "none", "note": "class-3: rare version token vetoed (DISTINCT)" },
     { "a": "Code review approval for xeve archive", "b": "Security review approval for xeve archive", "tier": "candidate", "note": "common-token discriminator: Branch-1 flags candidate, never auto-merges; Branch-2 resolves" },
     { "a": "Erebus platform architecture settled and documented", "b": "Erebus platform architecture settled and fully documented", "tier": "candidate", "note": "true recurring near-dup (#3038 accumulation pattern)" },
-    { "a": "On-Demand Checkpoint.", "b": "on demand checkpoint", "tier": "exact", "note": "Tier-0 punctuation/case variant -> safe auto-merge" },
+    { "a": "On-Demand Checkpoint.", "b": "on demand checkpoint", "tier": "none", "note": "Internal punctuation can identify distinct code names; never silently merge it away" },
     { "a": "Added fuzzy dedup guard", "b": "Fixed worker respawn poison loop", "tier": "none", "note": "unrelated" }
   ]
 }

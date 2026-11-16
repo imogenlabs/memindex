@@ -156,6 +156,20 @@ describe('OpenRouter secret stream', () => {
     expect(timers.liveCount()).toBe(0);
   });
 
+  it('an interrupted refusal is generated output and is never resent', async () => {
+    timers = trackLiveTimers();
+    const mock = installFetch(streamScript([
+      sse({ choices: [{ delta: { refusal: 'I cannot help with that.' } }] }),
+      { hang: true },
+    ]));
+    const budget = new PaidSendBudget(1);
+    const error = await new TestOpenRouterProvider().runQuery(budget).catch((caught: unknown) => caught);
+    expect(mock.calls).toHaveLength(1);
+    expect(paidSendOutcomeOf(error)).toBe('output_failure');
+    expect(budget.spentPaidSends).toBe(1);
+    expect(timers.liveCount()).toBe(0);
+  });
+
   it('silence before any output is ambiguous and resent once, charged to the batch budget', async () => {
     const mock = installFetch(
       streamScript([{ pings: 1, intervalMs: 10 }, { hang: true }]),

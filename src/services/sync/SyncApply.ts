@@ -222,6 +222,7 @@ export interface SyncOp {
  * it and Phase 3 can pass the real instance.
  */
 export interface ChromaSyncLike {
+  deleteDocuments?(docType: 'observation' | 'summary' | 'user_prompt', sqliteId: number): Promise<void>;
   syncObservation(
     observationId: number,
     memorySessionId: string,
@@ -795,9 +796,16 @@ export class SyncApply {
         : op.kind === 'summary'
           ? 'session_summaries'
           : 'user_prompts';
+      const existing = this.findByOrigin(table, op.origin_device, op.origin_id);
       this.db.prepare(
         `DELETE FROM ${table} WHERE origin_device_id = ? AND origin_local_id = ?`
       ).run(op.origin_device, op.origin_id);
+      const chroma = this.chromaSync;
+      if (existing && chroma?.deleteDocuments) {
+        const docType = op.kind === 'prompt' ? 'user_prompt' : op.kind as 'observation' | 'summary';
+        chromaJobs.push(() => this.enqueueChromaWrite(`${op.kind}:${existing.id}`, () =>
+          chroma.deleteDocuments!(docType, existing.id)));
+      }
       outcome = 'applied';
     } else {
       outcome = this.applyRowOp(op, chromaJobs);

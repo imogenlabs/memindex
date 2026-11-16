@@ -195,9 +195,10 @@ export class SearchRoutes extends BaseRouteHandler {
   private handleProgressiveSearch = this.wrapHandler(async (req: Request, res: Response): Promise<void> => {
     this.progressiveSearch ??= new ProgressiveMemorySearch(this.searchManager, this.searchManager.getSessionStore());
     const { searchScope, projects, ...input } = req.body ?? {};
+    const platformSource = this.getOptionalPlatformSourceFromRequest(req);
     const scope = typeof searchScope === 'string' ? `worker/${searchScope}` : 'worker/global';
     try {
-      res.json(progressiveSearchToolResult(await this.progressiveSearch.run(input as ProgressiveSearchInput, scope, projects)));
+      res.json(progressiveSearchToolResult(await this.progressiveSearch.run(input as ProgressiveSearchInput, scope, projects, platformSource)));
     } catch (error) {
       res.json(progressiveSearchToolError(error));
     }

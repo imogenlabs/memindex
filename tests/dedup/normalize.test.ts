@@ -6,7 +6,7 @@ describe('normalizeTitle', () => {
     expect(normalizeTitle('Fixed   the   BUG!!!')).toBe('fixed the bug');
   });
 
-  it('treats punctuation-separated variants as equal (for Tier-0 exact match)', () => {
+  it('normalizes punctuation separately from exact identifier identity', () => {
     expect(normalizeTitle('On-Demand Checkpoint.')).toBe(normalizeTitle('on demand checkpoint'));
   });
 

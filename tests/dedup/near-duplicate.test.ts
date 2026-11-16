@@ -77,6 +77,6 @@ describe('classifyPair: empty/symbolic titles must NOT false-merge (data-loss gu
   }
 
   it('still merges two genuinely-equal non-empty titles', () => {
-    expect(classifyPair('On-Demand Checkpoint.', 'on demand checkpoint', idfFn, thresholds).tier).toBe('exact');
+    expect(classifyPair('On-Demand Checkpoint.', 'on-demand checkpoint', idfFn, thresholds).tier).toBe('exact');
   });
 });

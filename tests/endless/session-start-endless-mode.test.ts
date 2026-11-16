@@ -30,6 +30,7 @@ const realWorkerUtilsSnapshot = { ...realWorkerUtils };
 type WorkerMode = 'forward' | 'down' | 'render-fails';
 let workerMode: WorkerMode = 'forward';
 let endlessSetting = 'true';
+let memoryInstructionsSetting = 'false';
 let baseUrl = '';
 let forwardSpoolRequests = false;
 const calls: Array<{ url: string; body: unknown }> = [];
@@ -41,7 +42,7 @@ mock.module('../../src/shared/hook-settings.js', () => ({
   loadFromFileOnce: () => ({
     ...realHookSettingsSnapshot.loadFromFileOnce(),
     MEMINDEX_ENDLESS_MODE_ENABLED: endlessSetting,
-    MEMINDEX_MEMORY_INSTRUCTIONS_ENABLED: 'false',
+    MEMINDEX_MEMORY_INSTRUCTIONS_ENABLED: memoryInstructionsSetting,
     MEMINDEX_CONTEXT_SHOW_TERMINAL_OUTPUT: 'false',
     MEMINDEX_CONTEXT_SHOW_LAST_MESSAGE: 'false',
     MEMINDEX_SESSION_START_INCLUDE_ALL_SOURCES: 'false',
@@ -101,6 +102,7 @@ beforeEach(async () => {
   sid = randomUUID();
   workerMode = 'forward';
   endlessSetting = 'true';
+  memoryInstructionsSetting = 'false';
   forwardSpoolRequests = false;
   store = new SessionStore(join(makeTempDir('e2e-db'), 'memindex.db'));
   const claudeConfigDir = makeTempDir('e2e-claude');
@@ -126,6 +128,26 @@ async function sessionStart(sessionSource: 'startup' | 'resume' | 'clear' | 'com
 const renderCalls = () => calls.filter(call => call.url === RENDER_BOTTLE_PATH);
 
 describe('Endless Mode end to end: compact → render → pointer', () => {
+  it('fits a long inline record and memory instructions within the final delivery cap', async () => {
+    const { MEMORY_PLUGIN_INSTRUCTIONS } = await import('../../src/shared/memory-instructions.js');
+    memoryInstructionsSetting = 'true';
+    writeTranscript(transcriptPath, [
+      userPrompt('Continue the importer'),
+      assistantText('😀 word '.repeat(1_500) + ' The final recorded state.'),
+    ]);
+    const result = await sessionStart('compact');
+    const context = result.hookSpecificOutput?.additionalContext ?? '';
+
+    expect(context.length).toBeLessThanOrEqual(10_000);
+    expect(context).toStartWith('# [memindex] Endless Mode — session continuation');
+    expect(context).toContain('<session-record-end>');
+    expect(context.split('</session-record-end>')).toHaveLength(2);
+    expect(context).toContain('The final recorded state.');
+    expect(context).toContain('\n[…]\n');
+    expect(context).toEndWith(`</session-record-end>\n\n${MEMORY_PLUGIN_INSTRUCTIONS}`);
+    expect(context).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/);
+  });
+
   it('writes the bottle and points Claude at it after a compaction', async () => {
     writeTranscript(transcriptPath, midTurnCompactedSession());
     const result = await sessionStart('compact');
@@ -421,14 +443,12 @@ describe('Endless Mode pointer for a long record', () => {
     expect(readRecordEnd(recordPath)).toBe('**User**\nWhere were we?\n\n**Assistant**\nOn step 3.');
   });
 
-  it('a quoted closing tag in the record cannot end the excerpt early, and the whole context stays in budget', async () => {
+  it('a quoted closing tag in the record cannot end the excerpt early', async () => {
     const { buildBottlePointer, INLINE_RECORD_MAX_CHARS, RECORD_END_TAG } = await import('../../src/cli/handlers/endless-mode.js');
-    const { MEMORY_PLUGIN_INSTRUCTIONS } = await import('../../src/shared/memory-instructions.js');
     const quoted = `**User**\nWhat does ${RECORD_END_TAG} do?\n\n**Assistant**\n${'z'.repeat(INLINE_RECORD_MAX_CHARS - 60)}`;
     const context = buildBottlePointer({ bottlePath: '/x/b.md', mode: 'full', lineCount: 900, tailStartLine: 700, currentTask: 'Finish the importer' }, quoted);
     expect(context.split(RECORD_END_TAG)).toHaveLength(2);
     expect(context).toEndWith(RECORD_END_TAG);
-    expect(`${context}\n\n${MEMORY_PLUGIN_INSTRUCTIONS}`.length).toBeLessThan(11_000);
   });
 
   it('keeps a short record whole and falls back to the pointer when the record cannot be read', async () => {

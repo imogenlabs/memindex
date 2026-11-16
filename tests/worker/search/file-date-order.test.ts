@@ -26,6 +26,18 @@ describe('file search preserves explicit date ordering with Chroma', () => {
   }
   for (const isFolder of [false, true]) {
     for (const orderBy of ['date_asc', 'date_desc'] as const) {
+      it(`${isFolder ? 'folder' : 'file'} ${orderBy} remains available when Chroma is unavailable`, async () => {
+        const { ids } = setup('newest');
+        const chroma = { queryChroma: async () => { throw new Error('Chroma unavailable'); } };
+        const search = new SearchOrchestrator(new SessionSearch(store.db), store, chroma as any);
+        const result = await search.findByFile(isFolder ? 'src' : 'src/file.ts', {
+          project: 'project', isFolder, limit: 1, offset: 1, orderBy,
+          dateRange: { start: 100, end: 200 },
+        });
+        expect(result.observations.map(row => row.id)).toEqual([orderBy === 'date_asc' ? ids[1] : ids[0]]);
+        expect(result.usedChroma).toBe(false);
+      });
+
       it(`${isFolder ? 'folder' : 'file'} ${orderBy} overrides the opposite semantic ranking`, async () => {
         const { ids, search } = setup(orderBy === 'date_asc' ? 'newest' : 'oldest');
         const result = await search.findByFile(isFolder ? 'src' : 'src/file.ts', {

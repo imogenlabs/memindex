@@ -343,6 +343,19 @@ describe('findClaudeExecutable explicit CLAUDE_CODE_PATH', () => {
 });
 
 describe('findClaudeExecutable caching', () => {
+  it('invalidates cached discovery when a configured path is added, changed or cleared', () => {
+    installFakes();
+    whichOutput = '/auto/claude\n';
+    for (const path of ['/auto/claude', '/custom/first', '/custom/second']) {
+      fakeClis.set(path, { version: '2.1.176', supportsDontAsk: true });
+    }
+    expect(findClaudeExecutable()).toBe('/auto/claude');
+    for (const [setting, expected] of [['/custom/first', '/custom/first'], ['/custom/second', '/custom/second'], ['', '/auto/claude']]) {
+      _internals.loadSettings = () => ({ CLAUDE_CODE_PATH: setting }) as ReturnType<typeof ORIGINALS.loadSettings>;
+      expect(findClaudeExecutable()).toBe(expected);
+    }
+  });
+
   it('caches a successful resolution and skips re-probing', () => {
     installFakes();
     whichOutput = '/a/claude\n';

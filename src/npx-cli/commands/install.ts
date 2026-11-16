@@ -1149,15 +1149,6 @@ export async function promptProvider(options: InstallOptions): Promise<ProviderI
   const initialProvider = (getSetting('MEMINDEX_PROVIDER') as ProviderId) || 'claude';
   const persistedSettings = readPersistedInstallerSettings();
 
-  const persistClaudeProvider = (authMethod?: 'subscription' | 'api-key' | 'gateway') => {
-    const resolvedAuthMethod = authMethod ?? resolveClaudeAuthMethod();
-    const wrote = mergeSettings({
-      MEMINDEX_PROVIDER: 'claude',
-      MEMINDEX_CLAUDE_AUTH_METHOD: resolvedAuthMethod,
-    });
-    if (wrote) log.info('Saved Claude Agent SDK configuration to ~/.memindex/settings.json');
-  };
-
   const useSubscriptionAuth = () => {
     const wrote = mergeSettings(buildAnthropicMaxLocalSettings());
     if (!wrote) {
@@ -1257,9 +1248,7 @@ export async function promptProvider(options: InstallOptions): Promise<ProviderI
   });
 
   if (p.isCancel(apiKeyResult)) {
-    log.warn(`API key prompt cancelled — falling back to Claude provider.`);
-    persistClaudeProvider();
-    return 'claude';
+    throw new Error('Installation cancelled.');
   }
 
   const apiKey = String(apiKeyResult).trim();

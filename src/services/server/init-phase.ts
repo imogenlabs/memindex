@@ -33,6 +33,12 @@ export class InitPhaseTracker implements InitPhaseSource {
 
   setInitPhase(phase: InitPhase, message?: string): void {
     this.state = message === undefined ? { phase } : { phase, message };
-    for (const listener of [...this.listeners]) listener(this.state);
+    for (const listener of [...this.listeners]) {
+      try {
+        listener(this.state);
+      } catch {
+        this.listeners.delete(listener);
+      }
+    }
   }
 }

@@ -16,7 +16,6 @@ import { ChromaSync } from '../../../sync/ChromaSync.js';
 import { SessionStore } from '../../../sqlite/SessionStore.js';
 import { logger } from '../../../../utils/logger.js';
 import { normalizePlatformSource } from '../../../../shared/platform-source.js';
-import { resolveDateBound } from '../../../../shared/date-bounds.js';
 import { buildProjectWhereFilter, projectReadKeysFor } from '../project-where-filter.js';
 
 export class ChromaSearchStrategy {
@@ -127,7 +126,8 @@ export class ChromaSearchStrategy {
         limit: candidateLimit,
         project: options.project,
         projects: options.projects,
-        platformSource: options.platformSource
+        platformSource: options.platformSource,
+        dateRange: options.dateRange
       };
       observations = this.sessionStore.getObservationsByIds(categorized.obsIds, obsOptions);
     }
@@ -138,7 +138,8 @@ export class ChromaSearchStrategy {
         limit: candidateLimit,
         project: options.project,
         projects: options.projects,
-        platformSource: options.platformSource
+        platformSource: options.platformSource,
+        dateRange: options.dateRange
       });
     }
 
@@ -148,7 +149,8 @@ export class ChromaSearchStrategy {
         limit: candidateLimit,
         project: options.project,
         projects: options.projects,
-        platformSource: options.platformSource
+        platformSource: options.platformSource,
+        dateRange: options.dateRange
       });
     }
 
@@ -190,25 +192,14 @@ export class ChromaSearchStrategy {
     ids: number[];
     metadatas: ChromaMetadata[];
   }, dateRange: DateRange | undefined, ignoreDefaultRecencyWindow: boolean): Array<{ id: number; meta: ChromaMetadata }> {
-    let startEpoch: number | undefined;
-    let endEpoch: number | undefined;
+    const startEpoch = !dateRange && !ignoreDefaultRecencyWindow && this.defaultRecencyWindowMs > 0
+      ? Date.now() - this.defaultRecencyWindowMs : undefined;
 
-    if (dateRange) {
-      if (dateRange.start) {
-        startEpoch = resolveDateBound(dateRange.start, 'start');
-      }
-      if (dateRange.end) {
-        endEpoch = resolveDateBound(dateRange.end, 'end');
-      }
-    } else if (!ignoreDefaultRecencyWindow && this.defaultRecencyWindowMs > 0) {
-      startEpoch = Date.now() - this.defaultRecencyWindowMs;
-    }
-
+    // Explicit date bounds use SQLite rows; vector metadata can lag behind them.
     return chromaResults.ids
       .map((id, index) => ({ id, meta: chromaResults.metadatas[index] }))
-      .filter(item => item.meta && item.meta.created_at_epoch != null
-        && (!startEpoch || item.meta.created_at_epoch >= startEpoch)
-        && (!endEpoch || item.meta.created_at_epoch <= endEpoch));
+      .filter(item => item.meta && (dateRange || (item.meta.created_at_epoch != null
+        && (startEpoch === undefined || item.meta.created_at_epoch >= startEpoch))));
   }
 
   private categorizeByDocType(

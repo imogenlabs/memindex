@@ -133,9 +133,19 @@ describe('reinforcement at the near-duplicate dedup merge site', () => {
 
   it('a Tier-0 merge from another session on a later day re-confirms the canonical row', () => {
     const first = store.storeObservation('s1', 'proj', obs({ title: 'On-Demand Checkpoint.' }), 1, 0, day1);
-    const merged = store.storeObservation('s2', 'proj', obs({ title: 'on demand checkpoint', narrative: 'reworded' }), 1, 0, day2);
+    const merged = store.storeObservation('s2', 'proj', obs({ title: 'on-demand checkpoint', narrative: 'reworded' }), 1, 0, day2);
     expect(merged.id).toBe(first.id);
+    expect(merged.mergedIntoExisting).toBe(true);
     expect(datesOf(store, first.id)).toEqual(['2026-06-10', '2026-06-12']);
+  });
+
+  it('distinct internal punctuation does not re-confirm another title on a later day', () => {
+    const first = store.storeObservation('s1', 'proj', obs({ title: 'On-Demand Checkpoint.' }), 1, 0, day1);
+    const distinct = store.storeObservation('s2', 'proj', obs({ title: 'on demand checkpoint', narrative: 'reworded' }), 1, 0, day2);
+    expect(distinct.id).not.toBe(first.id);
+    expect(distinct.mergedIntoExisting).toBe(false);
+    expect(datesOf(store, first.id)).toEqual(['2026-06-10']);
+    expect(datesOf(store, distinct.id)).toEqual(['2026-06-12']);
   });
 
   it('an exact duplicate re-confirms its row with dedup on, as it does with dedup off', () => {

@@ -37,6 +37,10 @@ export class HybridSearchStrategy {
     const metadataResults = this.sessionSearch.findByFile(filePath, filterOptions);
     const sessions = metadataResults.sessions;
 
+    if (orderBy === 'date_asc' || orderBy === 'date_desc') {
+      return { ...metadataResults, usedChroma: false };
+    }
+
     if (metadataResults.observations.length === 0) {
       return { observations: [], sessions, usedChroma: false };
     }

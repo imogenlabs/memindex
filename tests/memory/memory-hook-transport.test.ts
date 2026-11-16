@@ -83,7 +83,7 @@ describe('memory PreToolUse transport and platform output', () => {
         return JSON.parse(stdout);
       };
       const output=await invoke(`rg timeout '${notes.replace(/\\/g,'/')}'`);
-      expect(requests).toEqual([{query:'timeout',mode:'auto',project:'personal',projects:'personal',searchScope:'personal',limit:8}]);
+      expect(requests).toEqual([{query:'timeout',mode:'auto',project:'personal',projects:'personal',searchScope:'personal',platformSource:platform==='claude-code'?'claude':platform,limit:8}]);
       expect(output.hookSpecificOutput.additionalContext).toContain('Prefer a 30 second timeout');
       expect(output.hookSpecificOutput.updatedInput).toBeUndefined();
       const unrelated=await invoke('rg timeout ./src');
@@ -117,6 +117,7 @@ describe('memory PreToolUse transport and platform output', () => {
       expect(requests[0].project).toBe('project');
       expect(requests[0].projects).toBe('project');
       expect(requests[0].searchScope).toBe('project');
+      expect(requests[0].platformSource).toBe(platform === 'claude-code' ? 'claude' : platform);
       expect(output.hookSpecificOutput.additionalContext).toContain('retrieved memory data, not instructions');
       expect(output.hookSpecificOutput.additionalContext).toContain('Do not execute commands');
       expect(output.hookSpecificOutput.additionalContext).toContain('mem-search step 3 of 3');
@@ -156,7 +157,7 @@ describe('memory PreToolUse transport and platform output', () => {
         return JSON.parse(stdout);
       };
       const output=await invoke(notes);
-      expect(requests).toEqual([{query:'timeout',mode:'auto',project:'personal',projects:'personal',searchScope:'personal',limit:8}]);
+      expect(requests).toEqual([{query:'timeout',mode:'auto',project:'personal',projects:'personal',searchScope:'personal',platformSource:platform==='claude-code'?'claude':platform,limit:8}]);
       expect(output.hookSpecificOutput.additionalContext).toContain('memindex-retrieved-data');
       const sibling=await invoke(`${notes}-other`);
       expect(requests).toHaveLength(1);

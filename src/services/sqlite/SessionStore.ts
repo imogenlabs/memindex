@@ -18,7 +18,8 @@ import {
   AdvisorCallRecord,
   LatestPromptResult
 } from '../../types/database.js';
-import type { ObservationSearchResult, SessionSummarySearchResult } from './types.js';
+import type { DateRange, ObservationSearchResult, SessionSummarySearchResult } from './types.js';
+import { resolveDateBound } from '../../shared/date-bounds.js';
 import { computeObservationContentHash, hasStorableTitle } from './observations/store.js';
 import { seedReinforcement, reinforceObservation } from '../reinforcement/persist.js';
 import {
@@ -170,6 +171,17 @@ const SESSION_CATALOG_MAX_LIMIT = 1000;
 const DEDUP_SCHEMA_VERSION = 56;
 
 const REINFORCEMENT_SCHEMA_VERSION = 57;
+
+function appendDateRangeFilter(dateRange: DateRange | undefined, column: string, conditions: string[], params: SQLQueryBindings[]): void {
+  if (dateRange?.start !== undefined) {
+    conditions.push(`${column} >= ?`);
+    params.push(resolveDateBound(dateRange.start, 'start'));
+  }
+  if (dateRange?.end !== undefined) {
+    conditions.push(`${column} <= ?`);
+    params.push(resolveDateBound(dateRange.end, 'end'));
+  }
+}
 
 function positiveIntegerRowLimit(limit: unknown): number | undefined {
   const parsedLimit = Number(limit);
@@ -2814,7 +2826,7 @@ export class SessionStore {
 
   getObservationsByIds(
     ids: number[],
-    options: { orderBy?: 'date_desc' | 'date_asc' | 'relevance'; limit?: number; project?: string; projects?: string[]; platformSource?: string; type?: string | string[]; concepts?: string | string[]; files?: string | string[] } = {}
+    options: { orderBy?: 'date_desc' | 'date_asc' | 'relevance'; limit?: number; project?: string; projects?: string[]; platformSource?: string; dateRange?: DateRange; type?: string | string[]; concepts?: string | string[]; files?: string | string[] } = {}
   ): ObservationSearchResult[] {
     if (ids.length === 0) return [];
 
@@ -2829,6 +2841,7 @@ export class SessionStore {
     const placeholders = ids.map(() => '?').join(',');
     const params: any[] = [...ids];
     const additionalConditions: string[] = [];
+    appendDateRangeFilter(options.dateRange, 'o.created_at_epoch', additionalConditions, params);
 
     if (projects.length > 0) {
       const scope = projectScopeSql('o', projects, { includeMerged: true });
@@ -3475,7 +3488,7 @@ export class SessionStore {
             continue;
           }
 
-          const canonical = options.skipTitleDedup ? null : findTier0Canonical(this.db, project, titleNormKey);
+          const canonical = options.skipTitleDedup ? null : findTier0Canonical(this.db, project, titleNormKey, observation.title);
           if (canonical) {
             this.db.prepare('UPDATE observations SET occurrence_count = occurrence_count + 1 WHERE id = ?').run(canonical.id);
             reinforceObservation(this.db, canonical.id, reconfirmedOn);
@@ -3582,7 +3595,7 @@ export class SessionStore {
 
   getSessionSummariesByIds(
     ids: number[],
-    options: { orderBy?: 'date_desc' | 'date_asc' | 'relevance'; limit?: number; project?: string; projects?: string[]; platformSource?: string } = {}
+    options: { orderBy?: 'date_desc' | 'date_asc' | 'relevance'; limit?: number; project?: string; projects?: string[]; platformSource?: string; dateRange?: DateRange } = {}
   ): SessionSummarySearchResult[] {
     if (ids.length === 0) return [];
 
@@ -3596,6 +3609,7 @@ export class SessionStore {
     const placeholders = ids.map(() => '?').join(',');
     const params: any[] = [...ids];
     const additionalConditions: string[] = [];
+    appendDateRangeFilter(options.dateRange, 'ss.created_at_epoch', additionalConditions, params);
 
     if (projects.length > 0) {
       const scope = projectScopeSql('ss', projects, { includeMerged: true });
@@ -3632,7 +3646,7 @@ export class SessionStore {
 
   getUserPromptsByIds(
     ids: number[],
-    options: { orderBy?: 'date_desc' | 'date_asc' | 'relevance'; limit?: number; project?: string; projects?: string[]; platformSource?: string } = {}
+    options: { orderBy?: 'date_desc' | 'date_asc' | 'relevance'; limit?: number; project?: string; projects?: string[]; platformSource?: string; dateRange?: DateRange } = {}
   ): UserPromptRecord[] {
     if (ids.length === 0) return [];
 
@@ -3646,6 +3660,7 @@ export class SessionStore {
     const placeholders = ids.map(() => '?').join(',');
     const params: any[] = [...ids];
     const additionalConditions: string[] = [];
+    appendDateRangeFilter(options.dateRange, 'up.created_at_epoch', additionalConditions, params);
 
     if (projects.length > 0) {
       const scope = projectScopeSql('s', projects, { includeMerged: false });
@@ -3893,7 +3908,8 @@ export class SessionStore {
   }
 
   close(): void {
-    this.db.close();
+    this.statementCache.clear();
+    this.db.close(true);
   }
 
   /**

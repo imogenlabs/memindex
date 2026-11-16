@@ -40,7 +40,7 @@ describe('dedup-store: token_df maintenance + IDF lookup (#3038)', () => {
   });
 
   it('computeTitleNormKey: equal for normalization-equivalent titles, distinct per project, null for empty', () => {
-    expect(computeTitleNormKey('p', 'claude', 'On-Demand Checkpoint.')).toBe(computeTitleNormKey('p', 'claude', 'on demand checkpoint'));
+    expect(computeTitleNormKey('p', 'claude', 'On-Demand Checkpoint.')).toBe(computeTitleNormKey('p', 'claude', 'on-demand checkpoint'));
     expect(computeTitleNormKey('p1', 'claude', 'same title')).not.toBe(computeTitleNormKey('p2', 'claude', 'same title'));
     expect(computeTitleNormKey('p', 'claude', 'same title')).not.toBe(computeTitleNormKey('p', 'codex', 'same title'));
     expect(computeTitleNormKey('p', null, 'same title')).toBe(computeTitleNormKey('p', 'claude', 'same title'));

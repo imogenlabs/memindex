@@ -567,3 +567,60 @@ describe('CodexAppServerClient transport', () => {
     }
   });
 });
+
+
+describe('app-server transport boundaries', () => {
+  it('recycles a stopped app-server before starting the next turn', async () => {
+    const client = new CodexAppServerClient() as any;
+    const child = { killed: true, exitCode: null, stdin: { writable: false } };
+    client.child = child;
+    client.codexPath = 'fixture-codex';
+    client.binaryFingerprint = 'fixture-codex';
+    const invalidate = spyOn(client, 'invalidate').mockImplementation(() => { client.child = null; return Promise.resolve(); });
+    const start = spyOn(client, 'start').mockImplementation(() => Promise.resolve());
+    try {
+      await client.ensureStarted('fixture-codex', 100);
+      expect(invalidate).toHaveBeenCalledTimes(1);
+      expect(start).toHaveBeenCalledTimes(1);
+    } finally { invalidate.mockRestore(); start.mockRestore(); }
+  });
+
+  it('removes the request abort listener when its timer expires', async () => {
+    const client = new CodexAppServerClient() as any;
+    client.child = { killed: false, stdin: { writable: true, write() {} } };
+    const invalidate = spyOn(client, 'invalidate').mockImplementation(() => Promise.resolve());
+    const controller = new AbortController();
+    const remove = spyOn(controller.signal, 'removeEventListener');
+    try {
+      await expect(client.request('test/timeout', {}, 1, controller.signal)).rejects.toThrow('timed out');
+      expect(remove).toHaveBeenCalledTimes(1);
+    } finally { invalidate.mockRestore(); remove.mockRestore(); }
+  });
+
+  it('handles asynchronous stdin write failures through invalidation', () => {
+    const client = new CodexAppServerClient() as any;
+    const failure = new Error('broken input pipe');
+    client.child = { stdin: { writable: true, write(_line: string, done?: (error: Error) => void) { done?.(failure); } } };
+    const invalidate = spyOn(client, 'invalidate').mockImplementation(() => Promise.resolve());
+    try {
+      client.writeMessage({ method: 'test' });
+      expect(invalidate).toHaveBeenCalledWith(failure, client.child);
+    } finally { invalidate.mockRestore(); }
+  });
+
+  it('applies the protocol size bound per line, including unfinished lines', () => {
+    const client = new CodexAppServerClient() as any;
+    const child = {};
+    client.child = child;
+    const invalidate = spyOn(client, 'invalidate').mockImplementation(() => Promise.resolve());
+    const handle = spyOn(client, 'handleMessage').mockImplementation(() => {});
+    const line = JSON.stringify({ padding: 'x'.repeat(4 * 1024 * 1024) });
+    try {
+      client.onStdout(child, `${line}\n${line}\n`);
+      expect(handle).toHaveBeenCalledTimes(2);
+      expect(invalidate).not.toHaveBeenCalled();
+      client.onStdout(child, 'x'.repeat(8 * 1024 * 1024 + 1));
+      expect(invalidate).toHaveBeenCalledTimes(1);
+    } finally { invalidate.mockRestore(); handle.mockRestore(); }
+  });
+});

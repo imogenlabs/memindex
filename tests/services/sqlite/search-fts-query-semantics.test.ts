@@ -63,6 +63,17 @@ describe('search FTS query semantics', () => {
     store.close();
   });
 
+  it('keeps non-ASCII words in observation and summary queries', () => {
+    for (const [index, words] of [['0', ['éléphant', 'réparation']], ['1', ['память', 'ошибка']]] as const) {
+      const title = words.join(' ');
+      seedObservation(`unicode-observation-${index}`, title, title);
+      seedSummary(`unicode-summary-${index}`, title);
+      const query = [...words].reverse().join(' ');
+      expect(search.searchObservations(query, { project: 'fts-project' }).map(row => row.title)).toEqual([title]);
+      expect(search.searchSessions(query, { project: 'fts-project' }).map(row => row.request)).toEqual([title]);
+    }
+  });
+
   it('matches multi-word observation queries with token-level AND semantics', () => {
     const results = search.searchObservations('orphaned plugin version', { project: 'fts-project' });
     expect(results.map(result => result.title)).toEqual(['Plugin version cleanup']);

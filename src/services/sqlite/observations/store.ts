@@ -1,5 +1,6 @@
 
 import { createHash } from 'crypto';
+import { encodeHashTuple } from '../../../shared/hash-tuple.js';
 import { logger } from '../../../utils/logger.js';
 
 export function hasStorableTitle(title: string | null | undefined): title is string {
@@ -12,7 +13,7 @@ export function computeObservationContentHash(
   narrative: string | null
 ): string {
   return createHash('sha256')
-    .update([memorySessionId || '', title || '', narrative || ''].join('\x00'))
+    .update(encodeHashTuple([memorySessionId || '', title || '', narrative || '']))
     .digest('hex')
     .slice(0, 16);
 }
