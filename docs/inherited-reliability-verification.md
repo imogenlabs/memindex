@@ -1,4 +1,4 @@
-# AMEM-277 verification
+# the inherited-reliability work verification
 
 Source review covers all 21 requested rows against branch base `8d894b93` (v1.6.0), plus the newer local `origin/main` ref `ba2fafd1`. The two newer commits do not resolve these rows. The thirteen B defects remain in the base. Changes are contained fixes; the five TAKE features are excluded.
 
