@@ -1,0 +1,396 @@
+{
+  "release": "1.5.0",
+  "commit": "22360013b491f790528ed04f99f189a1706fde33",
+  "provenance": "Captured from the seven released exported installers in an isolated home. Machine paths are placeholders.",
+  "files": {
+    ".cursor/hooks.json": {
+      "version": 1,
+      "hooks": {
+        "beforeSubmitPrompt": [
+          {
+            "command": "\"bun\" \"__OLD_PLUGIN__/scripts/worker-service.cjs\" hook cursor session-init"
+          },
+          {
+            "command": "\"bun\" \"__OLD_PLUGIN__/scripts/worker-service.cjs\" hook cursor context"
+          }
+        ],
+        "afterMCPExecution": [
+          {
+            "command": "\"bun\" \"__OLD_PLUGIN__/scripts/worker-service.cjs\" hook cursor observation"
+          }
+        ],
+        "afterShellExecution": [
+          {
+            "command": "\"bun\" \"__OLD_PLUGIN__/scripts/worker-service.cjs\" hook cursor observation"
+          }
+        ],
+        "afterFileEdit": [
+          {
+            "command": "\"bun\" \"__OLD_PLUGIN__/scripts/worker-service.cjs\" hook cursor file-edit"
+          }
+        ],
+        "stop": [
+          {
+            "command": "\"bun\" \"__OLD_PLUGIN__/scripts/worker-service.cjs\" hook cursor summarize"
+          }
+        ]
+      }
+    },
+    ".codeium/windsurf/hooks.json": {
+      "hooks": {
+        "pre_user_prompt": [
+          {
+            "command": "\"bun\" \"__OLD_PLUGIN__/scripts/worker-service.cjs\" hook windsurf session-init",
+            "show_output": false
+          }
+        ],
+        "post_write_code": [
+          {
+            "command": "\"bun\" \"__OLD_PLUGIN__/scripts/worker-service.cjs\" hook windsurf file-edit",
+            "show_output": false
+          }
+        ],
+        "post_run_command": [
+          {
+            "command": "\"bun\" \"__OLD_PLUGIN__/scripts/worker-service.cjs\" hook windsurf observation",
+            "show_output": false
+          }
+        ],
+        "post_mcp_tool_use": [
+          {
+            "command": "\"bun\" \"__OLD_PLUGIN__/scripts/worker-service.cjs\" hook windsurf observation",
+            "show_output": false
+          }
+        ],
+        "post_cascade_response": [
+          {
+            "command": "\"bun\" \"__OLD_PLUGIN__/scripts/worker-service.cjs\" hook windsurf observation",
+            "show_output": false
+          }
+        ]
+      }
+    },
+    ".kimi-code/config.toml": "# >>> memindex kimi hooks (managed by memindex; do not edit) >>>\n[[hooks]]\nevent = \"SessionStart\"\nmatcher = \"startup|resume\"\ncommand = '\"bun\" \"__OLD_PLUGIN__/scripts/worker-service.cjs\" start'\ntimeout = 120\n\n[[hooks]]\nevent = \"UserPromptSubmit\"\ncommand = '\"bun\" \"__OLD_PLUGIN__/scripts/worker-service.cjs\" hook kimi session-init-context'\ntimeout = 120\n\n[[hooks]]\nevent = \"PostToolUse\"\ncommand = '\"bun\" \"__OLD_PLUGIN__/scripts/worker-service.cjs\" hook kimi observation'\ntimeout = 120\n\n[[hooks]]\nevent = \"PostToolUseFailure\"\ncommand = '\"bun\" \"__OLD_PLUGIN__/scripts/worker-service.cjs\" hook kimi observation'\ntimeout = 120\n\n[[hooks]]\nevent = \"PreToolUse\"\nmatcher = \"Read\"\ncommand = '\"bun\" \"__OLD_PLUGIN__/scripts/worker-service.cjs\" hook kimi file-context'\ntimeout = 60\n\n[[hooks]]\nevent = \"Stop\"\ncommand = '\"bun\" \"__OLD_PLUGIN__/scripts/worker-service.cjs\" hook kimi summarize'\ntimeout = 120\n\n[[hooks]]\nevent = \"PreCompact\"\nmatcher = \"manual|auto\"\ncommand = '\"bun\" \"__OLD_PLUGIN__/scripts/worker-service.cjs\" hook kimi summarize'\ntimeout = 120\n# <<< memindex kimi hooks <<<\n",
+    ".config/muse/settings.json": {
+      "schema_version": 1,
+      "hooks": {
+        "SessionStart": [
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "env MEMINDEX_DATA_DIR=__DATA_DIR__ bun __OLD_PLUGIN__/scripts/worker-service.cjs hook muse context",
+                "timeout": 120
+              }
+            ]
+          }
+        ],
+        "UserPromptSubmit": [
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "env MEMINDEX_DATA_DIR=__DATA_DIR__ bun __OLD_PLUGIN__/scripts/worker-service.cjs hook muse session-init",
+                "timeout": 120
+              }
+            ]
+          }
+        ],
+        "PostToolBatch": [
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "env MEMINDEX_DATA_DIR=__DATA_DIR__ bun __OLD_PLUGIN__/scripts/worker-service.cjs hook muse observation",
+                "timeout": 120
+              }
+            ]
+          }
+        ],
+        "Stop": [
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "env MEMINDEX_DATA_DIR=__DATA_DIR__ bun __OLD_PLUGIN__/scripts/worker-service.cjs hook muse summarize",
+                "timeout": 120
+              }
+            ]
+          }
+        ],
+        "SessionEnd": [
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "env MEMINDEX_DATA_DIR=__DATA_DIR__ bun __OLD_PLUGIN__/scripts/worker-service.cjs hook muse session-end",
+                "timeout": 120
+              }
+            ]
+          }
+        ]
+      },
+      "mcp_servers": {
+        "mcp-search": {
+          "transport": "stdio",
+          "command": "__RUNTIME__",
+          "args": [
+            "__OLD_PLUGIN__/scripts/mcp-server.cjs"
+          ],
+          "env": {
+            "MEMINDEX_DATA_DIR": "__DATA_DIR__"
+          }
+        }
+      }
+    },
+    ".config/muse/.memindex-install.json": {
+      "schema_version": 1,
+      "hooks": {
+        "SessionStart": [
+          {
+            "type": "command",
+            "command": "env MEMINDEX_DATA_DIR=__DATA_DIR__ bun __OLD_PLUGIN__/scripts/worker-service.cjs hook muse context",
+            "timeout": 120
+          }
+        ],
+        "UserPromptSubmit": [
+          {
+            "type": "command",
+            "command": "env MEMINDEX_DATA_DIR=__DATA_DIR__ bun __OLD_PLUGIN__/scripts/worker-service.cjs hook muse session-init",
+            "timeout": 120
+          }
+        ],
+        "PostToolBatch": [
+          {
+            "type": "command",
+            "command": "env MEMINDEX_DATA_DIR=__DATA_DIR__ bun __OLD_PLUGIN__/scripts/worker-service.cjs hook muse observation",
+            "timeout": 120
+          }
+        ],
+        "Stop": [
+          {
+            "type": "command",
+            "command": "env MEMINDEX_DATA_DIR=__DATA_DIR__ bun __OLD_PLUGIN__/scripts/worker-service.cjs hook muse summarize",
+            "timeout": 120
+          }
+        ],
+        "SessionEnd": [
+          {
+            "type": "command",
+            "command": "env MEMINDEX_DATA_DIR=__DATA_DIR__ bun __OLD_PLUGIN__/scripts/worker-service.cjs hook muse session-end",
+            "timeout": 120
+          }
+        ]
+      },
+      "mcp": [
+        {
+          "transport": "stdio",
+          "command": "__RUNTIME__",
+          "args": [
+            "__OLD_PLUGIN__/scripts/mcp-server.cjs"
+          ],
+          "env": {
+            "MEMINDEX_DATA_DIR": "__DATA_DIR__"
+          }
+        }
+      ]
+    },
+    ".copilot/hooks/memindex.json": {
+      "version": 1,
+      "hooks": {
+        "sessionStart": [
+          {
+            "type": "command",
+            "bash": "bun __OLD_PLUGIN__/scripts/worker-service.cjs hook copilot-cli context",
+            "powershell": "& 'bun' '__OLD_PLUGIN__/scripts/worker-service.cjs' 'hook' 'copilot-cli' 'context'",
+            "env": {
+              "MEMINDEX_DATA_DIR": "__DATA_DIR__"
+            },
+            "timeoutSec": 120
+          }
+        ],
+        "userPromptSubmitted": [
+          {
+            "type": "command",
+            "bash": "bun __OLD_PLUGIN__/scripts/worker-service.cjs hook copilot-cli session-init",
+            "powershell": "& 'bun' '__OLD_PLUGIN__/scripts/worker-service.cjs' 'hook' 'copilot-cli' 'session-init'",
+            "env": {
+              "MEMINDEX_DATA_DIR": "__DATA_DIR__"
+            },
+            "timeoutSec": 120
+          }
+        ],
+        "postToolUse": [
+          {
+            "type": "command",
+            "bash": "bun __OLD_PLUGIN__/scripts/worker-service.cjs hook copilot-cli observation",
+            "powershell": "& 'bun' '__OLD_PLUGIN__/scripts/worker-service.cjs' 'hook' 'copilot-cli' 'observation'",
+            "env": {
+              "MEMINDEX_DATA_DIR": "__DATA_DIR__"
+            },
+            "timeoutSec": 120
+          }
+        ],
+        "postToolUseFailure": [
+          {
+            "type": "command",
+            "bash": "bun __OLD_PLUGIN__/scripts/worker-service.cjs hook copilot-cli observation",
+            "powershell": "& 'bun' '__OLD_PLUGIN__/scripts/worker-service.cjs' 'hook' 'copilot-cli' 'observation'",
+            "env": {
+              "MEMINDEX_DATA_DIR": "__DATA_DIR__"
+            },
+            "timeoutSec": 120
+          }
+        ],
+        "agentStop": [
+          {
+            "type": "command",
+            "bash": "bun __OLD_PLUGIN__/scripts/worker-service.cjs hook copilot-cli summarize",
+            "powershell": "& 'bun' '__OLD_PLUGIN__/scripts/worker-service.cjs' 'hook' 'copilot-cli' 'summarize'",
+            "env": {
+              "MEMINDEX_DATA_DIR": "__DATA_DIR__"
+            },
+            "timeoutSec": 120
+          }
+        ],
+        "sessionEnd": [
+          {
+            "type": "command",
+            "bash": "bun __OLD_PLUGIN__/scripts/worker-service.cjs hook copilot-cli session-end",
+            "powershell": "& 'bun' '__OLD_PLUGIN__/scripts/worker-service.cjs' 'hook' 'copilot-cli' 'session-end'",
+            "env": {
+              "MEMINDEX_DATA_DIR": "__DATA_DIR__"
+            },
+            "timeoutSec": 120
+          }
+        ]
+      }
+    },
+    ".grok/hooks/memindex.json": {
+      "memindexManaged": "memindex-grok-build",
+      "hooks": {
+        "SessionStart": [
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "bun __OLD_PLUGIN__/scripts/worker-service.cjs hook grok context",
+                "timeout": 120
+              }
+            ]
+          }
+        ],
+        "UserPromptSubmit": [
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "bun __OLD_PLUGIN__/scripts/worker-service.cjs hook grok session-init",
+                "timeout": 120
+              }
+            ]
+          }
+        ],
+        "PostToolUse": [
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "bun __OLD_PLUGIN__/scripts/worker-service.cjs hook grok observation",
+                "timeout": 120
+              }
+            ]
+          }
+        ],
+        "PostToolUseFailure": [
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "bun __OLD_PLUGIN__/scripts/worker-service.cjs hook grok observation",
+                "timeout": 120
+              }
+            ]
+          }
+        ],
+        "Stop": [
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "bun __OLD_PLUGIN__/scripts/worker-service.cjs hook grok summarize",
+                "timeout": 120
+              }
+            ]
+          }
+        ],
+        "PreCompact": [
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "bun __OLD_PLUGIN__/scripts/worker-service.cjs hook grok summarize",
+                "timeout": 120
+              }
+            ]
+          }
+        ],
+        "SessionEnd": [
+          {
+            "hooks": [
+              {
+                "type": "command",
+                "command": "bun __OLD_PLUGIN__/scripts/worker-service.cjs hook grok session-end",
+                "timeout": 120
+              }
+            ]
+          }
+        ]
+      }
+    },
+    ".gemini/config/hooks.json": {
+      "memindex": {
+        "PreInvocation": [
+          {
+            "type": "command",
+            "command": "bun __OLD_PLUGIN__/scripts/worker-service.cjs hook antigravity-cli session-init",
+            "timeout": 30
+          }
+        ],
+        "SessionStart": [
+          {
+            "type": "command",
+            "command": "bun __OLD_PLUGIN__/scripts/worker-service.cjs hook antigravity-cli context",
+            "timeout": 30
+          }
+        ],
+        "PostToolUse": [
+          {
+            "matcher": "*",
+            "hooks": [
+              {
+                "type": "command",
+                "command": "bun __OLD_PLUGIN__/scripts/worker-service.cjs hook antigravity-cli observation",
+                "timeout": 30
+              }
+            ]
+          }
+        ],
+        "PostInvocation": [
+          {
+            "type": "command",
+            "command": "bun __OLD_PLUGIN__/scripts/worker-service.cjs hook antigravity-cli observation",
+            "timeout": 30
+          }
+        ],
+        "Stop": [
+          {
+            "type": "command",
+            "command": "bun __OLD_PLUGIN__/scripts/worker-service.cjs hook antigravity-cli summarize",
+            "timeout": 30
+          }
+        ]
+      }
+    }
+  }
+}

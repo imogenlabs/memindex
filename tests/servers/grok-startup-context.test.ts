@@ -60,7 +60,7 @@ async function withMcp(
     : options.hookFixture === 'hang' ? 'setInterval(() => {}, 1000);'
     : options.hookFixture === 'nonzero' ? 'process.exit(1);'
     : `void (async () => { const { hookCommand } = await import(${JSON.stringify(hookCommandUrl)}); await hookCommand(process.argv[3], process.argv[4]); })();`;
-  writeFileSync(join(root, 'worker-service.cjs'), hookScript);
+  writeFileSync(join(root, 'hook-runner.cjs'), hookScript);
   const hits: URL[] = [];
   const app = express();
   app.get('/api/health', (req, res) => res.json({ status: 'ok', ...identityProofFor(`http://worker${req.originalUrl}`, join(root, 'data')) }));

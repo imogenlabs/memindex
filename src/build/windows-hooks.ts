@@ -33,7 +33,7 @@ function scriptArguments(command: string): string[] {
     const expected = buildShellCommand({
       host: setup ? 'claude-code-setup' : 'claude-code',
       requireFile: setup ? 'version-check.js' : 'bun-runner.js',
-      ...(!setup ? { requireFileSecondary: 'worker-service.cjs', failOpen: true } : {}),
+      ...(!setup ? { requireFileSecondary: args[1], failOpen: true } : {}),
       trailingCommand: ['node', ...tokens],
       notFoundMessage: setup ? 'memindex: version-check.js not found' : 'memindex: plugin scripts not found',
     });

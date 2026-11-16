@@ -66,15 +66,16 @@ const SESSION_INIT_HOOK_TIMEOUT_SECONDS = 15;
 const FILE_CONTEXT_HOOK_TIMEOUT_SECONDS = 15;
 
 function shellTemplateManifest(buildShellCommand, buildCodexWindowsCommand) {
+  const hookScript = (tail) => tail[0] === 'hook' ? 'hook-runner.cjs' : 'worker-service.cjs';
   const ccTrailing = (...tail) => [
-    'node', '"$_P/scripts/bun-runner.js"', '"$_P/scripts/worker-service.cjs"', ...tail,
+    'node', '"$_P/scripts/bun-runner.js"', `"$_P/scripts/${hookScript(tail)}"`, ...tail,
   ];
   const claudeHook = (tail, extra = {}) => buildShellCommand({
-    host: 'claude-code', requireFile: 'bun-runner.js', requireFileSecondary: 'worker-service.cjs',
+    host: 'claude-code', requireFile: 'bun-runner.js', requireFileSecondary: hookScript(tail),
     trailingCommand: ccTrailing(...tail), notFoundMessage: 'memindex: plugin scripts not found', failOpen: true, ...extra,
   });
   const codexHook = (tail) => buildShellCommand({
-    host: 'codex-cli', requireFile: 'bun-runner.js', requireFileSecondary: 'worker-service.cjs',
+    host: 'codex-cli', requireFile: 'bun-runner.js', requireFileSecondary: hookScript(tail),
     trailingCommand: ccTrailing(...tail), notFoundMessage: 'memindex: plugin scripts not found',
     extraEnv: { MEMINDEX_CODEX_HOOK: '1' },
   });
@@ -382,6 +383,42 @@ async function buildHooks() {
         `If this jumped unexpectedly, check whether a server-only dependency leaked into the worker bundle (see #2584).`
       );
     }
+
+    console.log('\n🔧 Building hook runner...');
+    const hookBundle = `${hooksDir}/hook-runner.cjs`;
+    const hookBuild = await build({
+      entryPoints: ['src/cli/hook-runner.ts'],
+      bundle: true,
+      platform: 'node',
+      target: 'node18',
+      format: 'cjs',
+      outfile: hookBundle,
+      minify: true,
+      ...SOURCEMAP_OPTS,
+      metafile: true,
+      logLevel: 'error',
+      external: ['bun:sqlite', 'bun:ffi', 'zod'],
+      define: {
+        '__DEFAULT_PACKAGE_VERSION__': `"${version}"`,
+        ...DIRNAME_DEFINE,
+        'import.meta.url': '__IMPORT_META_URL__',
+      },
+      banner: { js: [
+        '#!/usr/bin/env bun', ...DIRNAME_BANNER,
+        'var __IMPORT_META_URL__ = require("node:url").pathToFileURL(__CM_FILENAME__).href;',
+      ].join('\n') },
+    });
+    assertBundleIntegrity(hookBundle);
+    const workerImports = Object.keys(hookBuild.metafile.inputs).filter(file =>
+      /worker-service\.ts|services\/server\/Server\.ts|services\/worker\/DatabaseManager\.ts/.test(file));
+    if (workerImports.length) throw new Error(`Hook bundle imports worker code: ${workerImports.join(', ')}`);
+    const HOOK_RUNNER_MAX_BYTES = 512 * 1024;
+    const hookStats = fs.statSync(hookBundle);
+    if (hookStats.size > HOOK_RUNNER_MAX_BYTES) {
+      throw new Error(`hook-runner.cjs is ${hookStats.size} bytes (budget ${HOOK_RUNNER_MAX_BYTES}). Check for heavy transitive imports.`);
+    }
+    fs.chmodSync(hookBundle, 0o755);
+    console.log(`✓ hook-runner built (${(hookStats.size / 1024).toFixed(2)} KB; budget ${HOOK_RUNNER_MAX_BYTES / 1024} KB)`);
 
     console.log(`\n🔧 Building sqlite runtime modules...`);
     const SQLITE_MODULES = [
@@ -749,6 +786,8 @@ async function buildHooks() {
       'plugin/hooks/qoder-hooks.json',
       'plugin/hooks/qoder-repo-hooks.json',
       'plugin/scripts/bun-runner.js',
+      'plugin/scripts/hook-runner.cjs',
+      'plugin/scripts/hook-runner.cjs.map',
       'plugin/scripts/windows-hook-launcher.cjs',
       'plugin/scripts/statusline.cjs',
       'plugin/scripts/safe-remove.cjs',

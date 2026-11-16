@@ -40,6 +40,8 @@ import { PROVIDER_PROMPT_MESSAGE, buildProviderOptions, type PromptProvider } fr
 import { hostingOfferLines } from '../install/hosting-offer.js';
 import { describeInstallChoices, wantsNoPrompts, workerNotReadyMessage } from '../install/agent-install.js';
 import { configureWindowsHooks } from '../install/windows-hooks.js';
+import { refreshHookArtifacts } from '../install/hook-artifacts.js';
+import { migrateInstalledHookCommands } from '../install/migrate-hook-commands.js';
 import { claudeHasStatusLine, installClaudeStatusLine } from '../install/status-line.js';
 import {
   buildAnthropicMaxLocalSettings,
@@ -1815,6 +1817,10 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
     }
   }
 
+  migrateInstalledHookCommands({
+    hookScriptPath: join(needsMarketplace ? join(marketplaceDir, 'plugin') : pluginCacheDirectory(version), 'scripts', 'hook-runner.cjs'),
+  });
+
   const failedIDEs = await setupIDEs(selectedIDEs, summary, options.dshProfile);
 
   if (selectedIDEs.includes('claude-code') && selectedRuntime === 'worker') {
@@ -2113,8 +2119,10 @@ async function runRepairCommandInner(summary: InstallSummary): Promise<void> {
         await installPluginDependencies(cacheDir, bunPath);
         message('Provisioning the tree-sitter CLI…');
         await provisionTreeSitterCli(cacheDir, ErrorSeverity.ABORT, summary);
+        refreshHookArtifacts(npmPackagePluginDirectory(), cacheDir);
+        configureWindowsHooks(cacheDir);
         writeInstallMarker(cacheDir, version, bunVersion, uvVersion);
-        if (process.platform === 'win32') registerPlugin(version);
+        registerPlugin(version);
         return `Runtime ready (Bun ${bunVersion}, uv ${uvVersion}) ${styleText('green', 'OK')}`;
       },
     },
@@ -2135,6 +2143,8 @@ async function runRepairCommandInner(summary: InstallSummary): Promise<void> {
       },
     },
   ]);
+
+  migrateInstalledHookCommands({ hookScriptPath: join(marketplaceDir, 'plugin', 'scripts', 'hook-runner.cjs') });
 
   flushSummary(summary, (line) => (isInteractive ? p.log.message(line) : console.log(`  ${line}`)));
 

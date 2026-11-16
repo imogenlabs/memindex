@@ -6,7 +6,7 @@ import { writeFileAtomic } from '../../shared/atomic-json.js';
 import { execSync, execFileSync } from 'child_process';
 import { logger } from '../../utils/logger.js';
 import {
-  getWorkerServiceAbsolutePath as findWorkerServicePath,
+  getHookScriptAbsolutePath as findWorkerServicePath,
   getBunAbsolutePath as findBunPath,
   getMcpServerAbsolutePath,
   PLUGIN_NOT_INSTALLED_HINT,
@@ -111,7 +111,7 @@ function detectAntigravityCliVersion(): string | undefined {
   }
 }
 
-function toSpaceFreePath(filePath: string): string {
+export function toSpaceFreePath(filePath: string): string {
   if (!filePath.includes(' ')) return filePath;
   if (process.platform !== 'win32') {
     console.warn(
@@ -363,8 +363,8 @@ export async function installAntigravityCliHooks(): Promise<number> {
 
   const workerServicePath = findWorkerServicePath();
   if (!workerServicePath) {
-    console.error('Could not find worker-service.cjs');
-    console.error('   Expected at: ~/.claude/plugins/marketplaces/memindex/plugin/scripts/worker-service.cjs');
+    console.error('Could not find hook-runner.cjs');
+    console.error('   Expected at: ~/.claude/plugins/marketplaces/memindex/plugin/scripts/hook-runner.cjs');
     console.error(PLUGIN_NOT_INSTALLED_HINT);
     return 1;
   }
@@ -393,7 +393,7 @@ Installation complete!
 Hooks installed to:    ${GEMINI_HOOKS_CONFIG_PATH}
 MCP config installed to:
   ${ANTIGRAVITY_MCP_CONFIG_PATHS.join('\n  ')}
-Using unified CLI: bun worker-service.cjs hook antigravity-cli <event>
+Using unified CLI: bun hook-runner.cjs hook antigravity-cli <event>
 
 Next steps:
   1. Start memindex worker: memindex start
@@ -632,7 +632,7 @@ export function checkAntigravityCliHooksStatus(): number {
     console.log('Run: memindex install --ide antigravity\n');
   } else {
     console.log(`Hooks config: ${GEMINI_HOOKS_CONFIG_PATH}`);
-    console.log(`Mode: Unified CLI (bun worker-service.cjs hook antigravity-cli)`);
+    console.log(`Mode: Unified CLI (bun hook-runner.cjs hook antigravity-cli)`);
     console.log(`Events: ${installedEvents.length} installed`);
     for (const event of installedEvents) {
       const internalEvent = ANTIGRAVITY_EVENT_TO_INTERNAL_EVENT[event] ?? 'unknown';

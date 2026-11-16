@@ -1,0 +1,40 @@
+{
+  "release": "1.5.0",
+  "commit": "22360013b491f790528ed04f99f189a1706fde33",
+  "installerSha256": "bbd09037b05b8acc82bf846db03789b6000923d36317ebe2bb5be674b6d81a72",
+  "provenance": "Captured by running the released exported installer in an isolated home; plugin root normalized to /fixture/plugin.",
+  "config": {
+    "hooks": {
+      "pre_user_prompt": [
+        {
+          "command": "\"bun\" \"/fixture/plugin/scripts/worker-service.cjs\" hook windsurf session-init",
+          "show_output": false
+        }
+      ],
+      "post_write_code": [
+        {
+          "command": "\"bun\" \"/fixture/plugin/scripts/worker-service.cjs\" hook windsurf file-edit",
+          "show_output": false
+        }
+      ],
+      "post_run_command": [
+        {
+          "command": "\"bun\" \"/fixture/plugin/scripts/worker-service.cjs\" hook windsurf observation",
+          "show_output": false
+        }
+      ],
+      "post_mcp_tool_use": [
+        {
+          "command": "\"bun\" \"/fixture/plugin/scripts/worker-service.cjs\" hook windsurf observation",
+          "show_output": false
+        }
+      ],
+      "post_cascade_response": [
+        {
+          "command": "\"bun\" \"/fixture/plugin/scripts/worker-service.cjs\" hook windsurf observation",
+          "show_output": false
+        }
+      ]
+    }
+  }
+}

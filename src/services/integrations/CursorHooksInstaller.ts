@@ -19,7 +19,7 @@ import {
 import type { CursorInstallTarget, CursorHooksJson } from './types.js';
 import {
   getMcpServerAbsolutePath,
-  getWorkerServiceAbsolutePath,
+  getHookScriptAbsolutePath,
   getBunAbsolutePath,
 } from './install-paths.js';
 
@@ -124,10 +124,10 @@ export async function installCursorHooks(target: CursorInstallTarget): Promise<n
     return 1;
   }
 
-  const workerServicePath = getWorkerServiceAbsolutePath();
+  const workerServicePath = getHookScriptAbsolutePath();
   if (!workerServicePath) {
-    console.error('Could not find worker-service.cjs');
-    console.error('   Expected at: ~/.claude/plugins/marketplaces/memindex/plugin/scripts/worker-service.cjs');
+    console.error('Could not find hook-runner.cjs');
+    console.error('   Expected at: ~/.claude/plugins/marketplaces/memindex/plugin/scripts/hook-runner.cjs');
     return 1;
   }
 
@@ -203,7 +203,7 @@ async function writeHooksJsonAndSetupProject(
 Installation complete!
 
 Hooks installed to: ${targetDir}/hooks.json
-Using unified CLI: bun worker-service.cjs hook cursor <command>
+Using unified CLI: bun hook-runner.cjs hook cursor <command>
 
 Next steps:
   1. Start memindex worker: memindex start
@@ -382,8 +382,8 @@ export function checkCursorHooksStatus(): number {
       if (hooksContent) {
         const firstCommand = hooksContent?.hooks?.beforeSubmitPrompt?.[0]?.command || '';
 
-        if (firstCommand.includes('worker-service.cjs') && firstCommand.includes('hook cursor')) {
-          console.log(`   Mode: Unified CLI (bun worker-service.cjs)`);
+        if (firstCommand.includes('hook-runner.cjs') && firstCommand.includes('hook cursor')) {
+          console.log(`   Mode: Unified CLI (bun hook-runner.cjs)`);
         } else {
           const bashScripts = ['session-init.sh', 'context-inject.sh', 'save-observation.sh'];
           const psScripts = ['session-init.ps1', 'context-inject.ps1', 'save-observation.ps1'];

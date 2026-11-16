@@ -49,7 +49,7 @@ if (args[1] === 'add' || args[1] === 'install') {
   const version = JSON.parse(fs.readFileSync(path.join(root, 'plugin', '.claude-plugin', 'plugin.json'))).version;
   const marketplace = args[1] === 'add' ? 'memindex-local' : 'memindex';
   const cache = path.join(home, 'plugins', 'cache', marketplace, 'memindex', version);
-  for (const file of ['.claude-plugin/plugin.json', '.codex-plugin/plugin.json', '.mcp.json', 'scripts/worker-service.cjs', 'scripts/mcp-server.cjs', 'hooks/hooks.json', 'hooks/codex-hooks.json']) {
+  for (const file of ['.claude-plugin/plugin.json', '.codex-plugin/plugin.json', '.mcp.json', 'scripts/worker-service.cjs', 'scripts/hook-runner.cjs', 'scripts/mcp-server.cjs', 'hooks/hooks.json', 'hooks/codex-hooks.json']) {
     const target = path.join(cache, file);
     fs.mkdirSync(path.dirname(target), {recursive: true});
     fs.copyFileSync(path.join(root, 'plugin', file), target);

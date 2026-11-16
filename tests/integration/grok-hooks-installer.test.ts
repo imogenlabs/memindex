@@ -13,7 +13,7 @@ beforeEach(() => {
   process.env.MEMINDEX_DATA_DIR = join(root, 'data');
   process.env.CLAUDE_PLUGIN_ROOT = join(root, 'plugin');
   mkdirSync(join(root, 'plugin', 'scripts'), { recursive: true });
-  for (const name of ['worker-service.cjs', 'mcp-server.cjs']) {
+  for (const name of ['worker-service.cjs', 'hook-runner.cjs', 'mcp-server.cjs']) {
     writeFileSync(join(root, 'plugin', 'scripts', name), 'throw new Error("Do not execute fixture assets");');
   }
   mkdirSync(process.env.GROK_HOME, { recursive: true });
@@ -160,7 +160,7 @@ describe('GrokHooksInstaller', () => {
     const hooksBefore = preexisting ? readFileSync(hooksPath()) : undefined;
     const replacementPlugin = join(root, 'replacement-plugin');
     mkdirSync(join(replacementPlugin, 'scripts'), { recursive: true });
-    for (const name of ['worker-service.cjs', 'mcp-server.cjs']) writeFileSync(join(replacementPlugin, 'scripts', name), 'throw new Error("Do not execute fixture assets");');
+    for (const name of ['worker-service.cjs', 'hook-runner.cjs', 'mcp-server.cjs']) writeFileSync(join(replacementPlugin, 'scripts', name), 'throw new Error("Do not execute fixture assets");');
     process.env.CLAUDE_PLUGIN_ROOT = replacementPlugin;
     const actualRename = fs.renameSync;
     const rename = spyOn(fs, 'renameSync').mockImplementation(((from: any, to: any) => {

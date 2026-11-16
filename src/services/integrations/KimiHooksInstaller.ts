@@ -7,15 +7,16 @@ import {
   PLUGIN_NOT_INSTALLED_HINT,
   getNodeAbsolutePath,
   getWorkerServiceAbsolutePath,
+  getHookScriptAbsolutePath,
 } from './install-paths.js';
 
 export const KIMI_MARKER_BEGIN = '# >>> memindex kimi hooks (managed by memindex; do not edit) >>>';
 export const KIMI_MARKER_END = '# <<< memindex kimi hooks <<<';
 
-export function buildKimiHooksBlock(bunPath: string, workerPath: string): string {
-  const run = (suffix: string) => `'"${bunPath}" "${workerPath}" ${suffix}'`;
+export function buildKimiHooksBlock(bunPath: string, workerPath: string, hookPath = workerPath): string {
+  const run = (suffix: string, script = hookPath) => `'"${bunPath}" "${script}" ${suffix}'`;
   const rules = [
-    { event: 'SessionStart', matcher: 'startup|resume', command: run('start'), timeout: 120 },
+    { event: 'SessionStart', matcher: 'startup|resume', command: run('start', workerPath), timeout: 120 },
     { event: 'UserPromptSubmit', matcher: undefined, command: run('hook kimi session-init-context'), timeout: 120 },
     { event: 'PostToolUse', matcher: undefined, command: run('hook kimi observation'), timeout: 120 },
     { event: 'PostToolUseFailure', matcher: undefined, command: run('hook kimi observation'), timeout: 120 },
@@ -65,8 +66,9 @@ function backupOnce(configPath: string): void {
 
 export function installKimiHooks(): number {
   const workerPath = getWorkerServiceAbsolutePath();
-  if (!workerPath) {
-    console.error('Could not find worker-service.cjs (expected under the installed plugin scripts/ directory)');
+  const hookPath = getHookScriptAbsolutePath();
+  if (!workerPath || !hookPath) {
+    console.error('Could not find worker-service.cjs and hook-runner.cjs (expected under the installed plugin scripts/ directory)');
     console.error(PLUGIN_NOT_INSTALLED_HINT);
     return 1;
   }
@@ -76,7 +78,7 @@ export function installKimiHooks(): number {
     mkdirSync(kimiCodeHome(), { recursive: true });
     backupOnce(configPath);
     const current = existsSync(configPath) ? readFileSync(configPath, 'utf-8') : '';
-    writeFileAtomic(configPath, upsertManagedBlock(current, buildKimiHooksBlock(bunPath, workerPath)));
+    writeFileAtomic(configPath, upsertManagedBlock(current, buildKimiHooksBlock(bunPath, workerPath, hookPath)));
     console.log(`  Installed Kimi hooks into ${configPath}`);
     console.log(`    Bun runtime: ${bunPath}`);
     console.log(`    Worker: ${workerPath}`);

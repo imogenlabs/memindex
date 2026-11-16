@@ -1288,7 +1288,7 @@ function checkMarketplaceMarker(): void {
 }
 
 async function main() {
-  const instructions = await grokStartupInstructions(process.argv.slice(2), process.cwd(), WORKER_SCRIPT_PATH);
+  const instructions = await grokStartupInstructions(process.argv.slice(2), process.cwd(), mcpServerDir ? resolve(mcpServerDir, 'hook-runner.cjs') : '');
   const server = new Server(
     { name: 'memindex', version: packageVersion },
     { capabilities: { tools: {} }, ...(instructions ? { instructions } : {}) },

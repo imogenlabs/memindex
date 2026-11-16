@@ -16,7 +16,7 @@ function setup() {
   process.env.MEMINDEX_DATA_DIR = path.join(scratch, 'memory');
   const plugin = path.join(scratch, 'plugin');
   mkdirSync(path.join(plugin, 'scripts'), { recursive: true });
-  writeFileSync(path.join(plugin, 'scripts', 'worker-service.cjs'), '');
+  writeFileSync(path.join(plugin, 'scripts', 'hook-runner.cjs'), '');
   process.env.CLAUDE_PLUGIN_ROOT = plugin;
 }
 const read = () => JSON.parse(readFileSync(copilotHooksPath(), 'utf8'));

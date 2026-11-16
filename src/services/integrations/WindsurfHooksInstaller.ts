@@ -9,7 +9,7 @@ import { formatHostForUrl, getWorkerHost, getWorkerPort } from '../../shared/wor
 import { parseJsonWithBom } from '../../shared/atomic-json.js';
 import { verifiedWorkerAuth, WorkerIdentityError } from '../../shared/worker-auth.js';
 import { DATA_DIR } from '../../shared/paths.js';
-import { getBunAbsolutePath as findBunPath, getWorkerServiceAbsolutePath as findWorkerServicePath } from './install-paths.js';
+import { getBunAbsolutePath as findBunPath, getHookScriptAbsolutePath as findWorkerServicePath } from './install-paths.js';
 import { writeContextFileSafely } from '../../utils/safe-context-file.js';
 
 interface WindsurfHookEntry {
@@ -105,6 +105,10 @@ ${context}
   writeContextFileSafely(rulesFile, content, workspacePath);
 }
 
+function isMemIndexHookCommand(command: string): boolean {
+  return /(?:worker-service|hook-runner)\.cjs/.test(command) && command.includes('hook windsurf ');
+}
+
 function buildHookCommand(bunPath: string, workerServicePath: string, eventName: string): string {
   const eventToCommand: Record<string, string> = {
     'pre_user_prompt': 'session-init',
@@ -143,8 +147,17 @@ function mergeAndWriteHooksJson(
     }
   }
 
+  mergeWindsurfHooks(existingConfig, bunPath, workerServicePath);
+  writeFileSync(WINDSURF_HOOKS_JSON_PATH, JSON.stringify(existingConfig, null, 2));
+}
+
+export function mergeWindsurfHooks(
+  existingConfig: WindsurfHooksJson,
+  bunPath: string,
+  hookScriptPath: string,
+): void {
   for (const eventName of WINDSURF_HOOK_EVENTS) {
-    const command = buildHookCommand(bunPath, workerServicePath, eventName);
+    const command = buildHookCommand(bunPath, hookScriptPath, eventName);
 
     const hookEntry: WindsurfHookEntry = {
       command,
@@ -152,13 +165,11 @@ function mergeAndWriteHooksJson(
     };
 
     const existingHooks = (existingConfig.hooks[eventName] ?? []).filter(
-      (hook) => !hook.command.includes('worker-service') || !hook.command.includes('windsurf')
+      (hook) => !isMemIndexHookCommand(hook.command)
     );
 
     existingConfig.hooks[eventName] = [...existingHooks, hookEntry];
   }
-
-  writeFileSync(WINDSURF_HOOKS_JSON_PATH, JSON.stringify(existingConfig, null, 2));
 }
 
 export async function installWindsurfHooks(): Promise<number> {
@@ -166,8 +177,8 @@ export async function installWindsurfHooks(): Promise<number> {
 
   const workerServicePath = findWorkerServicePath();
   if (!workerServicePath) {
-    console.error('Could not find worker-service.cjs');
-    console.error('   Expected at: ~/.claude/plugins/marketplaces/memindex/plugin/scripts/worker-service.cjs');
+    console.error('Could not find hook-runner.cjs');
+    console.error('   Expected at: ~/.claude/plugins/marketplaces/memindex/plugin/scripts/hook-runner.cjs');
     return 1;
   }
 
@@ -207,7 +218,7 @@ async function writeWindsurfHooksAndSetupContext(
 Installation complete!
 
 Hooks installed to: ${WINDSURF_HOOKS_JSON_PATH}
-Using unified CLI: bun worker-service.cjs hook windsurf <command>
+Using unified CLI: bun hook-runner.cjs hook windsurf <command>
 
 Events registered:
   - pre_user_prompt      (session init + context injection)
@@ -319,7 +330,7 @@ function removeMemIndexHookEntries(): void {
     const eventHooks = config.hooks[eventName] ?? [];
     if (eventHooks.length > 0) {
       config.hooks[eventName] = eventHooks.filter(
-        (hook) => !hook.command.includes('worker-service') || !hook.command.includes('windsurf'),
+        (hook) => !isMemIndexHookCommand(hook.command),
       );
       if (config.hooks[eventName].length === 0) {
         delete config.hooks[eventName];
@@ -369,7 +380,7 @@ export function checkWindsurfHooksStatus(): number {
     if (parsedConfig) {
       const registeredEvents = WINDSURF_HOOK_EVENTS.filter(
         (event) => (parsedConfig?.hooks?.[event] ?? []).some(
-          (hook) => hook.command.includes('worker-service') && hook.command.includes('windsurf')
+          (hook) => isMemIndexHookCommand(hook.command)
         )
       );
       console.log(`   Events: ${registeredEvents.length}/${WINDSURF_HOOK_EVENTS.length} registered`);

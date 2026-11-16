@@ -83,7 +83,7 @@ describe('Muse Code installation', () => {
     setup();
     for (const version of ['old-plugin', 'new-plugin']) {
       const scripts = path.join(scratch!, version, 'scripts'); mkdirSync(scripts, { recursive: true });
-      for (const file of ['worker-service.cjs', 'mcp-server.cjs']) writeFileSync(path.join(scripts, file), '');
+      for (const file of ['worker-service.cjs', 'hook-runner.cjs', 'mcp-server.cjs']) writeFileSync(path.join(scripts, file), '');
     }
     process.env.CLAUDE_PLUGIN_ROOT = path.join(scratch!, 'old-plugin');
     expect(installMuseHooks()).toBe(0);

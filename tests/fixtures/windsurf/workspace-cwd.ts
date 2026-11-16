@@ -24,7 +24,7 @@ const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: request => wor
 process.env.MEMINDEX_WORKER_HOST = '127.0.0.1';
 process.env.MEMINDEX_WORKER_PORT = String(server.port);
 writeFileSync(join(dataDir, 'settings.json'), JSON.stringify({ MEMINDEX_OBSERVE_BARE_PROMPTS: 'false' }));
-writeFileSync(join(pluginRoot, 'scripts', 'worker-service.cjs'), `
+writeFileSync(join(pluginRoot, 'scripts', 'hook-runner.cjs'), `
 (async () => {
   const { windsurfAdapter } = await import(${JSON.stringify(join(sourceRoot, 'src/cli/adapters/windsurf.ts'))});
   const { observationHandler } = await import(${JSON.stringify(join(sourceRoot, 'src/cli/handlers/observation.ts'))});

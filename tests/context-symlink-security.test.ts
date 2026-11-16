@@ -85,6 +85,7 @@ describe('context writers refuse repository symlinks', () => {
     const plugin = join(root, 'plugin');
     mkdirSync(join(plugin, 'scripts'), { recursive: true });
     writeFileSync(join(plugin, 'scripts/worker-service.cjs'), '');
+    writeFileSync(join(plugin, 'scripts/hook-runner.cjs'), '');
     const source = join(import.meta.dir, '../src/services/integrations/WindsurfHooksInstaller.ts');
     const child = Bun.spawn([process.execPath, '-e', `globalThis.fetch = async () => { throw new Error('offline fixture'); }; const { installWindsurfHooks } = await import(${JSON.stringify(source)}); process.exitCode = await installWindsurfHooks();`], {
       cwd: workspace,

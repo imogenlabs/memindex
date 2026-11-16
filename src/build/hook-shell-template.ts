@@ -193,14 +193,14 @@ export function buildCodexWindowsCommand(
     "try{roots.push(...fs.readdirSync(cache).filter(n=>{const ch=n.charAt(0);return ch>='0'&&ch<='9'}).map(n=>p.join(cache,n)).filter(r=>{try{return fs.statSync(r).isDirectory()&&!fs.existsSync(p.join(r,'.orphaned_at'))}catch{return false}}).sort((a,b)=>W(p.basename(a),p.basename(b))))}catch{}",
     "roots.push(p.join(C,'plugins','marketplaces', 'memindex','plugin'));",
     "let R=null;",
-    "for(const k of roots){const r=fs.existsSync(p.join(k,'plugin','scripts'))?p.join(k,'plugin'):k;if(fs.existsSync(p.join(r,'scripts','bun-runner.js'))&&fs.existsSync(p.join(r,'scripts','worker-service.cjs'))&&fs.existsSync(p.join(r,'node_modules','zod'))){R=r;break}}",
+    "for(const k of roots){const r=fs.existsSync(p.join(k,'plugin','scripts'))?p.join(k,'plugin'):k;if(fs.existsSync(p.join(r,'scripts','bun-runner.js'))&&fs.existsSync(p.join(r,'scripts','hook-runner.cjs'))&&fs.existsSync(p.join(r,'node_modules','zod'))){R=r;break}}",
     "if(!R){process.stderr.write('memindex: plugin scripts not found\\n');process.exit(1)}",
     "const env={...process.env,MEMINDEX_CODEX_HOOK:'1'};",
   ];
 
   parts.push(
     `const workerArgs=${jsArray(workerArgs)};`,
-    "const args=[p.join(R,'scripts','bun-runner.js'),p.join(R,'scripts','worker-service.cjs'),...workerArgs];",
+    "const args=[p.join(R,'scripts','bun-runner.js'),p.join(R,'scripts','hook-runner.cjs'),...workerArgs];",
     "const res=c.spawnSync(process.execPath,args,{stdio:'inherit',env});",
     "if(res.error){process.stderr.write(String(res.error.message||res.error)+'\\n');process.exit(1)}",
     "process.exit(res.status==null?0:res.status)",

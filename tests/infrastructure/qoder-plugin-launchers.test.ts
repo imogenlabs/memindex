@@ -38,12 +38,12 @@ function fixture(dependencies: Record<string, string> = {}): string {
     path.join(scripts, 'version-check.js'),
     "process.exit(Number(process.env.FAKE_SETUP_STATUS || '0'));\n",
   );
-  writeFileSync(path.join(scripts, 'worker-service.cjs'), '// fixture\n');
+  writeFileSync(path.join(scripts, 'hook-runner.cjs'), '// fixture\n');
   writeFileSync(
     path.join(scripts, 'bun-runner.js'),
     `const args = process.argv.slice(2);
 const expected = process.env.EXPECTED_QODER_EVENT;
-if (args[1] !== 'hook' || args[2] !== 'codex' || args[3] !== expected) {
+if (!args[0].endsWith('/hook-runner.cjs') || args[1] !== 'hook' || args[2] !== 'codex' || args[3] !== expected) {
   process.stderr.write('bad forwarded args: ' + JSON.stringify(args) + '\\n');
   process.exit(42);
 }

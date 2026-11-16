@@ -4,6 +4,16 @@ The worker is the local HTTP runtime used by hooks, the viewer, MCP search, and
 background observation generation. It is built into `plugin/scripts/worker-service.cjs`
 and managed by Bun.
 
+Agent hooks run the smaller `plugin/scripts/hook-runner.cjs` bundle with
+`hook <platform> <event>`. It uses the same adapters and handlers as the worker
+CLI. Worker startup and service commands continue to use `worker-service.cjs`.
+
+For a macOS comparison, preserve the old worker bundle before building, then run
+`node scripts/measure-hooks.mjs --help`. The script requires a fresh data folder under
+`/Volumes/Workspace/.cache/tmp/<job>/` and a free port from 39600 through 39699.
+It measures real observation spooling and an authenticated local nudge fixture;
+it excludes worker processing and the shared Node launcher.
+
 The port comes from `MEMINDEX_WORKER_PORT`; if unset, the default is
 `38700 + (uid % 100)`, or a port from 40000 to 48999 derived from the data folder
 for a test run or a home under the temp folder. The host comes from
