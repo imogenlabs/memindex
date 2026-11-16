@@ -1,1 +1,0 @@
-The worker now permanently removes old plugin versions from its cache to recover disk space. The newest two usable versions, registered installs and copies still used by a running session or worker are kept.
