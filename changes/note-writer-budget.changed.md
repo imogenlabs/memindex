@@ -1,0 +1,1 @@
+The note writer now keeps up to 100,000 conversation characters by default, reducing its token use. Existing settings still on the old 400,000-character default move to the new limit once; customised limits stay unchanged. Set `MEMINDEX_OBSERVER_MAX_CONVERSATION_CHARS` to choose another limit.

@@ -31,12 +31,13 @@ function hasRetiredOpenRouterDefault(flatSettings: Record<string, any>): boolean
 export const DEFAULT_LLM_TIMEOUT_MS = 180_000;
 
 interface RaisedDefault {
-  key: 'MEMINDEX_LLM_TIMEOUT_MS' | 'MEMINDEX_FIELD_OPTIMIZE_TIMEOUT_MS' | 'MEMINDEX_REDACT_ENABLED';
+  key: 'MEMINDEX_LLM_TIMEOUT_MS' | 'MEMINDEX_FIELD_OPTIMIZE_TIMEOUT_MS' | 'MEMINDEX_REDACT_ENABLED' | 'MEMINDEX_OBSERVER_MAX_CONVERSATION_CHARS';
   legacy: string;
   markerTag: string;
 }
 
 const RAISED_DEFAULTS: readonly RaisedDefault[] = [
+  { key: 'MEMINDEX_OBSERVER_MAX_CONVERSATION_CHARS', legacy: '400000', markerTag: 'observer-conversation-budget-migrated-v1' },
   { key: 'MEMINDEX_REDACT_ENABLED', legacy: 'false', markerTag: 'redaction-default-migrated-v1' },
   { key: 'MEMINDEX_LLM_TIMEOUT_MS', legacy: '30000', markerTag: 'llm-timeout-migrated-v1' },
   { key: 'MEMINDEX_FIELD_OPTIMIZE_TIMEOUT_MS', legacy: '30000', markerTag: 'field-optimize-timeout-migrated-v1' },
@@ -325,7 +326,7 @@ export class SettingsDefaultsManager {
     MEMINDEX_CODEX_TRANSCRIPT_INGESTION: 'false',
     MEMINDEX_CODEX_SUBAGENT_INGESTION: 'false',
     MEMINDEX_MAX_CONCURRENT_AGENTS: '2',
-    MEMINDEX_OBSERVER_MAX_CONVERSATION_CHARS: '400000',
+    MEMINDEX_OBSERVER_MAX_CONVERSATION_CHARS: '100000',
     MEMINDEX_OBSERVER_CONTEXT_WINDOW: '',
     MEMINDEX_OBSERVER_MAX_OUTPUT_TOKENS: '4096',
     MEMINDEX_OBSERVE_BARE_PROMPTS: 'false',

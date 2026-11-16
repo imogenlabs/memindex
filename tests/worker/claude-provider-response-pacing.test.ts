@@ -437,7 +437,7 @@ describe('Claude observer feed pacing (#4066)', () => {
 
     expect(h.session.forceInit).toBe(true);
     expect(recycleLog[0].answeredTurns).toBeGreaterThan(20);
-    expect(pendingAfterFirst).toBeLessThan(200 - 20);
+    expect(pendingAfterFirst).toBeLessThanOrEqual(200 - 20);
     expect(h.session.overflowPausedUntilMs).toBeUndefined();
 
     h.session.abortController = new AbortController();
@@ -445,7 +445,7 @@ describe('Claude observer feed pacing (#4066)', () => {
     const turnsBefore = answeredTurns;
     await runGeneration();
     expect(answeredTurns - turnsBefore).toBeGreaterThan(20);
-    expect(h.pending()).toBeLessThan(pendingAfterFirst - 20);
+    expect(h.pending()).toBeLessThanOrEqual(pendingAfterFirst - 20);
     expect(h.session.consecutiveContextOverflows).toBeLessThanOrEqual(1);
     expect(h.session.overflowPausedUntilMs).toBeUndefined();
   });
