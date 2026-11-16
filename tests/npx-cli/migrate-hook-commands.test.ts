@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { parse } from 'shell-quote';
@@ -146,5 +146,28 @@ describe('existing integration hook migration during update and repair', () => {
     expect(after.memindex.PostToolUse[0].hooks[0].command).toBe('C:/Users/USER~1/.bun/bin/bun.exe C:/Users/USER~1/CURRENT~1/scripts/hook-runner.cjs hook antigravity-cli observation');
     expect(after.other.Stop[0].command).toBe(command);
     expect(migrateInstalledHookCommands(options)).toEqual([]);
+  });
+});
+
+describe('a hooks file this user may not change', () => {
+  test('is skipped with a warning while every writable file is still migrated', () => {
+    if (process.getuid?.() === 0) return; // root can write anywhere; the case cannot arise
+    const userCursor = join(home, '.cursor', 'hooks.json');
+    const enterpriseDir = join(root, 'enterprise');
+    const enterpriseFile = join(enterpriseDir, 'hooks.json');
+    write(enterpriseFile, read(userCursor));
+    const before = readFileSync(enterpriseFile, 'utf8');
+    chmodSync(enterpriseDir, 0o555);
+    chmodSync(enterpriseFile, 0o444);
+    try {
+      const changed = run();
+      expect(changed).toContain(userCursor);
+      expect(changed).not.toContain(enterpriseFile);
+      expect(readFileSync(userCursor, 'utf8')).toContain('hook-runner.cjs');
+      expect(readFileSync(enterpriseFile, 'utf8')).toBe(before);
+    } finally {
+      chmodSync(enterpriseDir, 0o755);
+      chmodSync(enterpriseFile, 0o644);
+    }
   });
 });

@@ -67,12 +67,21 @@ export function migrateInstalledHookCommands(options: MigrationOptions): string[
     try { const value = JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, '')); return object(value) ? value : undefined; }
     catch { return; }
   };
+  // A file this user may not change (an administrator's Cursor hooks, a read-only mount) is
+  // skipped with a warning so install and repair still finish and update every other file.
+  const write = (file: string, save: () => void): boolean => {
+    try { save(); return true; } catch (error) {
+      if (!['EACCES', 'EPERM', 'EROFS'].includes((error as NodeJS.ErrnoException)?.code ?? '')) throw error;
+      console.warn(`memindex: could not update ${file} (no permission). Its MemIndex hooks still use the old bundle; run the install again with permission to change that file.`);
+      return false;
+    }
+  };
   const update = (file: string, edit: (value: Document) => void) => {
     const value = read(file);
     if (!value) return;
     const before = JSON.stringify(value);
     edit(value);
-    if (JSON.stringify(value) !== before) { writeJsonFileAtomic(file, value); changed.push(file); }
+    if (JSON.stringify(value) !== before && write(file, () => writeJsonFileAtomic(file, value))) changed.push(file);
   };
   const entries = (value: unknown, platform: string, namespaceOwned = false): void => {
     if (Array.isArray(value)) for (const entry of value) entries(entry, platform, namespaceOwned);
@@ -109,7 +118,7 @@ export function migrateInstalledHookCommands(options: MigrationOptions): string[
         const next = command(text, 'kimi');
         return next === text ? prefix + literal : prefix + JSON.stringify(next);
       }) + end);
-    if (after !== before) { writeFileAtomic(kimi, after); changed.push(kimi); }
+    if (after !== before && write(kimi, () => writeFileAtomic(kimi, after))) changed.push(kimi);
   }
 
   const museDir = join(env.XDG_CONFIG_HOME || join(home, '.config'), 'muse');
@@ -138,9 +147,10 @@ export function migrateInstalledHookCommands(options: MigrationOptions): string[
     }
     if (modified) {
       // Keep uninstall ownership valid even if the settings write is interrupted.
-      writeJsonFileAtomic(receiptPath, receipt);
-      writeJsonFileAtomic(settingsPath, settings);
-      changed.push(receiptPath, settingsPath);
+      if (write(receiptPath, () => writeJsonFileAtomic(receiptPath, receipt))) {
+        changed.push(receiptPath);
+        if (write(settingsPath, () => writeJsonFileAtomic(settingsPath, settings))) changed.push(settingsPath);
+      }
     }
   }
   return changed;
