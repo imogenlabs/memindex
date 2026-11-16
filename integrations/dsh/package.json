@@ -1,6 +1,6 @@
 {
   "name": "@memindex/dsh",
-  "version": "1.7.0",
+  "version": "1.7.1",
   "private": true,
   "description": "First-party DeepSeek Harness memory integration",
   "type": "module",
