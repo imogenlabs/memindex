@@ -40,3 +40,8 @@ Do not run `build-and-sync` during release preparation: it changes installed
 plugins and restarts their worker. Do not push tags, publish packages, create
 releases, or send notifications as part of this preparation skill. Maintainers
 handle publishing through the repository's release workflow after review.
+
+The release is not finished at npm. memindex.ai builds its docs from a pinned copy of this
+repository: within the hour of a new tag, imogenlabs/memindex-site opens a PR that moves the pin
+to that tag and runs the site's docs checks. Fix any page those checks name on that branch; the
+release is finished only when that PR is merged and the live docs show the new version.
