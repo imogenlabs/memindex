@@ -19,3 +19,25 @@ describe('source signature whitespace', () => {
     expect(extractSignatureFromLines(['type Answer = number;'], 0, 0)).toBe('type Answer = number;');
   });
 });
+
+for (const [label, lines, expected] of [
+  ['destructured defaults', ['function f({ a, b } = {}) { return "BODY"; }'], 'function f({ a, b } = {})'],
+  ['multiline defaults', ['function f(', '  options = { x: "{" },', ') { return "BODY"; }'], 'function f( options = { x: "{" }, )'],
+  ['quoted braces', ['function f(value = "{", other = \'\\\'{\') { return "BODY"; }'], 'function f(value = "{", other = \'\\\'{\')'],
+  ['bodyless multiline parameters', ['func f(', '  options: [String: Int]', ') -> Int'], 'func f( options: [String: Int] ) -> Int'],
+  ['comment braces', ['function f(/* { */ value // {', ') { return "BODY"; }'], 'function f(/* { */ value // { )'],
+] as const) {
+  it(`fallback signature scanner ignores ${label}`, () => {
+    expect(extractSignatureFromLines([...lines], 0, lines.length - 1)).toBe(expected);
+  });
+}
+
+for (const [language, lines, expected] of [
+  ['lua', ['function f(--[[ { ]] value) { BODY }'], 'function f(--[[ { ]] value)'],
+  ['haskell', ['f ({- { -} value) { BODY }'], 'f ({- { -} value)'],
+  ['sql', ['f(value -- {', ') { BODY }'], 'f(value -- { )'],
+] as const) {
+  it(`fallback signature scanner ignores ${language} comments`, () => {
+    expect(extractSignatureFromLines([...lines], 0, lines.length - 1, 200, 0, language)).toBe(expected);
+  });
+}

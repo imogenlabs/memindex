@@ -217,6 +217,7 @@ export async function ingestObservation(payload: ObservationPayload, handoff: In
   let promptNumber: number;
   try {
     sessionDbId = store.createSDKSession(payload.contentSessionId, project, '', undefined, platformSource);
+    if (sessionDbId === 0) return { ok: true, status: 'skipped', reason: 'session_deleted' };
     if (cwd) store.setSessionCwd(sessionDbId, cwd, projectContext?.keySource);
     promptNumber = store.getPromptNumberFromUserPrompts(payload.contentSessionId, sessionDbId, payload.enqueuedAtEpochMs);
   } catch (error) {
@@ -445,6 +446,7 @@ export async function ingestAdvisorCalls(
 
   const store = dbManager.getSessionStore();
   const sessionDbId = store.createSDKSession(contentSessionId, project, '', undefined, platformSource);
+  if (sessionDbId === 0) return { status: 'skipped', reason: 'session_deleted' };
 
   let stored = 0;
   let duplicates = 0;

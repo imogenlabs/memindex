@@ -173,6 +173,7 @@
 //     with status 'completed' and stay
 //     'completed' even if a live local session later adopts them.
 
+import { isSessionDeleted } from '../sqlite/deleted-sessions.js';
 import { memoryPlatform } from '../memory/note-platform.js';
 import { emitContextInvalidation } from '../../shared/context-invalidation.js';
 import type { Database } from 'bun:sqlite';
@@ -892,6 +893,7 @@ export class SyncApply {
     platform: string,
     createdAtEpoch: number
   ): number {
+    if (isSessionDeleted(this.db, contentSessionId, platform, memorySessionId)) return 0;
     const row = this.db.prepare(`
       INSERT INTO sdk_sessions
         (content_session_id, memory_session_id, project, platform_source, user_prompt, started_at, started_at_epoch, status)
@@ -979,8 +981,10 @@ export class SyncApply {
   ): number {
     const platform = normalizePlatformSource(platformSource ?? undefined);
     const existing = this.db.prepare(
-      'SELECT id FROM sdk_sessions WHERE memory_session_id = ?'
-    ).get(memorySessionId) as { id: number } | undefined;
+      'SELECT id, content_session_id, platform_source FROM sdk_sessions WHERE memory_session_id = ?'
+    ).get(memorySessionId) as { id: number; content_session_id: string; platform_source: string } | undefined;
+    if (isSessionDeleted(this.db, contentSessionId ?? existing?.content_session_id ?? null,
+      platformSource ?? existing?.platform_source ?? null, memorySessionId)) return 0;
     if (existing) {
       if (platformSource) {
         this.db.prepare(`UPDATE sdk_sessions SET platform_source = ?
@@ -1001,6 +1005,7 @@ export class SyncApply {
     const sessionId = this.upsertStubSession(
       contentSessionId ?? memorySessionId, memorySessionId, project, platform, createdAtEpoch
     );
+    if (sessionId === 0) return 0;
     logger.debug('SYNC_APPLY', 'Linked remote memory session to a local sdk_session', {
       memorySessionId,
       project,
@@ -1032,7 +1037,7 @@ export class SyncApply {
     const existing = this.findByOrigin('observations', op.origin_device, op.origin_id);
     if (existing) {
       if (compareCanonicalDecimals(op.rev, existing.sync_rev) <= 0) return 'stale';
-      this.ensureSessionForMemoryId(memorySessionId, project, createdAtEpoch, null, platformSource); // FK holds even if the body re-homed the row
+      if (this.ensureSessionForMemoryId(memorySessionId, project, createdAtEpoch, null, platformSource) === 0) return 'stale';
       this.db.prepare(`
         UPDATE observations SET
           memory_session_id = ?, project = ?, text = ?, type = ?, title = ?, subtitle = ?,
@@ -1053,7 +1058,7 @@ export class SyncApply {
       return 'applied';
     }
 
-    this.ensureSessionForMemoryId(memorySessionId, project, createdAtEpoch, null, platformSource);
+    if (this.ensureSessionForMemoryId(memorySessionId, project, createdAtEpoch, null, platformSource) === 0) return 'stale';
     // synced_at is pre-stamped (NEVER NULL on an applied row) — the push
     // drain's WHERE synced_at IS NULL structurally cannot re-push this row.
     // ON CONFLICT on the content-hash identity (migration v29): identical
@@ -1154,7 +1159,7 @@ export class SyncApply {
     const existing = this.findByOrigin('session_summaries', op.origin_device, op.origin_id);
     if (existing) {
       if (compareCanonicalDecimals(op.rev, existing.sync_rev) <= 0) return 'stale';
-      this.ensureSessionForMemoryId(memorySessionId, project, createdAtEpoch); // FK holds even if the body re-homed the row
+      if (this.ensureSessionForMemoryId(memorySessionId, project, createdAtEpoch) === 0) return 'stale';
       this.db.prepare(`
         UPDATE session_summaries SET
           memory_session_id = ?, project = ?, request = ?, investigated = ?, learned = ?, completed = ?,
@@ -1173,7 +1178,7 @@ export class SyncApply {
       return 'applied';
     }
 
-    this.ensureSessionForMemoryId(memorySessionId, project, createdAtEpoch);
+    if (this.ensureSessionForMemoryId(memorySessionId, project, createdAtEpoch) === 0) return 'stale';
     const inserted = this.db.prepare(`
       INSERT INTO session_summaries
         (memory_session_id, project, request, investigated, learned, completed, next_steps,
@@ -1248,7 +1253,8 @@ export class SyncApply {
       WHERE COALESCE(NULLIF(platform_source, ''), ?) = ? AND content_session_id = ?
       LIMIT 1
     `).get(DEFAULT_PLATFORM_SOURCE, platform, contentSessionId) as { id: number } | undefined;
-    if (row) return row.id;
+    if (row) return isSessionDeleted(this.db, contentSessionId, platform) ? 0 : row.id;
+    if (isSessionDeleted(this.db, contentSessionId, fieldString(op, body, 'platform_source') ? platform : null)) return 0;
     // The origin sends project 'unknown' when the prompt has no session there
     // either: orphan it, and the set_prompt_session repair op links it once
     // the origin registers.
@@ -1258,6 +1264,7 @@ export class SyncApply {
     // A session whose memory agent never started never gets one, so no repair
     // op would come: create the content-keyed session the origin has.
     const sessionId = this.upsertStubSession(contentSessionId, null, project, platform, createdAtEpoch);
+    if (sessionId === 0) return 0;
     this.claimParkedTitle(sessionId, SyncApply.parkedTitleContentKey(platform, contentSessionId));
     return sessionId;
   }
@@ -1276,6 +1283,7 @@ export class SyncApply {
     if (existing) {
       if (compareCanonicalDecimals(op.rev, existing.sync_rev) <= 0) return 'stale';
       const sessionDbId = this.resolvePromptSession(op, body, createdAtEpoch);
+      if (sessionDbId === 0) return 'stale';
       this.db.prepare(`
         UPDATE user_prompts SET
           session_db_id = ?, content_session_id = ?, prompt_number = ?, prompt_text = ?,
@@ -1291,6 +1299,7 @@ export class SyncApply {
     }
 
     const sessionDbId = this.resolvePromptSession(op, body, createdAtEpoch);
+    if (sessionDbId === 0) return 'stale';
     const inserted = this.db.prepare(`
       INSERT INTO user_prompts
         (session_db_id, content_session_id, prompt_number, prompt_text, created_at, created_at_epoch,
@@ -1463,6 +1472,7 @@ export class SyncApply {
       fields ? fieldString(op, fields, 'content_session_id') : null,
       fields ? fieldString(op, fields, 'platform_source') : null
     );
+    if (sessionDbId === 0) return 'stale';
     // synced_at deliberately untouched: the repair travels through the log
     // itself, so applying it must not queue a re-push (echo guard).
     this.db.prepare(

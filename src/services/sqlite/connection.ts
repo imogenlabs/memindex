@@ -4,14 +4,14 @@ import { logger } from '../../utils/logger.js';
 export const SQLITE_BUSY_TIMEOUT_MS = 5000;
 export const SQLITE_JOURNAL_SIZE_LIMIT_BYTES = 4194304;
 
-export const LATEST_SCHEMA_VERSION = 68;
+export const LATEST_SCHEMA_VERSION = 69;
 
 export const SCHEMA_UPDATE_COMMAND = 'npx memindex@latest update';
 
 /**
  * What the writer stamp says while the older migrations run. The stamp moves up to
- * LATEST_SCHEMA_VERSION only inside the transaction that applies the v67/v68 steps, so a
- * migration that fails leaves the database at 66 and still openable by the previous release.
+ * LATEST_SCHEMA_VERSION only inside the transaction that applies the final numbered migration, so a
+ * migration that fails leaves the database at the last completed migration and openable by a compatible release.
  */
 export const BASE_SCHEMA_VERSION = 66;
 

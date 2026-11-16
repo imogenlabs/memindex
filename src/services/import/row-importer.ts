@@ -116,6 +116,10 @@ export class MemoryRowImporter {
   constructor(private readonly store: SessionStore, stubSessions: Array<Record<string, unknown>> = []) {
     for (const stub of stubSessions) {
       if (typeof stub.memory_session_id === 'string') this.stubParents.set(stub.memory_session_id, stub);
+      if (typeof stub.content_session_id === 'string' && this.store.isSessionDeleted(
+        stub.content_session_id, normalizePlatformSource(stub.platform_source as string | undefined),
+        typeof stub.memory_session_id === 'string' ? stub.memory_session_id : null,
+      )) this.rememberSessionContext(stub, 0);
     }
   }
 
@@ -130,6 +134,7 @@ export class MemoryRowImporter {
       if (!stub || !(error instanceof Error) || !error.message.includes('FOREIGN KEY constraint failed')) throw error;
       this.stubParents.delete(row.memory_session_id);
       const session = this.store.importSdkSession(stub as any);
+      if (session.id === 0) return { imported: false, id: 0 };
       const memorySessionId = this.store.ensureMemorySessionIdRegistered(session.id, row.memory_session_id);
       this.importedMemorySessionIds.set(row.memory_session_id, memorySessionId);
       this.rememberSessionContext(stub, session.id);
@@ -151,6 +156,11 @@ export class MemoryRowImporter {
   importSessions(rows: unknown, offset = 0): void {
     this.importEachRow('sessions', rows, offset, (session) => {
       const result = this.store.importSdkSession(session);
+      if (result.id === 0) {
+        this.rememberSessionContext(session, 0);
+        this.stats.sessionsSkipped++;
+        return;
+      }
       if (typeof session.memory_session_id === 'string' && session.memory_session_id.trim() !== '') {
         const memorySessionId = this.store.ensureMemorySessionIdRegistered(result.id, session.memory_session_id);
         this.importedMemorySessionIds.set(session.memory_session_id, memorySessionId);
@@ -251,7 +261,8 @@ export class MemoryRowImporter {
     const platformSource = normalizePlatformSource(session.platform_source);
     const context = { id, platformSource };
     this.sessionContextByKey.set(sessionContextKey(platformSource, session.content_session_id), context);
-    const existing = this.sessionContextsByContentId.get(session.content_session_id) ?? [];
+    const existing = (this.sessionContextsByContentId.get(session.content_session_id) ?? [])
+      .filter(candidate => candidate.platformSource !== platformSource);
     existing.push(context);
     this.sessionContextsByContentId.set(session.content_session_id, existing);
   }

@@ -84,6 +84,16 @@ function recordedCheckout(contentSessionId: string): { cwd: string | null; proje
 }
 
 describe('session-init records the checkout and how its key was derived (gate P1-2)', () => {
+  it('acknowledges a deleted session without storing its replayed prompt', async () => {
+    store!.db.prepare(`INSERT INTO deleted_sessions (content_session_id, platform_source, project, deleted_at_epoch, reason)
+      VALUES ('deleted-init', 'claude', 'proj', 1752969600000, 'user')`).run();
+    const response = await postInit({ contentSessionId: 'deleted-init', project: 'proj', prompt: 'replayed prompt' });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ sessionDbId: 0, skipped: true, reason: 'session_deleted' });
+    expect(store!.db.query('SELECT COUNT(*) AS n FROM sdk_sessions').get()).toEqual({ n: 0 });
+    expect(store!.db.query('SELECT COUNT(*) AS n FROM user_prompts').get()).toEqual({ n: 0 });
+  });
+
   it('records the checkout with its key source', async () => {
     const response = await postInit({
       contentSessionId: 'init-checkout-1',

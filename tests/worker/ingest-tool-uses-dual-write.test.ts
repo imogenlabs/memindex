@@ -66,6 +66,15 @@ describe('ingestObservation dual-write to tool_uses', () => {
     expect(rows[0].observation_id).toBeNull();
   });
 
+  it('skips deleted session replay before writing tool I/O or queuing an observation', async () => {
+    store!.db.prepare(`INSERT INTO deleted_sessions (content_session_id, platform_source, project, deleted_at_epoch, reason)
+      VALUES ('content-session-1', 'claude', 'proj', 1752969600000, 'user')`).run();
+    expect(await ingestObservation(payload())).toEqual({ ok: true, status: 'skipped', reason: 'session_deleted' });
+    expect(queued).toHaveLength(0);
+    expect(store!.queryToolUses({ contentSessionId: 'content-session-1' })).toHaveLength(0);
+    expect(store!.db.query('SELECT COUNT(*) AS n FROM sdk_sessions').get()).toEqual({ n: 0 });
+  });
+
   it('does not duplicate on replay of the same tool_use_id', async () => {
     await ingestObservation(payload());
     await ingestObservation(payload());

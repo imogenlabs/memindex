@@ -71,7 +71,7 @@ describe('the v68 migration', () => {
       expect(result.failure).toContain('memory_pins');
       expect(result.afterFailure).toEqual({ stamp: 66, versions: 0, pinsTable: 0 });
       expect(result.snapshots).toBeGreaterThanOrEqual(1);
-      expect(result.afterRepair).toEqual({ stamp: 68, versions: 2, pinsTable: 1 });
+      expect(result.afterRepair).toEqual({ stamp: 69, versions: 2, pinsTable: 1 });
     } finally {
       rmSync(dataDir, { recursive: true, force: true });
     }

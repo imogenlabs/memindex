@@ -96,12 +96,12 @@ const QUERIES: Record<string, string> = {
   jsts: `
 (function_declaration name: (identifier) @name) @func
 (generator_function_declaration name: (identifier) @name) @func
-(lexical_declaration (variable_declarator name: (identifier) @name value: [(arrow_function) (function_expression) (generator_function)])) @const_func
-(variable_declaration (variable_declarator name: (identifier) @name value: [(arrow_function) (function_expression) (generator_function)])) @const_func
+(lexical_declaration (variable_declarator name: (identifier) @name value: [(arrow_function) (function_expression) (generator_function)] @signature_value)) @const_func
+(variable_declaration (variable_declarator name: (identifier) @name value: [(arrow_function) (function_expression) (generator_function)] @signature_value)) @const_func
 (class_declaration name: (type_identifier) @name) @cls
 (method_definition name: [(property_identifier) (private_property_identifier) (string) (number) (computed_property_name)] @name) @method
-(public_field_definition name: (_) @name value: [(arrow_function) (function_expression) (generator_function)]) @method
-(public_field_definition name: (_) @name value: (parenthesized_expression [(arrow_function) (function_expression) (generator_function)])) @method
+(public_field_definition name: (_) @name value: [(arrow_function) (function_expression) (generator_function)] @signature_value) @method
+(public_field_definition name: (_) @name value: (parenthesized_expression [(arrow_function) (function_expression) (generator_function)] @signature_value)) @method
 (interface_declaration name: (type_identifier) @name) @iface
 (type_alias_declaration name: (type_identifier) @name) @tdef
 (enum_declaration name: (identifier) @name) @enm
@@ -113,12 +113,12 @@ const QUERIES: Record<string, string> = {
   js: `
 (function_declaration name: (identifier) @name) @func
 (generator_function_declaration name: (identifier) @name) @func
-(lexical_declaration (variable_declarator name: (identifier) @name value: [(arrow_function) (function_expression) (generator_function)])) @const_func
-(variable_declaration (variable_declarator name: (identifier) @name value: [(arrow_function) (function_expression) (generator_function)])) @const_func
+(lexical_declaration (variable_declarator name: (identifier) @name value: [(arrow_function) (function_expression) (generator_function)] @signature_value)) @const_func
+(variable_declaration (variable_declarator name: (identifier) @name value: [(arrow_function) (function_expression) (generator_function)] @signature_value)) @const_func
 (class_declaration name: (identifier) @name) @cls
 (method_definition name: [(property_identifier) (private_property_identifier) (string) (number) (computed_property_name)] @name) @method
-(field_definition property: (_) @name value: [(arrow_function) (function_expression) (generator_function)]) @method
-(field_definition property: (_) @name value: (parenthesized_expression [(arrow_function) (function_expression) (generator_function)])) @method
+(field_definition property: (_) @name value: [(arrow_function) (function_expression) (generator_function)] @signature_value) @method
+(field_definition property: (_) @name value: (parenthesized_expression [(arrow_function) (function_expression) (generator_function)] @signature_value)) @method
 (import_statement) @imp
 (export_statement) @exp
 (export_statement "default" value: (_) @default_value) @default_export
@@ -226,7 +226,7 @@ const QUERIES: Record<string, string> = {
   lua: `
 (assignment_statement
   (variable_list . name: [(identifier) (dot_index_expression) (bracket_index_expression)] @name .)
-  (expression_list . value: (function_definition) .)) @const_func
+  (expression_list . value: (function_definition) @signature_value .)) @const_func
 (function_declaration name: (identifier) @name) @func
 (function_declaration name: (dot_index_expression) @name) @func
 (function_declaration name: (method_index_expression) @name) @func
@@ -319,6 +319,46 @@ const QUERIES: Record<string, string> = {
 `,
 };
 
+const BODY_FIELD_QUERY_KEYS = new Set([
+  "js", "jsts", "python", "go", "rust", "ruby", "java", "c", "cpp",
+  "swift", "php", "lua", "scala", "bash", "zig",
+]);
+
+const BODY_QUERIES: Record<string, string> = {
+  kotlin: `
+(function_declaration (function_body) @signature_body) @signature_owner
+(secondary_constructor (statements) @signature_body) @signature_owner
+(class_declaration [(class_body) (enum_class_body)] @signature_body) @signature_owner
+(object_declaration (class_body) @signature_body) @signature_owner
+`,
+  haskell: `
+(function match: (match) @signature_body) @signature_owner
+(class declarations: (class_declarations) @signature_body) @signature_owner
+`,
+  css: `
+(rule_set (block) @signature_body) @signature_owner
+(media_statement (block) @signature_body) @signature_owner
+(keyframes_statement (keyframe_block_list) @signature_body) @signature_owner
+`,
+  scss: `
+(rule_set (block) @signature_body) @signature_owner
+(media_statement (block) @signature_body) @signature_owner
+(keyframes_statement (keyframe_block_list) @signature_body) @signature_owner
+(mixin_statement (block) @signature_body) @signature_owner
+(function_statement (block) @signature_body) @signature_owner
+`,
+  toml: `
+(table (pair) @signature_body) @signature_owner
+(table_array_element (pair) @signature_body) @signature_owner
+`,
+  yaml: `(block_mapping_pair value: (_) @signature_body) @signature_owner`,
+  sql: `
+(create_function (function_body) @signature_body) @signature_owner
+(create_table (column_definitions) @signature_body) @signature_owner
+(create_view (create_query) @signature_body) @signature_owner
+`,
+};
+
 function getQueryKey(language: string): string {
   switch (language) {
     case "javascript":
@@ -362,7 +402,9 @@ function getQueryFile(queryKey: string): string {
   }
 
   const filePath = join(queryTmpDir, `${queryKey}.scm`);
-  writeFileSync(filePath, QUERIES[queryKey]);
+  const bodyQuery = BODY_QUERIES[queryKey] ?? (BODY_FIELD_QUERY_KEYS.has(queryKey)
+    ? "(_ body: (_) @signature_body) @signature_owner" : "");
+  writeFileSync(filePath, QUERIES[queryKey] + "\n" + bodyQuery);
   queryFileCache.set(queryKey, filePath);
   return filePath;
 }
@@ -543,23 +585,71 @@ const LANGUAGE_CONTAINER_KINDS: Partial<Record<string, ReadonlySet<CodeSymbol["k
   haskell: new Set(["function"]),
 };
 
-export function extractSignatureFromLines(lines: string[], startRow: number, endRow: number, maxLen: number = 200, startCol: number = 0): string {
-  const firstLine = Buffer.from(lines[startRow] || "").subarray(startCol).toString();
-  let sig = firstLine;
+function normalizeSignatureWhitespace(signature: string): string {
+  return signature.replace(/"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|`(?:\\[\s\S]|[^`\\])*`|\s+/g,
+    token => /^\s/.test(token) ? " " : token);
+}
 
-  if (!sig.trimEnd().endsWith("{") && !sig.trimEnd().endsWith(":")) {
-    const chunk = [firstLine, ...lines.slice(startRow + 1, Math.min(startRow + 10, endRow + 1))].join("\n");
-    const braceIdx = chunk.indexOf("{");
-    if (braceIdx !== -1 && braceIdx < 500) {
-      sig = chunk.slice(0, braceIdx).replace(/\n/g, " ").replace(/\s+/g, " ").trim();
+function formatSignature(signature: string, maxLen: number): string {
+  const trimmed = signature.trim();
+  return trimmed.length > maxLen ? trimmed.slice(0, maxLen - 3) + "..." : trimmed;
+}
+
+export function extractSignatureFromLines(lines: string[], startRow: number, endRow: number, maxLen: number = 200, startCol: number = 0, language?: string): string {
+  const firstLine = Buffer.from(lines[startRow] || "").subarray(startCol).toString();
+  const chunk = [firstLine, ...lines.slice(startRow + 1, Math.min(startRow + 10, endRow + 1))].join("\n");
+  let parentheses = 0;
+  let brackets = 0;
+  let braces = 0;
+  let quote = "";
+  let lineComment = false;
+  let blockCommentEnd = "";
+  let boundary = -1;
+
+  for (let i = 0; i < chunk.length; i++) {
+    const char = chunk[i];
+    const next = chunk[i + 1];
+    if (lineComment) {
+      if (char === "\n") lineComment = false;
+      continue;
     }
+    if (blockCommentEnd) {
+      if (char + next === blockCommentEnd) { blockCommentEnd = ""; i++; }
+      continue;
+    }
+    if (quote) {
+      if (char === "\\") i++;
+      else if (char === quote) quote = "";
+      continue;
+    }
+    if (char === "/" && next === "/") { lineComment = true; i++; continue; }
+    if (char === "/" && next === "*") { blockCommentEnd = "*/"; i++; continue; }
+    if (language === "haskell" && char === "{" && next === "-") { blockCommentEnd = "-}"; i++; continue; }
+    if (language === "lua" && chunk.startsWith("--[[", i)) { blockCommentEnd = "]]"; i += 3; continue; }
+    if (["lua", "haskell", "sql"].includes(language ?? "") && char === "-" && next === "-") {
+      lineComment = true; i++; continue;
+    }
+    if (char === "#" && (!language || ["python", "ruby", "bash", "php"].includes(language))) {
+      lineComment = true; continue;
+    }
+    if (char === '"' || char === "'" || char === "`") { quote = char; continue; }
+    if (char === "(") parentheses++;
+    else if (char === ")") parentheses = Math.max(0, parentheses - 1);
+    else if (char === "[") brackets++;
+    else if (char === "]") brackets = Math.max(0, brackets - 1);
+    else if (char === "{") {
+      if (parentheses === 0 && brackets === 0 && braces === 0) { boundary = i; break; }
+      braces++;
+    } else if (char === "}") braces = Math.max(0, braces - 1);
   }
 
-  sig = sig.trimEnd();
-  if (sig.endsWith("{") || sig.endsWith(":")) sig = sig.slice(0, -1);
-  sig = sig.trim();
-  if (sig.length > maxLen) sig = sig.slice(0, maxLen - 3) + "...";
-  return sig;
+  let signature = boundary < 0 ? chunk : chunk.slice(0, boundary);
+  if (signature.includes("\n") || (boundary >= 0 && !firstLine.trimEnd().endsWith("{"))) {
+    signature = normalizeSignatureWhitespace(signature);
+  }
+  signature = signature.trimEnd();
+  if (signature.endsWith(":")) signature = signature.slice(0, -1);
+  return formatSignature(signature, maxLen);
 }
 
 function findCommentAbove(lines: string[], startRow: number): string | undefined {
@@ -641,8 +731,20 @@ function buildSymbols(matches: RawMatch[], lines: string[], language: string): {
   const ranges = new Map<CodeSymbol, RawCapture>();
   const aliasedTypes = new Map<CodeSymbol, RawCapture>();
   const containers: Array<{ sym: CodeSymbol; range: RawCapture }> = [];
+  const bodyOwners = new Map<string, { owner: RawCapture; body: RawCapture }>();
+  const rangeKey = (range: RawCapture) => `${range.startRow}:${range.startCol}:${range.endRow}:${range.endCol}`;
 
   for (const match of matches) {
+    const owner = match.captures.find(capture => capture.tag === "signature_owner");
+    const body = match.captures.find(capture => capture.tag === "signature_body");
+    if (owner && body) {
+      const key = rangeKey(owner);
+      const previous = bodyOwners.get(key);
+      if (!previous || body.startRow < previous.body.startRow
+        || (body.startRow === previous.body.startRow && body.startCol < previous.body.startCol)) {
+        bodyOwners.set(key, { owner, body });
+      }
+    }
     for (const cap of match.captures) {
       if (cap.tag === "java_annotation") {
         for (let row = cap.startRow; row <= cap.endRow; row++) {
@@ -693,6 +795,17 @@ function buildSymbols(matches: RawMatch[], lines: string[], language: string): {
       }
     }
   }
+
+  const orderedBodies = [...bodyOwners.values()].sort((a, b) =>
+    a.owner.startRow - b.owner.startRow || a.owner.startCol - b.owner.startCol
+    || b.owner.endRow - a.owner.endRow || b.owner.endCol - a.owner.endCol);
+  const findSignatureBody = (definition: RawCapture, value?: RawCapture): RawCapture | undefined => {
+    const direct = bodyOwners.get(rangeKey(value ?? definition));
+    if (direct) return direct.body;
+    if (!value) return undefined;
+    const candidate = orderedBodies.find(({ owner }) => rangeContains(value, owner));
+    return candidate?.body;
+  };
 
   const functionNames = matches.flatMap(match => match.captures.filter(c => c.tag === "function_name"))
     .sort((a, b) => a.startRow - b.startRow || a.startCol - b.startCol);
@@ -790,8 +903,18 @@ function buildSymbols(matches: RawMatch[], lines: string[], language: string): {
       }
       let signatureStart = startRow;
       while (signatureStart < endRow && !signatureLines[signatureStart]?.trim()) signatureStart++;
-      signature = exportPrefix + extractSignatureFromLines(signatureLines, signatureStart, endRow,
-        200 - exportPrefix.length, signatureStart === startRow ? kindCapture.startCol : 0);
+      const value = match.captures.find(capture => capture.tag === "signature_value") ?? defaultValue;
+      const body = findSignatureBody(kindCapture, value);
+      const header = captureLines(signatureLines, {
+        ...kindCapture,
+        startRow: signatureStart,
+        startCol: signatureStart === startRow ? kindCapture.startCol : 0,
+        endRow: body?.startRow ?? endRow,
+        endCol: body?.startCol ?? kindCapture.endCol,
+      });
+      signature = exportPrefix + (body
+        ? formatSignature(normalizeSignatureWhitespace(header.join("\n")).trim().replace(/[:;{]$/, ""), 200 - exportPrefix.length)
+        : extractSignatureFromLines(header, 0, header.length - 1, 200 - exportPrefix.length, 0, language));
     }
 
     const comment = language === "markdown" ? undefined : findCommentAbove(lines, startRow);
