@@ -373,7 +373,7 @@ npx memindex version
 1. Read `version` from `plugin/.claude-plugin/plugin.json`. When the file is absent or has no version, read `package.json`.
 2. Print it.
 
-**Output:** One line with the version, for example `1.7.0`.
+**Output:** One line with the version, for example `1.7.1`.
 
 **Errors:** None.
 
@@ -381,7 +381,7 @@ npx memindex version
 
 **Security:** None.
 
-**Example:** `npx memindex version` prints `1.7.0`.
+**Example:** `npx memindex version` prints `1.7.1`.
 
 **Related:** 5.6.
 
@@ -411,7 +411,7 @@ npx memindex help
 
 **Security:** None.
 
-**Example:** `npx memindex --help` prints a header line `memindex v1.7.0 — persistent memory for AI coding assistants`, then the command groups.
+**Example:** `npx memindex --help` prints a header line `memindex v1.7.1 — persistent memory for AI coding assistants`, then the command groups.
 
 **Related:** 5.5.
 
@@ -538,7 +538,7 @@ npx memindex restart [--json]
 
 **Security:** None.
 
-**Example:** `npx memindex restart` prints `Worker restart verified (pid: 12345, version: 1.7.0)`.
+**Example:** `npx memindex restart` prints `Worker restart verified (pid: 12345, version: 1.7.1)`.
 
 **Related:** 5.7, 5.8.
 
@@ -563,7 +563,7 @@ npx memindex status [--json]
 3. When the port is in use but health does not answer, print that the worker is wedged or booting.
 4. Otherwise print that the worker is not running.
 
-**Output:** By default one sentence, for example `MemIndex is running (version 1.7.0, port 38777, process 4242).` or `MemIndex is not running. Start it with: npx memindex start`. Where the worker's own report is shown (the worker script run by hand), it reads `Worker is running`, then the lines `PID`, `Port`, `Version`, `Uptime` (seconds) and `Worker path`, then a dependency hint and queue counts when they apply. Other outputs: `Worker port <n> is in use but health is unreachable (worker may be wedged or still booting)` and `Worker is not running`.
+**Output:** By default one sentence, for example `MemIndex is running (version 1.7.1, port 38777, process 4242).` or `MemIndex is not running. Start it with: npx memindex start`. Where the worker's own report is shown (the worker script run by hand), it reads `Worker is running`, then the lines `PID`, `Port`, `Version`, `Uptime` (seconds) and `Worker path`, then a dependency hint and queue counts when they apply. Other outputs: `Worker port <n> is in use but health is unreachable (worker may be wedged or still booting)` and `Worker is not running`.
 
 **Errors:** Plugin or Bun missing: exit 1 as in 5.7. Every worker state exits 0.
 

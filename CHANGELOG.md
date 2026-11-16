@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [1.7.1] — Deleted sessions stay deleted
+
+### Fixed
+
+- Deleted sessions stay deleted when old activity is replayed, imported, or synced. A deliberate restore can allow them to be imported again.
+
+- Code outlines keep complete parameters and return types, including object defaults and destructuring, and leave function bodies out of signatures.
+
 ## [1.7.0] — Faster hooks, worktree notes that come home, and knowledge agents on any provider
 
 ### Added
