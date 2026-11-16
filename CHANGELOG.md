@@ -2,6 +2,25 @@
 
 ## [Unreleased]
 
+## [1.7.0] — Faster hooks, worktree notes that come home, and knowledge agents on any provider
+
+### Added
+
+- Choose which bundled skills to install with `MEMINDEX_SKILLS_DISABLED`, a comma-separated list of skill names. Install, repair and update keep the choice; remove a name and run repair to restore that skill.
+
+### Changed
+
+- Hooks start faster and use less memory, with the same activity capture and automatic upgrades for installed agents.
+- The note writer now keeps up to 100,000 conversation characters by default, reducing its token use. Existing settings still on the old 400,000-character default move to the new limit once; customised limits stay unchanged. Set `MEMINDEX_OBSERVER_MAX_CONVERSATION_CHARS` to choose another limit.
+- The worker now permanently removes old plugin versions from its cache to recover disk space. The newest two usable versions, registered installs and copies still used by a running session or worker are kept.
+
+### Fixed
+
+- Doctor now reads dependency details from the running worker and keeps its worker rows consistent, including on a custom port. An unavailable dependency report no longer calls a responding worker stopped.
+- Keep session context within delivery limits, respect search dates even when semantic search is unavailable, and remove remotely deleted memories from search. Recover cleanly from temporary startup or connection failures, and keep memories about distinct code identifiers separate. Cancelling an API-key prompt now stops installation without changing providers. Improve Cursor transcript discovery and source outlines for annotations, exports, accessors, docstrings, and headings.
+- Knowledge agents answer through your selected provider, so they work without a Claude login. Failed or empty provider replies return an error instead of an answer.
+- Sessions in a main repository folder now recall notes from its worktrees in startup context and folder-scoped search, with the same ranking as the repository's own notes. Worktree sessions still read their own notes plus the parent's, and saved project keys stay unchanged.
+
 ## [1.6.0] — A viewer that looks like MemIndex, and secrets kept out by default
 
 ### Changed

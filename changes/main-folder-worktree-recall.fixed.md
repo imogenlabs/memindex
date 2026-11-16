@@ -1,1 +1,0 @@
-Sessions in a main repository folder now recall notes from its worktrees in startup context and folder-scoped search, with the same ranking as the repository's own notes. Worktree sessions still read their own notes plus the parent's, and saved project keys stay unchanged.

@@ -1,1 +1,0 @@
-Doctor now reads dependency details from the running worker and keeps its worker rows consistent, including on a custom port. An unavailable dependency report no longer calls a responding worker stopped.
