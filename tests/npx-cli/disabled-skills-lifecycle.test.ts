@@ -22,6 +22,8 @@ if (process.env.MEMINDEX_SKILL_FIXTURE_CHILD !== import.meta.path) {
   const cache = join(fixture, 'cache', '1.0.0');
   const data = join(fixture, 'data');
   process.env.MEMINDEX_DATA_DIR = data;
+  // Repair registers the plugin with Claude Code; keep that write inside the fixture.
+  process.env.CLAUDE_CONFIG_DIR = join(fixture, 'claude');
   delete process.env.MEMINDEX_SKILLS_DISABLED;
   Object.defineProperty(process.stdin, 'isTTY', { configurable: true, value: false });
   const settingsPath = join(data, 'settings.json');
