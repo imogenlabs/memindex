@@ -35,6 +35,11 @@ if (process.env.MEMINDEX_SKILL_FIXTURE_CHILD !== import.meta.path) {
   for (const name of ['mem-search', 'weekly-digests']) {
     file(join(source, 'plugin/skills', name, 'SKILL.md'), name);
   }
+  // Repair refreshes the package-owned hook files, so the fixture package ships them like a real one.
+  for (const hookFile of ['hooks.json', 'hooks/hooks.json', 'hooks/codex-hooks.json', 'scripts/hook-runner.cjs',
+    'scripts/windows-hook-launcher.cjs', 'scripts/qoder-hook-launcher.cjs']) {
+    file(join(source, 'plugin', hookFile), hookFile.endsWith('.json') ? '{}' : '');
+  }
   file(join(source, 'package.json'), '{"name":"memindex","version":"1.0.0"}');
   file(join(source, 'plugin/package.json'), '{}');
   file(join(source, 'LICENSE'), 'fixture license');
