@@ -15,6 +15,7 @@ import { DATA_DIR, DB_PATH, USER_SETTINGS_PATH, ensureDir, paths } from '../shar
 import { parseRetentionDays } from '../shared/retention-days.js';
 import { isHookStdoutClosed } from '../shared/hook-io.js';
 import { pruneOldLogs } from './worker/log-retention.js';
+import { prunePluginCacheSafely } from '../npx-cli/utils/prune-cache.js';
 import { verifyWorkerIdentity, withWorkerAuth } from '../shared/worker-auth.js';
 import {
   STANDBY_SELF_EXIT_MS,
@@ -487,6 +488,12 @@ export class WorkerService implements WorkerRef {
         await pruneOldLogs(paths.logsDir(), parseRetentionDays(settings.MEMINDEX_LOG_RETENTION_DAYS));
       } catch (error) {
         logger.warn('SYSTEM', 'Log retention sweep failed; keeping logs until the next sweep', {},
+          error instanceof Error ? error : new Error(String(error)));
+      }
+      try {
+        await prunePluginCacheSafely({ additionalProtectedVersions: [packageVersion] });
+      } catch (error) {
+        logger.warn('SYSTEM', 'Plugin cache sweep failed; keeping versions until the next sweep', {},
           error instanceof Error ? error : new Error(String(error)));
       }
     };

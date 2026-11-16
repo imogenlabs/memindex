@@ -1,6 +1,6 @@
-import { existsSync, readdirSync, readFileSync, statSync } from 'fs';
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'fs';
 import { basename, isAbsolute, join, relative, sep } from 'path';
-import { installedPluginsPath, pluginCacheRootDirectory } from './paths.js';
+import { installedPluginsPath, pluginCacheRootDirectory, pluginsDirectory } from './paths.js';
 import {
   cacheWorkerScriptCandidates,
   compareVersionsDescending,
@@ -12,6 +12,7 @@ import {
 import { isPidAlive, readOwnedWorkerPidInfo } from '../../supervisor/process-registry.js';
 import { readJsonSafe } from '../../utils/json-utils.js';
 import { removeTree } from '../../shared/safe-remove.js';
+import { logger } from '../../utils/logger.js';
 
 export const DEFAULT_CACHE_RETENTION = 2;
 
@@ -62,9 +63,10 @@ export function planCachePrune(
 
 export function readCacheVersionDirectories(root: string): string[] {
   try {
+    if (!lstatSync(root).isDirectory()) return [];
     return readdirSync(root).filter(name => {
       try {
-        return statSync(join(root, name)).isDirectory();
+        return lstatSync(join(root, name)).isDirectory();
       } catch {
         return false;
       }
@@ -80,6 +82,15 @@ export interface CachePruneResult {
   removed: string[];
   failed: { version: string; reason: string }[];
   retainedForLiveWorker: boolean;
+  bytes: number;
+}
+
+function cacheBytes(directory: string): number {
+  const entry = lstatSync(directory);
+  if (entry.isSymbolicLink()) return 0;
+  if (entry.isFile()) return entry.size;
+  if (!entry.isDirectory()) return 0;
+  return readdirSync(directory).reduce((bytes, name) => bytes + cacheBytes(join(directory, name)), 0);
 }
 
 export interface PrunePluginCacheOptions {
@@ -164,20 +175,27 @@ export function prunePluginCache(options: PrunePluginCacheOptions = {}): CachePr
   const { keep, prune } = planPluginCachePrune(root, keepCount, options.protectedVersions ?? [], options.runningScriptPath);
   const removed: string[] = [];
   const failed: { version: string; reason: string }[] = [];
+  let bytes = 0;
   for (const version of prune) {
     try {
+      const versionPath = join(root, version);
+      if (!lstatSync(versionPath).isDirectory()) continue;
+      const versionBytes = cacheBytes(versionPath);
       // A session can load this version after the plan was read.
-      if (hasLiveHostSession(join(root, version), isPidAlive)) {
+      if (hasLiveHostSession(versionPath, isPidAlive)) {
         keep.push(version);
         continue;
       }
-      removeTree(join(root, version), root);
+      removeTree(versionPath, root);
       removed.push(version);
+      bytes += versionBytes;
     } catch (error: unknown) {
       failed.push({ version, reason: error instanceof Error ? error.message : String(error) });
     }
   }
-  return { root, kept: keep, removed, failed, retainedForLiveWorker: false };
+  if (removed.length > 0) logger.info('SYSTEM', 'Pruned old plugin cache versions', { versions: removed, bytes });
+  if (failed.length > 0) logger.warn('SYSTEM', 'Could not prune some plugin cache versions', { failed });
+  return { root, kept: keep, removed, failed, retainedForLiveWorker: false, bytes };
 }
 
 export type LiveWorkerProbe =
@@ -239,15 +257,25 @@ export interface PrunePluginCacheSafelyOptions {
   additionalProtectedVersions?: Iterable<string>;
 }
 
+function assertInstalledCacheRoot(root: string): void {
+  if (existsSync(root)
+      && realpathSync(root) !== join(realpathSync(pluginsDirectory()), 'cache', 'memindex', 'memindex')) {
+    throw new Error('Refused to prune a plugin cache redirected by a symbolic link');
+  }
+}
+
 export async function prunePluginCacheSafely(
   options: PrunePluginCacheSafelyOptions = {},
 ): Promise<CachePruneResult> {
   const root = options.cacheRoot ?? pluginCacheRootDirectory();
+  // The installed cache may not redirect maintenance into another directory.
+  if (!options.cacheRoot) assertInstalledCacheRoot(root);
   const { protectedVersions, retainAll } = await resolvePruneProtection();
+  if (!options.cacheRoot) assertInstalledCacheRoot(root);
 
   if (retainAll) {
     const kept = readCacheVersionDirectories(root).filter(isVersionDirectoryName);
-    return { root, kept, removed: [], failed: [], retainedForLiveWorker: true };
+    return { root, kept, removed: [], failed: [], retainedForLiveWorker: true, bytes: 0 };
   }
 
   return prunePluginCache({

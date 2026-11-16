@@ -172,8 +172,11 @@ The route rejects a changed value with an error in these cases:
 **Behavior of `MEMINDEX_MODE`**: the mode `code` has these observation types: `bugfix`, `feature`, `refactor`, `change`, `discovery`, `decision`, `security_alert`, `security_note`, `sensitive`. It has these concepts: `how-it-works`, `why-it-exists`, `what-changed`, `problem-solution`, `gotcha`, `pattern`, `trade-off`.
 **Behavior of `MEMINDEX_SKILLS_DISABLED`**: set `"MEMINDEX_SKILLS_DISABLED": "weekly-digests,timeline-report"` in the settings file, then run `npx memindex repair` to apply the choice to an existing installation. Install and update apply the saved list too. To restore a skill, remove its name from the list and run repair again. An empty list installs every bundled skill. User-created skills with other names stay untouched; if a disabled skill was edited locally, move that copy before running repair. This setting does not turn off hooks or memory capture. Restart your agent session to refresh its skill list.
 **Side effects**: the retention purge deletes rows from the database file.
+
 **WARNING**: A retention purge cannot be undone. Back up `memindex.db` before you set `MEMINDEX_TOOL_USES_RETENTION_DAYS` above `0`.
 **Related**: [how-it-works.md](how-it-works.md).
+
+The worker also sweeps its plugin cache five minutes after startup and once a day. It keeps the newest two usable versions, registered installs, the running worker and versions used by live host sessions. Cleanup permanently deletes old cache folders and logs the versions removed and their total file bytes. Symbolic links to other folders are not followed.
 
 ## 7. Note provider and model settings
 
