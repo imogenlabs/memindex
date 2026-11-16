@@ -172,8 +172,11 @@ The route rejects a changed value with an error in these cases:
 **Behavior of `MEMINDEX_MODE`**: the mode `code` has these observation types: `bugfix`, `feature`, `refactor`, `change`, `discovery`, `decision`, `security_alert`, `security_note`, `sensitive`. It has these concepts: `how-it-works`, `why-it-exists`, `what-changed`, `problem-solution`, `gotcha`, `pattern`, `trade-off`.
 **Behavior of `MEMINDEX_SKILLS_DISABLED`**: set `"MEMINDEX_SKILLS_DISABLED": "weekly-digests,timeline-report"` in the settings file, then run `npx memindex repair` to apply the choice to an existing installation. Install and update apply the saved list too. To restore a skill, remove its name from the list and run repair again. An empty list installs every bundled skill. User-created skills with other names stay untouched; if a disabled skill was edited locally, move that copy before running repair. This setting does not turn off hooks or memory capture. Restart your agent session to refresh its skill list.
 **Side effects**: the retention purge deletes rows from the database file.
+
 **WARNING**: A retention purge cannot be undone. Back up `memindex.db` before you set `MEMINDEX_TOOL_USES_RETENTION_DAYS` above `0`.
 **Related**: [how-it-works.md](how-it-works.md).
+
+The worker also sweeps its plugin cache five minutes after startup and once a day. It keeps the newest two usable versions, registered installs, the running worker and versions used by live host sessions. Cleanup permanently deletes old cache folders and logs the versions removed and their total file bytes. Symbolic links to other folders are not followed.
 
 ## 7. Note provider and model settings
 
@@ -182,9 +185,11 @@ The route rejects a changed value with an error in these cases:
 
 ### 7.1 Provider choice and tiers
 
+Knowledge agents use `MEMINDEX_PROVIDER` for priming and answering questions, with the same model and credentials as the note writer. Claude keeps its resumable conversation. Other providers receive the full corpus and up to ten recent questions and answers, saved with the corpus so follow-ups survive worker restarts. Repriming clears this history. A missing configuration, provider failure or empty reply returns an error without switching to Claude.
+
 | Name | Type | Required | Default | Constraints |
 |---|---|---|---|---|
-| `MEMINDEX_PROVIDER` | string | No | `claude` | `claude`, `gemini`, `openrouter`, `codex` or `openai-compatible`. The worker chooses in this order: `codex` when selected; `openrouter` when selected and usable; `gemini` when selected and a key exists; `openai-compatible` when selected and available; otherwise `claude`. A provider that is not ready falls through to `claude` without an error. |
+| `MEMINDEX_PROVIDER` | string | No | `claude` | `claude`, `gemini`, `openrouter`, `codex` or `openai-compatible`. The note writer chooses in this order: `codex` when selected; `openrouter` when selected and usable; `gemini` when selected and a key exists; `openai-compatible` when selected and available; otherwise `claude`. For note writing, a provider that is not ready falls through to `claude` without an error. Knowledge agents require the selected provider to be configured and return its failures as errors. |
 | `MEMINDEX_MODEL` | string | No | `claude-haiku-4-5-20251001` | A model id. The aliases `$TIER:fast`, `$TIER:smart`, `$TIER:simple` and `$TIER:summary` resolve at request time to the matching tier key. Only the `claude` provider reads a model override. |
 | `MEMINDEX_TIER_ROUTING_ENABLED` | boolean | No | `true` | `false` turns off the per-batch model override. |
 | `MEMINDEX_TIER_SIMPLE_MODEL` | string | No | `haiku` | Model for a batch that holds only Read, Glob, Grep, LS or ListMcpResourcesTool events. |

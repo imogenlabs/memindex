@@ -1,12 +1,14 @@
-import { describe, it, expect, afterEach } from 'bun:test';
-import { chmodSync, mkdtempSync, mkdirSync, rmSync, existsSync, writeFileSync } from 'fs';
+import { describe, it, expect, afterEach, spyOn } from 'bun:test';
+import { chmodSync, mkdtempSync, mkdirSync, rmSync, existsSync, writeFileSync, symlinkSync, readFileSync, renameSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { removeTree } from '../../src/shared/safe-remove.js';
+import { logger } from '../../src/utils/logger.js';
 import {
   planCachePrune,
   planPluginCachePrune,
   prunePluginCache,
+  prunePluginCacheSafely,
   readRegisteredCacheVersions,
   workingCacheVersions,
   DEFAULT_CACHE_RETENTION,
@@ -300,5 +302,108 @@ describe('cache versions still used by a session', () => {
     expect(planPluginCachePrune(root, 2, [], runningScriptPath).prune).toEqual(['1.1.0']);
     expect(prunePluginCache({ cacheRoot: root, runningScriptPath }).removed).toEqual(['1.1.0']);
     expect(existsSync(join(root, '1.0.0'))).toBe(true);
+  });
+});
+
+describe('cache sweep accounting and boundaries', () => {
+  let fixture: string;
+  afterEach(() => {
+    if (fixture) removeTree(fixture, tmpdir());
+  });
+
+  it('logs removed versions and bytes while keeping the newest two, in-use and running copies', () => {
+    fixture = mkdtempSync(join(tmpdir(), 'memindex-cache-sweep-'));
+    const root = join(fixture, 'cache');
+    for (const version of ['1.0.0', '1.1.0', '1.2.0', '1.3.0', '1.4.0']) {
+      mkdirSync(join(root, version, 'nested'), { recursive: true });
+      writeFileSync(join(root, version, 'nested', 'payload'), '12345');
+    }
+    mkdirSync(join(root, '1.0.0', '.in_use'));
+    writeFileSync(join(root, '1.0.0', '.in_use', String(process.pid)), JSON.stringify({ pid: process.pid }));
+    const log = spyOn(logger, 'info').mockImplementation(() => {});
+    try {
+      const result = prunePluginCache({ cacheRoot: root, runningScriptPath: join(root, '1.1.0', 'scripts', 'worker-service.cjs') });
+      expect(result.removed).toEqual(['1.2.0']);
+      expect(result.bytes).toBe(5);
+      expect(log).toHaveBeenCalledWith('SYSTEM', 'Pruned old plugin cache versions', { versions: ['1.2.0'], bytes: 5 });
+      for (const version of ['1.0.0', '1.1.0', '1.3.0', '1.4.0']) expect(existsSync(join(root, version))).toBe(true);
+      expect(existsSync(join(root, '1.2.0'))).toBe(false);
+    } finally { log.mockRestore(); }
+  });
+
+  it('does not follow links outside the cache when counting or removing an old version', () => {
+    fixture = mkdtempSync(join(tmpdir(), 'memindex-cache-links-'));
+    const root = join(fixture, 'cache');
+    const outside = join(fixture, 'outside');
+    mkdirSync(outside);
+    writeFileSync(join(outside, 'keep'), 'outside data');
+    for (const version of ['1.0.0', '1.1.0', '1.2.0']) mkdirSync(join(root, version), { recursive: true });
+    writeFileSync(join(root, '1.0.0', 'payload'), 'abc');
+    symlinkSync(outside, join(root, '1.0.0', 'link'), 'dir');
+    const result = prunePluginCache({ cacheRoot: root });
+    expect(result.removed).toEqual(['1.0.0']);
+    expect(result.bytes).toBe(3);
+    expect(readFileSync(join(outside, 'keep'), 'utf8')).toBe('outside data');
+  });
+
+  it('keeps symlinked versions and refuses a symlinked cache root', () => {
+    fixture = mkdtempSync(join(tmpdir(), 'memindex-cache-root-link-'));
+    const outside = join(fixture, 'outside');
+    for (const version of ['1.0.0', '1.1.0', '1.2.0']) mkdirSync(join(outside, version), { recursive: true });
+    const root = join(fixture, 'cache');
+    symlinkSync(outside, root, 'dir');
+    expect(prunePluginCache({ cacheRoot: root }).removed).toEqual([]);
+    expect(existsSync(join(outside, '1.0.0'))).toBe(true);
+    const otherCache = join(fixture, 'other-cache');
+    mkdirSync(otherCache);
+    symlinkSync(outside, join(otherCache, '1.0.0'), 'dir');
+    expect(prunePluginCache({ cacheRoot: otherCache }).removed).toEqual([]);
+    expect(existsSync(join(otherCache, '1.0.0'))).toBe(true);
+  });
+
+  it('refuses an installed cache whose parent redirects outside the plugin folder before probing a worker', async () => {
+    fixture = mkdtempSync(join(tmpdir(), 'memindex-cache-parent-link-'));
+    const previousConfig = process.env.CLAUDE_CONFIG_DIR;
+    const config = join(fixture, 'config');
+    const outside = join(fixture, 'outside');
+    mkdirSync(join(config, 'plugins'), { recursive: true });
+    mkdirSync(join(outside, 'memindex', 'memindex', '1.0.0'), { recursive: true });
+    symlinkSync(outside, join(config, 'plugins', 'cache'), 'dir');
+    process.env.CLAUDE_CONFIG_DIR = config;
+    try {
+      await expect(prunePluginCacheSafely()).rejects.toThrow(/symbolic link/);
+      expect(existsSync(join(outside, 'memindex', 'memindex', '1.0.0'))).toBe(true);
+    } finally {
+      if (previousConfig === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+      else process.env.CLAUDE_CONFIG_DIR = previousConfig;
+    }
+  });
+
+  it('rechecks the cache boundary after the asynchronous worker probe', async () => {
+    fixture = mkdtempSync(join(tmpdir(), 'memindex-cache-probe-link-'));
+    const previousConfig = process.env.CLAUDE_CONFIG_DIR;
+    const config = join(fixture, 'config');
+    const cache = join(config, 'plugins', 'cache');
+    const outside = join(fixture, 'outside');
+    for (const base of [cache, outside]) {
+      for (const version of ['1.0.0', '1.1.0', '1.2.0']) {
+        mkdirSync(join(base, 'memindex', 'memindex', version), { recursive: true });
+      }
+    }
+    const fetch = spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      renameSync(cache, join(fixture, 'original-cache'));
+      symlinkSync(outside, cache, 'dir');
+      return new Response(JSON.stringify({ version: '1.2.0' }));
+    });
+    process.env.CLAUDE_CONFIG_DIR = config;
+    try {
+      await expect(prunePluginCacheSafely()).rejects.toThrow(/symbolic link/);
+      expect(existsSync(join(outside, 'memindex', 'memindex', '1.0.0'))).toBe(true);
+      expect(existsSync(join(fixture, 'original-cache', 'memindex', 'memindex', '1.0.0'))).toBe(true);
+    } finally {
+      fetch.mockRestore();
+      if (previousConfig === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+      else process.env.CLAUDE_CONFIG_DIR = previousConfig;
+    }
   });
 });

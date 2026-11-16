@@ -108,6 +108,16 @@ export abstract class OpenAICompatibleProvider<TConfig extends { apiKey: string;
     label?: ObserverRequestLabel,
   ): Promise<ProviderQueryResult>;
 
+  async queryText(history: ConversationMessage[], signal?: AbortSignal): Promise<ProviderQueryResult> {
+    signal?.throwIfAborted();
+    const config = this.getConfig();
+    if (this.requiresApiKey(config) && !config.apiKey) throw this.missingApiKeyError();
+    const result = await this.query(history, config, signal);
+    signal?.throwIfAborted();
+    if (!result.content.trim()) throw new Error(`${this.providerName} returned no answer`);
+    return result;
+  }
+
   private async compressField(
     text: string,
     budgetChars: number,

@@ -9,12 +9,17 @@ import { buildIsolatedEnvWithFreshOAuth } from '../../../shared/EnvManager.js';
 import { findClaudeExecutable } from '../../../shared/find-claude-executable.js';
 import { sanitizeEnv } from '../../../supervisor/env-sanitizer.js';
 import { resolveTierAlias } from '../model-aliases.js';
+import { randomUUID } from 'node:crypto';
+import { providerNameFor, type ProviderName } from '../../../shared/note-writer-switches.js';
+import type { OpenAICompatibleProvider } from '../OpenAICompatibleProvider.js';
+import type { ConversationMessage } from '../../worker-types.js';
 
 // @ts-ignore - Agent SDK types may not be available
 import { query } from '@anthropic-ai/claude-agent-sdk';
 import { buildHardenedSdkOptions } from '../../../sdk/hardened-options.js';
 
 const SDK_SESSION_RESUME_FAILURE_PATTERN = /No conversation found with session ID/;
+const MAX_API_HISTORY_MESSAGES = 20;
 
 export function isSessionResumeError(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error);
@@ -37,11 +42,15 @@ export interface KnowledgeAgentCallOptions {
   abortController?: AbortController;
 }
 
+type TextProvider = Pick<OpenAICompatibleProvider<{ apiKey: string; model: string }>, 'queryText'>;
+type ApiProviderName = Exclude<ProviderName, 'claude'>;
+
 export class KnowledgeAgent {
   private renderer: CorpusRenderer;
 
   constructor(
-    private corpusStore: CorpusStore
+    private corpusStore: CorpusStore,
+    private providers: Partial<Record<ApiProviderName, TextProvider>> = {},
   ) {
     this.renderer = new CorpusRenderer();
   }
@@ -58,6 +67,16 @@ export class KnowledgeAgent {
       '',
       'Acknowledge what you\'ve received. Summarize the key themes and topics you can answer questions about.'
     ].join('\n');
+
+    const provider = this.selectedProvider();
+    if (provider !== 'claude') {
+      await this.apiAnswer(provider, [{ role: 'user', content: primePrompt }], callOptions);
+      const sessionId = `api:${provider}:${randomUUID()}`;
+      this.corpusStore.write({ ...corpus, session_id: sessionId, api_history: [] });
+      corpus.session_id = sessionId;
+      corpus.api_history = [];
+      return sessionId;
+    }
 
     const claudePath = findClaudeExecutable('WORKER');
     const isolatedEnv = sanitizeEnv(await buildIsolatedEnvWithFreshOAuth());
@@ -108,6 +127,7 @@ export class KnowledgeAgent {
     }
 
     corpus.session_id = sessionId;
+    corpus.api_history = undefined;
     this.corpusStore.write(corpus);
 
     return sessionId;
@@ -117,6 +137,25 @@ export class KnowledgeAgent {
     if (!corpus.session_id) {
       throw new Error(`Corpus "${corpus.name}" has no session — call prime first`);
     }
+
+    const provider = this.selectedProvider();
+    if (provider !== 'claude') {
+      const continuing = corpus.session_id.startsWith(`api:${provider}:`);
+      const history = continuing ? (corpus.api_history ?? []).slice(-MAX_API_HISTORY_MESSAGES) : [];
+      const questionMessage = { role: 'user' as const, content: question };
+      const answer = await this.apiAnswer(provider, [
+        { role: 'user', content: `${corpus.system_prompt}\n\nHere is your complete knowledge base:\n\n${this.renderer.renderCorpus(corpus)}` },
+        ...history,
+        questionMessage,
+      ], callOptions);
+      const sessionId = continuing ? corpus.session_id : `api:${provider}:${randomUUID()}`;
+      const apiHistory = [...history, questionMessage, { role: 'assistant' as const, content: answer }].slice(-MAX_API_HISTORY_MESSAGES);
+      this.corpusStore.write({ ...corpus, session_id: sessionId, api_history: apiHistory });
+      corpus.session_id = sessionId;
+      corpus.api_history = apiHistory;
+      return { answer, session_id: sessionId };
+    }
+    if (corpus.session_id.startsWith('api:')) await this.prime(corpus, callOptions);
 
     try {
       const result = await this.executeQuery(corpus, question, callOptions);
@@ -151,7 +190,6 @@ export class KnowledgeAgent {
   }
 
   async reprime(corpus: CorpusFile, callOptions: KnowledgeAgentCallOptions = {}): Promise<string> {
-    corpus.session_id = null;
     return this.prime(corpus, callOptions);
   }
 
@@ -212,6 +250,27 @@ export class KnowledgeAgent {
   private getModelId(): string {
     const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
     return resolveTierAlias(settings.MEMINDEX_MODEL, settings);
+  }
+
+  private selectedProvider(): ProviderName {
+    // Use the note writer's configured choice, without silently falling back
+    // to Claude when an API key or endpoint is missing.
+    const provider = providerNameFor(SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH));
+    if (provider === 'claude' || provider === 'gemini' || provider === 'openrouter'
+        || provider === 'codex' || provider === 'openai-compatible') return provider;
+    throw new Error(`Unknown knowledge provider: ${provider}`);
+  }
+
+  private async apiAnswer(provider: ApiProviderName, history: ConversationMessage[], options: KnowledgeAgentCallOptions): Promise<string> {
+    const agent = this.providers[provider];
+    if (!agent) throw new Error(`Knowledge provider ${provider} is not configured`);
+    try {
+      const result = await agent.queryText(history, options.abortController?.signal);
+      if (!result.content.trim()) throw new Error('No answer received');
+      return result.content;
+    } catch (error) {
+      throw new Error(`Knowledge request through ${provider} failed: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+    }
   }
 
 }
