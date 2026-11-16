@@ -31,15 +31,17 @@ async function runSessionStart(socketLive: boolean) {
   };
   const sessionStore = {
     db: { prepare: () => ({ get: () => ({ count: 0 }) }) },
+    getProjectReadKeys: (projects: string[]) => projects,
     getWorkStateEntries: () => {
       events.push('render');
       return [];
     },
   };
   const routes = new SearchRoutes({ getSessionStore: () => sessionStore } as any, null, syncClient);
-  const sent = new Promise<string>(resolve => {
+  const sent = new Promise<string>((resolve, reject) => {
     const res = {
-      setHeader: () => {}, status: () => res, json: () => {}, headersSent: false,
+      setHeader: () => {}, status: () => res, headersSent: false,
+      json: (body: unknown) => reject(new Error(`Context inject failed: ${JSON.stringify(body)}`)),
       send: (body: string) => resolve(body),
     };
     contextInjectHandler(routes)({ query: { projects: 'sync-pull-proj' }, get: () => undefined } as any, res as any);
