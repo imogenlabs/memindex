@@ -261,7 +261,8 @@ export class MemoryRowImporter {
     const platformSource = normalizePlatformSource(session.platform_source);
     const context = { id, platformSource };
     this.sessionContextByKey.set(sessionContextKey(platformSource, session.content_session_id), context);
-    const existing = this.sessionContextsByContentId.get(session.content_session_id) ?? [];
+    const existing = (this.sessionContextsByContentId.get(session.content_session_id) ?? [])
+      .filter(candidate => candidate.platformSource !== platformSource);
     existing.push(context);
     this.sessionContextsByContentId.set(session.content_session_id, existing);
   }

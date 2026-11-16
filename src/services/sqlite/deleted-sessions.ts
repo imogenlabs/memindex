@@ -13,19 +13,22 @@ export function createDeletedSessionsSchema(db: Database): void {
       PRIMARY KEY (platform_source, content_session_id)
     )
   `);
+  db.run('CREATE INDEX IF NOT EXISTS idx_deleted_sessions_content ON deleted_sessions(content_session_id)');
   db.run('CREATE INDEX IF NOT EXISTS idx_deleted_sessions_memory ON deleted_sessions(memory_session_id)');
 }
 
+/** A null platform checks all sources when the caller cannot resolve the parent identity. */
 export function isSessionDeleted(
   db: Database,
   contentSessionId: string | null,
-  platformSource?: string,
+  platformSource?: string | null,
   memorySessionId?: string | null,
 ): boolean {
   return !!db.prepare(`
     SELECT 1 FROM deleted_sessions
-    WHERE (content_session_id = ? AND platform_source = ?)
+    WHERE (content_session_id = ? AND (? IS NULL OR platform_source = ?))
       OR (memory_session_id IS NOT NULL AND memory_session_id = ?)
     LIMIT 1
-  `).get(contentSessionId, normalizePlatformSource(platformSource), memorySessionId ?? null);
+  `).get(contentSessionId, platformSource === null ? null : normalizePlatformSource(platformSource),
+    normalizePlatformSource(platformSource), memorySessionId ?? null);
 }

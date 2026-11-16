@@ -980,10 +980,11 @@ export class SyncApply {
     platformSource?: string | null
   ): number {
     const platform = normalizePlatformSource(platformSource ?? undefined);
-    if (isSessionDeleted(this.db, contentSessionId ?? null, platform, memorySessionId)) return 0;
     const existing = this.db.prepare(
-      'SELECT id FROM sdk_sessions WHERE memory_session_id = ?'
-    ).get(memorySessionId) as { id: number } | undefined;
+      'SELECT id, content_session_id, platform_source FROM sdk_sessions WHERE memory_session_id = ?'
+    ).get(memorySessionId) as { id: number; content_session_id: string; platform_source: string } | undefined;
+    if (isSessionDeleted(this.db, contentSessionId ?? existing?.content_session_id ?? null,
+      platformSource ?? existing?.platform_source ?? null, memorySessionId)) return 0;
     if (existing) {
       if (platformSource) {
         this.db.prepare(`UPDATE sdk_sessions SET platform_source = ?
@@ -1247,13 +1248,13 @@ export class SyncApply {
     const contentSessionId = fieldString(op, body, 'content_session_id');
     if (!contentSessionId) return null;
     const platform = normalizePlatformSource(fieldString(op, body, 'platform_source') ?? undefined);
-    if (isSessionDeleted(this.db, contentSessionId, platform)) return 0;
     const row = this.db.prepare(`
       SELECT id FROM sdk_sessions
       WHERE COALESCE(NULLIF(platform_source, ''), ?) = ? AND content_session_id = ?
       LIMIT 1
     `).get(DEFAULT_PLATFORM_SOURCE, platform, contentSessionId) as { id: number } | undefined;
-    if (row) return row.id;
+    if (row) return isSessionDeleted(this.db, contentSessionId, platform) ? 0 : row.id;
+    if (isSessionDeleted(this.db, contentSessionId, fieldString(op, body, 'platform_source') ? platform : null)) return 0;
     // The origin sends project 'unknown' when the prompt has no session there
     // either: orphan it, and the set_prompt_session repair op links it once
     // the origin registers.

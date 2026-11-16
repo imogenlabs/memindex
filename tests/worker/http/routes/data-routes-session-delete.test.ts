@@ -199,6 +199,44 @@ describe('DELETE /api/sessions/:platformSource/:contentSessionId', () => {
     }).imported).toBe(true);
   });
 
+  it('retains a deleted platform context when stub and session imports repeat the same parent', () => {
+    seedSession(db, 'shared-id', 'memory-codex', 'proj', 'codex');
+    setup(null);
+    expect(callDelete('codex', 'shared-id').status).toBe(200);
+    const session = {
+      content_session_id: 'shared-id', memory_session_id: 'memory-codex', project: 'proj', platform_source: 'codex',
+      started_at: '2026-07-20T00:00:00.000Z', started_at_epoch: 1752969600000,
+    };
+    const importer = new MemoryRowImporter(store, [session]);
+    importer.importSessions([session, session]);
+    importer.importPrompts([{
+      content_session_id: 'shared-id', prompt_number: 2, prompt_text: 'deleted codex prompt',
+      created_at: '2026-07-20T00:00:00.000Z', created_at_epoch: 1752969600000,
+    }]);
+    expect(importer.stats.sessionsSkipped).toBe(2);
+    expect(importer.stats.promptsSkipped).toBe(1);
+    expect(count(db, 'user_prompts')).toBe(0);
+    expect(count(db, 'sdk_sessions')).toBe(0);
+  });
+
+  it('skips platform-less prompt-only imports when the only known session identity is deleted', () => {
+    seedSession(db, 'shared-id', 'memory-codex', 'proj', 'codex');
+    setup(null);
+    expect(callDelete('codex', 'shared-id').status).toBe(200);
+    const importer = new MemoryRowImporter(store);
+    importer.importPrompts([{
+      content_session_id: 'shared-id', prompt_number: 2, prompt_text: 'deleted prompt without parent',
+      created_at: '2026-07-20T00:00:00.000Z', created_at_epoch: 1752969600000,
+    }]);
+    expect(importer.stats.promptsSkipped).toBe(1);
+    expect(count(db, 'user_prompts')).toBe(0);
+    const id = store.createSDKSession('shared-id', 'proj', 'other platform');
+    expect(store.importUserPrompt({
+      content_session_id: 'shared-id', session_db_id: id, prompt_number: 1, prompt_text: 'allowed',
+      created_at: '2026-07-20T00:00:00.000Z', created_at_epoch: 1752969600000,
+    }).imported).toBe(true);
+  });
+
   it('skips both sync stub paths and memory-only children after session deletion', () => {
     seedSession(db, 'content-del', 'memory-del', 'proj-del');
     setup(null);
@@ -218,6 +256,27 @@ describe('DELETE /api/sessions/:platformSource/:contentSessionId', () => {
     const result = apply.applyOps(ops, { epoch: 'delete-replay' });
     expect(result).toMatchObject({ applied: 0, skippedStale: 4, quarantined: 0, cursor: '4' });
     for (const table of ['sdk_sessions', 'observations', 'session_summaries', 'user_prompts']) expect(count(db, table)).toBe(0);
+  });
+
+  it('syncs platform-less prompts to a live parent while another platform stays deleted', () => {
+    seedSession(db, 'shared-id', 'memory-codex', 'proj', 'codex');
+    const liveId = seedSession(db, 'shared-id', 'memory-claude', 'proj', 'claude');
+    setup(null);
+    expect(callDelete('codex', 'shared-id').status).toBe(200);
+    const apply = new SyncApply(db, { deviceId: 'this-device' });
+    const ops = [true, false].map((withMemory, index): SyncOp => ({
+      seq: String(index + 1), kind: 'prompt', origin_device: 'other-device', origin_id: String(index + 1),
+      rev: '1', server_ts: 1752969600000,
+      body: JSON.stringify({
+        content_session_id: 'shared-id', ...(withMemory ? { memory_session_id: 'memory-claude' } : {}),
+        project: 'proj', prompt_number: index + 2, prompt_text: 'allowed live prompt', created_at_epoch: 1752969600000,
+      }),
+    }));
+    expect(apply.applyOps(ops, { epoch: 'mixed-platform' })).toMatchObject({ applied: 2, skippedStale: 0, quarantined: 0 });
+    expect(db.query('SELECT session_db_id FROM user_prompts WHERE origin_device_id IS NOT NULL').all())
+      .toEqual([{ session_db_id: liveId }, { session_db_id: liveId }]);
+    expect(count(db, 'sdk_sessions')).toBe(1);
+    expect(store.isSessionDeleted('shared-id', 'codex')).toBe(true);
   });
 
   it('allows recreation only after an explicit session restore', () => {

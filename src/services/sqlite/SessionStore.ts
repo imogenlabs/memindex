@@ -3077,7 +3077,7 @@ export class SessionStore {
     return result?.prompt_text ?? null;
   }
 
-  isSessionDeleted(contentSessionId: string | null, platformSource?: string, memorySessionId?: string | null): boolean {
+  isSessionDeleted(contentSessionId: string | null, platformSource?: string | null, memorySessionId?: string | null): boolean {
     return isSessionDeleted(this.db, contentSessionId, platformSource, memorySessionId);
   }
 
@@ -4220,7 +4220,7 @@ export class SessionStore {
     const sessionPlatform = sessionDbId === null ? normalizedPlatformSource :
       (this.db.prepare('SELECT platform_source FROM sdk_sessions WHERE id = ?')
         .get(sessionDbId) as { platform_source: string }).platform_source;
-    if (this.isSessionDeleted(prompt.content_session_id, sessionPlatform)) return { imported: false, id: 0 };
+    if (this.isSessionDeleted(prompt.content_session_id, sessionPlatform ?? null)) return { imported: false, id: 0 };
 
     const existing = this.db.prepare(`
       SELECT id FROM user_prompts
