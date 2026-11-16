@@ -6,8 +6,8 @@ import { sanitizeEnv } from '../supervisor/env-sanitizer.js';
 const STARTUP_TIMEOUT_MS = 10_000;
 const MAX_CONTEXT_BYTES = 128 * 1024;
 
-export async function grokStartupInstructions(args: string[], cwd: string, workerScript: string): Promise<string | undefined> {
-  if (!args.includes('--grok') || !workerScript) return undefined;
+export async function grokStartupInstructions(args: string[], cwd: string, hookScript: string): Promise<string | undefined> {
+  if (!args.includes('--grok') || !hookScript) return undefined;
 
   try {
     // Grok ignores passive hook stdout and loads rules before SessionStart. Its
@@ -17,7 +17,7 @@ export async function grokStartupInstructions(args: string[], cwd: string, worke
     const runtime = resolveWorkerRuntimePath();
     if (!runtime) throw new Error('Bun runtime not found');
     const context = await new Promise<string>((resolve, reject) => {
-      const child = spawnHidden(runtime, [workerScript, 'hook', 'grok', 'context'], {
+      const child = spawnHidden(runtime, [hookScript, 'hook', 'grok', 'context'], {
         cwd,
         env: sanitizeEnv(process.env),
         stdio: ['pipe', 'pipe', 'ignore'],

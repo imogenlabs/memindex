@@ -14,14 +14,14 @@ const manifest = () => JSON.parse(original);
 const launch = { nodeExecutable: 'C:\\Users\\Test User\\volta\\node.exe', launcherPath: 'C:\\plugin root\\scripts\\windows-hook-launcher.cjs' };
 const tails: Record<string, string[][]> = {
   Setup: [['version-check.js']],
-  SessionStart: [['bun-runner.js', 'worker-service.cjs', 'start'], ['bun-runner.js', 'worker-service.cjs', 'hook', 'claude-code', 'context']],
-  UserPromptSubmit: [['bun-runner.js', 'worker-service.cjs', 'hook', 'claude-code', 'session-init']],
-  PostToolUse: [['bun-runner.js', 'worker-service.cjs', 'hook', 'claude-code', 'observation']],
-  PostToolUseFailure: [['bun-runner.js', 'worker-service.cjs', 'hook', 'claude-code', 'observation']],
-  PreToolUse: [['bun-runner.js', 'worker-service.cjs', 'hook', 'claude-code', 'file-context']],
-  PreCompact: [['bun-runner.js', 'worker-service.cjs', 'hook', 'claude-code', 'summarize']],
-  Stop: [['bun-runner.js', 'worker-service.cjs', 'hook', 'claude-code', 'summarize']],
-  SessionEnd: [['bun-runner.js', 'worker-service.cjs', 'hook', 'claude-code', 'session-end']],
+  SessionStart: [['bun-runner.js', 'worker-service.cjs', 'start'], ['bun-runner.js', 'hook-runner.cjs', 'hook', 'claude-code', 'context']],
+  UserPromptSubmit: [['bun-runner.js', 'hook-runner.cjs', 'hook', 'claude-code', 'session-init']],
+  PostToolUse: [['bun-runner.js', 'hook-runner.cjs', 'hook', 'claude-code', 'observation']],
+  PostToolUseFailure: [['bun-runner.js', 'hook-runner.cjs', 'hook', 'claude-code', 'observation']],
+  PreToolUse: [['bun-runner.js', 'hook-runner.cjs', 'hook', 'claude-code', 'file-context']],
+  PreCompact: [['bun-runner.js', 'hook-runner.cjs', 'hook', 'claude-code', 'summarize']],
+  Stop: [['bun-runner.js', 'hook-runner.cjs', 'hook', 'claude-code', 'summarize']],
+  SessionEnd: [['bun-runner.js', 'hook-runner.cjs', 'hook', 'claude-code', 'session-end']],
 };
 
 describe('Windows Claude hook registration', () => {
@@ -70,6 +70,7 @@ function plugin(root: string, name = '') {
   const scripts = join(root, name, 'scripts');
   mkdirSync(scripts, { recursive: true });
   writeFileSync(join(scripts, 'bun-runner.js'), '');
+  writeFileSync(join(scripts, 'hook-runner.cjs'), '');
   writeFileSync(join(scripts, 'worker-service.cjs'), '');
   writeFileSync(join(scripts, 'version-check.js'), '');
   return join(root, name);
@@ -100,7 +101,7 @@ describe('Windows hook launcher', () => {
     const { pluginRoot, calls, completed } = probe(tails.PostToolUse[0]);
     expect(calls).toHaveLength(1);
     expect(calls[0][0]).toBe('/runtime/node');
-    expect(calls[0][1]).toEqual([join(pluginRoot, 'scripts/bun-runner.js'), join(pluginRoot, 'scripts/worker-service.cjs'), 'hook', 'claude-code', 'observation']);
+    expect(calls[0][1]).toEqual([join(pluginRoot, 'scripts/bun-runner.js'), join(pluginRoot, 'scripts/hook-runner.cjs'), 'hook', 'claude-code', 'observation']);
     expect(calls[0][2]).toMatchObject({ windowsHide: true, shell: false, stdio: 'inherit' });
     expect(completed).toEqual([0]);
   });
@@ -228,7 +229,7 @@ test('built launcher preserves stdin, stdout, cwd and script arguments through a
   expect(result.stderr).toBe('');
   expect(JSON.parse(result.stdout).cwd).toBe(realpathSync(root));
   expect({ ...JSON.parse(result.stdout), cwd: root }).toEqual({
-    args: [join(pluginRoot, 'scripts/worker-service.cjs'), 'hook', 'claude-code', 'summarize'],
+    args: [join(pluginRoot, 'scripts/hook-runner.cjs'), 'hook', 'claude-code', 'summarize'],
     input: '{"session_id":"example"}', cwd: root,
   });
 });

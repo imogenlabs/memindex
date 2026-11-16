@@ -96,7 +96,7 @@ const result = spawnSync(
   process.execPath,
   [
     path.join(scripts, 'bun-runner.js'),
-    path.join(scripts, 'worker-service.cjs'),
+    path.join(scripts, 'hook-runner.cjs'),
     'hook',
     'codex',
     event,

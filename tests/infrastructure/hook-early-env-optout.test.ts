@@ -17,15 +17,15 @@ function probe(event: string, flag: string, windows = false, value?: string, ext
   try {
     mkdirSync(join(dir, 'scripts'));
     mkdirSync(join(dir, 'node_modules', 'zod'), { recursive: true });
-    writeFileSync(join(dir, 'scripts', 'worker-service.cjs'), '');
+    writeFileSync(join(dir, 'scripts', 'hook-runner.cjs'), '');
     writeFileSync(join(dir, 'scripts', 'bun-runner.js'),
       `require('fs').writeFileSync(${JSON.stringify(marker)},'started')`);
     const args = ['hook', windows ? 'codex' : 'claude-code', event];
     const command = windows ? buildCodexWindowsCommand(args) : buildShellCommand({
       host: 'claude-code',
       requireFile: 'bun-runner.js',
-      requireFileSecondary: 'worker-service.cjs',
-      trailingCommand: ['node', '"$_P/scripts/bun-runner.js"', '"$_P/scripts/worker-service.cjs"', ...args],
+      requireFileSecondary: 'hook-runner.cjs',
+      trailingCommand: ['node', '"$_P/scripts/bun-runner.js"', '"$_P/scripts/hook-runner.cjs"', ...args],
       notFoundMessage: 'missing',
       failOpen: true,
     });

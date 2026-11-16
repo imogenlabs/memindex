@@ -209,6 +209,7 @@ describe('Plugin Distribution - Antigravity CLI', () => {
       expect(entry.command).toContain('memindex');
       expect(entry.command).toContain('bun-runner.js');
       expect(entry.command).toContain('worker-service.cjs');
+      expect(entry.command).toContain('hook-runner.cjs');
       expect(entry.command).toContain('antigravity-cli');
       expect(entry.command).toContain(action);
       expect(entry.command).not.toContain(projectRoot);
@@ -328,7 +329,7 @@ describe('Plugin Distribution - Codex Marketplace', () => {
       expect(entry.commandWindows).toContain('node -e');
       expect(entry.commandWindows).toContain('MEMINDEX_CODEX_HOOK');
       expect(entry.commandWindows).toContain('bun-runner.js');
-      expect(entry.commandWindows).toContain('worker-service.cjs');
+      expect(entry.commandWindows).toContain('hook-runner.cjs');
       expect(entry.commandWindows).toContain('plugins');
       expect(entry.commandWindows).toContain('cache');
       expect(entry.commandWindows).toContain('marketplaces');
@@ -679,15 +680,16 @@ describe('Plugin Distribution - Non-blocking bookkeeping hooks (#3206)', () => {
   });
 });
 
+const hookScript = (tail: string[]) => tail[0] === 'hook' ? 'hook-runner.cjs' : 'worker-service.cjs';
 const ccTrailing = (...tail: string[]) => [
-  'node', '"$_P/scripts/bun-runner.js"', '"$_P/scripts/worker-service.cjs"', ...tail,
+  'node', '"$_P/scripts/bun-runner.js"', `"$_P/scripts/${hookScript(tail)}"`, ...tail,
 ];
 const claudeHook = (tail: string[], extra: Record<string, unknown> = {}) => buildShellCommand({
-  host: 'claude-code', requireFile: 'bun-runner.js', requireFileSecondary: 'worker-service.cjs',
+  host: 'claude-code', requireFile: 'bun-runner.js', requireFileSecondary: hookScript(tail),
   trailingCommand: ccTrailing(...tail), notFoundMessage: 'memindex: plugin scripts not found', failOpen: true, ...extra,
 });
 const codexHook = (tail: string[]) => buildShellCommand({
-  host: 'codex-cli', requireFile: 'bun-runner.js', requireFileSecondary: 'worker-service.cjs',
+  host: 'codex-cli', requireFile: 'bun-runner.js', requireFileSecondary: hookScript(tail),
   trailingCommand: ccTrailing(...tail), notFoundMessage: 'memindex: plugin scripts not found',
   extraEnv: { MEMINDEX_CODEX_HOOK: '1' },
 });
@@ -827,6 +829,7 @@ describe('Spawn-Contract Templating - Rule A shell resolution matrix', () => {
     writeFileSync(path.join(root, 'scripts', 'version-check.js'), '');
     writeFileSync(path.join(root, 'scripts', 'bun-runner.js'), '');
     writeFileSync(path.join(root, 'scripts', 'worker-service.cjs'), '');
+    writeFileSync(path.join(root, 'scripts', 'hook-runner.cjs'), '');
     try {
       for (const { command } of claudeCommands()) {
         const { stdout } = shellEval(instrument(command), {
@@ -847,7 +850,7 @@ describe('Spawn-Contract Templating - Rule A shell resolution matrix', () => {
     const cacheScanMarker = path.join(home, 'cache-scan-ran');
     mkdirSync(path.join(root, 'scripts'), { recursive: true });
     mkdirSync(path.join(root, 'node_modules', 'zod'), { recursive: true });
-    for (const file of ['version-check.js', 'bun-runner.js', 'worker-service.cjs']) {
+    for (const file of ['version-check.js', 'bun-runner.js', 'worker-service.cjs', 'hook-runner.cjs']) {
       writeFileSync(path.join(root, 'scripts', file), '');
     }
     writeFileSync(
@@ -900,6 +903,7 @@ describe('Spawn-Contract Templating - Rule A shell resolution matrix', () => {
     writeFileSync(path.join(cacheRoot, 'scripts', 'version-check.js'), '');
     writeFileSync(path.join(cacheRoot, 'scripts', 'bun-runner.js'), '');
     writeFileSync(path.join(cacheRoot, 'scripts', 'worker-service.cjs'), '');
+    writeFileSync(path.join(cacheRoot, 'scripts', 'hook-runner.cjs'), '');
     try {
       for (const { command } of claudeCommands()) {
         const { stdout } = shellEval(instrument(command), { HOME: home });
@@ -916,7 +920,7 @@ describe('Spawn-Contract Templating - Rule A shell resolution matrix', () => {
     const makeVersion = (version: string) => {
       const root = path.join(cacheBase, version);
       mkdirSync(path.join(root, 'scripts'), { recursive: true });
-      for (const file of ['version-check.js', 'bun-runner.js', 'worker-service.cjs']) {
+      for (const file of ['version-check.js', 'bun-runner.js', 'worker-service.cjs', 'hook-runner.cjs']) {
         writeFileSync(path.join(root, 'scripts', file), '');
       }
       return root;
@@ -960,6 +964,7 @@ describe('Spawn-Contract Templating - Rule A shell resolution matrix', () => {
     mkdirSync(path.join(pluginRoot, 'scripts'), { recursive: true });
     writeFileSync(path.join(pluginRoot, 'scripts', 'bun-runner.js'), 'process.exit(7);\n');
     writeFileSync(path.join(pluginRoot, 'scripts', 'worker-service.cjs'), '');
+    writeFileSync(path.join(pluginRoot, 'scripts', 'hook-runner.cjs'), '');
 
     try {
       const parsed = readJson('plugin/hooks/hooks.json');

@@ -128,7 +128,7 @@ function syncAntigravityPlugin(pkg) {
       (injectsContext
         ? `s(process.execPath,[p.join(r,"scripts","version-check.js")],{env:${env},stdio:["ignore","ignore","inherit"]});`
         : '') +
-      `process.exit(s(process.execPath,[p.join(r,"scripts","bun-runner.js"),p.join(r,"scripts","worker-service.cjs"),"hook","antigravity-cli","${internal}"],{env:${env},stdio:"inherit"}).status??1);` +
+      `process.exit(s(process.execPath,[p.join(r,"scripts","bun-runner.js"),p.join(r,"scripts","hook-runner.cjs"),"hook","antigravity-cli","${internal}"],{env:${env},stdio:"inherit"}).status??1);` +
       `})(require("node:path"),require("node:child_process").spawnSync,${root})`;
     const handler = { type: 'command', command: `node -e ${script}`, timeout: injectsContext ? 180 : 30 };
     hooks[event] = event.endsWith('ToolUse')

@@ -12,7 +12,7 @@
 
 const { execFileSync } = require('child_process');
 
-const MAPPED_SCRIPTS = ['worker-service', 'mcp-server', 'context-generator', 'transcript-watcher'];
+const MAPPED_SCRIPTS = ['worker-service', 'hook-runner', 'mcp-server', 'context-generator', 'transcript-watcher'];
 const PLAIN_SCRIPTS = ['windows-hook-launcher', 'statusline', 'safe-remove'];
 
 const PATHSPECS = [
@@ -93,6 +93,8 @@ function checkOther() {
 function selfTest() {
   const cases = [
     ['worker bundle', 'plugin/scripts/worker-service.cjs', true],
+    ['hook bundle', 'plugin/scripts/hook-runner.cjs', true],
+    ['hook source map', 'plugin/scripts/hook-runner.cjs.map', true],
     ['worker source map', 'plugin/scripts/worker-service.cjs.map', true],
     ['sqlite output', 'plugin/sqlite/observations/files.js', true],
     ['viewer bundle', 'plugin/ui/viewer-bundle.js', true],

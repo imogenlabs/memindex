@@ -107,7 +107,7 @@ export function launchWindowsHook(args: string[], overrides: Partial<LauncherOpt
     ...versionDirectories(join(config, 'plugins/cache/memindex/memindex')),
     join(config, 'plugins/marketplaces/memindex/plugin'),
   ];
-  const scripts = setup ? ['version-check.js'] : ['bun-runner.js', 'worker-service.cjs'];
+  const scripts = setup ? ['version-check.js'] : ['bun-runner.js', args[1]];
   let root: string | undefined;
   for (const candidate of roots) {
     if (!candidate) continue;

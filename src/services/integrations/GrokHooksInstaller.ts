@@ -3,7 +3,7 @@ import { randomUUID } from 'crypto';
 import { homedir } from 'os';
 import { dirname, join, resolve } from 'path';
 import { quote } from 'shell-quote';
-import { getBunAbsolutePath, getMcpServerAbsolutePath, getNodeAbsolutePath, getWorkerServiceAbsolutePath, PLUGIN_NOT_INSTALLED_HINT } from './install-paths.js';
+import { getBunAbsolutePath, getMcpServerAbsolutePath, getNodeAbsolutePath, getHookScriptAbsolutePath, PLUGIN_NOT_INSTALLED_HINT } from './install-paths.js';
 
 export const GROK_MCP_BEGIN = '# >>> memindex grok MCP >>>';
 export const GROK_MCP_END = '# <<< memindex grok MCP <<<';
@@ -165,7 +165,7 @@ function isOwnedHooks(file: string): boolean {
 
 export function installGrokHooks(): number {
   try {
-    const worker = getWorkerServiceAbsolutePath();
+    const worker = getHookScriptAbsolutePath();
     const mcp = getMcpServerAbsolutePath();
     if (!worker || !mcp) throw new Error(`MemIndex runtime scripts not found. ${PLUGIN_NOT_INSTALLED_HINT}`);
     const config = join(grokHome(), 'config.toml');

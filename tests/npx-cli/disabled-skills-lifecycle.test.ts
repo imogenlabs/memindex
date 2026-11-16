@@ -22,6 +22,8 @@ if (process.env.MEMINDEX_SKILL_FIXTURE_CHILD !== import.meta.path) {
   const cache = join(fixture, 'cache', '1.0.0');
   const data = join(fixture, 'data');
   process.env.MEMINDEX_DATA_DIR = data;
+  // Repair registers the plugin with Claude Code; keep that write inside the fixture.
+  process.env.CLAUDE_CONFIG_DIR = join(fixture, 'claude');
   delete process.env.MEMINDEX_SKILLS_DISABLED;
   Object.defineProperty(process.stdin, 'isTTY', { configurable: true, value: false });
   const settingsPath = join(data, 'settings.json');
@@ -34,6 +36,11 @@ if (process.env.MEMINDEX_SKILL_FIXTURE_CHILD !== import.meta.path) {
   }
   for (const name of ['mem-search', 'weekly-digests']) {
     file(join(source, 'plugin/skills', name, 'SKILL.md'), name);
+  }
+  // Repair refreshes the package-owned hook files, so the fixture package ships them like a real one.
+  for (const hookFile of ['hooks.json', 'hooks/hooks.json', 'hooks/codex-hooks.json', 'scripts/hook-runner.cjs',
+    'scripts/windows-hook-launcher.cjs', 'scripts/qoder-hook-launcher.cjs']) {
+    file(join(source, 'plugin', hookFile), hookFile.endsWith('.json') ? '{}' : '');
   }
   file(join(source, 'package.json'), '{"name":"memindex","version":"1.0.0"}');
   file(join(source, 'plugin/package.json'), '{}');

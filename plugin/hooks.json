@@ -3,7 +3,7 @@
     "PreInvocation": [
       {
         "type": "command",
-        "command": "node -e ((p,s,r)=>{s(process.execPath,[p.join(r,\"scripts\",\"version-check.js\")],{env:{...process.env,CLAUDE_PLUGIN_ROOT:r,MEMINDEX_WORKER_SCRIPT_PATH:p.join(r,\"scripts\",\"worker-service.cjs\")},stdio:[\"ignore\",\"ignore\",\"inherit\"]});process.exit(s(process.execPath,[p.join(r,\"scripts\",\"bun-runner.js\"),p.join(r,\"scripts\",\"worker-service.cjs\"),\"hook\",\"antigravity-cli\",\"session-init-context\"],{env:{...process.env,CLAUDE_PLUGIN_ROOT:r,MEMINDEX_WORKER_SCRIPT_PATH:p.join(r,\"scripts\",\"worker-service.cjs\")},stdio:\"inherit\"}).status??1);})(require(\"node:path\"),require(\"node:child_process\").spawnSync,require(\"node:path\").join(require(\"node:os\").homedir(),\".gemini\",\"config\",\"plugins\",\"memindex\"))",
+        "command": "node -e ((p,s,r)=>{s(process.execPath,[p.join(r,\"scripts\",\"version-check.js\")],{env:{...process.env,CLAUDE_PLUGIN_ROOT:r,MEMINDEX_WORKER_SCRIPT_PATH:p.join(r,\"scripts\",\"worker-service.cjs\")},stdio:[\"ignore\",\"ignore\",\"inherit\"]});process.exit(s(process.execPath,[p.join(r,\"scripts\",\"bun-runner.js\"),p.join(r,\"scripts\",\"hook-runner.cjs\"),\"hook\",\"antigravity-cli\",\"session-init-context\"],{env:{...process.env,CLAUDE_PLUGIN_ROOT:r,MEMINDEX_WORKER_SCRIPT_PATH:p.join(r,\"scripts\",\"worker-service.cjs\")},stdio:\"inherit\"}).status??1);})(require(\"node:path\"),require(\"node:child_process\").spawnSync,require(\"node:path\").join(require(\"node:os\").homedir(),\".gemini\",\"config\",\"plugins\",\"memindex\"))",
         "timeout": 180
       }
     ],
@@ -13,7 +13,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node -e ((p,s,r)=>{process.exit(s(process.execPath,[p.join(r,\"scripts\",\"bun-runner.js\"),p.join(r,\"scripts\",\"worker-service.cjs\"),\"hook\",\"antigravity-cli\",\"observation\"],{env:{...process.env,CLAUDE_PLUGIN_ROOT:r,MEMINDEX_WORKER_SCRIPT_PATH:p.join(r,\"scripts\",\"worker-service.cjs\")},stdio:\"inherit\"}).status??1);})(require(\"node:path\"),require(\"node:child_process\").spawnSync,require(\"node:path\").join(require(\"node:os\").homedir(),\".gemini\",\"config\",\"plugins\",\"memindex\"))",
+            "command": "node -e ((p,s,r)=>{process.exit(s(process.execPath,[p.join(r,\"scripts\",\"bun-runner.js\"),p.join(r,\"scripts\",\"hook-runner.cjs\"),\"hook\",\"antigravity-cli\",\"observation\"],{env:{...process.env,CLAUDE_PLUGIN_ROOT:r,MEMINDEX_WORKER_SCRIPT_PATH:p.join(r,\"scripts\",\"worker-service.cjs\")},stdio:\"inherit\"}).status??1);})(require(\"node:path\"),require(\"node:child_process\").spawnSync,require(\"node:path\").join(require(\"node:os\").homedir(),\".gemini\",\"config\",\"plugins\",\"memindex\"))",
             "timeout": 30
           }
         ]
@@ -22,14 +22,14 @@
     "PostInvocation": [
       {
         "type": "command",
-        "command": "node -e ((p,s,r)=>{process.exit(s(process.execPath,[p.join(r,\"scripts\",\"bun-runner.js\"),p.join(r,\"scripts\",\"worker-service.cjs\"),\"hook\",\"antigravity-cli\",\"observation\"],{env:{...process.env,CLAUDE_PLUGIN_ROOT:r,MEMINDEX_WORKER_SCRIPT_PATH:p.join(r,\"scripts\",\"worker-service.cjs\")},stdio:\"inherit\"}).status??1);})(require(\"node:path\"),require(\"node:child_process\").spawnSync,require(\"node:path\").join(require(\"node:os\").homedir(),\".gemini\",\"config\",\"plugins\",\"memindex\"))",
+        "command": "node -e ((p,s,r)=>{process.exit(s(process.execPath,[p.join(r,\"scripts\",\"bun-runner.js\"),p.join(r,\"scripts\",\"hook-runner.cjs\"),\"hook\",\"antigravity-cli\",\"observation\"],{env:{...process.env,CLAUDE_PLUGIN_ROOT:r,MEMINDEX_WORKER_SCRIPT_PATH:p.join(r,\"scripts\",\"worker-service.cjs\")},stdio:\"inherit\"}).status??1);})(require(\"node:path\"),require(\"node:child_process\").spawnSync,require(\"node:path\").join(require(\"node:os\").homedir(),\".gemini\",\"config\",\"plugins\",\"memindex\"))",
         "timeout": 30
       }
     ],
     "Stop": [
       {
         "type": "command",
-        "command": "node -e ((p,s,r)=>{process.exit(s(process.execPath,[p.join(r,\"scripts\",\"bun-runner.js\"),p.join(r,\"scripts\",\"worker-service.cjs\"),\"hook\",\"antigravity-cli\",\"summarize\"],{env:{...process.env,CLAUDE_PLUGIN_ROOT:r,MEMINDEX_WORKER_SCRIPT_PATH:p.join(r,\"scripts\",\"worker-service.cjs\")},stdio:\"inherit\"}).status??1);})(require(\"node:path\"),require(\"node:child_process\").spawnSync,require(\"node:path\").join(require(\"node:os\").homedir(),\".gemini\",\"config\",\"plugins\",\"memindex\"))",
+        "command": "node -e ((p,s,r)=>{process.exit(s(process.execPath,[p.join(r,\"scripts\",\"bun-runner.js\"),p.join(r,\"scripts\",\"hook-runner.cjs\"),\"hook\",\"antigravity-cli\",\"summarize\"],{env:{...process.env,CLAUDE_PLUGIN_ROOT:r,MEMINDEX_WORKER_SCRIPT_PATH:p.join(r,\"scripts\",\"worker-service.cjs\")},stdio:\"inherit\"}).status??1);})(require(\"node:path\"),require(\"node:child_process\").spawnSync,require(\"node:path\").join(require(\"node:os\").homedir(),\".gemini\",\"config\",\"plugins\",\"memindex\"))",
         "timeout": 30
       }
     ]

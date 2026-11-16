@@ -16,6 +16,7 @@ function fixture() {
   for (const folder of [source, ...targets]) {
     write(path.join(folder, '.claude-plugin/plugin.json'), JSON.stringify({name: 'memindex', version: '13.34.2'}));
     write(path.join(folder, 'scripts/worker-service.cjs'), folder === source ? 'memindex-retrieved-data sourceFingerprint' : 'old worker');
+    write(path.join(folder, 'scripts/hook-runner.cjs'), folder === source ? 'new hook runner' : 'old hook runner');
     write(path.join(folder, 'scripts/mcp-server.cjs'), folder === source ? 'mem_search save_memory' : 'old mcp');
     for (const file of ['hooks/hooks.json','hooks/codex-hooks.json','skills/mem-search/SKILL.md']) write(path.join(folder, file), folder === source ? 'new instructions' : 'old instructions');
   }

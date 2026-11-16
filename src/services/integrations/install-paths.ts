@@ -56,6 +56,10 @@ export function getWorkerServiceAbsolutePath(): string | null {
   return resolvePluginScript('worker-service.cjs');
 }
 
+export function getHookScriptAbsolutePath(): string | null {
+  return resolvePluginScript('hook-runner.cjs');
+}
+
 export function getBunAbsolutePath(): string {
   const pathResolvedBun = process.platform === 'win32'
     ? lookupWindowsCommand('bun')

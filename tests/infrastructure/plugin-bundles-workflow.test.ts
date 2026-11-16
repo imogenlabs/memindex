@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'bun:test';
-import { execFileSync, spawnSync } from 'child_process';
+import { spawnSync } from 'child_process';
 import path from 'path';
+import { existsSync } from 'fs';
 import { fileURLToPath } from 'url';
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -16,10 +17,10 @@ describe('Built plugin files have one writer', () => {
     expect(result.status).toBe(0);
   });
 
-  it('every built file the guard names is committed', () => {
+  it('every built path the guard names exists after the build', () => {
     const named = run('plugin-bundles.cjs', ['paths']).stdout.split('\n').filter(Boolean);
-    const tracked = execFileSync('git', ['ls-files', '--', 'plugin'], { cwd: projectRoot, encoding: 'utf-8' }).split('\n');
-    const missing = named.filter((spec) => !tracked.some((file) => file === spec || file.startsWith(`${spec}/`)));
+    // A new build target is first committed by the bundles workflow after merge.
+    const missing = named.filter(spec => !existsSync(path.join(projectRoot, spec)));
     expect(missing).toEqual([]);
   });
 

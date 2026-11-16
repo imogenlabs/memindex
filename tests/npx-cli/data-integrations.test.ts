@@ -19,6 +19,7 @@ function json(file: string): any { return JSON.parse(read(file)); }
 function pluginFixture(): Record<string, string> {
   const root = join(fixture.root, 'installed-plugin');
   write(join(root, 'scripts', 'worker-service.cjs'), 'throw new Error("installer launched worker");');
+  write(join(root, 'scripts', 'hook-runner.cjs'), 'throw new Error("installer launched hook");');
   write(join(root, 'scripts', 'mcp-server.cjs'), 'throw new Error("installer launched MCP server");');
   return { CLAUDE_PLUGIN_ROOT: root, PLUGIN_ROOT: root };
 }

@@ -206,7 +206,7 @@ function pluginAssetsPresent(provider: T3CodeProvider, spawn: NonNullable<T3Code
     }
   }
   if (!pluginPath) return false;
-  const files = ['.mcp.json', 'scripts/worker-service.cjs', 'scripts/mcp-server.cjs'];
+  const files = ['.mcp.json', 'scripts/worker-service.cjs', 'scripts/hook-runner.cjs', 'scripts/mcp-server.cjs'];
   files.push(...(provider.driver === 'codex' ? ['.codex-plugin/plugin.json', 'hooks/codex-hooks.json'] : ['.claude-plugin/plugin.json', 'hooks/hooks.json']));
   return files.every(file => existsSync(join(pluginPath, file)));
 }
@@ -214,7 +214,7 @@ function pluginAssetsPresent(provider: T3CodeProvider, spawn: NonNullable<T3Code
 export async function installT3Code(marketplaceRoot: string, options: T3CodeOptions = {}): Promise<number> {
   try {
     const root = resolve(marketplaceRoot);
-    for (const file of ['.claude-plugin/marketplace.json', 'plugin/.claude-plugin/plugin.json', 'plugin/scripts/worker-service.cjs', 'plugin/scripts/mcp-server.cjs']) {
+    for (const file of ['.claude-plugin/marketplace.json', 'plugin/.claude-plugin/plugin.json', 'plugin/scripts/worker-service.cjs', 'plugin/scripts/hook-runner.cjs', 'plugin/scripts/mcp-server.cjs']) {
       if (!existsSync(join(root, file))) throw new Error(`MemIndex plugin bundle is missing ${file}; rerun the main installer.`);
     }
     const providers = discoverT3CodeProviders(t3CodeSettingsPath(options), options.environment);

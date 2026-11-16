@@ -24,7 +24,7 @@ function registeredSessionStartTimeoutSeconds(hooksFile: string, hookInvocation:
   };
   const entry = parsed.hooks.SessionStart
     .flatMap(group => group.hooks)
-    .find(hook => hook.command.includes(`"$_P/scripts/worker-service.cjs" ${hookInvocation}`));
+    .find(hook => hook.command.includes(`"$_P/scripts/hook-runner.cjs" ${hookInvocation}`));
   return entry?.timeout;
 }
 
@@ -40,7 +40,7 @@ describe('SESSION_START_HOOK_LIMIT_MS', () => {
     expect(SESSION_START_HOOK_LIMIT_MS['antigravity-cli']).toBe(ANTIGRAVITY_HOOK_TIMEOUT_MS);
     expect(SESSION_START_HOOK_LIMIT_MS.antigravity).toBe(ANTIGRAVITY_HOOK_TIMEOUT_MS);
 
-    const agyHooks = buildAntigravityHooksConfig('/usr/local/bin/bun', '/opt/plugin/scripts/worker-service.cjs', '1.2.7') as Record<string, any>;
+    const agyHooks = buildAntigravityHooksConfig('/usr/local/bin/bun', '/opt/plugin/scripts/hook-runner.cjs', '1.2.7') as Record<string, any>;
     const contextHook = agyHooks['memindex'].SessionStart[0];
     expect(contextHook.command).toEndWith('hook antigravity-cli context');
     expect(contextHook.timeout).toBe(ANTIGRAVITY_HOOK_TIMEOUT_MS / 1000);

@@ -20,7 +20,7 @@ function fixture() {
   const pluginRoot = join(root, 'plugin');
   for (const dir of [home, bin, join(pluginRoot, 'scripts')]) mkdirSync(dir, { recursive: true });
   // Installers need packaged paths, but these files must never be executed.
-  for (const script of ['worker-service.cjs', 'mcp-server.cjs']) {
+  for (const script of ['worker-service.cjs', 'hook-runner.cjs', 'mcp-server.cjs']) {
     writeFileSync(join(pluginRoot, 'scripts', script), 'throw new Error("installer fixture must not execute runtime");\n');
   }
   const config = join(root, 'copilot');

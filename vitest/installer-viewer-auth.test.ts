@@ -20,6 +20,8 @@ vi.mock('@clack/prompts', async importOriginal => {
   };
 });
 vi.mock('../src/npx-cli/banner', () => ({ playBanner: async () => {} }));
+// The copy tasks are stubbed, so there is no installed hook-runner bundle to point hooks at.
+vi.mock('../src/npx-cli/install/migrate-hook-commands', () => ({ migrateInstalledHookCommands: vi.fn(() => []) }));
 vi.mock('../src/npx-cli/utils/paths', async importOriginal => ({
   ...await importOriginal<typeof import('../src/npx-cli/utils/paths')>(),
   readPluginVersion: () => '1.0.0',

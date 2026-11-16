@@ -16,7 +16,7 @@ beforeEach(() => {
   grokHome = join(root, 'custom-grok');
   const plugin = join(root, 'plugin');
   for (const dir of [home, data, join(plugin, 'scripts')]) mkdirSync(dir, { recursive: true });
-  for (const script of ['worker-service.cjs', 'mcp-server.cjs']) {
+  for (const script of ['worker-service.cjs', 'hook-runner.cjs', 'mcp-server.cjs']) {
     writeFileSync(join(plugin, 'scripts', script), 'throw new Error("Installer executed runtime asset");');
   }
   env = sanitizeEnv({

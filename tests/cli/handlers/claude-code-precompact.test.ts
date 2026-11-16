@@ -57,6 +57,7 @@ describe('Claude Code PreCompact hook registration', () => {
       mkdirSync(join(plugin, 'scripts'), { recursive: true });
       const capture = join(root, 'captured.json');
       writeFileSync(join(plugin, 'scripts/worker-service.cjs'), '');
+      writeFileSync(join(plugin, 'scripts/hook-runner.cjs'), '');
       writeFileSync(join(plugin, 'scripts/bun-runner.js'), `
         import fs from 'node:fs';
         fs.writeFileSync(process.env.CAPTURE, JSON.stringify({ args: process.argv.slice(2), input: JSON.parse(fs.readFileSync(0, 'utf8')) }));
@@ -70,7 +71,7 @@ describe('Claude Code PreCompact hook registration', () => {
         stderr: 'pipe',
       }), true);
       const captured = JSON.parse(readFileSync(capture, 'utf8'));
-      expect(captured.args).toEqual([join(plugin, 'scripts/worker-service.cjs'), 'hook', 'claude-code', 'summarize']);
+      expect(captured.args).toEqual([join(plugin, 'scripts/hook-runner.cjs'), 'hook', 'claude-code', 'summarize']);
       expect(captured.input).toEqual(payload);
     });
   }
