@@ -41,6 +41,11 @@ plugins and restarts their worker. Do not push tags, publish packages, create
 releases, or send notifications as part of this preparation skill. Maintainers
 handle publishing through the repository's release workflow after review.
 
+When a maintainer tags the release, the tag goes on the commit after the merge: the "Plugin bundles"
+workflow adds `chore: rebuild plugin/ from <merge sha>` a minute later, and the npm workflow refuses any
+commit whose built plugin files differ from a fresh build. Check `git log -2 origin/main` and tag that
+rebuild commit. Tagging the merge itself failed v1.7.0 and v1.7.1.
+
 The release is not finished at npm. memindex.ai builds its docs from a pinned copy of this
 repository: within the hour of a new tag, imogenlabs/memindex-site opens a PR that moves the pin
 to that tag and runs the site's docs checks. Fix any page those checks name on that branch; the
