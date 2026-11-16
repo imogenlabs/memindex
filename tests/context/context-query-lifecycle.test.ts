@@ -60,8 +60,8 @@ describe('context query statement ownership', () => {
       const projects = projectReadKeys(store.db, ['app']);
       expect(queryObservationsMulti(store, projects, config).map(row => row.title)).toEqual(['Context record']);
       expect(querySummariesMulti(store, projects, config).map(row => row.request)).toEqual(['Context summary']);
-      expect(captured.statements).toHaveLength(3);
-      expect(captured.statements.map(statement => statement.toString() === '')).toEqual([true, true, true]);
+      expect(captured.statements).toHaveLength(4);
+      expect(captured.statements.map(statement => statement.toString() === '')).toEqual([true, true, true, true]);
       store.db.exec('SELECT 1');
     } finally {
       captured.cleanup();
