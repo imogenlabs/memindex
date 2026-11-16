@@ -1,4 +1,4 @@
-import { normalizeTitle, tokenizeWs } from './normalize.js';
+import { exactTitleIdentity, tokenizeWs } from './normalize.js';
 import { tfidfCosine } from './tfidfCosine.js';
 import { vetoFires } from './idfVeto.js';
 
@@ -29,8 +29,8 @@ export function classifyPair(
   idfFn: (t: string) => number,
   thresholds: ClassifyThresholds
 ): PairClassification {
-  const normA = normalizeTitle(a);
-  if (normA !== '' && normA === normalizeTitle(b)) {
+  const normA = exactTitleIdentity(a);
+  if (normA !== '' && normA === exactTitleIdentity(b)) {
     return { tier: 'exact', method: 'exact', score: 1 };
   }
   const ta = tokenizeWs(a);

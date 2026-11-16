@@ -9,7 +9,7 @@ const SAFE_SESSION_ID_RE = /^[A-Za-z0-9_-]+$/;
 export function deriveCursorTranscriptPath(cwd: string | undefined, sessionId: string | undefined): string | undefined {
   if (!cwd || !sessionId) return undefined;
   if (!SAFE_SESSION_ID_RE.test(sessionId)) return undefined;
-  const slug = cwd.replace(/^\//, '').replace(/[/.]/g, '-');
+  const slug = cwd.replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '');
   const candidate = join(homedir(), '.cursor', 'projects', slug, 'agent-transcripts', sessionId, `${sessionId}.jsonl`);
   return existsSync(candidate) ? candidate : undefined;
 }

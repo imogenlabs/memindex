@@ -54,7 +54,7 @@ export function getObservationsByFilePath(
     )
     ${projectClause}
     ${platformClause}
-    ORDER BY created_at_epoch DESC
+    ORDER BY o.created_at_epoch DESC, o.id DESC
     LIMIT ?
   `);
 

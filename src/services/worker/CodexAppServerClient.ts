@@ -648,8 +648,11 @@ export class CodexAppServerClient {
     if (this.closed) throw new Error('Codex app-server client closed');
 
     const fingerprint = executableFingerprint(codexPath);
+    if (this.child && (this.child.killed || this.child.exitCode !== null || !this.child.stdin.writable)) {
+      await this.invalidate(new Error('Codex app-server stopped; restarting transport'));
+    }
     if (this.child && (this.codexPath !== codexPath || this.binaryFingerprint !== fingerprint)) {
-      this.invalidate(new Error('Codex executable changed; restarting app-server'));
+      await this.invalidate(new Error('Codex executable changed; restarting app-server'));
     }
     if (this.child) return;
     if (this.startPromise) return this.startPromise;
@@ -690,6 +693,7 @@ export class CodexAppServerClient {
         if (this.child !== child) return;
         this.stderrTail = `${this.stderrTail}${String(chunk)}`.slice(-MAX_STDERR_TAIL_BYTES);
       });
+      child.stdin.on('error', error => { void this.invalidate(error, child); });
       child.on('error', error => this.onChildExit(child, error));
       child.on('close', (code, childSignal) => {
         this.onChildExit(child, new Error(`Codex app-server exited with code ${String(code)} signal ${String(childSignal)}: ${this.stderrTail.trim()}`));
@@ -734,6 +738,7 @@ export class CodexAppServerClient {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
+        pending.removeAbort?.();
         const error = new Error(`Codex app-server ${method} timed out after ${timeoutMs}ms`);
         reject(error);
         this.invalidate(error);
@@ -769,19 +774,20 @@ export class CodexAppServerClient {
   private writeMessage(message: JsonObject): void {
     const child = this.child;
     if (!child || !child.stdin.writable) throw new Error('Codex app-server stdin is unavailable');
-    child.stdin.write(`${JSON.stringify(message)}\n`);
+    child.stdin.write(`${JSON.stringify(message)}\n`, error => {
+      if (error) void this.invalidate(error, child);
+    });
   }
 
   private onStdout(child: ChildProcessWithoutNullStreams, chunk: string): void {
     if (this.child !== child) return;
     this.protocolBuffer += chunk;
-    if (Buffer.byteLength(this.protocolBuffer) > MAX_PROTOCOL_LINE_BYTES) {
-      this.invalidate(new Error('Codex app-server protocol line exceeded safety limit'));
-      return;
-    }
-
     let newline: number;
     while ((newline = this.protocolBuffer.indexOf('\n')) !== -1) {
+      if (Buffer.byteLength(this.protocolBuffer.slice(0, newline)) > MAX_PROTOCOL_LINE_BYTES) {
+        void this.invalidate(new Error('Codex app-server protocol line exceeded safety limit'));
+        return;
+      }
       const line = this.protocolBuffer.slice(0, newline).trim();
       this.protocolBuffer = this.protocolBuffer.slice(newline + 1);
       if (!line) continue;
@@ -793,6 +799,9 @@ export class CodexAppServerClient {
         return;
       }
       this.handleMessage(message);
+    }
+    if (Buffer.byteLength(this.protocolBuffer) > MAX_PROTOCOL_LINE_BYTES) {
+      void this.invalidate(new Error('Codex app-server protocol line exceeded safety limit'));
     }
   }
 

@@ -8,6 +8,7 @@ import { shouldTrackProject } from '../../shared/should-track-project.js';
 import { getProjectContext } from '../../utils/project-name.js';
 import { claimFileContextInjection } from './file-context-dedupe.js';
 import { memorySearchHandler } from './memory-search.js';
+import { normalizePlatformSource } from '../../shared/platform-source.js';
 import { resolveRuntimeContext } from '../../services/hooks/runtime-selector.js';
 
 const FILE_CONTEXT_MIN_BYTES = 1_500;
@@ -283,6 +284,7 @@ async function lookupFileObservationHistory(
     queryParams.set('projects', context.allProjects.join(','));
   }
   queryParams.set('limit', String(FETCH_LOOKAHEAD_LIMIT));
+  queryParams.set('platformSource', normalizePlatformSource(input.platform));
 
   const result = await executeWithWorkerFallback<{ observations: ObservationRow[]; count: number }>(
     `/api/observations/by-file?${queryParams.toString()}`,

@@ -205,6 +205,26 @@ describe('ChromaSync corrupt-collection handling (#3202)', () => {
     expect(calls('chroma_create_collection')).toBe(createsBefore + 1);
   });
 
+  it('shares one corrupt-collection drop across concurrent writers', async () => {
+    let releaseCount!: () => void;
+    const countPending = new Promise<void>(resolve => { releaseCount = resolve; });
+    installCallTool(async tool => {
+      if (tool === 'chroma_add_documents') throw CORRUPT_SEGMENT_ERROR;
+      if (tool === 'chroma_get_collection_count') { await countPending; return 4; }
+      return {};
+    });
+    const first = new ChromaSync('memindex');
+    const second = new ChromaSync('memindex');
+    await first.addDocuments([makeDoc('first')]);
+    const pending = [first.addDocuments([makeDoc('second')]), second.addDocuments([makeDoc('third')])];
+    await new Promise(resolve => setImmediate(resolve));
+    releaseCount();
+    const results = await Promise.allSettled(pending);
+    expect(results.every(result => result.status === 'rejected' && result.reason instanceof ChromaCorruptCollectionError)).toBe(true);
+    expect(calls('chroma_get_collection_count')).toBe(1);
+    expect(calls('chroma_delete_collection')).toBe(1);
+  });
+
   it('drops a collection at most once per process', async () => {
     installCallTool(async (tool) => {
       if (tool === 'chroma_add_documents') throw CORRUPT_SEGMENT_ERROR;

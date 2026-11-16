@@ -3,6 +3,7 @@ import { ProgressiveSearch, MemoryProgressiveCursorStore, projectMemoryContent, 
 import type { SearchManager } from './SearchManager.js';
 import type { SessionStore } from '../sqlite/SessionStore.js';
 import { logger } from '../../utils/logger.js';
+import { DEFAULT_PLATFORM_SOURCE, normalizePlatformSource } from '../../shared/platform-source.js';
 
 type StoredRow = {
   id: number; project: string; title?: string | null; request?: string | null;
@@ -29,10 +30,12 @@ export class ProgressiveMemorySearch {
 
   constructor(private readonly searchManager: SearchManager, private readonly store: SessionStore) {}
 
-  async run(input: ProgressiveSearchInput, scope = 'worker/global', projects?: string[] | string) {
+  async run(input: ProgressiveSearchInput, scope = 'worker/global', projects?: string[] | string, platformSource?: string) {
+    const source = platformSource ? normalizePlatformSource(platformSource) : undefined;
+    const platformScope = source ? `${scope}/platform/${source}` : scope;
     const result = await new ProgressiveSearch({
       search: async ({ query, project, limit }) => {
-        const result = await this.searchManager.search({ query, project, projects, limit, format: 'json' });
+        const result = await this.searchManager.search({ query, project, projects, platformSource: source, limit, format: 'json' });
         const terms = [...new Set(query.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])];
         const categories: Array<[MemoryIndexRow['kind'], StoredRow[]]> = [
           ['observation', result.observations], ['summary', result.sessions], ['prompt', result.prompts],
@@ -44,9 +47,9 @@ export class ProgressiveMemorySearch {
         })).sort((a, b) => b.score - a.score || a.position - b.position)
           .slice(0, limit).map(candidate => candidate.row);
       },
-      timeline: async ({ anchor, depthBefore, depthAfter }) => this.timeline(anchor, depthBefore, depthAfter),
-      fetch: async refs => this.fetch(refs),
-    }, { secret: this.secret, scope, cursorStore: this.cursorStore }).run(input);
+      timeline: async ({ anchor, depthBefore, depthAfter }) => this.timeline(anchor, depthBefore, depthAfter, source),
+      fetch: async refs => this.fetch(refs, source),
+    }, { secret: this.secret, scope: platformScope, cursorStore: this.cursorStore }).run(input);
     logger.debug('SEARCH', 'Progressive memory search completed', {
       mode: result.mode, step: result.step, indexCount: result.index.length,
       detailCount: result.observations.length, complete: result.complete,
@@ -54,39 +57,45 @@ export class ProgressiveMemorySearch {
     return result;
   }
 
-  private timeline(anchor: MemoryIndexRow, before: number, after: number): MemoryIndexRow[] {
+  private timeline(anchor: MemoryIndexRow, before: number, after: number, platformSource?: string): MemoryIndexRow[] {
     const epoch = anchor.createdAt;
     if (epoch === null) return [anchor];
     const numericId = Number(anchor.id.replace(/^[SP]/, ''));
+    const sourceClause = (table: 'observations' | 'session_summaries') => platformSource
+      ? `AND COALESCE((SELECT NULLIF(platform_source, '') FROM sdk_sessions WHERE sdk_sessions.memory_session_id = ${table}.memory_session_id), '${DEFAULT_PLATFORM_SOURCE}') = ?`
+      : '';
+    const promptSourceClause = platformSource ? `AND COALESCE(NULLIF(s.platform_source, ''), '${DEFAULT_PLATFORM_SOURCE}') = ?` : '';
+    const sourceParams = platformSource ? [platformSource] : [];
+
     // Bound each arm before merging candidates. SQLite needs a subquery wrapper
     // to keep an arm's ORDER BY and LIMIT inside the UNION ALL.
     const query = (comparison: '<' | '>', order: 'ASC' | 'DESC', limit: number) => this.store.db.prepare(`
       WITH memory_index AS (
         SELECT * FROM (
           SELECT id, project, title, type, created_at_epoch, 'observation' AS kind FROM observations
-          WHERE project COLLATE NOCASE = ? AND (created_at_epoch, 'observation', id) ${comparison} (?, ?, ?)
+          WHERE project COLLATE NOCASE = ? ${sourceClause('observations')} AND (created_at_epoch, 'observation', id) ${comparison} (?, ?, ?)
           ORDER BY created_at_epoch ${order}, id ${order} LIMIT ?
         )
         UNION ALL
         SELECT * FROM (
           SELECT id, project, request AS title, NULL AS type, created_at_epoch, 'summary' AS kind FROM session_summaries
-          WHERE project COLLATE NOCASE = ? AND (created_at_epoch, 'summary', id) ${comparison} (?, ?, ?)
+          WHERE project COLLATE NOCASE = ? ${sourceClause('session_summaries')} AND (created_at_epoch, 'summary', id) ${comparison} (?, ?, ?)
           ORDER BY created_at_epoch ${order}, id ${order} LIMIT ?
         )
         UNION ALL
         SELECT * FROM (
           SELECT up.id, s.project, substr(up.prompt_text, 1, 160) AS title, NULL AS type, up.created_at_epoch, 'prompt' AS kind
           FROM user_prompts up JOIN sdk_sessions s ON up.session_db_id = s.id
-          WHERE s.project COLLATE NOCASE = ? AND (up.created_at_epoch, 'prompt', up.id) ${comparison} (?, ?, ?)
+          WHERE s.project COLLATE NOCASE = ? ${promptSourceClause} AND (up.created_at_epoch, 'prompt', up.id) ${comparison} (?, ?, ?)
           ORDER BY up.created_at_epoch ${order}, up.id ${order} LIMIT ?
         )
       )
       SELECT * FROM memory_index
       ORDER BY created_at_epoch ${order}, kind ${order}, id ${order} LIMIT ?
     `).all(
-      anchor.project, epoch, anchor.kind, numericId, limit,
-      anchor.project, epoch, anchor.kind, numericId, limit,
-      anchor.project, epoch, anchor.kind, numericId, limit,
+      anchor.project, ...sourceParams, epoch, anchor.kind, numericId, limit,
+      anchor.project, ...sourceParams, epoch, anchor.kind, numericId, limit,
+      anchor.project, ...sourceParams, epoch, anchor.kind, numericId, limit,
       limit,
     ) as Array<StoredRow & { kind: MemoryIndexRow['kind'] }>;
     return [
@@ -96,11 +105,11 @@ export class ProgressiveMemorySearch {
     ];
   }
 
-  private fetch(refs: MemoryIndexRow[]): MemoryDetail[] {
+  private fetch(refs: MemoryIndexRow[], platformSource?: string): MemoryDetail[] {
     const observationIds = refs.filter(row => row.kind === 'observation').map(row => Number(row.id));
     const summaryIds = refs.filter(row => row.kind === 'summary').map(row => Number(row.id.slice(1)));
-    const observations = observationIds.length ? this.store.getObservationsByIds(observationIds, { orderBy: 'relevance', limit: 5 }) : [];
-    const summaries = summaryIds.length ? this.store.getSessionSummariesByIds(summaryIds, { orderBy: 'date_desc', limit: 5 }) : [];
+    const observations = observationIds.length ? this.store.getObservationsByIds(observationIds, { orderBy: 'relevance', limit: 5, platformSource }) : [];
+    const summaries = summaryIds.length ? this.store.getSessionSummariesByIds(summaryIds, { orderBy: 'date_desc', limit: 5, platformSource }) : [];
     const found = new Map<string, StoredRow>([
       ...observations.map(row => [String(row.id), row] as [string, StoredRow]),
       ...summaries.map(row => [`S${row.id}`, row] as [string, StoredRow]),

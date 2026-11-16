@@ -171,6 +171,14 @@ describe('SearchManager.timeline() anchor dispatch', () => {
     expectAnchorRendered(text, middle.id);
   });
 
+  it('accepts the hash-prefixed observation anchor printed by search', async () => {
+    const middle = seeded[24];
+    const response = await manager.timeline({ anchor: ` #${middle.id} `, depth_before: 3, depth_after: 3 });
+    expect(response.isError).not.toBe(true);
+    expect(extractObservationIds(response.content[0].text)).toEqual(seeded.slice(21, 28).map(row => row.id));
+    expectAnchorRendered(response.content[0].text, middle.id);
+  });
+
   it('(c) session-ID anchor "S<n>" routes to the timestamp branch and returns a non-error response', async () => {
     const middle = seeded[24];
     const summaryResult = store.storeSummary(

@@ -233,7 +233,7 @@ export class ViewerRoutes extends BaseRouteHandler {
     this.sseBroadcaster.addClient(res);
 
     const projectCatalog = this.dbManager.getSessionStore().getProjectCatalog();
-    this.sseBroadcaster.broadcast({
+    this.sseBroadcaster.sendToClient(res, {
       type: 'initial_load',
       projects: projectCatalog.projects,
       sources: projectCatalog.sources,
@@ -245,13 +245,13 @@ export class ViewerRoutes extends BaseRouteHandler {
       try {
         const isProcessing = await this.sessionManager.isAnySessionProcessing();
         const queueDepth = await this.sessionManager.getTotalActiveWork();
-        this.sseBroadcaster.broadcast({
+        this.sseBroadcaster.sendToClient(res, {
           type: 'processing_status',
           isProcessing,
           queueDepth
         });
       } catch (error) {
-        logger.warn('HTTP', 'Failed to broadcast initial processing status', {
+        logger.warn('HTTP', 'Failed to send initial processing status', {
           error: error instanceof Error ? error.message : String(error),
         });
       }

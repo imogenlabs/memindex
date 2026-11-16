@@ -14,6 +14,7 @@ export const CAPABILITY_PROBE_ARGS = ['--permission-mode', 'dontAsk', '--version
 const RESOLUTION_CACHE_TTL_MS = 15 * 60_000;
 
 interface CachedResolution {
+  configuredPath: string;
   path: string;
   version: string;
   expiresAtMs: number;
@@ -214,12 +215,13 @@ function updateInstructions(): string {
 }
 
 export function findClaudeExecutable(logComponent: Component = 'SDK'): string {
-  if (cachedResolution && cachedResolution.expiresAtMs > Date.now() && _internals.existsSync(cachedResolution.path)) {
+  const settings = _internals.loadSettings();
+  const configuredPathSetting = settings.CLAUDE_CODE_PATH || '';
+  if (cachedResolution && cachedResolution.configuredPath === configuredPathSetting
+      && cachedResolution.expiresAtMs > Date.now() && _internals.existsSync(cachedResolution.path)) {
     return cachedResolution.path;
   }
   cachedResolution = null;
-
-  const settings = _internals.loadSettings();
 
   if (settings.CLAUDE_CODE_PATH) {
     const configuredPath = expandTilde(settings.CLAUDE_CODE_PATH, _internals.homedir());
@@ -234,6 +236,7 @@ export function findClaudeExecutable(logComponent: Component = 'SDK'): string {
     if (probe.kind === 'capable') {
       logger.info(logComponent, `Using configured CLAUDE_CODE_PATH: ${configuredPath} (${probe.version})`);
       cachedResolution = {
+        configuredPath: configuredPathSetting,
         path: configuredPath,
         version: probe.version,
         expiresAtMs: Date.now() + RESOLUTION_CACHE_TTL_MS,
@@ -315,6 +318,7 @@ export function findClaudeExecutable(logComponent: Component = 'SDK'): string {
       skippedTooOld: incompatible.length,
     });
     cachedResolution = {
+      configuredPath: configuredPathSetting,
       path: winner.path,
       version: winner.version,
       expiresAtMs: Date.now() + RESOLUTION_CACHE_TTL_MS,

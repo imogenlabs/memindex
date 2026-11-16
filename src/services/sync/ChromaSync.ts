@@ -223,6 +223,7 @@ export class ChromaSync {
   private static corruptSegmentBatches = new Map<string, Set<string>>();
 
   private static droppedCollections = new Set<string>();
+  private static collectionDrops = new Map<string, Promise<void>>();
 
   private static failedDropAttempts = new Map<string, number>();
   private static readonly MAX_FAILED_DROP_ATTEMPTS = 3;
@@ -344,7 +345,14 @@ export class ChromaSync {
       return;
     }
 
-    await this.dropCorruptCollection(cause);
+    let drop = ChromaSync.collectionDrops.get(this.collectionName);
+    if (!drop) {
+      drop = this.dropCorruptCollection(cause).finally(() => {
+        ChromaSync.collectionDrops.delete(this.collectionName);
+      });
+      ChromaSync.collectionDrops.set(this.collectionName, drop);
+    }
+    await drop;
     throw new ChromaCorruptCollectionError(
       `Corrupt collection ${this.collectionName} dropped; rebuilding it from SQLite`,
       cause
@@ -732,6 +740,16 @@ export class ChromaSync {
       && !currentIds.has(id));
     for (let i = 0; i < obsolete.length; i += this.BATCH_SIZE) {
       await manager.callTool('chroma_delete_documents', { collection_name: this.collectionName, ids: obsolete.slice(i, i + this.BATCH_SIZE) });
+    }
+  }
+
+  async deleteDocuments(docType: 'observation' | 'summary' | 'user_prompt', sqliteId: number): Promise<void> {
+    const kind = docType === 'observation' ? 'observations' : docType === 'summary' ? 'summaries' : 'prompts';
+    const release = await this.acquireRowWriter(kind, sqliteId);
+    try {
+      await this.removeObsoleteFragments(docType === 'summary' ? 'session_summary' : docType, sqliteId, []);
+    } finally {
+      release();
     }
   }
 

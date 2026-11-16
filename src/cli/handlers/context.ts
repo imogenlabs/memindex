@@ -30,6 +30,20 @@ import { probeHostFor, sessionStartSaveWarning } from '../../shared/save-status.
 import { parseProviderBySource } from '../../shared/note-writer-switches.js';
 import { clearTimelinePending } from '../../shared/codex-compaction-gate.js';
 import { DATA_DIR } from '../../shared/paths.js';
+import { CONTEXT_OUTPUT_LIMIT } from '../../services/context/ContextBudget.js';
+import { retainTextHeadTail } from '../../shared/text-truncation.js';
+
+function composeSessionStartContext(body: string, instructions: string, preserveTail = false): string {
+  const bodyBudget = CONTEXT_OUTPUT_LIMIT - instructions.length - (instructions ? 2 : 0);
+  let boundedBody = retainTextHeadTail(body, bodyBudget, 0).head;
+  if (preserveTail && body.length > bodyBudget) {
+    const marker = '\n[…]\n';
+    const available = Math.max(0, bodyBudget - marker.length);
+    const { head, tail } = retainTextHeadTail(body, Math.ceil(available / 2), Math.floor(available / 2));
+    boundedBody = head + marker + tail;
+  }
+  return [boundedBody, instructions].filter(Boolean).join('\n\n');
+}
 
 async function renderSessionStartFromServer(
   runtime: ServerRuntimeContext,
@@ -101,7 +115,7 @@ export const contextHandler: EventHandler = {
       return {
         hookSpecificOutput: {
           hookEventName: 'SessionStart',
-          additionalContext: [bottlePointer, memoryInstructions].filter(Boolean).join('\n\n'),
+          additionalContext: composeSessionStartContext(bottlePointer, memoryInstructions, true),
         },
       };
     }
@@ -229,7 +243,7 @@ export const contextHandler: EventHandler = {
     }
 
     const platform = input.platform;
-    additionalContext = [additionalContext, memoryInstructions].filter(Boolean).join('\n\n');
+    additionalContext = composeSessionStartContext(additionalContext, memoryInstructions);
 
     const displayContent = coloredTimeline || (platform === 'antigravity-cli' ? additionalContext : '');
 

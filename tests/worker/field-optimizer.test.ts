@@ -58,9 +58,15 @@ describe('oversized observation fields are condensed, not cut (#3800)', () => {
     expect(await optimizeField(oversized, compress, CTX, MAX)).toBe(oversized);
   });
 
-  it('falls back when the model returns something still over budget', async () => {
-    const compress: FieldCompressor = async () => ok('y'.repeat(MAX * 2));
-    expect(await optimizeField(oversized, compress, CTX, MAX)).toBe(oversized);
+  it('keeps the head and tail of an over-budget condensation inside the complete field budget', async () => {
+    const compress: FieldCompressor = async () => ok('FIRST ' + '😀'.repeat(MAX * 2) + ' LAST');
+    const result = await optimizeField(oversized, compress, CTX, MAX) as string;
+    expect(typeof result).toBe('string');
+    expect(result.length).toBeLessThanOrEqual(MAX);
+    expect(result).toContain('FIRST ');
+    expect(result).toContain(' LAST');
+    expect(result).toContain('</condensed>');
+    expect(result).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/);
   });
 
   it('falls back when the model throws, rather than losing the observation', async () => {

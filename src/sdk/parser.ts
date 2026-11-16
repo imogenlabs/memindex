@@ -106,7 +106,7 @@ function parseObservationBlocks(
 ): ParsedObservation[] {
   const observations: ParsedObservation[] = [];
 
-  const observationRegex = /<observation>([\s\S]*?)<\/observation>/gi;
+  const observationRegex = /<observation\s*>([\s\S]*?)<\/observation\s*>/gi;
 
   let match;
   while ((match = observationRegex.exec(text)) !== null) {

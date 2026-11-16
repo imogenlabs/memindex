@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, spyOn } from 'bun:test';
 import { SessionStore } from '../../src/services/sqlite/SessionStore.js';
 import { SettingsDefaultsManager } from '../../src/shared/SettingsDefaultsManager.js';
 import { mainAgentRowSql } from '../../src/shared/subagent-predicate.js';
+import { createHash } from 'node:crypto';
 
 const ENV_KEYS = ['MEMINDEX_DEDUP_ENABLED', 'MEMINDEX_DEDUP_MIN_PROJECT_DOCS'] as const;
 const saved: Record<string, string | undefined> = {};
@@ -49,11 +50,48 @@ describe('storeObservation dedup integration (#3038)', () => {
     process.env.MEMINDEX_DEDUP_ENABLED = 'true';
     const t = Date.now();
     const a = store.storeObservation(session('s1'), 'p', obs('On-Demand Checkpoint.'), 1, 0, t);
-    const b = store.storeObservation(session('s2'), 'p', obs('on demand checkpoint'), 1, 0, t + 1000);
+    const b = store.storeObservation(session('s2'), 'p', obs('on-demand checkpoint'), 1, 0, t + 1000);
     expect(b.id).toBe(a.id);
     expect(rowCount()).toBe(1);
     const occ = (store.db.prepare('SELECT occurrence_count FROM observations WHERE id = ?').get(a.id) as any).occurrence_count;
     expect(occ).toBe(2);
+  });
+
+  it('Tier-0 never merges different code identifiers whose punctuation normalizes alike', () => {
+    process.env.MEMINDEX_DEDUP_ENABLED = 'true';
+    const a = store.storeObservation(session('code-a'), 'p', obs('Fix src/parser.ts'), 1);
+    const b = store.storeObservation(session('code-b'), 'p', obs('Fix src parser ts'), 1);
+    expect(b.id).not.toBe(a.id);
+    expect(b.mergedIntoExisting).toBe(false);
+    expect(rowCount()).toBe(2);
+    const retry = store.storeObservation(session('code-c'), 'p', obs('FIX SRC/PARSER.TS!'), 1);
+    expect(retry.id).toBe(a.id);
+    expect(rowCount()).toBe(2);
+  });
+
+  it('does not merge plain prose into a legacy punctuation-stripped code-title key', () => {
+    process.env.MEMINDEX_DEDUP_ENABLED = 'true';
+    const old = store.storeObservation(session('legacy-code'), 'p', obs('Fix foo_bar'), 1);
+    const legacyKey = createHash('sha256').update(['p', 'claude', 'main', 'fix foo bar'].join('\0')).digest('hex').slice(0, 32);
+    store.db.prepare('UPDATE observations SET title_norm_key = ? WHERE id = ?').run(legacyKey, old.id);
+    const prose = store.storeObservation(session('new-prose'), 'p', obs('Fix foo bar'), 1);
+    expect(prose.id).not.toBe(old.id);
+    expect(prose.mergedIntoExisting).toBe(false);
+    const proseAgain = store.storeObservation(session('new-prose-again'), 'p', obs('FIX foo bar!'), 1);
+    expect(proseAgain.id).toBe(prose.id);
+    expect(rowCount()).toBe(2);
+  });
+
+  it('preserves the position of an identifier when deduplicating opposite instructions', () => {
+    process.env.MEMINDEX_DEDUP_ENABLED = 'true';
+    const left = store.storeObservation(session('identifier-first'), 'p', obs('Use foo_bar instead of foo bar'), 1);
+    const right = store.storeObservation(session('identifier-last'), 'p', obs('Use foo bar instead of foo_bar'), 1);
+    expect(right.id).not.toBe(left.id);
+    expect(right.mergedIntoExisting).toBe(false);
+    expect(rowCount()).toBe(2);
+    const repeat = store.storeObservation(session('identifier-repeat'), 'p', obs('USE foo_bar instead of foo bar!'), 1);
+    expect(repeat.id).toBe(left.id);
+    expect(rowCount()).toBe(2);
   });
 
   it('neither a Tier-0 merge NOR a content_hash retry grows token_df/doc_count (maintenance = real inserts only)', () => {
@@ -65,7 +103,7 @@ describe('storeObservation dedup integration (#3038)', () => {
     expect(doc0).toBe(1);
     expect(df0).toBeGreaterThan(0);
 
-    store.storeObservation(session('s2'), 'p', obs('on demand checkpoint'), 1, 0, t + 1000);
+    store.storeObservation(session('s2'), 'p', obs('on-demand checkpoint'), 1, 0, t + 1000);
     store.storeObservation('s1', 'p', obs('On-Demand Checkpoint.'), 1, 0, t);
 
     const doc1 = (store.db.prepare("SELECT doc_count FROM dedup_meta WHERE project='p'").get() as any).doc_count;
@@ -184,7 +222,7 @@ describe('storeObservation dedup integration (#3038)', () => {
       expect(store.isDedupEnabled()).toBe(true);
       const t = Date.now();
       const a = store.storeObservation(session('s1'), 'p', obs('On-Demand Checkpoint.'), 1, 0, t);
-      const b = store.storeObservation(session('s2'), 'p', obs('on demand checkpoint'), 1, 0, t + 1000);
+      const b = store.storeObservation(session('s2'), 'p', obs('on-demand checkpoint'), 1, 0, t + 1000);
       expect(b.id).toBe(a.id);
     } finally {
       load.mockRestore();

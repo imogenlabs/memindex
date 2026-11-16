@@ -116,7 +116,7 @@ export class SSEBroadcaster {
     if (!res.destroyed) res.destroy();
   }
 
-  private sendToClient(res: Response, event: SSEEvent): void {
+  sendToClient(res: Response, event: SSEEvent): void {
     const data = `data: ${JSON.stringify(event)}\n\n`;
     this.writeFrame(res, data);
   }

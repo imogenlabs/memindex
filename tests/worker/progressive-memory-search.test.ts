@@ -41,6 +41,26 @@ describe('progressive worker search with real SQLite fixtures', () => {
 
   afterEach(() => db.close());
 
+  it('keeps platform scope through index, timeline and detail hydration', async () => {
+    const id = store.createSDKSession('platform-host', project, 'foreign prompt', undefined, 'codex');
+    store.updateMemorySessionId(id, 'platform-memory');
+    store.storeObservation('platform-memory', project, {
+      type: 'decision', title: 'Authentication foreign platform', subtitle: null, narrative: 'FOREIGN_BODY',
+      facts: [], concepts: [], files_read: [], files_modified: [],
+    }, 1, 0, epoch);
+    store.storeSummary('platform-memory', project, { request: 'FOREIGN_SUMMARY', investigated: '', learned: '', completed: '', next_steps: '', notes: null }, 1, 0, epoch);
+    const prompt = store.saveUserPrompt('platform-host', 1, 'FOREIGN_PROMPT', id);
+    db.prepare('UPDATE user_prompts SET created_at_epoch = ? WHERE id = ?').run(epoch, prompt);
+    const first = await progressive.run({ query: 'authentication', project, mode: 'guided' }, 'platform-scope', [project], 'claude');
+    expect(JSON.stringify(first)).not.toContain('foreign platform');
+    const second = await progressive.run({ continuation: first.continuation!, selectedIds: [authId] }, 'platform-scope', [project], 'claude');
+    expect(JSON.stringify(second)).not.toContain('FOREIGN_');
+    expect(JSON.stringify(second)).not.toContain('foreign platform');
+    await expect(progressive.run({ continuation: second.continuation!, selectedIds: [authId] }, 'platform-scope', [project], 'codex')).rejects.toThrow('different memory scope');
+    const third = await progressive.run({ continuation: second.continuation!, selectedIds: [authId] }, 'platform-scope', [project], 'claude');
+    expect(third.observations[0].content).toContain('PRIVATE_AUTH_BODY');
+  });
+
   it('discloses no narratives until selected context reaches step 3', async () => {
     const first = await progressive.run({ query: 'authentication', project, mode: 'guided' });
     expect(first.step).toBe(1);
@@ -189,6 +209,23 @@ describe('progressive worker search with real SQLite fixtures', () => {
       expect(error.isError).toBe(true);
       expect(error.content[0].text).toContain('limit must be an integer');
       expect(() => JSON.parse(error.content[0].text)).toThrow();
+      const session = store.createSDKSession('http-platform-host', project, 'foreign prompt', undefined, 'codex');
+      store.updateMemorySessionId(session, 'http-platform-memory');
+      store.storeObservation('http-platform-memory', project, {
+        type: 'decision', title: 'Authentication foreign platform', subtitle: null, narrative: 'FOREIGN_HTTP_BODY',
+        facts: [], concepts: [], files_read: [], files_modified: [],
+      }, 1, 0, epoch);
+      for (const source of ['claude-code', 'codex']) {
+        const scopedResponse = await fetch(`http://127.0.0.1:${address.port}/api/mem-search`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ query: 'authentication', project, mode: 'guided', platformSource: source }),
+        });
+        const scopedPayload = await scopedResponse.json() as any;
+        expect(scopedResponse.status).toBe(200);
+        expect(scopedPayload.isError).not.toBe(true);
+        expect(scopedPayload.content[0].text.includes('Authentication foreign platform')).toBe(source === 'codex');
+      }
+
     } finally {
       await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
     }

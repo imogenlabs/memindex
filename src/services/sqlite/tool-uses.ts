@@ -1,5 +1,6 @@
 import { Database } from 'bun:sqlite';
 import { createHash } from 'crypto';
+import { encodeHashTuple } from '../../shared/hash-tuple.js';
 import { logger } from '../../utils/logger.js';
 import { DEFAULT_PLATFORM_SOURCE, normalizePlatformSource } from '../../shared/platform-source.js';
 import { isRecursiveMemoryTool } from '../../shared/memory-retrieval-tools.js';
@@ -84,7 +85,7 @@ export function computeToolUseContentHash(
   toolResponse: string | null | undefined
 ): string {
   return createHash('sha256')
-    .update([toolName || '', toolInput || '', toolResponse || ''].join('\x00'))
+    .update(encodeHashTuple([toolName || '', toolInput || '', toolResponse || '']))
     .digest('hex')
     .slice(0, 16);
 }

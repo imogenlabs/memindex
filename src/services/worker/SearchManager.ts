@@ -9,7 +9,6 @@ import type { ObservationSearchResult, SessionSummarySearchResult, UserPromptSea
 import { logger } from '../../utils/logger.js';
 import { getProjectContextAsync } from '../../utils/project-name.js';
 import { normalizePlatformSource } from '../../shared/platform-source.js';
-import { resolveDateBound } from '../../shared/date-bounds.js';
 import { formatDate, formatTime, formatDateTime, formatSystemLocaleDateTime, extractFirstFile, groupByDate, estimateTokens } from '../../shared/timeline-formatting.js';
 import { ModeManager } from '../domain/ModeManager.js';
 
@@ -103,10 +102,8 @@ export class SearchManager {
   ): Promise<T[]> {
     const readKeys = projectReadKeysFor(this.sessionStore, project, projects);
     const whereFilter = this.buildDocTypeWhereFilter(docType, readKeys, platformSource);
-    const startEpoch = dateRange
-      ? dateRange.start != null ? resolveDateBound(dateRange.start, 'start') : undefined
-      : this.searchRecencyWindowMs > 0 ? Date.now() - this.searchRecencyWindowMs : undefined;
-    const endEpoch = dateRange?.end != null ? resolveDateBound(dateRange.end, 'end') : undefined;
+    const startEpoch = !dateRange && this.searchRecencyWindowMs > 0
+      ? Date.now() - this.searchRecencyWindowMs : undefined;
     let candidateLimit: number = SEARCH_CONSTANTS.CHROMA_BATCH_SIZE;
     const maxCandidates = 1600;
     const visited = new Set<number>();
@@ -116,10 +113,11 @@ export class SearchManager {
       const progress: ChromaQueryProgress = {};
       const chromaResults = await this.queryChroma(query, candidateLimit, whereFilter, requiredResults ? progress : undefined);
       const recentIds = chromaResults.ids.filter((_id, idx) => {
+        // Explicit dates are checked by the canonical SQLite hydration below.
+        if (dateRange) return true;
         const meta = chromaResults.metadatas[idx];
         return meta && meta.created_at_epoch != null
-          && (startEpoch === undefined || meta.created_at_epoch >= startEpoch)
-          && (endEpoch === undefined || meta.created_at_epoch <= endEpoch);
+          && (startEpoch === undefined || meta.created_at_epoch >= startEpoch);
       });
       const newIds = recentIds.filter(id => !visited.has(id));
       for (let offset = 0; offset < newIds.length; offset += 500) {
@@ -362,29 +360,17 @@ export class SearchManager {
 
     if (chromaResults.ids.length > 0) {
       const { dateRange } = options;
-      let startEpoch: number | undefined;
-      let endEpoch: number | undefined;
-
-      if (dateRange) {
-        if (dateRange.start) {
-          startEpoch = resolveDateBound(dateRange.start, 'start');
-        }
-        if (dateRange.end) {
-          endEpoch = resolveDateBound(dateRange.end, 'end');
-        }
-      } else if (this.searchRecencyWindowMs > 0) {
-        startEpoch = Date.now() - this.searchRecencyWindowMs;
-      }
+      const startEpoch = !dateRange && this.searchRecencyWindowMs > 0
+        ? Date.now() - this.searchRecencyWindowMs : undefined;
 
       const recentMetadata = chromaResults.metadatas.map((meta, idx) => ({
         id: chromaResults.ids[idx],
         meta,
-        isRecent: meta && meta.created_at_epoch != null
-          && (!startEpoch || meta.created_at_epoch >= startEpoch)
-          && (!endEpoch || meta.created_at_epoch <= endEpoch)
+        isRecent: meta && (dateRange || (meta.created_at_epoch != null
+          && (startEpoch === undefined || meta.created_at_epoch >= startEpoch)))
       })).filter(item => item.isRecent);
 
-      logger.debug('SEARCH', dateRange ? 'Results within user date range' : 'Results within 90-day window', { count: recentMetadata.length });
+      logger.debug('SEARCH', dateRange ? 'Candidates for canonical date filtering' : 'Results within default recency window', { count: recentMetadata.length });
 
       const obsIds: number[] = [];
       const sessionIds: number[] = [];
@@ -414,7 +400,8 @@ export class SearchManager {
           limit: options.limit,
           project: options.project,
           projects: options.projects,
-          platformSource: options.platformSource
+          platformSource: options.platformSource,
+          dateRange
         });
       }
       if (promptIds.length > 0) {
@@ -423,7 +410,8 @@ export class SearchManager {
           limit: options.limit,
           project: options.project,
           projects: options.projects,
-          platformSource: options.platformSource
+          platformSource: options.platformSource,
+          dateRange
         });
       }
     }
@@ -788,8 +776,8 @@ export class SearchManager {
 
   private parseNumericAnchor(anchor: unknown): number | null {
     if (typeof anchor === 'number') return anchor;
-    if (typeof anchor === 'string' && /^\d+$/.test(anchor.trim())) {
-      return Number(anchor.trim());
+    if (typeof anchor === 'string' && /^#?\d+$/.test(anchor.trim())) {
+      return Number(anchor.trim().replace(/^#/, ''));
     }
     return null;
   }

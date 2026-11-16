@@ -14,6 +14,7 @@ const realProjectNameSnapshot = { ...realProjectName };
 const realWorkerUtilsSnapshot = { ...realWorkerUtils };
 const realSaveStatusSnapshot = { ...realSaveStatus };
 let saveWarning: string | null = null;
+let workerContext = 'context from worker';
 
 const calls: unknown[][] = [];
 let includeAllSources = false;
@@ -67,7 +68,7 @@ mock.module('../../../src/shared/worker-utils.js', () => ({
       if (projectCatalog === 'reject') throw new Error('catalog unavailable');
       return { projects: projectCatalog };
     }
-    return 'context from worker';
+    return workerContext;
   },
   getWorkerPort: () => 38777,
   isWorkerFallback: () => workerUnreachable,
@@ -86,6 +87,7 @@ afterAll(() => {
 });
 
 beforeEach(() => {
+  workerContext = 'context from worker';
   contextProjects = 'current';
   excludedProjects = '';
   projectCatalog = ['other-project', 'repo-project', 'third-project'];
@@ -98,6 +100,20 @@ beforeEach(() => {
 });
 
 describe('contextHandler SessionStart path', () => {
+  it('fits the final context including OAuth hints and memory instructions under the delivery cap', async () => {
+    workerContext = 'BODY ' + '😀'.repeat(5_000);
+    staleReason = 'expired credentials';
+    memoryInstructions = undefined;
+    const { contextHandler } = await import('../../../src/cli/handlers/context.js');
+    const result = await contextHandler.execute({ sessionId: 'bounded-final-context', cwd: '/tmp/repo', platform: 'claude-code' });
+    const text = result.hookSpecificOutput!.additionalContext!;
+    expect(text.length).toBeLessThanOrEqual(10_000);
+    expect(text).toContain('BODY ');
+    expect(text).toContain('OAuth token is stale');
+    expect(text).toContain('save_memory tool is available');
+    expect(text).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/);
+  });
+
   it('expands opted-in SessionStart context with sorted non-excluded projects and keeps checkout keys last', async () => {
     contextProjects = 'all';
     excludedProjects = 'secret-*';

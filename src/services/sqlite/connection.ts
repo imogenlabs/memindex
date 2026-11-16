@@ -153,9 +153,14 @@ export function openConfiguredSqliteDatabase(
 
 export function openGuardedSqliteDatabase(dbPath: string): Database {
   const db = new Database(dbPath);
-  assertSchemaWriterCompatible(db, LATEST_SCHEMA_VERSION);
-  applySqliteConnectionPragmas(db);
-  return db;
+  try {
+    assertSchemaWriterCompatible(db, LATEST_SCHEMA_VERSION);
+    applySqliteConnectionPragmas(db);
+    return db;
+  } catch (error) {
+    db.close(true);
+    throw error;
+  }
 }
 
 function probeReader(db: Database): void {

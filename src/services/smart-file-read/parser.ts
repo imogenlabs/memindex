@@ -107,6 +107,7 @@ const QUERIES: Record<string, string> = {
 (enum_declaration name: (identifier) @name) @enm
 (import_statement) @imp
 (export_statement) @exp
+(export_statement "default" value: (_) @default_value) @default_export
 `,
 
   js: `
@@ -120,12 +121,15 @@ const QUERIES: Record<string, string> = {
 (field_definition property: (_) @name value: (parenthesized_expression [(arrow_function) (function_expression) (generator_function)])) @method
 (import_statement) @imp
 (export_statement) @exp
+(export_statement "default" value: (_) @default_value) @default_export
 `,
 
   python: `
 (decorated_definition definition: (_) @decorated_inner) @decorated_outer
 (function_definition name: (identifier) @name) @func
 (class_definition name: (identifier) @name) @cls
+(function_definition body: (block . (expression_statement (string) @python_docstring))) @python_doc_owner
+(class_definition body: (block . (expression_statement (string) @python_docstring))) @python_doc_owner
 (import_statement) @imp
 (import_from_statement) @imp
 `,
@@ -156,11 +160,14 @@ const QUERIES: Record<string, string> = {
 `,
 
   java: `
+(modifiers [(annotation) (marker_annotation)] @java_annotation)
 (method_declaration name: (identifier) @name) @method
 (constructor_declaration name: (identifier) @name parameters: (formal_parameters) @parameters) @ctor
 (class_declaration name: (identifier) @name) @cls
 (record_declaration name: (identifier) @name) @cls
 (interface_declaration name: (identifier) @name) @iface
+(annotation_type_declaration name: (identifier) @name) @iface
+(annotation_type_element_declaration name: (identifier) @name) @method
 (enum_declaration name: (identifier) @name) @enm
 (import_declaration) @imp
 `,
@@ -200,6 +207,7 @@ const QUERIES: Record<string, string> = {
 (init_declaration (type_constraints) @swift_constraints) @swift_header
 (deinit_declaration "deinit" @name) @method
 (function_declaration name: (simple_identifier) @name) @func
+(protocol_function_declaration name: (simple_identifier) @name) @func
 (class_declaration name: (type_identifier) @name) @cls
 (protocol_declaration name: (type_identifier) @name) @iface
 (import_declaration) @imp
@@ -226,6 +234,7 @@ const QUERIES: Record<string, string> = {
 
   scala: `
 (function_definition name: (identifier) @name) @func
+(function_declaration name: (identifier) @name) @func
 (class_definition name: (identifier) @name) @cls
 (object_definition name: (identifier) @name) @cls
 (trait_definition name: (identifier) @name) @trait_def
@@ -576,16 +585,6 @@ function findCommentAbove(lines: string[], startRow: number): string | undefined
   return commentLines.length > 0 ? commentLines.join("\n").trim() : undefined;
 }
 
-function findPythonDocstringFromLines(lines: string[], startRow: number, endRow: number): string | undefined {
-  for (let i = startRow + 1; i <= Math.min(startRow + 3, endRow); i++) {
-    const trimmed = lines[i]?.trim();
-    if (!trimmed) continue;
-    if (trimmed.startsWith('"""') || trimmed.startsWith("'''")) return trimmed;
-    break;
-  }
-  return undefined;
-}
-
 function isExported(
   name: string, startRow: number, endRow: number,
   exportRanges: Array<{ startRow: number; endRow: number }>,
@@ -629,10 +628,12 @@ function rangeContains(outer: RawCapture, inner: RawCapture): boolean {
 
 function buildSymbols(matches: RawMatch[], lines: string[], language: string): { symbols: CodeSymbol[]; imports: string[] } {
   const symbols: CodeSymbol[] = [];
+  const signatureLines = language === "java" ? [...lines] : lines;
   const imports: string[] = [];
   const exportRanges: RawCapture[] = [];
   const singletonScopes: RawCapture[] = [];
   const decoratedRanges = new Map<string, RawCapture>();
+  const pythonDocstrings = new Map<string, string>();
   const swiftParameters = new Map<string, string[]>();
   const swiftHeaders = new Map<string, { generics?: string; constraints?: string }>();
   const haskellSignatures = new Set<CodeSymbol>();
@@ -643,6 +644,18 @@ function buildSymbols(matches: RawMatch[], lines: string[], language: string): {
 
   for (const match of matches) {
     for (const cap of match.captures) {
+      if (cap.tag === "java_annotation") {
+        for (let row = cap.startRow; row <= cap.endRow; row++) {
+          const bytes = Buffer.from(signatureLines[row] ?? "");
+          const start = row === cap.startRow ? cap.startCol : 0;
+          const end = row === cap.endRow ? cap.endCol : bytes.length;
+          signatureLines[row] = bytes.subarray(0, start).toString() + " ".repeat(end - start) + bytes.subarray(end).toString();
+        }
+      }
+      if (cap.tag === "python_doc_owner") {
+        const doc = match.captures.find(capture => capture.tag === "python_docstring");
+        if (doc) pythonDocstrings.set(`${cap.startRow}:${cap.startCol}`, captureLines(lines, doc).join("\n").trim());
+      }
       if (cap.tag === "haskell_default") haskellDefaults.push(cap);
       if (cap.tag === "exp") {
         exportRanges.push(cap);
@@ -698,7 +711,16 @@ function buildSymbols(matches: RawMatch[], lines: string[], language: string): {
       || (capture.endRow === definition.endRow && capture.endCol <= definition.endCol)) ? capture : undefined;
   };
   for (const match of matches) {
-    const kindCapture = match.captures.find(c => KIND_MAP[c.tag]);
+    let kindCapture = match.captures.find(c => KIND_MAP[c.tag]);
+    const defaultExport = match.captures.find(c => c.tag === "default_export");
+    const defaultValue = match.captures.find(c => c.tag === "default_value");
+    if (!kindCapture && defaultExport && defaultValue) {
+      // Named declarations already have their own symbols; retain expression exports.
+      if (matches.some(other => other.captures.some(cap => KIND_MAP[cap.tag]
+        && cap.startRow === defaultValue.startRow && cap.startCol === defaultValue.startCol
+        && cap.endRow === defaultValue.endRow && cap.endCol === defaultValue.endCol))) continue;
+      kindCapture = { ...defaultExport, tag: "default_export" };
+    }
     const nameCapture = match.captures.find(c => c.tag === "name")
       ?? (kindCapture?.tag === "func" && (language === "c" || language === "cpp")
         ? findFunctionName(kindCapture)
@@ -707,8 +729,15 @@ function buildSymbols(matches: RawMatch[], lines: string[], language: string): {
 
     const startRow = kindCapture.startRow;
     const endRow = kindCapture.endRow;
-    const kind = KIND_MAP[kindCapture.tag];
-    let name = (nameCapture && captureText(lines, nameCapture)) || "anonymous";
+    let kind = kindCapture.tag === "default_export" ? "export" : KIND_MAP[kindCapture.tag];
+    let name = kindCapture.tag === "default_export" ? "default" : (nameCapture && captureText(lines, nameCapture)) || "anonymous";
+    if (kind === "method" && ["javascript", "typescript", "tsx"].includes(language)) {
+      const accessor = captureLines(lines, kindCapture)[0]?.match(/^(?:(?:public|private|protected|static|override|abstract)\s+)*(get|set)\s+/);
+      if (accessor) {
+        kind = accessor[1] === "get" ? "getter" : "setter";
+        name = `${accessor[1]} ${name}`;
+      }
+    }
     if (kindCapture.tag === "ctor") {
       const parameters = match.captures.find(c => c.tag === "parameters");
       if (parameters) name += captureLines(lines, parameters).join(" ").replace(/\s+/g, " ").trim();
@@ -733,7 +762,7 @@ function buildSymbols(matches: RawMatch[], lines: string[], language: string): {
         name = captureLines(lines, nameCapture).join(" ").trim().replace(/\s+/g, " ");
       }
       const headingLine = lines[startRow] || "";
-      const hashMatch = headingLine.match(/^(#{1,6})\s/);
+      const hashMatch = headingLine.match(/^ {0,3}(#{1,6})\s/);
       const underline = lines[endRow - (kindCapture.endCol === 0 ? 1 : 0)] || "";
       const level = hashMatch ? hashMatch[1].length : /^\s*-+\s*$/.test(underline) ? 2 : 1;
       signature = `${"#".repeat(level)} ${name}`;
@@ -759,12 +788,14 @@ function buildSymbols(matches: RawMatch[], lines: string[], language: string): {
           }
         }
       }
-      signature = exportPrefix + extractSignatureFromLines(lines, startRow, endRow,
-        200 - exportPrefix.length, kindCapture.startCol);
+      let signatureStart = startRow;
+      while (signatureStart < endRow && !signatureLines[signatureStart]?.trim()) signatureStart++;
+      signature = exportPrefix + extractSignatureFromLines(signatureLines, signatureStart, endRow,
+        200 - exportPrefix.length, signatureStart === startRow ? kindCapture.startCol : 0);
     }
 
     const comment = language === "markdown" ? undefined : findCommentAbove(lines, startRow);
-    const docstring = language === "python" ? findPythonDocstringFromLines(lines, startRow, endRow) : undefined;
+    const docstring = pythonDocstrings.get(`${startRow}:${kindCapture.startCol}`);
 
     const sym: CodeSymbol = {
       name,

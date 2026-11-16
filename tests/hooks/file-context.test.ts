@@ -202,6 +202,19 @@ describe('fileContextHandler — #2094 (no Read mutation)', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  it('scopes file history and native memory lookups to the calling platform', async () => {
+    fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(async (url) =>
+      String(url).includes('/api/mem-search')
+        ? new Response(JSON.stringify({ content: [{ type: 'text', text: 'scoped memory result' }] }), { headers: { 'Content-Type': 'application/json' } })
+        : makeObservationsResponse([{ id: 1, created_at_epoch: Date.now() + 60_000 }])
+    );
+    await fileContextHandler.execute({ sessionId: 'platform-file', cwd: tmpDir, platform: 'claude-code', toolName: 'Read', toolInput: { file_path: testFile } });
+    const fileCall = workerFallbackCalls.find(call => call.url.startsWith('/api/observations/by-file'))!;
+    expect(new URL(fileCall.url, 'http://fixture').searchParams.get('platformSource')).toBe('claude');
+    await fileContextHandler.execute({ sessionId: 'platform-memory', cwd: tmpDir, platform: 'codex', toolName: 'memory_search', toolInput: { query: 'preferences' } });
+    expect(workerFallbackCalls.find(call => call.url === '/api/mem-search')?.body).toMatchObject({ platformSource: 'codex' });
+  });
+
   it('still injects file context for the main session', async () => {
     fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(async () =>
       makeObservationsResponse([{ id: 1, created_at_epoch: Date.now() + 60_000 }])

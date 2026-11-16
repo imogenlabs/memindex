@@ -1,6 +1,7 @@
 import { createHash } from 'crypto';
+import { encodeHashTuple } from '../../shared/hash-tuple.js';
 import type { Database } from 'bun:sqlite';
-import { normalizeTitle, tokenizeWs } from '../dedup/normalize.js';
+import { exactTitleIdentity, tokenizeWs } from '../dedup/normalize.js';
 import { buildIdfFn, idf } from '../dedup/idf.js';
 import { classifyPair, type ClassifyThresholds } from '../dedup/nearDuplicate.js';
 import { logger } from '../../utils/logger.js';
@@ -27,23 +28,30 @@ export function computeTitleNormKey(
   title: string | null | undefined,
   fromSubagent: boolean = false,
 ): string | null {
-  const norm = normalizeTitle(title);
+  const norm = exactTitleIdentity(title);
   if (norm === '') return null;
   const platform = normalizePlatformSource(platformSource);
   const agentScope = fromSubagent ? 'subagent' : 'main';
-  return createHash('sha256').update(`${project}\x00${platform}\x00${agentScope}\x00${norm}`).digest('hex').slice(0, 32);
+  return createHash('sha256').update(encodeHashTuple([project, platform, agentScope, norm])).digest('hex').slice(0, 32);
 }
 
 export function findTier0Canonical(
   db: Database,
   project: string,
-  normKey: string | null
+  normKey: string | null,
+  title?: string | null
 ): { id: number; occurrence_count: number; created_at_epoch: number } | null {
   if (normKey === null) return null;
-  return (db.prepare(
-    'SELECT id, occurrence_count, created_at_epoch FROM observations ' +
-    'WHERE project = ? AND title_norm_key = ? ORDER BY created_at_epoch ASC, id ASC LIMIT 1'
-  ).get(project, normKey) as { id: number; occurrence_count: number; created_at_epoch: number } | undefined) ?? null;
+  const identity = title === undefined ? undefined : exactTitleIdentity(title);
+  const rows = db.prepare(
+    'SELECT id, occurrence_count, created_at_epoch, title FROM observations ' +
+    'WHERE project = ? AND title_norm_key = ? ORDER BY created_at_epoch ASC, id ASC'
+  ).iterate(project, normKey) as Iterable<{ id: number; occurrence_count: number; created_at_epoch: number; title: string | null }>;
+  // Older keys discarded identifier punctuation. Validate before merging those rows.
+  for (const row of rows) {
+    if (identity === undefined || exactTitleIdentity(row.title) === identity) return row;
+  }
+  return null;
 }
 
 export function bumpTokenDf(db: Database, project: string, title: string | null | undefined): void {
