@@ -70,15 +70,22 @@ export async function probeWorkerHealth(workerHost: string, workerPort: string, 
   status: CheckStatus;
   detail: string;
   workerUrl: string;
+  reachable: boolean;
   foreign: boolean;
   dependencies: DependencyStatus[] | null;
 }> {
   const workerUrl = `http://${formatHostForUrl(workerHost)}:${workerPort}`;
-  const res = await fetch(`${workerUrl}/api/health`, {
-    signal: AbortSignal.timeout(3000),
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${workerUrl}/api/health`, { signal: AbortSignal.timeout(3000) });
+  } catch {
+    return {
+      status: 'fail', detail: `no response at ${workerUrl} — start with \`npx memindex start\``,
+      workerUrl, reachable: false, foreign: false, dependencies: null,
+    };
+  }
   if (!res.ok) {
-    return { status: 'warn', detail: `reachable but unhealthy (HTTP ${res.status}) at ${workerUrl}`, workerUrl, foreign: false, dependencies: null };
+    return { status: 'warn', detail: `reachable but unhealthy (HTTP ${res.status}) at ${workerUrl}`, workerUrl, reachable: true, foreign: false, dependencies: null };
   }
   const body = await res.json().catch(() => null) as { dataDir?: unknown; pid?: unknown; version?: unknown; dependencies?: { statuses?: unknown } } | null;
   if (matchWorkerDataDir(body?.dataDir, expectedDataDir) === 'foreign') {
@@ -92,11 +99,13 @@ export async function probeWorkerHealth(workerHost: string, workerPort: string, 
       detail: `foreign worker at ${workerUrl} (pid ${pid}, version ${String(body?.version ?? 'unknown')}) writes to ${dataDir}, not ${expectedDataDir}. `
         + `As with an unreachable worker, observations wait in the hook spool and prompts and context are not delivered; ${remedy}`,
       workerUrl,
+      reachable: true,
       foreign: true,
       dependencies: null,
     };
   }
-  if (await workerProvesIdentity(workerUrl, expectedDataDir) === false) {
+  const identity = await workerProvesIdentity(workerUrl, expectedDataDir);
+  if (identity === false) {
     // Nothing it reports about itself (pid, version) can be trusted, so none of it is repeated here.
     return {
       status: 'fail',
@@ -105,11 +114,27 @@ export async function probeWorkerHealth(workerHost: string, workerPort: string, 
         + `If you just updated, run \`npx memindex restart\`. If that does not fix it, another program is using port ${workerPort}: `
         + `stop it, or set MEMINDEX_WORKER_PORT to a free port`,
       workerUrl,
+      reachable: true,
       foreign: true,
       dependencies: null,
     };
   }
-  const reported = body?.dependencies?.statuses;
+  // Public health omits dependency details. Read them only from the verified listener.
+  let reported = body?.dependencies?.statuses;
+  if (identity === true) {
+    try {
+      const url = `${workerUrl}/api/health`;
+      const response = await fetch(url, await verifiedWorkerAuth(url, {
+        signal: AbortSignal.timeout(3000),
+      }, { dataDir: expectedDataDir, timeoutMs: 3000 }));
+      if (response.ok) {
+        const health = await response.json() as { dependencies?: { statuses?: unknown } } | null;
+        reported = health?.dependencies?.statuses;
+      }
+    } catch {
+      // A missing report does not mean the worker failed its health check.
+    }
+  }
   const dependencies = Array.isArray(reported) ? reported as DependencyStatus[] : null;
   const workerVersion = typeof body?.version === 'string' ? body.version : null;
   if (workerVersion && commandVersion && workerVersion !== commandVersion) {
@@ -117,11 +142,12 @@ export async function probeWorkerHealth(workerHost: string, workerPort: string, 
       status: 'warn',
       detail: `healthy at ${workerUrl}, but it is v${workerVersion} and this command is v${commandVersion}. Run \`npx memindex restart\`. An agent started before an update can be refused with "needs the install secret" until it is restarted too.`,
       workerUrl,
+      reachable: true,
       foreign: false,
       dependencies,
     };
   }
-  return { status: 'ok', detail: `healthy at ${workerUrl}`, workerUrl, foreign: false, dependencies };
+  return { status: 'ok', detail: `healthy at ${workerUrl}`, workerUrl, reachable: true, foreign: false, dependencies };
 }
 
 /** null when this data folder has no readable secret yet, so there is nothing to prove against. */
@@ -372,9 +398,11 @@ export async function runDoctorCommand(): Promise<number> {
   let workerForeign = false;
   let chromaChecks: CheckResult[] = [];
   let reportedDependencies: DependencyStatus[] | null = null;
+  let workerReachable = false;
   try {
     const worker = await probeWorkerHealth(workerHost, workerPort, dataDir);
     reportedDependencies = worker.dependencies;
+    workerReachable = worker.reachable;
     workerStatus = worker.status;
     workerDetail = worker.detail;
     workerForeign = worker.foreign;
@@ -397,6 +425,7 @@ export async function runDoctorCommand(): Promise<number> {
     treeSitterUsable: pluginRoot ? checks.find((c) => c.name === 'tree-sitter CLI')?.status === 'ok' : null,
     dataDir,
     dataDirWritable: isWritableDirectory(dataDir),
+    workerReachable,
     reportedByWorker: reportedDependencies,
   }));
 

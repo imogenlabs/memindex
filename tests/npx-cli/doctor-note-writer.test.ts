@@ -121,6 +121,7 @@ describe('doctor: worker dependencies', () => {
     treeSitterUsable: true,
     dataDir: '/home/me/.memindex',
     dataDirWritable: true,
+    workerReachable: true,
     reportedByWorker: [],
   };
 
@@ -151,6 +152,12 @@ describe('doctor: worker dependencies', () => {
   });
 
   it('says so when the worker is not running', () => {
-    expect(judgeWorkerDependencies({ ...healthy, reportedByWorker: null }).detail).toContain('worker is not running');
+    expect(judgeWorkerDependencies({ ...healthy, workerReachable: false, reportedByWorker: null }).detail).toContain('worker is not running');
+  });
+
+  it('does not call a responding worker stopped when its report is unavailable', () => {
+    const row = judgeWorkerDependencies({ ...healthy, reportedByWorker: null });
+    expect(row.detail).not.toContain('worker is not running');
+    expect(row.detail).toContain('worker responded');
   });
 });
