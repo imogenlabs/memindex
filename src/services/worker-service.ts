@@ -899,7 +899,12 @@ export class WorkerService implements WorkerRef {
         searchManager.getOrchestrator(),
         this.corpusStore
       );
-      const knowledgeAgent = new KnowledgeAgent(this.corpusStore);
+      const knowledgeAgent = new KnowledgeAgent(this.corpusStore, {
+        gemini: this.geminiAgent,
+        openrouter: this.openRouterAgent,
+        codex: this.codexAgent,
+        'openai-compatible': this.openAICompatAgent,
+      });
       this.server.registerRoutes(new CorpusRoutes(this.corpusStore, corpusBuilder, knowledgeAgent));
       logger.info('WORKER', 'CorpusRoutes registered');
 

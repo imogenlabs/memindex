@@ -42,6 +42,7 @@ export interface CorpusFile {
   stats: CorpusStats;
   system_prompt: string;
   session_id: string | null;
+  api_history?: Array<{ role: 'user' | 'assistant'; content: string }>;
   observations: CorpusObservation[];
 }
 

@@ -49,12 +49,16 @@ afterEach(async () => {
 
 describe('GET and DELETE /api/corpus/:name', () => {
   it('returns persisted corpus metadata without sending its observations or changing the file', async () => {
+    const corpus = corpusStore.read('decisions')!;
+    corpus.api_history = [{ role: 'user', content: 'A private follow-up question' }];
+    corpusStore.write(corpus);
     const file = join(root, 'corpora', 'decisions.corpus.json');
     const before = readFileSync(file, 'utf8');
     const response = await fetch(`${endpoint}/api/corpus/decisions`);
     expect(response.status).toBe(200);
-    const { observations, ...metadata } = JSON.parse(before);
+    const { observations, api_history, ...metadata } = JSON.parse(before);
     expect(observations).toHaveLength(1);
+    expect(api_history).toHaveLength(1);
     expect(await response.json()).toEqual(metadata);
     expect(metadata.stats.observation_count).toBe(1);
     expect(readFileSync(file, 'utf8')).toBe(before);

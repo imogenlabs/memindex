@@ -185,9 +185,11 @@ The worker also sweeps its plugin cache five minutes after startup and once a da
 
 ### 7.1 Provider choice and tiers
 
+Knowledge agents use `MEMINDEX_PROVIDER` for priming and answering questions, with the same model and credentials as the note writer. Claude keeps its resumable conversation. Other providers receive the full corpus and up to ten recent questions and answers, saved with the corpus so follow-ups survive worker restarts. Repriming clears this history. A missing configuration, provider failure or empty reply returns an error without switching to Claude.
+
 | Name | Type | Required | Default | Constraints |
 |---|---|---|---|---|
-| `MEMINDEX_PROVIDER` | string | No | `claude` | `claude`, `gemini`, `openrouter`, `codex` or `openai-compatible`. The worker chooses in this order: `codex` when selected; `openrouter` when selected and usable; `gemini` when selected and a key exists; `openai-compatible` when selected and available; otherwise `claude`. A provider that is not ready falls through to `claude` without an error. |
+| `MEMINDEX_PROVIDER` | string | No | `claude` | `claude`, `gemini`, `openrouter`, `codex` or `openai-compatible`. The note writer chooses in this order: `codex` when selected; `openrouter` when selected and usable; `gemini` when selected and a key exists; `openai-compatible` when selected and available; otherwise `claude`. For note writing, a provider that is not ready falls through to `claude` without an error. Knowledge agents require the selected provider to be configured and return its failures as errors. |
 | `MEMINDEX_MODEL` | string | No | `claude-haiku-4-5-20251001` | A model id. The aliases `$TIER:fast`, `$TIER:smart`, `$TIER:simple` and `$TIER:summary` resolve at request time to the matching tier key. Only the `claude` provider reads a model override. |
 | `MEMINDEX_TIER_ROUTING_ENABLED` | boolean | No | `true` | `false` turns off the per-batch model override. |
 | `MEMINDEX_TIER_SIMPLE_MODEL` | string | No | `haiku` | Model for a batch that holds only Read, Glob, Grep, LS or ListMcpResourcesTool events. |

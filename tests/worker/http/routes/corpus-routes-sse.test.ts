@@ -1,7 +1,9 @@
-import { describe, it, expect, mock } from 'bun:test';
+import { describe, it, expect, mock, spyOn } from 'bun:test';
 import { EventEmitter } from 'node:events';
 import type { Request, Response } from 'express';
 import { CorpusRoutes } from '../../../../src/services/worker/http/routes/CorpusRoutes.js';
+import { KnowledgeAgent } from '../../../../src/services/worker/knowledge/KnowledgeAgent.js';
+import { SettingsDefaultsManager } from '../../../../src/shared/SettingsDefaultsManager.js';
 
 const HEARTBEAT_INTERVAL_MS = 20;
 
@@ -273,4 +275,38 @@ describe('CorpusRoutes JSON mode (no event-stream Accept)', () => {
     expect(seen.abortController?.signal.aborted).toBe(true);
     expect(res.jsonBodies).toEqual([]);
   });
+});
+
+describe('CorpusRoutes provider failures', () => {
+  for (const accept of ['application/json', 'text/event-stream']) {
+    it(`returns a clear provider error without an answer over ${accept}`, async () => {
+      const settings = spyOn(SettingsDefaultsManager, 'loadFromFile').mockReturnValue({
+        ...SettingsDefaultsManager.getAllDefaults(), MEMINDEX_PROVIDER: 'openrouter',
+      });
+      const corpus = createCorpus('alpha');
+      const write = mock(() => {});
+      const agent = new KnowledgeAgent({ write } as any, {
+        openrouter: { queryText: async () => { throw new Error('Provider unavailable'); } },
+      });
+      try {
+        const handler = captureHandler(createRoutes(agent, corpus), '/api/corpus/:name/query');
+        const { req } = createRequest('alpha', accept, { question: 'What do the notes say?' });
+        const res = new FakeResponse();
+        handler(req, res as unknown as Response);
+        await waitFor(() => res.ended);
+
+        const error = 'Knowledge request through openrouter failed: Provider unavailable';
+        if (accept === 'text/event-stream') {
+          expect(res.terminalEvents()).toEqual([{ event: 'error', data: { error, status: 500 } }]);
+          expect(res.jsonBodies).toEqual([]);
+        } else {
+          expect(res.statusCode).toBe(500);
+          expect(res.jsonBodies).toEqual([{ error }]);
+          expect(res.writes).toEqual([]);
+        }
+        expect(corpus.session_id).toBe('sess-old');
+        expect(write).not.toHaveBeenCalled();
+      } finally { settings.mockRestore(); }
+    });
+  }
 });
