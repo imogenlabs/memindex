@@ -79,6 +79,9 @@ function syncSkillsDirectory(source: string, destination: string, disabled: Set<
       }
     } else if (existsSync(from)) {
       assertDirectory(to);
+      // Replace our own unmodified copy whole, so files a new version dropped do not linger
+      // and the manifest hash keeps matching what is installed. A modified copy is overlaid.
+      if (existsSync(to) && previous[name] && digestTree(to) === previous[name]) removeTree(to, destination);
       cpSync(from, to, { recursive: true, force: true });
     }
   }

@@ -55,6 +55,32 @@ describe('bundled skill installation choices', () => {
     expect(readFileSync(custom, 'utf8')).toBe('customer guide');
   });
 
+  it('an update that drops a file from a skill leaves no stale file, so a later opt-out still removes it', () => {
+    const packagePlugin = join(source, 'plugin');
+    const cache = join(destination, 'cache');
+    writeFileSync(join(packagePlugin, 'skills/weekly-digests/old-helper.md'), 'old helper');
+    copyBundledFiles(packagePlugin, cache, '');
+    expect(existsSync(join(cache, 'skills/weekly-digests/old-helper.md'))).toBe(true);
+
+    rmSync(join(packagePlugin, 'skills/weekly-digests/old-helper.md'));
+    syncBundledSkills(packagePlugin, cache, '');
+    expect(existsSync(join(cache, 'skills/weekly-digests/old-helper.md'))).toBe(false);
+
+    syncBundledSkills(packagePlugin, cache, 'weekly-digests');
+    expect(existsSync(join(cache, 'skills/weekly-digests'))).toBe(false);
+  });
+
+  it('an update overlays, never replaces, a skill the user edited', () => {
+    const packagePlugin = join(source, 'plugin');
+    const cache = join(destination, 'cache');
+    copyBundledFiles(packagePlugin, cache, '');
+    writeFileSync(join(cache, 'skills/weekly-digests/my-notes.md'), 'mine');
+
+    syncBundledSkills(packagePlugin, cache, '');
+
+    expect(readFileSync(join(cache, 'skills/weekly-digests/my-notes.md'), 'utf8')).toBe('mine');
+  });
+
   it('update keeps the persisted opt-out when the new package contains the disabled skill again', () => {
     const settings = join(fixture, 'settings.json');
     writeFileSync(settings, JSON.stringify({ MEMINDEX_SKILLS_DISABLED: 'mem-search' }));
