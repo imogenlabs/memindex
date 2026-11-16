@@ -531,6 +531,86 @@ describe('SettingsDefaultsManager', () => {
       });
     });
 
+    describe('note-writer conversation budget migration', () => {
+      const KEY = 'MEMINDEX_OBSERVER_MAX_CONVERSATION_CHARS';
+
+      it('seeds a fresh settings file with a 100000-character conversation budget', () => {
+        expect(SettingsDefaultsManager.loadFromFile(settingsPath, false)[KEY]).toBe('100000');
+        expect(JSON.parse(readFileSync(settingsPath, 'utf-8'))[KEY]).toBe('100000');
+      });
+
+      it('moves the old 400000-character default and persists the move', () => {
+        writeFileSync(settingsPath, JSON.stringify({ [KEY]: '400000', MEMINDEX_PROVIDER: 'openrouter' }));
+
+        expect(SettingsDefaultsManager.loadFromFile(settingsPath, false)[KEY]).toBe('100000');
+        expect(JSON.parse(readFileSync(settingsPath, 'utf-8'))).toEqual({
+          [KEY]: '100000', MEMINDEX_PROVIDER: 'openrouter',
+        });
+        expect(existsSync(join(tempDir, '.settings.json.observer-conversation-budget-migrated-v1'))).toBe(true);
+      });
+
+      it.each(['50000', '250000', '800000', 400000])('preserves a customised budget of %s', (value) => {
+        const raw = JSON.stringify({ [KEY]: value });
+        writeFileSync(settingsPath, raw);
+
+        expect(SettingsDefaultsManager.loadFromFile(settingsPath, false)[KEY]).toEqual(value as string);
+        expect(readFileSync(settingsPath, 'utf-8')).toBe(raw);
+      });
+
+      it.each([
+        ['after migrating the old default', { [KEY]: '400000' }],
+        ['after seeing a customised value', { [KEY]: '250000' }],
+        ['after seeing an unset value', {}],
+        ['after creating fresh settings', null],
+      ])('does not repeat the move %s', (_label, initial) => {
+        if (initial !== null) writeFileSync(settingsPath, JSON.stringify(initial));
+        SettingsDefaultsManager.loadFromFile(settingsPath, false);
+
+        writeFileSync(settingsPath, JSON.stringify({ [KEY]: '400000' }));
+
+        expect(SettingsDefaultsManager.loadFromFile(settingsPath, false)[KEY]).toBe('400000');
+        expect(JSON.parse(readFileSync(settingsPath, 'utf-8'))[KEY]).toBe('400000');
+      });
+
+      it('does not consume the move or write settings during a read-only load', () => {
+        const raw = JSON.stringify({ [KEY]: '400000' });
+        writeFileSync(settingsPath, raw);
+
+        expect(SettingsDefaultsManager.loadFromFile(settingsPath, false, { readOnly: true })[KEY]).toBe('100000');
+        expect(readFileSync(settingsPath, 'utf-8')).toBe(raw);
+        expect(readdirSync(tempDir)).toEqual(['settings.json']);
+
+        expect(SettingsDefaultsManager.loadFromFile(settingsPath, false)[KEY]).toBe('100000');
+        expect(JSON.parse(readFileSync(settingsPath, 'utf-8'))[KEY]).toBe('100000');
+      });
+
+      it('keeps the move separate for each settings file', () => {
+        SettingsDefaultsManager.loadFromFile(settingsPath, false);
+        const otherPath = join(tempDir, 'other-settings.json');
+        writeFileSync(otherPath, JSON.stringify({ [KEY]: '400000' }));
+
+        expect(SettingsDefaultsManager.loadFromFile(otherPath, false)[KEY]).toBe('100000');
+        expect(JSON.parse(readFileSync(otherPath, 'utf-8'))[KEY]).toBe('100000');
+      });
+
+      it('preserves nested settings and peer keys while moving the old default', () => {
+        writeFileSync(settingsPath, JSON.stringify({ env: { [KEY]: '400000' }, hooks: { SessionStart: [] } }));
+
+        expect(SettingsDefaultsManager.loadFromFile(settingsPath, false)[KEY]).toBe('100000');
+        expect(JSON.parse(readFileSync(settingsPath, 'utf-8'))).toEqual({
+          env: { [KEY]: '100000' }, hooks: { SessionStart: [] },
+        });
+      });
+
+      it('honors an environment override without persisting it over the migrated default', () => {
+        writeFileSync(settingsPath, JSON.stringify({ [KEY]: '400000' }));
+        process.env[KEY] = '200000';
+
+        expect(SettingsDefaultsManager.loadFromFile(settingsPath)[KEY]).toBe('200000');
+        expect(JSON.parse(readFileSync(settingsPath, 'utf-8'))[KEY]).toBe('100000');
+      });
+    });
+
     describe('redaction default migration', () => {
       const KEY = 'MEMINDEX_REDACT_ENABLED';
 

@@ -18,6 +18,7 @@ import { logger } from '../../utils/logger.js';
 import { findContextBlockRange } from '../../utils/context-injection.js';
 import { readJsonFileWithBom } from '../../shared/atomic-json.js';
 import { devSourceFromCwdEnabled, paths } from '../../shared/paths.js';
+import { disabledBundledSkills } from '../../shared/bundled-skills.js';
 import { buildSpawnSyncInvocation, type SpawnSyncInvocation } from '../../shared/spawn.js';
 
 const CODEX_DIR = path.join(homedir(), '.codex');
@@ -94,7 +95,11 @@ function findAncestorWithCodexMarketplace(start: string): string | null {
 }
 
 function missingMarketplaceFiles(root: string): string[] {
-  return REQUIRED_MARKETPLACE_FILES.filter((entry) => !existsSync(path.join(root, entry)));
+  const disabled = disabledBundledSkills();
+  return REQUIRED_MARKETPLACE_FILES.filter((entry) => {
+    if (entry === path.join('plugin', 'skills', 'mem-search', 'SKILL.md') && disabled.has('mem-search')) return false;
+    return !existsSync(path.join(root, entry));
+  });
 }
 
 function assertCodexMarketplaceRoot(root: string): string {

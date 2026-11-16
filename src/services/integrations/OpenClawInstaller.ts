@@ -13,6 +13,7 @@ import { getWorkerPort } from '../../shared/worker-utils.js';
 import { removeTree } from '../../shared/safe-remove.js';
 import { devSourceFromCwdEnabled } from '../../shared/paths.js';
 import { writeFileAtomic } from '../../shared/atomic-json.js';
+import { copyBundledFiles } from '../../shared/bundled-skills.js';
 
 export function getOpenClawConfigDirectory(): string {
   return path.join(homedir(), '.openclaw');
@@ -199,7 +200,7 @@ function copyPluginFilesAndRegister(
 
   if (skillsDirectory) {
     const destinationSkills = path.join(extensionDirectory, 'skills');
-    cpSync(skillsDirectory, destinationSkills, { recursive: true, force: true });
+    copyBundledFiles(skillsDirectory, destinationSkills);
     console.log(`  Skills copied to: ${destinationSkills}`);
   }
 

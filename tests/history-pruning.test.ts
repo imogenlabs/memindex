@@ -251,6 +251,12 @@ describe('observer requests across a long generation', () => {
   }
 
   it('preserves every previously sent wire message beyond the old pruning horizon, including a summary', async () => {
+    spies[1].mockImplementation(() => ({
+      ...SettingsDefaultsManager.getAllDefaults(),
+      MEMINDEX_TIER_ROUTING_ENABLED: 'false',
+      MEMINDEX_OBSERVER_CONTEXT_WINDOW: '200000',
+      MEMINDEX_OBSERVER_MAX_CONVERSATION_CHARS: '400000',
+    }));
     const session = makeSession();
     const queue = makeQueue(session, [
       ...messages(40),
@@ -279,7 +285,7 @@ describe('observer requests across a long generation', () => {
     const queue = makeQueue(session, messages(TURNS));
     const provider = new RecordingProvider({} as never, queue as never);
     let generations = 0;
-    while (queue.pending.length > 0 && generations < 10) {
+    while (queue.pending.length > 0 && generations < TURNS) {
       session.abortController = new AbortController();
       session.abortReason = null;
       await provider.startSession(session);
@@ -289,7 +295,7 @@ describe('observer requests across a long generation', () => {
     expect(queue.pending).toHaveLength(0);
     expect(provider.requests).toHaveLength(TURNS);
     expect(generations).toBeGreaterThan(1);
-    expect(Math.max(...provider.requestChars)).toBeLessThan(410_000);
+    expect(Math.max(...provider.requestChars)).toBeLessThan(110_000);
     expect(new Set(provider.requests.map(request => request.generationId)).size).toBe(generations);
     for (let i = 1; i < provider.requests.length; i++) {
       const previous = provider.requests[i - 1];

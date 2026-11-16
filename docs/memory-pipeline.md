@@ -527,7 +527,7 @@ Explicit notes (`POST /api/memory/save` and the `save_memory` tool) are stored t
 
 | Key | Default | Effect |
 |---|---|---|
-| `MEMINDEX_OBSERVER_MAX_CONVERSATION_CHARS` | `400000` | Generation size budget in characters (4.5.7). A value that is not a positive integer uses 400000. |
+| `MEMINDEX_OBSERVER_MAX_CONVERSATION_CHARS` | `100000` | Generation size budget in characters (4.5.7). Existing settings still on the old `400000` default move to `100000` once; customised values stay unchanged. A value that is not a positive integer uses the fallback of 400000. |
 | `MEMINDEX_OBSERVER_CONTEXT_WINDOW` | empty | Observer context window in tokens. Empty resolves it: Claude 200000 (1000000 for a model ending in `[1m]`), a Gemini map, the OpenRouter catalogue for openrouter.ai, else 131072. Values below 8192 become 8192. |
 | `MEMINDEX_OBSERVER_MAX_OUTPUT_TOKENS` | `4096` | Output-token cap on every HTTP observer request (OpenRouter, custom endpoint, Gemini). Accepted range 256 to 1000000; other values use 4096. Read on each request. |
 | `MEMINDEX_FIELD_OPTIMIZE_TIMEOUT_MS` | `180000` | Deadline of one condense pass (4.5.8). Accepted range 500 to 300000 milliseconds. The environment variable wins over the settings file. |

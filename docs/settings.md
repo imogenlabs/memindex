@@ -156,7 +156,7 @@ The route rejects a changed value with an error in these cases:
 ## 6. Data and storage settings
 
 **Synopsis**: These keys set the data directory, the log level, the Python version for Chroma, the mode and retention.
-**Syntax**: `MEMINDEX_DATA_DIR`, `MEMINDEX_LOG_LEVEL`, `MEMINDEX_PYTHON_VERSION`, `MEMINDEX_MODE`, `MEMINDEX_HOSTING_OFFER`, `MEMINDEX_TOOL_USES_RETENTION_DAYS`.
+**Syntax**: `MEMINDEX_DATA_DIR`, `MEMINDEX_LOG_LEVEL`, `MEMINDEX_PYTHON_VERSION`, `MEMINDEX_MODE`, `MEMINDEX_HOSTING_OFFER`, `MEMINDEX_SKILLS_DISABLED`, `MEMINDEX_TOOL_USES_RETENTION_DAYS`.
 
 | Name | Type | Required | Default | Constraints |
 |---|---|---|---|---|
@@ -165,10 +165,12 @@ The route rejects a changed value with an error in these cases:
 | `MEMINDEX_PYTHON_VERSION` | string | No | `3.13` | Form `3.X` or `3.XX`. The environment wins. MemIndex passes it as `--python` to `uvx` when it starts the Chroma server. |
 | `MEMINDEX_MODE` | string | No | `code` | A mode id. The file `plugin/modes/<id>.json` MUST exist. Overrides can chain, for example `code--chill--ko`. Each override loads from the same parent (`code--chill.json`, then `code--ko.json`) and applies left to right. A missing override keeps the parent mode. |
 | `MEMINDEX_HOSTING_OFFER` | boolean | No | `true` | The installer and the start of each session show a one-line hosting offer. Users on the hosted service do not see it at session start. The values `1`, `true`, `yes` and `on` (any case) mean on. Any other value means off. |
+| `MEMINDEX_SKILLS_DISABLED` | list | No | empty | Comma-separated names of bundled skills to leave out, for example `weekly-digests,timeline-report`. Names are folder names under `plugin/skills` or an integration's `skills` folder, without a namespace prefix. Whitespace is trimmed; unknown names and invalid names are ignored. Applies during install, repair and update. |
 | `MEMINDEX_LOG_RETENTION_DAYS` | number | No | `30` | Removes daily logs older than this many UTC days at worker startup and once a day. Recently modified files and today’s and yesterday’s logs are kept. `0` or an invalid value keeps logs forever. |
 | `MEMINDEX_TOOL_USES_RETENTION_DAYS` | number | No | `0` | `0` keeps `tool_uses` rows forever. A positive integer deletes `tool_uses` rows older than that many days when the worker starts. Only rows linked to an existing observation are deleted. An invalid value keeps rows forever. |
 
 **Behavior of `MEMINDEX_MODE`**: the mode `code` has these observation types: `bugfix`, `feature`, `refactor`, `change`, `discovery`, `decision`, `security_alert`, `security_note`, `sensitive`. It has these concepts: `how-it-works`, `why-it-exists`, `what-changed`, `problem-solution`, `gotcha`, `pattern`, `trade-off`.
+**Behavior of `MEMINDEX_SKILLS_DISABLED`**: set `"MEMINDEX_SKILLS_DISABLED": "weekly-digests,timeline-report"` in the settings file, then run `npx memindex repair` to apply the choice to an existing installation. Install and update apply the saved list too. To restore a skill, remove its name from the list and run repair again. An empty list installs every bundled skill. User-created skills with other names stay untouched; if a disabled skill was edited locally, move that copy before running repair. This setting does not turn off hooks or memory capture. Restart your agent session to refresh its skill list.
 **Side effects**: the retention purge deletes rows from the database file.
 **WARNING**: A retention purge cannot be undone. Back up `memindex.db` before you set `MEMINDEX_TOOL_USES_RETENTION_DAYS` above `0`.
 **Related**: [how-it-works.md](how-it-works.md).
@@ -265,7 +267,7 @@ Presets (id, base URL, default model): `nvidia-nim` (`https://integrate.api.nvid
 | `MEMINDEX_LLM_TIMEOUT_MS` | number | No | `180000` | Whole milliseconds from 500 to 300000. Per-attempt deadline for requests that are not streamed. |
 | `MEMINDEX_LLM_STREAM_IDLE_TIMEOUT_MS` | number | No | `90000` | 1000 to 300000. Another value gives the default. A streamed request also has a 300-second cap. Restart the worker after a change. |
 | `MEMINDEX_FIELD_OPTIMIZE_TIMEOUT_MS` | number | No | `180000` | Deadline for condensing an oversized tool field. On a timeout the worker truncates the field. |
-| `MEMINDEX_OBSERVER_MAX_CONVERSATION_CHARS` | number | No | `400000` | A positive integer. The worker ends an observer conversation that grows past it and starts a new one. When the context window is known and smaller, the limit drops to half the window times 4 characters. |
+| `MEMINDEX_OBSERVER_MAX_CONVERSATION_CHARS` | number | No | `100000` | A positive integer. The worker ends an observer conversation that grows past it and starts a new one. When the context window is known and smaller, the limit drops to half the window times 4 characters. Existing settings still on the old `400000` default move to `100000` once; customised values stay unchanged. The move is recorded beside the settings file, so choosing `400000` afterwards keeps that value. |
 | `MEMINDEX_OBSERVER_CONTEXT_WINDOW` | number | No | empty (automatic) | Tokens. A whole number of at least 8192 over HTTP. Automatic means: the OpenRouter catalogue (3-second fetch, 1-hour cache), 1,048,576 for Gemini, 200,000 for Claude (1,000,000 for a `[1m]` model) and 131,072 otherwise. |
 | `MEMINDEX_OBSERVER_MAX_OUTPUT_TOKENS` | number | No | `4096` | 256 to 1,000,000. Applies to HTTP observer requests (OpenRouter, OpenAI-compatible, Gemini). Read on each request. |
 

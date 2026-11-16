@@ -194,6 +194,7 @@ export interface WorkerDependencyFacts {
   treeSitterUsable: boolean | null;
   dataDir: string;
   dataDirWritable: boolean;
+  workerReachable: boolean;
   reportedByWorker: DependencyStatus[] | null;
 }
 
@@ -223,7 +224,9 @@ export function judgeWorkerDependencies(facts: WorkerDependencyFacts): CheckResu
   else problems.push(`the data folder ${facts.dataDir} is missing or not writable`);
 
   if (facts.reportedByWorker === null) {
-    parts.push('worker is not running, so its own report is unavailable');
+    parts.push(facts.workerReachable
+      ? 'the worker responded, but its own report is unavailable'
+      : 'worker is not running, so its own report is unavailable');
   } else if (facts.reportedByWorker.length === 0) {
     parts.push('the worker reports nothing wrong');
   } else {
