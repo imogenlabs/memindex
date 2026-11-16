@@ -512,10 +512,10 @@ export class DataRoutes extends BaseRouteHandler {
 
     const store = this.dbManager.getSessionStore();
     const sessionRow = store.db.prepare(`
-      SELECT id, memory_session_id
+      SELECT id, memory_session_id, project
       FROM sdk_sessions
       WHERE content_session_id = ? AND COALESCE(platform_source, 'claude') = ?
-    `).get(contentSessionId, platformSource) as { id: number; memory_session_id: string | null } | undefined;
+    `).get(contentSessionId, platformSource) as { id: number; memory_session_id: string | null; project: string } | undefined;
 
     if (!sessionRow) {
       this.notFound(res, `Session ${platformSource}/${contentSessionId} not found`);
@@ -576,6 +576,11 @@ export class DataRoutes extends BaseRouteHandler {
 
     const deletedCounts = { observations: 0, summaries: 0, prompts: 0, toolUses: 0 };
     store.db.transaction(() => {
+      store.db.prepare(`
+        INSERT INTO deleted_sessions (content_session_id, platform_source, memory_session_id, project, deleted_at_epoch, reason)
+        VALUES (?, ?, ?, ?, ?, 'user')
+        ON CONFLICT(platform_source, content_session_id) DO NOTHING
+      `).run(contentSessionId, platformSource, sessionRow.memory_session_id, sessionRow.project, Date.now());
       for (const row of childRows) {
         this.commitRowDelete(cloudSync, store, row.kind, row.table, row.id);
         if (row.kind === 'observation') deletedCounts.observations++;

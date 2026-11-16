@@ -46,6 +46,7 @@ import {
   type WorkStateEntry,
   type WorkStateFields,
 } from './work-state.js';
+import { createDeletedSessionsSchema, isSessionDeleted } from './deleted-sessions.js';
 import { createBranchColumn, createPinsSchema } from './branch-memory.js';
 import { SettingsDefaultsManager, type SettingsDefaults } from '../../shared/SettingsDefaultsManager.js';
 import {
@@ -267,6 +268,7 @@ export class SessionStore {
     this.ensureMergedIntoProjectCoveringIndexes();
     this.ensureNativePromptIdentity();
     this.migrateBranchSchema();
+    this.migrateDeletedSessionsSchema();
   }
 
   private ensureNativePromptIdentity(): void {
@@ -1837,7 +1839,16 @@ export class SessionStore {
       } finally {
         insertVersion.finalize();
       }
-      if (readSchemaWriterStamp(this.db) < LATEST_SCHEMA_VERSION) this.db.run(`PRAGMA user_version = ${LATEST_SCHEMA_VERSION}`);
+      if (readSchemaWriterStamp(this.db) < 68) this.db.run('PRAGMA user_version = 68');
+    }).immediate();
+  }
+
+  private migrateDeletedSessionsSchema(): void {
+    this.db.transaction(() => {
+      createDeletedSessionsSchema(this.db);
+      this.db.prepare('INSERT OR IGNORE INTO schema_versions (version, applied_at) VALUES (?, ?)')
+        .run(69, new Date().toISOString());
+      if (readSchemaWriterStamp(this.db) < 69) this.db.run('PRAGMA user_version = 69');
     }).immediate();
   }
 
@@ -3066,6 +3077,16 @@ export class SessionStore {
     return result?.prompt_text ?? null;
   }
 
+  isSessionDeleted(contentSessionId: string | null, platformSource?: string, memorySessionId?: string | null): boolean {
+    return isSessionDeleted(this.db, contentSessionId, platformSource, memorySessionId);
+  }
+
+  restoreDeletedSession(contentSessionId: string, platformSource?: string): boolean {
+    return this.db.prepare('DELETE FROM deleted_sessions WHERE content_session_id = ? AND platform_source = ?')
+      .run(contentSessionId, normalizePlatformSource(platformSource)).changes > 0;
+  }
+
+  /** Returns 0 when the session was explicitly deleted. */
   createSDKSession(
     contentSessionId: string,
     project: string,
@@ -3076,6 +3097,7 @@ export class SessionStore {
     const now = new Date();
     const nowEpoch = now.getTime();
     const normalizedPlatformSource = platformSource ? normalizePlatformSource(platformSource) : DEFAULT_PLATFORM_SOURCE;
+    if (this.isSessionDeleted(contentSessionId, normalizedPlatformSource)) return 0;
     const storedUserPrompt = normalizeStoredPromptText(userPrompt);
     if (customTitle) {
       this.validateSetTitleMutation(contentSessionId, normalizedPlatformSource, customTitle);
@@ -3946,6 +3968,9 @@ export class SessionStore {
     status: string;
   }): { imported: boolean; id: number } {
     const normalizedPlatformSource = normalizePlatformSource(session.platform_source);
+    if (this.isSessionDeleted(session.content_session_id, normalizedPlatformSource, session.memory_session_id)) {
+      return { imported: false, id: 0 };
+    }
     const existing = this.db.prepare(
       `SELECT id FROM sdk_sessions
        WHERE platform_source = ? AND content_session_id = ?`
@@ -4011,6 +4036,8 @@ export class SessionStore {
       });
       return { imported: false, id: 0 };
     }
+
+    if (this.isSessionDeleted(null, undefined, summary.memory_session_id)) return { imported: false, id: 0 };
 
     const existing = this.db.prepare(
       `SELECT id FROM session_summaries WHERE memory_session_id = ?
@@ -4085,6 +4112,8 @@ export class SessionStore {
       });
       return { imported: false, id: 0 };
     }
+
+    if (this.isSessionDeleted(null, undefined, obs.memory_session_id)) return { imported: false, id: 0 };
 
     const existing = this.db.prepare(`
       SELECT id FROM observations
@@ -4187,6 +4216,11 @@ export class SessionStore {
         normalizedPlatformSource
       );
     }
+
+    const sessionPlatform = sessionDbId === null ? normalizedPlatformSource :
+      (this.db.prepare('SELECT platform_source FROM sdk_sessions WHERE id = ?')
+        .get(sessionDbId) as { platform_source: string }).platform_source;
+    if (this.isSessionDeleted(prompt.content_session_id, sessionPlatform)) return { imported: false, id: 0 };
 
     const existing = this.db.prepare(`
       SELECT id FROM user_prompts

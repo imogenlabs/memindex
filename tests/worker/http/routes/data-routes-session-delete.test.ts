@@ -6,6 +6,8 @@ import { join } from 'path';
 import type { Request, Response } from 'express';
 import { SessionStore } from '../../../../src/services/sqlite/SessionStore.js';
 import { CloudSync } from '../../../../src/services/sync/CloudSync.js';
+import { MemoryRowImporter } from '../../../../src/services/import/row-importer.js';
+import { SyncApply, type SyncOp } from '../../../../src/services/sync/SyncApply.js';
 import { DataRoutes } from '../../../../src/services/worker/http/routes/DataRoutes.js';
 
 function seedSession(db: Database, contentSessionId: string, memorySessionId: string, project: string, platformSource = 'claude') {
@@ -83,7 +85,7 @@ describe('DELETE /api/sessions/:platformSource/:contentSessionId', () => {
 
   beforeEach(() => {
     tempDir = mkdtempSync(join(tmpdir(), 'memindex-session-delete-'));
-    db = new Database(':memory:');
+    db = new Database(join(tempDir, 'memory.db'));
     store = new SessionStore(db);
     activeSessionIds = new Set();
     sync = new CloudSync(db, {
@@ -126,6 +128,111 @@ describe('DELETE /api/sessions/:platformSource/:contentSessionId', () => {
     expect(broadcasts).toEqual([{ type: 'session_deleted', platformSource: 'claude', contentSessionId: 'content-del' }]);
   });
 
+  it('keeps a deleted session deleted on replay after reopening the store', () => {
+    seedSession(db, 'content-del', 'memory-del', 'proj-del');
+    setup(null);
+    expect(callDelete('claude', 'content-del').status).toBe(200);
+
+    store.close();
+    db = new Database(join(tempDir, 'memory.db'));
+    store = new SessionStore(db);
+    expect(store.createSDKSession('content-del', 'proj-del', 'replayed prompt', 'old title')).toBe(0);
+    expect(count(db, 'sdk_sessions')).toBe(0);
+    expect(count(db, 'sync_outbox')).toBe(0);
+    expect(store.createSDKSession('content-del', 'proj-del', 'other platform', undefined, 'codex')).toBeGreaterThan(0);
+  });
+
+  it('skips deleted sessions and their imported children including stub parents', () => {
+    seedSession(db, 'content-del', 'memory-del', 'proj-del');
+    setup(null);
+    expect(callDelete('claude', 'content-del').status).toBe(200);
+    const session = {
+      content_session_id: 'content-del', memory_session_id: 'memory-del', project: 'proj-del',
+      user_prompt: 'old prompt', started_at: '2026-07-20T00:00:00.000Z', started_at_epoch: 1752969600000,
+      completed_at: null, completed_at_epoch: null, status: 'completed',
+    };
+    expect(store.importSdkSession(session)).toEqual({ imported: false, id: 0 });
+    for (const withSession of [true, false]) {
+      const importer = new MemoryRowImporter(store, [session]);
+      if (withSession) importer.importSessions([session]);
+      importer.importObservations([{
+        memory_session_id: 'memory-del', project: 'proj-del', type: 'discovery', title: 'replayed',
+        created_at: session.started_at, created_at_epoch: session.started_at_epoch,
+      }]);
+      importer.importSummaries([{
+        memory_session_id: 'memory-del', project: 'proj-del', request: 'replayed',
+        created_at: session.started_at, created_at_epoch: session.started_at_epoch,
+      }]);
+      importer.importPrompts([{
+        content_session_id: 'content-del', prompt_number: 2, prompt_text: 'replayed',
+        created_at: session.started_at, created_at_epoch: session.started_at_epoch,
+      }]);
+      expect(importer.rejectedCounts()).toEqual({ sessionsRejected: 0, summariesRejected: 0, observationsRejected: 0, promptsRejected: 0 });
+      expect(importer.stats.observationsSkipped).toBe(1);
+      expect(importer.stats.summariesSkipped).toBe(1);
+      expect(importer.stats.promptsSkipped).toBe(1);
+      expect(importer.stubSessionsCreated).toBe(0);
+    }
+    for (const table of ['sdk_sessions', 'observations', 'session_summaries', 'user_prompts']) expect(count(db, table)).toBe(0);
+  });
+
+  it('keeps platform identity on skipped imports and allows the other platform', () => {
+    seedSession(db, 'shared-id', 'memory-codex', 'proj', 'codex');
+    setup(null);
+    expect(callDelete('codex', 'shared-id').status).toBe(200);
+    const importer = new MemoryRowImporter(store);
+    importer.importSessions([{
+      content_session_id: 'shared-id', memory_session_id: 'memory-codex', project: 'proj', platform_source: 'codex',
+      started_at: '2026-07-20T00:00:00.000Z', started_at_epoch: 1752969600000,
+    }]);
+    importer.importPrompts([{
+      content_session_id: 'shared-id', prompt_number: 2, prompt_text: 'deleted codex prompt',
+      created_at: '2026-07-20T00:00:00.000Z', created_at_epoch: 1752969600000,
+    }]);
+    expect(importer.stats.promptsSkipped).toBe(1);
+    expect(count(db, 'user_prompts')).toBe(0);
+    const id = store.createSDKSession('shared-id', 'proj', 'claude prompt');
+    expect(id).toBeGreaterThan(0);
+    expect(store.importUserPrompt({
+      content_session_id: 'shared-id', session_db_id: id, prompt_number: 1, prompt_text: 'allowed',
+      created_at: '2026-07-20T00:00:00.000Z', created_at_epoch: 1752969600000,
+    }).imported).toBe(true);
+  });
+
+  it('skips both sync stub paths and memory-only children after session deletion', () => {
+    seedSession(db, 'content-del', 'memory-del', 'proj-del');
+    setup(null);
+    expect(callDelete('claude', 'content-del').status).toBe(200);
+    const apply = new SyncApply(db, { deviceId: 'this-device' });
+    const bodies: Array<[SyncOp['kind'], Record<string, unknown>]> = [
+      ['observation', { memory_session_id: 'memory-del', type: 'discovery', title: 'replayed' }],
+      ['summary', { memory_session_id: 'memory-del', request: 'replayed' }],
+      ['prompt', { content_session_id: 'content-del', memory_session_id: 'memory-del', prompt_number: 2, prompt_text: 'replayed' }],
+      ['prompt', { content_session_id: 'content-del', prompt_number: 3, prompt_text: 'replayed without memory id' }],
+    ];
+    const ops = bodies.map(([kind, body], index): SyncOp => ({
+      seq: String(index + 1), kind, origin_device: 'other-device', origin_id: String(index + 1), rev: '1',
+      server_ts: 1752969600000,
+      body: JSON.stringify({ project: 'proj-del', created_at_epoch: 1752969600000, ...body }),
+    }));
+    const result = apply.applyOps(ops, { epoch: 'delete-replay' });
+    expect(result).toMatchObject({ applied: 0, skippedStale: 4, quarantined: 0, cursor: '4' });
+    for (const table of ['sdk_sessions', 'observations', 'session_summaries', 'user_prompts']) expect(count(db, table)).toBe(0);
+  });
+
+  it('allows recreation only after an explicit session restore', () => {
+    seedSession(db, 'content-del', 'memory-del', 'proj-del');
+    setup(null);
+    expect(callDelete('claude', 'content-del').status).toBe(200);
+    expect(store.isSessionDeleted('content-del', 'claude')).toBe(true);
+    expect(store.restoreDeletedSession('content-del', 'codex')).toBe(false);
+    expect(store.createSDKSession('content-del', 'proj-del', 'replay')).toBe(0);
+    expect(store.restoreDeletedSession('content-del', 'claude')).toBe(true);
+    expect(store.isSessionDeleted('content-del', 'claude')).toBe(false);
+    expect(store.isSessionDeleted(null, undefined, 'memory-del')).toBe(false);
+    expect(store.createSDKSession('content-del', 'proj-del', 'deliberate restore')).toBeGreaterThan(0);
+  });
+
   it('identifies a session by platform and content id: the same id under another platform is untouched', () => {
     seedSession(db, 'shared-id', 'memory-claude', 'proj', 'claude');
     seedSession(db, 'shared-id', 'memory-codex', 'proj', 'codex');
@@ -157,6 +264,7 @@ describe('DELETE /api/sessions/:platformSource/:contentSessionId', () => {
     expect(count(db, 'observations')).toBe(2);
     expect(count(db, 'sdk_sessions')).toBe(1);
     expect(count(db, 'sync_content_outbox')).toBe(0);
+    expect(count(db, 'deleted_sessions')).toBe(0);
     expect(broadcasts).toEqual([]);
   });
 
@@ -190,6 +298,7 @@ describe('DELETE /api/sessions/:platformSource/:contentSessionId', () => {
       expect(count(db, table)).toBe(1);
     }
     expect(count(db, 'sync_content_outbox')).toBe(0);
+    expect(count(db, 'deleted_sessions')).toBe(0);
     expect(broadcasts).toEqual([]);
   });
 

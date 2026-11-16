@@ -656,6 +656,10 @@ export class SessionRoutes extends BaseRouteHandler {
     const store = this.dbManager.getSessionStore();
 
     const sessionDbId = store.createSDKSession(contentSessionId, project, prompt, customTitle, platformSource);
+    if (sessionDbId === 0) {
+      res.json({ sessionDbId, skipped: true, reason: 'session_deleted' });
+      return;
+    }
 
     if (checkoutCwd.trim() && isProjectKeySource(projectKeySource)) {
       store.setSessionCwd(sessionDbId, checkoutCwd, projectKeySource);
