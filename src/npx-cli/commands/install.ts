@@ -8,6 +8,7 @@ import { captureCliEvent } from '../../services/telemetry/cli-telemetry.js';
 import { buildSpawnSyncInvocation, lookupWindowsCommand, spawnHidden } from '../../shared/spawn.js';
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { readProjectAttribution, replaceOwnedFiles } from '../../shared/owned-file-install.js';
+import { copyBundledFiles, syncBundledSkills } from '../../shared/bundled-skills.js';
 import { homedir } from 'os';
 import { dirname, join } from 'path';
 import { SettingsDefaultsManager, type SettingsDefaults } from '../../shared/SettingsDefaultsManager.js';
@@ -866,7 +867,7 @@ async function promptForIDESelection(): Promise<string[]> {
   return selected;
 }
 
-function copyPluginToMarketplace(): void {
+export function copyPluginToMarketplace(): void {
   const marketplaceDir = marketplaceDirectory();
   const packageRoot = npmPackageRootDirectory();
 
@@ -890,6 +891,11 @@ function copyPluginToMarketplace(): void {
     const sourcePath = join(packageRoot, entry);
     const destPath = join(marketplaceDir, entry);
     if (!existsSync(sourcePath)) continue;
+
+    if (entry === 'plugin' || entry === 'integrations') {
+      copyBundledFiles(sourcePath, destPath, getSetting('MEMINDEX_SKILLS_DISABLED'));
+      continue;
+    }
 
     if (existsSync(destPath)) {
       removeTree(destPath, marketplaceDir);
@@ -933,13 +939,12 @@ export function writeTrimmedMarketplacePackageJson(packageRoot: string, marketpl
   writeFileSync(join(marketplaceDir, 'package.json'), `${JSON.stringify(pkg, null, 2)}\n`);
 }
 
-async function copyPluginToCache(version: string): Promise<void> {
+export async function copyPluginToCache(version: string): Promise<void> {
   const sourcePluginDirectory = npmPackagePluginDirectory();
   const cachePath = pluginCacheDirectory(version);
 
-  removeTree(cachePath, dirname(cachePath));
   ensureDirectoryExists(cachePath);
-  cpSync(sourcePluginDirectory, cachePath, { recursive: true, force: true });
+  copyBundledFiles(sourcePluginDirectory, cachePath, getSetting('MEMINDEX_SKILLS_DISABLED'));
   configureWindowsHooks(cachePath);
 
   try {
@@ -2107,6 +2112,7 @@ async function runRepairCommandInner(summary: InstallSummary): Promise<void> {
           message('Cache missing — repopulating from npm package…');
           await copyPluginToCache(version);
         }
+        syncBundledSkills(npmPackagePluginDirectory(), cacheDir, getSetting('MEMINDEX_SKILLS_DISABLED'));
         if (process.platform === 'win32') {
           // Existing caches need the new launcher too; repair usually skips copying them.
           cpSync(join(npmPackagePluginDirectory(), 'scripts/windows-hook-launcher.cjs'),

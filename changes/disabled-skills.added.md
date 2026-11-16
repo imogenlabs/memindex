@@ -1,0 +1,1 @@
+Choose which bundled skills to install with `MEMINDEX_SKILLS_DISABLED`, a comma-separated list of skill names. Install, repair and update keep the choice; remove a name and run repair to restore that skill.
