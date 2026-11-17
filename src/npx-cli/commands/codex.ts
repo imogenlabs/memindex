@@ -11,11 +11,10 @@ const TRUST_COMMAND = 'npx memindex codex trust-hooks';
 
 export function codexHookTrustCheck(result: CodexHookTrustResult): CheckResult {
   const base = { name: 'Codex hooks', required: false };
-  if (result.status === 'missing') {
-    return { ...base, status: 'ok', detail: 'skipped — Codex is not installed' };
-  }
-  if (result.status === 'unavailable') {
-    return { ...base, status: 'warn', detail: `could not be checked: ${result.reason}` };
+  if (result.status !== 'checked') {
+    return result.status === 'missing'
+      ? { ...base, status: 'ok', detail: 'skipped — Codex is not installed' }
+      : { ...base, status: 'warn', detail: `could not be checked: ${result.reason}` };
   }
   const pending = result.hooks.filter(needsCodexHookTrust);
   if (pending.length > 0) {
