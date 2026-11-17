@@ -1,0 +1,1 @@
+Fixed search by meaning staying off after an install or update because the worker started from a folder without its libraries. Worker launchers now prefer an installed folder with the libraries present. Notes waiting for search by meaning are picked up on the next indexing pass, and `npx memindex doctor` checks the running worker and explains when a restart is needed.

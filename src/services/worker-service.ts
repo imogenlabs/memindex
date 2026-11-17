@@ -34,6 +34,7 @@ import { getAuthMethodDescription } from '../shared/EnvManager.js';
 import { logger } from '../utils/logger.js';
 import { ChromaMcpManager } from './sync/ChromaMcpManager.js';
 import { ChromaSync } from './sync/ChromaSync.js';
+import { getMeaningSearchStatus } from './sync/native-vector/embedder.js';
 import { openConfiguredSqliteDatabase, SchemaNewerThanBinaryError } from './sqlite/connection.js';
 import { configureSupervisorSignalHandlers, getSupervisor, startSupervisor } from '../supervisor/index.js';
 import { sanitizeEnv } from '../supervisor/env-sanitizer.js';
@@ -349,6 +350,7 @@ export class WorkerService implements WorkerRef {
       getNotesPaused: () => !isObserverEnabled(SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH)),
       getMcpReady: () => this.mcpReady,
       getDependencyHealth: () => snapshotDependencyHealth(),
+      getMeaningSearchStatus,
       getChromaCrashState: () => this.chromaMcpManager
         ? { ...this.chromaMcpManager.getCrashState(), collectionDrop: ChromaSync.getLastCollectionDrop() }
         : undefined,
@@ -1236,7 +1238,7 @@ export class WorkerService implements WorkerRef {
 }
 
 export async function ensureWorkerStarted(port: number): Promise<WorkerStartResult> {
-  return ensureWorkerStartedShared(port, __filename);
+  return ensureWorkerStartedShared(port, resolveWorkerScriptPath() ?? __filename);
 }
 
 export type ParsedWorkerCommand = {

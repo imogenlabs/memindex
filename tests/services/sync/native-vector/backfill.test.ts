@@ -18,14 +18,17 @@ const fixture = String.raw`
   store.updateMemorySessionId(session, 'observer');
   const topics = ['database lock', 'viewer theme', 'csv export', 'oauth login', 'tree sitter parsing'];
   const ids = [];
+  let firstObservation;
   for (let i = 0; i < 230; i++) {
     const topic = topics[i % topics.length];
-    ids.push(store.storeObservation('observer', 'p', {
+    const observation = {
       type: 'discovery', title: topic + ' ' + i, subtitle: null,
       narrative: 'Investigated ' + topic + ' problem number ' + i,
       facts: ['fact about ' + topic, 'second fact about ' + topic + ' ' + i],
       concepts: [], files_read: [], files_modified: [],
-    }, 1).id);
+    };
+    firstObservation ??= observation;
+    ids.push(store.storeObservation('observer', 'p', observation, 1).id);
   }
 
   const chunkQueries = [];
@@ -43,9 +46,12 @@ const fixture = String.raw`
   const countDocs = () => manager.callTool('chroma_get_collection_count', { collection_name: sync.getCollectionName() });
 
   setExtractorForTesting(null);
+  await sync.syncObservation(ids[0], 'observer', 'p', firstObservation, 1, Date.now());
+  const pendingAfterLiveWrite = ChromaSyncState.getPending('p', 'observations');
   const noModel = await sync.ensureBackfilled('p', store);
   const docsWithoutModel = await countDocs();
   const watermarkWithoutModel = ChromaSyncState.get('p').observations;
+  const pendingWithoutModel = ChromaSyncState.getPending('p', 'observations');
 
   let budget = 150;
   const flaky = fakeExtractor();
@@ -63,6 +69,7 @@ const fixture = String.raw`
   setExtractorForTesting(healthy);
   const second = await sync.ensureBackfilled('p', store);
   const afterSecond = await countDocs();
+  const pendingAfterRecovery = ChromaSyncState.getPending('p', 'observations');
 
   const beforeReady = await sync.queryChroma('tree sitter parsing', 5);
   const swept = await ChromaSync.backfillAllProjects(store);
@@ -75,6 +82,7 @@ const fixture = String.raw`
   const wanted = hit.metadatas.map((meta) => meta.title);
   console.log(JSON.stringify({
     noModel, docsWithoutModel, watermarkWithoutModel, first, second, afterFirst, afterSecond, watermarkAfterFirst,
+    pendingAfterLiveWrite, pendingWithoutModel, pendingAfterRecovery, firstId: ids[0],
     finalWatermark: ChromaSyncState.get('p').observations, lastId: ids[ids.length - 1],
     chunkQueries: chunkQueries.length, largestChunk: Math.max(...chunkQueries),
     largestModelBatch: Math.max(...healthy.batchSizes, ...flaky.batchSizes),
@@ -106,11 +114,14 @@ describe('moving existing notes into the built-in search', () => {
       expect(result.noModel).toBe('write_failures');
       expect(result.docsWithoutModel).toBe(0);
       expect(result.watermarkWithoutModel).toBe(0);
+      expect(result.pendingAfterLiveWrite).toEqual([result.firstId]);
+      expect(result.pendingWithoutModel.length).toBeGreaterThan(0);
       expect(result.first).not.toBe('completed');
       expect(result.afterFirst).toBeGreaterThan(0);
       expect(result.afterFirst).toBeLessThan(690);
       expect(result.second).toBe('completed');
       expect(result.afterSecond).toBe(690);
+      expect(result.pendingAfterRecovery).toEqual([]);
       expect(result.finalWatermark).toBe(result.lastId);
       expect(result.watermarkAfterFirst).toBeLessThan(result.lastId);
       expect(result.chunkQueries).toBeGreaterThanOrEqual(3);

@@ -1,5 +1,4 @@
 import { existsSync, readFileSync } from 'fs';
-import { createRequire } from 'module';
 import { join } from 'path';
 import { styleText } from 'node:util';
 import { IS_WINDOWS, marketplaceDirectory, readPluginVersion } from '../utils/paths.js';
@@ -19,6 +18,7 @@ import type { DependencyStatus } from '../../shared/dependency-health.js';
 import { gatherNoteWriterFacts, isWritableDirectory, judgeNoteWriter, judgeWorkerDependencies } from './doctor-note-writer.js';
 import { checkCodexHookTrust } from '../../services/integrations/CodexHookTrust.js';
 import { codexHookTrustCheck } from './codex.js';
+import { builtInSearchCheck, readMeaningSearchStatus, runningMeaningSearchCheck, type WorkerMeaningSearchStatus } from './doctor-search.js';
 
 type CheckStatus = 'ok' | 'warn' | 'fail';
 
@@ -75,6 +75,7 @@ export async function probeWorkerHealth(workerHost: string, workerPort: string, 
   reachable: boolean;
   foreign: boolean;
   dependencies: DependencyStatus[] | null;
+  meaningSearch: WorkerMeaningSearchStatus | null;
 }> {
   const workerUrl = `http://${formatHostForUrl(workerHost)}:${workerPort}`;
   let res: Response;
@@ -83,13 +84,13 @@ export async function probeWorkerHealth(workerHost: string, workerPort: string, 
   } catch {
     return {
       status: 'fail', detail: `no response at ${workerUrl} — start with \`npx memindex start\``,
-      workerUrl, reachable: false, foreign: false, dependencies: null,
+      workerUrl, reachable: false, foreign: false, dependencies: null, meaningSearch: null,
     };
   }
   if (!res.ok) {
-    return { status: 'warn', detail: `reachable but unhealthy (HTTP ${res.status}) at ${workerUrl}`, workerUrl, reachable: true, foreign: false, dependencies: null };
+    return { status: 'warn', detail: `reachable but unhealthy (HTTP ${res.status}) at ${workerUrl}`, workerUrl, reachable: true, foreign: false, dependencies: null, meaningSearch: null };
   }
-  const body = await res.json().catch(() => null) as { dataDir?: unknown; pid?: unknown; version?: unknown; dependencies?: { statuses?: unknown } } | null;
+  const body = await res.json().catch(() => null) as { dataDir?: unknown; pid?: unknown; version?: unknown; dependencies?: { statuses?: unknown }; meaningSearch?: unknown } | null;
   if (matchWorkerDataDir(body?.dataDir, expectedDataDir) === 'foreign') {
     const dataDir = String(body?.dataDir);
     const pid = String(body?.pid ?? 'unknown');
@@ -104,6 +105,7 @@ export async function probeWorkerHealth(workerHost: string, workerPort: string, 
       reachable: true,
       foreign: true,
       dependencies: null,
+      meaningSearch: null,
     };
   }
   const identity = await workerProvesIdentity(workerUrl, expectedDataDir);
@@ -119,10 +121,12 @@ export async function probeWorkerHealth(workerHost: string, workerPort: string, 
       reachable: true,
       foreign: true,
       dependencies: null,
+      meaningSearch: null,
     };
   }
   // Public health omits dependency details. Read them only from the verified listener.
   let reported = body?.dependencies?.statuses;
+  let meaningSearch = readMeaningSearchStatus(body?.meaningSearch);
   if (identity === true) {
     try {
       const url = `${workerUrl}/api/health`;
@@ -130,8 +134,9 @@ export async function probeWorkerHealth(workerHost: string, workerPort: string, 
         signal: AbortSignal.timeout(3000),
       }, { dataDir: expectedDataDir, timeoutMs: 3000 }));
       if (response.ok) {
-        const health = await response.json() as { dependencies?: { statuses?: unknown } } | null;
+        const health = await response.json() as { dependencies?: { statuses?: unknown }; meaningSearch?: unknown } | null;
         reported = health?.dependencies?.statuses;
+        meaningSearch = readMeaningSearchStatus(health?.meaningSearch);
       }
     } catch {
       // A missing report does not mean the worker failed its health check.
@@ -147,9 +152,10 @@ export async function probeWorkerHealth(workerHost: string, workerPort: string, 
       reachable: true,
       foreign: false,
       dependencies,
+      meaningSearch,
     };
   }
-  return { status: 'ok', detail: `healthy at ${workerUrl}`, workerUrl, reachable: true, foreign: false, dependencies };
+  return { status: 'ok', detail: `healthy at ${workerUrl}`, workerUrl, reachable: true, foreign: false, dependencies, meaningSearch };
 }
 
 /** null when this data folder has no readable secret yet, so there is nothing to prove against. */
@@ -318,19 +324,6 @@ export function marketplaceManifestCheck(marketplaceDir: string): CheckResult {
       };
 }
 
-function builtInSearchCheck(pluginRoot: string, dataDir: string): CheckResult {
-  const name = 'Search by meaning';
-  try {
-    createRequire(join(pluginRoot, 'package.json')).resolve('@huggingface/transformers');
-  } catch {
-    return { name, status: 'warn', detail: 'search model library missing — word search only; run `npx memindex repair`', required: false };
-  }
-  const modelFile = join(dataDir, 'models', 'Xenova', 'all-MiniLM-L6-v2', 'onnx', 'model_quantized.onnx');
-  return existsSync(modelFile)
-    ? { name, status: 'ok', detail: 'built in, model cached; no Python or uv needed', required: false }
-    : { name, status: 'ok', detail: 'built in; the 23 MB model downloads once, the first time the worker needs it', required: false };
-}
-
 export async function runDoctorCommand(): Promise<number> {
   const checks: CheckResult[] = [];
   const dataDir = resolveDataDir();
@@ -358,8 +351,6 @@ export async function runDoctorCommand(): Promise<number> {
   const pluginRoot = resolvePluginRoot();
   const installed = pluginRoot !== null;
   checks.push(pluginRootCheck(pluginRoot));
-
-  if (builtInSearch && pluginRoot) checks.push(builtInSearchCheck(pluginRoot.root, dataDir));
 
   if (pluginRoot) checks.push(await treeSitterCliCheck(pluginRoot.root));
 
@@ -401,10 +392,12 @@ export async function runDoctorCommand(): Promise<number> {
   let chromaChecks: CheckResult[] = [];
   let reportedDependencies: DependencyStatus[] | null = null;
   let workerReachable = false;
+  let reportedMeaningSearch: WorkerMeaningSearchStatus | null = null;
   try {
     const worker = await probeWorkerHealth(workerHost, workerPort, dataDir);
     reportedDependencies = worker.dependencies;
     workerReachable = worker.reachable;
+    reportedMeaningSearch = worker.meaningSearch;
     workerStatus = worker.status;
     workerDetail = worker.detail;
     workerForeign = worker.foreign;
@@ -418,6 +411,10 @@ export async function runDoctorCommand(): Promise<number> {
     required: workerForeign,
   });
   checks.push(...chromaChecks);
+  if (builtInSearch) {
+    if (workerReachable && !workerForeign) checks.push(runningMeaningSearchCheck(reportedMeaningSearch));
+    else if (!workerReachable && pluginRoot) checks.push(builtInSearchCheck(pluginRoot.root, dataDir));
+  }
 
   checks.push(judgeNoteWriter(gatherNoteWriterFacts()));
   checks.push(judgeWorkerDependencies({

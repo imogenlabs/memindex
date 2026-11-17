@@ -16,6 +16,7 @@ export interface ShellTemplateOptions {
 }
 
 import { legacyNamesOf } from '../shared/env-compat.js';
+import { pluginDependencyCheckSource } from '../shared/plugin-dependency-closure.js';
 
 const CLAUDE_CODE_HOOK_PATH_PRELUDE =
   'export PATH="$HOME/.local/bin:/usr/local/bin:/opt/homebrew/bin:$PATH"; ' +
@@ -192,8 +193,11 @@ export function buildCodexWindowsCommand(
     "const W=(a,b)=>{const x=S(a),y=S(b);return(y[0]-x[0])||(y[1]-x[1])||(y[2]-x[2])||((a.indexOf('-')<0?0:1)-(b.indexOf('-')<0?0:1))||(a<b?1:a>b?-1:0)};",
     "try{roots.push(...fs.readdirSync(cache).filter(n=>{const ch=n.charAt(0);return ch>='0'&&ch<='9'}).map(n=>p.join(cache,n)).filter(r=>{try{return fs.statSync(r).isDirectory()&&!fs.existsSync(p.join(r,'.orphaned_at'))}catch{return false}}).sort((a,b)=>W(p.basename(a),p.basename(b))))}catch{}",
     "roots.push(p.join(C,'plugins','marketplaces', 'memindex','plugin'));",
-    "let R=null;",
-    "for(const k of roots){const r=fs.existsSync(p.join(k,'plugin','scripts'))?p.join(k,'plugin'):k;if(fs.existsSync(p.join(r,'scripts','bun-runner.js'))&&fs.existsSync(p.join(r,'scripts','hook-runner.cjs'))&&fs.existsSync(p.join(r,'node_modules','zod'))){R=r;break}}",
+    `const missing=eval(Buffer.from('${Buffer.from(pluginDependencyCheckSource()).toString('base64')}','base64').toString());`,
+    "const V=r=>{const d=p.basename(r)==='plugin'?p.dirname(r):r;for(const q of [r,d]){try{const v=JSON.parse(fs.readFileSync(p.join(q,'package.json'),'utf8')).version;if(typeof v==='string')return v}catch{}}const n=p.basename(d);return /^[0-9]/.test(n)?n:null};",
+    "const available=roots.map(k=>fs.existsSync(p.join(k,'plugin','scripts'))?p.join(k,'plugin'):k).map(r=>({r,v:V(r)})).sort((a,b)=>a.v===null?(b.v===null?0:1):b.v===null?-1:W(a.v,b.v));",
+    "let R=null,F=null,D=null;",
+    "for(const {r} of available){if(fs.existsSync(p.join(r,'scripts','bun-runner.js'))&&fs.existsSync(p.join(r,'scripts','hook-runner.cjs'))){F??=r;if(missing(r,true).length===0){R=r;break}if(missing(r).length===0)D??=r;}}R??=D??F;",
     "if(!R){process.stderr.write('memindex: plugin scripts not found\\n');process.exit(1)}",
     "const env={...process.env,MEMINDEX_CODEX_HOOK:'1'};",
   ];

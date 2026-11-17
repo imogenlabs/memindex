@@ -150,6 +150,46 @@ describe('Windows hook launcher', () => {
     expect((result.calls[0][1] as string[])[0]).toBe(join(result.root, 'config/plugins/cache/memindex/memindex/10.0.0/scripts/bun-runner.js'));
   });
 
+  test.each([tails.SessionStart[0], tails.SessionStart[1]])('prefers installed libraries over incomplete explicit and newer cache folders for %j', (...args) => {
+    const result = probe(args, {}, 0, root => {
+      const declare = (folder: string, modelInstalled: boolean) => {
+        writeFileSync(join(folder, 'package.json'), JSON.stringify({ optionalDependencies: { '@huggingface/transformers': '1.0.0' } }));
+        if (modelInstalled) {
+          const dependency = join(folder, 'node_modules/@huggingface/transformers');
+          mkdirSync(dependency, { recursive: true });
+          writeFileSync(join(dependency, 'package.json'), '{}');
+        }
+      };
+      declare(join(root, 'plugin root'), false);
+      const cache = join(root, 'config/plugins/cache/memindex/memindex');
+      declare(plugin(cache, '1.7.2'), true);
+      declare(plugin(cache, '1.7.3'), false);
+      return {};
+    });
+    const selected = join(result.root, 'config/plugins/cache/memindex/memindex/1.7.2/scripts');
+    expect(result.calls[0][1]).toEqual([join(selected, args[0]), join(selected, args[1]), ...args.slice(2)]);
+  });
+
+  test.each([true, false])('falls back by required dependencies before version (required available: %s)', requiredAvailable => {
+    const result = probe(tails.Stop[0], {}, 0, root => {
+      const cache = join(root, 'config/plugins/cache/memindex/memindex');
+      const older = plugin(cache, '1.7.2');
+      const newer = plugin(cache, '1.7.3');
+      for (const folder of [join(root, 'plugin root'), older, newer]) {
+        writeFileSync(join(folder, 'package.json'), JSON.stringify({
+          dependencies: { required: '*' }, optionalDependencies: { '@huggingface/transformers': '*' },
+        }));
+      }
+      if (requiredAvailable) {
+        mkdirSync(join(older, 'node_modules/required'), { recursive: true });
+        writeFileSync(join(older, 'node_modules/required/package.json'), '{}');
+      }
+      return {};
+    });
+    const version = requiredAvailable ? '1.7.2' : '1.7.3';
+    expect((result.calls[0][1] as string[])[0]).toBe(join(result.root, 'config/plugins/cache/memindex/memindex', version, 'scripts/bun-runner.js'));
+  });
+
   test('accepts a repository-shaped PLUGIN_ROOT and falls back to the marketplace', () => {
     const explicit = probe(tails.Stop[0], {}, 0, root => {
       plugin(root, 'repo/plugin');
