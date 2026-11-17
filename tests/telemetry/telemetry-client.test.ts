@@ -63,9 +63,8 @@ describe('pending project key', () => {
       throw new Error('Telemetry must not send with a pending key');
     });
     try {
-      for (const key of [undefined, 'POSTHOG_PROJECT_KEY_PENDING', '']) {
-        if (key === undefined) delete process.env.MEMINDEX_TELEMETRY_KEY;
-        else process.env.MEMINDEX_TELEMETRY_KEY = key;
+      for (const key of ['POSTHOG_PROJECT_KEY_PENDING', '']) {
+        process.env.MEMINDEX_TELEMETRY_KEY = key;
         __resetTelemetryForTests();
         postHogConstructorCalls.length = 0;
         postHogCaptureCalls.length = 0;

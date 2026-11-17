@@ -145,7 +145,7 @@ describe('telemetry command real consent persistence', () => {
     expect(output.join('\n')).toContain('CI');
 
     output.length = 0;
-    delete process.env.MEMINDEX_TELEMETRY_KEY;
+    process.env.MEMINDEX_TELEMETRY_KEY = '';
     await runTelemetryCommand(['status']);
     expect(output.join('\n')).toContain('DISABLED');
     expect(output.join('\n')).toContain('no usable');

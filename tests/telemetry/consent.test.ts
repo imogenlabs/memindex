@@ -105,20 +105,21 @@ describe('resolveTelemetryConsent', () => {
 });
 
 describe('no analytics key', () => {
-  it('keeps the built-in placeholder unusable and accepts an environment key', () => {
-    expect(BUILT_IN_TELEMETRY_KEY).toBe('POSTHOG_PROJECT_KEY_PENDING');
-    expect(getTelemetryApiKey({})).toBe('');
+  it('ships the MemIndex project key, lets an environment key replace it, and treats blank or placeholder keys as none', () => {
+    expect(BUILT_IN_TELEMETRY_KEY).toMatch(/^phc_/);
+    expect(getTelemetryApiKey({})).toBe(BUILT_IN_TELEMETRY_KEY);
+    expect(getTelemetryApiKey({ MEMINDEX_TELEMETRY_KEY: '' })).toBe('');
     expect(getTelemetryApiKey(KEY)).toBe(KEY.MEMINDEX_TELEMETRY_KEY);
     expect(getTelemetryApiKey({ MEMINDEX_TELEMETRY_KEY: 'POSTHOG_PROJECT_KEY_PENDING' })).toBe('');
   });
 
-  it('is off with nothing configured', () => {
-    expect(explainTelemetryConsent({}, null)).toEqual({ enabled: false, source: 'no-key' });
+  it('is off when the key is blanked', () => {
+    expect(explainTelemetryConsent({ MEMINDEX_TELEMETRY_KEY: '' }, null)).toEqual({ enabled: false, source: 'no-key' });
   });
 
   it('stays off when telemetry is turned on but no key is set', () => {
-    expect(explainTelemetryConsent({ MEMINDEX_TELEMETRY: '1' }, null)).toEqual({ enabled: false, source: 'no-key' });
-    expect(explainTelemetryConsent({}, enabledConfig)).toEqual({ enabled: false, source: 'no-key' });
+    expect(explainTelemetryConsent({ MEMINDEX_TELEMETRY_KEY: '', MEMINDEX_TELEMETRY: '1' }, null)).toEqual({ enabled: false, source: 'no-key' });
+    expect(explainTelemetryConsent({ MEMINDEX_TELEMETRY_KEY: '' }, enabledConfig)).toEqual({ enabled: false, source: 'no-key' });
   });
 
   it('an empty key counts as no key', () => {
@@ -173,7 +174,7 @@ describe('CI and test environments', () => {
         .toEqual({ enabled: false, source: 'DO_NOT_TRACK' });
       expect(explainTelemetryConsent({ ...KEY, ...env, MEMINDEX_TELEMETRY: 'off' }, enabledConfig))
         .toEqual({ enabled: false, source: 'env' });
-      expect(explainTelemetryConsent({ ...env, MEMINDEX_TELEMETRY: '1' }, enabledConfig))
+      expect(explainTelemetryConsent({ ...env, MEMINDEX_TELEMETRY_KEY: '', MEMINDEX_TELEMETRY: '1' }, enabledConfig))
         .toEqual({ enabled: false, source: 'no-key' });
     }
   });

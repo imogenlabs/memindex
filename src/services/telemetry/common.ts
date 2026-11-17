@@ -6,7 +6,8 @@ const packageVersion =
   typeof __DEFAULT_PACKAGE_VERSION__ !== 'undefined' ? __DEFAULT_PACKAGE_VERSION__ : '0.0.0-dev';
 
 export const DEFAULT_TELEMETRY_HOST = 'https://us.i.posthog.com';
-export const BUILT_IN_TELEMETRY_KEY = 'POSTHOG_PROJECT_KEY_PENDING';
+// MemIndex's PostHog project key (US region). A PostHog project key is public and write-only by design.
+export const BUILT_IN_TELEMETRY_KEY = 'phc_y8GsCKUDJ2TnEqan3hBpi2AkKAABikZLMb2GFjWemHYL';
 
 export function getTelemetryApiKey(env: NodeJS.ProcessEnv = process.env): string {
   const key = env.MEMINDEX_TELEMETRY_KEY ?? BUILT_IN_TELEMETRY_KEY;
