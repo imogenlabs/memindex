@@ -92,7 +92,7 @@ export function readJiraCredentials(env: NodeJS.ProcessEnv = process.env, settin
     if (source.label === 'settings.json') requirePrivateFile(settingsPath);
     return { baseUrl: values[0], email: values[1], token: values[2] };
   }
-  throw new UsageError('Missing Jira login. Set JIRA_BASE_URL, JIRA_EMAIL and JIRA_API_TOKEN (or the MEMINDEX_JIRA_* settings).');
+  throw new UsageError('Missing Jira login. Set JIRA_BASE_URL, JIRA_EMAIL and JIRA_API_TOKEN (or the MEMINDEX_JIRA_* settings). How: https://memindex.ai/docs/import-jira#connect-your-jira-first');
 }
 
 function requirePrivateFile(file: string): void {

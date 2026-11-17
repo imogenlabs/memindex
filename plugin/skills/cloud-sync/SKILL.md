@@ -51,17 +51,26 @@ memcurl "http://127.0.0.1:${PORT}/api/sync/status"
 - Connection refused, 404, or 503 immediately after restart → retry every
   three seconds for about 30 seconds before diagnosing the worker.
 
-## 2. Connect to your hub
+## 2. Connect
 
-Ask the user to open `~/.memindex/settings.json` in their own editor and set:
+Sync runs through MemIndex hosting, so it needs a MemIndex hosting account. If
+the user has none, say so plainly and stop: their memory stays on this machine
+and keeps working without it.
 
-- `MEMINDEX_CLOUD_SYNC_HUB_URL` to the base URL of their hub,
-- `MEMINDEX_CLOUD_SYNC_USER_ID` and `MEMINDEX_CLOUD_SYNC_TOKEN` to the user id
-  and token their hub accepts.
+Ask the user to make an account key at https://memindex.ai/v1/account (it is
+shown once; a read-only or single-project key cannot sync), put it in
+`~/.memindex/settings.json` as `MEMINDEX_SERVER_API_KEY` in their own editor,
+and then run this in their own terminal:
 
-Nothing secret is typed into this chat, and you do not collect the values
-yourself. If the user has no hub, say plainly that sync needs one and stop:
-their memories stay on this machine and keep working without it.
+```sh
+npx memindex sync connect
+```
+
+It asks the hub whose key it is, saves the three sync settings, and restarts
+the worker. `npx memindex sync connect --key <key>` also works, typed by the
+user in their own terminal. Never collect the key in this chat, and never type
+the three sync settings in by hand. The step-by-step guide is
+https://memindex.ai/docs/sync-your-machines.
 
 The worker mints and persists a device id on first start and defaults the device
 name to the hostname (`MEMINDEX_CLOUD_SYNC_DEVICE_NAME` changes it).
