@@ -151,7 +151,7 @@ export class JiraClient {
   }
 
   private explain(status: number, raw: string): string {
-    if (status === 401) return 'Jira refused the email and API token (401). Check JIRA_EMAIL and JIRA_API_TOKEN.';
+    if (status === 401) return 'Jira refused the email and API token (401). Check JIRA_EMAIL and JIRA_API_TOKEN: https://memindex.ai/docs/import-jira#connect-your-jira-first';
     if (status === 403) return 'Jira says this account may not read that (403). Check its project permissions.';
     if (status === 429) return 'Jira asked us to slow down (429). Run the import again in a minute; it skips what already arrived.';
     let detail = '';

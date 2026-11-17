@@ -59,8 +59,8 @@ echo "$parent_project"
 ```bash
 mkdir -p .scratch
 memcurl "http://localhost:${WORKER_PORT}/api/context/inject?project=PROJECT_NAME&full=true" \
-  > .scratch/cm-timeline.md
-wc -l .scratch/cm-timeline.md
+  > .scratch/memindex-timeline.md
+wc -l .scratch/memindex-timeline.md
 ```
 
 Sanity-check: confirm the file is non-empty and has the expected structure (preamble, then date headers like `### Mon DD, YYYY`, then numeric observation lines `<id> <time> <emoji> <title>` and session boundary lines `S<n> <prompt> (Mon DD at HH:MMpm)`).
@@ -245,7 +245,7 @@ These rules emerged from running the pipeline end-to-end. Encode them every time
 User: "Make weekly digests for [project] from beginning to end"
 
 1. Resolve worker port, detect project name.
-2. Fetch full timeline → `.scratch/cm-timeline.md`.
+2. Fetch full timeline → `.scratch/memindex-timeline.md`.
 3. Run `.scratch/split-timeline.py` → N weekly files in `docs/timeline-weeks/` (e.g. 30).
 4. Generate `docs/timeline-weeks/README.md` index.
 5. Launch N subagents consecutively, one per week. Each gets the prior week's carry-forward. The first chapter starts with empty carry-forward; the final chapter writes `## Where We Are` instead of a carry-forward block.
