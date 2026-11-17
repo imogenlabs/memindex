@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: Apache-2.0
 {
+  "$schema": "https://json.schemastore.org/tsconfig",
   "compilerOptions": {
     "jsx": "react",
     "target": "ES2022",
