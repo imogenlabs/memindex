@@ -11,7 +11,7 @@
 
 ## 1. Purpose and scope
 
-This document describes the 30 commands of the `memindex` program. It gives the syntax, parameters, behavior, output, errors, side effects and security facts of each command. It does not describe the worker HTTP routes, the settings keys, the hook payloads or the server routes. Read [worker-api.md](worker-api.md), [settings.md](settings.md), and [hooks-and-integrations.md](hooks-and-integrations.md) for those.
+This document describes the commands of the `memindex` program. It gives the syntax, parameters, behavior, output, errors, side effects and security facts of each command. It does not describe the worker HTTP routes, the settings keys, the hook payloads or the server routes. Read [worker-api.md](worker-api.md), [settings.md](settings.md), and [hooks-and-integrations.md](hooks-and-integrations.md) for those.
 
 ## 2. Terms used in this document
 
@@ -123,6 +123,7 @@ These aliases map to an identifier: `claude` to `claude-code`; `t3` and `t3-code
 | `grok` | Manage hooks and MCP search for Grok Build. | 5.30 |
 | `muse` | Manage hooks and MCP search for Muse Code. | 5.31 |
 | `copilot-cli` | Manage hooks for Copilot CLI. | 5.31.1 |
+| `codex trust-hooks` | Trust new or changed MemIndex hooks in Codex. | 5.34 |
 
 ## 5. Command reference
 
@@ -151,7 +152,7 @@ npx memindex [install] [--ide <id>] [--provider <name>] [--model <id>]
 | `--server-url` | string | No | `http://127.0.0.1:38877` | A base URL. The MCP endpoint is the URL plus `/mcp`. |
 | `--dsh-profile` | string | No | `web` | Used only for the `dsh` integration. |
 | `--no-auto-start` | flag | No | Off | None. |
-| `--yes` (also `-y`, `--non-interactive`) | flag | No | Off | Never asks a question, even on a terminal: every prompt takes its default or its flag. Prints the choices it made. Runs the same way whenever no terminal is attached. |
+| `--yes` (also `-y`, `--non-interactive`) | flag | No | Off | Never asks a question, even on a terminal: every prompt takes its default or its flag. Prints the choices it made. Authorizes trusting MemIndex's Codex hooks; without a terminal and without this flag, hook trust stays unchanged. |
 | `--disable-auto-memory` | flag | No | Off | Sets `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` in Claude Code settings. |
 | `--status-line` / `--no-status-line` | flag | No | Asked on a terminal; skipped without one | Sets, or skips, the Claude Code status line that shows whether memory is being saved. An existing `statusLine` is never replaced. |
 
@@ -167,7 +168,7 @@ The command ignores unknown options. `--provider host` sets up the host editor o
 6. Stop a running worker so that it does not outlive the file overwrite. When another process holds the worker port, the command prints a warning and continues.
 7. Copy the plugin to the plugin directory and to the versioned cache. Register the marketplace and the plugin. Set `enabledPlugins["memindex@memindex"]` to `true` in Claude Code settings.
 8. Check Bun and uv and install them when missing. Install the plugin dependencies. Download the tree-sitter command-line tool. A failure of the download prints a warning only.
-9. Set up each selected integration. A failure of one integration does not stop the others.
+9. Set up each selected integration. A failure of one integration does not stop the others. For Codex CLI, check hook trust and offer to trust new or changed MemIndex hooks, with yes selected by default. `--yes` accepts this offer; without a terminal and without `--yes`, print `npx memindex codex trust-hooks` and leave trust unchanged. Declining warns that Codex will not record memory until the hooks are trusted. If trust cannot be checked, say why and continue.
 10. Offer the memory status line (Claude Code only): on a terminal, ask; with `--status-line`, set it. Nothing changes when `statusLine` already exists in Claude Code settings. Then apply the auto-memory choice. Without a terminal and without `--disable-auto-memory`, leave Claude Code memory enabled.
 11. Save the provider. With `claude`, use the logged-in Claude account and clear the `ANTHROPIC_*` values in the file `.env` of the data directory. With `codex`, print "Run `codex login` before starting the worker." With `gemini` or `openrouter`, use the saved key or ask for it on a terminal.
 12. Without a terminal, `gemini` and `openrouter` MUST have a key saved in settings or exported as `MEMINDEX_GEMINI_API_KEY` or `MEMINDEX_OPENROUTER_API_KEY`. Otherwise the install aborts.
@@ -226,16 +227,18 @@ Result: `memindex installed successfully!`
 **Syntax:**
 
 ```
-npx memindex@latest update
+npx memindex@latest update [--yes]
 ```
 
-**Parameters:** None.
+**Parameters:** Accepts the install options (5.1), including `--yes` to trust MemIndex's Codex hooks without asking.
 
 **Behavior:**
 
-1. Run the `install` flow with no options.
+1. Run the `install` flow with the supplied options.
 2. Without a terminal, keep the provider saved in settings. The command uses `claude` only when no provider is saved.
 3. Without a terminal, keep a saved `worker` or `server` runtime, including the existing hosting connection. Use `worker` when no valid runtime is saved.
+
+For Codex CLI, updates check hook trust again because a release can change the hooks' fingerprint. Until the changed hooks are trusted, Codex records no memory. See `codex trust-hooks` (5.34).
 
 You SHOULD use `@latest` so that `npx` fetches the newest release instead of a cached copy.
 
@@ -605,6 +608,7 @@ npx memindex doctor
 | tree-sitter CLI | No | Missing or unusable. `smart_search` and `smart_outline` are off. |
 | Marketplace runtime | Only when the marketplace copy is the active plugin root | Dependencies or install marker missing or stale. |
 | Marketplace manifest | No | `.claude-plugin/marketplace.json` missing. |
+| Codex hooks | No | OK when all MemIndex hooks are trusted. Otherwise warns with the number needing trust and `npx memindex codex trust-hooks`. Skipped when Codex is not installed; "could not be checked" when Codex cannot report trust. Neither case fails the run. |
 | Worker daemon | No | No answer from `/api/health` within 3 seconds, or unhealthy. |
 | Note writer | Yes | The note-writing provider cannot work: no Claude login or key, an expired login, a Claude command that will not launch, a selected provider with no key or model (it names the Claude fallback and whether that works), a missing Codex CLI, or a writer that has failed repeatedly (the last error is shown). |
 | Worker dependencies | No | Lists Bun, uv, the tree-sitter CLI, whether the data folder is writable, and what the running worker reports as missing. Any gap is printed as `PROBLEM:`. |
@@ -622,7 +626,7 @@ npx memindex doctor
 | A required check fails | Exit 1. |
 | All required checks pass | Exit 0. A stopped worker never fails the run. |
 
-**Side effects:** None. The command only reads files and calls `/api/health` and `/api/admin/doctor`.
+**Side effects:** No settings are changed. The command reads files, calls `/api/health` and `/api/admin/doctor`, and briefly starts Codex's app-server to read hook trust.
 
 **Security:** The command prints paths and versions. It prints no key.
 
@@ -1930,6 +1934,30 @@ npx memindex viewer [--print]
 
 **Example:** `npx memindex viewer`
 
+### 5.34 codex trust-hooks
+
+**Name:** `codex trust-hooks`
+
+**Synopsis:** Shows which MemIndex hooks Codex needs to trust and offers to trust them so Codex can record memory.
+
+**Syntax:**
+
+```
+npx memindex codex trust-hooks [--yes]
+```
+
+**Parameters:** `--yes` (also `-y`) skips the confirmation and trusts new or changed MemIndex hooks.
+
+**Behavior:** Check Codex's hook trust and show what needs trust. On a terminal, ask before writing, with yes selected by default. Declining or running without a terminal and without `--yes` leaves trust unchanged and prints the command to run later. Codex records no memory until the hooks are trusted. Already trusted hooks need no change.
+
+**Output:** `Codex hooks: trusted OK` after trust succeeds. If Codex is missing, too old to report trust, returns an error or does not answer in time, say that trust cannot be checked and give the reason.
+
+**Side effects:** Briefly starts Codex's app-server. After confirmation or with `--yes`, saves trust for the current MemIndex hooks in Codex's user configuration. Restart Codex sessions afterwards.
+
+**Security:** Only hooks whose key starts with `memindex@` are eligible. Other plugins' hooks are left alone.
+
+**Related:** 5.1, 5.2, 5.11; [Codex setup](hooks-and-integrations.md#83-install-for-codex-cli).
+
 ## 6. Source
 
 | Section | Repository paths |
@@ -1955,3 +1983,4 @@ npx memindex viewer [--print]
 | 5.30 | `src/services/integrations/GrokHooksInstaller.ts`, `src/servers/mcp-server.ts` |
 | 5.31 | `src/services/integrations/MuseHooksInstaller.ts`, `src/shared/muse-paths.ts` |
 | 5.31.1 | `src/services/integrations/CopilotCliHooksInstaller.ts`, `src/shared/copilot-paths.ts` |
+| 5.34 | `src/npx-cli/commands/codex.ts`, `src/services/integrations/CodexHookTrust.ts` |

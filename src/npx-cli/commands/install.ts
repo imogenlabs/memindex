@@ -1823,6 +1823,15 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
 
   const failedIDEs = await setupIDEs(selectedIDEs, summary, options.dshProfile);
 
+  const codexSelected = selectedIDEs.includes('codex-cli');
+  const existingCodex = alreadyInstalled && existsSync(join(homedir(), '.codex', 'config.toml'));
+  if ((codexSelected && !failedIDEs.includes('codex-cli')) || (!codexSelected && existingCodex)) {
+    const { offerCodexHookTrust } = await import('./codex.js');
+    await offerCodexHookTrust({
+      interactive: isInteractive, yes: wantsNoPrompts(process.argv), onlyIfPresent: !codexSelected,
+    }, { report: log.info });
+  }
+
   if (selectedIDEs.includes('claude-code') && selectedRuntime === 'worker') {
     await offerClaudeStatusLine(options);
   }
