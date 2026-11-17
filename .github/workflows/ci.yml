@@ -1,9 +1,28 @@
 name: CI
 
 on:
+  # Text-only changes skip this; docs-check.yml runs the text guards for them.
   pull_request:
+    paths-ignore:
+      - README.md
+      - AGENTS.md
+      - CLAUDE.md
+      - CODE_OF_CONDUCT.md
+      - CONTRIBUTING.md
+      - SECURITY.md
+      - SUPPORT.md
+      - 'docs/**'
   push:
     branches: [main]
+    paths-ignore:
+      - README.md
+      - AGENTS.md
+      - CLAUDE.md
+      - CODE_OF_CONDUCT.md
+      - CONTRIBUTING.md
+      - SECURITY.md
+      - SUPPORT.md
+      - 'docs/**'
   workflow_dispatch:
 
 concurrency:
