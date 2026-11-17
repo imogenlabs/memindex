@@ -1,9 +1,8 @@
 import { getOrCreateWorkerSecret, verifiedWorkerAuth } from '../../shared/worker-auth.js';
 import * as p from '@clack/prompts';
 import { styleText } from 'node:util';
-import { randomUUID } from 'crypto';
 import { spawnSync } from 'child_process';
-import { loadTelemetryConfig, saveTelemetryConfig } from '../../services/telemetry/consent.js';
+import { printTelemetryNotice } from './telemetry.js';
 import { captureCliEvent } from '../../services/telemetry/cli-telemetry.js';
 import { buildSpawnSyncInvocation, lookupWindowsCommand, spawnHidden } from '../../shared/spawn.js';
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
@@ -1347,33 +1346,6 @@ async function promptClaudeModel(options: InstallOptions): Promise<void> {
   }
 }
 
-async function promptTelemetryOptIn(): Promise<void> {
-  if (!isInteractive) return;
-  if (process.env.CI) return;
-  if (!process.env.MEMINDEX_TELEMETRY_KEY) return;
-  const dnt = process.env.DO_NOT_TRACK;
-  if (dnt !== undefined && dnt !== '' && dnt !== '0' && dnt !== 'false') return;
-  const existing = loadTelemetryConfig();
-  if (existing?.enabled !== undefined) return;
-
-  p.log.message(styleText('dim', 
-    'Anonymous install ID only — no prompts, file paths, code, or project names, ever.\n'
-    + 'Details: https://memindex.ai · Change anytime: memindex telemetry disable',
-  ));
-  const consent = await p.confirm({
-    message: 'Share anonymized usage data? It is off unless you say yes.',
-    initialValue: false,
-  });
-  if (p.isCancel(consent)) return;
-
-  saveTelemetryConfig({
-    enabled: consent === true,
-    installId: existing?.installId || randomUUID(),
-    decidedAt: new Date().toISOString(),
-  });
-  log.success(consent ? 'Thanks! Anonymized usage sharing is on.' : 'No problem — telemetry is off.');
-}
-
 export interface InstallOptions {
   ide?: string;
   dshProfile?: string;
@@ -1604,6 +1576,7 @@ export function validateNonInteractiveProvider(
 }
 
 export async function runInstallCommand(options: InstallOptions = {}): Promise<void> {
+  printTelemetryNotice();
   const summary = createInstallSummary();
   try {
     await runInstallCommandInner(options, summary);
@@ -2038,7 +2011,7 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
     `Memory injection starts on your second session in a project.`,
     cloudSyncConfigured
       ? 'Memory syncs to the sync hub you configured.'
-      : `Your memory stays in ${styleText('cyan', '~/.memindex')} on this machine. Only the AI provider you chose sees your observations, to compress them (telemetry is separate, and off unless you say yes: npx memindex telemetry).`,
+      : `Your memory stays in ${styleText('cyan', '~/.memindex')} on this machine. Only the AI provider you chose sees your observations, to compress them.`,
     ...hostingOfferNote,
     ``,
     `${styleText('dim', 'How it works: /how-it-works')}`,
@@ -2047,7 +2020,6 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
   if (isInteractive) {
     p.note(nextSteps.join('\n'), 'Next Steps');
     console.log(`\n  View memory: ${styleText('underline', workerBaseUrl)}  (open it signed in: npx memindex viewer)\n`);
-    await promptTelemetryOptIn();
     if (failedIDEs.length > 0) {
       p.outro(styleText('yellow', 'memindex installed with some IDE setup failures.'));
     } else {

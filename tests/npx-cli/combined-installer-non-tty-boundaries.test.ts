@@ -71,6 +71,7 @@ const spawnGate = { ...await import('../../src/shared/worker-spawn-gate.js') };
 const runtime = { ...await import('../../src/npx-cli/install/setup-runtime.js') };
 mock.module('@clack/prompts', () => ({
   ...prompts,
+  confirm: async () => { throw new Error('Unexpected question in a non-interactive install'); },
   tasks: async () => { taskBoundaryCalls++; throw new Error('Unexpected interactive tasks'); },
 }));
 mock.module('../../src/npx-cli/banner.js', () => ({ ...banner, playBanner: async () => {} }));
@@ -144,6 +145,9 @@ describe('non-TTY public installer refusal before personal provider getters', ()
             serverUrl: 'https://never.example.invalid', noAutoStart: true,
           })).rejects.toThrow('EXIT_1');
           expect(exit).toHaveBeenCalledWith(1);
+          expect(lines.filter(line => line.startsWith('MemIndex reports anonymous usage'))).toHaveLength(1);
+          expect(lines.join('\n')).toContain('npx memindex telemetry disable');
+          expect(lines.join('\n')).not.toContain('Enable anonymous usage telemetry?');
           expect(lines.join('\n')).toContain('require --runtime worker');
           expect(loadSettings).not.toHaveBeenCalled();
           expect(readFileSync(settingsPath)).toEqual(original);

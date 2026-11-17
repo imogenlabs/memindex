@@ -129,10 +129,10 @@ New notes use the new mode. Notes you already have stay as they were. Combine ov
 
 ## Private and local
 
-- Your memory is stored in `~/.memindex` on your computer. Nothing is sent to MemIndex unless you choose hosting. [Where memory lives](https://memindex.ai/docs/how-it-works#where-memory-lives)
+- Your memory is stored in `~/.memindex` on your computer. Hosting is optional. [Where memory lives](https://memindex.ai/docs/how-it-works#where-memory-lives)
 - Notes are written by the service you pick: your Claude or Codex plan, Gemini, OpenRouter, or a model you run yourself. Only that service sees the activity it summarises. [Who writes your notes](https://memindex.ai/docs/providers)
 - Wrap anything in `<private>` tags and it stays out of your notes. Recognized secrets are replaced before anything is saved. [Private tags](https://memindex.ai/docs/private-tags) · [Secret filtering](https://memindex.ai/docs/secret-filtering)
-- Usage reporting is off unless you turn it on. [Usage reporting](https://memindex.ai/docs/usage-reporting)
+- Anonymous usage reporting is on by default and goes to MemIndex's PostHog project. It reports feature use, version and platform, provider and model choices, counts, timings, token use, costs and scrubbed error diagnostics, never your notes, prompts or code. Turn it off with `npx memindex telemetry disable`, `DO_NOT_TRACK=1` or `MEMINDEX_TELEMETRY=off`. [Usage reporting](https://memindex.ai/docs/usage-reporting)
 
 More in [Privacy](https://memindex.ai/docs/privacy).
 

@@ -9,7 +9,11 @@ import {
   type TelemetryConsentSource,
 } from '../../services/telemetry/consent.js';
 
-const DOCS_URL = 'https://memindex.ai';
+const DOCS_URL = 'https://memindex.ai/docs/usage-reporting';
+
+export function printTelemetryNotice(): void {
+  console.log('MemIndex reports anonymous usage (which features you use, never your notes or code) to help us improve it. Turn it off: npx memindex telemetry disable');
+}
 
 const COLLECTED_FIELDS = [
   'version          memindex version (e.g. 13.4.2)',
@@ -29,7 +33,7 @@ const COLLECTED_FIELDS = [
   'ide              installer IDE choice (claude-code / cursor / ...)',
   'provider         LLM provider choice (claude / gemini / openrouter)',
   'runtime_mode     worker or server',
-  'trigger          start or heartbeat',
+  'trigger          worker start',
   'count            integer volume (e.g. observations stored)',
   'has_summary      whether a compression produced a summary',
   'is_update        whether an install was an update',
@@ -75,6 +79,20 @@ const COLLECTED_FIELDS = [
   'skill_id         first-party plugin/skills name or other (never a third-party name)',
   'skill_source     first_party / third_party',
   'skill_trigger    tool (Skill tool) / prompt (typed /skill)',
+  'limit_window / overage_status / is_using_overage / resets_in_minutes',
+  '                 provider usage limit and reset timing',
+  'observed_model / observed_billing   model and billing type reported by the agent',
+  'total_tokens_input / total_tokens_output / total_cost_usd / avg_duration_ms / avg_compression_ms',
+  '                 compression totals and averages per session',
+  'outcomes_* / observations_created / top_model / window_start_ts / rollup_reason / window_seq',
+  '                 session outcome counts and rollup window',
+  'total_tokens / avg_tokens / total_observations_injected / total_tokens_saved_vs_naive',
+  '                 context injection totals and averages',
+  'discovery_tokens / read_tokens / summary_count / prompt_count / project_count',
+  'session_count / session_completed_count / session_failed_count / sessions_*_count / subagent_obs_count',
+  'backfilled / first_active_date   historical daily counts and inferred install date',
+  'error_type / error_message / error_stack / occurrence_count',
+  '                 scrubbed exception type, message, stack and repeat count',
 ];
 
 const EVENT_NAMES = [
@@ -85,20 +103,24 @@ const EVENT_NAMES = [
   'worker_start_failed',
   'worker_stopped',
   'supervisor_registry_degraded',
-  'session_compressed',
-  'context_injected',
+  'observer_turn_rollup',
+  'context_injected_rollup',
   'search_performed',
   'skill_invoked',
   'hook_failed',
-  'error_occurred',
+  'usage_limit_hit',
+  'historical_activity',
+  'install_inferred',
+  '$exception',
 ];
 
 const SOURCE_LABELS: Record<TelemetryConsentSource, string> = {
   DO_NOT_TRACK: 'DO_NOT_TRACK environment variable',
   env: 'MEMINDEX_TELEMETRY environment variable',
-  'no-key': 'no MEMINDEX_TELEMETRY_KEY set (MemIndex ships no analytics key, so nothing is sent)',
+  'no-key': 'no usable PostHog project key (the built-in key is pending, empty or overridden with no key)',
+  'ci-or-test': 'CI or test environment (off unless MEMINDEX_TELEMETRY=1 forces it on)',
   config: 'telemetry.json config file',
-  default: 'default (off — nothing recorded turns it on)',
+  default: 'default (on — no saved preference)',
 };
 
 function printTelemetryUsage(): void {
@@ -141,7 +163,7 @@ async function runTelemetryEnable(): Promise<void> {
       'Anonymous events only, identified by a random install UUID:',
       ...EVENT_NAMES.map((name) => `  ${name}`),
       '',
-      'Each event carries ONLY these fields:',
+      'Events use these fields, depending on the action:',
       ...COLLECTED_FIELDS.map((line) => `  ${line}`),
       '',
       'Plus coarse location (country / region / city), derived server-side',
@@ -149,8 +171,9 @@ async function runTelemetryEnable(): Promise<void> {
       '',
       'NEVER collected — not now, not ever:',
       '  prompts or conversation content, file paths, source code,',
-      '  project names, git remotes, search queries, error messages,',
+      '  project names, git remotes, search queries, API keys,',
       '  IP addresses, hardware IDs, env values, emails.',
+      'Errors include scrubbed messages and stacks, with paths and secrets removed.',
       '',
       `Full details: ${DOCS_URL}`,
     ].join('\n'),
@@ -169,7 +192,7 @@ async function runTelemetryEnable(): Promise<void> {
   });
 
   if (p.isCancel(shouldEnable) || !shouldEnable) {
-    p.cancel('Telemetry remains disabled. Nothing was written.');
+    p.cancel('Nothing was written. Telemetry settings are unchanged.');
     return;
   }
 

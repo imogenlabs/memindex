@@ -438,16 +438,21 @@ A nudge with `waitForSummary`, `contentSessionId` and `captureKey` (`summarize-<
 
 ### 6.1 Default and consent
 
-Telemetry is off by default. MemIndex ships no analytics key. The worker and the CLI send nothing unless a key is present and consent is on. The first matching rule decides:
+Anonymous usage reporting is on by default and goes to MemIndex's PostHog project. It reports feature use, version and platform details, provider and model choices, counts, timings, token use, costs and scrubbed error diagnostics. It does not send notes, prompts, source code, file paths or keys as usage data. The first matching rule decides:
 
 | Order | Rule | Result |
 |---|---|---|
 | 1 | `DO_NOT_TRACK` is set to a value other than empty, `0` or `false`. | Off. |
 | 2 | `MEMINDEX_TELEMETRY` is `0`, `false` or `off`. | Off. |
-| 3 | `MEMINDEX_TELEMETRY_KEY` is empty. | Off (source `no-key`). |
-| 4 | `MEMINDEX_TELEMETRY` is `1`, `true` or `on`. | On. |
-| 5 | `telemetry.json` field `enabled` is `true` or `false`. | That value. |
-| 6 | None of the above. | Off. |
+| 3 | No usable project key is available. | Off (source `no-key`). |
+| 4 | CI (`CI` set) or tests (`NODE_ENV=test`, `BUN_TEST` set or `bun test`), without `MEMINDEX_TELEMETRY=1`, `true` or `on`. | Off (source `ci-or-test`). |
+| 5 | `MEMINDEX_TELEMETRY` is `1`, `true` or `on`. | On (source `env`). |
+| 6 | `telemetry.json` field `enabled` is `true` or `false`. | That value (source `config`). |
+| 7 | None of the above. | On (source `default`). |
+
+Turn reporting off with `DO_NOT_TRACK=1`, `MEMINDEX_TELEMETRY=off` or `npx memindex telemetry disable`. The command saves `enabled: false`; later runs and installs keep that choice. An explicit environment setting of `MEMINDEX_TELEMETRY=1`, `true` or `on` overrides the saved choice, but never `DO_NOT_TRACK` or a missing key.
+
+The installer prints one notice per install, whether interactive or not: "MemIndex reports anonymous usage (which features you use, never your notes or code) to help us improve it. Turn it off: npx memindex telemetry disable". It asks no telemetry question.
 
 `MEMINDEX_TELEMETRY_ERRORS` set to `0`, `false` or `off` turns off exception capture only. Consent still applies to it. The worker caches the consent result for 30 seconds.
 
@@ -468,7 +473,7 @@ An unknown form prints usage and exits with code 1. `DO_NOT_TRACK` overrides `en
 | Item | Value |
 |---|---|
 | Host | `MEMINDEX_TELEMETRY_HOST`. Default `https://us.i.posthog.com`. |
-| Key | `MEMINDEX_TELEMETRY_KEY`. |
+| Key | `MEMINDEX_TELEMETRY_KEY` overrides the built-in public, write-only PostHog project key. While the built-in key remains `POSTHOG_PROJECT_KEY_PENDING`, it is unusable and nothing is sent without an environment key. |
 | Worker | A PostHog client with an in-memory queue. It flushes at shutdown. |
 | CLI | One POST to `<host>/capture/` with a 2000-millisecond timeout. Errors are ignored. |
 | Identity | The install id is the distinct id. |
@@ -479,25 +484,28 @@ Events about frequent actions carry the flag `$process_person_profile: false`. L
 
 ### 6.3 Events
 
-| Event | When |
+| Event | When and what it carries beyond base fields |
 |---|---|
-| `install_completed`, `install_failed`, `uninstall_completed` | The installer finishes. |
-| `worker_started` | The worker starts, and once each day as a heartbeat. Carries the install snapshot. |
-| `worker_start_failed` | A worker start fails. |
-| `worker_stopped` | The worker stops. Carries `shutdown_reason` and `uptime_seconds`. |
-| `supervisor_registry_degraded` | The supervisor registry cannot be read or written. |
-| `observer_turn_rollup` | One per session. See section 6.4. |
-| `context_injected_rollup` | Every 5 minutes, if context was injected. |
-| `search_performed` | A search runs. |
-| `skill_invoked` | A first-party skill runs. |
-| `hook_failed` | A hook fails. |
-| `usage_limit_hit` | The model provider reports a usage limit. |
-| `historical_activity`, `install_inferred` | The one-time backfill (section 6.6). |
-| `$exception` | An error is logged (section 6.5). |
+| `install_completed` | Install finishes: integrations, provider and choice source, runtime mode, update flag, outcome, duration, interactive flag, install method and toolchain versions. |
+| `install_failed` | Install aborts: coarse error category, interactive flag, install method and Claude Code version. |
+| `uninstall_completed` | Uninstall finishes: base fields only. |
+| `worker_started` | Worker starts: startup trigger and duration, previous shutdown and uptime, provider, mode, runtime mode, latest integration, memory use and the install snapshot. |
+| `worker_start_failed` | Worker fails to start: outcome and coarse error category. |
+| `worker_stopped` | Worker stops: shutdown reason and uptime. |
+| `supervisor_registry_degraded` | Supervisor registry cannot be read or written: coarse error category. |
+| `observer_turn_rollup` | Session compression totals: calls, tokens, costs, average durations, outcomes, observation counts by type, model/provider/integration, billing type, abort reason and rollup window. See section 6.4. |
+| `context_injected_rollup` | Every 5 minutes when context was injected: injection count, total and average tokens, observations injected, tokens saved, outcomes and window start. |
+| `search_performed` | Search finishes: route, outcome, duration, result count, vector-search availability and fallback reason; never the query. |
+| `skill_invoked` | Skill runs: first-party skill id (or `other` for a third-party skill), source, trigger and integration. |
+| `hook_failed` | Hook fails: hook type, error mode, consecutive failure count when available and whether the threshold was reached. |
+| `usage_limit_hit` | Provider reports a usage limit: limit window, overage status, whether overage is active, minutes until reset, integration, provider, observed model and billing type. |
+| `historical_activity` | One-time backfill: daily counts and token sums by activity, platform and observation type, with `backfilled: true`; no base fields. |
+| `install_inferred` | One-time backfill: first active date and `backfilled: true`, plus base fields. |
+| `$exception` | Error capture: scrubbed error type, message and stack, occurrence count and allowlisted context (section 6.5). |
 
 ### 6.4 Collected fields and rollups
 
-Every event carries these base fields: `version`, `os`, `os_version`, `is_wsl`, `arch`, `runtime` (`bun` or `node`), `runtime_version`, `node_version`, `is_ci` and `locale`. The next table lists other fields by group.
+Events other than `historical_activity` carry these base fields: `version`, `os`, `os_version`, `is_wsl`, `arch`, `runtime` (`bun` or `node`), `runtime_version`, `node_version`, `is_ci` and `locale`. The next table lists other allowed fields by group; not every event uses every field.
 
 | Group | Fields |
 |---|---|
@@ -523,7 +531,7 @@ The buffer builds `observer_turn_rollup` once for each session. It sends the eve
 
 The scrubber keeps only the keys listed in section 6.4. The code drops every other key without a message. It keeps only strings, finite numbers and booleans. It cuts each string to 200 characters and then applies the text redaction in this section.
 
-Exception capture sends a redacted error, not the raw error. The message is cut to 500 characters. The stack is cut to 2048 characters and 10 frames. Before any pattern runs, the code cuts the raw text to 8192 characters. The redaction replaces these items with `[REDACTED]`:
+Exception capture sends a scrubbed error type, message and stack. The message is cut to 500 characters. The stack is cut to 2048 characters and 10 frames. Before any pattern runs, the code cuts the raw text to 8192 characters. Scrubbing removes path prefixes, URL query strings and fragments, and replaces recognized secrets with `[REDACTED]`. It covers:
 
 - The home folder path and other absolute paths.
 - URL query strings, fragments and `user:password@` parts, and the key part of Slack hook URLs.
@@ -532,6 +540,7 @@ Exception capture sends a redacted error, not the raw error. The message is cut 
 - Three-part dot-separated tokens (JSON Web Token shape).
 - `Bearer` tokens.
 - Amazon access key identifiers.
+- Recognized provider-key prefixes and UUID-shaped tokens.
 - Hexadecimal strings of 24 characters or more.
 - Strings of 32 characters or more that contain a digit.
 - IPv4 addresses.
