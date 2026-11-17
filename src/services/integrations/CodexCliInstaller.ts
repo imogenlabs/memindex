@@ -9,8 +9,10 @@ import {
   accessSync,
   constants,
   existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
+  readlinkSync,
   writeFileSync,
 } from 'fs';
 import { fileURLToPath } from 'url';
@@ -132,6 +134,28 @@ export function resolvePluginMarketplaceRoot(preferredRoot?: string): string {
   throw new Error('Could not locate a Codex marketplace root with .agents/plugins/marketplace.json and plugin/.codex-plugin/plugin.json. Run npx memindex@latest install from the package or repo root.');
 }
 
+export function resolveWindowsCodexLink(
+  candidate: string,
+  stat: (candidate: string) => { isSymbolicLink(): boolean } = lstatSync,
+  readLink: (candidate: string) => string = readlinkSync,
+  targetExists: (candidate: string) => boolean = existsSync,
+): string {
+  try {
+    if (!stat(candidate).isSymbolicLink()) return candidate;
+    // WinGet links can fail both spawn and realpath; read the link itself.
+    const linkTarget = readLink(candidate);
+    const target = path.win32.resolve(
+      path.win32.dirname(candidate),
+      linkTarget.startsWith('\\\\?\\') ? linkTarget.slice(4) : linkTarget,
+    );
+    return targetExists(target) ? target : candidate;
+  } catch (error) {
+    const err = error instanceof Error ? error : new Error(String(error));
+    logger.warn('WORKER', 'Failed to resolve codex link; using original path', { candidate }, err);
+    return candidate;
+  }
+}
+
 function lookupCodexOnWindows(): string | null {
   let stdout: string;
   try {
@@ -150,9 +174,10 @@ function lookupCodexOnWindows(): string | null {
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter(Boolean);
-  return candidates.find((candidate) => WINDOWS_CODEX_EXTENSIONS.has(path.extname(candidate).toLowerCase()))
+  const candidate = candidates.find((candidate) => WINDOWS_CODEX_EXTENSIONS.has(path.extname(candidate).toLowerCase()))
     ?? candidates[0]
     ?? null;
+  return candidate === null ? null : resolveWindowsCodexLink(candidate);
 }
 
 export function lookupCodexOnMacOS(
