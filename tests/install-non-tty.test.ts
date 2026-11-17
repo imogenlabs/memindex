@@ -258,7 +258,7 @@ describe('Install Non-TTY Support', () => {
     });
 
     it('tells Codex users to trust the native hooks before restarting sessions', () => {
-      expect(codexInstallerSource).toContain('Review and trust the MemIndex hooks when Codex prompts you');
+      expect(codexInstallerSource).toContain('If hooks still need trust, run: npx memindex codex trust-hooks');
       expect(codexInstallerSource).toContain('Restart sessions opened before trusting the hooks');
     });
 

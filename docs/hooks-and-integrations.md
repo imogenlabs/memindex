@@ -515,6 +515,7 @@ Every command runs `node scripts/bun-runner.js scripts/worker-service.cjs ...`. 
 | `PostToolUse` | `.*` | `observation` | 120 s |
 | `Stop` | none | `summarize` | 60 s |
 | `SubagentStart` | none | `subagent-context` | 20 s |
+| `PostCompact` | none | `post-compact` | 20 s |
 
 The Windows form of each command runs through `node -e` with `MEMINDEX_CODEX_HOOK=1`.
 
@@ -673,6 +674,7 @@ Each entry describes one agent. Section 8 gives the install steps. Entry 7.1 des
   3. It runs `codex plugin add memindex@memindex-local`.
   4. It edits `~/.codex/config.toml`: sets `[features] hooks = true` and `[plugins."memindex@memindex-local"] enabled = true`. It disables earlier plugin ids and removes a stale `mcp-search` server block.
   5. It removes the MemIndex block from `~/.codex/AGENTS.md` and removes AGENTS-mode context from the Codex transcript watch config.
+  6. It checks whether Codex trusts the MemIndex hooks. On a terminal it offers to trust new or changed hooks, with yes selected by default. With `--yes` it trusts them without asking. Without a terminal and without `--yes`, it prints `npx memindex codex trust-hooks` and leaves trust unchanged.
 - **Output:** "Codex CLI: hooks marketplace registered OK".
 - **Errors:**
 
@@ -681,10 +683,10 @@ Each entry describes one agent. Section 8 gives the install steps. Entry 7.1 des
 | `codex` missing or older than 0.128.0 | The installer fails. |
 
 - **Side effects:** Edits `~/.codex/config.toml` and `~/.codex/AGENTS.md`. The plugin files are `plugin/.codex-plugin/plugin.json` (skills `./skills/`, MCP `./.mcp.json`, hooks `./hooks/codex-hooks.json`) and `.agents/plugins/marketplace.json` (marketplace `memindex-local`, plugin `memindex`).
-- **Security:** You MUST trust the hooks inside Codex and restart sessions before they run.
+- **Security:** Codex records no memory until the MemIndex hooks are trusted. Declining leaves trust unchanged. Only hooks whose key starts with `memindex@` can be trusted by MemIndex; other plugins' hooks are left alone. If trust cannot be checked, the installer says why and continues without claiming success.
 - **Example:**
   - Command: `npx memindex install --ide codex-cli`
-  - Capture uses the 6 registrations in 6.2.
+  - Capture uses the 7 registrations in 6.2.
   - Recall uses `context`, `subagent-context` and the `mcp-search` MCP server.
   - Hooks record top-level Codex sessions.
   - A transcript watch records subagent sessions only when `MEMINDEX_CODEX_SUBAGENT_INGESTION` is `true`.
@@ -1301,10 +1303,12 @@ Postconditions: `memindex@memindex` is enabled in the Claude settings. The marke
 Preconditions: `~/.codex` exists (detection hint). The `codex` command is version 0.128.0 or later.
 
 1. Run `npx memindex install --ide codex-cli`. The command prints "Codex CLI: hooks marketplace registered OK".
-2. Open Codex. Review and trust the MemIndex hooks. Codex then runs them.
+2. Accept the offer to trust the MemIndex hooks. If you decline, run `npx memindex codex trust-hooks` when you are ready; it shows the hooks that need trust and asks before changing anything. Add `--yes` to skip the question.
 3. Restart your Codex sessions.
 
 Postconditions: `~/.codex/config.toml` has `[features] hooks = true` and the plugin entry enabled.
+
+Updates can change the hooks' fingerprint, so `npx memindex update` checks trust again. Until changed hooks are trusted, Codex records no memory; `codex exec` can continue without a warning from Codex. Run `npx memindex doctor` to check: "Codex hooks" is OK when trusted, warns with the count and fix command when trust is needed, skips when Codex is absent, and says "could not be checked" when Codex cannot report trust.
 
 ### 8.4 Install for Cursor
 

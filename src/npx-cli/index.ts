@@ -33,6 +33,7 @@ ${styleText('bold', 'Install Commands')} (no Bun required):
   ${styleText('cyan', 'npx memindex repair')}                Repair runtime (re-runs Bun/uv setup and bun install in plugin cache)
   ${styleText('cyan', 'npx memindex prune [--dry-run] [--keep <n>]')}   Remove superseded plugin cache versions (keeps newest 2 + live worker + registered install)
   ${styleText('cyan', 'npx memindex@latest update')}        Update to the latest release
+  ${styleText('cyan', 'npx memindex codex trust-hooks [--yes]')}   Trust MemIndex hooks so Codex can record memory
   ${styleText('cyan', 'npx memindex uninstall')}            Remove plugin and configs
   ${styleText('cyan', 'npx memindex version')}              Print version
 
@@ -127,7 +128,7 @@ function parseInstallOptions(argv: string[]): InstallOptions {
 }
 
 const HELP_AWARE_COMMANDS = new Set([
-  '', 'install', 'update', 'upgrade', 'uninstall', 'remove', 'repair', 'prune', 'start', 'stop', 'restart', 'import', 'export', 'snapshot', 'distill', 'adopt', 'cleanup',
+  '', 'install', 'update', 'upgrade', 'uninstall', 'remove', 'repair', 'prune', 'start', 'stop', 'restart', 'import', 'export', 'snapshot', 'distill', 'adopt', 'cleanup', 'codex',
 ]);
 
 async function main(): Promise<void> {
@@ -153,7 +154,13 @@ async function main(): Promise<void> {
     case 'update':
     case 'upgrade': {
       const { runInstallCommand } = await import('./commands/install.js');
-      await runInstallCommand();
+      await runInstallCommand(parseInstallOptions(args));
+      break;
+    }
+
+    case 'codex': {
+      const { runCodexCommand } = await import('./commands/codex.js');
+      process.exitCode = await runCodexCommand(args.slice(1));
       break;
     }
 

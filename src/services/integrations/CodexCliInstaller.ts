@@ -67,7 +67,7 @@ export function isUsableCodexBundle(
   return !result.error && result.status === 0;
 }
 
-function commandExists(command: string): boolean {
+export function commandExists(command: string): boolean {
   if (path.isAbsolute(command)) return isExecutableFile(command);
 
   try {
@@ -582,7 +582,7 @@ Plugin source:     ${marketplaceRoot}
 
 Next steps:
   1. Open Codex CLI in your project
-  2. Review and trust the MemIndex hooks when Codex prompts you
+  2. If hooks still need trust, run: npx memindex codex trust-hooks
   3. Restart sessions opened before trusting the hooks
 
 For a fresh setup, the supported entry point is:

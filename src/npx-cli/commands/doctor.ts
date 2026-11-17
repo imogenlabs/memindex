@@ -17,6 +17,8 @@ import { isPidAlive } from '../../supervisor/process-registry.js';
 import { checkWindowsGitBash } from '../utils/windows-git-bash-preflight.js';
 import type { DependencyStatus } from '../../shared/dependency-health.js';
 import { gatherNoteWriterFacts, isWritableDirectory, judgeNoteWriter, judgeWorkerDependencies } from './doctor-note-writer.js';
+import { checkCodexHookTrust } from '../../services/integrations/CodexHookTrust.js';
+import { codexHookTrustCheck } from './codex.js';
 
 type CheckStatus = 'ok' | 'warn' | 'fail';
 
@@ -461,6 +463,7 @@ export async function runDoctorCommand(): Promise<number> {
     s === 'ok' ? styleText('green', '✓') : s === 'warn' ? styleText('yellow', '!') : styleText('red', '✗');
 
   checks.push(await probeChromaCensus());
+  checks.push(codexHookTrustCheck(await checkCodexHookTrust()));
 
   console.log(styleText('bold', '\nmemindex doctor\n'));
   for (const c of checks) {
