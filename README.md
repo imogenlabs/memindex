@@ -69,18 +69,26 @@ To set up one agent directly, name it: `npx memindex@latest install --ide codex-
 
 ## Memory skills
 
-Slash commands for the things you do with memory:
+Slash commands for the things you do with memory. Type the command, or describe what you want and your agent picks the right one.
 
 | Command | What it does |
 | --- | --- |
-| `/mem-search` | Search your memory |
-| `/pin` | Keep a note at the top of every session on this branch |
-| `/import-jira`, `/import-reviews`, `/import-chats` | Preview and run an import |
-| `/distill` | Turn repeated decisions into project rules |
-| `/savings` | See the tokens and money memory saved you |
-| `/handoff` | Write a handoff so a fresh session continues the work |
+| `/mem-search` | Searches your memory for earlier decisions, fixes and work, starting with a short list and reading only the notes that matter |
+| `/pin` | Keeps a note at the top of every session on this branch, with an optional reason; the pin covers the whole project once the branch merges |
+| `/savings` | Shows the tokens and estimated dollars your memory has saved you, by day and by project |
+| `/handoff` | Writes a `HANDOFF.md` with the goal, current state, files touched, failed attempts and next steps, so a fresh session can continue |
+| `/import-jira` | Brings a Jira project's tickets into memory; shows a preview with counts and cost, and imports only after you say yes |
+| `/import-reviews` | Brings settled GitHub pull request review decisions into memory; shows a preview first, and imports only after you say yes |
+| `/import-chats` | Brings chats saved by Codex, Gemini or Claude Code into memory; shows a preview with the estimated cost first |
+| `/distill` | Suggests rules for `CLAUDE.md` (and `AGENTS.md` if you have one) and step-by-step skills from what your memory keeps repeating; writes only the ones you pick |
+| `/knowledge-agent` | Builds a focused collection of your notes on one topic, filtered by project, type, files or dates, and answers questions from it |
+| `/mode-creator` | Walks you through making a custom mode, with its own note types and tags, then switches it on and checks that it works |
+| `/timeline-report` | Writes a narrative report of a project's whole history from its timeline |
+| `/weekly-digests` | Writes one chapter for each week of a project's history, each building on the last |
+| `/how-it-works` | Explains what MemIndex records, when memory starts showing up, and where your data lives |
+| `/cloud-sync` | Checks whether syncing between your machines through MemIndex hosting is on, and explains how to turn it on |
 
-More: `/how-it-works`, `/cloud-sync`, `/knowledge-agent`, `/mode-creator`, `/timeline-report`, `/weekly-digests`.
+Every command has its own page in the [docs](https://memindex.ai/docs/slash-commands).
 
 ## Modes and languages
 
