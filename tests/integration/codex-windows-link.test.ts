@@ -26,6 +26,16 @@ describe('Windows Codex links', () => {
     )).toBe(target);
   });
 
+  it('resolves an extended-length network share target', () => {
+    const shareTarget = '\\\\server\\share\\codex.exe';
+    expect(resolveWindowsCodexLink(
+      link,
+      symlink,
+      () => '\\\\?\\UNC\\server\\share\\codex.exe',
+      (candidate) => candidate === shareTarget,
+    )).toBe(shareTarget);
+  });
+
   it('keeps the link when its target is missing', () => {
     expect(resolveWindowsCodexLink(link, symlink, () => target, () => false)).toBe(link);
   });

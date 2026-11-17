@@ -144,10 +144,10 @@ export function resolveWindowsCodexLink(
     if (!stat(candidate).isSymbolicLink()) return candidate;
     // WinGet links can fail both spawn and realpath; read the link itself.
     const linkTarget = readLink(candidate);
-    const target = path.win32.resolve(
-      path.win32.dirname(candidate),
-      linkTarget.startsWith('\\\\?\\') ? linkTarget.slice(4) : linkTarget,
-    );
+    const plainTarget = /^\\\\\?\\UNC\\/i.test(linkTarget)
+      ? `\\\\${linkTarget.slice(8)}`
+      : linkTarget.startsWith('\\\\?\\') ? linkTarget.slice(4) : linkTarget;
+    const target = path.win32.resolve(path.win32.dirname(candidate), plainTarget);
     return targetExists(target) ? target : candidate;
   } catch (error) {
     const err = error instanceof Error ? error : new Error(String(error));
