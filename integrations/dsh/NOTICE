@@ -1,3 +1,6 @@
+Derived from Bleed00/dsh-claude-mem, copyright 2026 Bleed00, Apache-2.0.
+Native transcript capture remains authoritative; plugin ingestion is off to avoid duplicate observer calls.
+
 MemIndex
 Copyright 2026 Keelstone Holdings LLC, doing business as Imogen Labs.
 Licensed under the Apache License, Version 2.0 (see LICENSE).
