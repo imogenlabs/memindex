@@ -1955,3 +1955,4 @@ npx memindex viewer [--print]
 | 5.30 | `src/services/integrations/GrokHooksInstaller.ts`, `src/servers/mcp-server.ts` |
 | 5.31 | `src/services/integrations/MuseHooksInstaller.ts`, `src/shared/muse-paths.ts` |
 | 5.31.1 | `src/services/integrations/CopilotCliHooksInstaller.ts`, `src/shared/copilot-paths.ts` |
+
