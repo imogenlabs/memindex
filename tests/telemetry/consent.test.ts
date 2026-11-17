@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
 import { mkdirSync, writeFileSync, existsSync, readFileSync, rmSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
+import { BUILT_IN_TELEMETRY_KEY, getTelemetryApiKey } from '../../src/services/telemetry/common';
 import {
   resolveTelemetryConsent,
   explainTelemetryConsent,
@@ -26,17 +27,17 @@ const disabledConfig: TelemetryConfig = {
 };
 
 describe('resolveTelemetryConsent', () => {
-  it('defaults to off with null config and empty env', () => {
-    expect(resolveTelemetryConsent({ ...KEY }, null)).toBe(false);
+  it('defaults to on with a usable key and no recorded choice', () => {
+    expect(resolveTelemetryConsent({ ...KEY }, null)).toBe(true);
   });
 
-  it('a config without an enabled decision falls through to the default (off)', () => {
+  it('a config without an enabled decision falls through to the default (on)', () => {
     const undecided: TelemetryConfig = {
       installId: '00000000-0000-4000-8000-000000000002',
       decidedAt: '',
     };
-    expect(resolveTelemetryConsent({ ...KEY }, undecided)).toBe(false);
-    expect(explainTelemetryConsent({ ...KEY }, undecided)).toEqual({ enabled: false, source: 'default' });
+    expect(resolveTelemetryConsent({ ...KEY }, undecided)).toBe(true);
+    expect(explainTelemetryConsent({ ...KEY }, undecided)).toEqual({ enabled: true, source: 'default' });
   });
 
   it('DO_NOT_TRACK=1 beats an enabled config', () => {
@@ -91,7 +92,7 @@ describe('resolveTelemetryConsent', () => {
 
   it('unrecognized MEMINDEX_TELEMETRY values fall through to config', () => {
     expect(resolveTelemetryConsent({ ...KEY, MEMINDEX_TELEMETRY: 'maybe' }, disabledConfig)).toBe(false);
-    expect(resolveTelemetryConsent({ ...KEY, MEMINDEX_TELEMETRY: 'maybe' }, null)).toBe(false);
+    expect(resolveTelemetryConsent({ ...KEY, MEMINDEX_TELEMETRY: 'maybe' }, null)).toBe(true);
   });
 
   it('config enabled=true enables with empty env', () => {
@@ -104,6 +105,13 @@ describe('resolveTelemetryConsent', () => {
 });
 
 describe('no analytics key', () => {
+  it('keeps the built-in placeholder unusable and accepts an environment key', () => {
+    expect(BUILT_IN_TELEMETRY_KEY).toBe('POSTHOG_PROJECT_KEY_PENDING');
+    expect(getTelemetryApiKey({})).toBe('');
+    expect(getTelemetryApiKey(KEY)).toBe(KEY.MEMINDEX_TELEMETRY_KEY);
+    expect(getTelemetryApiKey({ MEMINDEX_TELEMETRY_KEY: 'POSTHOG_PROJECT_KEY_PENDING' })).toBe('');
+  });
+
   it('is off with nothing configured', () => {
     expect(explainTelemetryConsent({}, null)).toEqual({ enabled: false, source: 'no-key' });
   });
@@ -122,9 +130,57 @@ describe('no analytics key', () => {
     expect(explainTelemetryConsent({ MEMINDEX_TELEMETRY: '0' }, null)).toEqual({ enabled: false, source: 'env' });
   });
 
-  it('turns on only with a key and an opt-in', () => {
+  it('turns on with a usable key and an explicit choice or the default', () => {
     expect(explainTelemetryConsent({ ...KEY, MEMINDEX_TELEMETRY: '1' }, null)).toEqual({ enabled: true, source: 'env' });
     expect(explainTelemetryConsent({ ...KEY }, enabledConfig)).toEqual({ enabled: true, source: 'config' });
+    expect(explainTelemetryConsent({ ...KEY }, null)).toEqual({ enabled: true, source: 'default' });
+  });
+});
+
+describe('CI and test environments', () => {
+  const environments: NodeJS.ProcessEnv[] = [
+    { CI: 'true' },
+    { CI: '' },
+    { CI: 'false' },
+    { NODE_ENV: 'test' },
+    { BUN_TEST: '1' },
+    { BUN_TEST: '' },
+  ];
+
+  it('disables automatic reporting before config or default decisions', () => {
+    for (const env of environments) {
+      for (const config of [null, enabledConfig, disabledConfig]) {
+        expect(explainTelemetryConsent({ ...KEY, ...env }, config)).toEqual({
+          enabled: false, source: 'ci-or-test',
+        });
+      }
+    }
+  });
+
+  it('lets each explicit enabling value override CI and tests', () => {
+    for (const env of environments) {
+      for (const value of ['1', 'true', 'on', 'ON']) {
+        expect(explainTelemetryConsent({ ...KEY, ...env, MEMINDEX_TELEMETRY: value }, disabledConfig)).toEqual({
+          enabled: true, source: 'env',
+        });
+      }
+    }
+  });
+
+  it('keeps DO_NOT_TRACK, explicit off and no key ahead of CI and tests', () => {
+    for (const env of environments) {
+      expect(explainTelemetryConsent({ ...KEY, ...env, DO_NOT_TRACK: '1', MEMINDEX_TELEMETRY: '1' }, enabledConfig))
+        .toEqual({ enabled: false, source: 'DO_NOT_TRACK' });
+      expect(explainTelemetryConsent({ ...KEY, ...env, MEMINDEX_TELEMETRY: 'off' }, enabledConfig))
+        .toEqual({ enabled: false, source: 'env' });
+      expect(explainTelemetryConsent({ ...env, MEMINDEX_TELEMETRY: '1' }, enabledConfig))
+        .toEqual({ enabled: false, source: 'no-key' });
+    }
+  });
+
+  it('does not treat normal production environments as tests', () => {
+    expect(explainTelemetryConsent({ ...KEY, NODE_ENV: 'production' }, null))
+      .toEqual({ enabled: true, source: 'default' });
   });
 });
 
@@ -167,8 +223,8 @@ describe('explainTelemetryConsent', () => {
     });
   });
 
-  it('falls back to default-off with no env and no config', () => {
-    expect(explainTelemetryConsent({ ...KEY }, null)).toEqual({ enabled: false, source: 'default' });
+  it('falls back to default-on with no override and no config', () => {
+    expect(explainTelemetryConsent({ ...KEY }, null)).toEqual({ enabled: true, source: 'default' });
   });
 
   it('unrecognized env values fall through to config/default', () => {
@@ -177,7 +233,7 @@ describe('explainTelemetryConsent', () => {
       source: 'config',
     });
     expect(explainTelemetryConsent({ ...KEY, MEMINDEX_TELEMETRY: 'maybe' }, null)).toEqual({
-      enabled: false,
+      enabled: true,
       source: 'default',
     });
   });
@@ -190,6 +246,12 @@ describe('explainTelemetryConsent', () => {
       [{}, enabledConfig],
       [{}, disabledConfig],
       [{}, null],
+      [{ ...KEY, CI: '1' }, enabledConfig],
+      [{ ...KEY, NODE_ENV: 'test' }, null],
+      [{ ...KEY, BUN_TEST: '1', MEMINDEX_TELEMETRY: '1' }, disabledConfig],
+      [{ ...KEY }, enabledConfig],
+      [{ ...KEY }, disabledConfig],
+      [{ ...KEY }, null],
     ];
     for (const [env, config] of cases) {
       expect(explainTelemetryConsent(env, config).enabled).toBe(
@@ -285,7 +347,7 @@ describe('telemetry config persistence', () => {
       const config = loadTelemetryConfig();
       expect(config?.installId).toBe(id);
       expect(config?.enabled).toBeUndefined();
-      expect(explainTelemetryConsent({ ...KEY }, config)).toEqual({ enabled: false, source: 'default' });
+      expect(explainTelemetryConsent({ ...KEY }, config)).toEqual({ enabled: true, source: 'default' });
     });
 
     it('returns the existing install ID on subsequent calls', () => {
@@ -302,6 +364,26 @@ describe('telemetry config persistence', () => {
 
       expect(id).toBe(enabledConfig.installId);
       expect(loadTelemetryConfig()?.enabled).toBe(true);
+    });
+
+    it('preserves a persisted opt-out across install ID lookups', () => {
+      saveTelemetryConfig(disabledConfig);
+
+      expect(getOrCreateInstallId()).toBe(disabledConfig.installId);
+      expect(loadTelemetryConfig()).toEqual(disabledConfig);
+      expect(explainTelemetryConsent({ ...KEY }, loadTelemetryConfig()))
+        .toEqual({ enabled: false, source: 'config' });
+    });
+
+    it('preserves an opt-out when a later event first creates an install ID', () => {
+      saveTelemetryConfig({ ...disabledConfig, installId: '' });
+
+      const id = getOrCreateInstallId();
+
+      expect(id).toMatch(/^[0-9a-f-]{36}$/);
+      expect(loadTelemetryConfig()).toEqual({ ...disabledConfig, installId: id });
+      expect(explainTelemetryConsent({ ...KEY }, loadTelemetryConfig()))
+        .toEqual({ enabled: false, source: 'config' });
     });
   });
 });

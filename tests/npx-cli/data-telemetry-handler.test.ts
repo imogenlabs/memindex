@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { runTelemetryCommand } from '../../src/npx-cli/commands/telemetry.js';
+import { printTelemetryNotice, runTelemetryCommand } from '../../src/npx-cli/commands/telemetry.js';
 import { createCliFixture } from './data-cli-fixture.js';
 
 let fixture: ReturnType<typeof createCliFixture>;
@@ -47,6 +47,31 @@ function interceptExit(): void {
   }));
 }
 
+function useDefaultReporting(): void {
+  for (const key of ['DO_NOT_TRACK', 'MEMINDEX_TELEMETRY', 'CI', 'NODE_ENV', 'BUN_TEST']) {
+    delete process.env[key];
+  }
+  process.env.MEMINDEX_TELEMETRY_KEY = 'test-only-key';
+}
+
+describe('installer usage reporting notice', () => {
+  for (const interactive of [true, false]) {
+    it(`prints one plain notice in ${interactive ? 'interactive' : 'non-interactive'} installs`, () => {
+      Object.defineProperty(process.stdin, 'isTTY', { configurable: true, value: interactive });
+
+      printTelemetryNotice();
+
+      expect(output).toHaveLength(1);
+      expect(output[0]).toContain('MemIndex reports anonymous usage');
+      expect(output[0]).toContain('never your notes or code');
+      expect(output[0]).toContain('npx memindex telemetry disable');
+      expect(output[0]).not.toContain('\n');
+      expect(output[0]).not.toContain('?');
+      expect(existsSync(configPath())).toBe(false);
+    });
+  }
+});
+
 describe('telemetry command real consent persistence', () => {
   it('defaults to read-only status without creating a consent file', async () => {
     await runTelemetryCommand();
@@ -59,9 +84,7 @@ describe('telemetry command real consent persistence', () => {
   it('reads an existing install ID and consent without changing the source bytes', async () => {
     const original = '{"enabled":true,"installId":"existing-anonymous-id","decidedAt":"2026-01-01T00:00:00Z"}\n';
     writeFileSync(configPath(), original);
-    delete process.env.DO_NOT_TRACK;
-    delete process.env.MEMINDEX_TELEMETRY;
-    process.env.MEMINDEX_TELEMETRY_KEY = 'test-only-key';
+    useDefaultReporting();
     await runTelemetryCommand(['status']);
     expect(output.join('\n')).toContain('ENABLED');
     expect(output.join('\n')).toContain('existing-anonymous-id');
@@ -93,12 +116,50 @@ describe('telemetry command real consent persistence', () => {
     expect(output.join('\n')).toContain('none recorded');
   });
 
-  it('treats corrupt and malformed consent as disabled without rewriting the source', async () => {
+  it('keeps a command opt-out disabled on every later default-on status check', async () => {
+    useDefaultReporting();
+    await runTelemetryCommand(['status']);
+    expect(output.join('\n')).toContain('ENABLED');
+    expect(existsSync(configPath())).toBe(false);
+
+    await runTelemetryCommand(['disable']);
+    const original = readFileSync(configPath(), 'utf8');
+    for (let i = 0; i < 2; i++) {
+      output.length = 0;
+      await runTelemetryCommand(['status']);
+      expect(output.join('\n')).toContain('DISABLED');
+      expect(output.join('\n')).toContain('telemetry.json config file');
+      expect(readFileSync(configPath(), 'utf8')).toBe(original);
+    }
+  });
+
+  it('explains the default, no-key and CI/test sources in status', async () => {
+    useDefaultReporting();
+    await runTelemetryCommand(['status']);
+    expect(output.join('\n')).toContain('default (on');
+
+    output.length = 0;
+    process.env.CI = '1';
+    await runTelemetryCommand(['status']);
+    expect(output.join('\n')).toContain('DISABLED');
+    expect(output.join('\n')).toContain('CI');
+
+    output.length = 0;
+    delete process.env.MEMINDEX_TELEMETRY_KEY;
+    await runTelemetryCommand(['status']);
+    expect(output.join('\n')).toContain('DISABLED');
+    expect(output.join('\n')).toContain('no usable');
+    expect(existsSync(configPath())).toBe(false);
+  });
+
+  it('uses the default for corrupt and malformed consent without rewriting the source', async () => {
+    useDefaultReporting();
     for (const original of ['{ invalid JSON', '{"enabled":"yes","installId":"keep-id"}', '{"enabled":true}']) {
       writeFileSync(configPath(), original);
       output.length = 0;
       await runTelemetryCommand(['status']);
-      expect(output.join('\n')).toContain('DISABLED');
+      expect(output.join('\n')).toContain('ENABLED');
+      expect(output.join('\n')).toContain('default (on');
       expect(output.join('\n')).toContain('no telemetry config has been written');
       expect(readFileSync(configPath(), 'utf8')).toBe(original);
     }

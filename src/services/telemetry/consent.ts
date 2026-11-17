@@ -4,6 +4,7 @@ import { randomUUID } from 'crypto';
 import { resolveDataDir } from '../../shared/paths.js';
 import { readJsonSafe } from '../../utils/json-utils.js';
 import { logger } from '../../utils/logger.js';
+import { getTelemetryApiKey } from './common.js';
 
 export type TelemetryConfig = {
   enabled?: boolean;
@@ -19,7 +20,7 @@ function isDoNotTrackSet(env: NodeJS.ProcessEnv): boolean {
   return value !== '0' && value !== 'false';
 }
 
-export type TelemetryConsentSource = 'DO_NOT_TRACK' | 'env' | 'no-key' | 'config' | 'default';
+export type TelemetryConsentSource = 'DO_NOT_TRACK' | 'env' | 'no-key' | 'ci-or-test' | 'config' | 'default';
 
 export type TelemetryConsentExplanation = {
   enabled: boolean;
@@ -36,16 +37,21 @@ export function explainTelemetryConsent(
   if (override === '0' || override === 'false' || override === 'off') {
     return { enabled: false, source: 'env' };
   }
-  if (!env.MEMINDEX_TELEMETRY_KEY) return { enabled: false, source: 'no-key' };
+  if (!getTelemetryApiKey(env)) return { enabled: false, source: 'no-key' };
 
-  if (override === '1' || override === 'true' || override === 'on') {
+  const forceEnabled = override === '1' || override === 'true' || override === 'on';
+  if (!forceEnabled && (env.CI !== undefined || env.NODE_ENV === 'test' || env.BUN_TEST !== undefined)) {
+    return { enabled: false, source: 'ci-or-test' };
+  }
+
+  if (forceEnabled) {
     return { enabled: true, source: 'env' };
   }
 
   if (config?.enabled === true) return { enabled: true, source: 'config' };
   if (config?.enabled === false) return { enabled: false, source: 'config' };
 
-  return { enabled: false, source: 'default' };
+  return { enabled: true, source: 'default' };
 }
 
 export function resolveTelemetryConsent(
@@ -96,8 +102,9 @@ export function getOrCreateInstallId(): string {
 
   const installId = randomUUID();
   saveTelemetryConfig({
+    ...existing,
     installId,
-    decidedAt: '',
+    decidedAt: existing?.decidedAt ?? '',
   });
   return installId;
 }

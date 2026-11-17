@@ -75,6 +75,7 @@ let piResult = 0;
 let dshResult = 0;
 let profiles: Array<string | undefined> = [];
 const lines: string[] = [];
+const confirmationMessages: string[] = [];
 const reachedTasks = new Error('OWNED_TASK_BOUNDARY');
 mock.module('@clack/prompts', () => ({
   ...prompts,
@@ -85,6 +86,7 @@ mock.module('@clack/prompts', () => ({
   },
   select: async () => runtimeChoice,
   confirm: async (options: { message: string }) => {
+    confirmationMessages.push(options.message);
     if (options.message === 'Install Claude Code now?') hostOffers++;
     return false;
   },
@@ -106,6 +108,9 @@ const http = spyOn(globalThis, 'fetch').mockImplementation(async () => {
 const exit = spyOn(process, 'exit').mockImplementation((code?: string | number | null): never => {
   throw new Error('EXIT_' + code);
 });
+const stdout = spyOn(console, 'log').mockImplementation((...values: unknown[]) => {
+  lines.push(values.map(String).join(' '));
+});
 const { SettingsDefaultsManager } = await import('../../src/shared/SettingsDefaultsManager.js');
 const { runInstallCommand, makeIDETask } = await import('../../src/npx-cli/commands/install.js');
 const { createInstallSummary, flushSummary } = await import('../../src/npx-cli/install/error-reporter.js');
@@ -119,7 +124,7 @@ beforeEach(() => {
   selectedHosts = ['pi', 'dsh']; runtimeChoice = 'server';
   hostOffers = 0; taskBatches = 0; httpCalls = 0;
   piCalls = 0; piResult = 0; dshResult = 0; profiles = []; initialHosts = [];
-  lines.length = 0; loadSettings.mockClear(); exit.mockClear();
+  lines.length = 0; confirmationMessages.length = 0; loadSettings.mockClear(); exit.mockClear();
   original = Buffer.from(JSON.stringify({
     theme: 'keep-peer',
     env: {
@@ -141,6 +146,7 @@ afterAll(() => {
   commandEnvironment.mockRestore();
   readVersion.mockRestore();
   loadSettings.mockRestore(); exit.mockRestore(); http.mockRestore();
+  stdout.mockRestore();
   mock.module('@clack/prompts', () => prompts);
   mock.module('../../src/npx-cli/banner.js', () => banner);
   mock.module('../../src/shared/worker-spawn-gate.js', () => spawnGate);
@@ -184,6 +190,8 @@ describe('combined public installer runtime boundary', () => {
   it('preserves supported worker selection and the existing personal provider fields', async () => {
     runtimeChoice = 'worker';
     await expect(runInstallCommand({ provider: 'claude', dshProfile: 'review' })).rejects.toThrow('OWNED_TASK_BOUNDARY');
+    expect(lines.filter(line => line.startsWith('MemIndex reports anonymous usage'))).toHaveLength(1);
+    expect(confirmationMessages.some(message => /telemetry|usage reporting/i.test(message))).toBe(false);
     const saved = JSON.parse(readFileSync(settingsPath, 'utf8'));
     expect(saved.theme).toBe('keep-peer');
     expect(saved.env.MEMINDEX_RUNTIME).toBe('worker');

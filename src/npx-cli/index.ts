@@ -43,7 +43,7 @@ ${styleText('bold', 'Runtime Commands')} (requires Bun, delegates to installed p
   ${styleText('cyan', 'npx memindex status')}               Show worker status
   ${styleText('cyan', 'npx memindex viewer [--print]')}     Open the memory viewer in your browser (--print shows the full sign-in link instead)
   ${styleText('cyan', 'npx memindex doctor')}               Diagnose install/runtime health (bun, uv, worker)
-  ${styleText('cyan', 'npx memindex telemetry status|enable|disable')}   Manage anonymous telemetry (off unless turned on with your own key)
+  ${styleText('cyan', 'npx memindex telemetry status|enable|disable')}   Manage anonymous usage reporting (on by default)
   ${styleText('cyan', 'npx memindex server api-key create|list|revoke')}   Manage local REST API keys
   ${styleText('cyan', 'npx memindex worker start|stop|restart|status')}    Worker compatibility aliases
   ${styleText('cyan', 'npx memindex search <query>')}       Search observations

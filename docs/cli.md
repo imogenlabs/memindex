@@ -159,6 +159,8 @@ The command ignores unknown options. `--provider host` sets up the host editor o
 
 **Behavior:**
 
+The command first prints one usage-reporting notice per install, including without a terminal: "MemIndex reports anonymous usage (which features you use, never your notes or code) to help us improve it. Turn it off: npx memindex telemetry disable". There is no telemetry question.
+
 1. Check the flags. A bad `--provider`, `--runtime` or `--ide` value exits 1.
 2. On a terminal, show the banner. Ask "Overwrite existing installation?" when an install exists.
 3. Select integrations: the `--ide` value, a prompt on a terminal, or `claude-code` without a terminal.
@@ -172,7 +174,7 @@ The command ignores unknown options. `--provider host` sets up the host editor o
 11. Save the provider. With `claude`, use the logged-in Claude account and clear the `ANTHROPIC_*` values in the file `.env` of the data directory. With `codex`, print "Run `codex login` before starting the worker." With `gemini` or `openrouter`, use the saved key or ask for it on a terminal.
 12. Without a terminal, `gemini` and `openrouter` MUST have a key saved in settings or exported as `MEMINDEX_GEMINI_API_KEY` or `MEMINDEX_OPENROUTER_API_KEY`. Otherwise the install aborts.
 13. Start the worker, unless `--no-auto-start` is set or the runtime is `server`. Without prompts (no terminal, or `--yes`), wait up to 45 seconds for `/api/health` to answer.
-14. On a terminal, ask whether to enable telemetry. Print the next steps and the viewer address without the sign-in secret, with the command `npx memindex viewer` that opens the signed-in link. Without prompts, print the choices made before the install steps; if the worker did not answer in time, print "The worker did not become ready" with the command to run, and exit 1.
+14. Print the next steps and the viewer address without the sign-in secret, with the command `npx memindex viewer` that opens the signed-in link. Without prompts, print the choices made before the install steps; if the worker did not answer in time, print "The worker did not become ready" with the command to run, and exit 1.
 
 **Output:** Task lines per step and a summary block with `Version`, `Plugin dir` and `IDEs`. The status line is `Installation Complete` or `Installation Partial`. On abort: `Installation Aborted: <category>`, the remediation and the cause.
 
@@ -687,7 +689,7 @@ npx memindex prune --dry-run
 
 **Name:** `telemetry`
 
-**Synopsis:** Shows, enables or disables anonymous usage analytics. Analytics are off by default.
+**Synopsis:** Shows, enables or disables anonymous usage reporting to MemIndex's PostHog project. Reporting is on by default.
 
 **Syntax:**
 
@@ -705,9 +707,19 @@ npx memindex telemetry [status|enable|disable]
 
 1. `status`: print the state, the deciding setting, the install id and the config path. The command never creates the file.
 2. `enable`: require a terminal. Show every event name and field. Ask for confirmation. Save `enabled: true` and the install id.
-3. `disable`: save `enabled: false`. Keep the install id.
+3. `disable`: save `enabled: false`. Keep the install id. This choice continues to override the default on later runs and installs.
 
-Order of precedence for the state: `DO_NOT_TRACK`, then `MEMINDEX_TELEMETRY`, then the missing `MEMINDEX_TELEMETRY_KEY`, then the file, then the default (off). MemIndex ships no analytics key. No event leaves the computer unless you set `MEMINDEX_TELEMETRY_KEY` and enable telemetry.
+The first matching rule decides the state:
+
+1. `DO_NOT_TRACK` set to a value other than empty, `0` or `false`: off.
+2. `MEMINDEX_TELEMETRY=0`, `false` or `off`: off.
+3. No usable project key: off.
+4. CI (`CI` set) or tests (`NODE_ENV=test`, `BUN_TEST` set or `bun test`): off unless `MEMINDEX_TELEMETRY=1`, `true` or `on`.
+5. `MEMINDEX_TELEMETRY=1`, `true` or `on`: on.
+6. A saved `telemetry.json` choice: use `enabled: false` or `enabled: true`.
+7. Otherwise: on.
+
+Use `DO_NOT_TRACK=1`, `MEMINDEX_TELEMETRY=off` or `npx memindex telemetry disable` to turn reporting off. An explicit environment setting of `MEMINDEX_TELEMETRY=1`, `true` or `on` overrides a saved disable choice, but never `DO_NOT_TRACK` or a missing key. `MEMINDEX_TELEMETRY_KEY` overrides the built-in public PostHog project key. While the built-in key remains `POSTHOG_PROJECT_KEY_PENDING`, it is unusable and nothing is sent without an environment key.
 
 **Output:** `Telemetry: ENABLED` or `Telemetry: DISABLED`, `Decided by:`, `Install ID:`, `Config file:`, `Docs:`.
 
@@ -721,7 +733,7 @@ Order of precedence for the state: `DO_NOT_TRACK`, then `MEMINDEX_TELEMETRY`, th
 
 **Side effects:** `enable` and `disable` write `telemetry.json` in the data directory.
 
-**Security:** Events carry a random install id. The code states these items are never collected: prompts or conversation content, file paths, source code, project names, git remotes, search queries, error messages, IP addresses, hardware identifiers, environment values and email addresses.
+**Collected data:** Events carry a random install id, version and platform details, feature use, provider and model choices, counts, timings, token use and costs. Error reporting includes scrubbed error types, messages and stacks. PostHog derives coarse location from the request address; the raw address is discarded. Notes, prompts, source code, file paths, project names, git remotes, search queries and keys are excluded from usage events. Property allowlisting and error scrubbing remain in force. See the [full event and field list](features.md#6-telemetry).
 
 **Example:**
 
