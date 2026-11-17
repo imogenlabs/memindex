@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+## [1.7.2] — Codex memory survives updates, and usage reporting with an off switch
+
+### Changed
+
+- Anonymous usage reporting is now on by default, with one notice during installation and no extra question. It reports feature use, counts, timings, token use, costs and scrubbed error diagnostics to MemIndex's PostHog project, never your notes, prompts or code. Turn it off with `npx memindex telemetry disable`, `DO_NOT_TRACK=1` or `MEMINDEX_TELEMETRY=off`; a saved disable choice stays off on later installs. Reporting stays off in CI and tests unless explicitly enabled.
+
+### Fixed
+
+- Codex setup and updates now offer to trust MemIndex's hooks, so memory recording can continue after a release changes them. Run `npx memindex codex trust-hooks` to trust them later, or add `--yes` to accept without a prompt. `npx memindex doctor` now checks Codex hook trust and shows how to fix it when needed.
+
+- The Jira import, its command and its errors now show how to connect Jira, and the cloud-sync command turns sync on with `npx memindex sync connect` instead of asking for settings typed by hand.
+
+### Security
+
+- hono, which the MCP SDK brings in, is updated to 4.13.18 for five published security fixes.
+
 ## [1.7.1] — Deleted sessions stay deleted
 
 ### Fixed

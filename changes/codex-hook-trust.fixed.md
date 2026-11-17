@@ -1,1 +1,0 @@
-Codex setup and updates now offer to trust MemIndex's hooks, so memory recording can continue after a release changes them. Run `npx memindex codex trust-hooks` to trust them later, or add `--yes` to accept without a prompt. `npx memindex doctor` now checks Codex hook trust and shows how to fix it when needed.
