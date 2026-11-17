@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from 'bun:test';
 import { detectLanguage, LANG_MAP } from '../../../src/services/smart-file-read/language-map.js';
 

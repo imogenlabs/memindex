@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 
 import { SSEBroadcaster } from '../SSEBroadcaster.js';
 import type { WorkerService } from '../../worker-service.js';

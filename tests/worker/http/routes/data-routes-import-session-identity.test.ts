@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
 import express from 'express';
 import { once } from 'node:events';

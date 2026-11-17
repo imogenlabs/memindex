@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 /** Types for the three pinned SDK helpers; runtime comes from sdk.mjs. */
 import type { ContentBlock, UserMessage } from '../sdk-contract.js';
 export class Schema<T = unknown> {

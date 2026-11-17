@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import { Observation, Summary, UserPrompt, FeedItem } from '../types';
 
 export function mergeAndDeduplicateByProject<T extends { id: number; project?: string }>(

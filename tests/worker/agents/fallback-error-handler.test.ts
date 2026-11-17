@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect } from 'bun:test';
 
 import { isAbortError } from '../../../src/services/worker/agents/FallbackErrorHandler.js';

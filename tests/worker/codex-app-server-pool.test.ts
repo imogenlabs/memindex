@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect } from 'bun:test';
 import { CodexAppServerPool, boundedInteger } from '../../src/services/worker/CodexAppServerPool.js';
 const options = { codexPath: 'codex', model: '', reasoningEffort: null, timeoutMs: 1000, prompt: '' };

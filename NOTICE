@@ -1,8 +1,10 @@
-Claude-Mem
-Copyright 2026 Alex Newman
+MemIndex
+Copyright 2026 Keelstone Holdings LLC, doing business as Imogen Labs.
 
-This product includes software developed for the Claude-Mem project.
+Licensed under the Apache License, Version 2.0 (see LICENSE).
 
-Licensed under the Apache License, Version 2.0.
+MemIndex began from the Apache-2.0 licensed Claude-Mem project:
+  Claude-Mem, Copyright 2026 Alex Newman.
+  This product includes software developed for the Claude-Mem project.
 
 If other attributions are required by dependencies or included code, add them here.

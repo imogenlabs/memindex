@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import { afterAll, describe, it, expect, mock } from 'bun:test';
 import { ChromaUnavailableError } from '../../../src/services/worker/search/errors.js';
 import * as realChromaMcpManager from '../../../src/services/sync/ChromaMcpManager.js';

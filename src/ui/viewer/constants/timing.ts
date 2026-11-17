@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 export const TIMING = {
   SSE_RECONNECT_DELAY_MS: 3000,
 

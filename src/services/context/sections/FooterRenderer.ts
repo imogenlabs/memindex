@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 
 import type { ContextConfig, TokenEconomics, PriorMessages } from '../types.js';
 import { shouldShowContextEconomics } from '../TokenCalculator.js';

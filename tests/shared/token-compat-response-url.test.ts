@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import { expect, it } from 'bun:test';
 import { fetchWithOpenRouterTokenCompatibility } from '../../src/shared/openrouter-token-compatibility.js';
 

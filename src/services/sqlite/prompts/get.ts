@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 
 import type { Database } from 'bun:sqlite';
 import { logger } from '../../../utils/logger.js';

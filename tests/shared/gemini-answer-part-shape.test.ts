@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import { expect, test } from 'bun:test';
 import { readGeminiAnswerText } from '../../src/shared/gemini-answer-text.js';
 test('retains valid answer blocks beside malformed response parts', () => expect(readGeminiAnswerText([null,42,{text:'answer'}, {text:'hidden',thought:true}, {}, {text:' tail'}] as any)).toBe('answer tail'));

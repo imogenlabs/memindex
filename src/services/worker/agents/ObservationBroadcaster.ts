@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 
 import type { WorkerRef, ObservationSSEPayload, SummarySSEPayload } from './types.js';
 import { logger } from '../../../utils/logger.js';

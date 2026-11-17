@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: Apache-2.0
 
 import { execSync } from 'child_process';
 import fs from 'fs';

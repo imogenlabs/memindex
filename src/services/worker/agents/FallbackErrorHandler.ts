@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 
 export function isAbortError(error: unknown): boolean {
   if (error === null || error === undefined) {

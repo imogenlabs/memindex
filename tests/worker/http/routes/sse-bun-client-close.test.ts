@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from 'bun:test';
 import { createServer } from 'node:http';
 import { connect } from 'node:net';

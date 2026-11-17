@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import { describe, expect } from 'bun:test';
 import { nativeTest as test } from './native-prerequisite.js';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';

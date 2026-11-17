@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from 'bun:test';
 import { parseAgentXml } from '../../src/sdk/parser.js';
 import { ModeManager } from '../../src/services/domain/ModeManager.js';

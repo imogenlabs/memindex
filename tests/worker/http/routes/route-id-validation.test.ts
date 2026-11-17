@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import express from 'express';
 import type { Server } from 'node:http';

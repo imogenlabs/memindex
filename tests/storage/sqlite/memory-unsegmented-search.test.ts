@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import { MemoryItemsRepository } from '../../../src/storage/sqlite/memory-items.js';

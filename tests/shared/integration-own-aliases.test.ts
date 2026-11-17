@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import { expect, test } from 'bun:test';
 import { canonicalIntegrationId } from '../../src/shared/integration-id.js';
 for (const name of ['constructor', '__proto__', 'toString', 'hasOwnProperty']) {
