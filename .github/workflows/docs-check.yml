@@ -1,0 +1,45 @@
+name: Docs check
+
+# Runs instead of CI when a change touches only text files (ci.yml skips those).
+# The two guards that read text files still run, on a GitHub-hosted runner.
+on:
+  pull_request:
+    paths:
+      - README.md
+      - AGENTS.md
+      - CLAUDE.md
+      - CODE_OF_CONDUCT.md
+      - CONTRIBUTING.md
+      - SECURITY.md
+      - SUPPORT.md
+      - 'docs/**'
+  push:
+    branches: [main]
+    paths:
+      - README.md
+      - AGENTS.md
+      - CLAUDE.md
+      - CODE_OF_CONDUCT.md
+      - CONTRIBUTING.md
+      - SECURITY.md
+      - SUPPORT.md
+      - 'docs/**'
+
+permissions:
+  contents: read
+
+jobs:
+  text-guards:
+    name: old-name gate · repository root
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Old-name gate
+        run: |
+          node scripts/check-old-names.cjs --self-test
+          node scripts/check-old-names.cjs
+      - name: Repository root and copied skills
+        run: |
+          node scripts/check-repository-root.cjs --self-test
+          node scripts/check-repository-root.cjs

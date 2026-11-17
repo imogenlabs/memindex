@@ -8,6 +8,15 @@ name: Plugin bundles
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - README.md
+      - AGENTS.md
+      - CLAUDE.md
+      - CODE_OF_CONDUCT.md
+      - CONTRIBUTING.md
+      - SECURITY.md
+      - SUPPORT.md
+      - 'docs/**'
   workflow_dispatch:
 
 permissions:
