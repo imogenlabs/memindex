@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 
 import type { ContextConfig, Observation, SessionSummary } from '../types.js';
 import { colors } from '../types.js';

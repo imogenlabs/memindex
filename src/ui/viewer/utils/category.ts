@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import { FeedItem } from '../types';
 
 export const KNOWN_OBSERVATION_TYPES = new Set([

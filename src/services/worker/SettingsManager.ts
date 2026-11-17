@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 
 import { DatabaseManager } from './DatabaseManager.js';
 import { logger } from '../../utils/logger.js';

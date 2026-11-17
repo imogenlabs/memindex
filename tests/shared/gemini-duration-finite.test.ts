@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import { expect, test } from 'bun:test';
 import { parseRetryDelayMs, parseGeminiErrorDetails } from '../../src/shared/gemini-error-details.js';
 for (const duration of ['9'.repeat(400)+'s', '9007199254741s']) {

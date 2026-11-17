@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect, mock } from 'bun:test';
 import os from 'os';
 import { readFileSync } from 'fs';

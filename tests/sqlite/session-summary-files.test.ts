@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
 import { SessionStore, rollupObservationFileLists } from '../../src/services/sqlite/SessionStore.js';
 import { attachObservationFilesToSummary } from '../../src/services/worker/agents/ResponseProcessor.js';

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import { PassThrough, Readable } from 'stream';
 
 const realStdin = process.stdin;

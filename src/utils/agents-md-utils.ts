@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import { existsSync, readFileSync, writeFileSync, renameSync, mkdirSync } from 'fs';
 import { dirname, resolve } from 'path';
 import { replaceTaggedContent } from './claude-md-utils.js';

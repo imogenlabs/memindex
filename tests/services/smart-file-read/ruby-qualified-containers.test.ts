@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import { describe, expect } from 'bun:test';
 import { nativeTest as test } from './native-prerequisite.js';
 import { parseFile, unfoldSymbol } from '../../../src/services/smart-file-read/parser.js';

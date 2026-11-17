@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 
 import type { RequestHandler } from 'express';
 import type { ZodTypeAny } from 'zod';

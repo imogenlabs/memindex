@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from 'bun:test';
 import { extractFirstFile, parseJsonArray } from '../../src/shared/timeline-formatting.js';
 

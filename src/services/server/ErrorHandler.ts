@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 
 import { Request, Response, NextFunction, ErrorRequestHandler } from 'express';
 import { logger } from '../../utils/logger.js';

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from 'bun:test';
 import { classifyPair } from '../../src/services/dedup/nearDuplicate.js';
 import { normalizeTitle } from '../../src/services/dedup/normalize.js';

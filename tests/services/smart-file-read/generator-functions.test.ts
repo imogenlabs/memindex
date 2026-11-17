@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import { describe, expect, test } from 'bun:test';
 import { parseFile } from '../../../src/services/smart-file-read/parser.js';
 

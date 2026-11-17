@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 
 import { logger } from '../utils/logger.js';
 import { getProcessRegistry } from './process-registry.js';

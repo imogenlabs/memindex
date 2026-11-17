@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import { afterAll, describe, expect, it, mock } from 'bun:test';
 import type { Request, Response } from 'express';
 import * as realContextGenerator from '../../../../src/services/context-generator.js';

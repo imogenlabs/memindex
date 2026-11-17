@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from 'bun:test';
 import { ProgressiveSearch } from '../../src/shared/progressive-search.js';
 import { runProgressiveSearchCases } from './progressive-search-cases.js';

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 export const SAVE_ERROR_MAX_CHARS = 240;
 const SAVE_ERROR_MAX_BODY_BYTES = 64 * 1024;
 const SAVE_ERROR_BODY_READ_TIMEOUT_MS = 1000;

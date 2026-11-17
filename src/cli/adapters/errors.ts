@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 
 export class AdapterRejectedInput extends Error {
   constructor(public readonly reason: string) {

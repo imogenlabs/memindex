@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 declare module 'shell-quote' {
   export type ParsedToken = string | { op: string } | Record<string, unknown>;
   export function quote(args: readonly string[]): string;

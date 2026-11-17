@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 
 export * from './ProcessManager.js';
 export * from './HealthMonitor.js';
