@@ -127,10 +127,13 @@ describe('installer source', () => {
   it('keeps the worker stopped between choosing a provider and starting it again', () => {
     const source = readFileSync(join(repoRoot, 'src/npx-cli/commands/install.ts'), 'utf-8');
     const providerIndex = source.indexOf('await promptProvider(options)');
-    const cutoverIndex = source.indexOf("'provider-cutover'", providerIndex);
-    const workerStartIndex = source.indexOf('workerStartResult = await ensureWorkerStarted', cutoverIndex);
+    const workerStartIndex = source.indexOf('workerStartResult = await startInstalledWorker(port, summary)', providerIndex);
+    const workerStartHelper = source.match(/export async function startInstalledWorker\([\s\S]*?\n\}/)?.[0] ?? '';
+    const cutoverIndex = workerStartHelper.indexOf("await requireWorkerStopped(port, 'provider-cutover', summary, deps)");
+    const helperStartIndex = workerStartHelper.indexOf('return (deps.startWorker ?? ensureWorkerStarted)(port, script.scriptPath)');
     expect(providerIndex).toBeGreaterThan(-1);
-    expect(cutoverIndex).toBeGreaterThan(providerIndex);
-    expect(workerStartIndex).toBeGreaterThan(cutoverIndex);
+    expect(workerStartIndex).toBeGreaterThan(providerIndex);
+    expect(cutoverIndex).toBeGreaterThan(-1);
+    expect(helperStartIndex).toBeGreaterThan(cutoverIndex);
   });
 });

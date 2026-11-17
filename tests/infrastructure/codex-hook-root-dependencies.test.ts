@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
+import { mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { spawnSync } from 'child_process';
@@ -118,7 +118,7 @@ describe('Windows Codex dependency closure', () => {
     expect(windowsRoot(injected, config)).toBe(join(installed, 'scripts', 'bun-runner.js'));
   });
 
-  test('falls back to the newest script root when every root is missing required dependencies', () => {
+  test('fails when every script root is missing required dependencies', () => {
     dir = mkdtempSync(join(tmpdir(), 'windows-hook-dependencies-'));
     const config = join(dir, 'config');
     const injected = join(dir, 'injected');
@@ -126,6 +126,19 @@ describe('Windows Codex dependency closure', () => {
     makeRoot(injected, 'missing');
     makeRoot(installed, 'missing');
 
-    expect(windowsRoot(injected, config)).toBe(join(installed, 'scripts', 'bun-runner.js'));
+    expect(() => windowsRoot(injected, config)).toThrow('memindex: plugin scripts not found');
+  });
+
+  test.each(['bun-runner.js', 'hook-runner.cjs'])('skips a complete root missing %s', script => {
+    dir = mkdtempSync(join(tmpdir(), 'windows-hook-dependencies-'));
+    const config = join(dir, 'config');
+    const cache = join(config, 'plugins', 'cache', 'memindex', 'memindex');
+    const broken = join(cache, '1.7.4');
+    const installed = join(cache, '1.7.3');
+    makeRoot(broken, 'complete');
+    makeRoot(installed, 'complete');
+    unlinkSync(join(broken, 'scripts', script));
+
+    expect(windowsRoot('', config)).toBe(join(installed, 'scripts', 'bun-runner.js'));
   });
 });

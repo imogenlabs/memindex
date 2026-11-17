@@ -3,7 +3,7 @@ import { homedir } from 'os';
 import { existsSync } from 'fs';
 import { MARKETPLACE_ROOT, devSourceFromCwdEnabled } from '../../shared/paths.js';
 import { lookupWindowsCommand } from '../../shared/spawn.js';
-import { resolvePluginRoot, sortPluginRootsByVersion } from '../../shared/worker-script-resolution.js';
+import { cacheWorkerScriptCandidates, pluginRootOfWorkerScript, sortPluginRootsByVersion } from '../../shared/worker-script-resolution.js';
 import { findMissingPluginDependencies } from '../../shared/plugin-dependency-closure.js';
 
 export const PLUGIN_NOT_INSTALLED_HINT = 'MemIndex is not installed yet. Run: npx memindex install';
@@ -23,21 +23,29 @@ function firstExisting(candidates: string[]): string | null {
   return null;
 }
 
+function normalizePluginRoot(root: string): string {
+  const absolute = path.resolve(root);
+  return existsSync(path.join(absolute, 'plugin', 'scripts')) ? path.join(absolute, 'plugin') : absolute;
+}
+
+function explicitPluginRoot(): string | null {
+  const root = process.env.CLAUDE_PLUGIN_ROOT || process.env.PLUGIN_ROOT;
+  return root ? normalizePluginRoot(root) : null;
+}
+
 function pluginRoots(): string[] {
-  const resolved = resolvePluginRoot()?.root;
+  const explicit = explicitPluginRoot();
+  if (explicit) return existsSync(path.join(explicit, 'scripts')) ? [explicit] : [];
+
   const devRoots = devCheckoutRoots();
   const candidates = [
-    process.env.CLAUDE_PLUGIN_ROOT,
-    process.env.PLUGIN_ROOT,
-    resolved && !devRoots.includes(resolved) ? resolved : undefined,
+    ...sortPluginRootsByVersion(cacheWorkerScriptCandidates().map(candidate => pluginRootOfWorkerScript(candidate.scriptPath))),
     path.join(MARKETPLACE_ROOT, 'plugin'),
-  ].filter((value): value is string => Boolean(value));
+  ];
 
-  const installed = [...new Set(candidates.map(candidate => {
-    const absolute = path.resolve(candidate);
-    return existsSync(path.join(absolute, 'plugin', 'scripts')) ? path.join(absolute, 'plugin') : absolute;
-  }))].filter(candidate => existsSync(path.join(candidate, 'scripts')));
-  return sortPluginRootsByVersion(installed.length ? installed : devRoots.filter(candidate => existsSync(path.join(candidate, 'scripts'))));
+  const installed = [...new Set(candidates.map(normalizePluginRoot))]
+    .filter(candidate => existsSync(path.join(candidate, 'scripts')));
+  return installed.length ? installed : devRoots.filter(candidate => existsSync(path.join(candidate, 'scripts')));
 }
 
 function completeRootFirst(roots: string[]): string | null {

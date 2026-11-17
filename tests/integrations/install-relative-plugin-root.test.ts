@@ -53,7 +53,7 @@ describe('installer absolute plugin paths',()=>{
       const paths = await import(${JSON.stringify(module)});
       console.log(JSON.stringify([paths.getPluginRootAbsolutePath(), paths.getWorkerServiceAbsolutePath(), paths.getHookScriptAbsolutePath(), paths.getMcpServerAbsolutePath()]));
     `], { encoding: 'utf8', timeout: 15_000, cwd: root, env: {
-      ...process.env, CLAUDE_CONFIG_DIR: config, CLAUDE_PLUGIN_ROOT: join(marketplace, 'plugin'),
+      ...process.env, CLAUDE_CONFIG_DIR: config, CLAUDE_PLUGIN_ROOT: '',
       PLUGIN_ROOT: '', MEMINDEX_DATA_DIR: join(root, 'data'), MEMINDEX_DEV_HOOK_SOURCE: '0', MEMINDEX_WORKER_SCRIPT_PATH: '',
     } });
     expect(child.error).toBeUndefined();
@@ -62,5 +62,38 @@ describe('installer absolute plugin paths',()=>{
     expect(JSON.parse(child.stdout)).toEqual([
       selected, ...['worker-service.cjs', 'hook-runner.cjs', 'mcp-server.cjs'].map(script => join(selected, 'scripts', script)),
     ]);
+  });
+
+  it.each([
+    ['CLAUDE_PLUGIN_ROOT', true], ['PLUGIN_ROOT', true],
+    ['CLAUDE_PLUGIN_ROOT', false], ['PLUGIN_ROOT', false],
+  ] as const)('honors explicit %s even when fallback dependencies are complete (assets present: %s)', (variable, assetsPresent) => {
+    root = mkdtempSync(join(tmpdir(), 'memindex-explicit-plugin-root-'));
+    const config = join(root, 'claude');
+    const fallback = join(config, 'plugins/cache/memindex/memindex/1.7.3');
+    const explicit = join(root, 'explicit');
+    const scripts = ['worker-service.cjs', 'hook-runner.cjs', 'mcp-server.cjs'];
+    for (const folder of [fallback, ...(assetsPresent ? [explicit] : [])]) {
+      mkdirSync(join(folder, 'scripts'), { recursive: true });
+      for (const script of scripts) writeFileSync(join(folder, 'scripts', script), '');
+      writeFileSync(join(folder, 'package.json'), JSON.stringify({
+        dependencies: { 'fixture-library': '*' },
+      }));
+    }
+    mkdirSync(join(fallback, 'node_modules', 'fixture-library'), { recursive: true });
+    writeFileSync(join(fallback, 'node_modules', 'fixture-library', 'package.json'), '{}');
+    const module = new URL('../../src/services/integrations/install-paths.ts', import.meta.url).href;
+    const child = spawnSync(process.execPath, ['--eval', `
+      const paths = await import(${JSON.stringify(module)});
+      console.log(JSON.stringify([paths.getPluginRootAbsolutePath(), paths.getWorkerServiceAbsolutePath(), paths.getHookScriptAbsolutePath(), paths.getMcpServerAbsolutePath()]));
+    `], { encoding: 'utf8', timeout: 15_000, cwd: root, env: {
+      ...process.env, CLAUDE_CONFIG_DIR: config, CLAUDE_PLUGIN_ROOT: '', PLUGIN_ROOT: '',
+      MEMINDEX_DEV_HOOK_SOURCE: '0', MEMINDEX_WORKER_SCRIPT_PATH: '', [variable]: explicit,
+    } });
+    expect(child.error).toBeUndefined();
+    expect(child.status).toBe(0);
+    expect(JSON.parse(child.stdout)).toEqual(assetsPresent
+      ? [explicit, ...scripts.map(script => join(explicit, 'scripts', script))]
+      : [null, null, null, null]);
   });
 });

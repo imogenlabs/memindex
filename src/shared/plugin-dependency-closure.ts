@@ -2,7 +2,6 @@ import * as fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 
-// This function has no captured values: hook launchers embed the same check before loading a bundle.
 function checkDependencies(
   pluginRoot: string,
   fs: typeof import('node:fs'),
@@ -56,8 +55,4 @@ export function findMissingPluginDependencies(
   { includeOptional = false }: { includeOptional?: boolean } = {},
 ): string[] {
   return checkDependencies(pluginRoot, fs, path, createRequire, includeOptional);
-}
-
-export function pluginDependencyCheckSource(): string {
-  return `((root, includeOptional = false) => (${checkDependencies.toString()})(root, require('fs'), require('path'), require('module').createRequire, includeOptional))`;
 }
