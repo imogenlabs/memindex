@@ -107,6 +107,7 @@ describe('server-beta Postgres platform source scoping', () => {
       'team-1',
       true,
       'cursor',
+      false,
     ]);
   });
 
@@ -128,6 +129,7 @@ describe('server-beta Postgres platform source scoping', () => {
       'team-1',
       true,
       null,
+      false,
     ]);
   });
 
@@ -222,6 +224,10 @@ describe('server-beta Postgres platform source scoping', () => {
       null,
       false,
       null,
+      null,
+      null,
+      false,
+      0,
     ]);
   });
 
@@ -249,6 +255,10 @@ describe('server-beta Postgres platform source scoping', () => {
       ['alpha'],
       false,
       null,
+      null,
+      null,
+      false,
+      0,
     ]);
   });
 
