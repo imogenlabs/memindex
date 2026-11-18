@@ -291,6 +291,9 @@ function mapPlatformFilter(platformSource: string | undefined): { clause: string
   };
 }
 
+// Bound raw payload rows even when one opaque tool id appears in many sessions.
+export const TOOL_USES_BATCH_DEFAULT_ROWS = 100;
+
 export function getToolUsesByIds(
   db: Database,
   ids: Array<number | string>,
@@ -339,13 +342,13 @@ export function getToolUsesByIds(
     params.push(platform.param);
   }
 
-  const limitClause = options.limit && options.limit > 0 ? `LIMIT ${Math.floor(options.limit)}` : '';
+  const rowLimit = options.limit && options.limit > 0 ? Math.floor(options.limit) : TOOL_USES_BATCH_DEFAULT_ROWS;
 
   return db.prepare(`
     SELECT * FROM tool_uses
     WHERE ${conditions.join(' AND ')}
     ORDER BY created_at_epoch DESC
-    ${limitClause}
+    LIMIT ${rowLimit}
   `).all(...params) as ToolUseRow[];
 }
 
