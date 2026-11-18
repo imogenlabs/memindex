@@ -8,7 +8,7 @@ export function calculateObservationTokens(obs: Observation): number {
   const obsSize = (obs.title?.length || 0) +
                   (obs.subtitle?.length || 0) +
                   (obs.narrative?.length || 0) +
-                  JSON.stringify(obs.facts || []).length;
+                  (obs.facts?.length || 0);
   return Math.ceil(obsSize / CHARS_PER_TOKEN_ESTIMATE);
 }
 
