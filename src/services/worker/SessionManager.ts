@@ -87,7 +87,7 @@ export class SessionManager {
     if (toolUseIds.length === 0 || !session) return true;
     try {
       const store = (this.dbManager as { getSessionStore?: () => ReturnType<DatabaseManager['getSessionStore']> } | null)?.getSessionStore?.();
-      store?.setToolUseDisposition?.({ contentSessionId: session.contentSessionId, toolUseIds, to, from });
+      store?.setToolUseDisposition?.({ contentSessionId: session.contentSessionId, platformSource: session.platformSource, toolUseIds, to, from });
       return true;
     } catch (error) {
       logger.warn('SESSION', 'Could not record tool use disposition', { sessionId: sessionDbId, to, count: toolUseIds.length },

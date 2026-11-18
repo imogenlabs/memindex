@@ -272,6 +272,7 @@ export class SessionStore {
     this.migrateBranchSchema();
     this.migrateDeletedSessionsSchema();
     this.db.transaction(() => this.ensureCommittedToolUsesTable()).immediate();
+    this.migrateToolUsePlatformIdentity();
   }
 
   private ensureNativePromptIdentity(): void {
@@ -1813,6 +1814,15 @@ export class SessionStore {
     this.db.prepare('INSERT OR IGNORE INTO schema_versions (version, applied_at) VALUES (?, ?)').run(50, new Date().toISOString());
   }
 
+  private migrateToolUsePlatformIdentity(): void {
+    this.db.transaction(() => {
+      createToolUsesSchema(this.db);
+      this.db.prepare('INSERT OR IGNORE INTO schema_versions (version, applied_at) VALUES (?, ?)')
+        .run(71, new Date().toISOString());
+      if (readSchemaWriterStamp(this.db) < 71) this.db.run('PRAGMA user_version = 71');
+    }).immediate();
+  }
+
   private ensureToolUsesTable(): void {
     createToolUsesSchema(this.db);
     this.db.prepare('INSERT OR IGNORE INTO schema_versions (version, applied_at) VALUES (?, ?)').run(51, new Date().toISOString());
@@ -2847,6 +2857,7 @@ export class SessionStore {
 
   linkToolUsesToObservation(params: {
     contentSessionId: string;
+    platformSource?: string;
     toolUseIds: string[];
     observationId: number;
     memorySessionId?: string | null;
@@ -2856,6 +2867,7 @@ export class SessionStore {
 
   setToolUseDisposition(params: {
     contentSessionId: string;
+    platformSource?: string;
     toolUseIds: readonly string[];
     to: ToolUseDisposition;
     from: ReadonlyArray<ToolUseDisposition | null>;
@@ -2867,8 +2879,8 @@ export class SessionStore {
     return findSessionsWithPendingToolUsesRows(this.db, limit);
   }
 
-  getPendingToolUses(contentSessionId: string): ToolUseRow[] {
-    return getPendingToolUsesRows(this.db, contentSessionId);
+  getPendingToolUses(contentSessionId: string, sessionDbId?: number): ToolUseRow[] {
+    return getPendingToolUsesRows(this.db, contentSessionId, sessionDbId);
   }
 
   getToolUsesByIds(

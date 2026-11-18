@@ -140,8 +140,8 @@ export class SessionRoutes extends BaseRouteHandler {
         store,
         sessionManager: this.sessionManager,
         isExcluded: row => isToolUseExcludedNow(row, settings),
-        markExcluded: (contentSessionId, toolUseIds) => {
-          store.setToolUseDisposition({ contentSessionId, toolUseIds, to: 'done', from: ['pending'] });
+        markExcluded: (contentSessionId, toolUseIds, platformSource) => {
+          store.setToolUseDisposition({ contentSessionId, toolUseIds, platformSource, to: 'done', from: ['pending'] });
         },
         ensureGeneratorRunning: (sessionDbId, replaySource) => this.ensureGeneratorRunning(sessionDbId, replaySource),
       },

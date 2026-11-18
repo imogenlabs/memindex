@@ -123,9 +123,34 @@ export function createToolUsesSchema(db: Database): void {
       content_hash TEXT,
       created_at TEXT NOT NULL,
       created_at_epoch INTEGER NOT NULL,
-      UNIQUE(content_session_id, tool_use_id)
+      UNIQUE(platform_source, content_session_id, tool_use_id)
     )
   `);
+
+  // v71: host IDs are only unique within a platform, as sdk_sessions and the
+  // committed-result marker already reflect. Rebuild the old inline UNIQUE
+  // constraint while preserving every stored column, rowid and derived index.
+  db.transaction(() => {
+    const schema = db.query("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'tool_uses'")
+      .get() as { sql: string };
+    const oldIdentity = /UNIQUE\s*\(\s*content_session_id\s*,\s*tool_use_id\s*\)/i;
+    if (!oldIdentity.test(schema.sql)) return;
+    const dependents = db.query(`SELECT sql FROM sqlite_master
+      WHERE tbl_name = 'tool_uses' AND type IN ('index', 'trigger') AND sql IS NOT NULL`)
+      .all() as Array<{ sql: string }>;
+    const sequence = db.query("SELECT seq FROM sqlite_sequence WHERE name = 'tool_uses'")
+      .get() as { seq: number } | null;
+    db.run(schema.sql
+      .replace(/^CREATE TABLE\s+(?:"tool_uses"|tool_uses)\s*\(/i, 'CREATE TABLE tool_uses_platform_new (')
+      .replace(oldIdentity, 'UNIQUE(platform_source, content_session_id, tool_use_id)'));
+    db.run('INSERT INTO tool_uses_platform_new SELECT * FROM tool_uses');
+    db.run('DROP TABLE tool_uses');
+    db.run('ALTER TABLE tool_uses_platform_new RENAME TO tool_uses');
+    // The external-content FTS table still holds exactly these same rowids.
+    // Restore its triggers without replaying inserts or deleting its documents.
+    for (const dependent of dependents) db.run(dependent.sql);
+    if (sequence) db.run("UPDATE sqlite_sequence SET seq = MAX(seq, ?) WHERE name = 'tool_uses'", [sequence.seq]);
+  }).immediate();
 
   db.run('CREATE INDEX IF NOT EXISTS idx_tool_uses_project ON tool_uses(project)');
   db.run('CREATE INDEX IF NOT EXISTS idx_tool_uses_project_nocase_created ON tool_uses(project COLLATE NOCASE, created_at_epoch DESC, id DESC)');
@@ -149,6 +174,7 @@ export function setToolUseDisposition(
   db: Database,
   params: {
     contentSessionId: string;
+    platformSource?: string;
     toolUseIds: readonly string[];
     to: ToolUseDisposition;
     from: ReadonlyArray<ToolUseDisposition | null>;
@@ -166,10 +192,11 @@ export function setToolUseDisposition(
     UPDATE tool_uses
     SET disposition = ?, disposition_at_epoch = ?
     WHERE content_session_id = ?
+      AND platform_source = ?
       AND tool_use_id IN (${ids.map(() => '?').join(',')})
       AND (${fromClauses})
       AND (disposition IS NULL OR disposition != 'done')
-  `).run(params.to, params.atEpoch ?? Date.now(), params.contentSessionId, ...ids, ...fromValues);
+  `).run(params.to, params.atEpoch ?? Date.now(), params.contentSessionId, normalizePlatformSource(params.platformSource), ...ids, ...fromValues);
   return Number(result.changes ?? 0);
 }
 
@@ -190,12 +217,13 @@ export function findSessionsWithPendingToolUses(db: Database, limit: number): Pe
   `).all(Math.max(1, Math.floor(limit))) as PendingToolUseSession[];
 }
 
-export function getPendingToolUses(db: Database, contentSessionId: string): ToolUseRow[] {
+export function getPendingToolUses(db: Database, contentSessionId: string, sessionDbId?: number): ToolUseRow[] {
   return db.prepare(`
     SELECT * FROM tool_uses
     WHERE content_session_id = ? AND disposition = 'pending'
+      AND (? IS NULL OR session_db_id = ?)
     ORDER BY created_at_epoch ASC, id ASC
-  `).all(contentSessionId) as ToolUseRow[];
+  `).all(contentSessionId, sessionDbId ?? null, sessionDbId ?? null) as ToolUseRow[];
 }
 
 export function upsertToolUse(db: Database, input: UpsertToolUseInput): number | null {
@@ -217,7 +245,7 @@ export function upsertToolUse(db: Database, input: UpsertToolUseInput): number |
       created_at, created_at_epoch
     )
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(content_session_id, tool_use_id) DO UPDATE SET
+    ON CONFLICT(platform_source, content_session_id, tool_use_id) DO UPDATE SET
       memory_session_id = CASE WHEN tool_uses.observation_id IS NULL
         THEN COALESCE(excluded.memory_session_id, tool_uses.memory_session_id)
         ELSE tool_uses.memory_session_id END,
@@ -262,6 +290,7 @@ export function linkToolUsesToObservation(
   db: Database,
   params: {
     contentSessionId: string;
+    platformSource?: string;
     toolUseIds: string[];
     observationId: number;
     memorySessionId?: string | null;
@@ -279,6 +308,7 @@ export function linkToolUsesToObservation(
           ELSE COALESCE(memory_session_id, ?)
         END
     WHERE content_session_id = ?
+      AND platform_source = ?
       AND tool_use_id IN (${placeholders})
       AND (observation_id IS NULL OR observation_id = ?)
   `).run(
@@ -286,6 +316,7 @@ export function linkToolUsesToObservation(
     params.memorySessionId ?? null,
     params.memorySessionId ?? null,
     params.contentSessionId,
+    normalizePlatformSource(params.platformSource),
     ...ids,
     params.observationId
   );
