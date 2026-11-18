@@ -47,7 +47,9 @@ export function roleAllows(role: TeamRole | null | undefined, action: Permission
 }
 
 export function scopesAllow(scopes: readonly string[], action: PermissionAction): boolean {
-  return scopes.includes('*') || scopes.includes(PERMISSIONS[action].scope);
+  return scopes.includes('*')
+    || (scopes.includes(PERMISSIONS[action].scope)
+      && (action !== 'key.create' || scopes.includes(READ_SCOPE)));
 }
 
 export type PermissionDenial = 'scope' | 'role' | 'team-key-only' | null;

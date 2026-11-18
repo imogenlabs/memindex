@@ -84,6 +84,37 @@ describe('processGeneratedResponse + markGenerationFailed', () => {
     });
   }
 
+  for (const rejectedAction of ['observation.created', 'generation_job.completed', 'both']) {
+    it(`commits notes and completion when ${rejectedAction} audit inserts fail in Postgres`, async () => {
+      // A real SQL error poisons the transaction until rolled back to a savepoint.
+      const check = rejectedAction === 'both' ? 'false' : `action <> '${rejectedAction}'`;
+      await client.query(`ALTER TABLE audit_log ADD CONSTRAINT reject_generated_audit CHECK (${check})`);
+      await storage.observationGenerationJobs.transitionStatus({ id: jobId, projectId, teamId, status: 'processing' });
+      const outcome = await processGeneratedResponse({
+        pool,
+        job: (await reloadJob())!,
+        rawText: `
+          <observation><type>discovery</type><title>First retained note</title></observation>
+          <observation><type>discovery</type><title>Second retained note</title></observation>
+        `,
+        providerLabel: 'fake',
+      });
+      expect(outcome.kind).toBe('completed');
+      expect((await reloadJob())!.status).toBe('completed');
+      const notes = await storage.observations.listByProject({ projectId, teamId });
+      expect(notes).toHaveLength(2);
+      const sources = await client.query('SELECT * FROM observation_sources WHERE generation_job_id = $1', [jobId]);
+      expect(sources.rows).toHaveLength(2);
+      const events = await client.query("SELECT * FROM observation_generation_job_events WHERE generation_job_id = $1 AND event_type = 'completed'", [jobId]);
+      expect(events.rows).toHaveLength(1);
+      expect(events.rows[0].details.observationCount).toBe(2);
+      const audit = await client.query('SELECT action FROM audit_log ORDER BY created_at');
+      expect(audit.rows.map(row => row.action)).toEqual(rejectedAction === 'both' ? []
+        : rejectedAction === 'observation.created' ? ['generation_job.completed']
+        : ['observation.created', 'observation.created']);
+    });
+  }
+
   it('stores the full generation work tokens on every note, like the local worker', async () => {
     await storage.observationGenerationJobs.transitionStatus({ id: jobId, projectId, teamId, status: 'processing' });
     const outcome = await processGeneratedResponse({

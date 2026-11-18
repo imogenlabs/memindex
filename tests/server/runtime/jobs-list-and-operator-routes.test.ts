@@ -32,6 +32,7 @@ describe('Phase 12 — GET /v1/jobs + retry/cancel routes', () => {
   let writeKey: string;
   let adminKey: string;
   let jobId: string;
+  let retryQueue: { add: ReturnType<typeof mock>; remove: ReturnType<typeof mock> } | null;
   let loggerSpies: ReturnType<typeof spyOn>[] = [];
 
   beforeEach(async () => {
@@ -41,6 +42,7 @@ describe('Phase 12 — GET /v1/jobs + retry/cancel routes', () => {
       spyOn(logger, 'error').mockImplementation(() => {}),
       spyOn(logger, 'debug').mockImplementation(() => {}),
     ];
+    retryQueue = null;
     schemaName = await createIsolatedSchema(testDatabaseUrl, 'cm_phase12_jobs');
     pool = poolForSchema(testDatabaseUrl, schemaName);
     client = await pool.connect();
@@ -89,6 +91,7 @@ describe('Phase 12 — GET /v1/jobs + retry/cancel routes', () => {
       sourceId: event.id,
       agentEventId: event.id,
       jobType: 'observation_generate_for_event',
+      bullmqJobId: 'bull-phase12',
       payload: { sensitive: 'should_not_leak', request_id: 'req-12345' },
     });
     jobId = job.id;
@@ -106,7 +109,7 @@ describe('Phase 12 — GET /v1/jobs + retry/cancel routes', () => {
       pool: pool as never,
       queueManager: new DisabledServerQueueManager('disabled in tests'),
       authMode: 'api-key',
-      getEventQueue: () => null,
+      getEventQueue: () => retryQueue as never,
       getSummaryQueue: () => null,
     }));
     server.finalizeRoutes();
@@ -205,6 +208,51 @@ describe('Phase 12 — GET /v1/jobs + retry/cancel routes', () => {
       [jobId],
     );
     expect(audit.rows.length).toBeGreaterThanOrEqual(1);
+  });
+
+  for (const eligibleStatus of ['failed', 'cancelled']) {
+    for (const changedStatus of ['queued', 'processing', 'completed']) {
+      it(`refuses retry when ${eligibleStatus} changes to ${changedStatus} before the update`, async () => {
+        await client.query('UPDATE observation_generation_jobs SET status = $2 WHERE id = $1', [jobId, eligibleStatus]);
+        retryQueue = { add: mock(async () => {}), remove: mock(async () => {}) };
+        const query = pool.query.bind(pool);
+        let raced = false;
+        const querySpy = spyOn(pool, 'query').mockImplementation((async (sql: string, params?: unknown[]) => {
+          if (/UPDATE observation_generation_jobs\s+SET status = 'queued'/.test(sql)) {
+            raced = true;
+            await client.query(
+              'UPDATE observation_generation_jobs SET status = $2, locked_by = $3 WHERE id = $1',
+              [jobId, changedStatus, 'new-worker'],
+            );
+          }
+          return query(sql, params);
+        }) as typeof pool.query);
+        try {
+          const response = await authedFetch(writeKey, `/v1/jobs/${jobId}/retry`, { method: 'POST' });
+          expect(raced).toBe(true);
+          expect(response.status).toBe(409);
+          expect(await response.json()).toMatchObject({
+            error: 'Conflict', message: 'Generation job changed state; reload it before retrying',
+          });
+          const row = (await client.query('SELECT status, locked_by, payload FROM observation_generation_jobs WHERE id = $1', [jobId])).rows[0];
+          expect(row.status).toBe(changedStatus);
+          expect(row.locked_by).toBe('new-worker');
+          expect(row.payload.retried_count).toBeUndefined();
+          expect(retryQueue.add).not.toHaveBeenCalled();
+          expect(retryQueue.remove).not.toHaveBeenCalled();
+          expect((await client.query('SELECT * FROM observation_generation_job_events WHERE generation_job_id = $1', [jobId])).rows).toHaveLength(0);
+        } finally {
+          querySpy.mockRestore();
+        }
+      });
+    }
+  }
+
+  it('retries a cancelled job', async () => {
+    await client.query("UPDATE observation_generation_jobs SET status = 'cancelled' WHERE id = $1", [jobId]);
+    const response = await authedFetch(writeKey, `/v1/jobs/${jobId}/retry`, { method: 'POST' });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ generationJob: { status: 'queued' }, retriedCount: 1 });
   });
 
   it('POST /v1/jobs/:id/cancel cancels a queued job and emits audit', async () => {

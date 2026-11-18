@@ -1,8 +1,13 @@
-import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'crypto';
+import { randomBytes } from 'crypto';
+import {
+  apiKeyPrefix, hashApiKey as hashServerApiKey, hashApiKeyAsync,
+  hashApiKeyLegacySha256 as hashServerApiKeyLegacySha256, isSaltedHash,
+  verifyRawKeyAgainstStoredHash, verifyRawKeyAgainstStoredHashAsync,
+} from './api-key-hash.js';
+export { hashServerApiKey, hashServerApiKeyLegacySha256, verifyRawKeyAgainstStoredHash };
 import { Database } from 'bun:sqlite';
 import { AuthRepository, ensureServerStorageSchema } from '../../storage/sqlite/index.js';
 import type { ApiKey } from '../../core/schemas/auth.js';
-import { logger } from '../../utils/logger.js';
 
 export interface CreatedServerApiKey {
   rawKey: string;
@@ -29,63 +34,6 @@ export const DEFAULT_LOCAL_API_KEY_SCOPES: readonly string[] = Object.freeze([
   'memories:read',
   'memories:write',
 ]);
-
-const SCRYPT_SALTED_PREFIX = 'scrypt';
-const SCRYPT_COST = 16384;
-const SCRYPT_KEYLEN = 64;
-const SCRYPT_SALT_BYTES = 16;
-
-export function hashServerApiKey(rawKey: string): string {
-  const salt = randomBytes(SCRYPT_SALT_BYTES);
-  const derived = scryptSync(rawKey, salt, SCRYPT_KEYLEN, { N: SCRYPT_COST });
-  return `${SCRYPT_SALTED_PREFIX}$${SCRYPT_COST}$${salt.toString('hex')}$${derived.toString('hex')}`;
-}
-
-export function hashServerApiKeyLegacySha256(rawKey: string): string {
-  return createHash('sha256').update(rawKey).digest('hex');
-}
-
-function isSaltedHash(storedHash: string): boolean {
-  return storedHash.startsWith(`${SCRYPT_SALTED_PREFIX}$`);
-}
-
-function safeEqualHex(a: string, b: string): boolean {
-  if (a.length !== b.length) {
-    return false;
-  }
-  try {
-    return timingSafeEqual(Buffer.from(a, 'hex'), Buffer.from(b, 'hex'));
-  } catch (error) {
-    const err = error instanceof Error ? error : new Error(String(error));
-    logger.warn('HTTP', 'timing-safe hash comparison failed (malformed hex input)', {}, err);
-    return false;
-  }
-}
-
-export function verifyRawKeyAgainstStoredHash(rawKey: string, storedHash: string): boolean {
-  if (isSaltedHash(storedHash)) {
-    const parts = storedHash.split('$');
-    if (parts.length !== 4) {
-      return false;
-    }
-    const [, costStr, saltHex, expectedHex] = parts;
-    const cost = Number.parseInt(costStr, 10);
-    if (!Number.isInteger(cost) || cost <= 0) {
-      return false;
-    }
-    let derivedHex: string;
-    try {
-      const salt = Buffer.from(saltHex, 'hex');
-      derivedHex = scryptSync(rawKey, salt, SCRYPT_KEYLEN, { N: cost }).toString('hex');
-    } catch (error) {
-      const err = error instanceof Error ? error : new Error(String(error));
-      logger.warn('HTTP', 'scrypt derivation failed for stored API key hash (malformed salt or cost)', { cost }, err);
-      return false;
-    }
-    return safeEqualHex(derivedHex, expectedHex);
-  }
-  return safeEqualHex(hashServerApiKeyLegacySha256(rawKey), storedHash);
-}
 
 export function upgradeLegacyKeyHashIfNeeded(
   db: Database,
@@ -179,6 +127,42 @@ export function verifyServerApiKey(
 export function listServerApiKeys(db: Database): ApiKey[] {
   ensureServerStorageSchema(db);
   return new AuthRepository(db).listApiKeys();
+}
+
+/** Request-path verification uses the shared bounded KDF queue, not the event loop. */
+export async function verifyServerApiKeyAsync(
+  db: Database,
+  rawKey: string,
+  requiredScopes: string[] = [],
+): Promise<VerifiedServerApiKey | null> {
+  const repo = new AuthRepository(db);
+  for (const candidate of repo.listActiveApiKeysByPrefix(apiKeyPrefix(rawKey))) {
+    let record: ApiKey | null = candidate;
+    // A concurrent first use may upgrade the same legacy hash while we await
+    // derivation. Reverify the replacement once; never trust a changed hash.
+    for (let attempt = 0; attempt < 2 && record; attempt++) {
+      if (record.status !== 'active'
+        || (record.expiresAtEpoch !== null && record.expiresAtEpoch <= Date.now())
+        || !hasRequiredScopes(record.scopes, requiredScopes)) break;
+      if (!await verifyRawKeyAgainstStoredHashAsync(rawKey, record.keyHash)) break;
+      const upgradedHash = isSaltedHash(record.keyHash) ? null : await hashApiKeyAsync(rawKey);
+      const current = repo.getApiKeyById(record.id);
+      if (!current) break;
+      if (current.keyHash !== record.keyHash) {
+        record = current;
+        continue;
+      }
+      // Revocation, expiry and scope edits remain effective while crypto is
+      // running. No await separates this final read from granting the request.
+      if (current.status !== 'active'
+        || (current.expiresAtEpoch !== null && current.expiresAtEpoch <= Date.now())
+        || !hasRequiredScopes(current.scopes, requiredScopes)) break;
+      if (upgradedHash !== null) repo.updateApiKeyHash(current.id, upgradedHash);
+      const used = repo.markApiKeyUsed(current.id)!;
+      return { record: used, teamId: used.teamId, projectId: used.projectId, scopes: used.scopes };
+    }
+  }
+  return null;
 }
 
 export function revokeServerApiKey(db: Database, id: string): ApiKey | null {

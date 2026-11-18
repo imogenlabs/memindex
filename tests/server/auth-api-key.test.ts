@@ -130,7 +130,7 @@ describe('server API key auth', () => {
     expect(verifyServerApiKey(db, created.rawKey, ['memories:read'])).toBeNull();
   });
 
-  it('middleware allows localhost local-dev without a bearer token', () => {
+  it('middleware allows localhost local-dev without a bearer token', async () => {
     const middleware = requireServerAuth(() => db, { authMode: 'local-dev', allowLocalDevBypass: true });
     const req: any = {
       ip: '127.0.0.1',
@@ -143,7 +143,7 @@ describe('server API key auth', () => {
     };
     let calledNext = false;
 
-    middleware(req, res, () => {
+    await middleware(req, res, () => {
       calledNext = true;
     });
 
@@ -151,7 +151,7 @@ describe('server API key auth', () => {
     expect(req.authContext).toMatchObject({ mode: 'local-dev', scopes: ['local-dev'] });
   });
 
-  it('middleware requires explicit opt-in before local-dev bypass is honored', () => {
+  it('middleware requires explicit opt-in before local-dev bypass is honored', async () => {
     const middleware = requireServerAuth(() => db, { authMode: 'local-dev' });
     const req: any = {
       ip: '127.0.0.1',
@@ -168,7 +168,7 @@ describe('server API key auth', () => {
     };
     let calledNext = false;
 
-    middleware(req, res, () => {
+    await middleware(req, res, () => {
       calledNext = true;
     });
 
@@ -176,7 +176,7 @@ describe('server API key auth', () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it('middleware blocks local-dev bypass when forwarded proxy headers are present', () => {
+  it('middleware blocks local-dev bypass when forwarded proxy headers are present', async () => {
     const middleware = requireServerAuth(() => db, { authMode: 'local-dev', allowLocalDevBypass: true });
     const req: any = {
       ip: '127.0.0.1',
@@ -198,7 +198,7 @@ describe('server API key auth', () => {
     };
     let calledNext = false;
 
-    middleware(req, res, () => {
+    await middleware(req, res, () => {
       calledNext = true;
     });
 
@@ -206,7 +206,7 @@ describe('server API key auth', () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it('middleware accepts bracketed IPv6 loopback host headers in explicit local-dev mode', () => {
+  it('middleware accepts bracketed IPv6 loopback host headers in explicit local-dev mode', async () => {
     const middleware = requireServerAuth(() => db, { authMode: 'local-dev', allowLocalDevBypass: true });
     const req: any = {
       ip: '::1',
@@ -219,7 +219,7 @@ describe('server API key auth', () => {
     };
     let calledNext = false;
 
-    middleware(req, res, () => {
+    await middleware(req, res, () => {
       calledNext = true;
     });
 
@@ -227,7 +227,7 @@ describe('server API key auth', () => {
     expect(req.authContext).toMatchObject({ mode: 'local-dev', scopes: ['local-dev'] });
   });
 
-  it('middleware defaults to API-key auth when auth mode is not explicitly set', () => {
+  it('middleware defaults to API-key auth when auth mode is not explicitly set', async () => {
     const originalAuthMode = process.env.MEMINDEX_AUTH_MODE;
     delete process.env.MEMINDEX_AUTH_MODE;
     try {
@@ -250,7 +250,7 @@ describe('server API key auth', () => {
       };
       let calledNext = false;
 
-      middleware(req, res, () => {
+      await middleware(req, res, () => {
         calledNext = true;
       });
 
@@ -266,7 +266,7 @@ describe('server API key auth', () => {
     }
   });
 
-  it('middleware requires a scoped bearer API key outside local-dev fallback', () => {
+  it('middleware requires a scoped bearer API key outside local-dev fallback', async () => {
     const teamId = seedTeam(db, 'team-core');
     const project = new ProjectsRepository(db).create({ name: 'Project' });
     const created = createServerApiKey(db, {
@@ -290,7 +290,7 @@ describe('server API key auth', () => {
     };
     let calledNext = false;
 
-    middleware(req, res, () => {
+    await middleware(req, res, () => {
       calledNext = true;
     });
 
@@ -304,7 +304,7 @@ describe('server API key auth', () => {
     });
   });
 
-  it('middleware accepts X-Api-Key header as fallback when Bearer is absent', () => {
+  it('middleware accepts X-Api-Key header as fallback when Bearer is absent', async () => {
     const teamId = seedTeam(db, 'team-core');
     const project = new ProjectsRepository(db).create({ name: 'Project' });
     const created = createServerApiKey(db, {
@@ -328,7 +328,7 @@ describe('server API key auth', () => {
     };
     let calledNext = false;
 
-    middleware(req, res, () => {
+    await middleware(req, res, () => {
       calledNext = true;
     });
 
@@ -342,7 +342,7 @@ describe('server API key auth', () => {
     });
   });
 
-  it('middleware prefers Bearer over X-Api-Key when both are present', () => {
+  it('middleware prefers Bearer over X-Api-Key when both are present', async () => {
     const teamId = seedTeam(db, 'team-core');
     const bearerKey = createServerApiKey(db, {
       name: 'Bearer key',
@@ -376,7 +376,7 @@ describe('server API key auth', () => {
     };
     let calledNext = false;
 
-    middleware(req, res, () => {
+    await middleware(req, res, () => {
       calledNext = true;
     });
 
@@ -384,7 +384,7 @@ describe('server API key auth', () => {
     expect(req.authContext?.apiKeyId).toBe(bearerKey.record.id);
   });
 
-  it('middleware rejects requests with neither Bearer nor X-Api-Key', () => {
+  it('middleware rejects requests with neither Bearer nor X-Api-Key', async () => {
     const middleware = requireServerAuth(() => db, { authMode: 'api-key' });
     const req: any = {
       ip: '10.0.0.5',
@@ -404,7 +404,7 @@ describe('server API key auth', () => {
     };
     let calledNext = false;
 
-    middleware(req, res, () => {
+    await middleware(req, res, () => {
       calledNext = true;
     });
 

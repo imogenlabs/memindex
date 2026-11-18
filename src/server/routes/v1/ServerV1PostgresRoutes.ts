@@ -17,6 +17,8 @@ import { PostgresAuthRepository } from '../../../storage/postgres/auth.js';
 import { PostgresObservationRepository, PostgresObservationSourcesRepository, type PostgresObservation } from '../../../storage/postgres/observations.js';
 import { PostgresProjectsRepository } from '../../../storage/postgres/projects.js';
 import { logger } from '../../../utils/logger.js';
+import { isValidAdvertisedHost } from '../../middleware/request-auth-helpers.js';
+import { apiKeyPrefix, hashApiKeyAsync } from '../../auth/api-key-hash.js';
 import { requirePostgresPermission } from '../../middleware/postgres-auth.js';
 import { PERMISSIONS, WRITE_SCOPE, type PermissionAction } from '../../auth/permissions.js';
 import { PostgresDataDeletionRepository } from '../../../storage/postgres/data-deletion.js';
@@ -29,7 +31,7 @@ import { requireRateLimit, requireMonthlyQuota } from '../../middleware/rate-lim
 import { meterRequests } from '../../middleware/usage-metering.js';
 import { PostgresUsageRepository } from '../../../storage/postgres/usage.js';
 import type { GenerationLedger, GenerationStatus } from '../../generation/ledger.js';
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { PostgresServerSessionsRepository } from '../../../storage/postgres/server-sessions.js';
 import { IngestEventsService, type EnqueueOutcome } from '../../services/IngestEventsService.js';
 import { EndSessionService } from '../../services/EndSessionService.js';
@@ -60,10 +62,15 @@ declare const __DEFAULT_PACKAGE_VERSION__: string;
 const MCP_SERVER_VERSION =
   typeof __DEFAULT_PACKAGE_VERSION__ !== 'undefined' ? __DEFAULT_PACKAGE_VERSION__ : '0.0.0-dev';
 
-export function mcpConnectUrl(req: Request): string {
-  const base = (process.env.MEMINDEX_PUBLIC_URL ?? `${req.protocol}://${req.get('host') ?? 'localhost'}`)
-    .replace(/\/+$/, '');
-  return `${base}/v1/mcp`;
+export function mcpConnectUrl(req: Pick<Request, 'protocol' | 'get'>): string | null {
+  const configured = (process.env.MEMINDEX_PUBLIC_URL ?? '').trim();
+  if (configured) return `${configured.replace(/\/+$/, '')}/v1/mcp`;
+  const hostHeader = req.get('host');
+  const host = hostHeader === undefined ? 'localhost' : hostHeader.trim();
+  if (!isValidAdvertisedHost(host)) return null;
+  // Behind a trusted proxy the protocol comes from a request header, so it gets the same care as the Host.
+  if (req.protocol !== 'http' && req.protocol !== 'https') return null;
+  return `${req.protocol}://${host}/v1/mcp`;
 }
 /** Where an OAuth client learns how to sign in; null (no challenge) when the server has no public address. */
 export function mcpResourceMetadataUrl(env: NodeJS.ProcessEnv = process.env): string | null {
@@ -233,15 +240,24 @@ export class ServerV1PostgresRoutes implements RouteHandler {
           res.status(403).json({ error: 'Forbidden', message: 'A key must belong to a team member; sign in with your API key' });
           return;
         }
+        const mcpUrl = mcpConnectUrl(req);
+        if (mcpUrl === null) {
+          res.status(400).json({
+            error: 'InvalidHost',
+            message: 'The Host header is not a usable hostname. Set MEMINDEX_PUBLIC_URL or send a valid Host header.',
+          });
+          return;
+        }
         const raw = `mi_${randomBytes(24).toString('hex')}`;
-        const keyHash = createHash('sha256').update(raw).digest('hex');
+        const keyHash = await hashApiKeyAsync(raw);
         const expiresAt = body.expiresInDays
           ? new Date(Date.now() + body.expiresInDays * 86_400_000)
           : null;
         let key;
         try {
-          key = await withPostgresTransaction(this.options.pool, client => new PostgresAuthRepository(client).createApiKey({
+          key = await withPostgresTransaction(this.options.pool, client => new PostgresAuthRepository(client).createApiKeyWithPrefix({
             keyHash,
+            keyPrefix: apiKeyPrefix(raw),
             teamId,
             projectId: req.authContext?.projectId ?? null,
             actorId,
@@ -259,7 +275,6 @@ export class ServerV1PostgresRoutes implements RouteHandler {
           scopes: key.scopes, expiresAt: expiresAt?.toISOString() ?? null, member: actorId,
         });
         void body.label;
-        const mcpUrl = mcpConnectUrl(req);
         res.status(201).json({
           id: key.id,
           apiKey: raw,
@@ -275,10 +290,17 @@ export class ServerV1PostgresRoutes implements RouteHandler {
       const teamId = this.requireTeamId(req, res);
       if (!teamId) return;
       const mcpUrl = mcpConnectUrl(req);
+      if (mcpUrl === null) {
+        res.status(400).json({
+          error: 'InvalidHost',
+          message: 'The Host header is not a usable hostname. Set MEMINDEX_PUBLIC_URL or send a valid Host header.',
+        });
+        return;
+      }
       res.status(200).json({
         mcpUrl,
         connectCommand: mcpConnectCommand(mcpUrl, '<YOUR_API_KEY>'),
-        hint: 'POST /v1/keys (an admin or owner, with a write-scoped key) to mint a read-only key for this link.',
+        hint: 'POST /v1/keys (an admin or owner, with read and write scopes) to mint a read-only key for this link.',
       });
     }));
 
@@ -1714,13 +1736,17 @@ export class ServerV1PostgresRoutes implements RouteHandler {
             payload = $4::jsonb,
             updated_at = now()
         WHERE id = $1 AND project_id = $2 AND team_id = $3
+          AND status IN ('failed', 'cancelled')
         RETURNING *
       `,
       [id, current.projectId, teamId, JSON.stringify(newPayload)],
     );
     const updatedRow = updated.rows[0];
     if (!updatedRow) {
-      res.status(404).json({ error: 'NotFound', message: 'Generation job not found' });
+      res.status(409).json({
+        error: 'Conflict',
+        message: 'Generation job changed state; reload it before retrying',
+      });
       return null;
     }
 

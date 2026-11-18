@@ -235,7 +235,7 @@ The entrypoint sets `MEMINDEX_DOCKER=1` and defaults `MEMINDEX_RUNTIME` to `serv
 
 ### 8.1 API keys
 
-A client sends the key as `Authorization: Bearer <key>` or as `X-Api-Key: <key>`. The server stores the SHA-256 hash of the key and shows the key once, at creation.
+A client sends the key as `Authorization: Bearer <key>` or as `X-Api-Key: <key>`. New Postgres keys are stored as salted scrypt hashes. The key is shown once, at creation. Existing SHA-256 keys still authenticate and their hashes are never rewritten on use, so a server rollback preserves their sign-in.
 
 A key row holds the team, an optional project, the member that owns the key, the scopes, an optional expiry, a revoke time and a last-used time. The last-used time updates at most once a minute.
 
@@ -279,8 +279,21 @@ The invitee redeems the token with `POST /v1/invites/accept`. That route needs n
 
 There are two key stores:
 
-- The Postgres server keeps keys in `api_keys` (SHA-256), with roles. Manage them with `server-service.cjs server api-key ...`, with the invite flow and with `POST /v1/keys`.
+- The Postgres server keeps new keys in `api_keys` as salted scrypt hashes, with roles. Existing SHA-256 rows remain unchanged for rollback compatibility. Manage them with `server-service.cjs server api-key ...`, with the invite flow and with `POST /v1/keys`.
 - The local worker keeps keys in SQLite. It stores a salted scrypt hash and matches by the first 10 characters of the key. It has no roles. `memindex server api-key ...` manages this store.
+
+The additive `key_prefix` column narrows salted-key verification by the first 10
+characters. A bounded asynchronous crypto queue keeps the request loop free;
+verified proofs are cached per database pool, while every request still reads
+current membership, scope, expiry and revocation. Standalone key commands apply
+the additive schema upgrade before issuing keys.
+
+On rollback, the previous SHA-256-only server continues accepting keys that
+existed before this change. Keys issued as scrypt hashes after the upgrade need
+the new verifier and will not authenticate on the previous server. No legacy
+hash is rehashed, dropped or copied elsewhere by this upgrade. Private hosting
+issuers that pass ready hashes to `createApiKey` retain that API; to issue salted
+keys they must supply a scrypt hash and prefix to `createApiKeyWithPrefix`.
 
 ### 8.7 Better Auth
 
@@ -370,6 +383,12 @@ A job has the status `queued`, `processing`, `completed`, `failed` or `cancelled
 3. A provider reply of "rate limited" is retried, up to `max_attempts` (3). A network error, timeout or server error may have been billed. It is retried at most once, so a job makes at most 2 paid calls. An unusable reply, an authentication failure or a quota failure is final. The stored retry delays are 5 seconds, 25 seconds and 125 seconds, capped at 10 minutes.
 4. A stalled message is counted and writes the audit action `generation_job.stalled`. At start, and every 5 minutes after, the worker reclaims rows that stay in `processing` with a lock older than 15 minutes, or older than one provider call plus the lock time if that is longer. A reclaimed row returns to `queued` and is republished. If it cannot be republished, it becomes `failed`.
 5. After a job commits, the worker records the tokens used as usage kind `tokens` and the number of observations as kind `observation`.
+
+Each generation attempt may write notes or report a failure only while it owns the
+Postgres processing lock. Late replies from reclaimed attempts are discarded,
+including session summaries. The ownership check locks the row through the write
+transaction, without holding a database lock during the provider call. Recovery
+may still require another paid provider call; provider execution is not exactly once.
 
 ### 12.4 Retry and cancel
 

@@ -14,7 +14,7 @@ import {
   ServerSessionsRepository,
 } from '../../../storage/sqlite/index.js';
 import { requireServerAuth } from '../../middleware/auth.js';
-import { isMemorySearchQueryWithinLimit, MAX_MEMORY_SEARCH_TERMS } from '../../../storage/sqlite/memory-items.js';
+import { isMemorySearchQueryWithinLimit, MAX_MEMORY_SEARCH_TERMS, sanitizeMemoryItemContent } from '../../../storage/sqlite/memory-items.js';
 
 declare const __DEFAULT_PACKAGE_VERSION__: string;
 const BUILT_IN_VERSION = typeof __DEFAULT_PACKAGE_VERSION__ !== 'undefined'
@@ -72,7 +72,6 @@ export class ServerV1Routes implements RouteHandler {
         name: 'memindex-server',
         version: BUILT_IN_VERSION,
         ...(this.options.runtime ? { runtime: this.options.runtime } : {}),
-        authMode: this.options.authMode ?? process.env.MEMINDEX_AUTH_MODE ?? 'api-key',
       });
     });
 
@@ -172,7 +171,7 @@ export class ServerV1Routes implements RouteHandler {
 
     app.post('/v1/memories', writeAuth, this.handleCreate(CreateMemoryItemSchema, (req, res, body) => {
       if (!this.ensureProjectAllowed(req, res, body.projectId)) return;
-      if (!hasSearchableContent(body)) {
+      if (!hasSearchableContent(sanitizeMemoryItemContent(body))) {
         res.status(400).json({
           error: 'ValidationError',
           message: 'memory_items requires at least one searchable text field (narrative, text, title, subtitle, facts, or concepts) so the FTS index is populated; refusing to persist an empty record',
@@ -207,7 +206,7 @@ export class ServerV1Routes implements RouteHandler {
         res.status(400).json({ error: 'ValidationError', message: 'projectId cannot be changed' });
         return;
       }
-      if (hasSearchableContent(existing) && !hasSearchableContent({ ...existing, ...body })) {
+      if (hasSearchableContent(existing) && !hasSearchableContent(sanitizeMemoryItemContent({ ...existing, ...body }))) {
         res.status(400).json({
           error: 'ValidationError',
           message: 'memory_items requires at least one searchable text field; refusing to clear the last searchable field',

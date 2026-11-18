@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import pg from 'pg';
+import http from 'node:http';
 import { createHash } from 'node:crypto';
 import { Server } from '../../src/services/server/Server.js';
 import { ServerV1PostgresRoutes } from '../../src/server/routes/v1/ServerV1PostgresRoutes.js';
@@ -33,6 +34,8 @@ describe('POST /v1/keys + GET /v1/connect', () => {
   let port: number;
   let writeKey: string;
   let readKey: string;
+  let teamId: string;
+  let projectId: string;
   let spies: ReturnType<typeof spyOn>[] = [];
 
   beforeEach(async () => {
@@ -44,6 +47,8 @@ describe('POST /v1/keys + GET /v1/connect', () => {
     storage = createPostgresStorageRepositories(client);
     const team = await storage.teams.create({ name: 'team' });
     const project = await storage.projects.create({ teamId: team.id, name: 'p' });
+    teamId = team.id;
+    projectId = project.id;
 
     const w = newApiKey(); writeKey = w.raw;
     await storage.teams.ensureMember({ teamId: team.id, userId: 't', role: 'owner' });
@@ -95,6 +100,10 @@ describe('POST /v1/keys + GET /v1/connect', () => {
     expect(body.connectCommand).toContain('/v1/mcp');
     expect(body.connectCommand).toContain(body.apiKey);
     expect(body.expiresAt).toBeTruthy();
+    const stored = (await client.query('SELECT key_hash, key_prefix FROM api_keys ORDER BY created_at DESC LIMIT 1')).rows[0];
+    expect(stored.key_hash).toStartWith('scrypt$');
+    expect(stored.key_prefix).toBe(body.apiKey.slice(0, 10));
+
   });
 
   it('the minted key actually authenticates against the API', async () => {
@@ -108,6 +117,9 @@ describe('POST /v1/keys + GET /v1/connect', () => {
   it('bootstraps an mi_ key that authenticates against the API', async () => {
     const result = await bootstrapServerApiKey({ pool, closePool: false });
     expect(result.rawKey).toMatch(/^mi_[A-Za-z0-9_-]{43}$/);
+    const stored = (await client.query('SELECT key_hash FROM api_keys WHERE id = $1', [result.apiKeyId])).rows[0];
+    expect(stored.key_hash).toStartWith('scrypt$');
+
     const usage = await fetch(url('/v1/usage'), { headers: { Authorization: `Bearer ${result.rawKey}` } });
     expect(usage.status).toBe(200);
   });
@@ -123,6 +135,9 @@ describe('POST /v1/keys + GET /v1/connect', () => {
       await runServerApiKeyCli(['create']);
       const result = JSON.parse(output.mock.calls[0][0]) as { key: string };
       expect(result.key).toMatch(/^mi_[a-f0-9]{48}$/);
+      const stored = (await client.query('SELECT key_hash FROM api_keys ORDER BY created_at DESC LIMIT 1')).rows[0];
+      expect(stored.key_hash).toStartWith('scrypt$');
+
       const usage = await fetch(url('/v1/usage'), { headers: { Authorization: `Bearer ${result.key}` } });
       expect(usage.status).toBe(200);
     } finally {
@@ -163,11 +178,92 @@ describe('POST /v1/keys + GET /v1/connect', () => {
     expect([401, 403]).toContain(r.status);
   });
 
+  it('a write-only capture key cannot mint access to existing memories', async () => {
+    const captureKey = newApiKey();
+    await storage.teams.ensureMember({ teamId, userId: 'capture', role: 'owner' });
+    await storage.auth.createApiKey({
+      keyHash: captureKey.hash, teamId, projectId, actorId: 'capture', scopes: ['memories:write'],
+    });
+    const memory = await storage.observations.create({
+      teamId, projectId, kind: 'manual', content: 'Existing private project memory',
+    });
+    const readRequest = () => ({
+      method: 'POST',
+      headers: { Authorization: `Bearer ${captureKey.raw}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ projectId, query: memory.content }),
+    });
+    const deniedRead = await fetch(url('/v1/search'), readRequest());
+    expect(deniedRead.status).toBe(403);
+    await deniedRead.text();
+
+    const countBefore = await client.query('SELECT COUNT(*)::int AS count FROM api_keys');
+    const issued = await fetch(url('/v1/keys'), {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${captureKey.raw}`, 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    const result = await issued.json() as { apiKey?: string };
+    expect(issued.status).toBe(403);
+    expect(result.apiKey).toBeUndefined();
+    expect((await client.query('SELECT COUNT(*)::int AS count FROM api_keys')).rows)
+      .toEqual(countBefore.rows);
+  });
+
+  it('a wildcard key can mint a read-only key in its existing project scope', async () => {
+    const adminKey = newApiKey();
+    await storage.teams.ensureMember({ teamId, userId: 'admin', role: 'admin' });
+    await storage.auth.createApiKey({
+      keyHash: adminKey.hash, teamId, projectId, actorId: 'admin', scopes: ['*'],
+    });
+    const response = await fetch(url('/v1/keys'), {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminKey.raw}`, 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    expect(response.status).toBe(201);
+    const minted = await response.json() as { id: string; scopes: string[] };
+    expect(minted.scopes).toEqual(['memories:read']);
+    const row = (await client.query<{ project_id: string; team_id: string }>('SELECT project_id, team_id FROM api_keys WHERE id = $1', [minted.id])).rows[0];
+    expect(row?.project_id).toBe(projectId);
+    expect(row?.team_id).toBe(teamId);
+  });
+
   it('GET /v1/connect returns the command with a placeholder key', async () => {
     const r = await fetch(url('/v1/connect'), { headers: { Authorization: `Bearer ${readKey}` } });
     expect(r.status).toBe(200);
     const body = await r.json() as { connectCommand: string; mcpUrl: string };
     expect(body.mcpUrl).toContain('/v1/mcp');
     expect(body.connectCommand).toContain('<YOUR_API_KEY>');
+  });
+  it('refuses a Host header it cannot advertise', async () => {
+    // With MEMINDEX_PUBLIC_URL set the Host header is never used, so clear it for this case.
+    const savedPublicUrl = process.env.MEMINDEX_PUBLIC_URL;
+    delete process.env.MEMINDEX_PUBLIC_URL;
+    try {
+      const before = (await client.query('SELECT COUNT(*)::int AS count FROM api_keys')).rows;
+      for (const [method, path, key] of [['GET', '/v1/connect', readKey], ['POST', '/v1/keys', writeKey]]) {
+        const response = await new Promise<{ status: number; body: string }>((resolve, reject) => {
+          const req = http.request({
+            host: '127.0.0.1',
+            port,
+            path, method,
+            headers: { Authorization: `Bearer ${key}`, Host: 'evil.example with-space', 'Content-Type': 'application/json' },
+          }, (res) => {
+            let body = '';
+            res.setEncoding('utf8');
+            res.on('data', (chunk) => { body += chunk; });
+            res.on('end', () => resolve({ status: res.statusCode ?? 0, body }));
+          });
+          req.on('error', reject);
+          req.end(method === 'POST' ? '{}' : undefined);
+        });
+        expect(response.status).toBe(400);
+        expect((JSON.parse(response.body) as { error: string }).error).toBe('InvalidHost');
+      }
+      expect((await client.query('SELECT COUNT(*)::int AS count FROM api_keys')).rows).toEqual(before);
+    } finally {
+      if (savedPublicUrl === undefined) delete process.env.MEMINDEX_PUBLIC_URL;
+      else process.env.MEMINDEX_PUBLIC_URL = savedPublicUrl;
+    }
   });
 });

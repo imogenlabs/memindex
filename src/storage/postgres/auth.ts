@@ -4,6 +4,7 @@ import { assertProjectOwnership, newId, queryOne, toDate, toEpoch, toJsonArray, 
 export interface PostgresApiKey {
   id: string;
   keyHash: string;
+  keyPrefix?: string | null;
   teamId: string | null;
   projectId: string | null;
   actorId: string;
@@ -30,6 +31,7 @@ export interface PostgresAuditLog {
 interface ApiKeyRow {
   id: string;
   key_hash: string;
+  key_prefix?: string | null;
   team_id: string | null;
   project_id: string | null;
   actor_id: string;
@@ -90,6 +92,38 @@ export class PostgresAuthRepository {
       ]
     );
     return mapApiKeyRow(row!);
+  }
+
+  /** Insert a salted key without changing the existing ready-hash API. */
+  async createApiKeyWithPrefix(
+    input: Parameters<PostgresAuthRepository['createApiKey']>[0] & { keyPrefix: string },
+  ): Promise<PostgresApiKey> {
+    if (input.projectId && input.teamId) {
+      await assertProjectOwnership(this.client, input.projectId, input.teamId);
+    }
+    if (input.teamId) {
+      await assertTeamMember(this.client, input.teamId, input.actorId);
+    }
+    const row = await queryOne<ApiKeyRow>(
+      this.client,
+      `INSERT INTO api_keys (id, key_hash, key_prefix, team_id, project_id, actor_id, scopes, expires_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8) RETURNING *`,
+      [input.id ?? newId(), input.keyHash, input.keyPrefix, input.teamId ?? null,
+        input.projectId ?? null, input.actorId, JSON.stringify(input.scopes ?? []), input.expiresAt ?? null],
+    );
+    return mapApiKeyRow(row!);
+  }
+
+  /** Bound crypto work and exclude dead keys before deriving candidates. */
+  async listApiKeysByPrefix(prefix: string): Promise<PostgresApiKey[]> {
+    const result = await this.client.query<ApiKeyRow>(
+      `SELECT * FROM api_keys WHERE key_prefix = $1
+         AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > now())
+         AND key_hash LIKE 'scrypt$%'
+       ORDER BY id LIMIT 8`,
+      [prefix],
+    );
+    return result.rows.map(mapApiKeyRow);
   }
 
   async createAuditLog(input: {
@@ -164,6 +198,7 @@ function mapApiKeyRow(row: ApiKeyRow): PostgresApiKey {
   return {
     id: row.id,
     keyHash: row.key_hash,
+    keyPrefix: row.key_prefix ?? null,
     teamId: row.team_id,
     projectId: row.project_id,
     actorId: row.actor_id,

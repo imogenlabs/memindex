@@ -169,12 +169,14 @@ describe('PostgresServerSessionsRepository + Postgres', () => {
       serverSessionId: session.id,
       jobType: 'observation_generate_session_summary',
     });
-    await storage.observationGenerationJobs.transitionStatus({
+    const claimed = await storage.observationGenerationJobs.transitionStatus({
       id: job.id,
       projectId,
       teamId,
       status: 'processing',
     });
+    expect(claimed?.status).toBe('processing');
+    expect(claimed?.lockedAtToken).toBeTruthy();
 
     const summaryXml = `<summary>
       <request>investigate session</request>
@@ -187,7 +189,7 @@ describe('PostgresServerSessionsRepository + Postgres', () => {
 
     const outcome1 = await processSessionSummaryResponse({
       pool,
-      job,
+      job: claimed!,
       rawText: summaryXml,
       providerLabel: 'claude',
     });
@@ -199,7 +201,7 @@ describe('PostgresServerSessionsRepository + Postgres', () => {
 
     const outcome2 = await processSessionSummaryResponse({
       pool,
-      job,
+      job: claimed!,
       rawText: summaryXml,
       providerLabel: 'claude',
     });

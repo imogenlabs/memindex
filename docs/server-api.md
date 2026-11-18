@@ -60,7 +60,7 @@ A client MUST send an API key on every route except the ones marked "No key". Th
 
 If both are present, the `Authorization` header wins.
 
-**Postgres server.** The server hashes the key with SHA-256 and looks it up. The key works only while all of these are true:
+**Postgres server.** The server verifies new keys against salted scrypt hashes using their non-secret prefix. Legacy SHA-256 keys keep their deterministic lookup and stored hash unchanged, including after successful sign-in, so the previous server can still accept them after rollback. The key works only while all of these are true:
 
 1. The key is not revoked.
 2. The key has not expired.
@@ -77,7 +77,7 @@ The server reads the member role on every request. The route then checks the per
 | `memory.write` | `memories:write` | owner, admin, member | No |
 | `memory.delete` | `memories:write` | owner, admin, member | No |
 | `project.purge` | `memories:write` | owner, admin | No |
-| `key.create` | `memories:write` | owner, admin | No |
+| `key.create` | `memories:read` and `memories:write` | owner, admin | No |
 | `key.read` | `memories:read` | owner, admin | Yes |
 | `key.revoke` | `memories:write` | owner, admin | Yes |
 | `member.read` | `memories:read` | owner, admin | Yes |
@@ -243,8 +243,8 @@ The Postgres server reads an optional top-level `branch` (string, the git branch
   1. The Postgres server reads the schema bootstrap state.
   2. It reads the health of the queue manager and the generation worker.
   3. It reads the counts of each queue lane. If Redis fails, it returns an empty `queueLanes` array.
-  4. The local worker returns only its name, version, runtime and auth mode.
-- **Output:** Postgres server: `name` (`memindex-server`), `runtime`, `authMode`, `postgres` (`initialized`, `schemaVersion`), `boundaries` (`queueManager`, `generationWorkerManager`), `queueLanes` (per lane: `kind`, `name`, `waiting`, `active`, `completed`, `failed`, `delayed`, `stalled`, `unavailable`). Local worker: `name`, `version`, `runtime` (when set), `authMode`.
+  4. The local worker returns only its name, version and runtime (when set).
+- **Output:** Postgres server: `name` (`memindex-server`), `runtime`, `postgres` (`initialized`), `boundaries` (`queueManager` and `generationWorkerManager`, each containing only `status`), `queueLanes` (per lane: `kind`, `name`, `waiting`, `active`, `completed`, `failed`, `delayed`, `stalled`, `unavailable`). Local worker: `name`, `version`, `runtime` (when set).
 - **Errors:**
 
 | Condition | Result |
@@ -252,8 +252,8 @@ The Postgres server reads an optional top-level `branch` (string, the git branch
 | Queue unreachable. | 200. The `queueLanes` array is empty or marks a lane `unavailable`. |
 
 - **Side effects:** None.
-- **Security:** No key. The route exposes counts and configuration names. It never returns secrets.
-- **Example:** `curl -s http://127.0.0.1:38877/v1/info` returns a JSON object that starts `{"name":"memindex-server","runtime":"server-beta","authMode":"api-key",...}`.
+- **Security:** No key. The route exposes readiness and queue counts. Authentication mode, schema version, connection details and raw driver errors are omitted.
+- **Example:** `curl -s http://127.0.0.1:38877/v1/info` returns a JSON object that starts `{"name":"memindex-server","runtime":"server-beta",...}`.
 - **Related:** 5.1.1.
 
 #### 5.1.3 GET /
@@ -286,7 +286,7 @@ The Postgres server reads an optional top-level `branch` (string, the git branch
 - **Behavior:**
   1. The route builds the MCP URL. The base is `MEMINDEX_PUBLIC_URL`, or the request protocol and host. It appends `/v1/mcp`.
   2. It builds the command with the placeholder `<YOUR_API_KEY>`. The route never makes a key.
-- **Output:** `mcpUrl`, `connectCommand`, `hint`.
+- **Output:** `mcpUrl`, `connectCommand`, `hint`. An unusable Host returns 400 `InvalidHost` unless `MEMINDEX_PUBLIC_URL` supplies the address.
 - **Errors:**
 
 | Condition | Result |
@@ -1130,6 +1130,7 @@ All routes in this section take the team from the key. No route reads a team id 
 
 | Condition | Result |
 |-----------|--------|
+| Host is present but unusable and `MEMINDEX_PUBLIC_URL` is unset. | 400. `InvalidHost`; the invite is not consumed. |
 | Token invalid, expired, used or revoked. | 404. `NotFound`, `This invite is not valid. It may have expired or already been used.` Every cause gives the same answer. |
 | The person is already a member. | 409. `Conflict`, `You are already a member of this team`. |
 | Body fails the schema. | 400. `ValidationError`. |
@@ -1173,7 +1174,7 @@ All routes in this section take the team from the key. No route reads a team id 
 | `expiresInDays` | integer | No | no expiry | 1 to 365. |
 
 - **Behavior:**
-  1. The route generates `mi_` plus 48 hex characters and stores its SHA-256.
+  1. The route generates `mi_` plus 48 hex characters and stores a salted scrypt hash and the first 10 characters as a non-secret lookup prefix.
   2. The key belongs to the caller's member. It inherits the caller's project limit. Its scope is `memories:read` only.
   3. The member check and the insert run in one transaction, so a concurrent removal revokes the key.
   4. It writes the audit action `api_key.created`.
@@ -1182,13 +1183,14 @@ All routes in this section take the team from the key. No route reads a team id 
 
 | Condition | Result |
 |-----------|--------|
+| Host is present but unusable and `MEMINDEX_PUBLIC_URL` is unset. | 400. `InvalidHost`; no key is created. |
 | The key has no member. | 403. `Forbidden`, `A key must belong to a team member; sign in with your API key`. |
 | The member left the team. | 403. `Your role does not allow this action`. |
 | Body fails the schema. | 400. `ValidationError`. |
 | Standard errors. | See section 3.3. |
 
 - **Side effects:** One row in `api_keys`. One audit row.
-- **Security:** Needs `key.create` (owner or admin, write scope). The key is shown once.
+- **Security:** Needs `key.create` (owner or admin, read and write scopes). The key is shown once.
 - **Example:** `curl -s -X POST $URL/v1/keys -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" -d '{"expiresInDays":30}'`.
 - **Related:** 5.1.4, 5.7.8.
 

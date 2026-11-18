@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import pg from 'pg';
+import { ActiveServerQueueManager } from '../../src/server/runtime/ActiveServerQueueManager.js';
 import { ServerService } from '../../src/server/runtime/ServerService.js';
 import {
   DisabledServerGenerationWorkerManager,
@@ -53,6 +54,36 @@ describe('ServerService', () => {
     const body = await info.json();
     expect(body.runtime).toBe('server-beta');
     expect(body.boundaries.queueManager.status).toBe('disabled');
+    // An unauthenticated probe learns state, not deployment configuration.
+    expect(body.authMode).toBeUndefined();
+    expect(body.postgres.schemaVersion).toBeUndefined();
+    expect(typeof body.postgres.initialized).toBe('boolean');
+    expect(Object.keys(body.boundaries.queueManager)).toEqual(['status']);
+    expect(Object.keys(body.boundaries.generationWorkerManager)).toEqual(['status']);
+    expect(body.queueLanes).toEqual([]);
+
+  });
+
+  it('publishes queue counts without connection details or raw lane errors', async () => {
+    const graph = createStubGraph();
+    const queue = Object.create(ActiveServerQueueManager.prototype) as ActiveServerQueueManager;
+    const lane = { kind: 'event', name: 'event', waiting: 1, active: 2, completed: 3,
+      failed: 4, delayed: 5, stalled: 6, unavailable: true };
+    queue.getLaneMetrics = async () => [{ ...lane, unavailableReason: 'redis-internal:6379 password-canary' }];
+    queue.getHealth = () => ({ status: 'active', reason: 'internal reason', details: {
+      host: 'redis-internal', port: 6379, prefix: 'private-prefix',
+    } });
+    queue.close = async () => {};
+    graph.queueManager = queue;
+    service = new ServerService({ graph, port: 0, host: '127.0.0.1', persistRuntimeState: false });
+    await service.start();
+    const response = await fetch(`http://127.0.0.1:${service.getRuntimeState().port}/v1/info`);
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.boundaries.queueManager).toEqual({ status: 'active' });
+    expect(body.queueLanes).toEqual([lane]);
+    expect(JSON.stringify(body)).not.toContain('redis-internal');
+    expect(JSON.stringify(body)).not.toContain('password-canary');
   });
 
   if (TEST_DATABASE_URL) {

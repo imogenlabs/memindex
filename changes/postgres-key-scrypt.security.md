@@ -1,0 +1,1 @@
+Store newly issued Postgres API keys as salted scrypt hashes and verify them off the request loop with bounded work. Existing SHA-256 keys keep signing in without rehashing or changing their stored digest, preserving their use after a rollback. Newly issued scrypt keys require the new server and will not work on the previous SHA-256-only version.

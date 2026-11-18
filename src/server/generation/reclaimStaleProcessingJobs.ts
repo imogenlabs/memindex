@@ -89,7 +89,8 @@ async function republish(
     failure = !queue ? 'no queue for lane' : 'job has no bullmq_job_id';
   } else {
     try {
-      try { await queue.remove(job.bullmqJobId); } catch { }
+      await queue.remove(job.bullmqJobId);
+      if (await queue.getJob?.(job.bullmqJobId)) throw new Error('the queue still holds a job under this id');
       await queue.add(job.bullmqJobId, job.payload as never);
     } catch (error) {
       failure = error instanceof Error ? error.message : String(error);

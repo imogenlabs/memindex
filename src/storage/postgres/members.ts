@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from 'crypto';
+import { apiKeyPrefix, hashApiKeyAsync } from '../../server/auth/api-key-hash.js';
 import type { PostgresPool, PostgresPoolClient } from './pool.js';
 import { withPostgresTransaction } from './pool.js';
 import { PostgresAuthRepository } from './auth.js';
@@ -217,8 +218,9 @@ export class PostgresMembersRepository {
       await revokePendingInvites(client, member.teamId, member.userId);
       const apiKey = `mi_${randomBytes(24).toString('hex')}`;
       const auth = new PostgresAuthRepository(client);
-      const key = await auth.createApiKey({
-        keyHash: hashSecret(apiKey),
+      const key = await auth.createApiKeyWithPrefix({
+        keyHash: await hashApiKeyAsync(apiKey),
+        keyPrefix: apiKeyPrefix(apiKey),
         teamId: member.teamId,
         actorId: member.userId,
         scopes: [...MEMBER_KEY_SCOPES],
