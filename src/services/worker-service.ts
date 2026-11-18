@@ -801,7 +801,8 @@ export class WorkerService implements WorkerRef {
       }
 
       logger.info('WORKER', 'Initializing database manager...');
-      await this.dbManager.initialize();
+      await this.dbManager.initialize({ shouldStop: () => this.isShuttingDown });
+      if (this.isShuttingDown) return;
       this.initPhaseTracker.setInitPhase('db_ready');
 
       if (!this.isShuttingDown) {
