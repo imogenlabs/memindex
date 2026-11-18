@@ -458,14 +458,6 @@ describe('updateFolderClaudeMdFiles', () => {
     expect((finished[0][2] as { folderCount?: number }).folderCount).toBe(10);
   });
 
-    await expect(updateFolderClaudeMdFiles([filePath], 'test-project')).resolves.toBeUndefined();
-    await expect(updateFolderClaudeMdFiles([filePath], 'test-project')).resolves.toBeUndefined();
-    await updateFolderClaudeMdFiles([filePath], 'test-project', tempDir);
-    await updateFolderClaudeMdFiles([filePath], 'test-project', tempDir);
-    await updateFolderClaudeMdFiles([filePath], 'test-project', tempDir);
-    await updateFolderClaudeMdFiles([filePath], 'test-project', tempDir);
-    await updateFolderClaudeMdFiles([join(folderPath, 'test.ts')], 'test-project');
-    await updateFolderClaudeMdFiles([join(folderPath, 'test.ts')], 'test-project');
   it('should handle API errors gracefully (404 response)', async () => {
     const folderPath = join(tempDir, 'error-test');
     const filePath = join(folderPath, 'test.ts');
@@ -562,8 +554,7 @@ describe('updateFolderClaudeMdFiles', () => {
 
     await updateFolderClaudeMdFiles(
       [filePath],
-      'test-project',
-      38777
+      'test-project'
     );
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -780,8 +771,7 @@ describe('path validation in updateFolderClaudeMdFiles', () => {
 
     await updateFolderClaudeMdFiles(
       ['/home/user/valid/file.ts'],
-      'test-project',
-      38777
+      'test-project'
     );
 
     expect(fetchMock).toHaveBeenCalledTimes(1);

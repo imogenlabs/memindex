@@ -25,7 +25,7 @@ describe.skipIf(process.platform === 'win32')('installer Bun discovery', () => {
     process.env.KIMI_CODE_HOME = join(scratch, 'kimi');
     process.env.CLAUDE_PLUGIN_ROOT = join(scratch, 'plugin');
     mkdirSync(join(process.env.CLAUDE_PLUGIN_ROOT, 'scripts'), { recursive: true });
-    writeFileSync(join(process.env.CLAUDE_PLUGIN_ROOT, 'scripts', 'worker-service.cjs'),
+    writeFileSync(join(process.env.CLAUDE_PLUGIN_ROOT, 'scripts', 'hook-runner.cjs'),
       'console.log(JSON.stringify({ marker: "fixture-worker", args: process.argv.slice(2) }));\n');
   });
 

@@ -129,7 +129,7 @@ describe('Install Non-TTY Support', () => {
     });
 
     it('uses console.log for intro in non-interactive mode', () => {
-      expect(installSource).toContain("console.log('memindex install')");
+      expect(installSource).toContain("console.log(options.update ? 'memindex update' : 'memindex install')");
     });
 
     it('uses console.log for note/summary in non-interactive mode', () => {

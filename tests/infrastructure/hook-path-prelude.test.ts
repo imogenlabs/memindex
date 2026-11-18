@@ -12,7 +12,7 @@ const command = buildShellCommand({
   notFoundMessage: 'missing',
   failOpen: true,
 });
-const prelude = command.slice(0, command.indexOf('_C='));
+const prelude = command.slice("/bin/sh -c '".length, command.indexOf('_C=')).replaceAll("'\\''", "'");
 
 let dir = '';
 afterEach(() => {

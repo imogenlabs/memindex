@@ -31,7 +31,7 @@ if (process.env.MEMINDEX_UPDATE_KEYS_FIXTURE !== import.meta.path) {
   const prompts = { ...await import('@clack/prompts') };
   let answer: string | symbol = 'new-provider-key';
   const questions: string[] = [];
-  mock.module('@clack/prompts', () => ({ ...prompts, password: async (input: { message: string }) => {
+  mock.module('@clack/prompts', () => ({ ...prompts, isCancel: (value: unknown) => typeof value === 'symbol', password: async (input: { message: string }) => {
     questions.push(input.message); return answer;
   } }));
   const { completeUpdateProviderSetup } = await import('../../src/npx-cli/commands/install.js');
