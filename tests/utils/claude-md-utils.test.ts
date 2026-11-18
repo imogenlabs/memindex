@@ -11,11 +11,12 @@ const realWorkerUtilsSnapshot = { ...realWorkerUtils };
 
 const loggerWarnCalls: unknown[][] = [];
 const loggerErrorCalls: unknown[][] = [];
+const loggerDebugCalls: unknown[][] = [];
 
 mock.module('../../src/utils/logger.js', () => ({
   logger: {
     info: () => {},
-    debug: () => {},
+    debug: (...args: unknown[]) => { loggerDebugCalls.push(args); },
     warn: (...args: unknown[]) => { loggerWarnCalls.push(args); },
     error: (...args: unknown[]) => { loggerErrorCalls.push(args); },
     formatTool: (toolName: string, toolInput?: any) => toolInput ? `${toolName}(...)` : toolName,
@@ -347,7 +348,7 @@ describe('updateFolderClaudeMdFiles', () => {
     const fetchMock = mock(() => Promise.resolve({ ok: true } as Response));
     global.fetch = fetchMock;
 
-    await updateFolderClaudeMdFiles([], 'test-project', 38777);
+    await updateFolderClaudeMdFiles([], 'test-project');
 
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -368,7 +369,7 @@ describe('updateFolderClaudeMdFiles', () => {
       json: () => Promise.resolve(apiResponse)
     } as Response));
 
-    await updateFolderClaudeMdFiles([filePath], 'test-project', 38777);
+    await updateFolderClaudeMdFiles([filePath], 'test-project');
 
     const claudeMdPath = join(folderPath, 'CLAUDE.md');
     expect(existsSync(claudeMdPath)).toBe(true);
@@ -396,11 +397,75 @@ describe('updateFolderClaudeMdFiles', () => {
     } as Response));
     global.fetch = fetchMock;
 
-    await updateFolderClaudeMdFiles([file1, file2], 'test-project', 38777);
+    await updateFolderClaudeMdFiles([file1, file2], 'test-project');
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it('fetches folders concurrently, at most 8 at a time, and writes every folder', async () => {
+    const folders = Array.from({ length: 20 }, (_, i) => join(tempDir, `pool-${i}`));
+    for (const folder of folders) mkdirSync(folder, { recursive: true });
+
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const fetchMock = mock(async () => {
+      inFlight++;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise(resolve => setTimeout(resolve, 5));
+      inFlight--;
+      return {
+        ok: true,
+        json: () => Promise.resolve({ content: [{ text: '| #123 | 4:30 PM | 🔵 | Test | ~100 |' }] })
+      } as Response;
+    });
+    global.fetch = fetchMock;
+
+    await updateFolderClaudeMdFiles(folders.map(folder => join(folder, 'file.ts')), 'test-project');
+
+    expect(fetchMock).toHaveBeenCalledTimes(20);
+    expect(maxInFlight).toBe(8);
+    for (const folder of folders) {
+      expect(existsSync(join(folder, 'CLAUDE.md'))).toBe(true);
+    }
+  });
+
+  it('keeps the pool writing the other folders when one folder fails', async () => {
+    const folders = Array.from({ length: 10 }, (_, i) => join(tempDir, `pool-fail-${i}`));
+    for (const folder of folders) mkdirSync(folder, { recursive: true });
+    const failing = folders[0];
+
+    global.fetch = mock(async (url: string) => {
+      await new Promise(resolve => setTimeout(resolve, 5));
+      if (String(url).includes(encodeURIComponent(failing))) {
+        return { ok: true, json: () => Promise.reject(new Error('Unexpected token')) } as Response;
+      }
+      return {
+        ok: true,
+        json: () => Promise.resolve({ content: [{ text: '| #123 | 4:30 PM | 🔵 | Test | ~100 |' }] })
+      } as Response;
+    });
+    loggerDebugCalls.length = 0;
+
+    await expect(updateFolderClaudeMdFiles(folders.map(folder => join(folder, 'file.ts')), 'pool-fail-project'))
+      .resolves.toBeUndefined();
+
+    expect(existsSync(join(failing, 'CLAUDE.md'))).toBe(false);
+    for (const folder of folders.slice(1)) {
+      expect(existsSync(join(folder, 'CLAUDE.md'))).toBe(true);
+    }
+    const finished = loggerDebugCalls.filter(args => args[1] === 'Finished CLAUDE.md updates');
+    expect(finished.length).toBe(1);
+    expect((finished[0][2] as { folderCount?: number }).folderCount).toBe(10);
+  });
+
+    await expect(updateFolderClaudeMdFiles([filePath], 'test-project')).resolves.toBeUndefined();
+    await expect(updateFolderClaudeMdFiles([filePath], 'test-project')).resolves.toBeUndefined();
+    await updateFolderClaudeMdFiles([filePath], 'test-project', tempDir);
+    await updateFolderClaudeMdFiles([filePath], 'test-project', tempDir);
+    await updateFolderClaudeMdFiles([filePath], 'test-project', tempDir);
+    await updateFolderClaudeMdFiles([filePath], 'test-project', tempDir);
+    await updateFolderClaudeMdFiles([join(folderPath, 'test.ts')], 'test-project');
+    await updateFolderClaudeMdFiles([join(folderPath, 'test.ts')], 'test-project');
   it('should handle API errors gracefully (404 response)', async () => {
     const folderPath = join(tempDir, 'error-test');
     const filePath = join(folderPath, 'test.ts');
@@ -410,7 +475,7 @@ describe('updateFolderClaudeMdFiles', () => {
       status: 404
     } as Response));
 
-    await expect(updateFolderClaudeMdFiles([filePath], 'test-project', 38777)).resolves.toBeUndefined();
+    await expect(updateFolderClaudeMdFiles([filePath], 'test-project')).resolves.toBeUndefined();
 
     const claudeMdPath = join(folderPath, 'CLAUDE.md');
     expect(existsSync(claudeMdPath)).toBe(false);
@@ -422,7 +487,7 @@ describe('updateFolderClaudeMdFiles', () => {
 
     global.fetch = mock(() => Promise.reject(new Error('Network error')));
 
-    await expect(updateFolderClaudeMdFiles([filePath], 'test-project', 38777)).resolves.toBeUndefined();
+    await expect(updateFolderClaudeMdFiles([filePath], 'test-project')).resolves.toBeUndefined();
 
     const claudeMdPath = join(folderPath, 'CLAUDE.md');
     expect(existsSync(claudeMdPath)).toBe(false);
@@ -444,7 +509,6 @@ describe('updateFolderClaudeMdFiles', () => {
     await updateFolderClaudeMdFiles(
       ['src/utils/file.ts'],
       'test-project',
-      38777,
       '/home/user/my-project'  
     );
 
@@ -472,7 +536,6 @@ describe('updateFolderClaudeMdFiles', () => {
     await updateFolderClaudeMdFiles(
       [filePath],
       'test-project',
-      38777,
       tempDir  
     );
 
@@ -524,7 +587,6 @@ describe('updateFolderClaudeMdFiles', () => {
     await updateFolderClaudeMdFiles(
       ['src/utils/file.ts'],
       'test-project',
-      38777,
       '/home/user/my-project/'  
     );
 
@@ -552,7 +614,6 @@ describe('updateFolderClaudeMdFiles', () => {
     await updateFolderClaudeMdFiles(
       ['src/utils/file.ts'],
       'test-project',
-      38777,
       join(tempDir, 'project-root-write-test')
     );
 
@@ -580,7 +641,6 @@ describe('updateFolderClaudeMdFiles', () => {
     await updateFolderClaudeMdFiles(
       ['src/utils/file1.ts', 'src/utils/file2.ts', 'src/utils/file3.ts'],
       'test-project',
-      38777,
       '/home/user/project'
     );
 
@@ -599,7 +659,6 @@ describe('updateFolderClaudeMdFiles', () => {
     await updateFolderClaudeMdFiles(
       ['', 'src/file.ts', ''],
       'test-project',
-      38777,
       '/home/user/project'
     );
 
@@ -617,7 +676,6 @@ describe('path validation in updateFolderClaudeMdFiles', () => {
     await updateFolderClaudeMdFiles(
       ['~/.memindex/logs/worker.log'],
       'test-project',
-      38777,
       tempDir
     );
 
@@ -631,7 +689,6 @@ describe('path validation in updateFolderClaudeMdFiles', () => {
     await updateFolderClaudeMdFiles(
       ['https://example.com/file.ts'],
       'test-project',
-      38777,
       tempDir
     );
 
@@ -645,7 +702,6 @@ describe('path validation in updateFolderClaudeMdFiles', () => {
     await updateFolderClaudeMdFiles(
       ['PR #610 on acme/CLAUDE.md'],
       'test-project',
-      38777,
       tempDir
     );
 
@@ -659,7 +715,6 @@ describe('path validation in updateFolderClaudeMdFiles', () => {
     await updateFolderClaudeMdFiles(
       ['issue#123/file.ts'],
       'test-project',
-      38777,
       tempDir
     );
 
@@ -673,7 +728,6 @@ describe('path validation in updateFolderClaudeMdFiles', () => {
     await updateFolderClaudeMdFiles(
       ['../../../etc/passwd'],
       'test-project',
-      38777,
       tempDir
     );
 
@@ -687,7 +741,6 @@ describe('path validation in updateFolderClaudeMdFiles', () => {
     await updateFolderClaudeMdFiles(
       ['/etc/passwd'],
       'test-project',
-      38777,
       tempDir
     );
 
@@ -709,7 +762,6 @@ describe('path validation in updateFolderClaudeMdFiles', () => {
     await updateFolderClaudeMdFiles(
       [absolutePathInProject],
       'test-project',
-      38777,
       tempDir
     );
 
@@ -748,7 +800,6 @@ describe('path validation in updateFolderClaudeMdFiles', () => {
     await updateFolderClaudeMdFiles(
       ['src/utils/logger.ts'],
       'test-project',
-      38777,
       tempDir
     );
 
@@ -764,7 +815,6 @@ describe('issue #814 - reject consecutive duplicate path segments', () => {
     await updateFolderClaudeMdFiles(
       ['frontend/src/file.ts'],
       'test-project',
-      38777,
       path.join(tempDir, 'frontend')  
     );
 
@@ -778,7 +828,6 @@ describe('issue #814 - reject consecutive duplicate path segments', () => {
     await updateFolderClaudeMdFiles(
       ['src/components/file.ts'],
       'test-project',
-      38777,
       path.join(tempDir, 'src')  
     );
 
@@ -798,7 +847,6 @@ describe('issue #814 - reject consecutive duplicate path segments', () => {
     await updateFolderClaudeMdFiles(
       ['src/components/src/utils/file.ts'],
       'test-project',
-      38777,
       tempDir
     );
 
@@ -814,7 +862,6 @@ describe('issue #859 - skip folders with active CLAUDE.md', () => {
     await updateFolderClaudeMdFiles(
       ['/project/src/utils/CLAUDE.md'],
       'test-project',
-      38777,
       '/project'
     );
 
@@ -828,7 +875,6 @@ describe('issue #859 - skip folders with active CLAUDE.md', () => {
     await updateFolderClaudeMdFiles(
       ['/project/src/CLAUDE.md'],
       'test-project',
-      38777,
       '/project'
     );
 
@@ -851,7 +897,6 @@ describe('issue #859 - skip folders with active CLAUDE.md', () => {
         '/project/src/services/api.ts'   
       ],
       'test-project',
-      38777,
       '/project'
     );
 
@@ -868,7 +913,6 @@ describe('issue #859 - skip folders with active CLAUDE.md', () => {
     await updateFolderClaudeMdFiles(
       ['src/components/CLAUDE.md'],
       'test-project',
-      38777,
       '/project'
     );
 
@@ -892,7 +936,6 @@ describe('issue #859 - skip folders with active CLAUDE.md', () => {
         '/project/src/c/file.ts'
       ],
       'test-project',
-      38777,
       '/project'
     );
 
@@ -912,7 +955,6 @@ describe('issue #859 - skip folders with active CLAUDE.md', () => {
     await updateFolderClaudeMdFiles(
       [join(projectRoot, 'file.ts')],
       'test-project',
-      38777,
       projectRoot
     );
 
@@ -928,7 +970,6 @@ describe('issue #912 - skip unsafe directories for CLAUDE.md generation', () => 
     await updateFolderClaudeMdFiles(
       ['node_modules/lodash/index.js'],
       'test-project',
-      38777,
       tempDir
     );
 
@@ -942,7 +983,6 @@ describe('issue #912 - skip unsafe directories for CLAUDE.md generation', () => 
     await updateFolderClaudeMdFiles(
       ['.git/refs/heads/main'],
       'test-project',
-      38777,
       tempDir
     );
 
@@ -956,7 +996,6 @@ describe('issue #912 - skip unsafe directories for CLAUDE.md generation', () => 
     await updateFolderClaudeMdFiles(
       ['app/src/main/res/layout/activity_main.xml'],
       'test-project',
-      38777,
       tempDir
     );
 
@@ -970,7 +1009,6 @@ describe('issue #912 - skip unsafe directories for CLAUDE.md generation', () => 
     await updateFolderClaudeMdFiles(
       ['build/outputs/apk/debug/app-debug.apk'],
       'test-project',
-      38777,
       tempDir
     );
 
@@ -984,7 +1022,6 @@ describe('issue #912 - skip unsafe directories for CLAUDE.md generation', () => 
     await updateFolderClaudeMdFiles(
       ['src/__pycache__/module.cpython-311.pyc'],
       'test-project',
-      38777,
       tempDir
     );
 
@@ -1004,7 +1041,6 @@ describe('issue #912 - skip unsafe directories for CLAUDE.md generation', () => 
     await updateFolderClaudeMdFiles(
       ['src/utils/file.ts'],
       'test-project',
-      38777,
       tempDir
     );
 
@@ -1028,8 +1064,7 @@ describe('issue #912 - skip unsafe directories for CLAUDE.md generation', () => 
       await updateFolderClaudeMdFiles(
         ['src/utils/file.ts'],
         'test-project',
-        37777,
-        projectRoot
+          projectRoot
       );
 
       expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -1044,7 +1079,6 @@ describe('issue #912 - skip unsafe directories for CLAUDE.md generation', () => 
     await updateFolderClaudeMdFiles(
       ['packages/frontend/node_modules/react/index.js'],
       'test-project',
-      38777,
       tempDir
     );
 
@@ -1126,7 +1160,6 @@ describe('CLAUDE.local.md support', () => {
     await updateFolderClaudeMdFiles(
       ['/project/src/utils/CLAUDE.local.md'],
       'test-project',
-      38777,
       '/project'
     );
 
@@ -1150,7 +1183,6 @@ describe('CLAUDE.local.md support', () => {
         '/project/src/c/file.ts'             
       ],
       'test-project',
-      38777,
       '/project'
     );
 
@@ -1194,7 +1226,7 @@ describe('skeleton CLAUDE.md deny-list (#2400)', () => {
       json: () => Promise.resolve(emptySkeletonResponse),
     } as Response));
 
-    await updateFolderClaudeMdFiles([filePath], 'test-project', 38777, tempDir);
+    await updateFolderClaudeMdFiles([filePath], 'test-project', tempDir);
 
     expect(existsSync(join(folderPath, 'CLAUDE.md'))).toBe(false);
   });
@@ -1214,7 +1246,7 @@ describe('skeleton CLAUDE.md deny-list (#2400)', () => {
       json: () => Promise.resolve(emptySkeletonResponse),
     } as Response));
 
-    await updateFolderClaudeMdFiles([filePath], 'test-project', 38777, tempDir);
+    await updateFolderClaudeMdFiles([filePath], 'test-project', tempDir);
 
     expect(readFileSync(claudeMdPath, 'utf-8')).toBe(userContent);
   });
@@ -1233,7 +1265,7 @@ describe('skeleton CLAUDE.md deny-list (#2400)', () => {
       }),
     } as Response));
 
-    await updateFolderClaudeMdFiles([filePath], 'test-project', 38777, tempDir);
+    await updateFolderClaudeMdFiles([filePath], 'test-project', tempDir);
 
     const claudeMdPath = join(folderPath, 'CLAUDE.md');
     expect(existsSync(claudeMdPath)).toBe(true);
@@ -1254,7 +1286,7 @@ describe('skeleton CLAUDE.md deny-list (#2400)', () => {
       json: () => Promise.resolve(emptySkeletonResponse),
     } as Response));
 
-    await updateFolderClaudeMdFiles([filePath], 'test-project', 38777, tempDir);
+    await updateFolderClaudeMdFiles([filePath], 'test-project', tempDir);
 
     const content = readFileSync(claudeMdPath, 'utf-8');
     expect(content).toContain('PRE-EXISTING');
@@ -1293,8 +1325,7 @@ describe('updateFolderClaudeMdFiles failure visibility and retry (#6182 follow-u
 
     await expect(updateFolderClaudeMdFiles(
       [join(folderA, 'a.ts'), join(folderB, 'b.ts')],
-      'retry-json-project',
-      37777
+      'retry-json-project'
     )).resolves.toBeUndefined();
 
     expect(existsSync(join(folderB, 'CLAUDE.md'))).toBe(true);
@@ -1318,19 +1349,19 @@ describe('updateFolderClaudeMdFiles failure visibility and retry (#6182 follow-u
     });
 
     // First observation: the update fails and the folder is remembered.
-    await updateFolderClaudeMdFiles([join(folderA, 'a.ts')], 'retry-flow-project', 37777);
+    await updateFolderClaudeMdFiles([join(folderA, 'a.ts')], 'retry-flow-project');
     expect(existsSync(join(folderA, 'CLAUDE.md'))).toBe(false);
     expect(retryLogsFor(folderA).length).toBe(0);
 
     // Next observation for the folder: the retry is logged as a retry and succeeds.
     failA = false;
-    await updateFolderClaudeMdFiles([join(folderA, 'a.ts')], 'retry-flow-project', 37777);
+    await updateFolderClaudeMdFiles([join(folderA, 'a.ts')], 'retry-flow-project');
     expect(retryLogsFor(folderA).length).toBe(1);
     expect(existsSync(join(folderA, 'CLAUDE.md'))).toBe(true);
 
     // A later observation no longer logs a retry: the success cleared the mark.
     loggerWarnCalls.length = 0;
-    await updateFolderClaudeMdFiles([join(folderA, 'a.ts')], 'retry-flow-project', 37777);
+    await updateFolderClaudeMdFiles([join(folderA, 'a.ts')], 'retry-flow-project');
     expect(retryLogsFor(folderA).length).toBe(0);
   });
 
@@ -1345,8 +1376,7 @@ describe('updateFolderClaudeMdFiles failure visibility and retry (#6182 follow-u
 
     await expect(updateFolderClaudeMdFiles(
       [join(folderA, 'a.ts'), join(folderB, 'b.ts')],
-      'retry-write-project',
-      37777
+      'retry-write-project'
     )).resolves.toBeUndefined();
 
     expect(existsSync(join(folderB, 'CLAUDE.md'))).toBe(true);
@@ -1354,7 +1384,7 @@ describe('updateFolderClaudeMdFiles failure visibility and retry (#6182 follow-u
 
     // Remove the blockage: the next observation for the folder retries and writes.
     removeTree(join(folderA, 'CLAUDE.md'), folderA);
-    await updateFolderClaudeMdFiles([join(folderA, 'a.ts')], 'retry-write-project', 37777);
+    await updateFolderClaudeMdFiles([join(folderA, 'a.ts')], 'retry-write-project');
     expect(retryLogsFor(folderA).length).toBe(1);
     expect(readFileSync(join(folderA, 'CLAUDE.md'), 'utf-8')).toContain('Recent Activity');
   });
@@ -1376,8 +1406,7 @@ describe('updateFolderClaudeMdFiles failure visibility and retry (#6182 follow-u
     } as Response));
     await updateFolderClaudeMdFiles(
       folders.map(folder => join(folder, 'f.ts')),
-      project,
-      37777
+      project
     );
     for (const folder of folders) {
       expect(errorLogsFor(folder).length).toBe(1);
@@ -1390,8 +1419,7 @@ describe('updateFolderClaudeMdFiles failure visibility and retry (#6182 follow-u
     loggerWarnCalls.length = 0;
     await updateFolderClaudeMdFiles(
       [join(folders[0], 'f.ts'), join(folders[folderCount - 1], 'f.ts')],
-      project,
-      37777
+      project
     );
     expect(retryLogsFor(folders[0]).length).toBe(0);
     expect(retryLogsFor(folders[folderCount - 1]).length).toBe(1);

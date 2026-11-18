@@ -27,7 +27,7 @@ describe('MEMINDEX_FOLDER_MD_EXCLUDE reaches folder context writing', () => {
     }));
     try {
       settingsSpy.mockReturnValue(SettingsDefaultsManager.getAllDefaults());
-      await updateFolderClaudeMdFiles([path.join(excluded, 'a.ts')], 'test', 38777, root);
+      await updateFolderClaudeMdFiles([path.join(excluded, 'a.ts')], 'test', root);
       expect(readFileSync(path.join(excluded, 'CLAUDE.md'), 'utf8')).toContain('Useful folder activity');
       writeFileSync(path.join(excluded, 'CLAUDE.md'), 'User content to preserve');
       settingsSpy.mockReturnValue({
@@ -35,7 +35,7 @@ describe('MEMINDEX_FOLDER_MD_EXCLUDE reaches folder context writing', () => {
       });
       await updateFolderClaudeMdFiles([
         path.join(excluded, 'a.ts'), path.join(child, 'b.ts'), path.join(sibling, 'c.ts'),
-      ], 'test', 38777, root);
+      ], 'test', root);
       expect(readFileSync(path.join(excluded, 'CLAUDE.md'), 'utf8')).toBe('User content to preserve');
       expect(existsSync(path.join(child, 'CLAUDE.md'))).toBe(false);
       expect(readFileSync(path.join(sibling, 'CLAUDE.md'), 'utf8')).toContain('Useful folder activity');
