@@ -73,6 +73,7 @@ export function parseCodexRollout(text: string, fallbackSessionId: string, trans
   let order = 0;
   let sawSessionMeta = false;
   let awaitingThreadId: string | null = null;
+  let importedTurnId: string | null = null;
 
   for (const raw of text.split('\n')) {
     if (!raw.trim()) continue;
@@ -104,6 +105,17 @@ export function parseCodexRollout(text: string, fallbackSessionId: string, trans
         && payload.thread_id === awaitingThreadId) awaitingThreadId = null;
       continue;
     }
+    if (line.type === 'event_msg' && (kind === 'task_started' || kind === 'task_complete')
+      && typeof payload.turn_id === 'string') {
+      if (kind === 'task_started') {
+        importedTurnId = payload.turn_id.startsWith('external-import-turn-') ? payload.turn_id : null;
+      } else if (payload.turn_id === importedTurnId) {
+        importedTurnId = null;
+      }
+      continue;
+    }
+    // Desktop copies other agents' turns with import-time timestamps.
+    if (importedTurnId !== null) continue;
     if (line.type === 'turn_context') {
       cwd ??= withoutScheme(payload.cwd);
       continue;
