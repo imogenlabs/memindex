@@ -1,3 +1,4 @@
+import { mkdir, readdir, readFile, rename, unlink } from 'fs/promises';
 import { createHash } from 'crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync } from 'fs';
 import { dirname, join } from 'path';
@@ -235,7 +236,7 @@ export class HookSpool {
     accept: (entry: HookSpoolEntry, markHandedOff: () => void) => boolean | 'expired' | Promise<boolean | 'expired'>,
     consumedMarkers?: HookSpoolConsumedMarkers,
   ): Promise<HookSpoolDrainResult> {
-    const { files, quarantined } = this.readEntries();
+    const { files, quarantined } = await this.readEntriesAsync();
     let drained = 0;
     let retained = 0;
     let expired = 0;
@@ -252,7 +253,7 @@ export class HookSpool {
           contentSessionId: file.entry.payload.contentSessionId,
           file: file.filename,
         });
-        if (this.unlinkEntry(file)) {
+        if (await this.unlinkEntry(file)) {
           if (!keepMarker) consumedMarkers.clearConsumed(entryKey);
           drained++;
         } else {
@@ -297,7 +298,7 @@ export class HookSpool {
       if (handedOff) accepted = true;
 
       if (accepted === 'expired') {
-        if (this.expireIfPastWindow(file, HOOK_SPOOL_SESSION_END_UNKNOWN_GRACE_MS, 'unknown-session grace window')) {
+        if (await this.expireIfPastWindow(file, HOOK_SPOOL_SESSION_END_UNKNOWN_GRACE_MS, 'unknown-session grace window')) {
           expired++;
         } else {
           retained++;
@@ -306,7 +307,7 @@ export class HookSpool {
       }
 
       if (!accepted) {
-        if (this.expireIfPastWindow(file, HOOK_SPOOL_RETRY_WINDOW_MS, 'retry window')) {
+        if (await this.expireIfPastWindow(file, HOOK_SPOOL_RETRY_WINDOW_MS, 'retry window')) {
           expired++;
         } else {
           if (file.entry.kind === 'observation' || file.entry.kind === 'file_edit') sessionsWithRetainedObservations.add(sessionKey);
@@ -315,7 +316,7 @@ export class HookSpool {
         continue;
       }
 
-      if (this.unlinkEntry(file)) {
+      if (await this.unlinkEntry(file)) {
         if (!keepMarker) consumedMarkers?.clearConsumed(entryKey);
         drained++;
       } else {
@@ -326,9 +327,9 @@ export class HookSpool {
     return { drained, retained, quarantined, expired };
   }
 
-  private unlinkEntry(file: HookSpoolFile): boolean {
+  private async unlinkEntry(file: HookSpoolFile): Promise<boolean> {
     try {
-      unlinkSync(file.path);
+      await unlink(file.path);
       return true;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return true;
@@ -340,7 +341,7 @@ export class HookSpool {
     }
   }
 
-  private expireIfPastWindow(file: HookSpoolFile, windowMs: number, windowDescription: string): boolean {
+  private async expireIfPastWindow(file: HookSpoolFile, windowMs: number, windowDescription: string): Promise<boolean> {
     const ageMs = Date.now() - file.entry.enqueuedAtEpochMs;
     if (ageMs <= windowMs) return false;
 
@@ -353,8 +354,8 @@ export class HookSpool {
       expiredDirectory: this.expiredDirectory,
     };
     try {
-      mkdirSync(this.expiredDirectory, { recursive: true });
-      renameSync(file.path, join(this.expiredDirectory, file.filename));
+      await mkdir(this.expiredDirectory, { recursive: true });
+      await rename(file.path, join(this.expiredDirectory, file.filename));
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return true;
       logger.error('HOOK', `Hook spool entry is past its ${windowDescription} but could not be moved to expired/; keeping it`, details,
@@ -377,11 +378,32 @@ export class HookSpool {
     }
   }
 
-  private quarantine(filename: string, reason: string): boolean {
+  private quarantineSync(filename: string, reason: string): boolean {
     const source = join(this.directory, filename);
     try {
       mkdirSync(this.corruptDirectory, { recursive: true });
       renameSync(source, join(this.corruptDirectory, filename));
+      logger.error('HOOK', 'Quarantined corrupt hook spool entry', {
+        file: filename,
+        reason,
+        corruptDirectory: this.corruptDirectory,
+      });
+      return true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return true;
+      logger.error('HOOK', 'Corrupt hook spool entry could not be quarantined; leaving it in place', {
+        file: filename,
+        reason,
+      }, error instanceof Error ? error : new Error(String(error)));
+      return false;
+    }
+  }
+
+  private async quarantine(filename: string, reason: string): Promise<boolean> {
+    const source = join(this.directory, filename);
+    try {
+      await mkdir(this.corruptDirectory, { recursive: true });
+      await rename(source, join(this.corruptDirectory, filename));
       logger.error('HOOK', 'Quarantined corrupt hook spool entry', {
         file: filename,
         reason,
@@ -426,7 +448,45 @@ export class HookSpool {
       }
       const parsed = parseHookSpoolEntry(raw);
       if ('corruptReason' in parsed) {
-        if (this.quarantine(filename, parsed.corruptReason)) quarantined++;
+        if (this.quarantineSync(filename, parsed.corruptReason)) quarantined++;
+        continue;
+      }
+      files.push({ entry: parsed, path: entryPath, filename });
+    }
+
+    files.sort((a, b) => a.entry.enqueuedAtEpochMs - b.entry.enqueuedAtEpochMs || a.filename.localeCompare(b.filename));
+    return { files, quarantined };
+  }
+
+  private async readEntriesAsync(): Promise<{ files: HookSpoolFile[]; quarantined: number }> {
+    if (!existsSync(this.directory)) return { files: [], quarantined: 0 };
+
+    let filenames: string[];
+    try {
+      filenames = (await readdir(this.directory)).filter(filename => ENTRY_FILENAME.test(filename));
+    } catch (error) {
+      logger.warn('HOOK', 'Could not list hook spool entries', { directory: this.directory },
+        error instanceof Error ? error : new Error(String(error)));
+      return { files: [], quarantined: 0 };
+    }
+
+    const files: HookSpoolFile[] = [];
+    let quarantined = 0;
+    for (const filename of filenames) {
+      const entryPath = join(this.directory, filename);
+      let raw: string;
+      try {
+        raw = await readFile(entryPath, 'utf-8');
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+          logger.warn('HOOK', 'Could not read hook spool entry; will retry', { file: filename },
+            error instanceof Error ? error : new Error(String(error)));
+        }
+        continue;
+      }
+      const parsed = parseHookSpoolEntry(raw);
+      if ('corruptReason' in parsed) {
+        if (await this.quarantine(filename, parsed.corruptReason)) quarantined++;
         continue;
       }
       files.push({ entry: parsed, path: entryPath, filename });

@@ -11,7 +11,7 @@ import {
   resolveLegacySessionEndReplayDirectory,
 } from '../../src/shared/hook-spool.js';
 import { logger } from '../../src/utils/logger.js';
-import * as fs from 'fs';
+import * as fsAsync from 'fs/promises';
 
 let dataDir: string;
 let savedDataDir: string | undefined;
@@ -56,9 +56,9 @@ describe('HookSpool', () => {
   it('treats a concurrent drain moving an expired entry as already handled', async () => {
     const spool = new HookSpool();
     const source = spool.enqueue('observation', observation('raced-expiry'), Date.now() - HOOK_SPOOL_RETRY_WINDOW_MS - 1000);
-    const originalRename = fs.renameSync;
-    const rename = spyOn(fs, 'renameSync').mockImplementation((from, to) => {
-      originalRename(from, to);
+    const originalRename = fsAsync.rename;
+    const rename = spyOn(fsAsync, 'rename').mockImplementation(async (from, to) => {
+      await originalRename(from, to);
       throw Object.assign(new Error('another drain moved it'), { code: 'ENOENT' });
     });
     try {
@@ -75,9 +75,9 @@ describe('HookSpool', () => {
     const spool = new HookSpool();
     mkdirSync(spool.directory, { recursive: true });
     writeFileSync(join(spool.directory, 'observation-broken.json'), '{');
-    const originalRename = fs.renameSync;
-    const rename = spyOn(fs, 'renameSync').mockImplementation((from, to) => {
-      originalRename(from, to);
+    const originalRename = fsAsync.rename;
+    const rename = spyOn(fsAsync, 'rename').mockImplementation(async (from, to) => {
+      await originalRename(from, to);
       throw Object.assign(new Error('another drain moved it'), { code: 'ENOENT' });
     });
     try {
