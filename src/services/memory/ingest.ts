@@ -104,6 +104,7 @@ function unquote(value: string): string {
 }
 
 export function parseMemoryFrontmatter(raw: string): { frontmatter: MemoryFrontmatter; body: string } {
+  raw = raw.replace(/^\uFEFF/, '');
   const lines = raw.split('\n');
   if (!/^---\r?$/.test(lines[0] ?? '')) return { frontmatter: {}, body: raw };
 
