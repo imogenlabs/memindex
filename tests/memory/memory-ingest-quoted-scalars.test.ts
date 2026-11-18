@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
+import { removeTree } from '../../src/shared/safe-remove.js';
 import { ingestMemorySource, parseMemoryFrontmatter } from '../../src/services/memory/ingest.js';
 import { SessionStore } from '../../src/services/sqlite/SessionStore.js';
 
@@ -15,7 +16,7 @@ describe('quoted native-memory frontmatter', () => {
   });
   afterEach(() => {
     store.close();
-    rmSync(root, { recursive: true, force: true });
+    removeTree(root, tmpdir());
   });
 
   for (const [name, newline] of [['LF', '\n'], ['CRLF', '\r\n']] as const) {

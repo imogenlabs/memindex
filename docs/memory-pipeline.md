@@ -521,6 +521,8 @@ The worker saves each new or changed file as an observation without a model call
 
 Each topic file becomes an observation of type `discovery`. The title is the frontmatter `name`, else the first heading, else the file name, cut at 200 characters. The subtitle is the frontmatter `description` (300 characters maximum) or `Imported memory (<type>)`. The concepts are `memory-import` and `memory-type:<type>`. The creation time is the file time. `MEMORY.md`, symbolic links and files over 64 KiB are skipped. A file whose content is already stored is reported as `deduped`.
 
+Frontmatter fields accept single-line quoted values. Inside single quotes, double an apostrophe: `name: 'Don''t forget the cache'`. Double quotes decode YAML escapes for quotes, backslashes and Unicode characters. Backslash sequences in plain or single-quoted values and in the Markdown body stay literal. Multiline YAML values are not interpreted.
+
 Explicit notes (`POST /api/memory/save` and the `save_memory` tool) are stored the same way, in a per-project manual session named `manual-<project>-<platform>`, with subtitle `Manual memory`.
 
 ### 4.10 Limits, budgets and process settings
