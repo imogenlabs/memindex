@@ -6,12 +6,13 @@ import {
   lstatSync,
   openSync,
   readFileSync,
-  readSync,
   readdirSync,
   realpathSync,
   statSync,
 } from 'fs';
 import { basename, dirname, isAbsolute, join, relative } from 'path';
+import { open, type FileHandle } from 'node:fs/promises';
+import { StringDecoder } from 'node:string_decoder';
 import { CLAUDE_CONFIG_DIR } from '../../shared/paths.js';
 import { expandHome } from '../../shared/expand-home.js';
 import { cwdToDashed } from '../context/ObservationCompiler.js';
@@ -180,7 +181,7 @@ export interface ScanOptions {
   root?: string;
 }
 
-function sniffCwd(projectDir: string): string | undefined {
+async function sniffCwd(projectDir: string): Promise<string | undefined> {
   let names: string[];
   try {
     names = readdirSync(projectDir).filter(n => n.endsWith(JSONL_EXT));
@@ -189,30 +190,48 @@ function sniffCwd(projectDir: string): string | undefined {
   }
   for (const name of names) {
     const filePath = join(projectDir, name);
-    let fd: number | undefined;
+    let file: FileHandle | undefined;
     try {
+      // A symlinked transcript could point anywhere; only real files are sniffed.
       if (!lstatSync(filePath).isFile()) continue;
-      fd = openSync(filePath, OPEN_NO_FOLLOW_FLAGS);
+      file = await open(filePath, OPEN_NO_FOLLOW_FLAGS);
       const buf = Buffer.alloc(CWD_SNIFF_BYTES);
-      const read = readSync(fd, buf, 0, CWD_SNIFF_BYTES, 0);
-      const chunk = buf.toString('utf-8', 0, read);
-      for (const line of chunk.split('\n')) {
-        const trimmed = line.trim();
-        if (!trimmed) continue;
-        try {
-          const cwd = (JSON.parse(trimmed) as { cwd?: unknown }).cwd;
-          if (typeof cwd === 'string' && cwd.trim()) return cwd;
-        } catch {
+      const decoder = new StringDecoder('utf8');
+      let pending: string[] = [];
+      for (;;) {
+        // Yield between reads so an unresolved or unfinished transcript does
+        // not block other requests in the worker. Do not truncate a valid
+        // native record just because a pasted prompt is unusually long.
+        const { bytesRead: read } = await file.read(buf, 0, buf.length, null);
+        const chunk = read ? decoder.write(buf.subarray(0, read)) : decoder.end();
+        // A native user record can exceed one chunk. Parse complete records,
+        // stopping at the first cwd without loading the rest of the history.
+        const lines = chunk.split('\n');
+        const tail = read ? lines.pop()! : '';
+        for (const line of lines) {
+          const trimmed = (pending.join('') + line).trim();
+          pending = [];
+          if (!trimmed) continue;
+          try {
+            const cwd = (JSON.parse(trimmed) as { cwd?: unknown }).cwd;
+            if (typeof cwd === 'string' && cwd.trim()) return cwd;
+          } catch {
+            // A malformed record or an incomplete final write has no cwd.
+          }
         }
+        if (!read) break;
+        if (tail) pending.push(tail);
       }
     } catch {
+      // Unreadable transcript — try the next sibling.
     } finally {
-      if (fd !== undefined) closeSync(fd);
+      await file?.close();
     }
   }
   return undefined;
 }
 
+/** Best-effort project key when no sibling transcript reveals the cwd. */
 function fallbackProject(cwd: string | undefined, encodedName: string): string {
   if (cwd) {
     try {
@@ -227,10 +246,10 @@ function fallbackProject(cwd: string | undefined, encodedName: string): string {
   return segs.length ? segs[segs.length - 1] : encodedName;
 }
 
-function readMemoryDir(memoryDir: string): MemoryDirRef {
+async function readMemoryDir(memoryDir: string): Promise<MemoryDirRef> {
   const projectDir = dirname(memoryDir);
   const encodedName = basename(projectDir);
-  const cwd = sniffCwd(projectDir);
+  const cwd = await sniffCwd(projectDir);
   const project = fallbackProject(cwd, encodedName);
 
   const ref: MemoryDirRef = { memoryDir, encodedName, cwd, project, files: [], unreadable: [], skipped: [] };
@@ -285,7 +304,7 @@ function hasMemorySubdir(dir: string): boolean {
   return existsSync(sub) && statSync(sub).isDirectory();
 }
 
-export function scanMemorySource(source: string, options: ScanOptions = {}): MemoryDirRef[] {
+export async function scanMemorySource(source: string, options: ScanOptions = {}): Promise<MemoryDirRef[]> {
   const { resolved, rootReal } = resolveSourceWithinRoot(source, options.root ?? claudeProjectsDir());
 
   if (options.all) {
@@ -299,7 +318,7 @@ export function scanMemorySource(source: string, options: ScanOptions = {}): Mem
         continue;
       }
       try {
-        refs.push(readMemoryDir(memoryDir));
+        refs.push(await readMemoryDir(memoryDir));
       } catch (error: unknown) {
         refs.push({
           memoryDir,
@@ -322,7 +341,7 @@ export function scanMemorySource(source: string, options: ScanOptions = {}): Mem
     throw new MemorySourceError(`memory ingest reads only Claude Code's projects directory; ${memoryDir} leads outside it`);
   }
   try {
-    return [readMemoryDir(memoryDir)];
+    return [await readMemoryDir(memoryDir)];
   } catch (error: unknown) {
     throw new MemorySourceError(`memory ingest source cannot be read: ${errorMessage(error)}`);
   }
@@ -354,8 +373,8 @@ export interface MemoryDryRunReport {
   };
 }
 
-export function dryRunMemorySource(source: string, options: ScanOptions = {}): MemoryDryRunReport {
-  const refs = scanMemorySource(source, options);
+export async function dryRunMemorySource(source: string, options: ScanOptions = {}): Promise<MemoryDryRunReport> {
+  const refs = await scanMemorySource(source, options);
   const dirs: MemoryDirCounts[] = refs.map(ref => ({
     encodedName: ref.encodedName,
     project: ref.project,
@@ -495,7 +514,7 @@ export async function ingestMemorySource(
   options: MemoryIngestOptions,
   deps: MemoryIngestDeps
 ): Promise<MemoryIngestReport> {
-  const refs = scanMemorySource(source, { all: options.all, root: options.root });
+  const refs = await scanMemorySource(source, { all: options.all, root: options.root });
 
   const report: MemoryIngestReport = {
     source: expandHome(source),
