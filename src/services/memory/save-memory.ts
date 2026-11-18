@@ -52,8 +52,8 @@ function persistMemory(dbManager: DatabaseManager, defaultProject: string, input
     subtitle: noteSubtitle(text), facts: [] as string[], narrative: text, concepts: [] as string[],
     files_read: [] as string[], files_modified: input.files ?? [], metadata: metadata ? JSON.stringify(metadata) : null,
   };
-  // A note with a source fingerprint is identified by it, so a repeated title must not fold two different sources into one note.
-  const result = store.storeObservation(sessionId, project, observation, 0, 0, undefined, undefined, { branch: input.branch ?? null, skipTitleDedup: sourceFingerprint !== undefined });
+  // Explicit saves can revise a repeated title while exact content replays still deduplicate.
+  const result = store.storeObservation(sessionId, project, observation, 0, 0, undefined, undefined, { branch: input.branch ?? null, skipTitleDedup: true });
   logger.info('HTTP', 'Manual observation saved', { id: result.id, project, title: observation.title });
   dbManager.getCloudSync()?.notify();
   if (!result.mergedIntoExisting) dbManager.getChromaSync()?.syncObservation(result.id, sessionId, project, observation, 0, result.createdAtEpoch, platformSource).catch(error => {
