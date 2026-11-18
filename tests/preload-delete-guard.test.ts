@@ -88,6 +88,7 @@ describe('tests cannot delete a real path', () => {
     expectRefused(dir, () => execSync(`if true; then rm -rf "${dir}"; fi`));
     expectRefused(dir, () => spawnSync('bash', ['-lc', `for d in ${dir}; do rm -rf "$d"; done`]));
     expectRefusedAnyway(() => execSync('rm -rf "$(cat /dev/null)"'));
+    expectRefused(dir, () => spawnSync('/bin/sh', ['-c', `rm -rf -- '${dir}'`]));
     expectRefused(dir, () => spawnSync('find', [dir, '-type', 'd', '-exec', 'rm', '-rf', '{}', '+']));
     expectRefused(dir, () => execSync(`rm -rf ${dir.slice(0, -3)}*`));
   });

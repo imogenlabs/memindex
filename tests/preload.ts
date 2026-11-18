@@ -47,6 +47,17 @@ function shellTokens(script: string): string[] {
 
 function shellDeleteTargets(script: string, env: Record<string, unknown>): string[] {
   if (!DELETE_WORD.test(script)) return [];
+  // The uninstall hint is one canonically single-quoted literal. Dollar signs
+  // and backticks inside it cannot execute; still validate its actual target.
+  const literalPrefix = 'rm -rf -- ';
+  if (script.startsWith(literalPrefix)) {
+    const quoted = script.slice(literalPrefix.length);
+    if (quoted.startsWith("'") && quoted.endsWith("'")) {
+      const target = quoted.slice(1, -1).replaceAll("'\\''", "'");
+      if (quoted === "'" + target.replaceAll("'", "'\\''") + "'") return [target];
+    }
+  }
+
   if (/\$\(|`|<\(|\bxargs\b|\beval\b|\bsource\b|(^|[\s;&|])\.\s/.test(script)) return [UNPROVABLE];
   const words = shellTokens(script).map(word => expandVars(word, env));
   if (words.some(word => word.includes('$'))) return [UNPROVABLE];
