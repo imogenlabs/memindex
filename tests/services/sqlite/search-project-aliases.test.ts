@@ -126,11 +126,11 @@ describe('projectReadKeys', () => {
     expect(projectReadKeys(store.db, ['acme/api']).sort()).toEqual(['acme/api', 'old-summary-folder']);
   });
 
-  it('expands one merge hop without promoting deeper source projects', () => {
+  it('expands whole-project merge chains through every source', () => {
     seedObservation('mem-direct-source', 'repo', 'DIRECT_SOURCE', 'work');
     seedObservation('mem-adopted-source', 'repo/feature', 'ADOPTED_SOURCE', 'repo');
     seedObservation('mem-deeper-source', 'repo/feature/deeper', 'DEEPER_SOURCE', 'repo/feature');
 
-    expect(projectReadKeys(store.db, ['work']).sort()).toEqual(['repo', 'work']);
+    expect(projectReadKeys(store.db, ['work']).sort()).toEqual(['repo', 'repo/feature', 'repo/feature/deeper', 'work']);
   });
 });

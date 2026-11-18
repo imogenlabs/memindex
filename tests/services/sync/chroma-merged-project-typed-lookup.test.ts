@@ -69,8 +69,6 @@ describe('ChromaSync merged project hydration', () => {
     const updateCall = calls.find(call => call.name === 'chroma_update_documents');
     expect(updateCall?.args.ids).toEqual(['summary_7_request']);
     expect(updateCall?.args.metadatas).toEqual([{
-      sqlite_id: 7,
-      doc_type: 'session_summary',
       merged_into_project: 'parent'
     }]);
   });
@@ -98,8 +96,6 @@ describe('ChromaSync merged project hydration', () => {
     const updateCall = calls.find(call => call.name === 'chroma_update_documents');
     expect(updateCall?.args.ids).toEqual(['obs_9_narrative']);
     expect(updateCall?.args.metadatas).toEqual([{
-      sqlite_id: 9,
-      doc_type: 'observation',
       merged_into_project: 'parent'
     }]);
   });
@@ -141,8 +137,8 @@ describe('ChromaSync merged project hydration', () => {
     expect(updateCalls).toHaveLength(1);
     expect(updateCalls[0].args.ids).toEqual(['obs_10_narrative', 'obs_11_narrative']);
     expect(updateCalls[0].args.metadatas).toEqual([
-      { sqlite_id: 10, doc_type: 'observation', merged_into_project: 'parent' },
-      { sqlite_id: 11, doc_type: 'observation', merged_into_project: 'parent' }
+      { merged_into_project: 'parent' },
+      { merged_into_project: 'parent' }
     ]);
   });
 

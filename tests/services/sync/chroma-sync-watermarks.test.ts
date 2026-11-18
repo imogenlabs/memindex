@@ -68,6 +68,11 @@ afterAll(() => {
   mock.module('../../../src/services/sync/ChromaMcpManager.js', () => realChromaMcpManagerSnapshot);
 });
 
+function useDataDir(prefix: string): void {
+  ChromaSyncState.resetCacheForTests();
+  process.env.MEMINDEX_DATA_DIR = mkdtempSync(join(tmpdir(), prefix));
+}
+
 function makeObservationRow(id: number, project: string, factCount = 0) {
   return {
     id,
@@ -146,7 +151,7 @@ function makeStoreFromRows(
               return observationRows.map(row => ({ id: row.id }));
             }
 
-            if (query.includes('SELECT DISTINCT project FROM')) {
+            if ((query.includes('SELECT DISTINCT project FROM') || query.includes('observation_projects'))) {
               return [{ project }];
             }
 
@@ -606,7 +611,7 @@ describe('ChromaSync watermark gap persistence', () => {
     const store = {
       db: {
         prepare(query: string) {
-          if (query.includes('SELECT DISTINCT project FROM')) {
+          if ((query.includes('SELECT DISTINCT project FROM') || query.includes('observation_projects'))) {
             return { all: () => [{ project }, { project: `${project}-b` }, { project: `${project}-c` }] };
           }
           return base.db.prepare(query);

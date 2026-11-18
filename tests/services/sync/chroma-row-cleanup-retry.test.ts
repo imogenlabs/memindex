@@ -305,6 +305,8 @@ describe('post-delete Chroma cleanup retry (#5664)', () => {
   for (const failedAttempt of [1, 2]) {
     it(`keeps a mixed duplicate batch durable if the worker exits before re-recording failed attempt ${failedAttempt}`, () => {
       const child = Bun.spawnSync([process.execPath, '-e', `
+        import { forceBuiltInVectorSearchForTesting } from ${JSON.stringify(new URL('../../../src/services/sync/native-vector/backend.ts', import.meta.url).href)};
+        forceBuiltInVectorSearchForTesting(false);
         import { ChromaSyncState } from ${JSON.stringify(new URL('../../../src/services/sync/ChromaSyncState.ts', import.meta.url).href)};
         import { scheduleChromaRowCleanup } from ${JSON.stringify(new URL('../../../src/services/sync/chroma-row-cleanup.ts', import.meta.url).href)};
         const mark = ChromaSyncState.markPendingRowDeletes.bind(ChromaSyncState);
