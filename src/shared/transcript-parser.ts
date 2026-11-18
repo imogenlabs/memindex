@@ -108,6 +108,24 @@ function* parseJsonlLinesBackward(content: string): Generator<any> {
   }
 }
 
+export function findLastJsonlEntryBackward<T>(
+  transcriptPath: string,
+  pick: (entry: any) => T | undefined,
+  options: TranscriptTailOptions = {}
+): T | undefined {
+  return scanTranscriptBackward(
+    transcriptPath,
+    (chunkText) => {
+      for (const entry of parseJsonlLinesBackward(chunkText)) {
+        const picked = pick(entry);
+        if (picked !== undefined) return picked;
+      }
+      return undefined;
+    },
+    options
+  );
+}
+
 export function extractLastMessage(
   transcriptPath: string,
   role: 'user' | 'assistant',
