@@ -1,3 +1,4 @@
+import { removeTree } from '../../src/shared/safe-remove.js';
 import { afterEach, describe, expect, it } from 'bun:test';
 import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync, renameSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
@@ -11,7 +12,7 @@ import type { SaveMemoryInput } from '../../src/services/memory/save-memory.js';
 import { SessionStore } from '../../src/services/sqlite/SessionStore.js';
 
 const directories: string[] = [];
-afterEach(() => { for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true }); });
+afterEach(() => { for (const directory of directories.splice(0)) removeTree(directory, tmpdir()); });
 const temp = () => { const directory = mkdtempSync(path.join(tmpdir(), 'memindex-memory-bridge-')); directories.push(directory); return directory; };
 const hook = (toolName: string, toolInput: unknown) => ({ sessionId: 'session', cwd: '/project', toolName, toolInput });
 
@@ -130,7 +131,8 @@ describe('memory folder watcher', () => {
     const root = temp();
     writeFileSync(path.join(root, 'note.md'), 'durable preference');
     const db = new Database(':memory:');
-    db.exec('CREATE TABLE observations (id INTEGER PRIMARY KEY, title TEXT, project TEXT, metadata TEXT)');
+    db.exec(`CREATE TABLE observations (id INTEGER PRIMARY KEY, title TEXT, project TEXT, metadata TEXT, memory_session_id TEXT);
+      CREATE TABLE sdk_sessions (memory_session_id TEXT PRIMARY KEY, platform_source TEXT)`);
     const manager = {
       getConnection: () => db,
       getSessionStore: () => ({ getOrCreateManualSession: () => 'manual', storeObservation: (_session: string, project: string, observation: {title: string; metadata: string}) => {
@@ -164,7 +166,8 @@ describe('memory folder watcher', () => {
     const root = temp();
     const database = path.join(root, 'race.db');
     const db = new Database(database);
-    db.exec('PRAGMA journal_mode=WAL; CREATE TABLE observations (id INTEGER PRIMARY KEY, title TEXT, project TEXT, metadata TEXT)');
+    db.exec(`PRAGMA journal_mode=WAL; CREATE TABLE observations (id INTEGER PRIMARY KEY, title TEXT, project TEXT, metadata TEXT, memory_session_id TEXT);
+      CREATE TABLE sdk_sessions (memory_session_id TEXT PRIMARY KEY, platform_source TEXT)`);
     const module = path.resolve(import.meta.dir, '../../src/services/memory/save-memory.ts');
     const worker = path.join(root, 'save-race.ts');
     writeFileSync(worker, `import {Database} from 'bun:sqlite';
