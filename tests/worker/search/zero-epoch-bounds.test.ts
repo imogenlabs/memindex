@@ -66,3 +66,14 @@ it('preserves numeric zero through public search argument aliases', async () => 
     expect(epochs(result.observations)).toEqual([start ? 100 : -100]);
   }
 });
+
+it('preserves numeric zero aliases as the only filter through the orchestrator', async () => {
+  seed();
+  const manager = new SearchManager(new SessionSearch(store.db), store, null,
+    new FormattingService(), new TimelineService());
+  for (const key of ['dateStart', 'date_start', 'date_from', 'dateEnd', 'date_end', 'date_to']) {
+    const result = await manager.getOrchestrator().search({ searchType: 'observations', [key]: 0 });
+    const start = key.includes('Start') || key.endsWith('start') || key.endsWith('from');
+    expect(epochs(result.results.observations)).toEqual([start ? 100 : -100]);
+  }
+});

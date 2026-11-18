@@ -10,6 +10,7 @@ import type { ObservationSearchResult, SessionSummarySearchResult, UserPromptSea
 import { logger } from '../../utils/logger.js';
 import { getProjectContextAsync } from '../../utils/project-name.js';
 import { normalizePlatformSource } from '../../shared/platform-source.js';
+import { resolveDateBound } from '../../shared/date-bounds.js';
 import { formatDate, formatTime, formatDateTime, formatSystemLocaleDateTime, extractFirstFile, groupByDate, estimateTokens } from '../../shared/timeline-formatting.js';
 import { ModeManager } from '../domain/ModeManager.js';
 
@@ -93,7 +94,7 @@ export class SearchManager {
     return filters.length === 1 ? filters[0] : { $and: filters };
   }
 
-  private async hybridSemanticHydrate<T extends { id: number }>(
+  private async hybridSemanticHydrate<T extends { id: number; created_at_epoch: number }>(
     query: string,
     docType: string,
     project: string | undefined,
@@ -106,8 +107,11 @@ export class SearchManager {
   ): Promise<T[]> {
     const readKeys = projectReadKeysFor(this.sessionStore, project, projects);
     const whereFilter = this.buildDocTypeWhereFilter(docType, readKeys, platformSource);
-    const startEpoch = !dateRange && this.searchRecencyWindowMs > 0
-      ? Date.now() - this.searchRecencyWindowMs : undefined;
+    const startEpoch = dateRange
+      ? dateRange.start != null && dateRange.start !== '' ? resolveDateBound(dateRange.start, 'start') : undefined
+      : this.searchRecencyWindowMs > 0 ? Date.now() - this.searchRecencyWindowMs : undefined;
+    const endEpoch = dateRange?.end != null && dateRange.end !== ''
+      ? resolveDateBound(dateRange.end, 'end') : undefined;
     let candidateLimit: number = SEARCH_CONSTANTS.CHROMA_BATCH_SIZE;
     const maxCandidates = 1600;
     const visited = new Set<number>();
@@ -116,20 +120,18 @@ export class SearchManager {
     while (true) {
       const progress: ChromaQueryProgress = {};
       const chromaResults = await this.queryChroma(query, candidateLimit, whereFilter, requiredResults ? progress : undefined);
-      const recentIds = chromaResults.ids.filter((_id, idx) => {
-        // Explicit dates are checked by the canonical SQLite hydration below.
-        if (dateRange) return true;
-        const meta = chromaResults.metadatas[idx];
-        return meta && meta.created_at_epoch != null
-          && (startEpoch === undefined || meta.created_at_epoch >= startEpoch);
-      });
-      const newIds = recentIds.filter(id => !visited.has(id));
+      const candidateIds = chromaResults.ids.filter((_id, index) => chromaResults.metadatas[index] != null);
+      const newIds = candidateIds.filter(id => !visited.has(id));
       for (let offset = 0; offset < newIds.length; offset += 500) {
         const batch = newIds.slice(offset, offset + 500);
         for (const id of batch) visited.add(id);
-        for (const row of hydrate(batch, readKeys)) hydrated.set(row.id, row);
+        for (const row of hydrate(batch, readKeys)) {
+          if (row.created_at_epoch != null
+            && (startEpoch === undefined || row.created_at_epoch >= startEpoch)
+            && (endEpoch === undefined || row.created_at_epoch <= endEpoch)) hydrated.set(row.id, row);
+        }
       }
-      const rows = recentIds.flatMap(id => {
+      const rows = candidateIds.flatMap(id => {
         const row = hydrated.get(id);
         return row ? [row] : [];
       });
@@ -145,10 +147,11 @@ export class SearchManager {
   }
 
   private async searchChromaForTimeline(query: string, project?: string, platformSource?: string, projects?: string[]): Promise<ObservationSearchResult[]> {
-    return this.hybridSemanticHydrate(query, 'observation', project, platformSource, (ids, readKeys) =>
-      this.sessionStore.getObservationsByIds(ids, { orderBy: 'relevance', limit: 1, projects: readKeys, platformSource }),
+    const rows = await this.hybridSemanticHydrate(query, 'observation', project, platformSource, (ids, readKeys) =>
+      this.sessionStore.getObservationsByIds(ids, { orderBy: 'relevance', projects: readKeys, platformSource }),
       projects
     );
+    return rows.slice(0, 1);
   }
 
   private renderTimeline(
@@ -1123,8 +1126,9 @@ export class SearchManager {
       logger.debug('SEARCH', 'Using hybrid semantic search for timeline query', {});
       try {
         results = await this.hybridSemanticHydrate(query, 'observation', project, platformSource, (ids) =>
-          this.sessionStore.getObservationsByIds(ids, { orderBy: 'relevance', limit, project, platformSource })
+          this.sessionStore.getObservationsByIds(ids, { orderBy: 'relevance', project, platformSource })
         );
+        results = results.slice(0, limit);
       } catch (chromaError) {
         const errorObject = chromaError instanceof Error ? chromaError : new Error(String(chromaError));
         logger.error('WORKER', 'Chroma search failed for timeline by query, falling back to FTS', {}, errorObject);

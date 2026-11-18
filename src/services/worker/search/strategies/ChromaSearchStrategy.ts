@@ -17,6 +17,7 @@ import { ChromaSync, type ChromaQueryProgress } from '../../../sync/ChromaSync.j
 import { SessionStore } from '../../../sqlite/SessionStore.js';
 import { logger } from '../../../../utils/logger.js';
 import { normalizePlatformSource } from '../../../../shared/platform-source.js';
+import { resolveDateBound } from '../../../../shared/date-bounds.js';
 import { buildProjectWhereFilter, projectReadKeysFor } from '../project-where-filter.js';
 
 export class ChromaSearchStrategy {
@@ -103,6 +104,7 @@ export class ChromaSearchStrategy {
     const observationCache = new Map<number, ObservationSearchResult | undefined>();
     const sessionCache = new Map<number, SessionSummarySearchResult | undefined>();
     const promptCache = new Map<number, UserPromptSearchResult | undefined>();
+    const acceptsDate = this.recencyFilter(options.dateRange, options.ignoreDefaultRecencyWindow);
     let results: SearchResults = { observations: [], sessions: [], prompts: [] };
     let budgetReached = false;
     const sqlOptions = {
@@ -116,15 +118,14 @@ export class ChromaSearchStrategy {
     while (true) {
       const progress: ChromaQueryProgress = {};
       const chromaResults = await this.chromaSync.queryChroma(query, candidateLimit, whereFilter, progress);
-      const recentItems = this.filterByRecency(chromaResults, options.dateRange, options.ignoreDefaultRecencyWindow);
-      const categorized = this.categorizeByDocType(recentItems, options);
+      const categorized = this.categorizeByDocType(chromaResults, options);
       results = {
         observations: this.hydrateCandidates(categorized.obsIds, observationCache, ids =>
-          this.sessionStore.getObservationsByIds(ids, { ...sqlOptions, type: options.obsType, concepts: options.concepts, files: options.files }), options.orderBy),
+          this.sessionStore.getObservationsByIds(ids, { ...sqlOptions, type: options.obsType, concepts: options.concepts, files: options.files }), options.orderBy, acceptsDate),
         sessions: this.hydrateCandidates(categorized.sessionIds, sessionCache, ids =>
-          this.sessionStore.getSessionSummariesByIds(ids, sqlOptions), options.orderBy),
+          this.sessionStore.getSessionSummariesByIds(ids, sqlOptions), options.orderBy, acceptsDate),
         prompts: this.hydrateCandidates(categorized.promptIds, promptCache, ids =>
-          this.sessionStore.getUserPromptsByIds(ids, sqlOptions), options.orderBy),
+          this.sessionStore.getUserPromptsByIds(ids, sqlOptions), options.orderBy, acceptsDate),
       };
       // Each requested category is paged independently. A full prompt page
       // cannot make a partial observation or summary page sufficient.
@@ -156,14 +157,16 @@ export class ChromaSearchStrategy {
     ids: number[],
     cache: Map<number, T | undefined>,
     hydrate: (ids: number[]) => T[],
-    orderBy: 'relevance' | 'date_desc' | 'date_asc'
+    orderBy: 'relevance' | 'date_desc' | 'date_asc',
+    acceptsDate: (row: T) => boolean
   ): T[] {
     const unseen = ids.filter(id => !cache.has(id));
     for (let offset = 0; offset < unseen.length; offset += 500) {
       const batch = unseen.slice(offset, offset + 500);
       // Cache rejected IDs too. Repeated prefixes must not repeat native work.
       for (const id of batch) cache.set(id, undefined);
-      for (const row of hydrate(batch)) cache.set(row.id, row);
+      // The vector's date copy can lag behind SQLite. Count and page current rows.
+      for (const row of hydrate(batch)) if (acceptsDate(row)) cache.set(row.id, row);
     }
     const rows = ids.flatMap(id => {
       const row = cache.get(id);
@@ -198,22 +201,25 @@ export class ChromaSearchStrategy {
     return { $and: filters };
   }
 
-  private filterByRecency(chromaResults: {
-    ids: number[];
-    metadatas: ChromaMetadata[];
-  }, dateRange: DateRange | undefined, ignoreDefaultRecencyWindow: boolean): Array<{ id: number; meta: ChromaMetadata }> {
-    const startEpoch = !dateRange && !ignoreDefaultRecencyWindow && this.defaultRecencyWindowMs > 0
-      ? Date.now() - this.defaultRecencyWindowMs : undefined;
-
-    // Explicit date bounds use SQLite rows; vector metadata can lag behind them.
-    return chromaResults.ids
-      .map((id, index) => ({ id, meta: chromaResults.metadatas[index] }))
-      .filter(item => item.meta && (dateRange || (item.meta.created_at_epoch != null
-        && (startEpoch === undefined || item.meta.created_at_epoch >= startEpoch))));
+  private recencyFilter(
+    dateRange: DateRange | undefined,
+    ignoreDefaultRecencyWindow: boolean
+  ): (row: { created_at_epoch: number }) => boolean {
+    let startEpoch: number | undefined;
+    let endEpoch: number | undefined;
+    if (dateRange) {
+      if (dateRange.start != null && dateRange.start !== '') startEpoch = resolveDateBound(dateRange.start, 'start');
+      if (dateRange.end != null && dateRange.end !== '') endEpoch = resolveDateBound(dateRange.end, 'end');
+    } else if (!ignoreDefaultRecencyWindow && this.defaultRecencyWindowMs > 0) {
+      startEpoch = Date.now() - this.defaultRecencyWindowMs;
+    }
+    return row => row.created_at_epoch != null
+      && (startEpoch === undefined || row.created_at_epoch >= startEpoch)
+      && (endEpoch === undefined || row.created_at_epoch <= endEpoch);
   }
 
   private categorizeByDocType(
-    items: Array<{ id: number; meta: ChromaMetadata }>,
+    chromaResults: { ids: number[]; metadatas: ChromaMetadata[] },
     options: {
       searchObservations: boolean;
       searchSessions: boolean;
@@ -224,14 +230,15 @@ export class ChromaSearchStrategy {
     const sessionIds: number[] = [];
     const promptIds: number[] = [];
 
-    for (const item of items) {
-      const docType = item.meta?.doc_type;
+    // SQLite IDs are table-local; aligned metadata preserves each category.
+    for (const [index, id] of chromaResults.ids.entries()) {
+      const docType = chromaResults.metadatas[index]?.doc_type;
       if (docType === 'observation' && options.searchObservations) {
-        obsIds.push(item.id);
+        obsIds.push(id);
       } else if (docType === 'session_summary' && options.searchSessions) {
-        sessionIds.push(item.id);
+        sessionIds.push(id);
       } else if (docType === 'user_prompt' && options.searchPrompts) {
-        promptIds.push(item.id);
+        promptIds.push(id);
       }
     }
 

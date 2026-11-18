@@ -375,7 +375,7 @@ describe('ChromaSearchStrategy', () => {
       expect(result.usedChroma).toBe(true); 
     });
 
-    it('should filter out old results (beyond 90-day window)', async () => {
+    it('should filter out old canonical rows after hydration (beyond 90-day window)', async () => {
       const oldEpoch = Date.now() - 1000 * 60 * 60 * 24 * 100; 
 
       mockChromaSync.queryChroma = mock(() => Promise.resolve({
@@ -386,13 +386,15 @@ describe('ChromaSearchStrategy', () => {
         ]
       }));
 
+      mockSessionStore.getObservationsByIds = mock(() => [{ ...mockObservation, created_at_epoch: oldEpoch }]);
       const options: StrategySearchOptions = {
         query: 'old data query'
       };
 
       const result = await strategy.search(options);
 
-      expect(mockSessionStore.getObservationsByIds).not.toHaveBeenCalled();
+      expect(mockSessionStore.getObservationsByIds).toHaveBeenCalled();
+      expect(result.results.observations).toEqual([]);
     });
 
     it('should propagate Chroma errors (fail-fast, no silent fallback)', async () => {
@@ -490,14 +492,10 @@ describe('ChromaSearchStrategy', () => {
 
     function makeResults(hits: Hit[]) {
       const now = Date.now();
-      return {
-        ids: hits.map(hit => hit.id),
-        metadatas: hits.map(hit => ({
-          sqlite_id: hit.id,
-          doc_type: hit.docType,
-          created_at_epoch: now - hit.ageDays * DAY_MS
-        }))
-      };
+      return hits.map(hit => ({
+        id: hit.id,
+        created_at_epoch: now - hit.ageDays * DAY_MS
+      }));
     }
 
     function strategyWithWindow(defaultRecencyWindowMs?: number): ChromaSearchStrategy {
@@ -514,7 +512,7 @@ describe('ChromaSearchStrategy', () => {
     }
 
     const survivingIds = (strategy: ChromaSearchStrategy, hits: Hit[], dateRange?: any, ignoreWindow?: boolean) => {
-      const kept = (strategy as any).filterByRecency(makeResults(hits), dateRange, ignoreWindow ?? false);
+      const kept = makeResults(hits).filter((strategy as any).recencyFilter(dateRange, ignoreWindow ?? false));
       return kept.map((item: { id: number }) => item.id);
     };
 
