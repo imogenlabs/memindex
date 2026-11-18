@@ -46,7 +46,7 @@ function keyedLookbehind(key: string): string {
 export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   { name: 'cookie', regex: /(?<=(?:^|[\r\n])[ \t]*(?:[<>][ \t]*)?(?:set-)?cookie[ \t]*:[ \t]*)(?![ \t])[^\r\n<]{4,}|(?<='(?:set-)?cookie[ \t]*:[ \t]*)(?![ \t])[^'\r\n<]{4,}|(?<="(?:set-)?cookie[ \t]*:[ \t]*)(?![ \t])(?:\\.|[^"\\\r\n<]){4,}|(?<=\b(?:set-)?cookie\\{0,2}["']?\s*:\s*\\{0,2}["']?)(?![ \t])[^\\\r\n"'`<]{4,}/gi },
   { name: 'aws_access_key',  regex: /AKIA[0-9A-Z]{16}/g },
-  { name: 'aws_secret_key',  regex: /(?<=AWS_SECRET_ACCESS_KEY\s*[=:]\s*['"]?)[A-Za-z0-9/+=]{40}/gi },
+  { name: 'aws_secret_key', regex: new RegExp(`${keyedLookbehind(String.raw`(?:aws_secret_access_key|\bSecretAccessKey)`)}[A-Za-z0-9/+=]{40}`, 'gi') },
   { name: 'github_pat',      regex: /\bgh[oprsu]_[A-Za-z0-9]{36}\b|\bgithub_pat_[A-Za-z0-9_]{82}\b/g },
   { name: 'openai_key',      regex: /\bsk-(?!ant-)[A-Za-z0-9_-]{20,}(?!\w)/g },
   { name: 'anthropic_key',   regex: /\bsk-ant-[A-Za-z0-9_-]{20,}(?!\w)/g },
@@ -346,6 +346,16 @@ function awsSessionTokenMarkerForKeyedValue(key: string, value: string, config: 
   return "<redacted type='aws_session_token'/>";
 }
 
+// The same pairing for the secret key of `{"Credentials": {"SecretAccessKey": "…"}}`.
+const AWS_SECRET_KEY_KEY = /^(?:aws_secret_access_key|SecretAccessKey)$/i;
+const WHOLE_AWS_SECRET_KEY_VALUE = /^[A-Za-z0-9/+=]{40}$/;
+
+function awsSecretKeyMarkerForKeyedValue(key: string, value: string, config: RedactionConfig): string | null {
+  if (config.disabledBuiltinPatterns?.includes('aws_secret_key')) return null;
+  if (!AWS_SECRET_KEY_KEY.test(key) || !WHOLE_AWS_SECRET_KEY_VALUE.test(value)) return null;
+  return "<redacted type='aws_secret_key'/>";
+}
+
 export function redactJsonStrings<T>(value: T, config: RedactionConfig = getRedactionConfig()): T {
   if (!config.enabled) return value;
   const walk = (node: unknown, key?: string): unknown => {
@@ -354,7 +364,9 @@ export function redactJsonStrings<T>(value: T, config: RedactionConfig = getReda
         && !config.disabledBuiltinPatterns?.includes('cookie')) return "<redacted type='cookie'/>";
       const result = redactSensitive(node, config);
       if (key === undefined || Object.keys(result.counts).length > 0) return result.redacted;
-      return awsSessionTokenMarkerForKeyedValue(key, node, config) ?? result.redacted;
+      return awsSessionTokenMarkerForKeyedValue(key, node, config)
+        ?? awsSecretKeyMarkerForKeyedValue(key, node, config)
+        ?? result.redacted;
     }
     if (Array.isArray(node)) return node.map(child => walk(child, key));
     if (node !== null && typeof node === 'object') {
