@@ -2,6 +2,8 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { Observation, Summary, UserPrompt, StreamEvent, FeedItemType } from '../types';
 import { API_ENDPOINTS } from '../constants/api';
 import { TIMING } from '../constants/timing';
+import { isSyncStatus, presentSync, type SyncStatusForDisplay } from '../utils/sync-presentation';
+import { startViewerActivity } from '../utils/viewer-activity';
 import { openEventStream } from '../utils/event-stream';
 import { createProcessingStatusRefresher } from '../utils/processing-status';
 import { itemDeletedTarget } from '../utils/feed-deletion';
@@ -26,6 +28,8 @@ export function useSSE(handlers: StreamHandlers) {
   const [projects, setProjects] = useState<string[]>([]);
   const [isProcessing, setIsProcessing] = useState(false);
   const [queueDepth, setQueueDepth] = useState(0);
+  const [isConnected, setIsConnected] = useState(false);
+  const [syncStatus, setSyncStatus] = useState(() => presentSync(null, null, performance.now()));
   const streamRef = useRef<{ close: () => void } | null>(null);
   const reconnectTimeoutRef = useRef<NodeJS.Timeout | undefined>(undefined);
   const handlersRef = useRef(handlers);
@@ -57,6 +61,20 @@ export function useSSE(handlers: StreamHandlers) {
   };
 
   useEffect(() => {
+    let closed = false;
+    const syncEvidence: { value: SyncStatusForDisplay | null; receivedAt: number | null } = { value: null, receivedAt: null };
+    const refreshSync = () => {
+      const next = presentSync(syncEvidence.value, syncEvidence.receivedAt, performance.now());
+      setSyncStatus(previous => previous.state === next.state && previous.label === next.label && previous.detail === next.detail ? previous : next);
+    };
+    const acceptSync = (value: unknown) => {
+      if (!isSyncStatus(value) || (syncEvidence.value && JSON.stringify(value) === JSON.stringify(syncEvidence.value))) return;
+      syncEvidence.value = value;
+      syncEvidence.receivedAt = performance.now();
+      refreshSync();
+    };
+    const host = window.location.hostname;
+    const stopActivity = startViewerActivity({ enabled: host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host === '::1' });
     const processingStatus = createProcessingStatusRefresher(status => {
       setIsProcessing(status.isProcessing);
       setQueueDepth(status.queueDepth);
@@ -67,6 +85,7 @@ export function useSSE(handlers: StreamHandlers) {
       streamRef.current?.close();
 
       const handleMessage = (raw: string) => {
+        if (closed) return;
         let data: StreamEvent;
         try {
           data = JSON.parse(raw);
@@ -74,12 +93,18 @@ export function useSSE(handlers: StreamHandlers) {
           return;
         }
 
+        if (!data || typeof data !== 'object' || typeof data.type !== 'string') return;
         switch (data.type) {
           case 'initial_load':
             console.log('[SSE] Initial load:', {
               projects: data.projects?.length || 0
             });
             setProjects(data.projects || []);
+            acceptSync(data.sync);
+            break;
+
+          case 'sync_status':
+            acceptSync(data.sync);
             break;
 
           case 'new_observation':
@@ -134,6 +159,8 @@ export function useSSE(handlers: StreamHandlers) {
 
       streamRef.current = openEventStream(API_ENDPOINTS.STREAM, {
         onOpen: () => {
+          if (closed) return;
+          setIsConnected(true);
           console.log('[SSE] Connected');
           void refreshProcessingStatus();
           if (reconnectTimeoutRef.current) {
@@ -141,8 +168,10 @@ export function useSSE(handlers: StreamHandlers) {
           }
         },
         onMessage: handleMessage,
-        onRefused: () => console.error('[SSE] The worker refused the live stream; not retrying'),
+        onRefused: () => { if (!closed) setIsConnected(false); console.error('[SSE] The worker refused the live stream; not retrying'); },
         onError: () => {
+          if (closed) return;
+          setIsConnected(false);
           console.error('[SSE] Connection error');
           streamRef.current?.close();
           void refreshProcessingStatus();
@@ -158,10 +187,14 @@ export function useSSE(handlers: StreamHandlers) {
     connect();
     void refreshProcessingStatus();
     const statusInterval = setInterval(() => void refreshProcessingStatus(), 15_000);
+    const syncClock = setInterval(refreshSync, 1000);
     window.addEventListener('focus', refreshProcessingStatus);
     document.addEventListener('visibilitychange', refreshProcessingStatus);
 
     return () => {
+      closed = true;
+      clearInterval(syncClock);
+      stopActivity();
       processingStatus.close();
       clearInterval(statusInterval);
       window.removeEventListener('focus', refreshProcessingStatus);
@@ -180,6 +213,8 @@ export function useSSE(handlers: StreamHandlers) {
     projects,
     isProcessing,
     queueDepth,
+    isConnected,
+    syncStatus,
     removeLiveItem,
     removeLiveSession
   };

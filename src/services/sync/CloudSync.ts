@@ -547,6 +547,8 @@ export class CloudSync {
   private readonly requestTimeoutMs: number;
   private readonly statusTimeoutMs: number;
   private statusProbePromise: Promise<void> | null = null;
+  private statusProbeAuthFailure: SyncAuthFailure | null = null;
+  private statusProbeSyncMode: string | null = null;
   private readonly authRetryMs: number;
   private readonly healthFilePath: string | null;
 
@@ -915,22 +917,38 @@ export class CloudSync {
    */
   async statusWithHubProbe(): Promise<CloudSyncStatus> {
     if (!this.stopped && this.isActive()) {
-      await this.probeHubStatus();
+      await this.probeHubStatus(false);
     }
     return this.status();
   }
 
-  private probeHubStatus(): Promise<void> {
+  private async probeHubStatus(recover = true): Promise<void> {
     if (!this.statusProbePromise) {
       this.statusProbePromise = this.runHubStatusProbe().finally(() => {
         this.statusProbePromise = null;
       });
     }
-    return this.statusProbePromise;
+    await this.statusProbePromise;
+    // Status reads report evidence; lifecycle callers own recovery.
+    if (recover) {
+      if (this.statusProbeSyncMode !== null || this.hubStatus.reachable) this.emitSyncMode(this.statusProbeSyncMode);
+      if (this.hubStatus.reachable) this.exitAuthPause();
+      else if (this.statusProbeAuthFailure) {
+        this.enterAuthPause(this.statusProbeAuthFailure);
+        if (!this.retryTimer) this.scheduleRetry(this.authRetryMs);
+      }
+    }
+  }
+
+  /** Historical scope is unknown without a dedicated background inventory reader. */
+  historicalExcludedCount(_now = Date.now()): Promise<number | null> {
+    return Promise.resolve(null);
   }
 
   private async runHubStatusProbe(): Promise<void> {
     let checkedAt = Date.now();
+    this.statusProbeAuthFailure = null;
+    this.statusProbeSyncMode = null;
     try {
       const signal = AbortSignal.timeout(this.statusTimeoutMs);
       const response = await this.fetchImpl(`${this.hubUrl}/v1/sync/status`, {
@@ -944,8 +962,7 @@ export class CloudSync {
         signal,
       });
       checkedAt = Date.now();
-      const syncMode = response.headers.get('X-Sync-Mode');
-      if (syncMode !== null || response.ok) this.emitSyncMode(syncMode);
+      this.statusProbeSyncMode = response.headers.get('X-Sync-Mode');
       if (!response.ok) {
         const rawBody = await response.text().catch(() => '');
         const body = rawBody.slice(0, 200);
@@ -993,12 +1010,8 @@ export class CloudSync {
         projectedSeq,
         error: null,
       };
-      this.exitAuthPause();
     } catch (error) {
-      if (error instanceof HubHttpError && error.authFailure) {
-        this.enterAuthPause(error.authFailure, error);
-        if (!this.retryTimer) this.scheduleRetry(this.authRetryMs);
-      }
+      if (error instanceof HubHttpError && error.authFailure) this.statusProbeAuthFailure = error.authFailure;
       const raw = error instanceof Error ? friendlySyncError(error.message) : String(error);
       const safe = this.token === '' ? raw : raw.split(this.token).join('[REDACTED]');
       this.hubStatus = {
