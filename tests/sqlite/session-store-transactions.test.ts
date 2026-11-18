@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
 import { SessionStore } from '../../src/services/sqlite/SessionStore.js';
+import { LATEST_SCHEMA_VERSION } from '../../src/services/sqlite/connection.js';
 
 function obs(overrides: Partial<Parameters<SessionStore['storeObservations']>[2][number]> = {}) {
   return {
@@ -89,6 +90,54 @@ describe('SessionStore.storeObservations', () => {
     const result = store.storeObservations(session('mem-summary-only'), 'project', [], summary());
     expect(result.observationIds.length).toBe(0);
     expect(result.summaryId).not.toBeNull();
+  });
+
+  it('commits tool-use identity with a summary-only or empty result', () => {
+    const summarySession = session('mem-summary-terminal');
+    const emptySession = session('mem-empty-terminal');
+    const identity = (contentSessionId: string, toolUseId: string) => ({
+      platformSource: 'claude', contentSessionId, toolUseIds: [toolUseId],
+    });
+    store.storeObservations(summarySession, 'project', [], summary(), undefined, 0, undefined, undefined, {
+      committedToolUses: identity('content-mem-summary-terminal', 'toolu_summary'),
+    });
+    store.storeObservations(emptySession, 'project', [], null, undefined, 0, undefined, undefined, {
+      committedToolUses: identity('content-mem-empty-terminal', 'toolu_empty'),
+    });
+    expect(store.hasCommittedToolUse('claude', 'content-mem-summary-terminal', 'toolu_summary')).toBe(true);
+    expect(store.hasCommittedToolUse('claude', 'content-mem-empty-terminal', 'toolu_empty')).toBe(true);
+    expect(store.hasCommittedToolUse('codex', 'content-mem-empty-terminal', 'toolu_empty')).toBe(false);
+  });
+
+  it('rolls back observations when a terminal marker cannot be written', () => {
+    const memorySessionId = session('mem-marker-rollback');
+    store.db.run(`
+      CREATE TRIGGER reject_terminal_marker BEFORE INSERT ON committed_observation_tool_uses
+      BEGIN SELECT RAISE(ABORT, 'marker write failed'); END
+    `);
+    expect(() => store.storeObservations(memorySessionId, 'project', [obs()], null,
+      undefined, 0, undefined, undefined, {
+        committedToolUses: {
+          platformSource: 'claude', contentSessionId: 'content-mem-marker-rollback',
+          toolUseIds: ['toolu_rollback'],
+        },
+      })).toThrow('marker write failed');
+    expect((store.db.prepare('SELECT COUNT(*) AS n FROM observations WHERE memory_session_id = ?')
+      .get(memorySessionId) as { n: number }).n).toBe(0);
+    expect(store.hasCommittedToolUse('claude', 'content-mem-marker-rollback', 'toolu_rollback')).toBe(false);
+  });
+
+  it('recreates the terminal ledger when opening a prior schema', () => {
+    const db = store.db;
+    db.run('DROP TABLE committed_observation_tool_uses');
+    db.run('DELETE FROM schema_versions WHERE version = 70');
+    db.run('PRAGMA user_version = 69');
+    store = new SessionStore(db);
+    store.markCommittedToolUses({
+      platformSource: 'claude', contentSessionId: 'prior-session', toolUseIds: ['toolu_prior'],
+    });
+    expect(store.hasCommittedToolUse('claude', 'prior-session', 'toolu_prior')).toBe(true);
+    expect((db.prepare('SELECT MAX(version) AS version FROM schema_versions').get() as { version: number }).version).toBe(LATEST_SCHEMA_VERSION);
   });
 
   it('applies promptNumber to every observation in the batch', () => {

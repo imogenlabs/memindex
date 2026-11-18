@@ -16,7 +16,8 @@ async function bundledCli(pkg: string, sourceWorker: boolean): Promise<string> {
     await build({
       entryPoints: [join(repo, 'src/services/worker-service.ts')],
       outfile: join(pkg, 'plugin/scripts/worker-service.cjs'),
-      bundle: true, platform: 'node', format: 'cjs', packages: 'external',
+      bundle: true, platform: 'node', format: 'cjs',
+      external: ['bun:sqlite', 'bun:ffi', 'zod', 'cohere-ai', 'ollama', '@chroma-core/default-embed', 'onnxruntime-node', 'better-auth', 'better-auth/*', '@better-auth/api-key'],
       define: { 'import.meta.url': '__FIXTURE_IMPORT_META_URL__' },
       banner: { js: 'var __FIXTURE_IMPORT_META_URL__ = require("node:url").pathToFileURL(__filename).href;' },
       logLevel: 'silent',

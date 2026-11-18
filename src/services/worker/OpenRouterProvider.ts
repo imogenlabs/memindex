@@ -1,4 +1,5 @@
 
+import { OBSERVER_REASONING_BUDGET_TOKENS_BY_EFFORT } from './reasoning-budget.js';
 import { getCredential } from '../../shared/EnvManager.js';
 import { isOpenRouterApiUrl, resolveOpenRouterChatCompletionsUrl } from '../../shared/openrouter-base-url.js';
 import { openRouterAttributionHeaders, OPENROUTER_APP_TITLE } from '../../shared/openrouter-attribution.js';
@@ -275,7 +276,7 @@ export function parseOpenRouterReasoningEffort(raw: unknown): OpenRouterReasonin
 }
 
 function reasoningControl(effort: OpenRouterReasoningEffort): Record<string, unknown> {
-  return effort === 'none' ? { enabled: false } : { effort };
+  return effort === 'none' ? { enabled: false } : { max_tokens: OBSERVER_REASONING_BUDGET_TOKENS_BY_EFFORT[effort] };
 }
 
 function hasProcessEnvOverride(key: string): boolean {
@@ -314,6 +315,18 @@ function openRouterRequestLabels(label: ObserverRequestLabel): Record<string, un
   };
 }
 
+export function openRouterReasoningBudgetTokens(input: {
+  apiUrl: string;
+  plainText?: boolean;
+  reasoningEffort?: OpenRouterReasoningEffort;
+  label?: ObserverRequestLabel;
+  forceReasoningOff?: boolean;
+}): number {
+  if (!isOpenRouterApiUrl(input.apiUrl) || input.plainText || input.forceReasoningOff
+    || input.label?.kind === 'field_compression' || !input.reasoningEffort || input.reasoningEffort === 'none') return 0;
+  return OBSERVER_REASONING_BUDGET_TOKENS_BY_EFFORT[input.reasoningEffort];
+}
+
 export function buildOpenRouterRequestBody(input: {
   model: string;
   fallbackModels: string[];
@@ -323,11 +336,13 @@ export function buildOpenRouterRequestBody(input: {
   extraBody?: Record<string, unknown>;
   reasoningEffort?: OpenRouterReasoningEffort;
   forceReasoningOff?: boolean;
+  plainText?: boolean;
   label?: ObserverRequestLabel;
 }): Record<string, unknown> {
   const isOpenRouter = isOpenRouterApiUrl(input.apiUrl);
   const useFallbacks = isOpenRouter && input.fallbackModels.length > 0;
-  const forceOff = input.forceReasoningOff === true;
+  const answerOnly = isOpenRouter && (input.plainText || input.label?.kind === 'field_compression');
+  const forceOff = input.forceReasoningOff === true || answerOnly;
   const effort = forceOff ? undefined : input.reasoningEffort;
   const typedReasoning = isOpenRouter && effort !== undefined;
   const extraDecidesReasoning = REASONING_FIELDS.some(field => input.extraBody && field in input.extraBody);
@@ -341,12 +356,13 @@ export function buildOpenRouterRequestBody(input: {
       : { model: input.model }),
     messages: input.messages,
     temperature: 0.3,
-    max_tokens: input.maxOutputTokens ?? DEFAULT_OBSERVER_MAX_OUTPUT_TOKENS,
+    max_tokens: (input.maxOutputTokens ?? DEFAULT_OBSERVER_MAX_OUTPUT_TOKENS) + openRouterReasoningBudgetTokens(input),
     ...(streamsChatCompletion(input.apiUrl) ? STREAMED_REQUEST_FIELDS : {}),
     ...(typedReasoning && effort
       ? { reasoning: reasoningControl(effort) }
       : {}),
     ...reasoningOff,
+    ...(answerOnly ? { response_format: { type: 'text' } } : {}),
     ...(isOpenRouter ? { usage: { include: true } } : {}),
     ...(input.label && isOpenRouter ? openRouterRequestLabels(input.label) : {}),
   }, typedReasoning ? withoutReasoning(extraBody) : extraBody);
@@ -525,7 +541,7 @@ export class OpenRouterProvider extends OpenAICompatibleProvider<OpenRouterConfi
         'x-client-request-id': clientAttemptId,
       },
       body: buildOpenRouterRequestBody({ model, fallbackModels, messages, apiUrl, maxOutputTokens, extraBody, reasoningEffort, label, forceReasoningOff }),
-      maxOutputTokens,
+      maxOutputTokens: maxOutputTokens + openRouterReasoningBudgetTokens({ apiUrl, reasoningEffort, label, forceReasoningOff }),
       signal: attemptSignal,
       liveness,
       label: 'OpenRouter',
@@ -600,18 +616,21 @@ export class OpenRouterProvider extends OpenAICompatibleProvider<OpenRouterConfi
     const data = await resendOnceIfCutOff(first, () => {
       forceReasoningOff = true;
       return send();
-    }, 'OpenRouter');
+    }, 'OpenRouter', signal);
 
     const choice = data.choices?.[0];
     const message = choice?.message;
     const content = assistantText(message?.content);
     const finishReason = typeof choice?.finish_reason === 'string' ? choice.finish_reason : undefined;
     if (finishReason === 'length') {
+      const reasoningMaxTokens = openRouterReasoningBudgetTokens({ apiUrl, reasoningEffort, label, forceReasoningOff });
       logger.warn('SDK', 'OpenRouter reply was cut off at the output-token limit', {
         model: data.model ?? model,
         requestId: finalRequestId,
         clientAttemptId,
-        maxTokens: maxOutputTokens,
+        maxTokens: maxOutputTokens + reasoningMaxTokens,
+        answerMaxTokens: maxOutputTokens,
+        reasoningMaxTokens,
         outputTokens: data.usage?.completion_tokens,
         contentChars: content.length,
         messagesInContext: history.length,

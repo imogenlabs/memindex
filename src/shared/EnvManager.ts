@@ -5,6 +5,7 @@ import { parseEnv } from 'util';
 import { basename } from 'path';
 import { logger } from '../utils/logger.js';
 import { paths, DEFAULT_CLAUDE_CONFIG_DIR } from './paths.js';
+import { stripUtf8Bom } from './atomic-json.js';
 import { SettingsDefaultsManager } from './SettingsDefaultsManager.js';
 import { addMissingClaudeSettingsEnv } from './claude-settings-env.js';
 import {
@@ -75,7 +76,9 @@ const CREDENTIAL_KEYS = [
 ] as const;
 
 function parseEnvFile(content: string): Record<string, string> {
-  return parseEnv(content) as Record<string, string>;
+  // Windows editors (Notepad, PowerShell 5.1 "UTF8") prefix a BOM, which
+  // parseEnv would otherwise glue onto the first key name.
+  return parseEnv(stripUtf8Bom(content)) as Record<string, string>;
 }
 
 function serializeEnvFile(env: Record<string, string>): string {

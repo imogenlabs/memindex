@@ -85,7 +85,9 @@ export const kimiAdapter: PlatformAdapter = {
       prompt: promptText(r.prompt),
       toolName,
       toolInput: normalizeToolInput(toolName, r.tool_input),
-      toolResponse: r.tool_response ?? r.tool_output ?? r.error,
+      toolResponse: r.hook_event_name === 'PostToolUseFailure'
+        ? { is_error: true, error: r.tool_response ?? r.tool_output ?? r.error }
+        : r.tool_response ?? r.tool_output ?? r.error,
       toolUseId: stringOrUndefined(r.tool_call_id),
       transcriptPath: deriveKimiTranscriptPath(sessionId),
       model: stringOrUndefined(r.model),

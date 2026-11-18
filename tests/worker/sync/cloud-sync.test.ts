@@ -28,6 +28,9 @@ import {
 import { PROMPT_TEXT_MAX_BYTES, PROMPT_TRUNCATION_MARKER } from '../../../src/services/sync/prompt-text-clamp.js';
 import { buildContentOperation, buildMutationOperation, stableDocumentId } from '../../../src/services/sync/CanonicalContent.js';
 
+import { SyncApply } from '../../../src/services/sync/SyncApply.js';
+import { decodeChanges } from '../../../src/services/sync/SyncClient.js';
+
 const ISO = '2026-07-09T00:00:00.000Z';
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -328,9 +331,9 @@ describe('CloudSync', () => {
       VALUES (?, 'observation', 'device-fixture', '1', '1', ?, 0, 1)
     `).run(priorBody.id, prior.operation_sha256);
 
-    // Content snapshots drain first, so this mutation is also provably
-    // untouched when the content response fails validation.
-    store.createSDKSession('ack-proof-session', 'proj-x', 'prompt', 'queued title', 'claude');
+    // Keep this fixture a two-operation frozen content page. Mutation pages
+    // now have an independent fair turn; their own invalid-ack case below
+    // checks that a frozen mutation remains intact on rejection.
   }
 
   function ackDurabilityState(): Record<string, unknown> {
@@ -372,6 +375,43 @@ describe('CloudSync', () => {
     db.close();
     rmSync(tempDir, { recursive: true, force: true });
   });
+
+  for (const kind of ['observation', 'summary'] as const) {
+    it(`syncs finalized discovery tokens after the ${kind}'s first push was acknowledged`, async () => {
+      if (kind === 'observation') seedObservation();
+      else seedSummary();
+      const table = kind === 'observation' ? 'observations' : 'session_summaries';
+      const { impl, calls } = makeFetchMock();
+      const sync = makeCloudSync(impl);
+      const receiver = new SessionStore(':memory:');
+      const apply = new SyncApply(receiver.db, { deviceId: 'receiver' });
+      const pull = () => apply.applyOps(decodeChanges(calls.flatMap(call => call.wireParsed.ops)
+        .map((op, index) => ({ ...op, seq: String(index + 1) }))), { epoch: '1' });
+      const received = () => receiver.db.prepare(`SELECT discovery_tokens FROM ${table}`).get();
+      try {
+        await sync.flush();
+        expect(pendingCount(table)).toBe(0);
+        expect(pull().quarantined).toBe(0);
+        expect(received()).toEqual({ discovery_tokens: kind === 'observation' ? 42 : 0 });
+
+        // Claude's final result can arrive after the earlier assistant row
+        // has already synced. Patch through the production store entry point.
+        store.updateDiscoveryTokens(kind === 'observation' ? [1] : [], kind === 'summary' ? 1 : null, 1040);
+        await sync.flush();
+        expect(pull().quarantined).toBe(0);
+        expect(received()).toEqual({ discovery_tokens: 1040 });
+        expect(calls.flatMap(call => call.parsed.ops).map(op => op.rev)).toEqual(['1', '2']);
+
+        // An equal correction changes no payload.
+        store.updateDiscoveryTokens(kind === 'observation' ? [1] : [], kind === 'summary' ? 1 : null,
+          1040);
+        await sync.flush();
+        expect(calls).toHaveLength(2);
+      } finally {
+        receiver.close();
+      }
+    });
+  }
 
   // ---------------------------------------------------------------------------
   // Wire contract: ops POST bodies must follow the SyncApply BODY FIELD
@@ -607,6 +647,77 @@ describe('CloudSync', () => {
     await sync.flush();
 
     expect(calls.map(c => c.parsed.ops.length)).toEqual([6, 6, 3]);
+  });
+
+  it('never stamps rows on a durable 503 that carries no per-op acks', async () => {
+    seedObservation({ title: 'durable-but-unprojected' });
+    const { impl, calls } = makeFetchMock(() => new Response(JSON.stringify({
+      error: 'projection_busy', durable: true, retryable: true, head_seq: '1', projected_seq: '0',
+    }), { status: 503, headers: { 'Retry-After': '30' } }));
+    const sync = makeCloudSync(impl);
+
+    await sync.flush();
+
+    expect(calls.length).toBe(1);
+    expect(pendingCount('observations')).toBe(1);
+    sync.stop();
+  });
+
+  it('restarts the retry ladder when a flush got pages through before the hub refused one', async () => {
+    for (let i = 0; i < 3; i++) seedObservation({ title: `obs ${i}` });
+    let refuseFromCall = 1;
+    const { impl, calls } = makeFetchMock((call) => call >= refuseFromCall
+      ? new Response(JSON.stringify({ error: 'projection_busy', durable: true, retryable: true }), { status: 503 })
+      : undefined);
+    const sync = makeCloudSync(impl, {}, { contentBatchSize: 1, backoffInitialMs: 1_000, backoffMaxMs: 64_000 });
+    const internals = sync as unknown as { nextBackoffMs: number; retryTimer: ReturnType<typeof setTimeout> | null };
+    // Stand in for the armed retry timer firing, so each flush below is a retry.
+    const fireRetryTimer = async () => {
+      if (internals.retryTimer) clearTimeout(internals.retryTimer);
+      internals.retryTimer = null;
+      await sync.flush();
+    };
+
+    // Retries that move nothing climb the ladder: 1s, then 2s, so 4s is next.
+    await sync.flush();
+    await fireRetryTimer();
+    expect(internals.nextBackoffMs).toBe(4_000);
+
+    // One page acked, the next refused: the retry waits the initial 1s again.
+    refuseFromCall = calls.length + 2;
+    await fireRetryTimer();
+    expect(pendingCount('observations')).toBe(2);
+    expect(internals.nextBackoffMs).toBe(2_000);
+    sync.stop();
+  });
+
+  it('restarts the retry ladder when a page split across requests got its first request acked', async () => {
+    // ~240 KB rows: one 20-row page exceeds the 4 MB request cap and is sent
+    // as two requests. The first is acked, the second refused.
+    for (let i = 0; i < 20; i++) seedObservation({ title: `big ${i}`, narrative: `${i}`.padEnd(240_000, 'x') });
+    let refuseFromCall = 1;
+    const { impl, calls } = makeFetchMock((call) => call >= refuseFromCall
+      ? new Response(JSON.stringify({ error: 'projection_busy', durable: true, retryable: true }), { status: 503 })
+      : undefined);
+    const sync = makeCloudSync(impl, {}, { contentBatchSize: 20, backoffInitialMs: 1_000, backoffMaxMs: 64_000 });
+    const internals = sync as unknown as { nextBackoffMs: number; retryTimer: ReturnType<typeof setTimeout> | null };
+    const fireRetryTimer = async () => {
+      if (internals.retryTimer) clearTimeout(internals.retryTimer);
+      internals.retryTimer = null;
+      await sync.flush();
+    };
+
+    await sync.flush();
+    await fireRetryTimer();
+    expect(internals.nextBackoffMs).toBe(4_000);
+
+    refuseFromCall = calls.length + 2;
+    await fireRetryTimer();
+    const pending = pendingCount('observations');
+    expect(pending).toBeGreaterThan(0);
+    expect(pending).toBeLessThan(20);
+    expect(internals.nextBackoffMs).toBe(2_000);
+    sync.stop();
   });
 
   it('falls back to the default content batch when the setting is out of range', async () => {
@@ -1731,6 +1842,70 @@ describe('CloudSync', () => {
     });
 
   });
+
+  // ---------------------------------------------------------------------------
+  // A failed repair must not commit the identity that makes future calls no-op.
+  for (const method of ['ensureMemorySessionIdRegistered', 'updateMemorySessionId'] as const) {
+    it(`${method} commits the identity and prompt repair together`, async () => {
+      const initialMemoryId = method === 'ensureMemorySessionIdRegistered' ? null : 'mem-1';
+      db.prepare('UPDATE sdk_sessions SET memory_session_id = ? WHERE id = 1').run(initialMemoryId);
+      if (initialMemoryId) {
+        seedObservation();
+        store.upsertToolUse({ toolUseId: 'read-one', contentSessionId: 'sess-abc', sessionDbId: 1,
+          memorySessionId: initialMemoryId, project: 'proj-x', toolName: 'Read' });
+      }
+      seedPrompt('first prompt', 1, 1);
+      seedPrompt('second prompt', 2, 1);
+      const { impl, calls } = makeFetchMock();
+      const sync = makeCloudSync(impl);
+      await sync.flush();
+      expect(pendingCount('user_prompts')).toBe(0);
+
+      const promptState = () => db.query('SELECT id, sync_rev, synced_at FROM user_prompts ORDER BY id').all();
+      const identityState = () => ({
+        session: db.query('SELECT memory_session_id FROM sdk_sessions WHERE id = 1').get(),
+        observations: db.query('SELECT memory_session_id FROM observations ORDER BY id').all(),
+        receipts: db.query('SELECT memory_session_id FROM tool_uses ORDER BY id').all(),
+      });
+      const before = promptState();
+      const identityBefore = identityState();
+      const callsBefore = calls.length;
+      // Fail on the second prompt, after the repair has already changed the first.
+      db.run(`CREATE TRIGGER reject_prompt_repair BEFORE INSERT ON sync_outbox
+        WHEN json_extract(NEW.body, '$.target.origin_local_id') = '2'
+        BEGIN SELECT RAISE(ABORT, 'prompt repair write failed'); END`);
+      expect(() => store[method](1, 'mem-registered')).toThrow('prompt repair write failed');
+      const failedIdentity = identityState();
+      const failedPrompts = promptState();
+      const failedOutbox = outboxRows();
+
+      db.run('DROP TRIGGER reject_prompt_repair');
+      store[method](1, 'mem-registered');
+      await sync.flush();
+      const pushed = calls.slice(callsBefore).flatMap(call => call.parsed.ops);
+      const repairs = pushed.filter(op => op.kind === 'mutation');
+      const prompts = pushed.filter(op => op.kind === 'prompt');
+      expect(repairs).toHaveLength(2);
+      expect(prompts).toHaveLength(2);
+      expect(failedIdentity).toEqual(identityBefore);
+      expect(failedPrompts).toEqual(before);
+      expect(failedOutbox).toEqual([]);
+      for (const op of repairs) {
+        expect(op.body.op).toBe('set_prompt_session');
+        expect(op.body.fields.memory_session_id).toBe('mem-registered');
+      }
+      for (const op of prompts) {
+        expect(op.rev).toBe('2');
+        expect(op.body.memory_session_id).toBe('mem-registered');
+      }
+      expect(pendingCount('user_prompts')).toBe(0);
+      expect(outboxRows()).toEqual([]);
+      const repairedCalls = calls.length;
+      store[method](1, 'mem-registered');
+      await sync.flush();
+      expect(calls).toHaveLength(repairedCalls);
+    });
+  }
 
   // ---------------------------------------------------------------------------
   // Rev-matched stamping — the ordering that replaced stampGuard: a mutation

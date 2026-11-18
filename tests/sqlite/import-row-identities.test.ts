@@ -1,5 +1,6 @@
 import { expect, it } from 'bun:test';
 import { SessionStore } from '../../src/services/sqlite/SessionStore.js';
+import { onContextInvalidation, type ContextInvalidation } from '../../src/shared/context-invalidation.js';
 function seed() {
   const s = new SessionStore(':memory:');
   const id = s.createSDKSession('content', 'app', 'prompt');
@@ -143,6 +144,28 @@ it('recognizes a replay after project and discovery_tokens change on the stored 
     expect(s.db.query('SELECT count(*) AS n FROM session_summaries').get()).toEqual({ n: 1 });
     expect(s.db.query('SELECT count(*) AS n FROM observations').get()).toEqual({ n: 1 });
   } finally {
+    s.close();
+  }
+});
+it('keeps merged_into_project on imported observations and summaries', () => {
+  // An export of memory merged into another project (project merge, worktree
+  // adoption) carries merged_into_project; the import must keep that link.
+  const s = seed();
+  const invalidations: ContextInvalidation[] = [];
+  const unsubscribe = onContextInvalidation(event => invalidations.push(event));
+  try {
+    const merged = { ...summary, project: 'app-wt', merged_into_project: 'app' };
+    const summaryId = s.importSessionSummary(merged).id;
+    const observationId = s.importObservation({
+      ...merged, text: null, type: 'discovery', title: 'merged row', subtitle: null, facts: null,
+      narrative: null, concepts: null, files_modified: null,
+    }).id;
+    expect(s.db.query('SELECT merged_into_project FROM session_summaries WHERE id = ?').get(summaryId)).toEqual({ merged_into_project: 'app' });
+    expect(s.db.query('SELECT merged_into_project FROM observations WHERE id = ?').get(observationId)).toEqual({ merged_into_project: 'app' });
+    expect(invalidations.filter(event => event.reason.startsWith('import')).map(event => event.scope))
+      .toEqual([{ projects: ['app-wt', 'app'] }, { projects: ['app-wt', 'app'] }]);
+  } finally {
+    unsubscribe();
     s.close();
   }
 });

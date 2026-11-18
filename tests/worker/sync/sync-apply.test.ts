@@ -3,7 +3,7 @@
 // SessionStore over an in-memory database, real CloudSync with an injected
 // fetch mock for the echo-guard drain assertions.
 
-import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
+import { describe, it, expect, beforeEach, afterEach, spyOn } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import { mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
@@ -12,6 +12,8 @@ import { SessionStore } from '../../../src/services/sqlite/SessionStore.js';
 import { SessionSearch } from '../../../src/services/sqlite/SessionSearch.js';
 import { CloudSync, type CloudSyncSettingKeys } from '../../../src/services/sync/CloudSync.js';
 import { SyncApply, type SyncOp, type ChromaSyncLike } from '../../../src/services/sync/SyncApply.js';
+import { SettingsDefaultsManager } from '../../../src/shared/SettingsDefaultsManager.js';
+import { _resetRedactionConfigCache } from '../../../src/utils/redaction.js';
 
 const ISO = '2026-07-09T00:00:00.000Z';
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
@@ -888,6 +890,40 @@ describe('SyncApply', () => {
     expect(native.memory_session_id).toBeNull();
   });
 
+  it('repairs a platform-less prompt link through its live memory parent beside another platform tombstone', () => {
+    const contentSessionId = 'shared-deleted-content';
+    db.prepare(`INSERT INTO deleted_sessions
+      (content_session_id, platform_source, memory_session_id, project, deleted_at_epoch, reason)
+      VALUES (?, 'claude', 'deleted-claude-memory', 'deleted-project', ?, 'user')`)
+      .run(contentSessionId, FIXED_NOW);
+    const codexSessionId = Number(db.prepare(`INSERT INTO sdk_sessions
+      (content_session_id, memory_session_id, project, platform_source, started_at, started_at_epoch, status)
+      VALUES (?, 'live-codex-memory', 'codex-project', 'codex', ?, ?, 'active')`)
+      .run(contentSessionId, ISO, REMOTE_EPOCH).lastInsertRowid);
+    db.prepare(`INSERT INTO user_prompts
+      (content_session_id, session_db_id, prompt_number, prompt_text, created_at, created_at_epoch,
+       origin_device_id, origin_local_id, sync_rev)
+      VALUES (?, NULL, 1, 'retained Codex prompt', ?, ?, ?, '31', '1')`)
+      .run(contentSessionId, ISO, REMOTE_EPOCH, REMOTE);
+
+    const result = makeApply().applyOps([op(1, 'mutation', 'repair-live-codex', {
+      op: 'set_prompt_session',
+      target: { origin_device_id: REMOTE, origin_local_id: '31' },
+      // Legacy repairs can omit platform_source. The existing memory parent
+      // resolves it before the content id is checked against tombstones.
+      fields: { memory_session_id: 'live-codex-memory', project: 'codex-project', content_session_id: contentSessionId },
+    }, { rev: 2 })]);
+
+    expect(result).toMatchObject({ applied: 1, skippedStale: 0 });
+    expect(db.prepare(`SELECT session_db_id, sync_rev FROM user_prompts
+      WHERE origin_device_id = ? AND origin_local_id = '31'`).get(REMOTE))
+      .toEqual({ session_db_id: codexSessionId, sync_rev: '2' });
+    expect(db.prepare('SELECT platform_source FROM sdk_sessions WHERE content_session_id = ?')
+      .all(contentSessionId)).toEqual([{ platform_source: 'codex' }]);
+    expect(db.prepare('SELECT platform_source FROM deleted_sessions WHERE content_session_id = ?')
+      .all(contentSessionId)).toEqual([{ platform_source: 'claude' }]);
+  });
+
   it('mutations from another device apply to NATIVE rows via the self-origin identity', () => {
     // A native prompt (origin columns NULL — NULL = this device).
     db.prepare(`
@@ -946,7 +982,7 @@ describe('SyncApply', () => {
     expect(db.prepare(`SELECT COUNT(*) AS n FROM sync_state WHERE k LIKE 'parked_title:%'`).get() as any).toEqual({ n: 0 });
   });
 
-  it('set_title in reverse order (row ops first) lands via the replicated prompt fallback', () => {
+  it('set_title in reverse order (row ops first) lands on the adopted content identity', () => {
     const apply = makeApply();
     apply.applyOps([
       op(1, 'observation', '11', obsBody()),
@@ -958,10 +994,10 @@ describe('SyncApply', () => {
       }),
     ]);
 
-    // The obs-created stub carries a synthetic content id (mem-remote-1), so
-    // the direct content match misses — the replicated prompt resolves it.
+    // The prompt supplied the real content identity to the observation-created
+    // stub, so the later title addresses that same session directly.
     const session = db.prepare(`SELECT custom_title, content_session_id FROM sdk_sessions WHERE memory_session_id = 'mem-remote-1'`).get() as any;
-    expect(session.content_session_id).toBe('mem-remote-1');
+    expect(session.content_session_id).toBe('sess-remote-1');
     expect(session.custom_title).toBe('Late title');
     expect(db.prepare(`SELECT COUNT(*) AS n FROM sync_state WHERE k LIKE 'parked_title:%'`).get() as any).toEqual({ n: 0 });
   });
@@ -1191,6 +1227,191 @@ describe('SyncApply', () => {
 
       const native = db.prepare(`SELECT synced_at FROM observations WHERE title = 'native-row'`).get() as any;
       expect(native.synced_at).toBe(111); // adoption is not a rebuild
+    });
+
+    });
+
+  // ---------------------------------------------------------------------------
+  // Inbound redaction
+  // ---------------------------------------------------------------------------
+
+  describe('inbound redaction', () => {
+    const AWS_KEY = 'AKIA' + 'ABCDEFGHIJKLMNOP';
+    const MARKER = "<redacted type='aws_access_key'/>";
+    let loadSpy: ReturnType<typeof spyOn> | undefined;
+
+    function useRedaction(enabled: boolean): void {
+      loadSpy?.mockRestore();
+      loadSpy = spyOn(SettingsDefaultsManager, 'loadFromFile').mockImplementation(() => ({
+        ...SettingsDefaultsManager.getAllDefaults(),
+        MEMINDEX_REDACT_ENABLED: enabled ? 'true' : 'false',
+      }));
+      _resetRedactionConfigCache();
+    }
+
+    afterEach(() => {
+      loadSpy?.mockRestore();
+      loadSpy = undefined;
+      _resetRedactionConfigCache();
+    });
+
+    it('redacts observation text fields and keeps JSON-valued fields parseable', () => {
+      useRedaction(true);
+      makeApply().applyOps([op(1, 'observation', '11', obsBody({
+        title: `leaked ${AWS_KEY}`,
+        narrative: `used ${AWS_KEY}`,
+        facts: JSON.stringify([`key ${AWS_KEY}`]),
+        concepts: JSON.stringify(['concept-r']),
+      }))]);
+
+      const obs = db.prepare(`SELECT * FROM observations WHERE origin_device_id = ? AND origin_local_id = '11'`).get(REMOTE) as any;
+      expect(obs.title).toBe(`leaked ${MARKER}`);
+      expect(obs.narrative).toBe(`used ${MARKER}`);
+      expect(obs.content_hash).toBe('hash-r1');
+      expect(JSON.parse(obs.facts)).toEqual([`key ${MARKER}`]);
+      expect(JSON.parse(obs.concepts)).toEqual(['concept-r']);
+    });
+
+    it('redacts a summary and a prompt', () => {
+      useRedaction(true);
+      makeApply().applyOps([
+        op(1, 'summary', '21', sumBody({ request: `ask ${AWS_KEY}`, notes: `note ${AWS_KEY}` })),
+        op(2, 'prompt', '31', promptBody({ prompt_text: `run ${AWS_KEY}`, content_session_id: 'sess-remote-redact' })),
+      ]);
+
+      const sum = db.prepare(`SELECT * FROM session_summaries WHERE origin_local_id = '21'`).get() as any;
+      expect(sum.request).toBe(`ask ${MARKER}`);
+      expect(sum.notes).toBe(`note ${MARKER}`);
+      const prompt = db.prepare(`SELECT * FROM user_prompts WHERE origin_local_id = '31'`).get() as any;
+      expect(prompt.prompt_text).toBe(`run ${MARKER}`);
+    });
+
+    it('stores the peer body unchanged when this device has redaction off', () => {
+      useRedaction(false);
+      const body = obsBody({
+        title: `leaked ${AWS_KEY}`,
+        narrative: `used ${AWS_KEY}`,
+        facts: JSON.stringify([`key ${AWS_KEY}`]),
+      });
+      makeApply().applyOps([op(1, 'observation', '11', body)]);
+
+      const obs = db.prepare(`SELECT * FROM observations WHERE origin_local_id = '11'`).get() as any;
+      expect(obs.title).toBe(`leaked ${AWS_KEY}`);
+      expect(obs.narrative).toBe(`used ${AWS_KEY}`);
+      expect(obs.facts).toBe(JSON.stringify([`key ${AWS_KEY}`]));
+      expect(obs.content_hash).toBe('hash-r1');
+    });
+
+    it('keeps every JSON member when a multi-quote pattern spans elements', () => {
+      useRedaction(true);
+      const facts = ['-----BEGIN RSA PRIVATE KEY-----', 'x', '-----END RSA PRIVATE KEY-----'];
+      makeApply().applyOps([op(1, 'observation', '11', obsBody({ facts: JSON.stringify(facts) }))]);
+      const obs = db.prepare(`SELECT facts FROM observations WHERE origin_local_id = '11'`).get() as any;
+      expect(JSON.parse(obs.facts)).toEqual(facts);
+    });
+
+    it('redacts a PEM inside one JSON member without dropping its siblings', () => {
+      useRedaction(true);
+      const pem = '-----BEGIN RSA PRIVATE KEY-----\nMIIabc\n-----END RSA PRIVATE KEY-----';
+      makeApply().applyOps([op(1, 'observation', '11', obsBody({ facts: JSON.stringify([pem, 'keep']) }))]);
+      const obs = db.prepare(`SELECT facts FROM observations WHERE origin_local_id = '11'`).get() as any;
+      const parsed = JSON.parse(obs.facts);
+      expect(parsed).toHaveLength(2);
+      expect(parsed[1]).toBe('keep');
+      expect(parsed[0]).toContain('private_key_pem');
+    });
+
+    it('redacts the body a quarantined op keeps for diagnosis', () => {
+      useRedaction(true);
+      makeApply().applyOps([op(1, 'observation', '11', obsBody({
+        title: 42 as unknown as string,
+        narrative: `leak ${AWS_KEY}`,
+      }))]);
+      const rows = db.prepare(`SELECT raw_body FROM sync_pull_quarantine`).all() as Array<{ raw_body: string }>;
+      expect(rows).toHaveLength(1);
+      expect(rows[0].raw_body).not.toContain(AWS_KEY);
+      expect(rows[0].raw_body).toContain(MARKER);
+    });
+
+    it('redacts the title a quarantined set_title keeps for diagnosis', () => {
+      useRedaction(true);
+      makeApply().applyOps([op(1, 'mutation', 'uuid-bad-title', {
+        op: 'set_title',
+        target: {},
+        fields: { custom_title: `deploy ${AWS_KEY}` },
+      })]);
+      const rows = db.prepare(`SELECT raw_body FROM sync_pull_quarantine`).all() as Array<{ raw_body: string }>;
+      expect(rows).toHaveLength(1);
+      expect(rows[0].raw_body).not.toContain(AWS_KEY);
+      expect(JSON.parse(rows[0].raw_body).fields.custom_title).toContain(MARKER);
+    });
+
+    it('forwards redacted text to Chroma', async () => {
+      useRedaction(true);
+      const seen: string[] = [];
+      const chroma = {
+        async syncObservation(_id: number, _mem: string, _project: string, obs: any) { seen.push(obs.narrative ?? ''); },
+        async syncSummary(_id: number, _mem: string, _project: string, sum: any) { seen.push(sum.request ?? ''); },
+        async syncUserPrompt(_id: number, _mem: string, _project: string, text: string) { seen.push(text); },
+      } as unknown as ChromaSyncLike;
+      makeApply({ chromaSync: chroma }).applyOps([
+        op(1, 'observation', '11', obsBody({ narrative: `n ${AWS_KEY}` })),
+        op(2, 'summary', '21', sumBody({ request: `r ${AWS_KEY}` })),
+        op(3, 'prompt', '31', promptBody({ prompt_text: `p ${AWS_KEY}`, content_session_id: 'sess-chroma' })),
+      ]);
+      await sleep(10);
+      expect(seen).toEqual([`n ${MARKER}`, `r ${MARKER}`, `p ${MARKER}`]);
+    });
+
+    it('does not re-redact a body that already carries a marker', () => {
+      useRedaction(true);
+      makeApply().applyOps([op(1, 'observation', '11', obsBody({ title: `leaked ${MARKER}` }))]);
+      const obs = db.prepare(`SELECT title FROM observations WHERE origin_local_id = '11'`).get() as any;
+      expect(obs.title).toBe(`leaked ${MARKER}`);
+      expect((obs.title.match(/<redacted/g) ?? []).length).toBe(1);
+    });
+
+    it('redacts a higher-revision update', () => {
+      useRedaction(true);
+      const apply = makeApply();
+      apply.applyOps([op(1, 'observation', '11', obsBody({ narrative: 'clean' }))]);
+      apply.applyOps([op(2, 'observation', '11', obsBody({ narrative: `leak ${AWS_KEY}` }), { rev: 2 })]);
+      const obs = db.prepare(`SELECT narrative, sync_rev FROM observations WHERE origin_local_id = '11'`).get() as any;
+      expect(obs.narrative).toBe(`leak ${MARKER}`);
+      expect(obs.sync_rev).toBe('2');
+    });
+
+    it('covers every observation, summary, prompt field that carries text', () => {
+      useRedaction(true);
+      const secret = `x ${AWS_KEY}`;
+      makeApply().applyOps([
+        op(1, 'observation', '11', obsBody({
+          text: secret, title: secret, subtitle: secret, narrative: secret,
+          facts: JSON.stringify([secret]), concepts: JSON.stringify([secret]),
+          metadata: JSON.stringify({ note: secret }),
+        })),
+        op(2, 'summary', '21', sumBody({
+          request: secret, investigated: secret, learned: secret,
+          completed: secret, next_steps: secret, notes: secret,
+        })),
+        op(3, 'prompt', '31', promptBody({ prompt_text: secret, content_session_id: 'sess-cover' })),
+
+      ]);
+
+      const obs = db.prepare(`SELECT * FROM observations WHERE origin_local_id = '11'`).get() as any;
+      for (const field of ['text', 'title', 'subtitle', 'narrative']) expect(obs[field]).toBe(`x ${MARKER}`);
+      for (const field of ['facts', 'concepts']) expect(JSON.parse(obs[field])[0]).toBe(`x ${MARKER}`);
+      expect(JSON.parse(obs.metadata).note).toBe(`x ${MARKER}`);
+
+      const sum = db.prepare(`SELECT * FROM session_summaries WHERE origin_local_id = '21'`).get() as any;
+      for (const field of ['request', 'investigated', 'learned', 'completed', 'next_steps', 'notes']) {
+        expect(sum[field]).toBe(`x ${MARKER}`);
+      }
+
+      const prompt = db.prepare(`SELECT prompt_text FROM user_prompts WHERE origin_local_id = '31'`).get() as any;
+      expect(prompt.prompt_text).toBe(`x ${MARKER}`);
+
+
     });
   });
 });

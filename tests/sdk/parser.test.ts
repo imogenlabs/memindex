@@ -48,6 +48,24 @@ describe('parseAgentXml — observations', () => {
     }
   });
 
+  it('preserves an observation that documents a skip sentinel inside its narrative', () => {
+    const narrative = '<![CDATA[The observer returned <skip_summary reason="no change"/> for bookkeeping.]]>';
+    const result = expectObservation(`<observation><type>discovery</type><title>Skip behavior</title><narrative>${narrative}</narrative></observation>`);
+    expect(result).toHaveLength(1);
+    expect(result[0].title).toBe('Skip behavior');
+    expect(result[0].narrative).toBe(narrative);
+  });
+
+  it('preserves a summary that discusses the skip sentinel in a field', () => {
+    const learned = '<![CDATA[<skip_summary/> means no substantive summary was requested.]]>';
+    const result = parseAgentXml(`<summary><request>Document the parser</request><learned>${learned}</learned></summary>`);
+    expect(result.valid).toBe(true);
+    if (!result.valid) throw new Error('Expected a complete summary');
+    expect(result.summary?.skipped).toBeUndefined();
+    expect(result.summary?.request).toBe('Document the parser');
+    expect(result.summary?.learned).toBe(learned);
+  });
+
   it('returns a populated observation when title is present', () => {
     const xml = `<observation>
       <type>discovery</type>
@@ -277,6 +295,69 @@ describe('parseAgentXml — observations', () => {
 
     expect(result).toHaveLength(1);
     expect(result[0].type).toBe('code');
+  });
+
+  it('takes the re-opened type when a stray closing tag precedes it', () => {
+    const xml = `<observation>
+      <type>bugfix</parameter>
+      <type>bugfix</type>
+      <title>Stray closing tag inside type</title>
+    </observation>`;
+
+    const result = expectObservation(xml);
+
+    expect(result).toHaveLength(1);
+    expect(result[0].type).toBe('bugfix');
+  });
+
+  it('keeps the corrected type when the model re-opens type with a different value', () => {
+    const xml = `<observation>
+      <type>bugfix</reasoning_effort>
+      <type>discovery</type>
+      <title>Self-corrected type</title>
+    </observation>`;
+
+    const result = expectObservation(xml);
+
+    expect(result[0].type).toBe('discovery');
+  });
+
+  it('takes the restated type when the model restarts the observation mid-type', () => {
+    const xml = `<observation>
+      <type>refactor</reasoning_effort>
+Oops, let me restate the output cleanly.
+
+<observation>
+      <type>refactor</type>
+      <title>Restated observation</title>
+    </observation>`;
+
+    const result = expectObservation(xml);
+
+    expect(result[0].type).toBe('refactor');
+    expect(result[0].title).toBe('Restated observation');
+  });
+
+  it('never stores markup as the type when the value itself carries a stray tag', () => {
+    const xml = `<observation>
+      <type>discovery</parameter></type>
+      <title>Stray tag before the real close</title>
+    </observation>`;
+
+    const result = expectObservation(xml);
+
+    expect(result[0].type).toBe('discovery');
+  });
+
+  it('falls back to the first mode type when the type is only encoded whitespace', () => {
+    const xml = `<observation>
+      <type>&#32;</type>
+      <title>Encoded whitespace type</title>
+    </observation>`;
+
+    const result = expectObservation(xml);
+
+    expect(result[0].type).toBe('bugfix');
   });
 
   it('returns a fail-fast result when no observation/summary blocks are present', () => {

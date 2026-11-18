@@ -218,6 +218,7 @@ try {
   }
 } finally {
   release();
+  ChromaSyncState.flush();
   writeFileSync(indexPath, JSON.stringify([...indexed]));
   store.close();
 }

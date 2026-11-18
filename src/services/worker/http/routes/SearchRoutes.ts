@@ -8,6 +8,7 @@ import type { SearchTelemetryEnvelope } from '../../SearchManager.js';
 import { BaseRouteHandler } from '../BaseRouteHandler.js';
 import { resolveDateBound } from '../../../../shared/date-bounds.js';
 import { AppError } from '../../../server/ErrorHandler.js';
+import { parseProjectList } from '../../../../shared/project-list.js';
 import { scopedProjects } from '../../../sqlite/project-read-keys.js';
 import { validateBody } from '../middleware/validateBody.js';
 import { logger } from '../../../../utils/logger.js';
@@ -22,11 +23,14 @@ import {
   type ContextCacheKeys,
 } from '../../../../shared/context-cache.js';
 import type { ContextCacheService, ContextVariantRender } from '../../ContextCacheService.js';
+import type { ContextReadWorkerClient } from '../../../context/ContextReadWorkerClient.js';
+import type { WorkStateEntry } from '../../../sqlite/work-state.js';
 
 interface ContextInjectRender {
   body: string;
   stats: ContextInjectStats | null;
   cacheable: boolean;
+  readKeys?: string[];
 }
 import { buildWorkStateContextSection } from '../../../context/sections/WorkStateRenderer.js';
 import { isWorkStateEnabled } from '../../../../shared/work-state-setting.js';
@@ -104,12 +108,14 @@ export class SearchRoutes extends BaseRouteHandler {
   private cachedSettingsAt = 0;
   private cachedSettingsSaveCount = -1;
   private readonly projectsKnownNonEmpty = new Set<string>();
+  private projectsKnownNonEmptyGeneration: number | undefined;
 
   constructor(
     private searchManager: SearchManager,
-    private contextCache: Pick<ContextCacheService, 'recordLiveRender' | 'removalGenerationNow' | 'warmVariant'> | null = null,
+    private contextCache: (Pick<ContextCacheService, 'recordLiveRender' | 'removalGenerationNow' | 'warmVariant'> & Partial<Pick<ContextCacheService, 'beginRenderSequence' | 'invalidationGenerationNow'>>) | null = null,
     // Cloud sync's pull loop (null when sync is off). Structural so tests can stub it.
     private syncClient: { pullOnce(options?: { timeoutMs?: number }): Promise<void>; isSocketLive(): boolean } | null = null,
+    private contextReader: ContextReadWorkerClient | null = null,
   ) {
     super();
   }
@@ -131,23 +137,33 @@ export class SearchRoutes extends BaseRouteHandler {
       ?? this.getCachedSettings().MEMINDEX_CONTEXT_SHOW_LAST_MESSAGE) === 'true';
   }
 
-  private projectsHaveObservations(
+  private async projectsHaveObservations(
     sessionStore: ReturnType<SearchManager['getSessionStore']>,
     projects: string[],
     platformSource?: string,
-  ): boolean {
+  ): Promise<boolean> {
+    const removalGeneration = this.contextCache?.removalGenerationNow();
+    if (removalGeneration !== this.projectsKnownNonEmptyGeneration) {
+      this.projectsKnownNonEmpty.clear();
+      this.projectsKnownNonEmptyGeneration = removalGeneration;
+    }
     const cacheKey = platformSource ? `${platformSource}\0${projects.join('\0')}` : projects.join('\0');
-    if (this.projectsKnownNonEmpty.has(cacheKey)) {
+    if (removalGeneration !== undefined && this.projectsKnownNonEmpty.has(cacheKey)) {
       return true;
     }
-    const readKeys = sessionStore.getProjectReadKeys(projects);
-    const observationCount = countObservationsByProjects(sessionStore, readKeys, platformSource);
-    if (observationCount > 0) {
+    const hasObservations = this.contextReader
+      ? await this.contextReader.hasObservations(projects, platformSource)
+      : countObservationsByProjects(sessionStore, sessionStore.getProjectReadKeys(projects), platformSource) > 0
+        || countObservationsByProjects(sessionStore, [GLOBAL_PROJECT]) > 0;
+    if (hasObservations && removalGeneration !== undefined && removalGeneration === this.contextCache?.removalGenerationNow()) {
       this.projectsKnownNonEmpty.add(cacheKey);
-      return true;
     }
-    // A folder with no notes of its own still has something to show when global notes exist.
-    return countObservationsByProjects(sessionStore, [GLOBAL_PROJECT]) > 0;
+    return hasObservations;
+  }
+
+  private async readWorkStateEntries(projects: string[]): Promise<WorkStateEntry[]> {
+    if (this.contextReader) return this.contextReader.workState(projects);
+    return this.searchManager.getSessionStore().getWorkStateEntries(projects);
   }
 
   setupRoutes(app: express.Application): void {
@@ -200,6 +216,7 @@ export class SearchRoutes extends BaseRouteHandler {
     try {
       res.json(progressiveSearchToolResult(await this.progressiveSearch.run(input as ProgressiveSearchInput, scope, projects, platformSource)));
     } catch (error) {
+      logger.warn('HTTP', 'Progressive memory search failed', { projectCount: Array.isArray(projects) ? projects.length : projects ? 1 : 0 }, error instanceof Error ? error : new Error(String(error)));
       res.json(progressiveSearchToolError(error));
     }
   });
@@ -312,7 +329,8 @@ export class SearchRoutes extends BaseRouteHandler {
         projects: [projectName],
         ...(platformSource ? { platformSource } : {})
       },
-      true  
+      true,
+      { execution: this.contextReader ? 'worker' : 'inline', reader: this.contextReader ?? undefined }
     );
 
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
@@ -320,7 +338,7 @@ export class SearchRoutes extends BaseRouteHandler {
   });
 
   private handleContextInject = this.wrapHandler(async (req: Request, res: Response): Promise<void> => {
-    let projectsParam = (req.query.projects as string) || (req.query.project as string);
+    let projectsParam: unknown = req.query.projects || (req.query.project ? [req.query.project].flat() : undefined);
     const requestedCwd = typeof req.query.cwd === 'string' ? req.query.cwd : '';
     const hostCwd = requestedCwd.trim() && requestPathProblem(requestedCwd.trim()) === null ? requestedCwd : '';
     if (requestedCwd.trim() && !hostCwd) {
@@ -338,7 +356,10 @@ export class SearchRoutes extends BaseRouteHandler {
       }
     }
     if (!projectsParam && hostCwd.trim()) {
-      projectsParam = (await getProjectContextAsync(hostCwd)).allProjects.join(',');
+      const resolvedProjects = this.contextReader
+        ? await this.contextReader.projectsForCwd(hostCwd)
+        : (await getProjectContextAsync(hostCwd)).allProjects;
+      projectsParam = resolvedProjects;
     }
     const forHuman = req.query.colors === 'true';
     const full = req.query.full === 'true';
@@ -352,7 +373,7 @@ export class SearchRoutes extends BaseRouteHandler {
       return;
     }
 
-    const projects = projectsParam.split(',').map(p => p.trim()).filter(Boolean);
+    const projects = SearchRoutes.parseProjectsParam(projectsParam);
 
     if (projects.length === 0) {
       this.badRequest(res, 'At least one project is required');
@@ -363,10 +384,15 @@ export class SearchRoutes extends BaseRouteHandler {
     if (this.syncClient && !this.syncClient.isSocketLive()) {
       void this.syncClient.pullOnce();
     }
+    const renderSequenceAtStart = this.contextCache?.beginRenderSequence?.();
     const removalGenerationAtRenderStart = this.contextCache?.removalGenerationNow();
-    const freshnessAtRenderStart = currentContextFreshness(projects);
+    const invalidationGenerationAtStart = this.contextCache?.invalidationGenerationNow?.();
+    let freshnessAtRenderStart: string;
     let rendered: ContextInjectRender;
     try {
+      freshnessAtRenderStart = this.contextReader
+        ? await this.contextReader.freshness(projects)
+        : currentContextFreshness(projects);
       rendered = await this.renderContextInjectBody({ projects, platformSource, forHuman, full, cwd: hostCwd || undefined, sessionId: hostSessionId, includePriorMessage: showLastMessage, branch });
     } catch (error) {
       const normalizedError = error instanceof Error ? error : new Error(String(error));
@@ -391,17 +417,28 @@ export class SearchRoutes extends BaseRouteHandler {
 
     const respondedAtEpochMs = Date.now();
     if (!full && this.contextCache) {
-      const keys = contextCacheKeys(projects, platformSource, forHuman, hostCwd || undefined, branch, branch ? mergeStateToken(hostCwd) : null);
-      if (showLastMessage) {
-        this.contextCache.warmVariant(keys);
-      } else {
-        this.contextCache.recordLiveRender(
-          keys,
-          { body: rendered.body, cacheable: rendered.cacheable },
-          respondedAtEpochMs,
-          removalGenerationAtRenderStart,
-          freshnessAtRenderStart,
-        );
+      try {
+        const keys = contextCacheKeys(projects, platformSource, forHuman, hostCwd || undefined, branch, branch ? mergeStateToken(hostCwd) : null);
+        if (showLastMessage) {
+          await this.contextCache.warmVariant(keys, rendered.readKeys);
+        } else {
+          await this.contextCache.recordLiveRender(
+            keys,
+            {
+              body: rendered.body, cacheable: rendered.cacheable,
+              ...(rendered.readKeys ? { readKeys: rendered.readKeys } : {}),
+              ...(invalidationGenerationAtStart !== undefined ? { invalidationGenerationAtStart } : {}),
+            },
+            respondedAtEpochMs,
+            removalGenerationAtRenderStart,
+            freshnessAtRenderStart,
+            renderSequenceAtStart,
+          );
+        }
+      } catch (error) {
+        logger.warn('CONTEXT_CACHE', 'Could not cache rendered context; serving the live result', {
+          error: error instanceof Error ? error.message : String(error),
+        });
       }
     }
 
@@ -419,7 +456,7 @@ export class SearchRoutes extends BaseRouteHandler {
       includePriorMessage: false,
       branch: keys.branch ?? null,
     });
-    return { body: rendered.body, cacheable: rendered.cacheable };
+    return { body: rendered.body, cacheable: rendered.cacheable, ...(rendered.readKeys ? { readKeys: rendered.readKeys } : {}) };
   }
 
   private async renderContextInjectBody(request: {
@@ -443,7 +480,7 @@ export class SearchRoutes extends BaseRouteHandler {
     );
     const workStateSection = forHuman || !workStateEnabled
       ? ''
-      : buildWorkStateContextSection(this.searchManager.getSessionStore().getWorkStateEntries(projects), 'placeholders');
+      : buildWorkStateContextSection(await this.readWorkStateEntries(projects), 'placeholders');
     const withWorkState = (text: string): string =>
       workStateSection && text ? `${workStateSection}\n\n${text}` : workStateSection || text;
 
@@ -451,7 +488,7 @@ export class SearchRoutes extends BaseRouteHandler {
     const hintEnabled = String(hintEnabledRaw ?? '').toLowerCase() === 'true';
     if (hintEnabled && !full && !forHuman) {
       const sessionStore = this.searchManager.getSessionStore();
-      if (!this.projectsHaveObservations(sessionStore, projects, platformSource)) {
+      if (!await this.projectsHaveObservations(sessionStore, projects, platformSource)) {
         const port = process.env.MEMINDEX_WORKER_PORT ?? settings.MEMINDEX_WORKER_PORT;
         const viewerUrl = getViewerBaseUrl(port);
         const hintBody = WELCOME_HINT_TEMPLATE
@@ -476,8 +513,8 @@ export class SearchRoutes extends BaseRouteHandler {
       terminalPanel: forHuman,
       includePriorMessage: request.includePriorMessage,
       ...(request.branch !== undefined ? { branch: request.branch } : {}),
-    }, forHuman);
-    return { body: withWorkState(contextResult.text), stats: contextResult.stats, cacheable };
+    }, forHuman, { execution: this.contextReader ? 'worker' : 'inline', reader: this.contextReader ?? undefined });
+    return { body: withWorkState(contextResult.text), stats: contextResult.stats, cacheable, ...(contextResult.readKeys ? { readKeys: contextResult.readKeys } : {}) };
   }
 
   private static sessionSourceFrom(value: unknown): string {
@@ -667,7 +704,7 @@ export class SearchRoutes extends BaseRouteHandler {
         'INVALID_PROJECTS'
       );
     }
-    return scopedProjects({ projects: entries.flatMap(entry => entry.split(',')) });
+    return scopedProjects({ projects: parseProjectList(value) });
   }
 
   private handleOnboardingExplainer = this.wrapHandler((_req: Request, res: Response): void => {

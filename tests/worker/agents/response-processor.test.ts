@@ -96,7 +96,9 @@ mock.module('../../../src/services/domain/ModeManager.js', () => ({
 
 import {
   extractObservationFileEvidence,
+  isOutputCapFinishReason,
   processAgentResponse,
+  hasUnfinishedObservationBlock,
   takeObserverSchemaReminder,
   type ResponseContext,
 } from '../../../src/services/worker/agents/ResponseProcessor.js';
@@ -114,6 +116,7 @@ let claimedMessages: Array<{
   type: 'observation' | 'summarize';
   tool_name?: string;
   tool_input?: unknown;
+  toolUseId?: string;
 }> = [];
 let mockGetClaimedMessages: ReturnType<typeof mock>;
 
@@ -231,6 +234,66 @@ describe('ResponseProcessor', () => {
     } as ActiveSession;
   }
 
+  describe('reply cut off at the output-token cap', () => {
+    const complete = '<observation><type>discovery</type><title>Kept</title><narrative>Whole block</narrative></observation>';
+    const cut = `${complete}\n<observation><type>change</type><title>Unfinished`;
+    const cutOffErrors = () => (loggerSpies[3] as ReturnType<typeof spyOn>).mock.calls
+      .filter(call => String(call[1]).includes('reply was cut off'));
+
+    it('stores the complete blocks and reports the lost tail when finish_reason is length', async () => {
+      const session = createMockSession({ lastFinishReason: 'length' } as Partial<ActiveSession>);
+      const result = await processAgentResponse(cut, session, mockDbManager, mockSessionManager, mockWorker, 0, null, 'TestAgent');
+      expect(result).not.toBeNull();
+      expect(mockStoreObservations).toHaveBeenCalled();
+      const errors = cutOffErrors();
+      expect(errors).toHaveLength(1);
+      expect(errors[0][2]).toMatchObject({ finishReason: 'length', completeObservations: 1, hasUnfinishedObservationBlock: true });
+    });
+
+    it('reports an unclosed block even when the provider gives no finish reason', async () => {
+      const session = createMockSession();
+      await processAgentResponse(cut, session, mockDbManager, mockSessionManager, mockWorker, 0, null, 'TestAgent');
+      expect(cutOffErrors()).toHaveLength(1);
+    });
+
+    it('stays quiet for a whole reply that stopped normally', async () => {
+      const session = createMockSession({ lastFinishReason: 'stop' } as Partial<ActiveSession>);
+      await processAgentResponse(complete, session, mockDbManager, mockSessionManager, mockWorker, 0, null, 'TestAgent');
+      expect(cutOffErrors()).toHaveLength(0);
+    });
+
+    it('stays quiet for a whole reply whose content mentions an <observation> tag', async () => {
+      const aboutXml = '<observation><type>discovery</type><title>Prompt format</title>'
+        + '<narrative><![CDATA[Use <observation> for each result]]> and close it.</narrative></observation>';
+      const session = createMockSession({ lastFinishReason: 'stop' } as Partial<ActiveSession>);
+      await processAgentResponse(aboutXml, session, mockDbManager, mockSessionManager, mockWorker, 0, null, 'TestAgent');
+      expect(mockStoreObservations).toHaveBeenCalled();
+      expect(cutOffErrors()).toHaveLength(0);
+    });
+  });
+
+  it('classifies output-cap finish reasons and finds an unfinished observation block', () => {
+    expect(isOutputCapFinishReason('length')).toBe(true);
+    expect(isOutputCapFinishReason('MAX_TOKENS')).toBe(true);
+    expect(isOutputCapFinishReason('stop')).toBe(false);
+    expect(isOutputCapFinishReason(null)).toBe(false);
+    expect(hasUnfinishedObservationBlock('<observation>a</observation><observation>b')).toBe(true);
+    expect(hasUnfinishedObservationBlock('<observation>a</observation>')).toBe(false);
+    expect(hasUnfinishedObservationBlock('<!-- <observation>example -->')).toBe(false);
+    expect(hasUnfinishedObservationBlock('<![CDATA[<observation>example]]>')).toBe(false);
+    expect(hasUnfinishedObservationBlock('<!-- <observation>example --><observation>cut')).toBe(true);
+    expect(hasUnfinishedObservationBlock('<observation \t>a</observation\n>')).toBe(false);
+    expect(hasUnfinishedObservationBlock('<summary\n><notes>Use <observation> blocks</notes></summary >')).toBe(false);
+    expect(hasUnfinishedObservationBlock('<observation>a</observation><observation \t>cut')).toBe(true);
+    // A tag inside a stored block's content is content, not a block boundary.
+    expect(hasUnfinishedObservationBlock('<observation><![CDATA[<observation>]]></observation>')).toBe(false);
+    expect(hasUnfinishedObservationBlock('<observation>say "<observation>" twice: <observation></observation>')).toBe(false);
+    expect(hasUnfinishedObservationBlock('<observation>a</observation><observation>cut <![CDATA[<observation>')).toBe(true);
+    // A whole summary, or a skip reason, that mentions the tag is not a cut-off observation.
+    expect(hasUnfinishedObservationBlock('<summary><learned>Each result needs an <observation> block</learned></summary>')).toBe(false);
+    expect(hasUnfinishedObservationBlock('<skip_summary reason="no <observation> worth storing" />')).toBe(false);
+  });
+
   it('does not report a successful observer store when no memory rows were written', async () => {
     const store = new SessionStore(':memory:');
     const sessionDbId = store.createSDKSession('empty-store-session', 'test-project', 'prompt');
@@ -282,6 +345,43 @@ describe('ResponseProcessor', () => {
       expect(readObserverHealth()?.consecutiveFailures).toBe(0);
       expect(readObserverHealth()?.lastSuccessAt).not.toBeNull();
       expect(getQuotaCooldown('claude')).toBeNull();
+    } finally {
+      store.close();
+    }
+  });
+
+  it('passes claimed tool identities into the observation commit', async () => {
+    claimedMessages = [{
+      type: 'observation', tool_name: 'Bash', toolUseId: 'toolu_claimed_1',
+    }];
+    await processAgentResponse(
+      '<observation><type>discovery</type><title>Stored</title><narrative>Result</narrative></observation>',
+      createMockSession({ platformSource: 'codex' }),
+      mockDbManager, mockSessionManager, mockWorker, 100, null, 'TestAgent',
+    );
+    expect(mockStoreObservations).toHaveBeenCalledTimes(1);
+    expect(mockStoreObservations.mock.calls[0][8]).toMatchObject({
+      committedToolUses: {
+        platformSource: 'codex', contentSessionId: 'content-session-123',
+        toolUseIds: ['toolu_claimed_1'],
+      },
+    });
+  });
+
+  it('commits a real claimed tool identity with its stored observation', async () => {
+    const store = new SessionStore(':memory:');
+    const sessionDbId = store.createSDKSession('content-session-123', 'test-project', 'prompt', undefined, 'codex');
+    store.ensureMemorySessionIdRegistered(sessionDbId, 'memory-session-456');
+    mockDbManager = { ...mockDbManager, getSessionStore: () => store } as unknown as DatabaseManager;
+    claimedMessages = [{ type: 'observation', tool_name: 'Bash', toolUseId: 'toolu_real_1' }];
+    try {
+      await processAgentResponse(
+        '<observation><type>discovery</type><title>Stored</title><narrative>Result</narrative></observation>',
+        createMockSession({ sessionDbId, platformSource: 'codex' }),
+        mockDbManager, mockSessionManager, mockWorker, 100, null, 'TestAgent',
+      );
+      expect(store.hasCommittedToolUse('codex', 'content-session-123', 'toolu_real_1')).toBe(true);
+      expect(store.hasCommittedToolUse('claude', 'content-session-123', 'toolu_real_1')).toBe(false);
     } finally {
       store.close();
     }
@@ -1703,6 +1803,46 @@ describe('ResponseProcessor', () => {
       expect(mockStoreObservations).not.toHaveBeenCalled();
       expect(session.lastSummaryStored).toBe(false);
       expect(session.earliestPendingTimestamp).toBeNull();
+    });
+
+    it('commits a skip marker before confirming claimed work without a memory session id', async () => {
+      const store = new SessionStore(':memory:');
+      const sessionDbId = store.createSDKSession('content-session-123', 'test-project', 'prompt', undefined, 'claude');
+      const { confirmClaimedMessages } = sessionManagerWithSpies();
+      mockSessionManager = {
+        ...mockSessionManager,
+        getClaimedMessages: mock(() => [{ type: 'observation', toolUseId: 'toolu_skip_1' }]),
+      } as unknown as SessionManager;
+      mockDbManager = { ...mockDbManager, getSessionStore: () => store } as unknown as DatabaseManager;
+      try {
+        await processAgentResponse('<skip_summary reason="noise" />',
+          createMockSession({ sessionDbId, memorySessionId: null }),
+          mockDbManager, mockSessionManager, mockWorker, 0, null, 'TestAgent');
+        expect(store.hasCommittedToolUse('claude', 'content-session-123', 'toolu_skip_1')).toBe(true);
+        expect(confirmClaimedMessages).toHaveBeenCalledWith(sessionDbId, 'skipped');
+      } finally {
+        store.close();
+      }
+    });
+
+    it('commits a skip marker for a cut-off skip reply without a memory session id', async () => {
+      const store = new SessionStore(':memory:');
+      const sessionDbId = store.createSDKSession('content-session-123', 'test-project', 'prompt', undefined, 'claude');
+      const { confirmClaimedMessages } = sessionManagerWithSpies();
+      mockSessionManager = {
+        ...mockSessionManager,
+        getClaimedMessages: mock(() => [{ type: 'observation', toolUseId: 'toolu_skip_cut_1' }]),
+      } as unknown as SessionManager;
+      mockDbManager = { ...mockDbManager, getSessionStore: () => store } as unknown as DatabaseManager;
+      try {
+        await processAgentResponse('<skip_summary reason="noise" />\n<observation><type>change</type><title>Unfinished',
+          createMockSession({ sessionDbId, memorySessionId: null, lastFinishReason: 'length' } as Partial<ActiveSession>),
+          mockDbManager, mockSessionManager, mockWorker, 0, null, 'TestAgent');
+        expect(store.hasCommittedToolUse('claude', 'content-session-123', 'toolu_skip_cut_1')).toBe(true);
+        expect(confirmClaimedMessages).toHaveBeenCalledWith(sessionDbId, 'skipped');
+      } finally {
+        store.close();
+      }
     });
 
     it('still defers an observation until the id arrives', async () => {

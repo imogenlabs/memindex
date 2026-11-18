@@ -170,4 +170,29 @@ describe('ingestObservation dual-write to tool_uses', () => {
     expect(result.ok).toBe(true);
     expect(queued).toHaveLength(1);
   });
+
+  it('skips a late raw write when DELETE commits after a stale post-capture check', async () => {
+    const originalCheck = store!.isSessionDeleted.bind(store);
+    let checks = 0;
+    store!.isSessionDeleted = (contentSessionId, platform, memorySessionId) => {
+      checks++;
+      const deleted = originalCheck(contentSessionId, platform, memorySessionId);
+      if (checks === 2) {
+        const row = store!.db.prepare('SELECT id, memory_session_id FROM sdk_sessions WHERE content_session_id = ?')
+          .get(contentSessionId) as { id: number; memory_session_id: string };
+        store!.db.transaction(() => {
+          store!.db.prepare(`INSERT INTO deleted_sessions (content_session_id, platform_source, memory_session_id, project, deleted_at_epoch, reason) VALUES (?, ?, ?, 'project', 1, 'user')`).run(contentSessionId, platform!, row.memory_session_id);
+          store!.db.prepare('DELETE FROM sdk_sessions WHERE id = ?').run(row.id);
+        }).immediate();
+        return false; // Simulate the preflight result observed before DELETE.
+      }
+      return deleted;
+    };
+
+    const result = await ingestObservation(payload({ toolUseId: 'toolu_late_01' }));
+    expect(checks).toBeGreaterThanOrEqual(2);
+    expect(result).toEqual({ ok: true, status: 'skipped', reason: 'session_deleted' });
+    expect(store!.queryToolUses({ contentSessionId: 'content-session-1' })).toHaveLength(0);
+    expect(queued).toHaveLength(0);
+  });
 });

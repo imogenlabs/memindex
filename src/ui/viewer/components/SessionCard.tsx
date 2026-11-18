@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { SessionCatalogEntry } from '../types';
 import { formatDate } from '../utils/formatters';
 import { SessionCardMenu } from './SessionCardMenu';
@@ -12,6 +12,7 @@ interface SessionCardProps {
 
 export function SessionCard({ session, onOpen, onDelete }: SessionCardProps) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const menuTriggerRef = useRef<HTMLButtonElement>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const name = session.custom_title || session.project;
@@ -54,12 +55,14 @@ export function SessionCard({ session, onOpen, onDelete }: SessionCardProps) {
         <div className="session-card-actions">
           <span className="session-card-count">{memoriesLabel}</span>
           <button
+            ref={menuTriggerRef}
             className="session-card-menu-trigger"
             disabled={isDeleting}
             onClick={e => {
               e.stopPropagation();
               setMenuOpen(prev => !prev);
             }}
+            aria-expanded={menuOpen}
             aria-label="Session actions"
             title="Session actions"
           >
@@ -71,6 +74,7 @@ export function SessionCard({ session, onOpen, onDelete }: SessionCardProps) {
           </button>
           {menuOpen && (
             <SessionCardMenu
+              triggerRef={menuTriggerRef}
               onClose={() => setMenuOpen(false)}
               onOpen={onOpen}
               onDelete={handleDelete}

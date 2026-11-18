@@ -3,6 +3,7 @@ import { spoolHookEvent } from '../spool-hook-event.js';
 import { logger } from '../../utils/logger.js';
 import { HOOK_EXIT_CODES } from '../../shared/hook-constants.js';
 import { normalizePlatformSource } from '../../shared/platform-source.js';
+import { shouldTrackProject } from '../../shared/should-track-project.js';
 import { resolveRuntimeContext } from '../../services/hooks/runtime-selector.js';
 import { archiveBottleOnClear } from './endless-mode.js';
 
@@ -17,6 +18,12 @@ export const sessionEndHandler: EventHandler = {
 
     if (input.platform === 'claude-code' && input.reason === 'clear') {
       archiveBottleOnClear(sessionId);
+    }
+
+    // Session-init never registers an untracked session (observer, plugin cache,
+    // excluded project), so its SessionEnd would sit in the spool until it expired.
+    if (!shouldTrackProject(input.cwd ?? '')) {
+      return { continue: true, suppressOutput: true, exitCode: HOOK_EXIT_CODES.SUCCESS };
     }
 
     const platformSource = normalizePlatformSource(input.platform);

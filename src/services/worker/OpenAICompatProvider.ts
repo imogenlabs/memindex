@@ -436,7 +436,7 @@ export class OpenAICompatProvider extends OpenAICompatibleProvider<OpenAICompatC
       ...retryPolicyForPool(poolSize),
     });
 
-    const data = await resendOnceIfCutOff(await send(), send, label);
+    const data = await resendOnceIfCutOff(await send(), send, label, signal);
 
     const choice = data.choices?.[0];
     const content = stripLeadingThinkBlock(assistantText(choice?.message?.content));

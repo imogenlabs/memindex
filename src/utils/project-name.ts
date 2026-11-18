@@ -13,8 +13,8 @@ const CLAUDE_PROJECT_DIR_ENV = 'CLAUDE_PROJECT_DIR';
 const UNKNOWN_PROJECT_NAME = 'unknown-project';
 
 export function resolveHookProjectPath(cwd: string | null | undefined): string | null {
-  const claudeProjectDir = process.env[CLAUDE_PROJECT_DIR_ENV]?.trim();
-  if (claudeProjectDir) {
+  const claudeProjectDir = process.env[CLAUDE_PROJECT_DIR_ENV];
+  if (claudeProjectDir?.trim()) {
     return claudeProjectDir;
   }
   if (!cwd || cwd.trim() === '') {
@@ -24,7 +24,7 @@ export function resolveHookProjectPath(cwd: string | null | undefined): string |
 }
 
 function findGitRepoRoot(dir: string): string | null {
-  return repoRootFromGit(dir, gitRunSync(dir, ['rev-parse', '--show-toplevel']));
+  return repoRootFromGit(dir, gitRunSync(dir, ['rev-parse', '--show-toplevel'], undefined, true));
 }
 
 const GIT_ROOT_CACHE_TTL_MS = 30_000;
@@ -37,7 +37,7 @@ async function findGitRepoRootAsync(dir: string): Promise<string | null> {
   if (cached && now - cached.at < GIT_ROOT_CACHE_TTL_MS) return (await cached.answer).root;
 
   if (gitRootCache.size >= GIT_ROOT_CACHE_MAX_ENTRIES) gitRootCache.clear();
-  const answer = gitRun(dir, ['rev-parse', '--show-toplevel']).then(result => ({
+  const answer = gitRun(dir, ['rev-parse', '--show-toplevel'], undefined, true).then(result => ({
     root: repoRootFromGit(dir, result),
     kept: !isGitTimeout(result),
   }));
@@ -68,7 +68,7 @@ function realpathOrSelf(dir: string): string {
 
 function isWithin(child: string, parent: string): boolean {
   const relative = path.relative(parent, child);
-  return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
+  return relative === '' || (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
 }
 
 function markerWalkStops(): string[] {
@@ -264,7 +264,7 @@ export function buildWorktreeProjectKey(parentProjectName: string, worktreeName:
 function submoduleLeaf(info: WorktreeInfo, repoRoot: string): string | null {
   if (!info.isSubmodule || !info.parentRepoPath) return null;
   const relative = path.relative(info.parentRepoPath, repoRoot);
-  if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) return null;
+  if (!relative || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) return null;
   return relative.split(path.sep).join('/');
 }
 
@@ -272,11 +272,18 @@ export function getProjectContext(
   cwd: string | null | undefined,
   platform: NodeJS.Platform = process.platform,
 ): ProjectContext {
-  if (!cwd || cwd.trim() === '') return emptyCwdContext(cwd, platform);
+  return getProjectContextWithRoot(cwd, platform).context;
+}
+
+export function getProjectContextWithRoot(
+  cwd: string | null | undefined,
+  platform: NodeJS.Platform = process.platform,
+): { context: ProjectContext; repoRoot: string | null } {
+  if (!cwd || cwd.trim() === '') return { context: emptyCwdContext(cwd, platform), repoRoot: null };
   const expandedCwd = expandHome(cwd, platform);
   const repoRoot = findGitRepoRoot(expandedCwd);
   const slug = repoRoot ? gitRemoteProjectSlug(repoRoot) : null;
-  return buildProjectContext(cwd, expandedCwd, repoRoot, slug);
+  return { context: buildProjectContext(cwd, expandedCwd, repoRoot, slug), repoRoot };
 }
 
 export async function getProjectContextAsync(
@@ -343,8 +350,14 @@ function getPathProjectContext(cwd: string, expandedCwd: string, repoRoot: strin
     let primary: string;
     let legacyKeys: string[];
     if (worktreeInfo.isSubmodule) {
-      primary = `${parent}/${submoduleLeaf(worktreeInfo, checkoutRoot) ?? cwdProjectName}`;
+      const leaf = submoduleLeaf(worktreeInfo, checkoutRoot);
+      primary = `${parent}/${leaf ?? cwdProjectName}`;
       legacyKeys = cwdProjectName !== parent ? [cwdProjectName] : [];
+      // The former raw '..' prefix check collapsed these nested paths to
+      // the basename. Keep that shared historical key readable.
+      if (leaf?.startsWith('..') && leaf !== cwdProjectName) {
+        legacyKeys.push(`${parent}/${cwdProjectName}`);
+      }
     } else {
       primary = buildWorktreeProjectKey(parent, cwdProjectName);
       legacyKeys = primary === parent ? [`${parent}/${cwdProjectName}`] : [];

@@ -28,7 +28,7 @@ const workStateFieldsSchema = z.custom<WorkStateFields>(value =>
 ).transform(fields => ({ ...fields }));
 
 const workStateWriteSchema = z.object({
-  cwd: z.string().trim().min(1),
+  cwd: z.string().refine(value => value.trim().length > 0, 'cwd is required'),
   list: z.string().trim().min(1).max(200),
   fields: workStateFieldsSchema
     .refine(fields => Object.keys(fields).length > 0, 'fields must set at least one key')
@@ -45,7 +45,8 @@ export class WorkStateRoutes extends BaseRouteHandler {
 
   setupRoutes(app: express.Application): void {
     app.post('/api/work-state/entries', validateBody(workStateWriteSchema), this.handleWrite.bind(this));
-    app.get('/api/work-state', this.handleRead.bind(this));
+    app.get('/api/work-state', this.handleRead());
+    app.get('/api/work-state/export', this.handleRead(true));
   }
 
   private handleWrite = this.wrapHandler(async (req: Request, res: Response): Promise<void> => {
@@ -75,9 +76,9 @@ export class WorkStateRoutes extends BaseRouteHandler {
       : `${saved} Nothing in it is open now.`);
   });
 
-  private handleRead = this.wrapHandler(async (req: Request, res: Response): Promise<void> => {
-    const cwd = typeof req.query.cwd === 'string' ? req.query.cwd.trim() : '';
-    if (!cwd) {
+  private handleRead = (exportHistory = false) => this.wrapHandler(async (req: Request, res: Response): Promise<void> => {
+    const cwd = typeof req.query.cwd === 'string' ? req.query.cwd : '';
+    if (!cwd.trim()) {
       this.badRequest(res, 'cwd is required');
       return;
     }
@@ -91,6 +92,14 @@ export class WorkStateRoutes extends BaseRouteHandler {
 
     const checkout = await getProjectContextAsync(cwd);
     const entries = this.dbManager.getSessionStore().getWorkStateEntries(checkout.allProjects, list);
+    // Export the ordered patches, including closures and cleared fields, rather
+    // than the presentation text that an MCP client may have to shorten.
+    if (exportHistory) {
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Content-Disposition', 'attachment; filename="work-state.json"');
+      res.json({ version: 1, project: checkout.primary, projects: checkout.allProjects, list: list ?? null, entries });
+      return;
+    }
     const lines = renderWorkStateLines(entries, Date.now(), includeClosed);
 
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');

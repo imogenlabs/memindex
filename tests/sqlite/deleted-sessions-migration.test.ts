@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'bun:test';
 import { Database } from 'bun:sqlite';
+import { LATEST_SCHEMA_VERSION } from '../../src/services/sqlite/connection.js';
 import { SessionStore } from '../../src/services/sqlite/SessionStore.js';
+import { LATEST_SCHEMA_VERSION } from '../../src/services/sqlite/connection.js';
 
 for (const release of ['1.6.0', '1.7.0']) {
   describe(`session tombstones upgrading the ${release} session schema`, () => {
@@ -30,7 +32,7 @@ for (const release of ['1.6.0', '1.7.0']) {
         const store = new SessionStore(db);
         expect(db.query('SELECT * FROM sdk_sessions').all()).toEqual(before);
         expect(db.query('SELECT * FROM deleted_sessions').all()).toEqual([]);
-        expect(db.query('PRAGMA user_version').get()).toEqual({ user_version: 69 });
+        expect(db.query('PRAGMA user_version').get()).toEqual({ user_version: LATEST_SCHEMA_VERSION });
         db.prepare(`INSERT INTO deleted_sessions (content_session_id, platform_source, project, deleted_at_epoch, reason)
           VALUES ('deleted-content', 'claude', 'legacy-project', 1794614400000, 'user')`).run();
         new SessionStore(db);

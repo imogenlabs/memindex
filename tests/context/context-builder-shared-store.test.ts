@@ -40,7 +40,9 @@ const serverRuntime = () => ({
 }) as never;
 
 const config = (totalObservationCount: number, sessionCount = 10) =>
-  ({ totalObservationCount, sessionCount } as never);
+  ({ totalObservationCount, sessionCount,
+    observationTypes: new Set(['bugfix']), observationConcepts: new Set(['how-it-works']),
+  });
 
 const rowsRequest = (overrides: Record<string, unknown> = {}) => ({
   config: config(20),
@@ -57,7 +59,11 @@ function observationRow(index: number, extra: Record<string, unknown> = {}) {
     serverSessionId: 'server-session-1',
     kind: 'bugfix',
     content: `Observation ${index} body`,
-    metadata: { title: `Observation ${index}`, narrative: 'n'.repeat(400), project: 'demo' },
+    // Carries a mode concept: a store that honors the filters it was sent
+    // (#5623) only returns rows passing them, and the client enforces them
+    // again on what it receives (#5972) -- a concept-less row is one the
+    // store would never have answered with under this file's config.
+    metadata: { title: `Observation ${index}`, narrative: 'n'.repeat(400), project: 'demo', concepts: ['how-it-works'] },
     createdAtEpoch: 1_760_000_000_000 - index * 60_000,
     ...extra,
   };
@@ -128,10 +134,10 @@ describe('the shared store as a row source', () => {
 
   it('asks the store to leave subagent rows out exactly when MEMINDEX_CONTEXT_MAIN_AGENT_ONLY is on', async () => {
     await fetchServerContextRows(serverRuntime(), rowsRequest({
-      config: { totalObservationCount: 20, sessionCount: 10, mainAgentOnly: true },
+      config: { ...config(20), mainAgentOnly: true },
     }));
     await fetchServerContextRows(serverRuntime(), rowsRequest({
-      config: { totalObservationCount: 20, sessionCount: 10, mainAgentOnly: false },
+      config: { ...config(20), mainAgentOnly: false },
     }));
     expect(contextCalls.map(call => call.excludeSubagents)).toEqual([true, false]);
   });

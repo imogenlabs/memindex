@@ -19,6 +19,8 @@ const {
   isPidFileRecent,
   touchPidFile,
   spawnDaemon,
+  spawnDetachedWorkerDaemon,
+  getLastWorkerDaemonLaunchError,
   probeWorkerBootFailure,
   shouldRetryWorkerBootProbe,
   buildDetachedWorkerDaemonSpawn,
@@ -921,5 +923,16 @@ describe('ProcessManager', () => {
       expect(isDaemon).toBe(false);
 
     });
+  });
+});
+
+describe('spawnDetachedWorkerDaemon launch error', () => {
+  it('records a missing native runtime without launching a worker', async () => {
+    const missingRuntime = path.join(TEST_DATA_DIR, 'no-runtime');
+    expect(spawnDetachedWorkerDaemon(missingRuntime, 'worker-service.cjs', {}, 'win32')).toBeUndefined();
+    expect(getLastWorkerDaemonLaunchError()).toContain(missingRuntime);
+    // spawn emits the detailed OS failure on the following event-loop turn.
+    await new Promise(resolve => setImmediate(resolve));
+    expect(getLastWorkerDaemonLaunchError()).toContain('ENOENT');
   });
 });

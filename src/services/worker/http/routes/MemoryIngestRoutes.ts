@@ -1,7 +1,7 @@
+import { logChromaWriteFailure } from '../../search/errors.js';
 import express, { Request, Response } from 'express';
 import { BaseRouteHandler } from '../BaseRouteHandler.js';
 import { DatabaseManager } from '../../DatabaseManager.js';
-import '../../../sqlite/manual-session.js';
 import {
   ingestMemorySource,
   claudeProjectsDir,
@@ -10,7 +10,7 @@ import {
   type MemoryIngestReport,
   type MemoryObservationToStore,
 } from '../../../memory/ingest.js';
-import { computeObservationContentHash } from '../../../sqlite/observations/store.js';
+import { computeObservationContentHash, computeObservationDetailsHash, type ObservationDetails } from '../../../sqlite/observations/store.js';
 import { logger } from '../../../../utils/logger.js';
 
 export class MemoryIngestRoutes extends BaseRouteHandler {
@@ -42,9 +42,13 @@ export class MemoryIngestRoutes extends BaseRouteHandler {
         };
 
         const contentHash = computeObservationContentHash(memorySessionId, observation.title, observation.narrative);
-        const existing = sessionStore.db
-          .prepare('SELECT id FROM observations WHERE memory_session_id = ? AND content_hash = ? LIMIT 1')
-          .get(memorySessionId, contentHash) as { id: number } | undefined;
+        const detailsHash = computeObservationDetailsHash(contentHash, observation);
+        const existing = (sessionStore.db
+          .prepare(`SELECT id, type, subtitle, facts, concepts FROM observations
+            WHERE memory_session_id = ? AND content_hash IN (?, ?)
+            ORDER BY content_hash = ? DESC`)
+          .all(memorySessionId, contentHash, detailsHash, detailsHash) as Array<ObservationDetails & { id: number }>)
+          .find(row => computeObservationDetailsHash(contentHash, row) === detailsHash);
         if (existing) return { id: existing.id, deduped: true };
 
         const result = sessionStore.storeObservation(
@@ -62,7 +66,7 @@ export class MemoryIngestRoutes extends BaseRouteHandler {
           chromaSync
             .syncObservation(result.id, memorySessionId, obs.project, observation, 0, result.createdAtEpoch)
             .catch((err: unknown) => {
-              logger.error('CHROMA', 'memory-ingest Chroma sync failed', { id: result.id }, err as Error);
+              logChromaWriteFailure('CHROMA', 'memory-ingest Chroma sync failed', { id: result.id }, err);
             });
         }
 

@@ -40,12 +40,6 @@ function mcpStartupCommandFrom(relativePath: string): string {
   return parsed.mcpServers['mcp-search'].args[1];
 }
 
-function claudePathPreludeFrom(command: string): string {
-  const marker = '; _C=';
-  const end = command.indexOf(marker);
-  expect(end).toBeGreaterThan(0);
-  return command.slice(0, end + 1);
-}
 
 function posixPath(p: string): string {
   return p.replace(/\\/g, '/');
@@ -65,7 +59,7 @@ function normalizeShellPath(p: string): string {
 function expectResolvedPath(stdout: string, expectedRoot: string): void {
   const match = stdout.match(/RESOLVED=(.+)/);
   expect(match).not.toBeNull();
-  expect(normalizeShellPath(match![1].trim())).toBe(normalizeShellPath(expectedRoot));
+  expect(realpathSync(match![1].trim())).toBe(realpathSync(expectedRoot));
 }
 
 function bashExecutable(): string {
@@ -82,7 +76,7 @@ function installFakeNvmNode(home: string, version: string): string {
   const nodeBin = path.join(home, '.nvm', 'versions', 'node', `v${version}`, 'bin');
   mkdirSync(nodeBin, { recursive: true });
   const nodePath = path.join(nodeBin, 'node');
-  writeFileSync(nodePath, '#!/bin/sh\necho "fake-node"\n');
+  writeFileSync(nodePath, '#!/bin/sh\nprintf "NODE=%s\\nPATH=%s\\n" "$0" "$PATH"\n');
   chmodSync(nodePath, 0o755);
   return nodeBin;
 }
@@ -275,11 +269,11 @@ describe('Plugin Distribution - Qoder', () => {
       path.join(projectRoot, 'plugin/scripts/qoder-hook-launcher.cjs'),
       'utf-8',
     );
-    expect(launcher).toContain("'hook',\n    'codex'");
+    expect(launcher).toMatch(/["']hook["'],\s*["']codex["']/);
     expect(launcher.indexOf("version-check.js")).toBeLessThan(
       launcher.indexOf("bun-runner.js"),
     );
-    expect(launcher).toContain("event === 'context'");
+    expect(launcher).toMatch(/event === ["']context["']/);
   });
 
   it('gives first-session dependency setup enough time to complete', () => {
@@ -291,6 +285,14 @@ describe('Plugin Distribution - Qoder', () => {
 });
 
 describe('Plugin Distribution - Codex Marketplace', () => {
+  it('injects memory for every Codex context source, including forked threads', () => {
+    const entries = readJson('plugin/hooks/codex-hooks.json').hooks.SessionStart;
+    expect(entries).toHaveLength(1);
+    for (const source of ['startup', 'resume', 'clear', 'compact', 'fork']) {
+      expect(entries[0].matcher.split('|')).toContain(source);
+    }
+  });
+
   it('points Codex at the bundled plugin root', () => {
     const marketplacePath = path.join(projectRoot, '.agents/plugins/marketplace.json');
     const marketplace = JSON.parse(readFileSync(marketplacePath, 'utf-8'));
@@ -310,6 +312,19 @@ describe('Plugin Distribution - Codex Marketplace', () => {
     expect(matchers).toHaveLength(1);
     for (const source of ['startup', 'resume', 'clear', 'compact']) {
       expect(matchers[0].split('|')).toContain(source);
+    }
+  });
+
+  it('bounds the synchronous Codex observation hook to a short fail-open wait', () => {
+    const codexHooks = readJson('plugin/hooks/codex-hooks.json');
+    const observation = codexHooks.hooks.PostToolUse[0].hooks[0];
+
+    expect(observation.command).toContain('hook codex observation');
+    expect(observation.timeout).toBe(5);
+    expect(observation).not.toHaveProperty('async');
+
+    for (const event of ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'Stop', 'PostCompact']) {
+      expect(codexHooks.hooks[event][0].hooks[0]).not.toHaveProperty('async');
     }
   });
 
@@ -693,9 +708,10 @@ const codexHook = (tail: string[]) => buildShellCommand({
   trailingCommand: ccTrailing(...tail), notFoundMessage: 'memindex: plugin scripts not found',
   extraEnv: { MEMINDEX_CODEX_HOOK: '1' },
 });
-const codexHookPair = (tail: string[]) => ({
+const codexHookPair = (tail: string[], entryOptions: Record<string, unknown> = {}) => ({
   command: codexHook(tail),
   commandWindows: buildCodexWindowsCommand(tail),
+  ...entryOptions,
 });
 
 const SESSION_INIT_HOOK_TIMEOUT_SECONDS = 15;
@@ -731,7 +747,10 @@ const RULE_A_EXPECTATIONS: Record<string, Record<string, RuleAExpectation>> = {
     'SessionStart.0.0': codexHookPair(['hook', 'codex', 'context']),
     'UserPromptSubmit.0.0': codexHookPair(['hook', 'codex', 'session-init']),
     'PreToolUse.0.0': codexHookPair(['hook', 'codex', 'file-context']),
-    'PostToolUse.0.0': codexHookPair(['hook', 'codex', 'observation']),
+    'PostToolUse.0.0': codexHookPair(
+      ['hook', 'codex', 'observation'],
+      { timeout: 5 },
+    ),
     'Stop.0.0': codexHookPair(['hook', 'codex', 'summarize']),
     'PostCompact.0.0': codexHookPair(['hook', 'codex', 'post-compact']),
   },
@@ -766,6 +785,9 @@ describe('Spawn-Contract Templating - Rule A generator parity', () => {
         expect(entry?.command ?? null).toBe(expectedCommand);
         if (typeof expected !== 'string' && expected.commandWindows !== undefined) {
           expect(entry?.commandWindows ?? null).toBe(expected.commandWindows);
+        }
+        if (typeof expected !== 'string' && expected.timeout !== undefined) {
+          expect(entry?.timeout ?? null).toBe(expected.timeout);
         }
       });
     }
@@ -810,10 +832,12 @@ describe('Spawn-Contract Templating - Rule A generator parity', () => {
 });
 
 describe('Spawn-Contract Templating - Rule A shell resolution matrix', () => {
-  function instrument(command: string): string {
-    const cut = command.indexOf('[ -n "$_P" ]');
-    const resolution = cut >= 0 ? command.slice(0, cut) : command;
-    return `${resolution} echo "RESOLVED=$_P"`;
+  function writeProbeScripts(root: string): void {
+    mkdirSync(path.join(root, 'scripts'), { recursive: true });
+    for (const file of ['version-check.js', 'bun-runner.js', 'worker-service.cjs', 'hook-runner.cjs']) {
+      writeFileSync(path.join(root, 'scripts', file),
+        "console.log('RESOLVED=' + require('path').dirname(__dirname));\n");
+    }
   }
 
   const claudeCommands = () => {
@@ -825,14 +849,10 @@ describe('Spawn-Contract Templating - Rule A shell resolution matrix', () => {
 
   it('resolves _P from CLAUDE_PLUGIN_ROOT when the env var points at a valid root', () => {
     const root = mkdtempSync(path.join(tmpdir(), 'cm-root-'));
-    mkdirSync(path.join(root, 'scripts'), { recursive: true });
-    writeFileSync(path.join(root, 'scripts', 'version-check.js'), '');
-    writeFileSync(path.join(root, 'scripts', 'bun-runner.js'), '');
-    writeFileSync(path.join(root, 'scripts', 'worker-service.cjs'), '');
-    writeFileSync(path.join(root, 'scripts', 'hook-runner.cjs'), '');
+    writeProbeScripts(root);
     try {
       for (const { command } of claudeCommands()) {
-        const { stdout } = shellEval(instrument(command), {
+        const { stdout } = shellEval(command, {
           CLAUDE_PLUGIN_ROOT: root,
           HOME: mkdtempSync(path.join(tmpdir(), 'cm-home-')),
         });
@@ -850,9 +870,7 @@ describe('Spawn-Contract Templating - Rule A shell resolution matrix', () => {
     const cacheScanMarker = path.join(home, 'cache-scan-ran');
     mkdirSync(path.join(root, 'scripts'), { recursive: true });
     mkdirSync(path.join(root, 'node_modules', 'zod'), { recursive: true });
-    for (const file of ['version-check.js', 'bun-runner.js', 'worker-service.cjs', 'hook-runner.cjs']) {
-      writeFileSync(path.join(root, 'scripts', file), '');
-    }
+    writeProbeScripts(root);
     writeFileSync(
       path.join(shimBin, 'sort'),
       '#!/bin/sh\n[ "$1" = "-r" ] && printf touched > "$CACHE_SCAN_MARKER"\ncat\n',
@@ -867,7 +885,7 @@ describe('Spawn-Contract Templating - Rule A shell resolution matrix', () => {
     try {
       for (const { dottedPath, command } of [...claudeCommands(), ...codexCommands]) {
         rmSync(cacheScanMarker, { force: true });
-        const { status, stdout } = shellEval(instrument(command), {
+        const { status, stdout } = shellEval(command, {
           CLAUDE_PLUGIN_ROOT: root,
           HOME: home,
           CACHE_SCAN_MARKER: posixPath(cacheScanMarker),
@@ -882,7 +900,7 @@ describe('Spawn-Contract Templating - Rule A shell resolution matrix', () => {
       const [{ command: sessionStartCommand }] = claudeCommands().filter(
         ({ dottedPath }) => dottedPath === 'SessionStart.1.0',
       );
-      shellEval(instrument(sessionStartCommand), {
+      shellEval(sessionStartCommand, {
         CLAUDE_PLUGIN_ROOT: path.join(home, 'not-a-plugin-root'),
         HOME: home,
         CACHE_SCAN_MARKER: posixPath(cacheScanMarker),
@@ -899,14 +917,10 @@ describe('Spawn-Contract Templating - Rule A shell resolution matrix', () => {
   it('resolves _P from the cache directory when CLAUDE_PLUGIN_ROOT is unset', () => {
     const home = mkdtempSync(path.join(tmpdir(), 'cm-home-'));
     const cacheRoot = path.join(home, '.claude', 'plugins','cache','memindex','memindex', '99.0.0');
-    mkdirSync(path.join(cacheRoot, 'scripts'), { recursive: true });
-    writeFileSync(path.join(cacheRoot, 'scripts', 'version-check.js'), '');
-    writeFileSync(path.join(cacheRoot, 'scripts', 'bun-runner.js'), '');
-    writeFileSync(path.join(cacheRoot, 'scripts', 'worker-service.cjs'), '');
-    writeFileSync(path.join(cacheRoot, 'scripts', 'hook-runner.cjs'), '');
+    writeProbeScripts(cacheRoot);
     try {
       for (const { command } of claudeCommands()) {
-        const { stdout } = shellEval(instrument(command), { HOME: home });
+        const { stdout } = shellEval(command, { HOME: home });
         expectResolvedPath(stdout, cacheRoot);
       }
     } finally {
@@ -920,9 +934,7 @@ describe('Spawn-Contract Templating - Rule A shell resolution matrix', () => {
     const makeVersion = (version: string) => {
       const root = path.join(cacheBase, version);
       mkdirSync(path.join(root, 'scripts'), { recursive: true });
-      for (const file of ['version-check.js', 'bun-runner.js', 'worker-service.cjs', 'hook-runner.cjs']) {
-        writeFileSync(path.join(root, 'scripts', file), '');
-      }
+      writeProbeScripts(root);
       return root;
     };
     const oldRoot = makeVersion('13.11.0');
@@ -932,7 +944,8 @@ describe('Spawn-Contract Templating - Rule A shell resolution matrix', () => {
     utimesSync(newRoot, past, past);
     try {
       for (const { command } of claudeCommands()) {
-        const { stdout } = shellEval(instrument(command), { HOME: home });
+        const { status, stdout } = shellEval(command, { HOME: home });
+        expect(status).toBe(0);
         expectResolvedPath(stdout, newRoot);
       }
     } finally {
@@ -982,14 +995,18 @@ describe('Spawn-Contract Templating - Rule A shell resolution matrix', () => {
     const home = mkdtempSync(path.join(tmpdir(), 'cm-nvm-only-'));
     installFakeNvmNode(home, '18.20.0');
     const newestBin = installFakeNvmNode(home, '20.11.0');
-    const prelude = claudePathPreludeFrom(commandHooksFrom('plugin/hooks/hooks.json')[0]);
+    const root = path.join(home, 'plugin');
+    writeProbeScripts(root);
+    const command = hookCommandByPath(readJson('plugin/hooks/hooks.json'), 'Setup.0.0')!;
     try {
-      const { status, stdout } = shellEval(`${prelude} printf '%s' "$PATH"`, {
+      const { status, stdout } = shellEval(command, {
+        CLAUDE_PLUGIN_ROOT: root,
         HOME: home,
         PATH: '/usr/bin:/bin',
       });
       expect(status).toBe(0);
-      expect(normalizeShellPath((stdout ?? '').split(':')[0])).toBe(normalizeShellPath(newestBin));
+      expect(stdout).toContain(`NODE=${path.join(newestBin, 'node')}`);
+      expect(stdout).toContain(`PATH=${newestBin}:`);
     } finally {
       rmSync(home, { recursive: true, force: true });
     }

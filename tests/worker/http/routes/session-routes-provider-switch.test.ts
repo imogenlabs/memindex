@@ -4,11 +4,11 @@ import { logger } from '../../../../src/utils/logger.js';
 import * as realProviderDispatch from '../../../../src/services/worker/provider-dispatch.js';
 const realProviderDispatchSnapshot = { ...realProviderDispatch };
 
-const providerSelectionBox: { current: 'claude' | 'gemini' | 'openrouter' | 'codex' } = { current: 'claude' };
+const providerSelectionBox: { current: 'claude' | 'gemini' | 'openrouter' | 'codex'; fallbackFrom?: 'claude' | 'gemini' | 'openrouter' | 'codex' } = { current: 'claude' };
 
 mock.module('../../../../src/services/worker/provider-dispatch.js', () => ({
   ...realProviderDispatchSnapshot,
-  selectProviderForGenerator: () => ({ provider: providerSelectionBox.current }),
+  selectProviderForGenerator: () => ({ provider: providerSelectionBox.current, fallbackFrom: providerSelectionBox.fallbackFrom ?? null }),
   getSelectedProvider: () => providerSelectionBox.current,
 }));
 
@@ -125,6 +125,7 @@ afterAll(() => {
 describe('SessionRoutes.ensureGeneratorRunning — provider switch (#2756)', () => {
   beforeEach(() => {
     providerSelectionBox.current = 'claude';
+    providerSelectionBox.fallbackFrom = undefined;
     loggerSpies = [
       spyOn(logger, 'info').mockImplementation(() => {}),
       spyOn(logger, 'debug').mockImplementation(() => {}),
@@ -261,6 +262,61 @@ describe('SessionRoutes.ensureGeneratorRunning — provider switch (#2756)', () 
     expect(session.generatorPromise).toBe(originalGeneratorPromise);
     expect(session.currentProvider).toBe('claude');
     expect(openRouterAgent.startSession).not.toHaveBeenCalled();
+    expect(session.providerSwitchPending).toBe(true);
+    providerSelectionBox.current = 'claude';
+    await routes.ensureGeneratorRunning(sessionDbId, 'ingest');
+    expect(session.providerSwitchPending).toBe(false);
+  });
+
+  it('asks a running stand-in to switch back once its primary is selected again (#4846)', async () => {
+    const sessionDbId = 900004;
+    const session = makeFakeSession(sessionDbId);
+
+    // A Claude stand-in for openrouter, mid-session: its generator never ends.
+    const sdkAgent = { startSession: mock(() => new Promise<void>(() => {})) };
+    const geminiAgent = { startSession: mock(() => Promise.resolve()) };
+    const openRouterAgent = { startSession: mock(() => Promise.resolve()) };
+    const { routes } = makeRoutes(session, { sdkAgent, geminiAgent, openRouterAgent });
+
+    await routes.ensureGeneratorRunning(sessionDbId, 'init');
+    session.fallbackFrom = 'openrouter';
+    const originalAbortController = session.abortController;
+
+    providerSelectionBox.current = 'openrouter';
+    await routes.ensureGeneratorRunning(sessionDbId, 'ingest');
+
+    // Not aborted mid-reply: the switch waits for the next message boundary.
+    expect(session.providerSwitchPending).toBe(true);
+    expect(originalAbortController.signal.aborted).toBe(false);
+    expect(session.currentProvider).toBe('claude');
+    expect(openRouterAgent.startSession).not.toHaveBeenCalled();
+
+    // The primary failed again elsewhere; dispatch selects the stand-in again.
+    providerSelectionBox.current = 'claude';
+    await routes.ensureGeneratorRunning(sessionDbId, 'ingest');
+    expect(session.providerSwitchPending).toBe(false);
+  });
+
+  it('does not switch a running generator away from the provider dispatch routes around (its own probe)', async () => {
+    const sessionDbId = 900008;
+    const session = makeFakeSession(sessionDbId);
+    const sdkAgent = { startSession: mock(() => new Promise<void>(() => {})) };
+    const geminiAgent = { startSession: mock(() => Promise.resolve()) };
+    const openRouterAgent = { startSession: mock(() => Promise.resolve()) };
+    const { routes } = makeRoutes(session, { sdkAgent, geminiAgent, openRouterAgent });
+
+    await routes.ensureGeneratorRunning(sessionDbId, 'init');
+    expect(session.currentProvider).toBe('claude');
+
+    // The primary's probe is in flight on this generator, so dispatch sends
+    // other work to the fallback meanwhile.
+    providerSelectionBox.current = 'openrouter';
+    providerSelectionBox.fallbackFrom = 'claude';
+    await routes.ensureGeneratorRunning(sessionDbId, 'ingest');
+
+    expect(session.providerSwitchPending).toBe(false);
+    expect(session.currentProvider).toBe('claude');
+    expect(openRouterAgent.startSession).not.toHaveBeenCalled();
   });
 
   it('leaves an openrouter session\'s provider-change path unaffected (never parked, by construction)', async () => {
@@ -361,6 +417,7 @@ describe('SessionRoutes.ensureGeneratorRunning — provider switch (#2756)', () 
 describe('SessionRoutes — the parked-slot race at a quota window edge (quota fallback)', () => {
   beforeEach(() => {
     providerSelectionBox.current = 'claude';
+    providerSelectionBox.fallbackFrom = undefined;
     loggerSpies = [
       spyOn(logger, 'info').mockImplementation(() => {}),
       spyOn(logger, 'debug').mockImplementation(() => {}),

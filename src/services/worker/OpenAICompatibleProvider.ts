@@ -1,3 +1,4 @@
+import { isObserverEnabled } from '../../shared/note-writer-switches.js';
 import { assistantText } from '../../shared/assistant-text.js';
 export { assistantText } from '../../shared/assistant-text.js';
 import { createHash } from 'crypto';
@@ -216,6 +217,10 @@ export abstract class OpenAICompatibleProvider<TConfig extends { apiKey: string;
   }
 
   async startSession(session: ActiveSession, worker?: WorkerRef): Promise<void> {
+    if (!isObserverEnabled(SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH))) {
+      await this.sessionManager.clearPendingForSession(session.sessionDbId);
+      return;
+    }
     const config = this.getConfig();
     const { apiKey, model } = config;
     session.lastModelId = model;
@@ -371,7 +376,8 @@ export abstract class OpenAICompatibleProvider<TConfig extends { apiKey: string;
     const optimized = await optimizeObservationFields(
       { toolInput: message.tool_input, toolOutput: message.tool_response },
       (text, budgetChars, signal, deadlineMs) => this.compressField(
-        text, budgetChars, config, signal, deadlineMs, generationLabel(session, 'field_compression'),
+        text, budgetChars, config, AbortSignal.any([signal, session.abortController.signal]),
+        deadlineMs, generationLabel(session, 'field_compression'),
       ),
       { sessionDbId: session.sessionDbId, toolName: message.tool_name },
       fieldMaxChars,
@@ -379,6 +385,7 @@ export abstract class OpenAICompatibleProvider<TConfig extends { apiKey: string;
       session.observerContextWindowTokens,
       () => this.fieldCompressionMaxOutputTokens(),
     );
+    session.abortController.signal.throwIfAborted();
 
     const obsPrompt = buildObservationPromptParts({
       id: 0,

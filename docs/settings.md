@@ -91,9 +91,11 @@ Notes:
 
 ### 4.5 Keys that the HTTP route writes
 
-`MEMINDEX_DATA_DIR` and `MEMINDEX_WORKER_HOST` are file-only settings: edit the settings file or set the environment variable. The settings API leaves their saved values unchanged.
+`MEMINDEX_DATA_DIR`, `MEMINDEX_WORKER_HOST`, `MEMINDEX_OPENROUTER_BASE_URL`, `MEMINDEX_OPENAI_COMPAT_BASE_URL` and `MEMINDEX_OPENAI_COMPAT_PRESET` are file-only settings: edit `~/.memindex/settings.json` or set the environment variable with the same name. The settings API leaves their saved values unchanged.
 
-`MEMINDEX_MODEL`, `MEMINDEX_CONTEXT_OBSERVATIONS`, `MEMINDEX_SESSION_START_INCLUDE_ALL_SOURCES`, `MEMINDEX_WORKER_PORT`, `MEMINDEX_PROVIDER`, `MEMINDEX_PROVIDER_BY_SOURCE`, `MEMINDEX_OBSERVER_ENABLED`, `MEMINDEX_DISABLE_SUMMARY`, `MEMINDEX_CODEX_MODEL`, `MEMINDEX_CODEX_REASONING_EFFORT`, `MEMINDEX_CLAUDE_AUTH_METHOD`, `MEMINDEX_GEMINI_API_KEY`, `MEMINDEX_GEMINI_API_KEYS`, `MEMINDEX_GEMINI_MODEL`, `MEMINDEX_GEMINI_RATE_LIMITING_ENABLED`, `MEMINDEX_OPENROUTER_API_KEY`, `MEMINDEX_OPENROUTER_API_KEYS`, `MEMINDEX_OPENROUTER_BASE_URL`, `MEMINDEX_OPENROUTER_MODEL`, `MEMINDEX_OPENROUTER_SITE_URL`, `MEMINDEX_OPENROUTER_APP_NAME`, `MEMINDEX_OPENROUTER_REASONING_EFFORT`, `MEMINDEX_OPENAI_COMPAT_PRESET`, `MEMINDEX_OPENAI_COMPAT_BASE_URL`, `MEMINDEX_OPENAI_COMPAT_MODEL`, `MEMINDEX_OBSERVER_CONTEXT_WINDOW`, `MEMINDEX_OBSERVER_MAX_OUTPUT_TOKENS`, `MEMINDEX_QUOTA_FALLBACK_PROVIDER`, `MEMINDEX_QUOTA_FALLBACK_MODEL`, `MEMINDEX_LOG_LEVEL`, `MEMINDEX_PYTHON_VERSION`, `MEMINDEX_CLAUDE_CONFIG_DIR`, `MEMINDEX_OBSERVER_CLAUDE_CONFIG_DIR`, `MEMINDEX_CONTEXT_SHOW_READ_TOKENS`, `MEMINDEX_CONTEXT_SHOW_WORK_TOKENS`, `MEMINDEX_CONTEXT_SHOW_SAVINGS_AMOUNT`, `MEMINDEX_CONTEXT_SHOW_SAVINGS_PERCENT`, `MEMINDEX_CONTEXT_OBSERVATION_TYPES`, `MEMINDEX_CONTEXT_OBSERVATION_CONCEPTS`, `MEMINDEX_CONTEXT_FULL_COUNT`, `MEMINDEX_CONTEXT_FULL_FIELD`, `MEMINDEX_CONTEXT_SESSION_COUNT`, `MEMINDEX_CONTEXT_SHOW_LAST_SUMMARY`, `MEMINDEX_CONTEXT_SHOW_LAST_MESSAGE`, `MEMINDEX_CONTEXT_MAIN_AGENT_ONLY`, `MEMINDEX_BRANCH_MEMORY_ENABLED`, `MEMINDEX_SEND_BRANCH_TO_HOSTING`, `MEMINDEX_FILE_READ_GATE_ENABLED`, `MEMINDEX_ENDLESS_MODE_ENABLED`, `MEMINDEX_FOLDER_CLAUDEMD_ENABLED`.
+The viewer shows endpoint base URLs and presets read-only. These settings choose where your API keys and prompt content are sent. Saving other settings preserves them.
+
+`MEMINDEX_MODEL`, `MEMINDEX_CONTEXT_OBSERVATIONS`, `MEMINDEX_SESSION_START_INCLUDE_ALL_SOURCES`, `MEMINDEX_WORKER_PORT`, `MEMINDEX_PROVIDER`, `MEMINDEX_PROVIDER_BY_SOURCE`, `MEMINDEX_OBSERVER_ENABLED`, `MEMINDEX_DISABLE_SUMMARY`, `MEMINDEX_CODEX_MODEL`, `MEMINDEX_CODEX_REASONING_EFFORT`, `MEMINDEX_CLAUDE_AUTH_METHOD`, `MEMINDEX_GEMINI_API_KEY`, `MEMINDEX_GEMINI_API_KEYS`, `MEMINDEX_GEMINI_MODEL`, `MEMINDEX_GEMINI_RATE_LIMITING_ENABLED`, `MEMINDEX_OPENROUTER_API_KEY`, `MEMINDEX_OPENROUTER_API_KEYS`, `MEMINDEX_OPENROUTER_MODEL`, `MEMINDEX_OPENROUTER_SITE_URL`, `MEMINDEX_OPENROUTER_APP_NAME`, `MEMINDEX_OPENROUTER_REASONING_EFFORT`, `MEMINDEX_OPENAI_COMPAT_MODEL`, `MEMINDEX_OBSERVER_CONTEXT_WINDOW`, `MEMINDEX_OBSERVER_MAX_OUTPUT_TOKENS`, `MEMINDEX_QUOTA_FALLBACK_PROVIDER`, `MEMINDEX_QUOTA_FALLBACK_MODEL`, `MEMINDEX_LOG_LEVEL`, `MEMINDEX_PYTHON_VERSION`, `MEMINDEX_CLAUDE_CONFIG_DIR`, `MEMINDEX_OBSERVER_CLAUDE_CONFIG_DIR`, `MEMINDEX_CONTEXT_SHOW_READ_TOKENS`, `MEMINDEX_CONTEXT_SHOW_WORK_TOKENS`, `MEMINDEX_CONTEXT_SHOW_SAVINGS_AMOUNT`, `MEMINDEX_CONTEXT_SHOW_SAVINGS_PERCENT`, `MEMINDEX_CONTEXT_OBSERVATION_TYPES`, `MEMINDEX_CONTEXT_OBSERVATION_CONCEPTS`, `MEMINDEX_CONTEXT_FULL_COUNT`, `MEMINDEX_CONTEXT_FULL_FIELD`, `MEMINDEX_CONTEXT_SESSION_COUNT`, `MEMINDEX_CONTEXT_SHOW_LAST_SUMMARY`, `MEMINDEX_CONTEXT_SHOW_LAST_MESSAGE`, `MEMINDEX_CONTEXT_MAIN_AGENT_ONLY`, `MEMINDEX_BRANCH_MEMORY_ENABLED`, `MEMINDEX_SEND_BRANCH_TO_HOSTING`, `MEMINDEX_FILE_READ_GATE_ENABLED`, `MEMINDEX_ENDLESS_MODE_ENABLED`, `MEMINDEX_FOLDER_CLAUDEMD_ENABLED`.
 
 The route rejects a changed value with an error in these cases:
 
@@ -119,7 +121,6 @@ The route rejects a changed value with an error in these cases:
 | `MEMINDEX_OPENROUTER_REASONING_EFFORT` is not empty, `none`, `minimal`, `low`, `medium` or `high` | Rejected |
 | `MEMINDEX_CODEX_REASONING_EFFORT` is not empty, `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` or `ultra` | Rejected |
 | `MEMINDEX_OPENROUTER_SITE_URL` is not a valid URL | Rejected |
-| `MEMINDEX_OPENROUTER_BASE_URL` or `MEMINDEX_OPENAI_COMPAT_BASE_URL` is not an http or https URL | Rejected |
 | `MEMINDEX_CLAUDE_CONFIG_DIR` or `MEMINDEX_OBSERVER_CLAUDE_CONFIG_DIR` is not a string | Rejected |
 
 ## 5. Worker and network settings
@@ -170,6 +171,8 @@ The route rejects a changed value with an error in these cases:
 | `MEMINDEX_TOOL_USES_RETENTION_DAYS` | number | No | `0` | `0` keeps `tool_uses` rows forever. A positive integer deletes `tool_uses` rows older than that many days when the worker starts. Only rows linked to an existing observation are deleted. An invalid value keeps rows forever. |
 
 **Behavior of `MEMINDEX_MODE`**: the mode `code` has these observation types: `bugfix`, `feature`, `refactor`, `change`, `discovery`, `decision`, `security_alert`, `security_note`, `sensitive`. It has these concepts: `how-it-works`, `why-it-exists`, `what-changed`, `problem-solution`, `gotcha`, `pattern`, `trade-off`.
+Custom modes load from `~/.memindex/modes/`. User files cannot shadow bundled mode IDs; customize bundled `code` with a `code--<name>` override. `MEMINDEX_MODES_DIR` is an explicit development override. After inheritance, every mode must provide valid types, concepts and complete prompts. Invalid content is rejected with its path and invalid keys. Missing modes fall back to validated bundled `code`.
+
 **Behavior of `MEMINDEX_SKILLS_DISABLED`**: set `"MEMINDEX_SKILLS_DISABLED": "weekly-digests,timeline-report"` in the settings file, then run `npx memindex repair` to apply the choice to an existing installation. Install and update apply the saved list too. To restore a skill, remove its name from the list and run repair again. An empty list installs every bundled skill. User-created skills with other names stay untouched; if a disabled skill was edited locally, move that copy before running repair. This setting does not turn off hooks or memory capture. Restart your agent session to refresh its skill list.
 **Side effects**: the retention purge deletes rows from the database file.
 
@@ -239,7 +242,7 @@ Sign in to Codex with `codex login`. The code does not read a Codex key from the
 | `MEMINDEX_OPENROUTER_API_KEY` | secret | No | empty | Falls back to `OPENROUTER_API_KEY` in `~/.memindex/.env`. |
 | `MEMINDEX_OPENROUTER_API_KEYS` | secret list | No | empty | Extra keys for the rotation pool. The environment variable wins when it is present. |
 | `MEMINDEX_OPENROUTER_MODEL` | string | No | `cohere/north-mini-code:free` | A model id, or a list separated by commas or spaces. The first entry is the model. The other entries go into the `models` fallback array. |
-| `MEMINDEX_OPENROUTER_BASE_URL` | URL | No | empty | Empty uses `https://openrouter.ai/api/v1/chat/completions`. MemIndex appends `/chat/completions` to a base URL. The provider then works as a generic OpenAI-compatible client. It also reads the environment variable `OPENROUTER_BASE_URL`. |
+| `MEMINDEX_OPENROUTER_BASE_URL` | URL | No | empty | Settings file or environment only. Empty uses `https://openrouter.ai/api/v1/chat/completions`. MemIndex appends `/chat/completions` to a base URL. The provider then works as a generic OpenAI-compatible client. It also reads the environment variable `OPENROUTER_BASE_URL`. |
 | `MEMINDEX_OPENROUTER_TEMPERATURE` | number | No | empty | A number from 0 to 2, merged into the request. |
 | `MEMINDEX_OPENROUTER_SITE_URL` | URL | No | empty | Sent as the `HTTP-Referer` header. Empty sends `https://memindex.ai`. |
 | `MEMINDEX_OPENROUTER_APP_NAME` | string | No | `memindex` | Sent as the title header. |
@@ -250,10 +253,10 @@ Sign in to Codex with `codex login`. The code does not read a Codex key from the
 
 | Name | Type | Required | Default | Constraints |
 |---|---|---|---|---|
-| `MEMINDEX_OPENAI_COMPAT_PRESET` | string | No | empty (custom) | A preset id from the list below. |
+| `MEMINDEX_OPENAI_COMPAT_PRESET` | string | No | empty (custom) | A preset id from the list below. Settings file or environment only. |
 | `MEMINDEX_OPENAI_COMPAT_API_KEY` | secret | No | empty | Falls back to `OPENAI_COMPAT_API_KEY` in `~/.memindex/.env`. It never shares the OpenRouter key. |
 | `MEMINDEX_OPENAI_COMPAT_API_KEYS` | secret list | No | empty | Extra keys for the rotation pool. |
-| `MEMINDEX_OPENAI_COMPAT_BASE_URL` | URL | No | empty | Overrides the preset URL. An endpoint on localhost, `.local`, `127.x`, `::1`, `0.0.0.0` or a private range needs no key. |
+| `MEMINDEX_OPENAI_COMPAT_BASE_URL` | URL | No | empty | Settings file or environment only. Overrides the preset URL. An endpoint on localhost, `.local`, `127.x`, `::1`, `0.0.0.0` or a private range needs no key. |
 | `MEMINDEX_OPENAI_COMPAT_MODEL` | string | No | empty | MemIndex passes it unchanged. Empty means the preset default. |
 
 Presets (id, base URL, default model): `nvidia-nim` (`https://integrate.api.nvidia.com/v1`, `nvidia/nemotron-3.5-lightning-30b-a3b`); `orcarouter` (`https://api.orcarouter.ai/v1`, `openai/gpt-4o-mini`); `api-route` (`https://global.api-route.com/v1`); `opper` (`https://api.opper.ai/v3/compat`, `gpt-5.4-mini`); `atlascloud` (`https://api.atlascloud.ai/v1`, `deepseek-ai/deepseek-v4-flash`); `deepseek` (`https://api.deepseek.com/v1`, `deepseek-chat`); `opencode-go` (`https://opencode.ai/zen/go/v1`, `kimi-k3`, sends the header `x-opencode-session`); `opencode-zen` (`https://opencode.ai/zen/v1`, no default model); `groq` (`https://api.groq.com/openai/v1`, no default model); `together` (`https://api.together.xyz/v1`, no default model); `minimax` (`https://api.minimax.io/v1`, `MiniMax-M3`); `minimax-cn` (`https://api.minimaxi.com/v1`, `MiniMax-M3`); `iflytek` (`https://maas-api.cn-huabei-1.xf-yun.com/v2`, `spark-x2.5`); `ollama` (`http://localhost:11434/v1`); `lmstudio` (`http://localhost:1234/v1`); `vllm` (`http://localhost:8000/v1`); `custom`. The code does not specify the default model for presets that the list shows without one. The file checked is `src/shared/openai-compat-presets.ts`.
@@ -394,6 +397,8 @@ Search by meaning runs inside the worker. It needs no Python, no `uv` and no `ch
 | `MEMINDEX_DEDUP_MAX_BACKFILL_ROWS` | number | No | `50000` | The scan skips a project with more rows. |
 
 **Behavior**:
+
+With title deduplication off, observations with different facts, subtitles, types or concepts stay separate even when their title and narrative match. Repeating the same content reuses the original observation, including observations saved before an upgrade.
 
 1. Tier-0: a title that matches after normalization inside the same project, platform and agent scope merges into the existing row. MemIndex increments `occurrence_count` and reinforces the row.
 2. Tier-1: near duplicates by IDF cosine are stored in `observation_dedup_candidates` for review. MemIndex does not merge them.

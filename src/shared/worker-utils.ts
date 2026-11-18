@@ -1,3 +1,4 @@
+import { WorkerRequestTimeoutError } from './worker-request-timeout-error.js';
 import {
   WorkerIdentityError,
   forgetVerifiedWorker,
@@ -172,7 +173,7 @@ export async function fetchWithTimeout(url: string, init: RequestInit = {}, time
     return await workerFetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
   } catch (err: unknown) {
     if (err instanceof DOMException && err.name === 'TimeoutError') {
-      throw new Error(`Request timed out after ${timeoutMs}ms`);
+      throw new WorkerRequestTimeoutError(timeoutMs);
     }
     throw err;
   }

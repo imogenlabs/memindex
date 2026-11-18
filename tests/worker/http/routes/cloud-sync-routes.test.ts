@@ -12,7 +12,7 @@ function createMockReqRes(): { req: Partial<Request>; res: Partial<Response>; js
   const statusSpy = mock(() => ({ json: jsonSpy }));
   return {
     req: { path: '/api/sync/status', query: {} } as Partial<Request>,
-    res: { json: jsonSpy, status: statusSpy } as unknown as Partial<Response>,
+    res: { json: jsonSpy, status: statusSpy, setHeader: mock(() => {}) } as unknown as Partial<Response>,
     jsonSpy,
     statusSpy,
   };
@@ -66,6 +66,21 @@ describe('CloudSyncRoutes — GET /api/sync/status', () => {
       configured: true,
       deviceId: 'device-fixture',
       pending: { observations: 0, summaries: 0, prompts: 0, mutations: 0, tombstones: 0 },
+      queue: {
+        inventory: null, observedAt: null, stale: true, refreshing: false,
+        blockedMutation: null,
+        progress: {
+          observation: { acknowledged: 0, lastAcknowledgedAt: null },
+          summary: { acknowledged: 0, lastAcknowledgedAt: null },
+          prompt: { acknowledged: 0, lastAcknowledgedAt: null },
+          mutation: { acknowledged: 0, lastAcknowledgedAt: null },
+          tombstone: { acknowledged: 0, lastAcknowledgedAt: null },
+        },
+        backfill: { configured: false, pageBudget: 40, selected: 0 },
+      },
+      pullQuarantine: { count: 0, latestReason: null },
+      authError: null,
+      health: { state: 'ok', message: null, consecutiveFailures: 0, failingSinceAt: null },
       quarantine: { count: 0, latestReason: null },
       lastFlushAt: 1751990400000,
       lastError: null,

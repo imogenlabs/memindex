@@ -1,9 +1,11 @@
+import { removeTree } from '../src/shared/safe-remove.js';
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
 import { copyFileSync, mkdirSync, mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync, chmodSync, readdirSync } from 'fs';
 import { spawnSync } from 'child_process';
 import { createHash } from 'crypto';
 import { join } from 'path';
 import { tmpdir } from 'os';
+import { gzipSync } from 'zlib';
 import {
   readInstallMarker,
   writeInstallMarker,
@@ -15,7 +17,8 @@ import {
   installPluginDependencies,
   provisionTreeSitterCli,
 } from '../src/npx-cli/install/setup-runtime';
-import { ensureTreeSitterCliBinary, treeSitterCliBinaryPath } from '../src/services/smart-file-read/tree-sitter-cli-provision';
+import { ensureTreeSitterCliBinary, isTreeSitterCliBinaryUsable, treeSitterCliBinaryPath } from '../src/services/smart-file-read/tree-sitter-cli-provision';
+import { treeSitterReleaseAssetUrl } from '../src/services/smart-file-read/tree-sitter-cli-checksums';
 import { createInstallSummary, InstallAbortError } from '../src/npx-cli/install/error-reporter';
 import { ErrorSeverity } from '../src/npx-cli/install/error-taxonomy';
 import { IS_WINDOWS } from '../src/npx-cli/utils/paths';
@@ -49,7 +52,7 @@ describe('setup-runtime install marker', () => {
 
   afterEach(() => {
     try {
-      rmSync(tempDir, { recursive: true, force: true });
+      removeTree(tempDir, tmpdir());
     } catch {
     }
   });
@@ -212,7 +215,7 @@ describe('installPluginDependencies passes the bun path as an argument, not thro
       expect(recorded).toEqual(['install', '--frozen-lockfile', '--ignore-scripts']);
       expect(existsSync(marker)).toBe(false);
     } finally {
-      rmSync(base, { recursive: true, force: true });
+      removeTree(base, tmpdir());
       rmSync(marker, { force: true });
       rmSync(argsFile, { force: true });
     }
@@ -223,10 +226,12 @@ describe('setup-runtime Windows spawn hygiene', () => {
   it('does not use shell: IS_WINDOWS for bun/uv version probes', () => {
     const source = readFileSync(SETUP_RUNTIME_SOURCE_PATH, 'utf-8');
     const sharedSpawnSource = readFileSync(SHARED_SPAWN_SOURCE_PATH, 'utf-8');
+    const toolPathSource = readFileSync(join(import.meta.dir, '../src/npx-cli/install/tool-path.ts'), 'utf-8');
     expect(source).not.toContain('shell: IS_WINDOWS');
-    expect(source).toContain('buildSpawnSyncInvocation(command, args, options)');
-    expect(source).toContain('lookupWindowsCommand(command)');
-    expect(sharedSpawnSource).toContain("spawnSync('where', [command]");
+    expect(source).toContain('spawnVersionProbe');
+    expect(toolPathSource).toContain('buildSpawnSyncInvocation(command, args, options)');
+    expect(toolPathSource).toContain('lookupWindowsCommand(command)');
+    expect(sharedSpawnSource).toContain("spawnSync(windowsWhereExecutablePath(), [command]");
     expect(sharedSpawnSource).toContain('windowsHide: true');
   });
 });
@@ -257,7 +262,7 @@ describe('tree-sitter CLI provisioning (#2910)', () => {
   afterEach(() => {
     if (previousDataDir === undefined) delete process.env.MEMINDEX_DATA_DIR;
     else process.env.MEMINDEX_DATA_DIR = previousDataDir;
-    rmSync(tempDir, { recursive: true, force: true });
+    removeTree(tempDir, tmpdir());
   });
 
   function writeCliPackage(installScript?: string): string {
@@ -294,25 +299,106 @@ describe('tree-sitter CLI provisioning (#2910)', () => {
     expect(readdirSync(cliDir).filter(entry => entry.startsWith('.provision-'))).toEqual([]);
   }
 
+  // Stands in for the direct download of the release asset, so no test reaches
+  // the network; `downloads` lists every URL asked for.
+  function releaseAssetServing(answer: () => Buffer) {
+    const downloads: string[] = [];
+    const download = async (url: string): Promise<Buffer> => {
+      downloads.push(url);
+      return answer();
+    };
+    return { download, downloads };
+  }
+  const releaseAssetUnavailable = () => releaseAssetServing(() => {
+    throw new Error('GET release asset answered HTTP 503');
+  });
+
   it('runs the package install script when the executable is missing', async () => {
     const cliDir = writeCliPackage(materializingInstallScript());
 
-    await expect(ensureTreeSitterCliBinary(tempDir, TREE_SITTER_INSTALL_TIMEOUT_MS, pinRepoBinary)).resolves.toBeUndefined();
+    await expect(ensureTreeSitterCliBinary(tempDir, TREE_SITTER_INSTALL_TIMEOUT_MS, pinRepoBinary)).resolves.toBe('release');
     expect(existsSync(treeSitterCliBinaryPath(tempDir))).toBe(true);
     expect(readdirSync(cliDir).filter(entry => entry.startsWith('.provision-'))).toEqual([]);
   });
 
-  it('leaves no executable in place when the download fails partway', async () => {
+  // The File Read Gate and the parser only check that the executable exists, so
+  // a half-written one would send Claude to smart_outline, which cannot parse.
+  it('leaves no executable in place when the download fails partway and the direct download fails too', async () => {
     const cliDir = writeCliPackage(partialDownloadScript('process.exitCode = 2;'));
+    const { download, downloads } = releaseAssetUnavailable();
 
-    await expect(ensureTreeSitterCliBinary(tempDir, TREE_SITTER_INSTALL_TIMEOUT_MS, pinRepoBinary)).rejects.toMatchObject({ code: 2 });
+    const provisioning = ensureTreeSitterCliBinary(tempDir, TREE_SITTER_INSTALL_TIMEOUT_MS, pinRepoBinary, undefined, download);
+    // The install script's own error, with the direct download's reason added.
+    await expect(provisioning).rejects.toMatchObject({ code: 2 });
+    await expect(provisioning).rejects.toThrow('Downloading the release asset directly failed too: GET release asset answered HTTP 503');
+    expect(downloads).toEqual([treeSitterReleaseAssetUrl('0.26.9')!]);
     expectNothingLeftInPlace(cliDir);
   });
 
+  // The timeout is one budget for both attempts: a script that used it up gets
+  // no second download on top.
   it('leaves no executable in place when the download is killed by the timeout', async () => {
     const cliDir = writeCliPackage(partialDownloadScript('setTimeout(() => {}, 5000);'));
+    const { download, downloads } = releaseAssetServing(() => gzipSync(readFileSync(REPO_TREE_SITTER_BINARY)));
 
-    await expect(ensureTreeSitterCliBinary(tempDir, 1000, pinRepoBinary)).rejects.toMatchObject({ killed: true });
+    await expect(ensureTreeSitterCliBinary(tempDir, 1000, pinRepoBinary, undefined, download)).rejects.toMatchObject({ killed: true });
+    expect(downloads).toEqual([]);
+    expectNothingLeftInPlace(cliDir);
+  });
+
+  // tree-sitter-cli's install.js turns keep-alive off and has no error handler:
+  // on some networks its request is reset every time ("socket hang up") while a
+  // plain fetch of the same asset succeeds.
+  it('downloads the release asset directly when the install script fails', async () => {
+    const cliDir = writeCliPackage("console.error('Error: socket hang up'); process.exitCode = 1;");
+    const { download, downloads } = releaseAssetServing(() => gzipSync(readFileSync(REPO_TREE_SITTER_BINARY)));
+
+    await expect(ensureTreeSitterCliBinary(tempDir, TREE_SITTER_INSTALL_TIMEOUT_MS, pinRepoBinary, undefined, download)).resolves.toBe('release');
+    expect(downloads).toEqual([treeSitterReleaseAssetUrl('0.26.9')!]);
+    expect(sha256(readFileSync(treeSitterCliBinaryPath(tempDir)))).toBe(pinRepoBinary());
+    expect(await isTreeSitterCliBinaryUsable(tempDir)).toBe(true);
+    expect(readdirSync(cliDir).filter(entry => entry.startsWith('.provision-'))).toEqual([]);
+  });
+
+  // install.js can also exit 0 after the connection drops mid-transfer, leaving
+  // a truncated executable.
+  it('downloads the release asset directly when the install script exits 0 on a truncated executable', async () => {
+    writeCliPackage(partialDownloadScript(''));
+    const { download, downloads } = releaseAssetServing(() => gzipSync(readFileSync(REPO_TREE_SITTER_BINARY)));
+
+    await expect(ensureTreeSitterCliBinary(tempDir, TREE_SITTER_INSTALL_TIMEOUT_MS, pinRepoBinary, undefined, download)).resolves.toBe('release');
+    expect(downloads).toHaveLength(1);
+    expect(sha256(readFileSync(treeSitterCliBinaryPath(tempDir)))).toBe(pinRepoBinary());
+  });
+
+  it('does not download directly when the install script delivers the pinned executable', async () => {
+    writeCliPackage(materializingInstallScript());
+    const { download, downloads } = releaseAssetServing(() => gzipSync(readFileSync(REPO_TREE_SITTER_BINARY)));
+
+    await expect(ensureTreeSitterCliBinary(tempDir, TREE_SITTER_INSTALL_TIMEOUT_MS, pinRepoBinary, undefined, download)).resolves.toBe('release');
+    expect(downloads).toEqual([]);
+  });
+
+  // The direct download gets no more trust than install.js: the pinned digest
+  // decides, before anything runs.
+  it.skipIf(process.platform === 'win32')('refuses, without running it, a directly downloaded executable whose SHA-256 is not the pinned one', async () => {
+    const ranMarker = join(tempDir, 'direct-download-ran');
+    const cliDir = writeCliPackage("console.error('Error: socket hang up'); process.exitCode = 1;");
+    const { download } = releaseAssetServing(() => gzipSync(Buffer.from(`#!/bin/sh\ntouch '${ranMarker}'\necho 'tree-sitter 0.26.9'\n`)));
+
+    const provisioning = ensureTreeSitterCliBinary(tempDir, TREE_SITTER_INSTALL_TIMEOUT_MS, pinRepoBinary, undefined, download);
+    await expect(provisioning).rejects.toMatchObject({ code: 1 });
+    await expect(provisioning).rejects.toThrow(/directly failed too: .* not the pinned [0-9a-f]{64}; it was not run/);
+    expect(existsSync(ranMarker)).toBe(false);
+    expectNothingLeftInPlace(cliDir);
+  });
+
+  it('leaves no executable in place when the direct download is not a gzip stream', async () => {
+    const cliDir = writeCliPackage("console.error('Error: socket hang up'); process.exitCode = 1;");
+    const { download } = releaseAssetServing(() => gzipSync(readFileSync(REPO_TREE_SITTER_BINARY)).subarray(0, 12));
+
+    await expect(ensureTreeSitterCliBinary(tempDir, TREE_SITTER_INSTALL_TIMEOUT_MS, pinRepoBinary, undefined, download))
+      .rejects.toThrow('Downloading the release asset directly failed too');
     expectNothingLeftInPlace(cliDir);
   });
 
@@ -320,7 +406,7 @@ describe('tree-sitter CLI provisioning (#2910)', () => {
     const cliDir = writeCliPackage(partialDownloadScript(''));
 
     await expect(ensureTreeSitterCliBinary(tempDir, TREE_SITTER_INSTALL_TIMEOUT_MS, () => sha256('half a download')))
-      .rejects.toThrow('without creating a working executable');
+      .rejects.toThrow('matches the pinned SHA-256 but cannot run on this system');
     expectNothingLeftInPlace(cliDir);
   });
 
@@ -335,7 +421,7 @@ echo 'tree-sitter 0.26.9'
       `require('fs').chmodSync(target, 0o755);`,
     ].join('\n'));
 
-    await expect(ensureTreeSitterCliBinary(tempDir, TREE_SITTER_INSTALL_TIMEOUT_MS, pinRepoBinary)).rejects.toThrow('not the pinned');
+    await expect(ensureTreeSitterCliBinary(tempDir, TREE_SITTER_INSTALL_TIMEOUT_MS, pinRepoBinary, undefined, releaseAssetUnavailable().download)).rejects.toThrow('not the pinned');
     expect(existsSync(ranMarker)).toBe(false);
     expectNothingLeftInPlace(cliDir);
   });
@@ -359,7 +445,7 @@ echo 'tree-sitter 0.26.9'
     chmodSync(binaryPath, 0o755);
 
     const startedAt = Date.now();
-    await expect(ensureTreeSitterCliBinary(tempDir, TREE_SITTER_INSTALL_TIMEOUT_MS)).resolves.toBeUndefined();
+    await expect(ensureTreeSitterCliBinary(tempDir, TREE_SITTER_INSTALL_TIMEOUT_MS)).resolves.toBe('already-usable');
     expect(Date.now() - startedAt).toBeLessThan(2000);
   });
 
@@ -380,7 +466,7 @@ echo 'tree-sitter 0.26.9'
     writeCliPackage("console.error('release asset unavailable'); process.exitCode = 2;");
     const summary = createInstallSummary();
 
-    await expect(provisionTreeSitterCli(tempDir, ErrorSeverity.WARN_CONTINUE, summary)).resolves.toBe(false);
+    await expect(provisionTreeSitterCli(tempDir, ErrorSeverity.WARN_CONTINUE, summary, undefined, releaseAssetUnavailable().download)).resolves.toBe(false);
 
     expect(summary.warnings).toEqual([
       expect.objectContaining({
@@ -400,7 +486,7 @@ echo 'tree-sitter 0.26.9'
 
     let caught: unknown = null;
     try {
-      await provisionTreeSitterCli(tempDir, ErrorSeverity.ABORT, createInstallSummary());
+      await provisionTreeSitterCli(tempDir, ErrorSeverity.ABORT, createInstallSummary(), undefined, releaseAssetUnavailable().download);
     } catch (error) {
       caught = error;
     }
@@ -413,6 +499,8 @@ echo 'tree-sitter 0.26.9'
     const record = JSON.parse(readFileSync(join(tempDir, 'data', 'last-install-error.json'), 'utf-8'));
     expect(record.details).toContain('Downloading https://example/tree-sitter');
     expect(record.details).toContain('release asset unavailable');
+    // Both attempts are on record, so the reader can tell a network problem from a bad asset.
+    expect(record.details).toContain('Downloading the release asset directly failed too: GET release asset answered HTTP 503');
   });
 
   it('repair: reports a provisioner that runs past the install timeout', async () => {

@@ -1,9 +1,11 @@
+import { retainTextHeadTail } from '../../shared/text-truncation.js';
+import { logChromaWriteFailure } from '../worker/search/errors.js';
 import type { DatabaseManager } from '../worker/DatabaseManager.js';
-import '../sqlite/manual-session.js';
 import { logger } from '../../utils/logger.js';
+import { replaceObservationFileIndex } from '../sqlite/observations/files.js';
 import { computeObservationContentHash } from '../sqlite/observations/store.js';
 import { computeTitleNormKey } from '../sqlite/dedup-store.js';
-import { normalizePlatformSource } from '../../shared/platform-source.js';
+import { DEFAULT_PLATFORM_SOURCE, normalizePlatformSource } from '../../shared/platform-source.js';
 import { emitContextInvalidation } from '../../shared/context-invalidation.js';
 import { memoryPlatform } from './note-platform.js';
 import { noteSubtitle } from './note-summary.js';
@@ -34,30 +36,45 @@ function persistMemory(dbManager: DatabaseManager, defaultProject: string, input
   const text = input.text.trim();
   if (!text) throw new Error('Memory text must not be empty');
   const { title, metadata } = input;
-  const metadataProject = typeof metadata?.project === 'string' ? metadata.project.trim() : '';
-  const project = input.project?.trim() || metadataProject || defaultProject;
+  const metadataProject = typeof metadata?.project === 'string' && metadata.project.trim() ? metadata.project : '';
+  const project = (input.project?.trim() ? input.project : '') || metadataProject || defaultProject;
   const platformSource = memoryPlatform(metadata);
   const sourceFingerprint = typeof metadata?.sourceFingerprint === 'string' ? metadata.sourceFingerprint : undefined;
   if (sourceFingerprint) {
-    const existing = dbManager.getConnection().query(`SELECT id, title FROM observations
-      WHERE project = ? AND CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.sourceFingerprint') END = ?
-      ORDER BY id DESC LIMIT 1`).get(project, sourceFingerprint) as { id: number; title: string } | null;
+    let existing = dbManager.getConnection().query(`SELECT o.id, o.title FROM observations o
+      LEFT JOIN sdk_sessions s ON s.memory_session_id = o.memory_session_id
+      WHERE o.project = ? AND COALESCE(NULLIF(s.platform_source, ''), '${DEFAULT_PLATFORM_SOURCE}') = ?
+        AND CASE WHEN json_valid(o.metadata) THEN json_extract(o.metadata, '$.sourceFingerprint') END = ?
+      ORDER BY o.id DESC LIMIT 1`).get(project, normalizePlatformSource(platformSource), sourceFingerprint) as { id: number; title: string } | null;
+    // Earlier imports used the default Claude manual session. Only a namespaced
+    // import fingerprint with no declared source may migrate to its real source;
+    // ordinary file replays remain strictly platform-scoped.
+    if (!existing && input.upsert && (metadata?.source === 'jira' || metadata?.source === 'github-review')
+      && sourceFingerprint.startsWith(`${metadata.source}:`)) {
+      existing = dbManager.getConnection().query(`SELECT o.id, o.title FROM observations o
+        LEFT JOIN sdk_sessions s ON s.memory_session_id = o.memory_session_id
+        WHERE o.project = ? AND COALESCE(NULLIF(s.platform_source, ''), '${DEFAULT_PLATFORM_SOURCE}') = ?
+          AND CASE WHEN json_valid(o.metadata) THEN json_extract(o.metadata, '$.sourceFingerprint') END = ?
+          AND json_extract(CASE WHEN json_valid(o.metadata) THEN o.metadata ELSE '{}' END, '$.source') IS NULL
+          AND json_extract(CASE WHEN json_valid(o.metadata) THEN o.metadata ELSE '{}' END, '$.platformSource') IS NULL
+        ORDER BY o.id DESC LIMIT 1`).get(project, DEFAULT_PLATFORM_SOURCE, sourceFingerprint) as { id: number; title: string } | null;
+    }
     if (existing && input.upsert) return rewriteInPlace(dbManager, existing, project, input, text);
     if (existing) return { success: true, id: existing.id, title: existing.title, project, duplicate: true, message: `Memory already saved as observation #${existing.id}` };
   }
   const store = dbManager.getSessionStore();
   const sessionId = store.getOrCreateManualSession(project, platformSource);
   const observation = {
-    type: input.type ?? 'discovery', title: title?.trim() || text.substring(0, 60).trim() + (text.length > 60 ? '...' : ''),
+    type: input.type ?? 'discovery', title: title?.trim() || retainTextHeadTail(text, 60, 0).head.trim() + (text.length > 60 ? '...' : ''),
     subtitle: noteSubtitle(text), facts: [] as string[], narrative: text, concepts: [] as string[],
     files_read: [] as string[], files_modified: input.files ?? [], metadata: metadata ? JSON.stringify(metadata) : null,
   };
-  // A note with a source fingerprint is identified by it, so a repeated title must not fold two different sources into one note.
-  const result = store.storeObservation(sessionId, project, observation, 0, 0, undefined, undefined, { branch: input.branch ?? null, skipTitleDedup: sourceFingerprint !== undefined });
+  // Explicit saves can revise a repeated title while exact content replays still deduplicate.
+  const result = store.storeObservation(sessionId, project, observation, 0, 0, undefined, undefined, { branch: input.branch ?? null, skipTitleDedup: true });
   logger.info('HTTP', 'Manual observation saved', { id: result.id, project, title: observation.title });
   dbManager.getCloudSync()?.notify();
   if (!result.mergedIntoExisting) dbManager.getChromaSync()?.syncObservation(result.id, sessionId, project, observation, 0, result.createdAtEpoch, platformSource).catch(error => {
-      logger.error('CHROMA', 'Manual memory sync failed', { id: result.id }, error as Error);
+      logChromaWriteFailure('CHROMA', 'Manual memory sync failed', { id: result.id }, error);
     });
   return { success: true, id: result.id, title: observation.title, project,
     message: result.mergedIntoExisting ? `Memory matches existing observation #${result.id} (counted as a repeat)` : `Memory saved as observation #${result.id}` };
@@ -76,13 +93,13 @@ function rewriteInPlace(
   text: string,
 ) {
   const existing = { ...found, ...(dbManager.getConnection().query(
-    'SELECT memory_session_id, created_at_epoch, origin_device_id FROM observations WHERE id = ?',
-  ).get(found.id) as { memory_session_id: string; created_at_epoch: number; origin_device_id: string | null }) };
+    'SELECT memory_session_id, created_at_epoch, origin_device_id, files_read FROM observations WHERE id = ?',
+  ).get(found.id) as { memory_session_id: string; created_at_epoch: number; origin_device_id: string | null; files_read: string | null }) };
   if (existing.origin_device_id) {
     return { success: true, id: existing.id, title: existing.title, project, duplicate: true, foreign: true,
       message: `Memory #${existing.id} came from another device and was left as it is` };
   }
-  const title = input.title?.trim() || text.substring(0, 60).trim() + (text.length > 60 ? '...' : '');
+  const title = input.title?.trim() || retainTextHeadTail(text, 60, 0).head.trim() + (text.length > 60 ? '...' : '');
   const db = dbManager.getConnection();
   const previousPlatform = (db.prepare('SELECT platform_source FROM sdk_sessions WHERE memory_session_id = ? LIMIT 1')
     .get(existing.memory_session_id) as { platform_source: string | null } | undefined)?.platform_source;
@@ -94,11 +111,14 @@ function rewriteInPlace(
   const rev = (db.prepare('SELECT CAST(sync_rev AS TEXT) AS rev FROM observations WHERE id = ?').get(existing.id) as { rev: string }).rev;
   const kind = input.type ?? 'discovery';
   const files = input.files ?? [];
-  db.prepare(`UPDATE observations SET memory_session_id = ?, title = ?, subtitle = ?, narrative = ?, metadata = ?, type = ?, files_modified = ?, content_hash = ?, title_norm_key = ?, sync_rev = ?, synced_at = NULL
-    WHERE id = ? AND origin_device_id IS NULL`).run(
-    sessionId, title, subtitle, text, input.metadata ? JSON.stringify(input.metadata) : null, kind, JSON.stringify(files),
-    computeObservationContentHash(sessionId, title, text),
-    computeTitleNormKey(project, platform, title, false), incrementCanonicalDecimal(rev), existing.id);
+  db.transaction(() => {
+    db.prepare(`UPDATE observations SET memory_session_id = ?, title = ?, subtitle = ?, narrative = ?, metadata = ?, type = ?, files_modified = ?, content_hash = ?, title_norm_key = ?, sync_rev = ?, synced_at = NULL
+      WHERE id = ? AND origin_device_id IS NULL`).run(
+      sessionId, title, subtitle, text, input.metadata ? JSON.stringify(input.metadata) : null, kind, JSON.stringify(files),
+      computeObservationContentHash(sessionId, title, text),
+      computeTitleNormKey(project, platform, title, false), incrementCanonicalDecimal(rev), existing.id);
+    replaceObservationFileIndex(db, existing.id, existing.files_read, JSON.stringify(files));
+  }).immediate();
   emitContextInvalidation({ projects: [project] }, 'rewriteManualMemory', 'removal');
   logger.info('HTTP', 'Manual observation rewritten in place', { id: existing.id, project });
   dbManager.getCloudSync()?.notify();
@@ -107,7 +127,7 @@ function rewriteInPlace(
     files_read: [] as string[], files_modified: files,
   };
   dbManager.getChromaSync()?.syncObservation(existing.id, sessionId, project, observation, 0, existing.created_at_epoch, platform, true).catch(error => {
-    logger.error('CHROMA', 'Manual memory re-sync failed', { id: existing.id }, error as Error);
+    logChromaWriteFailure('CHROMA', 'Manual memory re-sync failed', { id: existing.id }, error as Error);
   });
   return { success: true, id: existing.id, title, project, updated: true, message: `Memory #${existing.id} rewritten` };
 }

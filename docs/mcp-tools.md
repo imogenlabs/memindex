@@ -181,7 +181,7 @@ MemIndex discloses memory in layers. Each layer costs more tokens than the previ
 `mem_search` has two modes:
 
 - **Guided mode** is the default. The agent chooses the records at each step.
-- **Auto mode** runs all three layers in one call. It ranks index rows by how many query words occur in the title. It does not judge relevance.
+- **Auto mode** runs all three layers in one call. It ranks index rows by how many query words occur in the title. It does not judge relevance. Different Unicode spellings of the same accented word match each other. Titles stay as saved, and different accents remain distinct.
 
 On the `server` runtime, only two layers exist: `observation_search` returns an index and `observation_context` returns evidence for a focused query. The hosted endpoint offers `search`, `context` and `recent`.
 
@@ -359,8 +359,8 @@ Each entry follows one template. In every tool, a parameter that the entry does 
 |---|---|---|---|---|
 | `anchor` | number | One of `anchor` and `query` | None | An observation id. The worker also accepts a session id such as `S123` and an ISO timestamp. |
 | `query` | string | One of `anchor` and `query` | None | Text that selects the anchor. The best match becomes the anchor. |
-| `depth_before` | number | No | 10 | A non-negative whole number. |
-| `depth_after` | number | No | 10 | A non-negative whole number. |
+| `depth_before` | number | No | 10 | A whole number from 0 through 50. |
+| `depth_after` | number | No | 10 | A whole number from 0 through 50. |
 | `project` | string | No | None (all projects) | Widened to all keys of the checkout as in `search`. |
 
   **NOTE:** The tool description says the default depth is 3. The worker uses 10 when the caller omits the depth (`SearchManager.ts`). Send an explicit depth to get a smaller window.
@@ -369,8 +369,9 @@ Each entry follows one template. In every tool, a parameter that the entry does 
   1. The worker rejects a call that has both `anchor` and `query`, or neither.
   2. With `query`, the worker picks the best-matching observation as the anchor.
   3. With a number, the worker loads that observation.
-  4. The worker collects the records around the anchor, sorts them by time, and applies the depths.
-  5. The worker renders day tables. The anchor row carries `<- **ANCHOR**`.
+  4. Without an explicit project scope, an observation, summary or query anchor scopes surrounding records to its project and merged aliases. Explicit scopes win. A timestamp-only anchor remains unscoped unless a project is supplied.
+  5. The worker collects the records around the anchor, sorts them by time, and applies the depths.
+  6. The worker renders day tables. The anchor row carries `<- **ANCHOR**`.
 - **Output:** Text. The first line is `# Timeline around anchor: <id>`, or `# Timeline for query: "<query>"` followed by `**Anchor:** Observation #<id> - <title>`. The next line is `**Window:** <n> records before -> <m> records after | **Items:** <k>`.
 - **Errors:**
 

@@ -142,10 +142,10 @@ function queryOptions(input: ProgressiveSearchInput): SearchOptions {
   }
   let project: string | undefined;
   if (input.project !== undefined) {
-    if (typeof input.project !== "string" || !input.project.trim() || utf8Length(input.project.trim()) > 256) {
+    if (typeof input.project !== "string" || !input.project.trim() || utf8Length(input.project) > 256) {
       fail("invalid_input", "project must be nonempty and at most 256 UTF-8 bytes.");
     }
-    project = input.project.trim();
+    project = input.project;
   }
   return {
     query, ...(project === undefined ? {} : { project }),
@@ -191,14 +191,27 @@ function selectedRows(input: ProgressiveSearchInput, eligible: MemoryIndexRow[],
   return rows;
 }
 const STOP_WORDS = new Set("a an and are as at be been by can did do for from had has have how i in is it last me memory my of on or our previous search session sessions that the their this to was we were what when where which who why with work you your".split(" "));
+// Match complete terms within scripts that do not separate every word with
+// spaces. Their shared first five characters are not an English word stem.
+const UNSEGMENTED_SCRIPT = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\p{Script=Lao}\p{Script=Myanmar}\p{Script=Khmer}\p{Script=Bopomofo}]/u;
 function terms(query: string): string[] {
-  return [...new Set(query.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])].filter(word => !STOP_WORDS.has(word));
+  return [...new Set(query.normalize('NFC').toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}\p{M}]*/gu) ?? [])].filter(word => !STOP_WORDS.has(word));
 }
 function relevance(row: MemoryIndexRow, words: string[]): number {
-  const title = row.title.toLowerCase();
-  const tokens = title.match(/[\p{L}\p{N}]+/gu) ?? [];
-  return words.reduce((score, word) => score + (tokens.some(token => token === word || (word.length >= 5 && token.length >= 5 && token.slice(0, 5) === word.slice(0, 5))) ? 1 : 0), 0);
+  const title = row.title.normalize('NFC').toLowerCase();
+  const tokens = title.match(/[\p{L}\p{N}][\p{L}\p{N}\p{M}]*/gu) ?? [];
+  return words.reduce((score, word) => {
+    const matches = UNSEGMENTED_SCRIPT.test(word)
+      ? title.includes(word)
+      : tokens.some(token => token === word || (word.length >= 5 && token.length >= 5 && token.slice(0, 5) === word.slice(0, 5)));
+    return score + (matches ? 1 : 0);
+  }, 0);
 }
+export function isMemoryDetailCandidate(row: MemoryIndexRow, query: string): boolean {
+  const candidate = indexRows([row], 1)[0];
+  return candidate !== undefined && candidate.kind !== 'prompt' && relevance(candidate, terms(query)) > 0;
+}
+
 function ranked(rows: MemoryIndexRow[], query: string, maximum: number): MemoryIndexRow[] {
   const words = terms(query);
   return rows.map((row, position) => ({ row, position, score: relevance(row, words) }))
@@ -378,6 +391,8 @@ export function projectMemoryContent(payload: unknown): { text: string; truncate
   if (typeof facts === "string") {
     try { facts = JSON.parse(facts); }
     catch { facts = [facts]; }
+    // Legacy list columns may hold one JSON-encoded string instead of an array.
+    if (typeof facts === "string") facts = [facts];
   }
   if (Array.isArray(facts)) {
     const strings = facts.filter((item): item is string => typeof item === "string");
@@ -392,10 +407,11 @@ export function projectMemoryContent(payload: unknown): { text: string; truncate
     const text = read(data[key]);
     if (text) sections.push(`${label}: ${text}`);
   }
-  for (const [key, label] of [["files_modified", "Files changed"], ["files_edited", "Files changed"], ["files_read", "Files read"]] as const) {
+  for (const [key, label] of [["files_modified", "Files changed"], ["files_edited", "Files changed"], ["files_read", "Files read"], ["concepts", "Concepts"]] as const) {
     let files = data[key];
     if (typeof files === "string") {
       try { files = JSON.parse(files); } catch { files = [files]; }
+      if (typeof files === "string") files = [files];
     }
     if (Array.isArray(files)) {
       const strings = files.filter((item): item is string => typeof item === "string");
@@ -456,8 +472,15 @@ export function progressiveSearchToolResult(result: ProgressiveSearchResult) {
   const content: [{ type: "text"; text: string }] = [{ type: "text", text: renderProgressiveSearchResult(result) }];
   return { content };
 }
+function isWorkerRequestTimeout(error: unknown): error is Error & { timeoutMs: number } {
+  return error instanceof Error && error.name === 'WorkerRequestTimeoutError'
+    && Number.isFinite((error as { timeoutMs?: unknown }).timeoutMs);
+}
+
 export function progressiveSearchToolError(error: unknown) {
-  const message = error instanceof ProgressiveSearchError ? error.message : "Memory retrieval failed. Retry the query.";
+  const message = error instanceof ProgressiveSearchError ? error.message
+    : isWorkerRequestTimeout(error) ? `The local worker did not answer within ${error.timeoutMs}ms.`
+    : "Memory retrieval failed. Retry the query.";
   const text = `Memory search could not continue.\n${message}\nNext: restart mem_search with a query and mode="guided"; follow index → context → selected details.`;
   return { content: [{ type: "text" as const, text }], isError: true as const };
 }

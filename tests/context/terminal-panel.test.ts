@@ -123,7 +123,7 @@ describe('short terminal branch panel', () => {
     const model = renderContextFromRows(rows, input, false, scope).text;
     const bytes = model.replaceAll(CONTEXT_HEADER_TIME_PLACEHOLDER, '<HEADER>')
       .replaceAll(CONTEXT_SOURCE_PLACEHOLDER, '<SOURCE>');
-    // Captured from origin/main (8c7aa2b1), with identical input and UTC timezone.
-    expect(createHash('sha256').update(bytes).digest('hex')).toBe('3f86001f9bc5fd5a4353664b7d04c42d77610ac5f4fef2f1274cb19fe8ca9920');
+    // MemIndex model format, including its current memory recall instructions, in UTC.
+    expect(createHash('sha256').update(bytes).digest('hex')).toBe('614e90a106de409becadde145bb83189a27456af22001adcf09f929eace569f5');
   });
 });

@@ -104,20 +104,21 @@ function noteQuotaFallbackTransition(primary: SelectableProvider, routed: Routed
   quotaFallbackState = next;
 
   switch (next) {
-    case 'fallback':
-      if (routed.provider === 'claude') {
-        logger.warn('SESSION', 'Primary cannot serve right now; memory runs on the Anthropic plan (Claude) until it recovers', {
-          primary,
-          fallback: routed.provider,
-          window: quotaBreakerOf(primary)?.window ?? 'quota',
-        });
-      } else {
-        logger.warn('SESSION', 'Primary in quota cooldown; dispatching to fallback', {
-          primary,
-          fallback: routed.provider,
-        });
-      }
+    case 'fallback': {
+      // Name the primary that stopped and the provider now doing the work.
+      // A Claude backup spends the owner's Anthropic account, so say that and
+      // how to stop it.
+      const names: Record<SelectableProvider, string> = { claude: 'Claude', gemini: 'Gemini', openrouter: 'OpenRouter', codex: 'Codex', 'openai-compatible': 'OpenAI-compatible' };
+      const used = routed.provider === 'claude'
+        ? 'the Anthropic plan (Claude), which spends your Anthropic account,'
+        : names[routed.provider];
+      logger.warn(
+        'SESSION',
+        `Primary (${names[primary]}) cannot serve right now; memory runs on ${used} until it recovers. To stop this, set MEMINDEX_QUOTA_FALLBACK_PROVIDER=off`,
+        { primary, fallback: routed.provider, window: quotaBreakerOf(primary)?.window ?? 'quota' },
+      );
       return;
+    }
     case 'probing':
       logger.info('SESSION', 'Primary quota cooldown elapsed; probing primary', { primary });
       return;

@@ -1,8 +1,10 @@
+import { dirname as removalParent } from 'node:path';
+import { removeTree } from '../../src/shared/safe-remove.js';
 import { describe, expect, it, spyOn } from 'bun:test';
 import { getSupervisor } from '../../src/supervisor/index.js';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import {
   buildCodexAppServerArgs,
   buildCodexAppServerEnv,
@@ -10,11 +12,16 @@ import {
   CodexAppServerClient,
   CODEX_ISOLATION_UNATTESTED_CODE,
   CODEX_NO_AGENT_MESSAGE_CODE,
+  CODEX_SETUP_REQUIRED_CODE,
 } from '../../src/services/worker/CodexAppServerClient.js';
 import { CodexProvider } from '../../src/services/worker/CodexProvider.js';
 import { CodexAppServerPool } from '../../src/services/worker/CodexAppServerPool.js';
 import { logger } from '../../src/utils/logger.js';
+import { accumulateObserverUsage } from '../../src/services/worker/observer-usage.js';
+import { shouldRecycleConversation } from '../../src/shared/observer-recycle.js';
+import type { ActiveSession } from '../../src/services/worker-types.js';
 
+const FAKE_CODEX_CONFIG_FILE = 'fake-config.json';
 const itPosix = process.platform === 'win32' ? it.skip : it;
 
 interface FakeCodex {
@@ -25,9 +32,13 @@ interface FakeCodex {
 }
 
 interface FakeCodexOptions {
+  usage?: Record<string, number>;
+  authHomeName?: string;
+  networkUrl?: string;
+  terminalItemType?: string;
   instructionSources?: string[];
   mode?: 'normal' | 'terminal-response' | 'slow-first-turn' | 'reject-first-init' | 'usage-limit' | 'retried-error'
-    | 'empty-first-turn' | 'empty-always' | 'missing-message' | 'slow-exit';
+    | 'empty-first-turn' | 'empty-always' | 'missing-message' | 'slow-exit' | 'finish-during-interrupt' | 'silent-init' | 'hold-first-turn';
 }
 
 function createFakeCodex(options: FakeCodexOptions = {}): FakeCodex {
@@ -36,15 +47,20 @@ function createFakeCodex(options: FakeCodexOptions = {}): FakeCodex {
   const root = mkdtempSync(join(tmpdir(), 'memindex-fake-codex-'));
   const executable = join(root, 'codex');
   const trace = join(root, 'trace.jsonl');
-  const authHome = join(root, 'native-codex-home');
+  const authHome = join(root, options.authHomeName ?? 'native-codex-home');
   mkdirSync(authHome, { mode: 0o700 });
   writeFileSync(join(authHome, 'auth.json'), JSON.stringify({ auth_mode: 'chatgpt', tokens: {} }), { mode: 0o600 });
+  const configFile = join(root, FAKE_CODEX_CONFIG_FILE);
+  writeFileSync(configFile, JSON.stringify({ mode }));
   const source = [
     '#!/usr/bin/env bun',
-    "import { appendFileSync, statSync, existsSync } from 'node:fs';",
+    "import { appendFileSync, statSync, existsSync, readFileSync } from 'node:fs';",
     `const trace = ${JSON.stringify(trace)};`,
     `const instructionSources = ${JSON.stringify(instructionSources)};`,
-    `const mode = ${JSON.stringify(mode)};`,
+    `const mode = JSON.parse(readFileSync(${JSON.stringify(configFile)}, "utf8")).mode;`,
+    `const networkUrl = ${JSON.stringify(options.networkUrl)};`,
+    `const usage = ${JSON.stringify(options.usage)};`,
+    `const terminalItemType = ${JSON.stringify(options.terminalItemType)};`,
     "const rejectInit = mode === 'reject-first-init' && !existsSync(trace);",
     "const record = value => appendFileSync(trace, JSON.stringify(value) + '\\n');",
     "record({ method: 'process/start', args: process.argv.slice(2), codexHome: process.env.CODEX_HOME, pid: process.pid });",
@@ -52,6 +68,8 @@ function createFakeCodex(options: FakeCodexOptions = {}): FakeCodex {
     "const send = value => process.stdout.write(JSON.stringify(value) + '\\n');",
     'let buffer = "";',
     'let turn = 0;',
+    'let releaseFirstTurn;',
+    "process.on('SIGUSR1', () => releaseFirstTurn?.());",
     "process.stdin.setEncoding('utf8');",
     "process.stdin.on('data', chunk => {",
     '  buffer += chunk;',
@@ -61,7 +79,19 @@ function createFakeCodex(options: FakeCodexOptions = {}): FakeCodex {
     '    const message = JSON.parse(line);',
     '    record(message);',
     "    if (message.method === 'initialized') continue;",
-    "    if (message.method === 'initialize') send(rejectInit ? { id: message.id, error: { code: -32600, message: 'initialize rejected' } } : { id: message.id, result: { userAgent: 'fake-codex' } });",
+    "    if (message.method === 'initialize') {",
+    "      if (mode === 'silent-init') continue;",
+    "      void (async () => {",
+    "        if (networkUrl) {",
+    "          try {",
+    "            const response = await fetch(networkUrl, { signal: AbortSignal.timeout(3000) });",
+    "            record({ method: 'network/check', body: await response.text(), apiKeyPresent: !!process.env.OPENAI_API_KEY });",
+    "            if (!response.ok) throw new Error('owned network request failed');",
+    "          } catch (error) { send({ id: message.id, error: { code: -32603, message: String(error) } }); return; }",
+    "        }",
+    "        send(rejectInit ? { id: message.id, error: { code: -32600, message: 'initialize rejected' } } : { id: message.id, result: { userAgent: 'fake-codex' } });",
+    "      })();",
+    "    }",
     "    else if (message.method === 'config/read') send({ id: message.id, result: { config: { mcp_servers: { inherited: { command: 'false' } } }, layers: [] } });",
     "    else if (message.method === 'thread/start') {",
     "      const mode = statSync(message.params.cwd).mode & 0o777;",
@@ -72,11 +102,12 @@ function createFakeCodex(options: FakeCodexOptions = {}): FakeCodex {
     "    else if (message.method === 'turn/start') {",
     '      turn += 1;',
     "      const turnId = 'turn-' + turn;",
+    "      const terminalItems = terminalItemType ? [{ type: terminalItemType }] : [];",
     "      const content = JSON.stringify({ content: mode === 'empty-always' || (mode === 'empty-first-turn' && turn === 1) ? '   ' : '<observation><type>discovery</type><title>Turn ' + turn + '</title><narrative>Captured.</narrative></observation>' });",
     "      const finish = () => {",
-    "        send({ method: 'thread/tokenUsage/updated', params: { threadId: message.params.threadId, tokenUsage: { total: { inputTokens: 10, cachedInputTokens: 2, outputTokens: 3, reasoningOutputTokens: 1 } } } });",
+    "        send({ method: 'thread/tokenUsage/updated', params: { threadId: message.params.threadId, tokenUsage: { total: usage ?? { inputTokens: 10, cachedInputTokens: 2, outputTokens: 3, reasoningOutputTokens: 1, totalTokens: 13 } } } });",
     "        if (mode !== 'missing-message') send({ method: 'item/completed', params: { threadId: message.params.threadId, turnId, item: { type: 'agentMessage', phase: 'final_answer', text: content } } });",
-    "        send({ method: 'turn/completed', params: { threadId: message.params.threadId, turn: { id: turnId, status: 'completed', items: [] } } });",
+    "        send({ method: 'turn/completed', params: { threadId: message.params.threadId, turn: { id: turnId, status: 'completed', items: terminalItems } } });",
     '      };',
     "      const turnError = { message: 'You have hit your usage limit.', codexErrorInfo: 'usageLimitExceeded', additionalDetails: null };",
     "      if (mode === 'usage-limit') {",
@@ -88,14 +119,17 @@ function createFakeCodex(options: FakeCodexOptions = {}): FakeCodex {
     "        send({ method: 'error', params: { threadId: message.params.threadId, turnId, willRetry: true, error: { message: 'stream disconnected', codexErrorInfo: { responseStreamDisconnected: { httpStatusCode: null } }, additionalDetails: null } } });",
     "        finish();",
     "      } else if (mode === 'terminal-response') {",
-    "        send({ id: message.id, result: { turn: { id: turnId, status: 'completed', items: [{ type: 'agentMessage', phase: 'final_answer', text: content }] } } });",
+    "        send({ id: message.id, result: { turn: { id: turnId, status: 'completed', items: [...terminalItems, { type: 'agentMessage', phase: 'final_answer', text: content }] } } });",
     '      } else {',
     '        send({ id: message.id, result: { turn: { id: turnId, status: \'inProgress\' } } });',
-    "        if (mode === 'slow-first-turn' && turn === 1) setTimeout(finish, 250); else finish();",
+    "        if ((mode === 'finish-during-interrupt' || mode === 'hold-first-turn') && turn === 1) releaseFirstTurn = finish; else if (mode === 'slow-first-turn' && turn === 1) setTimeout(finish, 250); else finish();",
     '      }',
     '    }',
     "    else if (message.method === 'thread/unsubscribe') send({ id: message.id, result: {} });",
-    "    else if (message.method === 'turn/interrupt') send({ id: message.id, result: {} });",
+    "    else if (message.method === 'turn/interrupt') {",
+    "      if (mode === 'finish-during-interrupt') { releaseFirstTurn?.(); setTimeout(() => send({ id: message.id, result: {} }), 30); }",
+    "      else send({ id: message.id, result: {} });",
+    "    }",
     "    else if (message.id !== undefined) send({ id: message.id, error: { code: -32601, message: 'unsupported' } });",
     '  }',
     '});',
@@ -127,9 +161,41 @@ itPosix('leaves model and effort selection to Codex when no override is configur
     }
   } finally {
     await client.close();
-    rmSync(fake.root, { recursive: true, force: true });
+    removeTree(fake.root, tmpdir());
   }
 });
+
+for (const source of ['option', 'environment'] as const) {
+  for (const kind of ['relative', 'literal whitespace'] as const) {
+    itPosix(`uses the selected ${kind} auth profile from the ${source}`, async () => {
+      const fake = createFakeCodex({ authHomeName: kind === 'literal whitespace' ? 'native-codex-home ' : undefined });
+      const configuredHome = kind === 'relative' ? relative(process.cwd(), fake.authHome) : fake.authHome;
+      const previousHome = process.env.CODEX_HOME;
+      if (kind === 'literal whitespace') {
+        // Both names exist: trimming silently chooses a different account,
+        // rather than merely reporting that the selected login is missing.
+        mkdirSync(fake.authHome.trim(), { mode: 0o700 });
+        writeFileSync(join(fake.authHome.trim(), 'auth.json'), JSON.stringify({ auth_mode: 'chatgpt', tokens: { account_id: 'neighbor' } }), { mode: 0o600 });
+      }
+      if (source === 'environment') process.env.CODEX_HOME = configuredHome;
+      const client = new CodexAppServerClient(source === 'option' ? { nativeCodexHome: configuredHome } : {});
+      try {
+        const result = await client.runTurn({ codexPath: fake.executable, model: '', reasoningEffort: null,
+          prompt: 'Summarize using the selected profile.', timeoutMs: 5000 });
+        expect(result.content).toContain('<title>Turn 1</title>');
+        const started = readTrace(fake.trace).find(entry => entry.method === 'process/start');
+        expect(started).toBeDefined();
+        expect(realpathSync(join(started!.codexHome, 'auth.json'))).toBe(realpathSync(join(fake.authHome, 'auth.json')));
+        expect(readTrace(fake.trace).filter(entry => entry.method === 'turn/start')).toHaveLength(1);
+      } finally {
+        await client.close();
+        if (previousHome === undefined) delete process.env.CODEX_HOME;
+        else process.env.CODEX_HOME = previousHome;
+        removeTree(fake.root, tmpdir());
+      }
+    });
+  }
+}
 
 it('rejects API-key login before launching a model process', async () => {
   const fake = createFakeCodex();
@@ -141,9 +207,58 @@ it('rejects API-key login before launching a model process', async () => {
     expect(readTrace(fake.trace)).toHaveLength(0);
   } finally {
     await client.close();
-    rmSync(fake.root, { recursive: true, force: true });
+    removeTree(fake.root, tmpdir());
   }
 });
+
+for (const mode of [undefined, null, 'chatgpt', 'chatgptAuthTokens']) {
+  itPosix(`accepts native ChatGPT login with auth_mode=${String(mode)} without rewriting it`, async () => {
+    const fake = createFakeCodex();
+    const authFile = join(fake.authHome, 'auth.json');
+    // Native AuthDotJson and pro_account_with_no_api_key_uses_chatgpt_auth:
+    // mode is optional; the selected CLI owns validation and token refresh.
+    writeFileSync(authFile, JSON.stringify({ auth_mode: mode, OPENAI_API_KEY: null,
+      tokens: { id_token: 'owned-test-id-token', access_token: 'owned-test-access-token', refresh_token: 'owned-test-refresh-token' },
+      last_refresh: '2026-11-10T00:00:00Z' }), { mode: 0o600 });
+    const original = readFileSync(authFile);
+    const client = new CodexAppServerClient({ nativeCodexHome: fake.authHome });
+    try {
+      const result = await client.runTurn({ codexPath: fake.executable, model: '', reasoningEffort: null,
+        prompt: 'Summarize the supplied text.', timeoutMs: 5000 });
+      expect(result.content).toContain('<title>Turn 1</title>');
+      const trace = readTrace(fake.trace);
+      expect(trace.filter(entry => entry.method === 'turn/start')).toHaveLength(1);
+      const started = trace.find(entry => entry.method === 'process/start')!;
+      expect(realpathSync(join(started.codexHome, 'auth.json'))).toBe(realpathSync(authFile));
+      await client.close();
+      expect(existsSync(started.codexHome)).toBe(false);
+      expect(readFileSync(authFile)).toEqual(original);
+    } finally {
+      await client.close(); removeTree(fake.root, tmpdir());
+    }
+  });
+}
+
+for (const otherAuth of [
+  { OPENAI_API_KEY: 'owned-api-key' }, { OPENAI_API_KEY: '' },
+  { personal_access_token: 'owned-pat' }, { bedrock_api_key: { api_key: 'owned-bedrock-key' } },
+  { bedrock_access_keys: { access_key_id: 'owned-id', secret_access_key: 'owned-secret' } },
+  { auth_mode: 'apikey' }, { auth_mode: 'agentIdentity' }, { auth_mode: '' }, { tokens: null },
+]) {
+  it(`rejects non-ChatGPT or missing legacy credentials before spawn: ${Object.keys(otherAuth).join(',')}/${String(otherAuth.auth_mode ?? '')}`, async () => {
+    const fake = createFakeCodex();
+    writeFileSync(join(fake.authHome, 'auth.json'), JSON.stringify({ tokens: { access_token: 'owned-chatgpt-token' }, ...otherAuth }), { mode: 0o600 });
+    const client = new CodexAppServerClient({ nativeCodexHome: fake.authHome });
+    try {
+      const error = await client.runTurn({ codexPath: fake.executable, model: '', reasoningEffort: null,
+        prompt: 'Summarize.', timeoutMs: 5000 }).then(() => null, error => error);
+      expect(error).toHaveProperty('code', CODEX_SETUP_REQUIRED_CODE);
+      expect(readTrace(fake.trace)).toHaveLength(0);
+    } finally {
+      await client.close(); removeTree(fake.root, tmpdir());
+    }
+  });
+}
 
 itPosix('keeps usage-limit details from app-server error notifications', async () => {
   const fake = createFakeCodex({ mode: 'usage-limit' });
@@ -156,7 +271,7 @@ itPosix('keeps usage-limit details from app-server error notifications', async (
     expect(error).toHaveProperty('codexErrorInfo', 'usageLimitExceeded');
   } finally {
     await client.close();
-    rmSync(fake.root, { recursive: true, force: true });
+    removeTree(fake.root, tmpdir());
   }
 });
 
@@ -169,7 +284,7 @@ itPosix('waits for the final turn state when Codex retries an error itself', asy
     expect(result.content).toContain('<title>Turn 1</title>');
   } finally {
     await client.close();
-    rmSync(fake.root, { recursive: true, force: true });
+    removeTree(fake.root, tmpdir());
   }
 });
 
@@ -191,7 +306,7 @@ itPosix('passes an empty structured reply on in one turn and logs counts, never 
   } finally {
     warn.mockRestore();
     await client.close();
-    rmSync(fake.root, { recursive: true, force: true });
+    removeTree(fake.root, tmpdir());
   }
 });
 
@@ -209,7 +324,7 @@ itPosix('passes a turn without an agent message on as an empty reply, without a 
     expect(readTrace(fake.trace).filter(entry => entry.method === 'turn/start')).toHaveLength(1);
   } finally {
     await client.close();
-    rmSync(fake.root, { recursive: true, force: true });
+    removeTree(fake.root, tmpdir());
   }
 });
 
@@ -223,7 +338,7 @@ itPosix('describes a completed turn without an agent message', async () => {
     expect(error).toHaveProperty('code', CODEX_NO_AGENT_MESSAGE_CODE);
   } finally {
     await client.close();
-    rmSync(fake.root, { recursive: true, force: true });
+    removeTree(fake.root, tmpdir());
   }
 });
 
@@ -256,18 +371,62 @@ describe('CodexAppServerClient configuration', () => {
     expect(config['skills.include_instructions']).toBe(false);
   });
 
-  it('passes only the OS and Codex paths needed for ChatGPT login', () => {
+  it('passes OS paths and proxy routing while excluding unrelated credentials', () => {
+    const proxy = Object.fromEntries(['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'http_proxy', 'https_proxy', 'all_proxy'].map(key => [key, 'http://owned-proxy:3128']));
+    Object.assign(proxy, { NO_PROXY: 'localhost', no_proxy: '127.0.0.1' });
     const env = buildCodexAppServerEnv({
+      ...proxy,
       PATH: '/usr/bin', HOME: '/home/tester', CODEX_HOME: '/home/tester/.codex', LANG: 'C.UTF-8',
       OPENROUTER_API_KEY: 'secret', OPENAI_API_KEY: 'secret', ANTHROPIC_API_KEY: 'secret',
       SSH_AUTH_SOCK: '/tmp/agent.sock', CUSTOM_TOKEN: 'secret',
     }, '/tmp/memindex-private-codex');
 
-    expect(env).toEqual({ PATH: '/usr/bin', HOME: '/home/tester', CODEX_HOME: '/tmp/memindex-private-codex', LANG: 'C.UTF-8' });
+    expect(env).toEqual({ ...proxy, PATH: '/usr/bin', HOME: '/home/tester', CODEX_HOME: '/tmp/memindex-private-codex', LANG: 'C.UTF-8' });
   });
 });
 
 describe('CodexAppServerClient transport', () => {
+  for (const casing of ['upper', 'lower']) {
+    for (const bypass of [false, true]) {
+      itPosix(`retains ${casing}-case proxy routing in the real child (bypass=${bypass})`, async () => {
+        const received: string[] = [];
+        const origin = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response('direct') });
+        const originUrl = new URL('/owned-bootstrap', origin.url).href;
+        if (!bypass) await origin.stop(true); // This endpoint is reachable only through the owned proxy.
+        const proxy = Bun.serve({ hostname: '127.0.0.1', port: 0,
+          fetch: request => { received.push(request.url); return new Response('proxied'); },
+        });
+        const keys = ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'all_proxy', 'no_proxy', 'OPENAI_API_KEY'];
+        const previous = Object.fromEntries(keys.map(key => [key, process.env[key]]));
+        const fake = createFakeCodex({ networkUrl: originUrl });
+        const client = new CodexAppServerClient({ nativeCodexHome: fake.authHome });
+        try {
+          for (const key of keys) delete process.env[key];
+          process.env[casing === 'upper' ? 'HTTP_PROXY' : 'http_proxy'] = proxy.url.href;
+          if (bypass) process.env[casing === 'upper' ? 'NO_PROXY' : 'no_proxy'] = '127.0.0.1';
+          process.env.OPENAI_API_KEY = 'owned-key-must-not-reach-child';
+          const result = await client.runTurn({ codexPath: fake.executable, model: '', reasoningEffort: null,
+            prompt: 'Summarize the supplied text.', timeoutMs: 5000 });
+          expect(result.content).toContain('Captured.');
+          expect(readTrace(fake.trace).find(entry => entry.method === 'network/check')).toEqual({
+            method: 'network/check', body: bypass ? 'direct' : 'proxied', apiKeyPresent: false,
+          });
+          expect(received).toEqual(bypass ? [] : [originUrl]);
+          expect(readTrace(fake.trace).filter(entry => entry.method === 'turn/start')).toHaveLength(1);
+        } finally {
+          await client.close();
+          for (const key of keys) {
+            if (previous[key] === undefined) delete process.env[key]; else process.env[key] = previous[key];
+          }
+          await proxy.stop(true);
+          if (bypass) await origin.stop(true);
+          removeTree(fake.root, tmpdir());
+        }
+      });
+    }
+  }
+
+
   itPosix('reaps a rejected handshake and initializes a fresh supervised child', async () => {
     const fake = createFakeCodex({ mode: 'reject-first-init' });
     const client = new CodexAppServerClient({ nativeCodexHome: fake.authHome });
@@ -301,7 +460,7 @@ describe('CodexAppServerClient transport', () => {
       await client.close();
       register.mockRestore();
       unregister.mockRestore();
-      rmSync(fake.root, { recursive: true, force: true });
+      removeTree(fake.root, tmpdir());
     }
   });
 
@@ -320,7 +479,7 @@ describe('CodexAppServerClient transport', () => {
     } finally {
       guard.mockRestore();
       await client.close();
-      rmSync(fake.root, { recursive: true, force: true });
+      removeTree(fake.root, tmpdir());
     }
   });
 
@@ -340,7 +499,7 @@ describe('CodexAppServerClient transport', () => {
       const trace = readTrace(fake.trace);
 
       expect(first.content).toContain('<title>Turn 1</title>');
-      expect(first).toMatchObject({ inputTokens: 12, outputTokens: 4, tokensUsed: 16 });
+      expect(first).toMatchObject({ inputTokens: 10, outputTokens: 3, tokensUsed: 13 });
       expect(second.content).toContain('<title>Turn 2</title>');
       expect(trace.filter(entry => entry.method === 'process/start')).toHaveLength(1);
       expect(trace.find(entry => entry.method === 'process/start').codexHome).not.toBe(fake.authHome);
@@ -359,9 +518,43 @@ describe('CodexAppServerClient transport', () => {
       expect(turnStart.params.outputSchema.required).toEqual(['content']);
     } finally {
       await client.close();
-      rmSync(fake.root, { recursive: true, force: true });
+      removeTree(fake.root, tmpdir());
     }
   });
+
+  for (const usage of [
+    // The native app-server turn_start.rs fixture: both detail counts are
+    // already included in the parent's input/output count (30 + 7 = 37).
+    { inputTokens: 30, cachedInputTokens: 11, outputTokens: 7, reasoningOutputTokens: 3, totalTokens: 37 },
+    { inputTokens: 60_000, cachedInputTokens: 55_000, outputTokens: 2_000, reasoningOutputTokens: 1_500, totalTokens: 62_000 },
+  ]) {
+    itPosix(`keeps native token totals inclusive (${usage.totalTokens} tokens)`, async () => {
+      const fake = createFakeCodex({ usage });
+      const client = new CodexAppServerClient({ nativeCodexHome: fake.authHome });
+      try {
+        const result = await client.runTurn({ codexPath: fake.executable, model: '', reasoningEffort: null,
+          prompt: 'Return one observation.', timeoutMs: 5_000 });
+        const session = { cumulativeInputTokens: 0, cumulativeOutputTokens: 0 } as ActiveSession;
+        accumulateObserverUsage(session, result);
+        // A 60k-token prompt is below the existing 100k-token generation
+        // boundary, even when nearly all of its input was a cache hit.
+        expect({
+          tokensUsed: result.tokensUsed,
+          cumulativeInputTokens: session.cumulativeInputTokens,
+          cumulativeOutputTokens: session.cumulativeOutputTokens,
+          retireGeneration: shouldRecycleConversation([], 400_000, result.inputTokens),
+        }).toEqual({
+          tokensUsed: usage.totalTokens,
+          cumulativeInputTokens: usage.inputTokens,
+          cumulativeOutputTokens: usage.outputTokens,
+          retireGeneration: false,
+        });
+      } finally {
+        await client.close();
+        removeTree(fake.root, tmpdir());
+      }
+    });
+  }
 
   itPosix('rejects any instruction source loaded by Codex', async () => {
     const fake = createFakeCodex({ instructionSources: ['/unexpected/AGENTS.md'] });
@@ -378,7 +571,7 @@ describe('CodexAppServerClient transport', () => {
       expect(error?.code).toBe(CODEX_ISOLATION_UNATTESTED_CODE);
     } finally {
       await client.close();
-      rmSync(fake.root, { recursive: true, force: true });
+      removeTree(fake.root, tmpdir());
     }
   });
 
@@ -396,7 +589,7 @@ describe('CodexAppServerClient transport', () => {
       expect(result.content).toContain('<title>Turn 1</title>');
     } finally {
       await client.close();
-      rmSync(fake.root, { recursive: true, force: true });
+      removeTree(fake.root, tmpdir());
     }
   });
 
@@ -422,7 +615,7 @@ describe('CodexAppServerClient transport', () => {
       expect(readTrace(fake.trace).filter(entry => entry.method === 'process/start')).toHaveLength(1);
     } finally {
       await client.close();
-      rmSync(fake.root, { recursive: true, force: true });
+      removeTree(fake.root, tmpdir());
     }
   });
 
@@ -444,7 +637,7 @@ describe('CodexAppServerClient transport', () => {
       expect(readTrace(fake.trace).filter(entry => entry.method === 'turn/start')).toHaveLength(1);
     } finally {
       await client.close();
-      rmSync(fake.root, { recursive: true, force: true });
+      removeTree(fake.root, tmpdir());
     }
   });
 
@@ -467,7 +660,7 @@ describe('CodexAppServerClient transport', () => {
       expect(readTrace(fake.trace).filter(entry => entry.method === 'process/start')).toHaveLength(2);
     } finally {
       await client.close();
-      rmSync(fake.root, { recursive: true, force: true });
+      removeTree(fake.root, tmpdir());
     }
   });
 
@@ -486,7 +679,7 @@ describe('CodexAppServerClient transport', () => {
     } finally {
       await teardown;
       await client.close();
-      rmSync(fake.root, { recursive: true, force: true });
+      removeTree(fake.root, tmpdir());
     }
   });
 
@@ -510,7 +703,7 @@ describe('CodexAppServerClient transport', () => {
     } finally {
       await teardown;
       await client.close();
-      rmSync(fake.root, { recursive: true, force: true });
+      removeTree(fake.root, tmpdir());
     }
   });
 
@@ -531,9 +724,44 @@ describe('CodexAppServerClient transport', () => {
       expect(() => process.kill(pid, 0)).toThrow();
     } finally {
       await client.close();
-      rmSync(fake.root, { recursive: true, force: true });
+      removeTree(fake.root, tmpdir());
     }
   });
+
+  itPosix('does not abort a replacement turn when a timed-out handshake signal fires later', async () => {
+    const fake = createFakeCodex({ mode: 'silent-init' });
+    const client = new CodexAppServerClient({ nativeCodexHome: fake.authHome });
+    const oldController = new AbortController();
+    const options = { codexPath: fake.executable, model: '', reasoningEffort: null,
+      prompt: 'Summarize.', timeoutMs: 5000 };
+    try {
+      await expect(client.runTurn({ ...options, timeoutMs: 1000, signal: oldController.signal }))
+        .rejects.toThrow('initialize timed out');
+      expect(readTrace(fake.trace).some(entry => entry.method === 'initialize')).toBe(true);
+
+      const configPath = join(fake.root, FAKE_CODEX_CONFIG_FILE);
+      const config = JSON.parse(readFileSync(configPath, 'utf8'));
+      writeFileSync(configPath, JSON.stringify({ ...config, mode: 'hold-first-turn' }));
+      const replacement = client.runTurn(options)
+        .then(value => ({ value, error: null }), error => ({ value: null, error }));
+      await waitForTrace(fake.trace, trace => trace.some(entry => entry.method === 'turn/start'));
+      const starts = readTrace(fake.trace).filter(entry => entry.method === 'process/start');
+      expect(starts).toHaveLength(2);
+
+      oldController.abort();
+      // Release the real replacement child. The baseline may already have
+      // killed it through the stale handshake's retained abort callback.
+      try { process.kill(starts[1].pid, 'SIGUSR1'); } catch { /* baseline child exited */ }
+      const result = await replacement;
+      expect(result.error).toBeNull();
+      expect(result.value?.content).toContain('<title>Turn 1</title>');
+      await client.runTurn(options);
+      expect(readTrace(fake.trace).filter(entry => entry.method === 'process/start')).toHaveLength(2);
+    } finally {
+      await client.close();
+      removeTree(fake.root, tmpdir());
+    }
+  }, 15_000);
 
   itPosix('rejects queued and future turns without restarting after close', async () => {
     const fake = createFakeCodex({ mode: 'slow-first-turn' });
@@ -563,7 +791,7 @@ describe('CodexAppServerClient transport', () => {
       expect(readTrace(fake.trace).filter(entry => entry.method === 'process/start')).toHaveLength(1);
     } finally {
       await client.close();
-      rmSync(fake.root, { recursive: true, force: true });
+      removeTree(fake.root, tmpdir());
     }
   });
 });
@@ -624,3 +852,53 @@ describe('app-server transport boundaries', () => {
     } finally { invalidate.mockRestore(); handle.mockRestore(); }
   });
 });
+
+for (const stop of ['abort', 'timeout'] as const) {
+  itPosix(`rejects after ${stop} even when completion arrives during the interrupt acknowledgement`, async () => {
+    const fake = createFakeCodex({ mode: 'finish-during-interrupt' });
+    const client = new CodexAppServerClient({ nativeCodexHome: fake.authHome });
+    const controller = new AbortController();
+    try {
+      const turn = client.runTurn({ codexPath: fake.executable, model: '', reasoningEffort: null,
+        prompt: 'Summarize.', timeoutMs: 1000, signal: controller.signal })
+        .then(value => ({ value, error: null }), error => ({ value: null, error }));
+      if (stop === 'abort') {
+        const deadline = Date.now() + 5000;
+        while (!readTrace(fake.trace).some(entry => entry.method === 'turn/start')) {
+          if (Date.now() > deadline) throw new Error('fake turn did not start');
+          await Bun.sleep(10);
+        }
+        controller.abort();
+      }
+      const result = await turn;
+      expect(result.error).toBeInstanceOf(Error);
+      expect(result.error.message).toContain(stop === 'abort' ? 'aborted' : 'timed out');
+      expect(result.value).toBeNull();
+      expect(readTrace(fake.trace).filter(entry => entry.method === 'turn/interrupt')).toHaveLength(1);
+    } finally {
+      await client.close();
+      removeTree(fake.root, removalParent(fake.root));
+    }
+  });
+}
+
+for (const mode of ['normal', 'terminal-response'] as const) {
+  for (const terminalItemType of ['commandExecution', 'fileChange', 'mcpToolCall', 'webSearch']) {
+    itPosix(`rejects forbidden terminal items without another turn (${mode}, ${terminalItemType})`, async () => {
+      const fake = createFakeCodex({ mode, terminalItemType });
+      const client = new CodexAppServerClient({ nativeCodexHome: fake.authHome });
+      try {
+        await expect(client.runTurn({ codexPath: fake.executable, model: '', reasoningEffort: null,
+          prompt: 'Summarize the supplied text.', timeoutMs: 5000 }))
+          .rejects.toThrow(`forbidden ${terminalItemType} capability`);
+        const trace = readTrace(fake.trace);
+        expect(trace.filter(entry => entry.method === 'turn/start')).toHaveLength(1);
+        // The completed turn needs no interrupt, and rejection never retries it.
+        expect(trace.filter(entry => entry.method === 'turn/interrupt')).toHaveLength(0);
+      } finally {
+        await client.close();
+        removeTree(fake.root, removalParent(fake.root));
+      }
+    });
+  }
+}

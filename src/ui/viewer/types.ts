@@ -23,6 +23,7 @@ export interface Summary {
   id: number;
   session_id: string;
   project: string;
+  merged_into_project?: string | null;
   platform_source: string;
   request?: string;
   investigated?: string;
@@ -60,7 +61,10 @@ export type FeedItem =
 export type FeedItemType = 'observation' | 'summary' | 'prompt';
 
 export interface StreamEvent {
-  type: 'initial_load' | 'new_observation' | 'new_summary' | 'new_prompt' | 'processing_status' | 'item_deleted' | 'session_deleted';
+  type: 'initial_load' | 'new_observation' | 'new_summary' | 'new_prompt' | 'processing_status' | 'item_deleted' | 'session_deleted' | 'sync_status' | 'data_changed';
+  /** Missing fields mean every memory kind/project may have changed. */
+  kinds?: string[];
+  sync?: import('./utils/sync-presentation').SyncStatusForDisplay;
   observations?: Observation[];
   summaries?: Summary[];
   prompts?: UserPrompt[];

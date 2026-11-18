@@ -223,3 +223,15 @@ describe('SessionMessageBuffer (in-RAM observation buffer)', () => {
     expect(await buffer.waitForSummaries(1, 1000, 123)).toBe(false);
   });
 });
+
+ test('clearUnclaimed keeps the receipt identities of discarded inputs', () => {
+   const buffer = new SessionMessageBuffer();
+   const confirmed = buffer.enqueue(1, obs('Read', 'confirmed'));
+   buffer.confirm(confirmed);
+   const claimed = buffer.enqueue(1, obs('Read', 'claimed'));
+   buffer.claimNextMatching(1, () => true);
+   buffer.enqueue(1, obs('Write', 'unsent'));
+   expect(buffer.clearUnclaimed(1)).toBe(1);
+   expect(buffer.getMessagesByIds(1, [claimed])).toHaveLength(1);
+   for (const id of ['confirmed', 'claimed', 'unsent']) expect(buffer.enqueue(1, obs('Read', id))).toBe(0);
+ });

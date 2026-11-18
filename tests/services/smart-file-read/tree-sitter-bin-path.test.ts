@@ -14,7 +14,7 @@ function writeRunnableBinary(path: string): void {
     copyFileSync(process.execPath, path);
     return;
   }
-  writeFileSync(path, '#!/bin/sh\necho tree-sitter 0.0.0\n');
+  writeFileSync(path, '#!/bin/sh\necho tree-sitter 0.27.1\n');
   chmodSync(path, 0o755);
 }
 

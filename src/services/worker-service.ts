@@ -121,6 +121,7 @@ import {
 import { DatabaseManager } from './worker/DatabaseManager.js';
 import { SessionManager } from './worker/SessionManager.js';
 import { SSEBroadcaster } from './worker/SSEBroadcaster.js';
+import { MemoryFeedInvalidation } from './worker/MemoryFeedInvalidation.js';
 import { ClaudeProvider, classifyClaudeError } from './worker/ClaudeProvider.js';
 import type { WorkerRef } from './worker/agents/types.js';
 import { GeminiProvider, classifyGeminiError } from './worker/GeminiProvider.js';
@@ -143,7 +144,7 @@ import { TranscriptWatcher } from './transcripts/watcher.js';
 import { runMemoryCommand } from './memory/cli.js';
 import { SyncApply } from './sync/SyncApply.js';
 import { ContextCacheService } from './worker/ContextCacheService.js';
-import { projectReadKeys } from './sqlite/project-read-keys.js';
+import { getContextReadWorker, closeContextReadWorker } from './context/ContextReadWorkerClient.js';
 import { emitContextInvalidation } from '../shared/context-invalidation.js';
 import { SyncClient } from './sync/SyncClient.js';
 
@@ -170,10 +171,12 @@ import { DedupRoutes } from './worker/http/routes/DedupRoutes.js';
 import { CorpusRoutes } from './worker/http/routes/CorpusRoutes.js';
 import { ChromaRoutes } from './worker/http/routes/ChromaRoutes.js';
 import { CloudSyncRoutes } from './worker/http/routes/CloudSyncRoutes.js';
+import { ViewerSyncService, ViewerActivity } from './sync/ViewerSyncService.js';
 
 import { CorpusStore } from './worker/knowledge/CorpusStore.js';
 import { CorpusBuilder } from './worker/knowledge/CorpusBuilder.js';
 import { KnowledgeAgent } from './worker/knowledge/KnowledgeAgent.js';
+import { cliFlagValue } from '../shared/cli-flag-value.js';
 
 export interface StatusOutput {
   continue: true;
@@ -182,24 +185,39 @@ export interface StatusOutput {
   message?: string;
 }
 
-export interface StatusOutputOptions {
-  includeSuppressOutput?: boolean;
+export interface CodexSessionStartOutput {
+  continue: true;
+  systemMessage?: string;
 }
 
 export function buildStatusOutput(
   status: 'ready' | 'error',
-  message?: string,
-  options: StatusOutputOptions = {}
+  message?: string
 ): StatusOutput {
-  const output: StatusOutput = {
+  return {
     continue: true,
     status,
-    ...(message && { message })
+    ...(message && { message }),
+    suppressOutput: true
   };
-  if (options.includeSuppressOutput !== false) {
-    output.suppressOutput = true;
-  }
-  return output;
+}
+
+export function buildCodexSessionStartOutput(
+  status: 'ready' | 'error',
+  message?: string
+): CodexSessionStartOutput {
+  // Codex validates SessionStart stdout against its event schema. Keep custom
+  // worker status fields and raw diagnostics internal; systemMessage gets only
+  // a fixed, actionable summary.
+  const systemMessage = status === 'error'
+    ? 'memindex worker failed to start. Run npx memindex doctor.'
+    : message
+      ? 'memindex worker is still warming up.'
+      : undefined;
+  return {
+    continue: true,
+    ...(systemMessage && { systemMessage })
+  };
 }
 
 export type { WorkerShutdownReason } from './worker-shutdown.js';
@@ -270,6 +288,7 @@ export class WorkerService implements WorkerRef {
   private dbManager: DatabaseManager;
   private sessionManager: SessionManager;
   public sseBroadcaster: SSEBroadcaster;
+  private readonly memoryFeedInvalidation: MemoryFeedInvalidation;
   private sdkAgent: ClaudeProvider;
   private geminiAgent: GeminiProvider;
   private openRouterAgent: OpenRouterProvider;
@@ -287,6 +306,12 @@ export class WorkerService implements WorkerRef {
   private transcriptWatcher: TranscriptWatcher | null = null;
   private memoryFileWatcher: MemoryFileWatcher | null = null;
   private syncClient: SyncClient | null = null;
+  private readonly viewerActivity = new ViewerActivity(active => this.syncClient?.setViewerActive(active));
+  private readonly viewerSync = new ViewerSyncService({
+    cloud: () => this.dbManager.getCloudSync(), pull: () => this.syncClient,
+    hasViewers: () => this.sseBroadcaster.getClientCount() > 0,
+    onChange: sync => this.sseBroadcaster.broadcast({ type: 'sync_status', sync }),
+  });
   private contextCacheService: ContextCacheService | null = null;
   private idleExitMonitor: IdleExitMonitor | null = null;
   private initializationComplete: Promise<void>;
@@ -309,6 +334,8 @@ export class WorkerService implements WorkerRef {
     this.dbManager = new DatabaseManager();
     this.sessionManager = new SessionManager(this.dbManager);
     this.sseBroadcaster = new SSEBroadcaster();
+    this.memoryFeedInvalidation = new MemoryFeedInvalidation(this.sseBroadcaster);
+    this.memoryFeedInvalidation.start();
     this.sdkAgent = new ClaudeProvider(this.dbManager, this.sessionManager);
     this.geminiAgent = new GeminiProvider(this.dbManager, this.sessionManager);
     this.openRouterAgent = new OpenRouterProvider(this.dbManager, this.sessionManager);
@@ -558,7 +585,7 @@ export class WorkerService implements WorkerRef {
 
     this.server.registerRoutes(new HookSpoolRoutes(this.hookSpoolDrainer, this.dbManager));
 
-    this.server.registerRoutes(new ViewerRoutes(this.sseBroadcaster, this.dbManager, this.sessionManager));
+    this.server.registerRoutes(new ViewerRoutes(this.sseBroadcaster, this.dbManager, this.sessionManager, () => this.viewerSync.getSnapshot()));
     const sessionRoutes = new SessionRoutes(this.sessionManager, this.dbManager, this.sdkAgent, this.geminiAgent, this.openRouterAgent, this.sessionEventBroadcaster, this, this.completionHandler, this.codexAgent, this.openAICompatAgent);
     this.server.registerRoutes(sessionRoutes);
     this.startPendingSessionResume(sessionRoutes);
@@ -752,7 +779,7 @@ export class WorkerService implements WorkerRef {
       ModeManager.getInstance().loadMode(modeId);
       logger.info('SYSTEM', `Mode loaded: ${modeId}`);
 
-      const dependencyHealth = runWorkerDependencyPreflight({
+      const dependencyHealth = await runWorkerDependencyPreflight({
         settings,
         classifyClaudeError,
       });
@@ -787,7 +814,8 @@ export class WorkerService implements WorkerRef {
       }
 
       logger.info('WORKER', 'Initializing database manager...');
-      await this.dbManager.initialize();
+      await this.dbManager.initialize({ shouldStop: () => this.isShuttingDown });
+      if (this.isShuttingDown) return;
       this.initPhaseTracker.setInitPhase('db_ready');
 
       if (!this.isShuttingDown) {
@@ -872,26 +900,28 @@ export class WorkerService implements WorkerRef {
         logger.warn('WORKER', `MEMINDEX_SEARCH_RECENCY_DAYS: invalid value "${settings.MEMINDEX_SEARCH_RECENCY_DAYS}" — keeping the default ${SEARCH_CONSTANTS.RECENCY_WINDOW_MS / 86_400_000}-day window. Use a non-negative integer of days; 0 disables the window.`, { value: settings.MEMINDEX_SEARCH_RECENCY_DAYS });
       }
       const searchRecencyWindowMs = parsedRecencyWindowMs ?? SEARCH_CONSTANTS.RECENCY_WINDOW_MS;
+      const contextReader = getContextReadWorker();
       const searchManager = new SearchManager(
         this.dbManager.getSessionSearch(),
         this.dbManager.getSessionStore(),
         this.dbManager.getChromaSync(),
         formattingService,
         timelineService,
-        searchRecencyWindowMs
+        searchRecencyWindowMs,
+        contextReader
       );
-      const contextCacheDb = this.dbManager.getConnection();
       this.contextCacheService = new ContextCacheService({
         renderVariant: (keys) => {
           if (!this.searchRoutes) throw new Error('Context cache render before search routes exist');
           return this.searchRoutes.renderContextVariant(keys);
         },
-        expandProjectReadKeys: (projects) => projectReadKeys(contextCacheDb, projects),
+        expandProjectReadKeys: (projects) => contextReader.readKeys(projects),
+        readFreshness: (projects) => contextReader.freshness(projects),
         // Local-first: the local db is the source of truth, so the files are
         // servable with or without cloud sync. Sync applies other devices' ops in
         // the background, and every applied op invalidates the files (SyncApply).
       });
-      this.searchRoutes = new SearchRoutes(searchManager, this.contextCacheService, this.syncClient);
+      this.searchRoutes = new SearchRoutes(searchManager, this.contextCacheService, this.syncClient, contextReader);
       this.server.registerRoutes(this.searchRoutes);
       this.contextCacheService.start();
       logger.info('WORKER', 'SearchManager initialized and search routes registered');
@@ -914,8 +944,9 @@ export class WorkerService implements WorkerRef {
       // because it reads dbManager.getCloudSync(), which exists only after
       // dbManager.initialize() above — and unconditionally, so an
       // unconfigured install answers {configured: false} instead of 404.
-      this.server.registerRoutes(new CloudSyncRoutes(this.dbManager));
+      this.server.registerRoutes(new CloudSyncRoutes(this.dbManager, this.viewerSync, (id, visible, sequence) => this.viewerActivity.update(id, visible, sequence)));
       logger.info('WORKER', 'CloudSyncRoutes registered');
+      this.viewerSync.start();
       this.initPhaseTracker.setInitPhase('routes_ready');
 
       this.initializationCompleteFlag = true;
@@ -1155,6 +1186,7 @@ export class WorkerService implements WorkerRef {
       isShuttingDown: () => this.isShuttingDown,
       markShuttingDown: () => { this.isShuttingDown = true; },
       beforeGracefulShutdown: async () => {
+        this.memoryFeedInvalidation.close();
         this.stopHeartbeat?.();
         this.stopHeartbeat = null;
         await this.snapshotService?.stop();
@@ -1176,6 +1208,8 @@ export class WorkerService implements WorkerRef {
           logger.info('TRANSCRIPT', 'Transcript watcher stopped');
         }
 
+        this.viewerActivity.close();
+        this.viewerSync.close();
         if (this.syncClient) {
           this.syncClient.stop();
           this.syncClient = null;
@@ -1193,6 +1227,7 @@ export class WorkerService implements WorkerRef {
         server: this.server.getHttpServer(),
         sessionManager: this.sessionManager,
         mcpClient: this.mcpClient,
+        contextReader: { close: closeContextReadWorker },
         dbManager: this.dbManager,
         chromaMcpManager: this.chromaMcpManager || undefined
       }),
@@ -1281,11 +1316,23 @@ function printWorkerAliasHelp(): never {
   process.exit(1);
 }
 
+function printWorkerServiceUsage(): void {
+  console.error('Usage: worker-service <command>');
+  console.error('Commands: start, stop, restart, status, hook <platform> <event>, worker <command>, server <command>,');
+  console.error('  adopt, project, transcript, generate, clean, cleanup, cursor, memory, kimi, devin, antigravity-cli,');
+  console.error('  --daemon, --version, --help');
+}
+
 function parseServerApiKeyOptions(args: string[]): Record<string, string> {
   const options: Record<string, string> = {};
   for (let i = 0; i < args.length; i++) {
     const item = args[i];
     if (!item.startsWith('--')) {
+      continue;
+    }
+    const equals = item.indexOf('=');
+    if (equals !== -1) {
+      options[item.slice(2, equals)] = item.slice(equals + 1) || 'true';
       continue;
     }
     const key = item.slice(2);
@@ -1404,6 +1451,11 @@ function installDaemonErrorHandlers(): void {
 
 async function main() {
   const { command, args: commandArgs } = parseWorkerServiceCommand(process.argv.slice(2));
+  // Load the bundle without binding a port or depending on a running worker.
+  if (command === '--version') {
+    console.log(packageVersion);
+    return;
+  }
 
   const hookInitiatedCommands = ['start', 'hook', 'restart', '--daemon'];
   if ((command === undefined || hookInitiatedCommands.includes(command)) && isPluginDisabledInClaudeSettings()) {
@@ -1418,9 +1470,9 @@ async function main() {
   const port = getWorkerPort({ readOnly: command === 'snapshot' });
 
   function exitWithStatus(status: 'ready' | 'error', message?: string): never {
-    const output = buildStatusOutput(status, message, {
-      includeSuppressOutput: process.env.MEMINDEX_CODEX_HOOK !== '1',
-    });
+    const output = process.env.MEMINDEX_CODEX_HOOK === '1'
+      ? buildCodexSessionStartOutput(status, message)
+      : buildStatusOutput(status, message);
     console.log(JSON.stringify(output));
     process.exit(0);
   }
@@ -1682,16 +1734,14 @@ async function main() {
 
     case 'adopt': {
       const dryRun = process.argv.includes('--dry-run');
-      const branchIndex = process.argv.indexOf('--branch');
-      const branchValue = branchIndex !== -1 ? process.argv[branchIndex + 1] : undefined;
-      if (branchIndex !== -1 && (!branchValue || branchValue.startsWith('--'))) {
+      const branchValue = cliFlagValue(process.argv, '--branch');
+      if (branchValue === null) {
         console.error('Usage: adopt [--dry-run] [--branch <branch>] [--cwd <path>]');
         process.exit(1);
       }
       const onlyBranch = branchValue;
-      const cwdIndex = process.argv.indexOf('--cwd');
-      const cwdValue = cwdIndex !== -1 ? process.argv[cwdIndex + 1] : undefined;
-      if (cwdIndex !== -1 && (!cwdValue || cwdValue.startsWith('--'))) {
+      const cwdValue = cliFlagValue(process.argv, '--cwd');
+      if (cwdValue === null) {
         console.error('Usage: adopt [--dry-run] [--branch <branch>] [--cwd <path>]');
         process.exit(1);
       }
@@ -1844,8 +1894,14 @@ async function main() {
       process.exit(0);
     }
 
-    case '--daemon':
-    default: {
+    case '--help':
+    case '-h': {
+      printWorkerServiceUsage();
+      process.exit(0);
+    }
+
+    case undefined:
+    case '--daemon': {
       pinDaemonWorkingDirectory();
 
       if (isStandbyBoot()) {
@@ -1919,6 +1975,12 @@ async function main() {
         removePidFileIfOwner(process.pid);
         process.exit(WORKER_BOOT_FAILED_EXIT_CODE);
       });
+      break;
+    }
+    default: {
+      console.error(`Unknown command: ${command}`);
+      printWorkerServiceUsage();
+      process.exit(1);
     }
   }
 }

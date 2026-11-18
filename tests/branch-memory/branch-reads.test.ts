@@ -78,6 +78,7 @@ describe('search paging', () => {
 describe('hosted context', () => {
   const config = {
     totalObservationCount: 10, sessionCount: 1, mainAgentOnly: true, branchMemory: true,
+    observationTypes: new Set(), observationConcepts: new Set(),
   } as ContextConfig;
 
   it('sends the branch and turns the returned counts into the panel', async () => {

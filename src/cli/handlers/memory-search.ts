@@ -104,7 +104,7 @@ export function memorySearchLookup(input: NormalizedHookInput, roots: string[] =
   let shellPattern: string | undefined;
   if (tool === 'Bash' && typeof args.command === 'string') {
     try {
-      const tokens = parse(args.command).filter((value): value is string => typeof value === 'string');
+      const tokens = parse(args.command, process.env).filter((value): value is string => typeof value === 'string');
       if (!tokens.some(value => ['rg', 'grep', 'cat', 'head', 'tail', 'sed'].includes(path.basename(value)))) return null;
       candidates.push(...tokens.filter(value => isMemoryPath(value, input.cwd, roots)));
       const searchAt = tokens.findIndex(value => ['rg', 'grep'].includes(path.basename(value)));
@@ -138,8 +138,8 @@ export const memorySearchHandler: EventHandler = {
       const checkout = getProjectContext(input.cwd);
       const mappedRoot = lookup.memoryPath ? configuredRoots.filter(root => isWithinMemoryRoot(lookup.memoryPath!, root.path)).sort((a, b) => b.path.length - a.path.length)[0] : undefined;
       const project = mappedRoot?.project ?? checkout.primary;
-      const projects = mappedRoot ? mappedRoot.project : checkout.allProjects.join(',');
-      const result = await executeWithWorkerFallback<unknown>('/api/mem-search', 'POST', { query: lookup.query, mode: 'auto', project, projects, searchScope: projects, platformSource: normalizePlatformSource(input.platform), limit: 8 }, { timeoutMs: 3_000, workerStartupTimeoutMs: 1_000 });
+      const projects = mappedRoot ? [mappedRoot.project] : checkout.allProjects;
+      const result = await executeWithWorkerFallback<unknown>('/api/mem-search', 'POST', { query: lookup.query, mode: 'auto', project, projects, searchScope: JSON.stringify(projects), platformSource: normalizePlatformSource(input.platform), limit: 8 }, { timeoutMs: 3_000, workerStartupTimeoutMs: 1_000 });
       if (isWorkerFallback(result) || !result) return {};
       const r = result as { isError?: boolean; content?: Array<{ type?: string; text?: string }> };
       if (r.isError) return {};

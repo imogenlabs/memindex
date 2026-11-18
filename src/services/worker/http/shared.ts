@@ -1,3 +1,4 @@
+import { isPrivatePrompt } from '../../../shared/advisor-transcript.js';
 
 import { logger } from '../../../utils/logger.js';
 import type { SessionManager } from '../SessionManager.js';
@@ -37,6 +38,10 @@ const KIMI_BOOKKEEPING_TOOLS = new Set([
   'CronCreate',
   'CronList',
   'CronDelete',
+]);
+
+const HERMES_FILTER_TOOL_NAMES = new Map([
+  ['terminal', 'Bash'], ['read_file', 'Read'], ['write_file', 'Write'], ['patch', 'Edit'],
 ]);
 
 const bashPatternCache = new Map<string, RegExp | null>();
@@ -135,6 +140,7 @@ export type IngestResult =
 export interface ObservationPayload {
   contentSessionId: string;
   toolName: string;
+  nativeToolName?: string;
   toolInput: unknown;
   toolResponse: unknown;
   cwd?: string;
@@ -167,7 +173,10 @@ export async function ingestObservation(payload: ObservationPayload, handoff: In
     return { ok: true, status: 'skipped', reason: 'project_excluded' };
   }
 
-  if (isToolSkipped(payload.toolName, settings.MEMINDEX_SKIP_TOOLS)) {
+  const filterToolName = platformSource === 'hermes'
+    ? HERMES_FILTER_TOOL_NAMES.get(payload.toolName) ?? payload.toolName : payload.toolName;
+  if (isToolSkipped(payload.toolName, settings.MEMINDEX_SKIP_TOOLS, payload.nativeToolName)
+    || isToolSkipped(filterToolName, settings.MEMINDEX_SKIP_TOOLS)) {
     if (payload.toolName === 'Skill') {
       const { skill_id, skill_source } = classifySkillId(
         skillNameFromToolInput(payload.toolName, payload.toolInput),
@@ -186,7 +195,7 @@ export async function ingestObservation(payload: ObservationPayload, handoff: In
   }
 
   const skipBashPatterns = settings.MEMINDEX_SKIP_BASH_PATTERNS.trim();
-  const command = skipBashPatterns ? shellCommandOf(payload.toolName, payload.toolInput) : '';
+  const command = skipBashPatterns ? shellCommandOf(filterToolName, payload.toolInput) : '';
   if (command) {
     const pattern = getBashSkipPattern(skipBashPatterns);
     if (pattern && pattern.test(command)) {
@@ -200,9 +209,10 @@ export async function ingestObservation(payload: ObservationPayload, handoff: In
   }
 
   const fileOperationTools = new Set(['Edit', 'Write', 'Read', 'NotebookEdit']);
-  if (fileOperationTools.has(payload.toolName) && payload.toolInput && typeof payload.toolInput === 'object') {
-    const input = payload.toolInput as { file_path?: string; notebook_path?: string };
-    const filePath = input.file_path || input.notebook_path;
+  if (fileOperationTools.has(filterToolName) && payload.toolInput && typeof payload.toolInput === 'object') {
+    const input = payload.toolInput as { file_path?: string; notebook_path?: string; path?: unknown };
+    const filePath = input.file_path || input.notebook_path
+      || (platformSource === 'hermes' && typeof input.path === 'string' ? input.path : '');
     if (filePath && filePath.includes('session-memory')) {
       return { ok: true, status: 'skipped', reason: 'session_memory_meta' };
     }
@@ -222,6 +232,9 @@ export async function ingestObservation(payload: ObservationPayload, handoff: In
     promptNumber = store.getPromptNumberFromUserPrompts(payload.contentSessionId, sessionDbId, payload.enqueuedAtEpochMs);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
+    if (message === 'session_deleted') {
+      return { ok: true, status: 'skipped', reason: 'session_deleted' };
+    }
     logger.error('INGEST', 'Observation session resolution failed', {
       contentSessionId: payload.contentSessionId,
       toolName: payload.toolName,
@@ -241,6 +254,9 @@ export async function ingestObservation(payload: ObservationPayload, handoff: In
     return { ok: true, status: 'skipped', reason: 'private' };
   }
 
+  if (store.isSessionDeleted(payload.contentSessionId, platformSource)) {
+    return { ok: true, status: 'skipped', reason: 'session_deleted' };
+  }
   const cleanedToolInput = payload.toolInput !== undefined
     ? stripMemoryTags(JSON.stringify(payload.toolInput))
     : '{}';
@@ -267,6 +283,11 @@ export async function ingestObservation(payload: ObservationPayload, handoff: In
         orSessionId: typeof payload.orSessionId === 'string' ? payload.orSessionId : null,
       });
     } catch (error) {
+      // A concurrent SQLite connection can delete the session after the
+      // post-capture check. The write trigger closes that final DB race.
+      if (error instanceof Error && error.message === 'session_deleted') {
+        return { ok: true, status: 'skipped', reason: 'session_deleted' };
+      }
       logger.warn('INGEST', 'tool_uses backup write failed (observation still queued)', {
         sessionId: sessionDbId,
         toolName: payload.toolName,
@@ -277,6 +298,19 @@ export async function ingestObservation(payload: ObservationPayload, handoff: In
 
   if (isExplicitMemoryWrite(payload.toolName)) {
     return { ok: true, status: 'skipped', reason: 'explicit_memory_write' };
+  }
+
+  if (payload.toolUseId) {
+    try {
+      if (store.hasCommittedToolUse(platformSource, payload.contentSessionId, payload.toolUseId)) {
+        return { ok: true, status: 'skipped', reason: 'already_processed' };
+      }
+    } catch (error) {
+      logger.error('INGEST', 'Committed tool-use lookup failed; observation skipped, not queued', {
+        sessionId: sessionDbId, toolName: payload.toolName,
+      }, error instanceof Error ? error : new Error(String(error)));
+      return { ok: true, status: 'skipped', reason: 'committed_lookup_failed' };
+    }
   }
 
   sessionManager.queueObservation(sessionDbId, {
@@ -342,6 +376,7 @@ export async function ingestSummarize(
 
   const store = dbManager.getSessionStore();
 
+  if (store.isSessionDeleted(contentSessionId, platformSource)) return { status: 'skipped', reason: 'session_deleted' };
   const sessionDbId = store.findSessionDbIdByContentSessionId(contentSessionId, platformSource);
   if (sessionDbId === null) {
     return { status: 'unknown_session' };
@@ -402,6 +437,9 @@ export async function ingestSessionEnd(
   handoff: IngestHandoff = {},
 ): Promise<SessionIngestOutcome> {
   const store = deps.dbManager.getSessionStore();
+  if (store.isSessionDeleted(payload.contentSessionId, payload.platformSource)) {
+    return { status: 'skipped', reason: 'session_deleted' };
+  }
   const sessionDbId = store.findSessionDbIdByContentSessionId(payload.contentSessionId, payload.platformSource);
   if (sessionDbId === null) {
     return { status: 'unknown_session' };
@@ -453,7 +491,7 @@ export async function ingestAdvisorCalls(
   let privateOnly = 0;
   for (const call of calls) {
     const advice = stripMemoryTags(call.advice).trim();
-    if (!advice) {
+    if (!advice || isPrivatePrompt(call.lastUserMessage ?? '')) {
       privateOnly++;
       continue;
     }

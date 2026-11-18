@@ -1,9 +1,14 @@
+import { parseProjectList } from '../../../../shared/project-list.js';
+import { LISTING_OFFSET_CAP_MESSAGE, MAX_LISTING_OFFSET, capListingPage } from '../../../../shared/listing-offset-cap.js';
+import type { StoredSummary, StoredUserPrompt } from '../../../sync/ChromaSync.js';
+import { ChromaSyncState } from '../../../sync/ChromaSyncState.js';
 
 import express, { Request, Response } from 'express';
 import { z } from 'zod';
 import path from 'path';
 import { readFileSync, statSync, existsSync } from 'fs';
 import { logger } from '../../../../utils/logger.js';
+import { logChromaWriteFailure } from '../../search/errors.js';
 import { getPackageRoot, paths } from '../../../../shared/paths.js';
 import { getWorkerPort } from '../../../../shared/worker-utils.js';
 import { PaginationHelper } from '../../PaginationHelper.js';
@@ -20,12 +25,15 @@ import { normalizePlatformSource } from '../../../../shared/platform-source.js';
 import { getObservationsByFilePath } from '../../../sqlite/observations/get.js';
 import { getFirstObservationCreatedAt } from '../../../sqlite/observations/recent.js';
 import { getParkedSlotWaiterCount } from '../../../../supervisor/process-registry.js';
+import { readObserverHealth } from '../../../../shared/observer-health.js';
 import { getUptimeSeconds } from '../../../../shared/uptime.js';
 import { projectReadKeysFor } from '../../search/project-where-filter.js';
 import { assertCanonicalDecimal, type ContentKind } from '../../../sync/CanonicalContent.js';
 import type { CloudSync } from '../../../sync/CloudSync.js';
 import { emitContextInvalidation } from '../../../../shared/context-invalidation.js';
 import { ChromaSync } from '../../../sync/ChromaSync.js';
+import { parseStringListField } from '../../../sync/string-list-field.js';
+import { scheduleChromaRowCleanup, type IndexedRowKind } from '../../../sync/chroma-row-cleanup.js';
 import type { SessionStore } from '../../../sqlite/SessionStore.js';
 import {
   jsonStringifyFields,
@@ -38,12 +46,17 @@ import { ImportSourceError } from '../../../import/import-payload.js';
 import { ExportSourceError, defaultExportFileName, openMemoryExport } from '../../../import/memory-export.js';
 import { writeLinesToResponse } from '../../../../shared/stream-lines.js';
 
+// The MCP get_observations schema advertises `number | string` ids, so array
+// elements may arrive as numeric strings; non-numeric strings stay invalid.
+const numericStringToNumber = (item: unknown): unknown =>
+  typeof item === 'string' && /^\d+$/.test(item.trim()) ? Number(item.trim()) : item;
+
 const integerArrayLike = z.preprocess((value) => {
-  if (Array.isArray(value)) return value;
+  if (Array.isArray(value)) return value.map(numericStringToNumber);
   if (typeof value === 'string') {
     try {
       const parsed = JSON.parse(value);
-      if (Array.isArray(parsed)) return parsed;
+      if (Array.isArray(parsed)) return parsed.map(numericStringToNumber);
     } catch {
     }
     return value.split(',').map((part) => Number(part.trim()));
@@ -64,8 +77,16 @@ const stringArrayLike = z.preprocess((value) => {
   return value;
 }, z.array(z.string()));
 
+// Layer 3 of progressive disclosure: selected records by explicit id. The id
+// array is bounded because every id is a full row (narrative, facts, concepts,
+// file lists) on the way back — an unbounded list is a way to page the whole
+// table in one request. 100 matches the ceiling the adapters already advertise
+// (`pi-extension` maxItems, `recall-mcp-server` maxItems) and the server
+// `/v1/observations/batch` schema.
+const OBSERVATIONS_BATCH_MAX_IDS = 100;
+
 const observationsBatchSchema = z.object({
-  ids: integerArrayLike,
+  ids: integerArrayLike.pipe(z.array(z.number().int()).max(OBSERVATIONS_BATCH_MAX_IDS)),
   orderBy: z.enum(['date_desc', 'date_asc']).optional(),
   limit: z.number().int().positive().optional(),
   project: z.string().optional(),
@@ -79,6 +100,8 @@ const sdkSessionsBatchSchema = z.object({
   promptIds: z.array(z.number().int().positive().safe()).optional(),
 }).passthrough();
 
+const TOOL_USES_BATCH_MAX_IDS = 100;
+
 const toolUsesBatchSchema = z.object({
   ids: z.preprocess((value) => {
     if (Array.isArray(value)) return value;
@@ -91,7 +114,7 @@ const toolUsesBatchSchema = z.object({
       return value.split(',').map((part) => part.trim()).filter(Boolean);
     }
     return value;
-  }, z.array(z.union([z.number().int(), z.string()]))),
+  }, z.array(z.union([z.number().int(), z.string()])).max(TOOL_USES_BATCH_MAX_IDS)),
   limit: z.number().int().positive().max(200).optional(),
   project: z.string().optional(),
   contentSessionId: z.string().optional(),
@@ -100,8 +123,8 @@ const toolUsesBatchSchema = z.object({
 }).passthrough();
 
 const projectMergeSchema = z.object({
-  from: z.string().trim().min(1),
-  into: z.string().trim().min(1),
+  from: z.string().refine(value => value.trim().length > 0, 'Project must not be blank'),
+  into: z.string().refine(value => value.trim().length > 0, 'Project must not be blank'),
   dryRun: z.boolean().optional(),
 });
 
@@ -121,6 +144,7 @@ const SEARCH_INDEX_CATCH_UP_ATTEMPTS = 10;
 const SEARCH_INDEX_CATCH_UP_DELAY_MS = 60_000;
 
 export class DataRoutes extends BaseRouteHandler {
+  private chromaCleanupTail: Promise<void> = Promise.resolve();
   constructor(
     private paginationHelper: PaginationHelper,
     private dbManager: DatabaseManager,
@@ -163,21 +187,24 @@ export class DataRoutes extends BaseRouteHandler {
   }
 
   private handleGetObservations = this.wrapHandler((req: Request, res: Response): void => {
-    const { offset, limit, project, platformSource, contentSessionId } = this.parsePaginationParams(req);
-    const result = this.paginationHelper.getObservations(offset, limit, project, platformSource, contentSessionId);
-    res.json(result);
+    const page = this.parsePaginationParams(req, res);
+    if (!page) return;
+    const { offset, limit, project, platformSource, contentSessionId } = page;
+    res.json(capListingPage(this.paginationHelper.getObservations(offset, limit, project, platformSource, contentSessionId), offset, limit));
   });
 
   private handleGetSummaries = this.wrapHandler((req: Request, res: Response): void => {
-    const { offset, limit, project, platformSource, contentSessionId } = this.parsePaginationParams(req);
-    const result = this.paginationHelper.getSummaries(offset, limit, project, platformSource, contentSessionId);
-    res.json(result);
+    const page = this.parsePaginationParams(req, res);
+    if (!page) return;
+    const { offset, limit, project, platformSource, contentSessionId } = page;
+    res.json(capListingPage(this.paginationHelper.getSummaries(offset, limit, project, platformSource, contentSessionId), offset, limit));
   });
 
   private handleGetPrompts = this.wrapHandler((req: Request, res: Response): void => {
-    const { offset, limit, project, platformSource, contentSessionId } = this.parsePaginationParams(req);
-    const result = this.paginationHelper.getPrompts(offset, limit, project, platformSource, contentSessionId);
-    res.json(result);
+    const page = this.parsePaginationParams(req, res);
+    if (!page) return;
+    const { offset, limit, project, platformSource, contentSessionId } = page;
+    res.json(capListingPage(this.paginationHelper.getPrompts(offset, limit, project, platformSource, contentSessionId), offset, limit));
   });
 
   private handleGetObservationById = this.wrapHandler((req: Request, res: Response): void => {
@@ -205,8 +232,7 @@ export class DataRoutes extends BaseRouteHandler {
       return;
     }
 
-    const projectsParam = req.query.projects as string | undefined;
-    const projects = projectsParam ? projectsParam.split(',').filter(Boolean) : undefined;
+    const projects = req.query.projects === undefined ? undefined : parseProjectList(req.query.projects);
     const parsedLimit = req.query.limit ? parseInt(req.query.limit as string, 10) : undefined;
     const limit = Number.isFinite(parsedLimit) && parsedLimit! > 0 ? parsedLimit : undefined;
     const platformSource = this.getOptionalPlatformSourceFromRequest(req);
@@ -246,8 +272,18 @@ export class DataRoutes extends BaseRouteHandler {
 
     const toolName = asString(req.query.tool_name ?? req.query.toolName);
 
-    const rows = store.queryToolUses({
-      project: asString(req.query.project),
+    const requestedOffset = asNumber(req.query.offset);
+    if (requestedOffset !== undefined && (!Number.isSafeInteger(requestedOffset) || requestedOffset < 0)) {
+      this.badRequest(res, 'offset must be a non-negative integer');
+      return;
+    }
+    if (requestedOffset !== undefined && requestedOffset > MAX_LISTING_OFFSET) {
+      this.badRequest(res, LISTING_OFFSET_CAP_MESSAGE);
+      return;
+    }
+
+    const rows = store.queryToolUseIndex({
+      project: BaseRouteHandler.firstString(req.query.project),
       contentSessionId: asString(req.query.session ?? req.query.contentSessionId),
       memorySessionId: asString(req.query.memorySessionId),
       toolName: toolName ? toolName.split(',').map(part => part.trim()).filter(Boolean) : undefined,
@@ -256,7 +292,7 @@ export class DataRoutes extends BaseRouteHandler {
       dateStart: asNumber(req.query.dateStart),
       dateEnd: asNumber(req.query.dateEnd),
       limit: asNumber(req.query.limit),
-      offset: asNumber(req.query.offset),
+      offset: requestedOffset,
       orderBy: req.query.orderBy === 'date_asc' ? 'date_asc' : 'date_desc',
     });
 
@@ -278,8 +314,8 @@ export class DataRoutes extends BaseRouteHandler {
         prompt_number: row.prompt_number,
         created_at: row.created_at,
         created_at_epoch: row.created_at_epoch,
-        tool_input_bytes: row.tool_input ? Buffer.byteLength(row.tool_input, 'utf8') : 0,
-        tool_response_bytes: row.tool_response ? Buffer.byteLength(row.tool_response, 'utf8') : 0,
+        tool_input_bytes: row.tool_input_bytes,
+        tool_response_bytes: row.tool_response_bytes,
       })),
     });
   });
@@ -391,10 +427,24 @@ export class DataRoutes extends BaseRouteHandler {
     return null;
   }
 
+  /**
+   * Rows are committed gone — drop their fragments from the vector index too
+   * (#4805). Backfill only walks SQLite rows, so nothing else would reclaim
+   * them. Best-effort and in the background: rows are cleaned one at a time so
+   * a large session delete doesn't flood chroma-mcp, and a Chroma failure is
+   * logged per row and never blocks or undoes the delete.
+   */
+  private scheduleChromaRowCleanup(rows: ReadonlyArray<{ kind: IndexedRowKind; id: string }>): void {
+    const chromaSync = this.dbManager.getChromaSync();
+    if (!chromaSync || rows.length === 0) return;
+    this.chromaCleanupTail = scheduleChromaRowCleanup(chromaSync, rows);
+  }
+
+  /** Production deletion surface: safety check and row delete for a single content row. */
   private deleteSyncedContent(
     req: Request,
     res: Response,
-    kind: ContentKind,
+    kind: IndexedRowKind,
     table: 'observations' | 'session_summaries' | 'user_prompts',
   ): void {
     let originLocalId: string;
@@ -423,6 +473,8 @@ export class DataRoutes extends BaseRouteHandler {
     }
 
     const entityRev = this.commitRowDelete(cloudSync, store, kind, table, originLocalId);
+
+    this.scheduleChromaRowCleanup([{ kind, id: originLocalId }]);
     emitContextInvalidation('all', `delete-${kind}`, 'removal');
 
     this.sseBroadcaster.broadcast({ type: 'item_deleted', itemType: kind, id: Number(originLocalId) });
@@ -490,15 +542,21 @@ export class DataRoutes extends BaseRouteHandler {
 
   private handleGetSessions = this.wrapHandler((req: Request, res: Response): void => {
     const store = this.dbManager.getSessionStore();
-    const project = BaseRouteHandler.firstString(req.query.project)?.trim() || undefined;
+    const project = BaseRouteHandler.firstString(req.query.project);
     const requestedLimit = Number(BaseRouteHandler.firstString(req.query.limit));
     const requestedOffset = Number(BaseRouteHandler.firstString(req.query.offset));
-    res.json(store.getSessionCatalog({
+    if (Number.isFinite(requestedOffset) && requestedOffset > MAX_LISTING_OFFSET) {
+      this.badRequest(res, LISTING_OFFSET_CAP_MESSAGE);
+      return;
+    }
+    const offset = Number.isFinite(requestedOffset) && requestedOffset > 0 ? requestedOffset : undefined;
+    const catalog = store.getSessionCatalog({
       project,
       platformSource: this.getOptionalPlatformSourceFromRequest(req),
       limit: Number.isFinite(requestedLimit) && requestedLimit > 0 ? requestedLimit : undefined,
-      offset: Number.isFinite(requestedOffset) && requestedOffset > 0 ? requestedOffset : undefined,
-    }));
+      offset,
+    });
+    res.json(capListingPage(catalog, offset ?? 0, catalog.sessions.length));
   });
 
   private handleDeleteSession = this.wrapHandler((req: Request, res: Response): void => {
@@ -511,71 +569,71 @@ export class DataRoutes extends BaseRouteHandler {
     const platformSource = normalizePlatformSource(rawPlatformSource);
 
     const store = this.dbManager.getSessionStore();
-    const sessionRow = store.db.prepare(`
-      SELECT id, memory_session_id, project
-      FROM sdk_sessions
-      WHERE content_session_id = ? AND COALESCE(platform_source, 'claude') = ?
-    `).get(contentSessionId, platformSource) as { id: number; memory_session_id: string | null; project: string } | undefined;
+    const deleted = store.db.transaction(() => {
+      const sessionRow = store.db.prepare(`
+        SELECT id, memory_session_id, project
+        FROM sdk_sessions
+        WHERE content_session_id = ? AND COALESCE(platform_source, 'claude') = ?
+      `).get(contentSessionId, platformSource) as { id: number; memory_session_id: string | null; project: string } | undefined;
 
-    if (!sessionRow) {
-      this.notFound(res, `Session ${platformSource}/${contentSessionId} not found`);
-      return;
-    }
-
-    if (this.sessionManager.getSession(sessionRow.id)) {
-      res.status(409).json({ error: 'session is still active; delete it after it ends' });
-      return;
-    }
-
-    // Rows synced from another device belong to that device: the FK cascade
-    // would drop them here without a tombstone. Refuse instead.
-    const remoteChildren = store.db.prepare(`
-      SELECT
-        (SELECT COUNT(*) FROM observations WHERE memory_session_id = ? AND origin_device_id IS NOT NULL)
-        + (SELECT COUNT(*) FROM session_summaries WHERE memory_session_id = ? AND origin_device_id IS NOT NULL)
-        + (SELECT COUNT(*) FROM user_prompts WHERE session_db_id = ? AND origin_device_id IS NOT NULL) AS n
-    `).get(sessionRow.memory_session_id, sessionRow.memory_session_id, sessionRow.id) as { n: number };
-    if (remoteChildren.n > 0) {
-      res.status(409).json({
-        error: 'session holds memories synced from another device; delete those on that device first',
-        remoteItemCount: remoteChildren.n,
-      });
-      return;
-    }
-
-    type ChildRow = { kind: ContentKind; table: 'observations' | 'session_summaries' | 'user_prompts'; id: string };
-    const childRows: ChildRow[] = [];
-
-    if (sessionRow.memory_session_id) {
-      const observations = store.db.prepare(
-        `SELECT CAST(id AS TEXT) AS id FROM observations WHERE memory_session_id = ? AND origin_device_id IS NULL`
-      ).all(sessionRow.memory_session_id) as Array<{ id: string }>;
-      childRows.push(...observations.map(row => ({ kind: 'observation' as ContentKind, table: 'observations' as const, id: row.id })));
-
-      const summaries = store.db.prepare(
-        `SELECT CAST(id AS TEXT) AS id FROM session_summaries WHERE memory_session_id = ? AND origin_device_id IS NULL`
-      ).all(sessionRow.memory_session_id) as Array<{ id: string }>;
-      childRows.push(...summaries.map(row => ({ kind: 'summary' as ContentKind, table: 'session_summaries' as const, id: row.id })));
-    }
-
-    const prompts = store.db.prepare(
-      `SELECT CAST(id AS TEXT) AS id FROM user_prompts WHERE session_db_id = ? AND origin_device_id IS NULL`
-    ).all(sessionRow.id) as Array<{ id: string }>;
-    childRows.push(...prompts.map(row => ({ kind: 'prompt' as ContentKind, table: 'user_prompts' as const, id: row.id })));
-
-    const cloudSync = this.dbManager.getCloudSync();
-
-    // Pre-flight: validate every row can be safely deleted BEFORE mutating any of them.
-    for (const row of childRows) {
-      const check = this.assertRowDeletable(cloudSync, store, row.kind, row.id);
-      if (!check.ok) {
-        res.status(check.status).json({ error: check.error });
+      if (!sessionRow) {
+        this.notFound(res, `Session ${platformSource}/${contentSessionId} not found`);
         return;
       }
-    }
 
-    const deletedCounts = { observations: 0, summaries: 0, prompts: 0, toolUses: 0 };
-    store.db.transaction(() => {
+      if (this.sessionManager.getSession(sessionRow.id)) {
+        res.status(409).json({ error: 'session is still active; delete it after it ends' });
+        return;
+      }
+
+      // Rows synced from another device belong to that device: the FK cascade
+      // would drop them here without a tombstone. Refuse instead.
+      const remoteChildren = store.db.prepare(`
+        SELECT
+          (SELECT COUNT(*) FROM observations WHERE memory_session_id = ? AND origin_device_id IS NOT NULL)
+          + (SELECT COUNT(*) FROM session_summaries WHERE memory_session_id = ? AND origin_device_id IS NOT NULL)
+          + (SELECT COUNT(*) FROM user_prompts WHERE session_db_id = ? AND origin_device_id IS NOT NULL) AS n
+      `).get(sessionRow.memory_session_id, sessionRow.memory_session_id, sessionRow.id) as { n: number };
+      if (remoteChildren.n > 0) {
+        res.status(409).json({
+          error: 'session holds memories synced from another device; delete those on that device first',
+          remoteItemCount: remoteChildren.n,
+        });
+        return;
+      }
+
+      type ChildRow = { kind: IndexedRowKind; table: 'observations' | 'session_summaries' | 'user_prompts'; id: string };
+      const childRows: ChildRow[] = [];
+
+      if (sessionRow.memory_session_id) {
+        const observations = store.db.prepare(
+          `SELECT CAST(id AS TEXT) AS id FROM observations WHERE memory_session_id = ? AND origin_device_id IS NULL`
+        ).all(sessionRow.memory_session_id) as Array<{ id: string }>;
+        childRows.push(...observations.map(row => ({ kind: 'observation' as const, table: 'observations' as const, id: row.id })));
+
+        const summaries = store.db.prepare(
+          `SELECT CAST(id AS TEXT) AS id FROM session_summaries WHERE memory_session_id = ? AND origin_device_id IS NULL`
+        ).all(sessionRow.memory_session_id) as Array<{ id: string }>;
+        childRows.push(...summaries.map(row => ({ kind: 'summary' as const, table: 'session_summaries' as const, id: row.id })));
+      }
+
+      const prompts = store.db.prepare(
+        `SELECT CAST(id AS TEXT) AS id FROM user_prompts WHERE session_db_id = ? AND origin_device_id IS NULL`
+      ).all(sessionRow.id) as Array<{ id: string }>;
+      childRows.push(...prompts.map(row => ({ kind: 'prompt' as const, table: 'user_prompts' as const, id: row.id })));
+
+      const cloudSync = this.dbManager.getCloudSync();
+
+      // Pre-flight: validate every row can be safely deleted BEFORE mutating any of them.
+      for (const row of childRows) {
+        const check = this.assertRowDeletable(cloudSync, store, row.kind, row.id);
+        if (!check.ok) {
+          res.status(check.status).json({ error: check.error });
+          return;
+        }
+      }
+
+      const deletedCounts = { observations: 0, summaries: 0, prompts: 0, toolUses: 0 };
       store.db.prepare(`
         INSERT INTO deleted_sessions (content_session_id, platform_source, memory_session_id, project, deleted_at_epoch, reason)
         VALUES (?, ?, ?, ?, ?, 'user')
@@ -590,12 +648,16 @@ export class DataRoutes extends BaseRouteHandler {
       deletedCounts.toolUses = store.db.prepare(
         `DELETE FROM tool_uses WHERE session_db_id = ? OR (content_session_id = ? AND platform_source = ?)`
       ).run(sessionRow.id, contentSessionId, platformSource).changes;
+      store.db.prepare(`DELETE FROM committed_observation_tool_uses WHERE content_session_id = ? AND platform_source = ?`).run(contentSessionId, platformSource);
       store.db.prepare(`DELETE FROM sdk_sessions WHERE id = ?`).run(sessionRow.id);
-    })();
+      return { deletedCounts, childRows };
+    }).immediate();
+    if (!deleted) return;
     emitContextInvalidation('all', 'delete-session', 'removal');
+    this.scheduleChromaRowCleanup(deleted.childRows);
 
     this.sseBroadcaster.broadcast({ type: 'session_deleted', platformSource, contentSessionId });
-    res.json({ success: true, platformSource, contentSessionId, deletedCounts });
+    res.json({ success: true, platformSource, contentSessionId, deletedCounts: deleted.deletedCounts });
   });
 
   private handleGetProcessingStatus = this.wrapHandler(async (req: Request, res: Response): Promise<void> => {
@@ -603,13 +665,18 @@ export class DataRoutes extends BaseRouteHandler {
     const queueDepth = await this.sessionManager.getTotalActiveWork();
     const parkedSessions = getParkedSlotWaiterCount();
     const abandonedStallSessions = this.sessionManager.getAbandonedStallSessions();
-    res.json({ isProcessing, queueDepth, parkedSessions, abandonedStallSessions });
+    const lastSuccessfulStoreAt = readObserverHealth()?.lastSuccessAt ?? null;
+    res.json({ isProcessing, queueDepth, parkedSessions, abandonedStallSessions, lastSuccessfulStoreAt });
   });
 
-  private parsePaginationParams(req: Request): { offset: number; limit: number; project?: string; platformSource?: string; contentSessionId?: string } {
+  private parsePaginationParams(req: Request, res: Response): { offset: number; limit: number; project?: string; platformSource?: string; contentSessionId?: string } | null {
     const requestedOffset = parseInt(req.query.offset as string, 10) || 0;
     const requestedLimit = parseInt(req.query.limit as string, 10) || 20;
     const offset = Math.max(Number.isSafeInteger(requestedOffset) ? requestedOffset : 0, 0);
+    if (offset > MAX_LISTING_OFFSET) {
+      this.badRequest(res, LISTING_OFFSET_CAP_MESSAGE);
+      return null;
+    }
     const limit = Math.min(Math.max(requestedLimit, 1), 100);
     const project = req.query.project as string | undefined;
     const platformSource = this.getOptionalPlatformSourceFromRequest(req);
@@ -634,6 +701,8 @@ export class DataRoutes extends BaseRouteHandler {
 
     const store = this.dbManager.getSessionStore();
     const importer = new MemoryRowImporter(store);
+    const chromaSync = this.dbManager.getChromaSync();
+    const chromaJobs: Array<() => Promise<void>> = [];
 
     importer.importSessions(sessions);
     importer.importSummaries(summaries);
@@ -641,19 +710,18 @@ export class DataRoutes extends BaseRouteHandler {
     if (Array.isArray(observations)) {
       const importedObservations = importer.importObservations(observations);
 
-      if (importer.stats.observationsImported > 0) {
-        store.rebuildObservationsFTSIndex();
-      }
-
-      const chromaSync = this.dbManager.getChromaSync();
       if (chromaSync && importedObservations.length > 0) {
-        const CHROMA_SYNC_CONCURRENCY = 8;
         const safeParseJson = (val: string | null): string[] => {
           if (!val) return [];
           try { return JSON.parse(val); } catch { return []; }
         };
 
         const syncOne = async ({ id, obs }: { id: number; obs: any }) => {
+          // Index the canonical string columns SQLite actually saved, including
+          // accepted numeric/boolean legacy values coerced by its TEXT affinity.
+          const lists = store.db.prepare('SELECT text, facts, concepts FROM observations WHERE id = ?')
+            .get(id) as { text: string | null; facts: string | null; concepts: string | null } | undefined;
+          if (!lists) return;
           const sourceRow = store.db.prepare(`
             SELECT COALESCE(NULLIF(platform_source, ''), 'claude') as platform_source
             FROM sdk_sessions
@@ -664,14 +732,18 @@ export class DataRoutes extends BaseRouteHandler {
             ? normalizePlatformSource(obs.platform_source)
             : normalizePlatformSource(sourceRow?.platform_source);
           const parsedObs = {
+            text: lists.text,
             type: obs.type || 'discovery',
             title: obs.title || null,
             subtitle: obs.subtitle || null,
-            facts: safeParseJson(obs.facts),
+            facts: parseStringListField(lists.facts, 'facts', id),
             narrative: obs.narrative || null,
-            concepts: safeParseJson(obs.concepts),
+            concepts: parseStringListField(lists.concepts, 'concepts', id),
             files_read: safeParseJson(obs.files_read),
             files_modified: safeParseJson(obs.files_modified),
+            // Keep the merge target so target-scoped semantic search finds the row.
+            merged_into_project: typeof obs.merged_into_project === 'string' && obs.merged_into_project
+              ? obs.merged_into_project : null,
           };
 
           await chromaSync.syncObservation(
@@ -683,22 +755,82 @@ export class DataRoutes extends BaseRouteHandler {
             obs.created_at_epoch,
             platformSource
           ).catch(err => {
-            logger.error('CHROMA', 'Import ChromaDB sync failed', { id }, err as Error);
+            logChromaWriteFailure('CHROMA', 'Import ChromaDB sync failed', { id }, err);
           });
         };
 
-        (async () => {
-          for (let i = 0; i < importedObservations.length; i += CHROMA_SYNC_CONCURRENCY) {
-            const batch = importedObservations.slice(i, i + CHROMA_SYNC_CONCURRENCY);
-            await Promise.all(batch.map(syncOne));
-          }
-        })().catch(err => {
-          logger.error('CHROMA', 'Import ChromaDB batch sync failed', {}, err as Error);
-        });
+        for (const row of importedObservations) chromaJobs.push(() => syncOne(row));
       }
     }
 
     importer.importPrompts(prompts);
+
+    if (chromaSync) {
+      const pending = new Map<string, { summaries: number[]; prompts: number[] }>();
+      const notePending = (project: string, kind: 'summaries' | 'prompts', id: number): void => {
+        let ids = pending.get(project);
+        if (!ids) { ids = { summaries: [], prompts: [] }; pending.set(project, ids); }
+        ids[kind].push(id);
+      };
+      // Read committed SQLite values, including TEXT affinity and the local
+      // session chosen during restore. Exported row/session IDs are not local IDs.
+      const loadSummary = (id: number): StoredSummary | undefined => store.db.query(`
+        SELECT ss.*, COALESCE(ss.prompt_number, 0) AS prompt_number,
+          COALESCE(NULLIF(s.platform_source, ''), 'claude') AS platform_source
+        FROM session_summaries ss LEFT JOIN sdk_sessions s ON s.memory_session_id = ss.memory_session_id
+        WHERE ss.id = ?
+      `).get(id) as StoredSummary | undefined;
+      const loadPrompt = (id: number, platformSource: string): StoredUserPrompt | undefined => store.db.query(`
+        SELECT up.*, COALESCE(s.memory_session_id, up.content_session_id) AS memory_session_id,
+          COALESCE(s.project, 'unknown') AS project,
+          COALESCE(NULLIF(s.platform_source, ''), ?) AS platform_source
+        FROM user_prompts up LEFT JOIN sdk_sessions s ON s.id = up.session_db_id
+        WHERE up.id = ?
+      `).get(platformSource, id) as StoredUserPrompt | undefined;
+
+      for (const id of importer.importedIds.summaries) {
+        const row = loadSummary(id);
+        if (!row) continue;
+        // A later live write can advance the watermark while an import waits
+        // or fails. Keep every accepted row retryable until its write succeeds.
+        notePending(row.project, 'summaries', id);
+        chromaJobs.push(async () => {
+          const current = loadSummary(id);
+          if (!current) return;
+          await chromaSync.syncSummary(id, current.memory_session_id, current.project, current,
+            current.prompt_number, current.created_at_epoch, normalizePlatformSource(current.platform_source), false,
+            () => { const row = loadSummary(id); return row && { row, replaceExisting: false }; }
+          ).catch(err => logChromaWriteFailure('CHROMA', 'Imported summary ChromaDB sync failed', { id }, err));
+        });
+      }
+      for (const id of importer.importedIds.prompts) {
+        const platformSource = 'claude';
+        const row = loadPrompt(id, platformSource);
+        if (!row) continue;
+        notePending(row.project, 'prompts', id);
+        chromaJobs.push(async () => {
+          const current = loadPrompt(id, platformSource);
+          if (!current) return;
+          await chromaSync.syncUserPrompt(id, current.memory_session_id, current.project, current.prompt_text,
+            current.prompt_number, current.created_at_epoch, current.platform_source,
+            () => loadPrompt(id, platformSource)
+          ).catch(err => logChromaWriteFailure('CHROMA', 'Imported prompt ChromaDB sync failed', { id }, err));
+        });
+      }
+      // Persist each project's batch once, not once per imported row.
+      for (const [project, ids] of pending) {
+        if (ids.summaries.length) ChromaSyncState.markPending(project, 'summaries', ids.summaries);
+        if (ids.prompts.length) ChromaSyncState.markPending(project, 'prompts', ids.prompts);
+      }
+      // Share the observation import's existing bound across all three kinds.
+      const CHROMA_SYNC_CONCURRENCY = 8;
+      void (async () => {
+        for (let i = 0; i < chromaJobs.length; i += CHROMA_SYNC_CONCURRENCY) {
+          await Promise.all(chromaJobs.slice(i, i + CHROMA_SYNC_CONCURRENCY).map(job => job()));
+        }
+      })().catch(err => logger.error('CHROMA', 'Import ChromaDB batch sync failed', {}, err as Error));
+    }
+
 
     const rejectedCounts = importer.rejectedCounts();
     if (Object.values(rejectedCounts).some(count => count > 0)) {
@@ -710,6 +842,7 @@ export class DataRoutes extends BaseRouteHandler {
       success: true,
       stats: { ...importer.stats, ...rejectedCounts },
       rejected: importer.rejected,
+      sessionIdentities: importer.sessionIdentities(),
     });
   });
 

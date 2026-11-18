@@ -33,6 +33,16 @@ export interface ToolUseRow {
   created_at_epoch: number;
 }
 
+/** Metadata disclosed before a caller chooses which raw tool bodies to read. */
+export type ToolUseIndexRow = Pick<ToolUseRow,
+  'id' | 'tool_use_id' | 'tool_name' | 'project' | 'content_session_id' |
+  'memory_session_id' | 'platform_source' | 'agent_id' | 'agent_type' |
+  'observation_id' | 'or_generation_id' | 'or_session_id' | 'prompt_number' |
+  'created_at' | 'created_at_epoch'> & {
+    tool_input_bytes: number;
+    tool_response_bytes: number;
+  };
+
 export type ToolUseDisposition = 'pending' | 'sent' | 'parked' | 'done';
 
 export interface UpsertToolUseInput {
@@ -73,9 +83,8 @@ export function truncatePayload(value: string, maxBytes: number = MAX_TOOL_PAYLO
   const byteLength = Buffer.byteLength(value, 'utf8');
   if (byteLength <= maxBytes) return value;
 
-  const buf = Buffer.from(value, 'utf8');
-  let end = maxBytes;
-  while (end > 0 && (buf[end] & 0xc0) === 0x80) end--;
+  const buf = Buffer.allocUnsafe(maxBytes);
+  const end = buf.write(value, 'utf8');
   return `${buf.subarray(0, end).toString('utf8')}…[truncated: ${byteLength} bytes]`;
 }
 
@@ -84,10 +93,11 @@ export function computeToolUseContentHash(
   toolInput: string | null | undefined,
   toolResponse: string | null | undefined
 ): string {
-  return createHash('sha256')
-    .update(encodeHashTuple([toolName || '', toolInput || '', toolResponse || '']))
-    .digest('hex')
-    .slice(0, 16);
+  const parts = [toolName || '', toolInput || '', toolResponse || ''];
+  const hash = createHash('sha256');
+  if (parts.some(part => part.includes('\0'))) hash.update(encodeHashTuple(parts));
+  else hash.update(parts[0]).update('\0').update(parts[1]).update('\0').update(parts[2]);
+  return hash.digest('hex').slice(0, 16);
 }
 
 export function createToolUsesSchema(db: Database): void {
@@ -113,9 +123,34 @@ export function createToolUsesSchema(db: Database): void {
       content_hash TEXT,
       created_at TEXT NOT NULL,
       created_at_epoch INTEGER NOT NULL,
-      UNIQUE(content_session_id, tool_use_id)
+      UNIQUE(platform_source, content_session_id, tool_use_id)
     )
   `);
+
+  // v71: host IDs are only unique within a platform, as sdk_sessions and the
+  // committed-result marker already reflect. Rebuild the old inline UNIQUE
+  // constraint while preserving every stored column, rowid and derived index.
+  db.transaction(() => {
+    const schema = db.query("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'tool_uses'")
+      .get() as { sql: string };
+    const oldIdentity = /UNIQUE\s*\(\s*content_session_id\s*,\s*tool_use_id\s*\)/i;
+    if (!oldIdentity.test(schema.sql)) return;
+    const dependents = db.query(`SELECT sql FROM sqlite_master
+      WHERE tbl_name = 'tool_uses' AND type IN ('index', 'trigger') AND sql IS NOT NULL`)
+      .all() as Array<{ sql: string }>;
+    const sequence = db.query("SELECT seq FROM sqlite_sequence WHERE name = 'tool_uses'")
+      .get() as { seq: number } | null;
+    db.run(schema.sql
+      .replace(/^CREATE TABLE\s+(?:"tool_uses"|tool_uses)\s*\(/i, 'CREATE TABLE tool_uses_platform_new (')
+      .replace(oldIdentity, 'UNIQUE(platform_source, content_session_id, tool_use_id)'));
+    db.run('INSERT INTO tool_uses_platform_new SELECT * FROM tool_uses');
+    db.run('DROP TABLE tool_uses');
+    db.run('ALTER TABLE tool_uses_platform_new RENAME TO tool_uses');
+    // The external-content FTS table still holds exactly these same rowids.
+    // Restore its triggers without replaying inserts or deleting its documents.
+    for (const dependent of dependents) db.run(dependent.sql);
+    if (sequence) db.run("UPDATE sqlite_sequence SET seq = MAX(seq, ?) WHERE name = 'tool_uses'", [sequence.seq]);
+  }).immediate();
 
   db.run('CREATE INDEX IF NOT EXISTS idx_tool_uses_project ON tool_uses(project)');
   db.run('CREATE INDEX IF NOT EXISTS idx_tool_uses_project_nocase_created ON tool_uses(project COLLATE NOCASE, created_at_epoch DESC, id DESC)');
@@ -139,6 +174,7 @@ export function setToolUseDisposition(
   db: Database,
   params: {
     contentSessionId: string;
+    platformSource?: string;
     toolUseIds: readonly string[];
     to: ToolUseDisposition;
     from: ReadonlyArray<ToolUseDisposition | null>;
@@ -156,10 +192,11 @@ export function setToolUseDisposition(
     UPDATE tool_uses
     SET disposition = ?, disposition_at_epoch = ?
     WHERE content_session_id = ?
+      AND platform_source = ?
       AND tool_use_id IN (${ids.map(() => '?').join(',')})
       AND (${fromClauses})
       AND (disposition IS NULL OR disposition != 'done')
-  `).run(params.to, params.atEpoch ?? Date.now(), params.contentSessionId, ...ids, ...fromValues);
+  `).run(params.to, params.atEpoch ?? Date.now(), params.contentSessionId, normalizePlatformSource(params.platformSource), ...ids, ...fromValues);
   return Number(result.changes ?? 0);
 }
 
@@ -180,12 +217,13 @@ export function findSessionsWithPendingToolUses(db: Database, limit: number): Pe
   `).all(Math.max(1, Math.floor(limit))) as PendingToolUseSession[];
 }
 
-export function getPendingToolUses(db: Database, contentSessionId: string): ToolUseRow[] {
+export function getPendingToolUses(db: Database, contentSessionId: string, sessionDbId?: number): ToolUseRow[] {
   return db.prepare(`
     SELECT * FROM tool_uses
     WHERE content_session_id = ? AND disposition = 'pending'
+      AND (? IS NULL OR session_db_id = ?)
     ORDER BY created_at_epoch ASC, id ASC
-  `).all(contentSessionId) as ToolUseRow[];
+  `).all(contentSessionId, sessionDbId ?? null, sessionDbId ?? null) as ToolUseRow[];
 }
 
 export function upsertToolUse(db: Database, input: UpsertToolUseInput): number | null {
@@ -207,7 +245,7 @@ export function upsertToolUse(db: Database, input: UpsertToolUseInput): number |
       created_at, created_at_epoch
     )
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(content_session_id, tool_use_id) DO UPDATE SET
+    ON CONFLICT(platform_source, content_session_id, tool_use_id) DO UPDATE SET
       memory_session_id = CASE WHEN tool_uses.observation_id IS NULL
         THEN COALESCE(excluded.memory_session_id, tool_uses.memory_session_id)
         ELSE tool_uses.memory_session_id END,
@@ -252,6 +290,7 @@ export function linkToolUsesToObservation(
   db: Database,
   params: {
     contentSessionId: string;
+    platformSource?: string;
     toolUseIds: string[];
     observationId: number;
     memorySessionId?: string | null;
@@ -269,6 +308,7 @@ export function linkToolUsesToObservation(
           ELSE COALESCE(memory_session_id, ?)
         END
     WHERE content_session_id = ?
+      AND platform_source = ?
       AND tool_use_id IN (${placeholders})
       AND (observation_id IS NULL OR observation_id = ?)
   `).run(
@@ -276,6 +316,7 @@ export function linkToolUsesToObservation(
     params.memorySessionId ?? null,
     params.memorySessionId ?? null,
     params.contentSessionId,
+    normalizePlatformSource(params.platformSource),
     ...ids,
     params.observationId
   );
@@ -290,6 +331,9 @@ function mapPlatformFilter(platformSource: string | undefined): { clause: string
     param: normalizePlatformSource(platformSource),
   };
 }
+
+// Bound raw payload rows even when one opaque tool id appears in many sessions.
+export const TOOL_USES_BATCH_DEFAULT_ROWS = 100;
 
 export function getToolUsesByIds(
   db: Database,
@@ -339,17 +383,37 @@ export function getToolUsesByIds(
     params.push(platform.param);
   }
 
-  const limitClause = options.limit && options.limit > 0 ? `LIMIT ${Math.floor(options.limit)}` : '';
+  const rowLimit = options.limit && options.limit > 0 ? Math.floor(options.limit) : TOOL_USES_BATCH_DEFAULT_ROWS;
 
   return db.prepare(`
     SELECT * FROM tool_uses
     WHERE ${conditions.join(' AND ')}
     ORDER BY created_at_epoch DESC
-    ${limitClause}
+    LIMIT ${rowLimit}
   `).all(...params) as ToolUseRow[];
 }
 
+/** Bounded full-row listing for callers that explicitly need stored bodies. */
 export function queryToolUses(db: Database, filters: ToolUseQueryFilters = {}): ToolUseRow[] {
+  return queryToolUseRows(db, filters, '*') as ToolUseRow[];
+}
+
+/**
+ * Keep raw payloads inside SQLite for the progressive-disclosure index. Count
+ * BLOB bytes, not TEXT characters, so Unicode and embedded NULs agree with
+ * the sizes an explicit body fetch returns.
+ */
+export function queryToolUseIndex(db: Database, filters: ToolUseQueryFilters = {}): ToolUseIndexRow[] {
+  return queryToolUseRows(db, filters, `
+    id, tool_use_id, tool_name, project, content_session_id, memory_session_id,
+    platform_source, agent_id, agent_type, observation_id, or_generation_id,
+    or_session_id, prompt_number, created_at, created_at_epoch,
+    COALESCE(length(CAST(tool_input AS BLOB)), 0) AS tool_input_bytes,
+    COALESCE(length(CAST(tool_response AS BLOB)), 0) AS tool_response_bytes
+  `) as ToolUseIndexRow[];
+}
+
+function queryToolUseRows(db: Database, filters: ToolUseQueryFilters, projection: string): unknown[] {
   const conditions: string[] = [];
   const params: Array<string | number> = [];
 
@@ -400,11 +464,11 @@ export function queryToolUses(db: Database, filters: ToolUseQueryFilters = {}): 
   const offset = Math.max(Math.floor(filters.offset ?? 0), 0);
 
   return db.prepare(`
-    SELECT * FROM tool_uses
+    SELECT ${projection} FROM tool_uses
     ${whereClause}
     ORDER BY created_at_epoch ${order}, id ${order}
     LIMIT ${limit} OFFSET ${offset}
-  `).all(...params) as ToolUseRow[];
+  `).all(...params);
 }
 
 export function countToolUses(

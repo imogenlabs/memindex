@@ -1,7 +1,8 @@
 
 import { logger } from '../../../utils/logger.js';
 import { hasStorableTitle } from '../../sqlite/observations/store.js';
-import { parseAgentXml, type ParsedObservation, type ParsedSummary } from '../../../sdk/parser.js';
+import { hasSummaryProgress } from './summary-content.js';
+import { maskXmlLiteralMarkup, parseAgentXml, OBSERVATION_OPEN_TAG, OBSERVATION_BLOCK, SUMMARY_BLOCK, type ParsedObservation, type ParsedSummary } from '../../../sdk/parser.js';
 import {
   classifyObserverOutput,
   isRateLimitedObserverOutput,
@@ -29,8 +30,9 @@ import type { SessionManager } from '../SessionManager.js';
 import type { WorkerRef, StorageResult } from './types.js';
 import { broadcastObservation, broadcastSummary } from './ObservationBroadcaster.js';
 import { telemetryBuffer } from '../../telemetry/buffer.js';
+import { logChromaWriteFailure } from '../search/errors.js';
 
-type ObservationFileEvidenceMessage = Pick<PendingMessage, 'type' | 'tool_name' | 'tool_input'>;
+type ObservationFileEvidenceMessage = Pick<PendingMessage, 'type' | 'tool_name' | 'tool_input' | 'tool_response'>;
 
 export interface ObservationFileEvidence {
   files_read: string[];
@@ -57,6 +59,13 @@ export function extractObservationFileEvidence(messages: ReadonlyArray<Observati
       continue;
     }
 
+    // A denied, failed or timed-out call changed nothing, so the paths in its
+    // input are not evidence of a read or an edit. Cursor's postToolUseFailure
+    // reports failures this way (#5371).
+    if (toolResponseIndicatesError(message.tool_response)) {
+      continue;
+    }
+
     if (READ_TOOL_NAMES.has(toolName)) {
       for (const filePath of extractPathsFromToolInput(message.tool_input, 'read')) {
         pushUnique(seenRead, filesRead, filePath);
@@ -80,6 +89,16 @@ export function extractObservationFileEvidence(messages: ReadonlyArray<Observati
     files_read: filesRead,
     files_modified: filesModified,
   };
+}
+
+/**
+ * True when a tool response is marked as an error rather than a result.
+ * Pending messages store tool_response as text (ingest JSON.stringify()s it),
+ * so a JSON-string response is parsed the same way tool_input is.
+ */
+function toolResponseIndicatesError(toolResponse: unknown): boolean {
+  const record = maybeParseObject(toolResponse);
+  return record !== null && (record.is_error === true || record.isError === true);
 }
 
 function pushUnique(seen: Set<string>, output: string[], filePath: string): void {
@@ -212,26 +231,52 @@ function extractPatchPaths(toolInput: unknown): string[] {
 
 function parsePatchFiles(patch: string): string[] {
   const files: string[] = [];
+  let customPatch = false;
+  let oldLines = 0;
+  let newLines = 0;
   for (const line of patch.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (trimmed.startsWith('*** Update File: ')) {
-      files.push(trimmed.replace('*** Update File: ', '').trim());
+    // Unified hunks can contain header-shaped context and +/- content. Count
+    // their lines so a later file header is still recognized without treating
+    // an added "++ b/path" line as another modified file.
+    // A `diff --git` line always starts a new file, so overstated hunk counts
+    // from a model-written diff cannot swallow the next file's headers.
+    if (line.startsWith('diff --git ')) {
+      oldLines = 0;
+      newLines = 0;
+    }
+    if (oldLines > 0 || newLines > 0) {
+      // An empty line is a context line whose single leading space was
+      // stripped by an editor or model.
+      const context = line === '' || line.startsWith(' ');
+      if (context || line.startsWith('-')) oldLines--;
+      if (context || line.startsWith('+')) newLines--;
       continue;
     }
-    if (trimmed.startsWith('*** Add File: ')) {
-      files.push(trimmed.replace('*** Add File: ', '').trim());
+    if (line === '*** Begin Patch') {
+      customPatch = true;
       continue;
     }
-    if (trimmed.startsWith('*** Delete File: ')) {
-      files.push(trimmed.replace('*** Delete File: ', '').trim());
+    const customHeader = line.match(/^\*\*\* (?:Update File|Add File|Delete File|Move to): (.+)$/);
+    if (customHeader) {
+      customPatch = true;
+      files.push(customHeader[1].trim());
       continue;
     }
-    if (trimmed.startsWith('*** Move to: ')) {
-      files.push(trimmed.replace('*** Move to: ', '').trim());
+    if (line === '*** End Patch') {
+      customPatch = false;
       continue;
     }
-    if (trimmed.startsWith('+++ ')) {
-      const filePath = trimmed.replace('+++ ', '').replace(/^b\//, '').trim();
+    // Custom patch body lines use a leading space, + or -. Their file
+    // directives start in column zero; +++ is never a header in this format.
+    if (customPatch) continue;
+    const hunk = line.match(/^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/);
+    if (hunk) {
+      oldLines = Number(hunk[1] ?? 1);
+      newLines = Number(hunk[2] ?? 1);
+      continue;
+    }
+    if (line.startsWith('+++ ')) {
+      const filePath = line.slice(4).replace(/^b\//, '').trim();
       if (filePath && filePath !== '/dev/null') {
         files.push(filePath);
       }
@@ -359,6 +404,45 @@ function clearDebtForAnsweredWork(session: ActiveSession): void {
   session.consecutiveResponseStalls = 0;
   session.consecutiveSdkStreamExits = 0;
   session.consecutiveRateLimitResumes = 0;
+}
+
+/** finish_reason values that mean the reply hit its output-token cap (OpenAI-style and Gemini). */
+export function isOutputCapFinishReason(finishReason: string | null | undefined): boolean {
+  const reason = (finishReason ?? '').trim().toLowerCase();
+  return reason === 'length' || reason === 'max_tokens';
+}
+
+/**
+ * Whether the reply ends in an `<observation>` the parser cannot store. Every
+ * whole block the parser reads is removed first, using its own matches
+ * (parseAgentXml: observations, the summary, a skip_summary), so an
+ * `<observation>` written inside a block's content (CDATA, prose about the
+ * format) is not mistaken for an unfinished block. Any opening left has no
+ * close after it, so it begins the cut-off tail.
+ */
+export function hasUnfinishedObservationBlock(text: string): boolean {
+  const outsideWholeBlocks = maskXmlLiteralMarkup(text)
+    .replace(new RegExp(OBSERVATION_BLOCK.source, 'gi'), '')
+    .replace(new RegExp(SUMMARY_BLOCK.source, 'gi'), '')
+    .replace(/<skip_summary(?:\s+reason="[^"]*")?\s*\/>/gi, '');
+  return OBSERVATION_OPEN_TAG.test(outsideWholeBlocks);
+}
+
+/** End an answered turn without a memory row, preserving its source evidence. */
+async function confirmWithoutStorage(
+  session: ActiveSession,
+  sessionManager: SessionManager,
+  worker: WorkerRef | undefined,
+  outcome: 'skipped' | 'discarded',
+): Promise<void> {
+  session.lastSummaryStored = false;
+  session.pendingAgentId = null;
+  session.pendingAgentType = null;
+  // MemIndex records durable tool dispositions and clears only the claimed
+  // batch here. A disposition failure never buys another inference request.
+  await sessionManager.confirmClaimedMessages(session.sessionDbId, outcome);
+  session.earliestPendingTimestamp = null;
+  worker?.broadcastProcessingStatus?.();
 }
 
 export async function processAgentResponse(
@@ -491,7 +575,7 @@ export async function processAgentResponse(
     const preview = previewOutput(text);
     clearDebtForAnsweredWork(session);
     const replyDiagnostics = {
-      ...(finishReason ? { finishReason, truncated: finishReason === 'length' || finishReason === 'MAX_TOKENS' } : {}),
+      ...(finishReason ? { finishReason, truncated: isOutputCapFinishReason(finishReason) } : {}),
       ...(outputClass === 'idle' && emptyOutputReason ? { emptyOutputReason } : {}),
     };
 
@@ -567,15 +651,45 @@ export async function processAgentResponse(
     return null;
   }
 
+  // A reply cut off at the output-token cap can still hold complete blocks.
+  // They are stored, but the unfinished tail is lost, so say so: hitting the
+  // cap is never silent. A provider that reports no finish reason (the Claude
+  // SDK path) still shows a cut reply as an <observation> with no close.
+  const hasUnfinishedBlock = hasUnfinishedObservationBlock(text);
+  if (isOutputCapFinishReason(finishReason) || hasUnfinishedBlock) {
+    logger.error('PARSER', `${agentName} reply was cut off; storing its complete blocks, the unfinished tail is lost. Raise MEMINDEX_OBSERVER_MAX_OUTPUT_TOKENS if this repeats`, {
+      sessionId: session.sessionDbId,
+      finishReason,
+      completeObservations: parsed.observations.length,
+      hasUnfinishedObservationBlock: hasUnfinishedBlock,
+      hasSummary: parsed.summary !== null,
+    });
+  }
+
   clearRejectedOutput(session);
   clearDebtForAnsweredWork(session);
+
+  // This reply answered the request. Rejecting its storage must not enter
+  // invalid-XML recovery or wait for a memory identity and spend again.
+  if (parsed.summary && !parsed.summary.skipped && !hasSummaryProgress(text)) {
+    logger.warn('PARSER', 'Summary has no progress content; not storing or retrying the answered batch', {
+      sessionId: session.sessionDbId,
+      reason: 'missing_progress_content',
+      ...(finishReason ? { finishReason, truncated: isOutputCapFinishReason(finishReason) } : {}),
+    });
+    await confirmWithoutStorage(session, sessionManager, worker, 'discarded');
+    return null;
+  }
 
   if (!session.memorySessionId) {
     if (parsed.summary?.skipped) {
       session.lastSummaryStored = false;
-      await sessionManager.confirmClaimedMessages(session.sessionDbId, 'skipped');
-      session.earliestPendingTimestamp = null;
-      worker?.broadcastProcessingStatus?.();
+      const toolUseIds = sessionManager.getClaimedMessages(session.sessionDbId)
+        .map(message => message.toolUseId).filter((id): id is string => typeof id === 'string' && id.length > 0);
+      if (toolUseIds.length) dbManager.getSessionStore().markCommittedToolUses({
+        platformSource: session.platformSource, contentSessionId: session.contentSessionId, toolUseIds,
+      });
+      await confirmWithoutStorage(session, sessionManager, worker, 'skipped');
       return null;
     }
     logger.warn('SDK', 'memorySessionId not yet captured; deferring storage until next round', {
@@ -587,6 +701,12 @@ export async function processAgentResponse(
 
   const { observations, summary } = parsed;
   const claimedMessages = sessionManager.getClaimedMessages(session.sessionDbId);
+  const claimedToolUseIds = Array.from(new Set(
+    claimedMessages
+      .map(message => message.toolUseId)
+      .filter((id): id is string => typeof id === 'string' && id.length > 0)
+  ));
+
   const fileEvidence = extractObservationFileEvidence(claimedMessages);
   const sanitizedObservations = sanitizeObservationFiles(observations, fileEvidence);
   const summaryForStore = attachObservationFilesToSummary(
@@ -634,7 +754,10 @@ export async function processAgentResponse(
       discoveryTokens,
       originalTimestamp ?? undefined,
       modelId,
-      { branch: await branchOfSession(sessionStore, session.sessionDbId, originalTimestamp ?? Date.now()) }
+      { branch: await branchOfSession(sessionStore, session.sessionDbId, originalTimestamp ?? Date.now()),
+        committedToolUses: claimedToolUseIds.length ? { platformSource: session.platformSource,
+          contentSessionId: session.contentSessionId, toolUseIds: claimedToolUseIds } : undefined,
+      }
     );
   } finally {
     session.pendingAgentId = null;
@@ -661,16 +784,12 @@ export async function processAgentResponse(
 
   session.lastSummaryStored = result.summaryId !== null;
 
-  const claimedToolUseIds = Array.from(new Set(
-    claimedMessages
-      .map(message => message.toolUseId)
-      .filter((id): id is string => typeof id === 'string' && id.length > 0)
-  ));
   const linkObservationId = firstStoredObservationId(result);
   if (claimedToolUseIds.length > 0 && linkObservationId !== undefined) {
     try {
       const linked = sessionStore.linkToolUsesToObservation({
         contentSessionId: session.contentSessionId,
+        platformSource: session.platformSource,
         toolUseIds: claimedToolUseIds,
         observationId: linkObservationId,
         memorySessionId: registeredMemorySessionId,
@@ -888,7 +1007,7 @@ async function syncAndBroadcastObservations(
         title: obs.title || '(untitled)'
       });
     }).catch((error) => {
-      logger.error('CHROMA', `${agentName} chroma sync failed, continuing without vector search`, {
+      logChromaWriteFailure('CHROMA', `${agentName} chroma sync failed, continuing without vector search`, {
         obsId,
         type: obs.type,
         title: obs.title || '(untitled)'
@@ -933,7 +1052,6 @@ async function syncAndBroadcastObservations(
       updateFolderClaudeMdFiles(
         allFilePaths,
         context.project,
-        getWorkerPort(),
         projectRoot
       ).catch(error => {
         logger.warn('FOLDER_INDEX', 'CLAUDE.md update failed (non-critical)', { project: context.project }, error as Error);
@@ -978,7 +1096,7 @@ async function syncAndBroadcastSummary(
       request: summaryForStore.request || '(no request)'
     });
   }).catch((error) => {
-    logger.error('CHROMA', `${agentName} chroma sync failed, continuing without vector search`, {
+    logChromaWriteFailure('CHROMA', `${agentName} chroma sync failed, continuing without vector search`, {
       summaryId: result.summaryId,
       request: summaryForStore.request || '(no request)'
     }, error);

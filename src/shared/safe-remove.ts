@@ -56,7 +56,7 @@ const inside = (path: string, root: string): boolean =>
 export function assertRemovable(target: string, within: string): string {
   const spelled = resolve(target);
   const real = physical(target);
-  if (!inside(spelled, resolve(within)) || !inside(real, physicalFolder(within))) {
+  if (!inside(real, physicalFolder(within))) {
     throw new RefusedRemoveError(`Refused to remove ${spelled}: it is not inside ${resolve(within)}.`);
   }
   for (const guarded of protectedPaths()) {

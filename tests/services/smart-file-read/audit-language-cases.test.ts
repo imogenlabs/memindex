@@ -74,7 +74,7 @@ const signatureCases = [
   ['go', 'signature.go', 'package sample\nfunc f(options struct { X int }) int { return 42 }', 'f', 'func f(options struct { X int }) int'],
   ['rust', 'signature.rs', 'fn f(Point { x, y }: Point) -> i32 { x + y }', 'f', 'fn f(Point { x, y }: Point) -> i32'],
   ['ruby', 'signature.rb', 'def f(options = {x: 1}); "BODY"; end', 'f', 'def f(options = {x: 1})'],
-  ['java', 'Signature.java', 'class Signature { void f(@Names({"a", "b"}) String value) { System.out.println("BODY"); } }', 'f', 'void f( String value)'],
+  ['java', 'Signature.java', 'class Signature { void f(@Names({"a", "b"}) String value) { System.out.println("BODY"); } }', 'f', 'void f(@Names({"a", "b"}) String value)'],
   ['c', 'signature.c', 'int f(struct { int x; } options) { return 42; }', 'f', 'int f(struct { int x; } options)'],
   ['cpp', 'signature.cpp', 'int f(Options options = Options{1, 2}) { return 42; }', 'f', 'int f(Options options = Options{1, 2})'],
   ['kotlin', 'Signature.kt', 'fun f(options: () -> Int = { 1 }): Int { return 42 }', 'f', 'fun f(options: () -> Int = { 1 }): Int'],

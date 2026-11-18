@@ -1,0 +1,1 @@
+export const WORKER_JSON_BODY_LIMIT_BYTES = 5 * 1024 * 1024;

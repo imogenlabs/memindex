@@ -18,7 +18,7 @@ export async function loadSessionStartContext(
       platformSource: session.platformSource,
       source: 'compact',
       includeHealthWarning: false,
-    });
+    }, false, { execution: 'worker' });
     logger.info('SESSION', 'Briefed the observer generation with session-start context', {
       sessionId: session.sessionDbId,
       project: session.project,

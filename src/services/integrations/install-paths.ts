@@ -1,8 +1,8 @@
 import path from 'path';
-import { homedir } from 'os';
 import { existsSync } from 'fs';
 import { MARKETPLACE_ROOT, devSourceFromCwdEnabled } from '../../shared/paths.js';
 import { lookupWindowsCommand } from '../../shared/spawn.js';
+import { bunCommonPaths, isExecutableFile } from '../../npx-cli/install/tool-path.js';
 import { cacheWorkerScriptCandidates, pluginRootOfWorkerScript, sortPluginRootsByVersion } from '../../shared/worker-script-resolution.js';
 import { findMissingPluginDependencies } from '../../shared/plugin-dependency-closure.js';
 
@@ -12,15 +12,6 @@ export const PLUGIN_NOT_INSTALLED_HINT = 'MemIndex is not installed yet. Run: np
 // after the installed copy: an installer must never save a cloned repository's script as a hook.
 function devCheckoutRoots(): string[] {
   return devSourceFromCwdEnabled() ? [path.join(process.cwd(), 'plugin'), process.cwd()] : [];
-}
-
-function firstExisting(candidates: string[]): string | null {
-  for (const candidate of candidates) {
-    if (candidate && existsSync(candidate)) {
-      return candidate;
-    }
-  }
-  return null;
 }
 
 function normalizePluginRoot(root: string): string {
@@ -81,18 +72,10 @@ export function getBunAbsolutePath(): string {
     : null;
   const candidates = [
     ...(pathResolvedBun?.toLowerCase().endsWith('.exe') ? [pathResolvedBun] : []),
-    path.join(homedir(), '.bun', 'bin', 'bun'),
-    '/usr/local/bin/bun',
-    '/usr/bin/bun',
-    ...(process.platform === 'win32'
-      ? [
-          path.join(homedir(), '.bun', 'bin', 'bun.exe'),
-          path.join(process.env.LOCALAPPDATA || '', 'bun', 'bun.exe'),
-        ]
-      : []),
+    ...bunCommonPaths(),
   ];
 
-  return firstExisting(candidates) ?? 'bun';
+  return candidates.find(isExecutableFile) ?? 'bun';
 }
 
 export function getNodeAbsolutePath(): string {

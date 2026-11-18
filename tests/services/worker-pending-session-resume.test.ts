@@ -13,6 +13,11 @@ function fixture() {
     isShuttingDown: false,
     initializationCompleteFlag: false,
     startTime: Date.now(),
+    memoryFeedInvalidation: { close() {} },
+    hookSpoolDrainer: { stop() {} },
+    codexAgent: { async close() {} },
+    viewerActivity: { close() {} },
+    viewerSync: { close() {} },
     server: { getHttpServer: () => undefined },
   });
   let tick!: () => void;

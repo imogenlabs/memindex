@@ -14,15 +14,17 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import {
   CallToolRequestSchema,
   ListToolsRequestSchema,
+  RootsListChangedNotificationSchema,
 } from '@modelcontextprotocol/sdk/types.js';
 import { getWorkerPort, workerHttpRequest, resolveWorkerScriptPath } from '../shared/worker-utils.js';
 import { ensureWorkerStarted } from '../services/worker-spawner.js';
 import { searchCodebase, formatSearchResults } from '../services/smart-file-read/search.js';
 import { parseFile, formatFoldedView, unfoldSymbol, formatAvailableSymbols } from '../services/smart-file-read/parser.js';
-import { isTreeSitterCliAvailable } from '../services/smart-file-read/tree-sitter-bin-path.js';
+import { isTreeSitterCliAvailable, treeSitterCliUnavailableMessage } from '../services/smart-file-read/tree-sitter-bin-path.js';
 import { resolveWithinWorkspace } from '../services/smart-file-read/workspace-path.js';
 import { readSourceFile } from '../services/smart-file-read/read-source.js';
 import { existsSync } from 'node:fs';
+import { marketplaceDirectoryCandidates } from '../shared/known-marketplace-location.js';
 import { dirname, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -49,22 +51,26 @@ const TODO_STATUSES = ['todo', 'doing', 'done', 'dropped'];
 import { isWorkStateEnabled } from '../shared/work-state-setting.js';
 import { getProjectContext, type ProjectContext } from '../utils/project-name.js';
 import { withCheckoutProjects } from './checkout-search-scope.js';
+import { parseProjectList, projectsQueryValues } from '../shared/project-list.js';
 import { postCorpusRequestOverSse } from './corpus-worker-stream.js';
 import { withWorkerRestartOnRefusedConnection } from './worker-restart.js';
 import { progressiveSearchToolError } from '../shared/progressive-search.js';
-import { formatMcpPayload, formatWorkerMcpResponse, mcpTextResult, workerFailureText, serverFailureText, type McpTextPurpose } from './mcp-text-format.js';
+import { formatMcpPayload, formatWorkerMcpResponse, formatWorkStateMcpResponse, mcpTextResult, workerFailureText, serverFailureText, type McpTextPurpose } from './mcp-text-format.js';
+import { createStdioCwdResolver, getMcpProjectCwd, withMcpProjectCwd } from './mcp-project-cwd.js';
 import { grokStartupInstructions } from './grok-startup-context.js';
 import { currentBranch } from '../shared/git-branch.js';
 import { branchMemoryEnabled, sendBranchToHosting } from '../shared/event-branch.js';
 
 function workspaceDir(): string {
-  return process.env.CLAUDE_PROJECT_DIR?.trim() || process.cwd();
+  const declared = process.env.CLAUDE_PROJECT_DIR;
+  return getMcpProjectCwd() ?? (declared?.trim() ? declared : process.cwd());
 }
 
-let workspaceCheckout: ProjectContext | null = null;
+let workspaceCheckout: { cwd: string; context: ProjectContext } | null = null;
 function currentCheckout(): ProjectContext {
-  workspaceCheckout ??= getProjectContext(process.cwd());
-  return workspaceCheckout;
+  const cwd = workspaceDir();
+  if (workspaceCheckout?.cwd !== cwd) workspaceCheckout = { cwd, context: getProjectContext(cwd) };
+  return workspaceCheckout.context;
 }
 
 // Never fall back to the current folder: it may be a cloned repository with its own worker-service.cjs.
@@ -77,6 +83,7 @@ const mcpServerDir = (() => {
     return null;
   }
 })();
+const MCP_PLUGIN_ROOT = mcpServerDir ? resolve(mcpServerDir, '..') : '';
 const WORKER_SCRIPT_PATH = resolveWorkerScriptPath() ?? (mcpServerDir ? resolve(mcpServerDir, 'worker-service.cjs') : '');
 
 function errorIfWorkerScriptMissing(): void {
@@ -140,7 +147,12 @@ async function requestWorker(endpoint: string, opts: WorkerCallOptions): Promise
     const searchParams = new URLSearchParams();
     for (const [key, value] of Object.entries(opts.query ?? {})) {
       if (value !== undefined && value !== null) {
-        searchParams.append(key, String(value));
+        const values = key === 'projects' && Array.isArray(value)
+          ? projectsQueryValues(value)
+          : Array.isArray(value) ? value : [value];
+        for (const entry of values) {
+          searchParams.append(key, String(entry));
+        }
       }
     }
     response = await workerHttpRequest(`${endpoint}?${searchParams}`);
@@ -154,7 +166,8 @@ async function requestWorker(endpoint: string, opts: WorkerCallOptions): Promise
   logger.debug('SYSTEM', '← Worker API success', undefined, { endpoint });
 
   if (opts.text) {
-    return mcpTextResult(await response.text());
+    const text = await response.text();
+    return endpoint === '/api/work-state' ? formatWorkStateMcpResponse(text) : mcpTextResult(text);
   }
   return formatWorkerMcpResponse(workerResultPurpose(endpoint, Boolean(opts.body)), await response.json());
 }
@@ -382,21 +395,8 @@ interface SessionStartContextArgs {
 }
 
 function normalizeProjectsArg(args: SessionStartContextArgs): string[] {
-  if (Array.isArray(args.projects)) {
-    return args.projects
-      .map(project => typeof project === 'string' ? project.trim() : '')
-      .filter(Boolean);
-  }
-  if (typeof args.projects === 'string') {
-    return args.projects
-      .split(',')
-      .map(project => project.trim())
-      .filter(Boolean);
-  }
-  if (typeof args.project === 'string' && args.project.trim().length > 0) {
-    return [args.project.trim()];
-  }
-  return [];
+  if (args.projects !== undefined) return parseProjectList(args.projects);
+  return parseProjectList(args.project === undefined ? undefined : [args.project]);
 }
 
 async function handleSessionStartContext(
@@ -415,7 +415,7 @@ async function handleSessionStartContext(
 
   return callWorker('/api/context/inject', {
     query: {
-      projects: projects.join(','),
+      projects,
       ...(args.platformSource !== undefined ? { platformSource: normalizeMcpPlatformSource(args.platformSource) } : {}),
       ...(args.full !== undefined ? { full: args.full } : {}),
       ...(args.colors !== undefined ? { colors: args.colors } : {}),
@@ -469,7 +469,7 @@ function treeSitterUnavailableResult(toolName: string) {
   return {
     content: [{
       type: 'text' as const,
-      text: `${toolName} is unavailable: the tree-sitter program is missing or cannot run on this system. Read the file directly instead.`
+      text: `${toolName} is unavailable: ${treeSitterCliUnavailableMessage() ?? "the tree-sitter program is unavailable"}. Read the file directly instead.`
     }]
   };
 }
@@ -540,7 +540,15 @@ async function handleUnpinMemory(args: any) {
 
 const READ_ONLY_TOOL_ANNOTATIONS = { readOnlyHint: true } as const;
 
-const tools = [
+interface McpToolDefinition {
+  name: string;
+  description: string;
+  inputSchema: any;
+  annotations?: any;
+  handler: (args: any) => any;
+}
+
+const tools: McpToolDefinition[] = [
   {
     name: 'mem_search',
     description: 'Optional worker-mode search. Prefer search → timeline → get_observations for research, choosing relevant records at each layer. Guided mode returns index, context, then selected details through continuations; follow its next-call instructions with IDs from the preceding result. Auto mode selects by title-word overlap without reasoning about relevance; use only for quick checks such as duplicate notes. Off-topic or conflicting evidence needs layered search. Server runtime uses observation_search → observation_context on the configured server project.',
@@ -577,6 +585,7 @@ const tools = [
           ...(result.isError ? { isError: true } : {}),
         };
       } catch (error) {
+        logger.warn('SYSTEM', 'dumb_search failed', undefined, error instanceof Error ? error : new Error(String(error)));
         return progressiveSearchToolError(error);
       }
     },
@@ -720,12 +729,13 @@ Optional mem_search guided mode provides the same disclosure order with continua
   },
   {
     name: 'get_observations',
-    description: 'Step 3 (worker memory): fetch only observation IDs selected after search and timeline, or from the injected context. Batch small groups; request fewer records if details are shortened. This reads the local worker, not server observation IDs; server runtime uses observation_context. Params: ids (array of observation IDs, required), orderBy, limit, project',
+    description: 'Step 3 (worker memory, at most 100 ids per call): fetch only observation IDs selected after search and timeline, or from the injected context. Batch small groups; request fewer records if details are shortened. This reads the local worker, not server observation IDs; server runtime uses observation_context. Params: ids (array of observation IDs, required), orderBy, limit, project',
     inputSchema: {
       type: 'object',
       properties: {
         ids: {
           type: 'array',
+          maxItems: 100,
           items: { type: 'number' },
           description: 'Array of observation IDs to fetch (required)'
         }
@@ -740,16 +750,17 @@ Optional mem_search guided mode provides the same disclosure order with continua
   },
   {
     name: 'get_tool_uses',
-    description: 'Step 4 (raw tool I/O, rarely needed): fetch the ORIGINAL tool_input/tool_response for tool calls you already identified. Requires ids — run search/timeline/get_observations first and pass only the ids you actually need; these payloads are large and unsummarized. ids accept numeric tool_uses ids or tool_use_id strings. Params: ids (required), limit, project, contentSessionId.',
+    description: 'Step 4 (raw tool I/O, rarely needed): fetch the ORIGINAL tool_input/tool_response for tool calls you already identified. Requires ids — run search/timeline/get_observations first and pass only the ids you actually need; these payloads are large and unsummarized. ids accept numeric tool_uses ids or tool_use_id strings. Params: ids (required), limit, project, contentSessionId. At most 100 ids per call; split larger selections.',
     inputSchema: {
       type: 'object',
       properties: {
         ids: {
           type: 'array',
+          maxItems: 100,
           items: { type: ['number', 'string'] },
-          description: 'Tool-use ids to fetch (required). Numeric tool_uses.id or opaque tool_use_id strings.'
+          description: 'Tool-use ids to fetch (required, at most 100; split larger selections). Numeric tool_uses.id or opaque tool_use_id strings.'
         },
-        limit: { type: 'number', minimum: 1, description: 'Max rows to return' },
+        limit: { type: 'number', minimum: 1, maximum: 200, description: 'Max rows to return (default 100, max 200)' },
         project: { type: 'string', description: 'Filter by project name' },
         contentSessionId: { type: 'string', description: 'Filter to one content session' }
       },
@@ -787,7 +798,7 @@ Optional mem_search guided mode provides the same disclosure order with continua
         return mcpTextResult(`A to-do item's "status" must be one of ${TODO_STATUSES.map(s => `"${s}"`).join(', ')}; got ${JSON.stringify(status)}.`, true);
       }
       return callWorker('/api/work-state/entries', {
-        body: { cwd: process.cwd(), list: args?.list, fields: args?.fields },
+        body: { cwd: workspaceDir(), list: args?.list, fields: args?.fields },
         text: true,
       });
     },
@@ -805,7 +816,7 @@ Optional mem_search guided mode provides the same disclosure order with continua
     },
     annotations: READ_ONLY_TOOL_ANNOTATIONS,
     handler: async (args: any) => callWorker('/api/work-state', {
-      query: { cwd: process.cwd(), list: args?.list, includeClosed: args?.includeClosed },
+      query: { cwd: workspaceDir(), list: args?.list, includeClosed: args?.includeClosed },
       text: true,
     }),
   },
@@ -946,7 +957,7 @@ Optional mem_search guided mode provides the same disclosure order with continua
     annotations: READ_ONLY_TOOL_ANNOTATIONS,
     handler: async (args: any) => {
       if (!isTreeSitterCliAvailable()) return treeSitterUnavailableResult('smart_search');
-      const rootDir = await resolveWithinWorkspace(args.path || process.cwd());
+      const rootDir = await resolveWithinWorkspace(args.path || workspaceDir(), workspaceDir());
       const result = await searchCodebase(rootDir, args.query, {
         maxResults: args.max_results || 20,
         filePattern: args.file_pattern
@@ -977,7 +988,7 @@ Optional mem_search guided mode provides the same disclosure order with continua
     annotations: READ_ONLY_TOOL_ANNOTATIONS,
     handler: async (args: any) => {
       if (!isTreeSitterCliAvailable()) return treeSitterUnavailableResult('smart_unfold');
-      const filePath = await resolveWithinWorkspace(args.file_path);
+      const filePath = await resolveWithinWorkspace(args.file_path, workspaceDir());
       const content = await readSourceFile(filePath);
       const unfolded = unfoldSymbol(content, filePath, args.symbol_name);
       if (unfolded) {
@@ -1019,7 +1030,7 @@ Optional mem_search guided mode provides the same disclosure order with continua
     annotations: READ_ONLY_TOOL_ANNOTATIONS,
     handler: async (args: any) => {
       if (!isTreeSitterCliAvailable()) return treeSitterUnavailableResult('smart_outline');
-      const filePath = await resolveWithinWorkspace(args.file_path);
+      const filePath = await resolveWithinWorkspace(args.file_path, workspaceDir());
       const content = await readSourceFile(filePath);
       const parsed = parseFile(content, filePath);
       if (parsed.symbols.length > 0) {
@@ -1044,7 +1055,7 @@ Optional mem_search guided mode provides the same disclosure order with continua
         name: { type: 'string', description: 'Corpus name (used as filename)' },
         description: { type: 'string', description: 'What this corpus is about' },
         project: { type: 'string', description: 'Filter by project' },
-        types: { type: 'string', description: 'Comma-separated observation types: decision,bugfix,feature,refactor,discovery,change' },
+        types: { type: 'string', description: 'Comma-separated observation type IDs, such as decision, bugfix, or types from other modes' },
         concepts: { type: 'string', description: 'Comma-separated concepts to filter by' },
         files: { type: 'string', description: 'Comma-separated file paths to filter by' },
         query: { type: 'string', description: 'Semantic search query' },
@@ -1149,6 +1160,9 @@ function workStateEnabled(): boolean {
 }
 
 function registerToolHandlers(server: Server): void {
+  const stdioCwd = createStdioCwdResolver({ peer: server, pluginRoot: MCP_PLUGIN_ROOT });
+  if (stdioCwd) server.setNotificationHandler(RootsListChangedNotificationSchema, async () => stdioCwd.markRootsStale());
+
   server.setRequestHandler(ListToolsRequestSchema, async () => {
     const advertisedTools = withoutDisabledWorkStateTools(
       getAdvertisedMcpToolsForRuntime(tools, selectRuntime()),
@@ -1185,7 +1199,8 @@ function registerToolHandlers(server: Server): void {
     }
 
     try {
-      return await tool.handler(args);
+      const cwd = await stdioCwd.resolve();
+      return await withMcpProjectCwd(cwd, () => tool.handler(args));
     } catch (error: unknown) {
       logger.error('SYSTEM', 'Tool execution failed', { tool: request.params.name }, error instanceof Error ? error : new Error(String(error)));
       return {
@@ -1258,10 +1273,9 @@ process.on('SIGINT', cleanup);
 
 function detectMissingMarketplaceMarker(): void {
   const home = homedir();
-  const marketplaceCandidates = [
-    resolve(home, '.claude', 'plugins', 'marketplaces', 'memindex'),
-    resolve(home, '.config', 'claude', 'plugins', 'marketplaces', 'memindex'),
-  ];
+  // Includes the installLocation Claude Code records for a marketplace added
+  // from a local folder (`/plugin marketplace add <path>`).
+  const marketplaceCandidates = marketplaceDirectoryCandidates(home);
   const present = marketplaceCandidates.some(p => p && existsSync(p));
   const cacheCandidates = [
     resolve(home, '.claude', 'plugins','cache','memindex','memindex'),
@@ -1273,7 +1287,7 @@ function detectMissingMarketplaceMarker(): void {
   if (!present && cachePresent) {
     logger.error(
       'SYSTEM',
-      'memindex MCP started but no marketplace directory was found at ~/.claude/plugins/marketplaces/memindex or the XDG equivalent. The IDE plugin loader needs that directory to fire memindex hooks (SessionStart, PostToolUse, Stop, etc.). Without it, MCP search will work but no new memories will be captured. To self-heal, run: node ~/.claude/plugins/cache/memindex/memindex/*/scripts/smart-install.js (or reinstall the plugin from the marketplace).',
+      'memindex MCP started but no marketplace directory was found at ~/.claude/plugins/marketplaces/memindex, the XDG equivalent, or the memindex installLocation in known_marketplaces.json. The IDE plugin loader needs that directory to fire memindex hooks (SessionStart, PostToolUse, Stop, etc.). Without it, MCP search will work but no new memories will be captured. To self-heal, reinstall the plugin from the marketplace (/plugin marketplace add memindex/memindex, then /plugin install memindex@memindex).',
       { marketplaceCandidates, cacheRoot }
     );
   }

@@ -23,6 +23,7 @@ export interface GracefulShutdownConfig {
   server: http.Server | null;
   sessionManager: ShutdownableService;
   mcpClient?: CloseableClient;
+  contextReader?: CloseableClient;
   dbManager?: CloseableDatabase;
   chromaMcpManager?: StoppableService;
 }
@@ -61,6 +62,10 @@ export async function performGracefulShutdown(config: GracefulShutdownConfig): P
     });
   }
 
+  if (config.contextReader) {
+    await cleanup('context reader', () => config.contextReader!.close());
+  }
+
   if (config.dbManager) {
     await cleanup('database', () => config.dbManager!.close());
   }
@@ -74,13 +79,9 @@ export async function performGracefulShutdown(config: GracefulShutdownConfig): P
 }
 
 async function closeHttpServer(server: http.Server): Promise<void> {
-  server.closeAllConnections();
-
-  if (process.platform === 'win32') {
-    await new Promise(r => setTimeout(r, 500));
-  }
-
   await new Promise<void>((resolve, reject) => {
+    // Close the listener before sweeping active connections. Reconnecting
+    // streams must not enter between the sweep and close().
     server.close(err => {
       if (!err) {
         resolve();
@@ -93,6 +94,7 @@ async function closeHttpServer(server: http.Server): Promise<void> {
       }
       reject(err);
     });
+    server.closeAllConnections();
   });
 
   if (process.platform === 'win32') {

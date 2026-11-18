@@ -209,10 +209,10 @@ describe('CorpusRoutes Type Coercion', () => {
     expect(mockBuild).not.toHaveBeenCalled();
   });
 
-  it('rejects unsupported corpus types before calling CorpusBuilder', async () => {
+  it('rejects non-string corpus types before calling CorpusBuilder', async () => {
     const { req, res, statusSpy } = createMockReqRes({
       name: 'bad-type',
-      types: ['typo'],
+      types: ['decision', 42],
     });
 
     handler(req as Request, res as Response);

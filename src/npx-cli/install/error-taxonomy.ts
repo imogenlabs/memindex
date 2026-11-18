@@ -1,3 +1,6 @@
+import { TREE_SITTER_CLI_CANNOT_RUN } from '../../services/smart-file-read/tree-sitter-cli-provision.js';
+import { TREE_SITTER_CLI_PATH_WORKAROUND } from '../../services/smart-file-read/tree-sitter-bin-path.js';
+
 export enum ErrorSeverity {
   ABORT = 'ABORT',
   FAIL_LOUD_PER_IDE = 'FAIL_LOUD_PER_IDE',
@@ -41,6 +44,19 @@ const UV_REMEDIATION = (ctx: RemediationContext): string =>
     : 'Install uv manually then re-run `npx memindex install`. macOS/Linux: `curl -LsSf https://astral.sh/uv/install.sh | sh` (or `brew install uv`).';
 
 export const ERROR_CATEGORIES: ErrorCategory[] = [
+  {
+    // The download worked (or was not needed), but the OS cannot run the
+    // verified release executable: tree-sitter publishes no musl build (#4858),
+    // and its glibc build can need a newer glibc than the OS has (#4758).
+    // Network advice does not help here. `install` shows this text in a
+    // warning, which writes no last-install-error.json, so it names no file.
+    id: 'tree-sitter-cli-cannot-run',
+    severity: ErrorSeverity.ABORT,
+    match: (cause, ctx) =>
+      ctx.component === 'tree-sitter-cli-cache' && causeMessage(cause).includes(TREE_SITTER_CLI_CANNOT_RUN),
+    remediation: () =>
+      `The tree-sitter CLI (used by smart_search and smart_outline) downloaded, but its executable cannot run on this system. tree-sitter publishes Linux builds for glibc only, so musl systems such as Alpine cannot run them, and an older glibc can also be the cause. To use the smart tools, ${TREE_SITTER_CLI_PATH_WORKAROUND}, install a C compiler (the CLI compiles the grammars), then run \`npx memindex doctor\` to confirm.`,
+  },
   {
     id: 'bun-missing-after-install',
     severity: ErrorSeverity.ABORT,

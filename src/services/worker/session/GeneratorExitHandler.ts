@@ -3,7 +3,7 @@ import type { SessionManager } from '../SessionManager.js';
 import type { SessionCompletionHandler } from './SessionCompletionHandler.js';
 import { logger } from '../../../utils/logger.js';
 import { getSdkProcessForSession, ensureSdkProcessExit } from '../../../supervisor/process-registry.js';
-import { abortCategoryOf, PRESERVED_ABORT_CATEGORIES } from './abort-reason.js';
+import { abortCategoryOf, CAPTURE_DISABLED_ABORT_REASON, PRESERVED_ABORT_CATEGORIES } from './abort-reason.js';
 import { claudeCredentialFingerprint } from '../../../shared/claude-credential-fingerprint.js';
 
 export interface GeneratorExitDependencies {
@@ -33,7 +33,19 @@ export async function handleGeneratorExit(
   if (!resumesOnTransportBackoff) {
     sessionManager.clearTransportResume?.(sessionDbId);
   }
+  if (abortCategory === CAPTURE_DISABLED_ABORT_REASON) {
+    sessionManager.discardBufferedWork(sessionDbId);
+    session.pendingAgentId = null;
+    session.pendingAgentType = null;
+    session.paidSendBudget = undefined;
+    session.pausedReason = CAPTURE_DISABLED_ABORT_REASON;
+    return;
+  }
   if (PRESERVED_ABORT_CATEGORIES.has(abortCategory)) {
+    // A dead run cannot confirm its claims. Release them for the next generator,
+    // preserving the original enqueue time and dedup identity. MemIndex retains
+    // pending work until confirmation or explicit disposal.
+    const released = (await sessionManager.resetProcessingToPending?.(sessionDbId)) ?? 0;
     session.pausedReason = abortCategory;
     if (abortCategory === 'auth') {
       session.authPausedAt = Date.now();
@@ -46,6 +58,7 @@ export async function handleGeneratorExit(
     logger.warn('SESSION', `Generator paused for ${abortCategory}; preserving buffered work`, {
       sessionId: sessionDbId,
       pendingCount: sessionManager.getMessageBuffer().getPendingCount(sessionDbId),
+      released,
     });
     if (resumesOnTransportBackoff) {
       sessionManager.scheduleTransportResume?.(sessionDbId);

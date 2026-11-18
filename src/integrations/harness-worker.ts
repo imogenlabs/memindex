@@ -1,3 +1,4 @@
+import { HOOK_TIMEOUTS, getTimeout } from '../shared/hook-constants.js';
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -10,8 +11,9 @@ import { defaultWorkerPort } from '../shared/worker-isolation.js';
 import { resolveWorkerScript } from '../shared/worker-script-resolution.js';
 
 const TIMEOUT_MS = 5_000;
+const CONTEXT_TIMEOUT_BOUNDS = { min: 500, max: 300_000 } as const;
 
-export function resolveHarnessWorkerUrl(): string {
+function harnessSetting(): (key: string, fallback: string) => string {
   const dataDir = expandHome(process.env.MEMINDEX_DATA_DIR || process.env.AGENT_MEM_DATA_DIR || join(homedir(), '.memindex'));
   let settings: Record<string, unknown> = {};
   try {
@@ -21,10 +23,24 @@ export function resolveHarnessWorkerUrl(): string {
       && Object.keys(nested).some(isMemindexKey) ? nested : document ?? {};
   } catch {
   }
-  const stored = (key: string): string =>
-    typeof settings[key] === 'string' && settings[key] ? String(settings[key]) : '';
-  const setting = (key: string, fallback: string): string =>
+  const stored = (key: string): string => {
+    const value = settings[key];
+    return typeof value === 'string' || (typeof value === 'number' && Number.isFinite(value))
+      ? String(value) : '';
+  };
+  return (key: string, fallback: string): string =>
     process.env[key] || legacyNamesOf(key).map(name => process.env[name]).find(Boolean) || stored(key) || legacyNamesOf(key).map(stored).find(Boolean) || fallback;
+}
+
+export function resolveHarnessContextTimeoutMs(): number {
+  const fallback = getTimeout(HOOK_TIMEOUTS.API_REQUEST);
+  const raw = harnessSetting()('MEMINDEX_API_TIMEOUT_MS', String(fallback)).trim();
+  const parsed = /^\d+$/.test(raw) ? Number(raw) : NaN;
+  return parsed >= CONTEXT_TIMEOUT_BOUNDS.min && parsed <= CONTEXT_TIMEOUT_BOUNDS.max ? parsed : fallback;
+}
+
+export function resolveHarnessWorkerUrl(): string {
+  const setting = harnessSetting();
   const configuredHost = setting('MEMINDEX_WORKER_HOST', '127.0.0.1');
   const host = configuredHost === 'localhost' ? '127.0.0.1' : configuredHost;
   const port = setting('MEMINDEX_WORKER_PORT', String(defaultWorkerPort()));
@@ -53,8 +69,9 @@ export function startHarnessWorker(): Promise<void> {
 
 export function createHarnessWorkerClient() {
   let baseUrl = resolveHarnessWorkerUrl();
+  let contextTimeoutMs = resolveHarnessContextTimeoutMs();
   return {
-    reset(): void { baseUrl = resolveHarnessWorkerUrl(); },
+    reset(): void { baseUrl = resolveHarnessWorkerUrl(); contextTimeoutMs = resolveHarnessContextTimeoutMs(); },
     async ready(): Promise<void> {
       try {
         const response = await fetch(baseUrl + '/api/health', { signal: AbortSignal.timeout(TIMEOUT_MS) });
@@ -65,16 +82,19 @@ export function createHarnessWorkerClient() {
         await startHarnessWorker();
       }
     },
-    async request(route: string, init: RequestInit = {}): Promise<Response> {
+    async request(route: string, init: RequestInit = {}, timeoutMs = TIMEOUT_MS): Promise<Response> {
       const url = baseUrl + route;
-      const verified = await verifiedWorkerAuth(url, init, { timeoutMs: TIMEOUT_MS, signal: init.signal ?? undefined });
+      const verified = await verifiedWorkerAuth(url, init, { timeoutMs, signal: init.signal ?? undefined });
       const response = await fetch(url, {
         ...verified, signal: init.signal
-          ? AbortSignal.any([init.signal, AbortSignal.timeout(TIMEOUT_MS)])
-          : AbortSignal.timeout(TIMEOUT_MS),
+          ? AbortSignal.any([init.signal, AbortSignal.timeout(timeoutMs)])
+          : AbortSignal.timeout(timeoutMs),
       });
       if (!response.ok) throw new Error('memindex ' + route + ' returned ' + response.status);
       return response;
+    },
+    async context(query: URLSearchParams): Promise<string> {
+      return (await this.request('/api/context/inject?' + query, {}, contextTimeoutMs)).text();
     },
     async post(route: string, body: unknown): Promise<Response> {
       return this.request(route, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });

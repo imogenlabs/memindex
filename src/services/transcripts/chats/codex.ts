@@ -1,22 +1,29 @@
 import { createHash } from 'crypto';
-import { readFileSync } from 'fs';
+import { existsSync, readFileSync } from 'fs';
 import { homedir } from 'os';
 import { basename, join } from 'path';
+import { compareReleaseVersions } from '../../../shared/version-order.js';
 import type { ClaudeCodeSession, SessionFiles, TranscriptEvent, TranscriptToolEvent } from '../claude-code-transcript.js';
+import { decompressZstdFrameBytes, isZstdSupported, scanZstdFramesInFile } from '../zstd-frames.js';
 import { asData, findFiles, isRecord, parseTime, textOf } from './walk.js';
 
 export const CODEX_SESSIONS_DIR = (): string => join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'sessions');
 
-const ROLLOUT = /^rollout-.*\.jsonl$/;
-const SESSION_ID = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/i;
+const ROLLOUT = /^rollout-.*\.jsonl(?:\.zst)?$/;
+const SESSION_ID = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl(?:\.zst)?$/i;
 
 export function findCodexSessions(root: string): SessionFiles[] {
-  return findFiles(root, ROLLOUT, 5).map(file => ({
-    sessionId: SESSION_ID.exec(file.path)?.[1] ?? basename(file.path, '.jsonl'),
-    transcriptPath: file.path,
-    subagentPaths: [],
-    lastModifiedMs: file.mtimeMs,
-  }));
+  // Codex archives by moving a rollout beside sessions, retaining its identity.
+  const directories = basename(root) === 'sessions' ? [root, join(root, '..', 'archived_sessions')] : [root];
+  return directories.flatMap(directory => findFiles(directory, ROLLOUT, 5))
+    // The plain sibling remains authoritative while Codex compresses a rollout.
+    .filter(file => !file.path.endsWith('.zst') || !existsSync(file.path.slice(0, -4)))
+    .map(file => ({
+      sessionId: SESSION_ID.exec(file.path)?.[1] ?? basename(file.path).replace(/\.jsonl(?:\.zst)?$/, ''),
+      transcriptPath: file.path,
+      subagentPaths: [],
+      lastModifiedMs: file.mtimeMs,
+    }));
 }
 
 // What Codex puts in the conversation as a "user" turn that no person typed.
@@ -42,6 +49,15 @@ interface Turn {
   id: string;
 }
 
+function forkThreadId(meta: Record<string, unknown>): string | null {
+  const version = meta.cli_version;
+  const order = typeof version === 'string' && !version.split('+')[0].includes('-')
+    ? compareReleaseVersions(version, '0.154.0') : null;
+  return typeof meta.id === 'string' && meta.id
+    && typeof meta.forked_from_id === 'string' && meta.forked_from_id
+    && order !== null && order >= 0 ? meta.id : null;
+}
+
 /**
  * Reads one Codex CLI rollout file. Codex has written the same conversation in more than
  * one shape over its versions; turns are taken from completed items, plain events and the raw
@@ -55,6 +71,9 @@ export function parseCodexRollout(text: string, fallbackSessionId: string, trans
   const calls = new Map<string, TranscriptToolEvent>();
   const finished: TranscriptToolEvent[] = [];
   let order = 0;
+  let sawSessionMeta = false;
+  let awaitingThreadId: string | null = null;
+  let importedTurnId: string | null = null;
 
   for (const raw of text.split('\n')) {
     if (!raw.trim()) continue;
@@ -70,11 +89,33 @@ export function parseCodexRollout(text: string, fallbackSessionId: string, trans
     const kind = payload.type;
 
     if (line.type === 'session_meta') {
-      const id = payload.id ?? payload.session_id;
-      if (typeof id === 'string' && id) sessionId = id;
-      cwd ??= withoutScheme(payload.cwd);
+      if (!sawSessionMeta) {
+        sawSessionMeta = true;
+        const id = payload.id ?? payload.session_id;
+        if (typeof id === 'string' && id) sessionId = id;
+        cwd ??= withoutScheme(payload.cwd);
+        awaitingThreadId = forkThreadId(payload);
+      }
       continue;
     }
+    // Verified fork creators write child settings after the copied history.
+    // Older creators retain their historical interpretation on resume/upgrade.
+    if (awaitingThreadId !== null) {
+      if (line.type === 'event_msg' && kind === 'thread_settings_applied'
+        && payload.thread_id === awaitingThreadId) awaitingThreadId = null;
+      continue;
+    }
+    if (line.type === 'event_msg' && (kind === 'task_started' || kind === 'task_complete')
+      && typeof payload.turn_id === 'string') {
+      if (kind === 'task_started') {
+        importedTurnId = payload.turn_id.startsWith('external-import-turn-') ? payload.turn_id : null;
+      } else if (payload.turn_id === importedTurnId) {
+        importedTurnId = null;
+      }
+      continue;
+    }
+    // Desktop copies other agents' turns with import-time timestamps.
+    if (importedTurnId !== null) continue;
     if (line.type === 'turn_context') {
       cwd ??= withoutScheme(payload.cwd);
       continue;
@@ -168,5 +209,18 @@ export function parseCodexRollout(text: string, fallbackSessionId: string, trans
 }
 
 export async function readCodexSession(files: SessionFiles): Promise<ClaudeCodeSession> {
-  return parseCodexRollout(readFileSync(files.transcriptPath, 'utf8'), files.sessionId, files.transcriptPath);
+  let text: string;
+  if (files.transcriptPath.endsWith('.jsonl.zst')) {
+    if (!isZstdSupported()) throw new Error('this runtime cannot decode compressed Codex history (zlib.zstdDecompressSync is missing)');
+    const bytes = readFileSync(files.transcriptPath);
+    // Some decoders accept a truncated frame; reject it before importing any turns.
+    const scan = scanZstdFramesInFile(files.transcriptPath, 0, bytes.length);
+    if (scan.tornStart !== null || scan.frames.length === 0) {
+      throw new Error('incomplete Zstandard frame in compressed Codex history');
+    }
+    text = Buffer.concat(scan.frames.map(frame => decompressZstdFrameBytes(bytes, frame))).toString('utf8');
+  } else {
+    text = readFileSync(files.transcriptPath, 'utf8');
+  }
+  return parseCodexRollout(text, files.sessionId, files.transcriptPath);
 }

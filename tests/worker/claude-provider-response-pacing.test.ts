@@ -1,3 +1,4 @@
+import codeMode from '../../plugin/modes/code.json';
 import { describe, it, expect, beforeEach, afterEach, afterAll, mock } from 'bun:test';
 import type { ActiveSession } from '../../src/services/worker-types.js';
 
@@ -132,7 +133,7 @@ mock.module('../../src/services/domain/ModeManager.js', () => ({
     getInstance: () => ({
       getActiveMode: () => ({
         name: 'code',
-        prompts: { init: 'init prompt', observation: 'obs prompt', summary: 'summary prompt' },
+        prompts: codeMode.prompts,
         observation_types: [{ id: 'discovery' }],
         observation_concepts: [],
       }),
@@ -203,6 +204,7 @@ function createHarness(backlog: number, payloadChars = 200) {
         return { observationIds: [storedObservations.length], summaryId: null, createdAtEpoch: Date.now() };
       },
       linkToolUsesToObservation: () => 0,
+      markCommittedToolUses: () => {},
     }),
     getChromaSync: () => null,
     getCloudSync: () => null,
@@ -398,6 +400,8 @@ describe('Claude observer feed pacing (#4066)', () => {
 
   it('a backlog far over the budget makes progress instead of recycling on an unanswered burst', async () => {
     const h = createHarness(200, 4_000);
+    // Exercise the upstream long-generation scenario independently of MemIndex's smaller default.
+    (h.provider as any).conversationMaxChars = () => 400_000;
     liveSessions.push(h.session);
     const recycleLog: Array<{ answeredTurns: number; claimed: number; history: number }> = [];
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'fs';
 import { homedir, tmpdir } from 'os';
 import { basename, dirname, join, relative, sep } from 'path';
 import { assertRemovable, RefusedRemoveError } from '../../src/shared/safe-remove.js';
@@ -32,6 +32,17 @@ describe('removeTree refuses what must never go', () => {
     const link = join(mkdtempSync(join(tmpdir(), 'link-')), 'harmless-looking');
     symlinkSync(dirname(dataDir), link);
     expect(() => assertRemovable(join(link, basename(dataDir)), link)).toThrow(RefusedRemoveError);
+  });
+
+  it('accepts the physical spelling of a child beneath a symlinked temporary root', () => {
+    const root = mkdtempSync(join(tmpdir(), 'remove-alias-'));
+    const child = join(realpathSync(root), 'child');
+    mkdirSync(child);
+    expect(assertRemovable(child, root)).toBe(child);
+    expect(twin.assertRemovable(child, root)).toBe(child);
+    const aliasChild = join(root, 'child');
+    expect(assertRemovable(aliasChild, realpathSync(root))).toBe(aliasChild);
+    expect(twin.assertRemovable(aliasChild, realpathSync(root))).toBe(aliasChild);
   });
 
   it('protects a data folder named only in a settings file, in both helpers', () => {

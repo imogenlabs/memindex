@@ -164,6 +164,10 @@ const CODEX_INTERNAL_PROMPT_OPENINGS: readonly RegExp[] = [
   /^You are a helpful assistant\. You will be presented with a user prompt, and your job is to provide a short title/,
   /^## Memory Writing Agent: Phase 2 \(Consolidation\)/,
   /^# Overview\r?\n(?:\r?\n)?Generate 0 to 3 hyperpersonalized suggestions/,
+  // Codex app: suggests the next message for the empty composer (#4811).
+  /^This is an app-generated request for a suggested next user message\. The user did not write this message\./,
+  // Codex memories: folds rollout summaries into memory_summary.md (#4811).
+  /^Consolidate the supplied rollout summaries into `memory_summary\.md`/,
 ];
 
 export function isCodexInternalPrompt(text: string): boolean {

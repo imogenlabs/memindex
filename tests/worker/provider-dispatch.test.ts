@@ -278,9 +278,18 @@ describe('provider-dispatch', () => {
       clearQuotaCooldown('gemini');
       selectProviderForGenerator();
       expect(quotaFallbackLines()).toEqual([
-        'Primary cannot serve right now; memory runs on the Anthropic plan (Claude) until it recovers',
+        'Primary (Gemini) cannot serve right now; memory runs on the Anthropic plan (Claude), which spends your Anthropic account, until it recovers. To stop this, set MEMINDEX_QUOTA_FALLBACK_PROVIDER=off',
         'Primary quota cooldown elapsed; probing primary',
         'Primary recovered from quota cooldown',
+      ]);
+    });
+
+    it('names the primary and the provider actually used when the backup is not Claude', () => {
+      pinGeminiPrimary('openrouter', { MEMINDEX_OPENROUTER_API_KEY: PERSONAL_KEY, MEMINDEX_OPENROUTER_BASE_URL: '' });
+      recordQuotaExhausted('gemini', 'Daily limit reached');
+      selectProviderForGenerator();
+      expect(quotaFallbackLines()).toEqual([
+        'Primary (Gemini) cannot serve right now; memory runs on OpenRouter until it recovers. To stop this, set MEMINDEX_QUOTA_FALLBACK_PROVIDER=off',
       ]);
     });
 

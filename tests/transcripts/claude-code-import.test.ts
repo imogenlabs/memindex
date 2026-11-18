@@ -218,7 +218,7 @@ describe('transcript import replay', () => {
     expect(result).toMatchObject({ prompts: 2, toolUses: 4, summaries: 2, sessionsWithWork: 1, alreadyRecorded: 0 });
 
     const bash = worker.toolUses.find(input => input.toolUseId === 'toolu_bash')!;
-    expect(bash.toolResponse).toEqual({ error: 'Exit code 1', is_interrupt: false });
+    expect(bash.toolResponse).toEqual({ error: 'Exit code 1', is_interrupt: false, is_error: true });
     const write = worker.toolUses.find(input => input.toolUseId === 'toolu_write')!;
     expect(write).toMatchObject({ agentId: 'abc123', agentType: 'general-purpose' });
     expect(worker.prompts.every(input => input.platform === 'claude-code' && input.sessionId === SESSION)).toBe(true);

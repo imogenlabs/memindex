@@ -1,4 +1,4 @@
-import React, { useRef, useEffect } from 'react';
+import React, { useRef, useEffect, useState } from 'react';
 import { FeedItem } from '../types';
 import type { DeletableItemType } from '../utils/feed-deletion';
 import { ObservationCard } from './ObservationCard';
@@ -6,6 +6,8 @@ import { SummaryCard } from './SummaryCard';
 import { PromptCard } from './PromptCard';
 import { ScrollToTop } from './ScrollToTop';
 import { UI } from '../constants/ui';
+import { WindowedFeed, feedItemKey } from './WindowedFeed';
+import type { ObservationViewMode } from './ObservationCard';
 
 interface FeedProps {
   items: FeedItem[];
@@ -14,13 +16,28 @@ interface FeedProps {
   onDeleted: (itemType: DeletableItemType, id: number) => void;
   isLoading: boolean;
   hasMore: boolean;
+  offsetCapReachedAt?: number | null;
   loadError?: string | null;
 }
 
-export function Feed({ items, header, onLoadMore, onDeleted, isLoading, hasMore, loadError }: FeedProps) {
+export function Feed({ items, header, onLoadMore, onDeleted, isLoading, hasMore, offsetCapReachedAt, loadError }: FeedProps) {
   const loadMoreRef = useRef<HTMLDivElement>(null);
   const feedRef = useRef<HTMLDivElement>(null);
+  const [observationModes, setObservationModes] = useState<Record<string, ObservationViewMode>>({});
+  const [expandedPrompts, setExpandedPrompts] = useState<Record<string, boolean>>({});
   const onLoadMoreRef = useRef(onLoadMore);
+
+  useEffect(() => {
+    const keys = new Set(items.map(feedItemKey));
+    setObservationModes(previous => {
+      const kept = Object.fromEntries(Object.entries(previous).filter(([key]) => keys.has(key)));
+      return Object.keys(kept).length === Object.keys(previous).length ? previous : kept;
+    });
+    setExpandedPrompts(previous => {
+      const kept = Object.fromEntries(Object.entries(previous).filter(([key]) => keys.has(key)));
+      return Object.keys(kept).length === Object.keys(previous).length ? previous : kept;
+    });
+  }, [items]);
 
   useEffect(() => {
     onLoadMoreRef.current = onLoadMore;
@@ -51,20 +68,20 @@ export function Feed({ items, header, onLoadMore, onDeleted, isLoading, hasMore,
   }, [hasMore, isLoading, loadError]);
 
   return (
-    <div className="feed" ref={feedRef}>
+    <main className="feed" ref={feedRef} aria-label="Memory timeline" style={{ overflowAnchor: 'none' }}>
       <ScrollToTop targetRef={feedRef} />
       <div className="feed-content">
         {header}
-        {items.map(item => {
-          const key = `${item.itemType}-${item.id}`;
+        <WindowedFeed items={items} scrollRef={feedRef} renderItem={item => {
+          const key = feedItemKey(item);
           if (item.itemType === 'observation') {
-            return <ObservationCard key={key} observation={item} onDeleted={onDeleted} />;
+            return <ObservationCard observation={item} onDeleted={onDeleted} viewMode={observationModes[key] ?? 'summary'} onViewModeChange={mode => setObservationModes(previous => ({ ...previous, [key]: mode }))} />;
           } else if (item.itemType === 'summary') {
-            return <SummaryCard key={key} summary={item} onDeleted={onDeleted} />;
+            return <SummaryCard summary={item} onDeleted={onDeleted} />;
           } else {
-            return <PromptCard key={key} prompt={item} />;
+            return <PromptCard prompt={item} expanded={expandedPrompts[key] ?? false} onExpandedChange={expanded => setExpandedPrompts(previous => ({ ...previous, [key]: expanded }))} />;
           }
-        })}
+        }} />
         {items.length === 0 && !isLoading && (
           <div style={{ textAlign: 'center', padding: '40px', color: 'var(--color-text-muted)' }}>
             No items to display
@@ -87,10 +104,10 @@ export function Feed({ items, header, onLoadMore, onDeleted, isLoading, hasMore,
         )}
         {!hasMore && items.length > 0 && (
           <div style={{ textAlign: 'center', padding: '20px', color: 'var(--color-text-muted)', fontSize: '14px' }}>
-            No more items to load
+            {offsetCapReachedAt ? `This list stops at the newest ${offsetCapReachedAt.toLocaleString()} items. Use filters to find older memories.` : 'No more items to load'}
           </div>
         )}
       </div>
-    </div>
+    </main>
   );
 }

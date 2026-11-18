@@ -1,5 +1,22 @@
 import { describe, expect, it } from 'bun:test';
-import { formatMcpPayload, formatWorkerMcpResponse, mcpTextResult, workerFailureText } from '../../src/servers/mcp-text-format.js';
+import { formatMcpPayload, formatWorkerMcpResponse, formatWorkStateMcpResponse, mcpTextResult, workerFailureText } from '../../src/servers/mcp-text-format.js';
+
+describe('complete work-state read guidance', () => {
+  it('marks a shortened read and points to the complete export within the UTF-8 limit', () => {
+    const result = formatWorkStateMcpResponse('任務'.repeat(10_000));
+    expect(Buffer.byteLength(result.content[0].text)).toBeLessThanOrEqual(32 * 1024);
+    expect(result._meta).toEqual({ 'memindex/truncated': true });
+    expect(result.content[0].text).toContain('/api/work-state/export');
+    expect(result.content[0].text).not.toContain('request fewer selected records');
+    expect(result.content[0].text).not.toContain('\uFFFD');
+  });
+
+  it('keeps a complete small read unchanged', () => {
+    const result = formatWorkStateMcpResponse('- release\n  - [done] publish');
+    expect(result.content[0].text).toBe('- release\n  - [done] publish');
+    expect(result._meta).toEqual({ 'memindex/truncated': false });
+  });
+});
 
 describe('purpose-specific model responses', () => {
   it('confirms note writes without echoing the stored note or internal metadata', () => {
@@ -57,6 +74,15 @@ describe('purpose-specific model responses', () => {
     expect(JSON.stringify(list)).not.toContain('PRIVATE_');
     expect(list).not.toHaveProperty('structuredContent');
     expect(formatMcpPayload('corpus-query', { answer: 'Selected answer', session_id: 'PRIVATE_SESSION' }).content[0].text).toBe('Corpus answer:\n\nSelected answer');
+  });
+  it('cuts long titles and excerpts without splitting an emoji', () => {
+    const loneSurrogate = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+    const index = formatMcpPayload('search', { prompts: [{ id: 3, prompt_text: `${'x'.repeat(179)}😀 and the rest of the prompt` }] }).content[0].text;
+    expect(index).toContain(`#3 — ${'x'.repeat(179)}\n`);
+    expect(index).not.toMatch(loneSurrogate);
+    const timeline = formatMcpPayload('server-search', { observations: [{ id: 'e', content: `${'x'.repeat(159)}😀 and more context` }] }).content[0].text;
+    expect(timeline).toContain(`#e — Excerpt: ${'x'.repeat(159)}…`);
+    expect(timeline).not.toMatch(loneSurrogate);
   });
   it('preserves operation receipts, actionable error advice, and valid bounded UTF-8', () => {
     expect(formatMcpPayload('event', { event: { id: 'e' }, generationJob: { id: 'j', status: 'queued', payload: 'PRIVATE_PAYLOAD' } }).content[0].text).toBe('Recorded event #e. Generation job j: queued.');

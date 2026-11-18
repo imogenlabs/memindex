@@ -68,11 +68,15 @@ describe('ChromaSyncState atomic persistence', () => {
     const clock = spyOn(Date, 'now').mockReturnValue(now);
     try {
       expect(() => ChromaSyncState.bump(project, 'observations', 4)).not.toThrow();
+      ChromaSyncState.flush();
       expect(ChromaSyncState.get(project).observations).toBe(4);
       expect(JSON.parse(readFileSync(statePath(dataDir), 'utf8'))[project].observations).toBe(3);
       write.mockRestore();
+      ChromaSyncState.flush();
+      expect(JSON.parse(readFileSync(statePath(dataDir), 'utf8'))[project].observations).toBe(3);
       clock.mockReturnValue(now + 6000);
       ChromaSyncState.bump(project, 'summaries', 2);
+      ChromaSyncState.flush();
       expect(JSON.parse(readFileSync(statePath(dataDir), 'utf8'))[project]).toMatchObject({ observations: 4, summaries: 2 });
     } finally {
       write.mockRestore();

@@ -1,3 +1,4 @@
+import { lookupWindowsCommandCandidates } from '../../shared/spawn.js';
 import { execFileSync } from 'child_process';
 import { existsSync, readdirSync } from 'fs';
 import { homedir } from 'os';
@@ -23,11 +24,7 @@ export function initialIDESelection(ides: IDEInfo[]): string[] {
 function isCommandInPath(command: string): boolean {
   try {
     if (IS_WINDOWS) {
-      execFileSync('where.exe', [command], {
-        stdio: 'ignore',
-        windowsHide: true,
-        env: sanitizeEnv(process.env),
-      });
+      return lookupWindowsCommandCandidates(command).length > 0;
     } else {
       execFileSync('which', [command], { stdio: 'ignore', env: sanitizeEnv(process.env) });
     }

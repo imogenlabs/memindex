@@ -56,6 +56,11 @@ const CONTEXT_GENERATOR = {
   source: 'src/services/context-generator.ts'
 };
 
+const CONTEXT_READ_WORKER = {
+  name: 'context-read-worker',
+  source: 'src/services/context/context-read-worker.ts'
+};
+
 const TRANSCRIPT_WATCHER = {
   name: 'transcript-watcher',
   source: 'src/services/transcripts/transcript-watcher-entry.ts'
@@ -79,9 +84,10 @@ function shellTemplateManifest(buildShellCommand, buildCodexWindowsCommand) {
     trailingCommand: ccTrailing(...tail), notFoundMessage: 'memindex: plugin scripts not found',
     extraEnv: { MEMINDEX_CODEX_HOOK: '1' },
   });
-  const codexHookPair = (tail) => ({
+  const codexHookPair = (tail, entryOptions = {}) => ({
     command: codexHook(tail),
     commandWindows: buildCodexWindowsCommand(tail),
+    ...entryOptions,
   });
 
   return {
@@ -116,7 +122,7 @@ function shellTemplateManifest(buildShellCommand, buildCodexWindowsCommand) {
         'SessionStart.0.0': codexHookPair(['hook', 'codex', 'context']),
         'UserPromptSubmit.0.0': codexHookPair(['hook', 'codex', 'session-init']),
         'PreToolUse.0.0': codexHookPair(['hook', 'codex', 'file-context']),
-        'PostToolUse.0.0': codexHookPair(['hook', 'codex', 'observation']),
+        'PostToolUse.0.0': codexHookPair(['hook', 'codex', 'observation'], { timeout: 5 }),
         'Stop.0.0': codexHookPair(['hook', 'codex', 'summarize']),
         'SubagentStart.0.0': codexHookPair(['hook', 'codex', 'subagent-context']),
         'PostCompact.0.0': codexHookPair(['hook', 'codex', 'post-compact']),
@@ -332,6 +338,12 @@ async function buildHooks() {
       });
     });
 
+    await build({
+      entryPoints: ['src/build/qoder-hook-launcher.js'],
+      outfile: `${hooksDir}/qoder-hook-launcher.cjs`,
+      bundle: true, platform: 'node', format: 'cjs', logLevel: 'error',
+    });
+
     console.log(`\n🔧 Building worker service...`);
     await build({
       entryPoints: [WORKER_SERVICE.source],
@@ -375,6 +387,35 @@ async function buildHooks() {
     fs.chmodSync(`${hooksDir}/${WORKER_SERVICE.name}.cjs`, 0o755);
     const workerStats = fs.statSync(`${hooksDir}/${WORKER_SERVICE.name}.cjs`);
     console.log(`✓ worker-service built (${(workerStats.size / 1024).toFixed(2)} KB)`);
+
+    await build({
+      entryPoints: [CONTEXT_READ_WORKER.source],
+      bundle: true,
+      platform: 'node',
+      target: 'node18',
+      format: 'cjs',
+      outfile: `${hooksDir}/${CONTEXT_READ_WORKER.name}.cjs`,
+      minify: true,
+      ...SOURCEMAP_OPTS,
+      logLevel: 'error',
+      external: [
+        'bun:sqlite', 'bun:ffi', 'cohere-ai', 'ollama',
+        '@chroma-core/default-embed', 'onnxruntime-node',
+        'better-auth', 'better-auth/node', 'better-auth/plugins', '@better-auth/api-key',
+      ],
+      define: {
+        '__DEFAULT_PACKAGE_VERSION__': JSON.stringify(version),
+        ...DIRNAME_DEFINE,
+        'import.meta.url': '__IMPORT_META_URL__'
+      },
+      banner: {
+        js: [
+          ...DIRNAME_BANNER,
+          'var __IMPORT_META_URL__ = require("node:url").pathToFileURL(__CM_FILENAME__).href;'
+        ].join('\n')
+      }
+    });
+    assertBundleIntegrity(`${hooksDir}/${CONTEXT_READ_WORKER.name}.cjs`);
 
     const WORKER_SERVICE_MAX_BYTES = 2900 * 1024;
     if (workerStats.size > WORKER_SERVICE_MAX_BYTES) {
@@ -558,10 +599,11 @@ async function buildHooks() {
       external: ['bun:sqlite', 'zod'],
       define: {
         '__DEFAULT_PACKAGE_VERSION__': `"${version}"`,
-        ...DIRNAME_DEFINE
+        ...DIRNAME_DEFINE,
+        'import.meta.url': '__IMPORT_META_URL__'
       },
       banner: {
-        js: DIRNAME_BANNER.join('\n')
+        js: [...DIRNAME_BANNER, 'var __IMPORT_META_URL__ = require("node:url").pathToFileURL(__CM_FILENAME__).href;'].join('\n')
       }
     });
 
@@ -786,6 +828,8 @@ async function buildHooks() {
       'plugin/hooks/qoder-hooks.json',
       'plugin/hooks/qoder-repo-hooks.json',
       'plugin/scripts/bun-runner.js',
+      'plugin/scripts/context-read-worker.cjs',
+      'plugin/scripts/context-read-worker.cjs.map',
       'plugin/scripts/hook-runner.cjs',
       'plugin/scripts/hook-runner.cjs.map',
       'plugin/scripts/windows-hook-launcher.cjs',

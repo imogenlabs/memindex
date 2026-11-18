@@ -9,13 +9,15 @@ interface SessionListProps {
   sessions: SessionCatalogEntry[];
   isLoading: boolean;
   hasMore: boolean;
+  offsetCapReachedAt?: number | null;
   loadError: string | null;
   onOpen: (session: SessionRef) => void;
   onDelete: (session: SessionRef) => Promise<void>;
   onLoadMore: () => void;
+  onRefreshLatest?: () => void;
 }
 
-export function SessionList({ header, sessions, isLoading, hasMore, loadError, onOpen, onDelete, onLoadMore }: SessionListProps) {
+export function SessionList({ header, sessions, isLoading, hasMore, offsetCapReachedAt, loadError, onOpen, onDelete, onLoadMore, onRefreshLatest }: SessionListProps) {
   const loadMoreRef = useRef<HTMLDivElement>(null);
   const onLoadMoreRef = useRef(onLoadMore);
 
@@ -46,6 +48,7 @@ export function SessionList({ header, sessions, isLoading, hasMore, loadError, o
         {loadError && <div className="card-delete-error" role="alert">
           {loadError}
           {!isLoading && <button onClick={onLoadMore}>Retry</button>}
+          {!isLoading && onRefreshLatest && <button onClick={onRefreshLatest}>Refresh latest sessions</button>}
         </div>}
         {sessions.map(session => {
           const ref = catalogEntryRef(session);
@@ -65,6 +68,11 @@ export function SessionList({ header, sessions, isLoading, hasMore, loadError, o
         )}
         {isLoading && sessions.length > 0 && (
           <div className="session-list-empty">Loading older sessions…</div>
+        )}
+        {offsetCapReachedAt && !hasMore && !isLoading && (
+          <p style={{ textAlign: 'center', color: 'var(--color-text-muted)' }}>
+            This list stops at the newest {offsetCapReachedAt.toLocaleString()} sessions. Use filters to find older sessions.
+          </p>
         )}
         {hasMore && !isLoading && !loadError && sessions.length > 0 && (
           <div ref={loadMoreRef} style={{ height: '20px', margin: '10px 0' }} />

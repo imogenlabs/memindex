@@ -1,4 +1,5 @@
 
+import { initializeDatabaseWithBusyRetry, type DbInitBusyRetryOptions } from './db-init-retry.js';
 import { Database } from 'bun:sqlite';
 import { SessionStore } from '../sqlite/SessionStore.js';
 import { SessionSearch } from '../sqlite/SessionSearch.js';
@@ -22,7 +23,7 @@ export class DatabaseManager {
   private releaseDatabaseLock: (() => void) | null = null;
   private cloudSync: CloudSync | null = null;
 
-  async initialize(): Promise<void> {
+  async initialize(options: Pick<DbInitBusyRetryOptions, 'shouldStop'> = {}): Promise<void> {
     // A worker that was just stopped may still be closing the database; wait for it
     // without blocking this worker's event loop.
     const deadline = Date.now() + 30_000;
@@ -30,24 +31,19 @@ export class DatabaseManager {
       try {
         this.releaseDatabaseLock = acquireWorkerDatabaseLock();
       } catch (error) {
-        if (Date.now() >= deadline) throw error;
+        if (Date.now() >= deadline || options.shouldStop?.()) throw error;
         await new Promise(resolve => setTimeout(resolve, 250));
       }
     }
     try {
-      for (let attempt = 0; ; attempt++) {
-        try {
-          this.initializeConnection();
-          return;
-        } catch (error) {
-          this.closeConnection();
-          const code = (error as { code?: unknown } | null)?.code;
-          if (typeof code !== 'string' || !/^SQLITE_BUSY(?:_|$)/.test(code) || attempt >= 4) throw error;
-          logger.warn('DB', 'Database busy during initialization; retrying', { attempt: attempt + 1, code });
-          await new Promise(resolve => setTimeout(resolve, 250 * (attempt + 1)));
-        }
-      }
+      await initializeDatabaseWithBusyRetry({
+        initialize: async () => this.initializeConnection(),
+        close: async () => this.closeConnection(),
+      }, options);
     } catch (error) {
+      try { this.closeConnection(); } catch (closeError) {
+        logger.warn('DB', 'Could not close a failed database initialization', {}, closeError as Error);
+      }
       this.releaseDatabaseLock?.();
       this.releaseDatabaseLock = null;
       throw error;

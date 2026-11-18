@@ -130,7 +130,7 @@ describe('a reply cut off at the output limit', () => {
     expect(result.content).toContain('<observation>');
     expect(result.finishReason).toBe('stop');
     const [first, second] = sentBodies(fetchSpy);
-    expect(first.reasoning).toEqual({ effort: 'high' });
+    expect(first.reasoning).toEqual({ max_tokens: 16384 });
     expect(second.reasoning).toEqual({ enabled: false });
     expect(fetchSpy).toHaveBeenCalledTimes(2);
   });
@@ -267,7 +267,7 @@ describe('reasoning endpoint memory', () => {
     spies.push(fetchSpy);
     await openRouter();
     await openRouter({ reasoningEffort: 'low' });
-    expect(sentBodies(fetchSpy)[2].reasoning).toEqual({ effort: 'low' });
+    expect(sentBodies(fetchSpy)[2].reasoning).toEqual({ max_tokens: 1024 });
   });
 
   it('leaves an invalid reasoning effort refusal in place', async () => {

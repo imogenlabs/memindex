@@ -6,12 +6,17 @@ import { writeJsonFileAtomic } from './atomic-json.js';
 import { formatHeaderDateTime } from './timeline-formatting.js';
 import { describeDuration } from './observer-health.js';
 import { logger } from '../utils/logger.js';
+import { workerData } from 'node:worker_threads';
 import { currentContextFreshness } from './context-freshness.js';
 
 export const CONTEXT_CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
-export const CONTEXT_PLACEHOLDER_NONCE = randomBytes(6).toString('hex');
 const PLACEHOLDER_NONCE_PATTERN = /^[0-9a-f]{12}$/;
+const inheritedNonce: unknown = workerData && typeof workerData === 'object' ? workerData.contextPlaceholderNonce : undefined;
+if (inheritedNonce !== undefined && (typeof inheritedNonce !== 'string' || !PLACEHOLDER_NONCE_PATTERN.test(inheritedNonce))) {
+  throw new Error('Invalid inherited context placeholder nonce');
+}
+export const CONTEXT_PLACEHOLDER_NONCE = typeof inheritedNonce === 'string' ? inheritedNonce : randomBytes(6).toString('hex');
 
 function headerTimePlaceholderFor(nonce: string): string {
   return `⟦MEMINDEX_NOW_HEADER:${nonce}⟧`;
@@ -76,7 +81,7 @@ export function contextCacheKeys(
   facts?: string | null,
 ): ContextCacheKeys {
   return {
-    projects: projects.map(project => project.trim()).filter(Boolean),
+    projects: projects.filter(project => project.trim().length > 0),
     platformSource: platformSource || ALL_PLATFORM_SOURCES_CACHE_KEY,
     colors,
     ...(colors && cwd ? { cwd } : {}),
@@ -91,7 +96,7 @@ export function contextCacheDir(): string {
 
 export function contextCacheVariantId(keys: ContextCacheKeys): string {
   return createHash('sha256')
-    .update(JSON.stringify([keys.projects.join(','), keys.platformSource, keys.colors, ...(keys.colors && keys.cwd ? [keys.cwd] : []), ...(keys.branch ? [`branch:${keys.branch}`] : []), ...(keys.facts ? [`facts:${keys.facts}`] : [])]))
+    .update(JSON.stringify([keys.projects, keys.platformSource, keys.colors, ...(keys.colors && keys.cwd ? [keys.cwd] : []), ...(keys.branch ? [`branch:${keys.branch}`] : []), ...(keys.facts ? [`facts:${keys.facts}`] : [])]))
     .digest('hex');
 }
 
@@ -124,7 +129,7 @@ export function removeContextCache(keys: ContextCacheKeys): void {
   if (existsSync(filePath)) unlinkSync(filePath);
 }
 
-export function readContextCache(keys: ContextCacheKeys, nowEpochMs: number): CachedContextFile | null {
+export function readContextCache(keys: ContextCacheKeys, nowEpochMs: number, freshness?: string): CachedContextFile | null {
   const filePath = contextCacheFilePath(keys);
   if (!existsSync(filePath)) return null;
   let parsed: Partial<CachedContextFile>;
@@ -147,7 +152,7 @@ export function readContextCache(keys: ContextCacheKeys, nowEpochMs: number): Ca
     });
     return null;
   }
-  if (parsed.freshness !== currentContextFreshness(keys.projects)) {
+  if (parsed.freshness !== (freshness ?? currentContextFreshness(keys.projects))) {
     logger.debug('HOOK', 'Context cache rendered before the settings or notes changed; using the live path', { filePath });
     return null;
   }

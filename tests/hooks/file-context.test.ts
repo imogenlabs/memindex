@@ -1,7 +1,10 @@
+import { removeTree } from '../../src/shared/safe-remove.js';
+import { SessionStore } from '../../src/services/sqlite/SessionStore.js';
+import { getObservationsByFilePath } from '../../src/services/sqlite/observations/get.js';
 
 import { describe, it, expect, beforeEach, afterEach, afterAll, spyOn, mock } from 'bun:test';
 import { Database } from 'bun:sqlite';
-import { mkdirSync, mkdtempSync, writeFileSync, utimesSync, rmSync, statSync, symlinkSync } from 'fs';
+import { mkdirSync, mkdtempSync, writeFileSync, utimesSync, statSync, symlinkSync } from 'fs';
 import { tmpdir, homedir } from 'os';
 import { join } from 'path';
 import { resolveDbPath } from '../../src/shared/paths.js';
@@ -72,6 +75,7 @@ mock.module('../../src/shared/worker-utils.js', () => ({
 mock.module('../../src/utils/project-name.js', () => ({
   getProjectName: () => 'test-project',
   getProjectContext: () => ({ allProjects: ['test-project'] }),
+  getProjectContextWithRoot: () => ({ context: { primary: 'test-project', allProjects: ['test-project'] }, repoRoot: null }),
 }));
 
 mock.module('../../src/utils/project-filter.js', () => ({
@@ -171,7 +175,7 @@ afterEach(() => {
   }
   if (prevDataDir === undefined) delete process.env.MEMINDEX_DATA_DIR;
   else process.env.MEMINDEX_DATA_DIR = prevDataDir;
-  try { rmSync(tmpDir, { recursive: true, force: true }); } catch {}
+  try { removeTree(tmpDir, tmpdir()); } catch {}
 });
 
 afterAll(() => {
@@ -1107,4 +1111,30 @@ describe('fileContextHandler — additive file history', () => {
     expect(workerFallbackCalls[0].body).toBeUndefined();
     expect(workerFallbackCalls[0].options).toEqual({ timeoutMs: FILE_CONTEXT_WORKER_BUDGET_MS });
   });
+  it('injects current-directory file evidence through the real indexed lookup', async () => {
+    const store = new SessionStore(':memory:');
+    try {
+      const session = store.getOrCreateManualSession('test-project');
+      store.storeObservation(session, 'test-project', {
+        type: 'discovery', title: 'Current-directory evidence', subtitle: null,
+        narrative: 'Read this file before.', facts: [], concepts: [],
+        files_read: ['./test.md'], files_modified: [],
+      }, 1, 0, Date.now() + 60_000);
+      fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(async (url: string | URL | Request) => {
+        const query = new URL(String(url));
+        const observations = getObservationsByFilePath(store.db, query.searchParams.getAll('path'), {
+          projects: ['test-project'],
+        });
+        return Response.json({ observations, count: observations.length });
+      });
+      const result = await fileContextHandler.execute({
+        sessionId: 'dot-evidence', cwd: tmpDir, toolName: 'Read', toolInput: { file_path: testFile },
+      });
+      expect(result.hookSpecificOutput?.additionalContext).toContain('Current-directory evidence');
+    } finally {
+      store.close();
+    }
+  });
+
+
 });

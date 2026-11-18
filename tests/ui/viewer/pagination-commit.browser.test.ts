@@ -115,6 +115,10 @@ for (const consumer of ['hook', 'app']) {
               await originalFetch('/release-pending', { method: 'POST' });
               await until(() => pendingSettled, 'A pending JSON'); await paint();
               const alert = !!document.querySelector('[role="alert"]');
+              // The bottom of the feed is still in view, so the next page may start loading on its own.
+              // That is a moment of loading, not a stuck one: wait for it to clear before sampling.
+              const loadingDeadline = Date.now() + 2000;
+              while (document.body.textContent.includes('Loading more...') && Date.now() < loadingDeadline) await paint();
               const loading = document.body.textContent.includes('Loading more...');
               if (${JSON.stringify(outcome)} === 'failure') document.querySelector('[role="alert"] button')?.click();
               await requestNext('A_PAGE_2');

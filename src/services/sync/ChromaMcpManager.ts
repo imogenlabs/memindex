@@ -143,6 +143,8 @@ export class ChromaMcpManager {
   private transport: StdioClientTransport | null = null;
   private connected: boolean = false;
   private lastConnectionFailureTimestamp: number = 0;
+  private recoveryPending = false;
+  private connectionRecoveryListeners: Array<() => void> = [];
   private connecting: Promise<void> | null = null;
   private activePrewarmChild: ChildProcess | null = null;
   private activePrewarmTracked: TrackedChild | null = null;
@@ -244,6 +246,7 @@ export class ChromaMcpManager {
         throw error;
       }
       this.lastConnectionFailureTimestamp = Date.now();
+      this.recoveryPending = true;
       if (error instanceof ChromaUnavailableError) {
         logger.warn('CHROMA_MCP', 'Connection attempt failed; Chroma unavailable', { error: error.message });
       } else if (error instanceof Error) {
@@ -255,6 +258,32 @@ export class ChromaMcpManager {
     } finally {
       if (this.connecting === connectionAttempt) {
         this.connecting = null;
+      }
+    }
+    this.reportConnectionRecovered();
+  }
+
+  onConnectionRecovered(listener: () => void): () => void {
+    if (!this.connectionRecoveryListeners.includes(listener)) {
+      this.connectionRecoveryListeners.push(listener);
+    }
+    return () => {
+      this.connectionRecoveryListeners = this.connectionRecoveryListeners.filter(existing => existing !== listener);
+    };
+  }
+
+  /** Report the recorded failure's recovery exactly once, after a connect. */
+  private reportConnectionRecovered(): void {
+    if (!this.recoveryPending) {
+      return;
+    }
+    this.recoveryPending = false;
+    for (const listener of this.connectionRecoveryListeners) {
+      try {
+        listener();
+      } catch (error: unknown) {
+        logger.warn('CHROMA_MCP', 'A connection-recovery listener failed', {},
+          error instanceof Error ? error : new Error(String(error)));
       }
     }
   }
@@ -422,6 +451,7 @@ export class ChromaMcpManager {
       this.client = null;
       this.transport = null;
       this.lastConnectionFailureTimestamp = Date.now();
+      this.recoveryPending = true;
 
       this.scheduleUnexpectedCloseCleanup(currentTracked, writerLock);
     };
@@ -1231,6 +1261,7 @@ export class ChromaMcpManager {
       logger.warn('CHROMA_MCP', `Transport error during "${toolName}", reconnecting and retrying once`, {
         error: transportError instanceof Error ? transportError.message : String(transportError)
       });
+      this.recoveryPending = true;
 
       if (callGeneration !== this.connectionGeneration) {
         throw new ChromaMcpConnectionCancelledError('chroma-mcp call cancelled during shutdown');
@@ -1338,6 +1369,7 @@ export class ChromaMcpManager {
       return;
     }
     logger.warn('CHROMA_MCP', `chroma-mcp did not answer "${toolName}" in time and no write is in flight; restarting it`);
+    this.recoveryPending = true;
     await this.restartSubprocess('Restarting a hung chroma-mcp did not finish cleanly');
   }
 

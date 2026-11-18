@@ -113,7 +113,8 @@ interface StreamChunk {
   usage?: unknown;
   error?: { code?: unknown; message?: unknown } | null;
   choices?: Array<{
-    delta?: { content?: unknown; refusal?: unknown; reasoning?: unknown; reasoning_content?: unknown; tool_calls?: unknown } | null;
+    index?: unknown;
+    delta?: { content?: unknown; refusal?: unknown; reasoning?: unknown; reasoning_content?: unknown; reasoning_details?: unknown; tool_calls?: unknown } | null;
     finish_reason?: unknown;
   }>;
 }
@@ -318,7 +319,18 @@ async function assembleStream(opened: OpenedExchange, request: ChatCompletionReq
       try {
         chunk = JSON.parse(event.data) as StreamChunk;
       } catch (parseError: unknown) {
-        throw outputFailure(`${request.label} stream chunk could not be read: ${asError(parseError).message}`, parseError, STREAM_INTERRUPTED_CODE);
+        // Same rule as a stream that broke off: before any output the send is
+        // ambiguous and may be resent once; after output started it was billed.
+        const error = asError(parseError);
+        if (outputStarted) {
+          throw outputFailure(`${request.label} stream chunk could not be read: ${error.message}`, error, STREAM_INTERRUPTED_CODE);
+        }
+        throw new ClassifiedProviderError(`${request.label} stream chunk could not be read: ${error.message}`, {
+          kind: 'transient',
+          failedBeforeOutput: true,
+          code: STREAM_INTERRUPTED_CODE,
+          cause: error,
+        });
       }
       if (chunk === null || typeof chunk !== 'object') continue;
 
@@ -345,16 +357,20 @@ async function assembleStream(opened: OpenedExchange, request: ChatCompletionReq
       if (model === undefined && typeof chunk.model === 'string' && chunk.model) model = chunk.model;
       if (chunk.usage && typeof chunk.usage === 'object') usage = chunk.usage as Record<string, unknown>;
 
-      const choice = Array.isArray(chunk.choices) ? chunk.choices[0] : undefined;
-      if (!choice) continue;
-      const delta = choice.delta ?? undefined;
-      const text = deltaText(delta?.content);
-      content += text;
-      if (typeof delta?.refusal === 'string') refusal += delta.refusal;
-      if (text || isNonEmpty(delta?.refusal) || isNonEmpty(delta?.reasoning) || isNonEmpty(delta?.reasoning_content) || isNonEmpty(delta?.tool_calls)) {
-        outputStarted = true;
+      const choices = Array.isArray(chunk.choices) ? chunk.choices : [];
+      for (const [position, choice] of choices.entries()) {
+        if (!choice) continue;
+        const delta = choice.delta ?? undefined;
+        const text = deltaText(delta?.content);
+        if (text || isNonEmpty(delta?.refusal) || isNonEmpty(delta?.reasoning)
+          || isNonEmpty(delta?.reasoning_content) || isNonEmpty(delta?.reasoning_details) || isNonEmpty(delta?.tool_calls)) {
+          outputStarted = true;
+        }
+        if (choice.index !== 0 && !(choice.index === undefined && position === 0)) continue;
+        content += text;
+        if (typeof delta?.refusal === 'string') refusal += delta.refusal;
+        if (typeof choice.finish_reason === 'string' && choice.finish_reason) finishReason = choice.finish_reason;
       }
-      if (typeof choice.finish_reason === 'string' && choice.finish_reason) finishReason = choice.finish_reason;
     }
   } catch (streamError: unknown) {
     if (streamError instanceof ClassifiedProviderError) throw streamError;

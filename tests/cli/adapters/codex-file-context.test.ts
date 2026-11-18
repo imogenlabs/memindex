@@ -1,9 +1,12 @@
+import { removeTree } from '../../../src/shared/safe-remove.js';
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
-import { mkdtempSync, rmSync, writeFileSync } from 'fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'fs';
+import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
 import { extractFilePaths } from '../../../src/cli/adapters/codex-file-context.js';
+import { codexAdapter } from '../../../src/cli/adapters/codex.js';
 
 let tmpDir: string;
 
@@ -15,10 +18,36 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  rmSync(tmpDir, { recursive: true, force: true });
+  removeTree(tmpDir, tmpdir());
 });
 
 describe('extractFilePaths', () => {
+  for (const [command, expected, output] of [
+    ['cat > captured.txt README.md', ['README.md'], 'readme'],
+    ['cat >| captured.txt README.md', ['README.md'], 'readme'],
+    ['cat >> captured.txt src.ts', ['src.ts'], 'source'],
+    ['> captured.txt cat README.md', ['README.md'], 'readme'],
+    ['cat README.md > captured.txt src.ts', ['README.md', 'src.ts'], 'readmesource'],
+    ['cat > captured.txt README.md && head -n 1 src.ts >> captured.txt', ['README.md', 'src.ts'], 'readmesource'],
+  ] as const) {
+    it.skipIf(process.platform === 'win32')(`keeps the files actually read across output redirection: ${command}`, () => {
+      execFileSync('sh', ['-c', command], { cwd: tmpDir });
+      expect(readFileSync(join(tmpDir, 'captured.txt'), 'utf8')).toBe(output);
+      const normalized = codexAdapter.normalizeInput({
+        hook_event_name: 'PreToolUse', session_id: 'redirect-session', cwd: tmpDir,
+        tool_name: 'Bash', tool_input: { command },
+      });
+      expect((normalized.toolInput as { filePaths?: string[] }).filePaths).toEqual([...expected]);
+      expect(extractFilePaths('Bash', { command }, tmpDir)).not.toContain('captured.txt');
+    });
+  }
+
+  it.skipIf(process.platform === 'win32')('keeps a literal argv filename spelled like a redirection operator', () => {
+    writeFileSync(join(tmpDir, '>'), 'literal filename');
+    expect(extractFilePaths('Bash', { command: ['cat', '>', 'README.md'] }, tmpDir)).toEqual(['>', 'README.md']);
+  });
+
+
   it('extracts existing files from Codex Bash read commands', () => {
     const paths = extractFilePaths('Bash', {
       command: 'cat README.md && head -n 20 src.ts && cat missing.md',
@@ -33,6 +62,19 @@ describe('extractFilePaths', () => {
     }, tmpDir);
 
     expect(paths).toEqual(['README.md']);
+  });
+
+  it.skipIf(process.platform === 'win32')('extracts plus-prefixed operands that cat actually reads', () => {
+    writeFileSync(join(tmpDir, '+page.svelte'), 'synthetic page');
+    const child = Bun.spawnSync({ cmd: ['cat', '+page.svelte'], cwd: tmpDir });
+    expect(child.exitCode).toBe(0);
+    expect(child.stdout.toString()).toBe('synthetic page');
+    expect(extractFilePaths('Bash', { command: 'cat +page.svelte' }, tmpDir)).toEqual(['+page.svelte']);
+  });
+
+  it('still excludes plus-prefixed positioning options for tail', () => {
+    writeFileSync(join(tmpDir, '+2'), 'not an operand');
+    expect(extractFilePaths('Bash', { command: 'tail +2 README.md' }, tmpDir)).toEqual(['README.md']);
   });
 
   it('honors the option terminator before a hyphen-prefixed filename', () => {

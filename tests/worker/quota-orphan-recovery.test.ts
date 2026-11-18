@@ -4,7 +4,6 @@ import { SessionStore } from '../../src/services/sqlite/SessionStore.js';
 import { createToolUsesSchema, ensureToolUseDispositionColumns, type ToolUseRow } from '../../src/services/sqlite/tool-uses.js';
 import { SessionManager, type TransportResumeClock } from '../../src/services/worker/SessionManager.js';
 import { PaidSendBudget } from '../../src/services/worker/paid-send-budget.js';
-import { PaidSendBudget } from '../../src/services/worker/paid-send-budget.js';
 import { isToolUseExcludedNow } from '../../src/services/worker/http/shared.js';
 import { SettingsDefaultsManager } from '../../src/shared/SettingsDefaultsManager.js';
 import { handleGeneratorExit } from '../../src/services/worker/session/GeneratorExitHandler.js';
@@ -58,8 +57,8 @@ async function restartAndReplay(
       store,
       sessionManager: manager,
       isExcluded,
-      markExcluded: (contentSessionId, toolUseIds) => {
-        store.setToolUseDisposition({ contentSessionId, toolUseIds, to: 'done', from: ['pending'] });
+      markExcluded: (contentSessionId, toolUseIds, platformSource) => {
+        store.setToolUseDisposition({ contentSessionId, toolUseIds, platformSource, to: 'done', from: ['pending'] });
       },
       ensureGeneratorRunning: (id, source) => { started.push([id, source]); },
     },

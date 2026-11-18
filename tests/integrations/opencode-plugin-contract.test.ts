@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, it, expect } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -11,6 +11,7 @@ import {
   REAL_OPENCODE_EVENT_TYPES,
 } from "../../src/integrations/opencode-plugin/contract";
 import { normalizePlatformSource } from "../../src/shared/platform-source";
+import { ingestObservation, setIngestContext } from "../../src/services/worker/http/shared";
 import { isConnectionRefusedError } from "../../src/shared/connection-errors";
 import { getOrCreateWorkerSecret } from "../../src/shared/worker-auth.js";
 import { removeTree } from "../../src/shared/safe-remove.js";
@@ -60,6 +61,34 @@ const pluginCtx = {
 };
 
 describe("OpenCode plugin event contract", () => {
+  it("strips a private block that straddles the 1,000-char tool_response cap", async () => {
+    // Capping first would sever `</private>`, and the worker's balanced
+    // stripper keeps an unclosed block verbatim, so the private prefix shipped.
+    const originalFetch = globalThis.fetch;
+    const bodies: Array<Record<string, unknown>> = [];
+    globalThis.fetch = answeringWorkerChallenge(async (_url: string | URL | Request, init?: RequestInit) => {
+      bodies.push(JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>);
+      return new Response(JSON.stringify({ status: "queued" }), { status: 200 });
+    }) as typeof fetch;
+
+    try {
+      const { createCore } = await import("../../src/integrations/opencode-plugin/core.ts");
+      const core = createCore({ directory: "/tmp/x" });
+      await core.captureTool({
+        tool: "read",
+        sessionID: "ses_private_cap",
+        args: { path: "/a" },
+        output: `${"a".repeat(990)}<private>${"TOKEN".repeat(10)}</private>tail`,
+      });
+
+      const observation = bodies.find((body) => "tool_response" in body);
+      expect(observation?.tool_response).toBe(`${"a".repeat(990)}tail`);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+
   it("shipped bundle exports only a default definition with id + server + setup", async () => {
     const { buildSync } = await import("esbuild");
     const { OPENCODE_PLUGIN_BUILD_OPTIONS } = await import("../../scripts/opencode-plugin-build-options.js");
@@ -77,7 +106,7 @@ describe("OpenCode plugin event contract", () => {
       expect(typeof definition.server).toBe("function");
       expect(typeof definition.setup).toBe("function");
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      removeTree(dir, tmpdir());
     }
   });
 
@@ -106,7 +135,7 @@ describe("OpenCode plugin event contract", () => {
       expect(Object.keys(bundle).sort()).toEqual(["LEAKED", "default"]);
       expect(Array.isArray((bundle as Record<string, unknown>).LEAKED)).toBe(true);
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      removeTree(dir, tmpdir());
     }
   });
 
@@ -161,7 +190,195 @@ describe("OpenCode plugin event contract", () => {
       else process.env.MEMINDEX_DATA_DIR = originalDataDir;
       if (originalPort === undefined) delete process.env.MEMINDEX_WORKER_PORT;
       else process.env.MEMINDEX_WORKER_PORT = originalPort;
-      rmSync(dataDir, { recursive: true, force: true });
+      removeTree(dataDir, tmpdir());
+    }
+  });
+
+  it("scopes injected context to OpenCode's own memory by default", async () => {
+    // The worker filters observations by the platform that recorded them, so
+    // the source parameter decides what a session can see. OpenCode must ask
+    // for its own source unless the user opted into every source.
+    //
+    // A temp data dir with an explicit settings file keeps this independent
+    // of the developer's own settings, and the env var is cleared so a
+    // developer who enabled the switch locally does not fail this test.
+    const dataDir = mkdtempSync(join(tmpdir(), "memindex-opencode-scope-"));
+    const originalDataDir = process.env.MEMINDEX_DATA_DIR;
+    const originalAllSources = process.env.MEMINDEX_SESSION_START_INCLUDE_ALL_SOURCES;
+    process.env.MEMINDEX_DATA_DIR = dataDir;
+    delete process.env.MEMINDEX_SESSION_START_INCLUDE_ALL_SOURCES;
+    writeFileSync(join(dataDir, "settings.json"), JSON.stringify({}));
+
+    const originalFetch = globalThis.fetch;
+    const seenUrls: string[] = [];
+    globalThis.fetch = answeringWorkerChallenge(async (url: string | URL | Request) => {
+      seenUrls.push(String(url));
+      return new Response("# memory context", { status: 200 });
+    }) as typeof fetch;
+
+    try {
+      const { createCore } = await import(
+        `../../src/integrations/opencode-plugin/core.ts?opencode-source-scope-${Date.now()}`
+      );
+      const core = createCore({ directory: "/tmp/x" });
+      await core.memoryContext("ses_scope_default");
+
+      const inject = seenUrls.find((url) => url.includes("/api/context/inject"));
+      expect(inject).toBeDefined();
+      expect(new URL(inject!).searchParams.get("platformSource")).toBe("opencode");
+    } finally {
+      globalThis.fetch = originalFetch;
+      if (originalDataDir === undefined) delete process.env.MEMINDEX_DATA_DIR;
+      else process.env.MEMINDEX_DATA_DIR = originalDataDir;
+      if (originalAllSources === undefined) delete process.env.MEMINDEX_SESSION_START_INCLUDE_ALL_SOURCES;
+      else process.env.MEMINDEX_SESSION_START_INCLUDE_ALL_SOURCES = originalAllSources;
+      removeTree(dataDir, tmpdir());
+    }
+  });
+
+  it("injects context from every source when MEMINDEX_SESSION_START_INCLUDE_ALL_SOURCES is true", async () => {
+    // The Claude Code hook path honors this switch (#4251); the OpenCode
+    // plugin must honor it too. Without it, a user who moves between
+    // harnesses sees their earlier memories disappear and the setting
+    // silently does nothing for OpenCode.
+    const dataDir = mkdtempSync(join(tmpdir(), "memindex-opencode-all-sources-"));
+    const originalDataDir = process.env.MEMINDEX_DATA_DIR;
+    const originalAllSources = process.env.MEMINDEX_SESSION_START_INCLUDE_ALL_SOURCES;
+    process.env.MEMINDEX_DATA_DIR = dataDir;
+    // The file is the switch under test; clear the env var so a developer
+    // who set it locally does not decide this test's outcome.
+    delete process.env.MEMINDEX_SESSION_START_INCLUDE_ALL_SOURCES;
+    writeFileSync(
+      join(dataDir, "settings.json"),
+      JSON.stringify({ MEMINDEX_SESSION_START_INCLUDE_ALL_SOURCES: "true" }),
+    );
+
+    const originalFetch = globalThis.fetch;
+    const seenUrls: string[] = [];
+    globalThis.fetch = answeringWorkerChallenge(async (url: string | URL | Request) => {
+      seenUrls.push(String(url));
+      return new Response("# memory context", { status: 200 });
+    }) as typeof fetch;
+
+    try {
+      // core.ts is imported with a cache-buster so it re-reads the settings
+      // file for the data dir set above.
+      const { createCore } = await import(
+        `../../src/integrations/opencode-plugin/core.ts?opencode-all-sources-${Date.now()}`
+      );
+      const core = createCore({ directory: "/tmp/x" });
+      await core.memoryContext("ses_all_sources");
+
+      const inject = seenUrls.find((url) => url.includes("/api/context/inject"));
+      expect(inject).toBeDefined();
+      // No source parameter at all: the worker then returns every source,
+      // which is how the Claude Code hook path asks for it too.
+      expect(new URL(inject!).searchParams.get("platformSource")).toBeNull();
+    } finally {
+      globalThis.fetch = originalFetch;
+      if (originalDataDir === undefined) delete process.env.MEMINDEX_DATA_DIR;
+      else process.env.MEMINDEX_DATA_DIR = originalDataDir;
+      if (originalAllSources === undefined) delete process.env.MEMINDEX_SESSION_START_INCLUDE_ALL_SOURCES;
+      else process.env.MEMINDEX_SESSION_START_INCLUDE_ALL_SOURCES = originalAllSources;
+      removeTree(dataDir, tmpdir());
+    }
+  });
+
+  it("picks up a source-scope change between sessions without a restart", async () => {
+    // The switch is read per request so that changing it does not require an
+    // OpenCode restart. Two different session IDs on the same core instance
+    // prove the read is not frozen at module load; the per-session context
+    // cache is a separate contract and is left alone.
+    const dataDir = mkdtempSync(join(tmpdir(), "memindex-opencode-live-switch-"));
+    const originalDataDir = process.env.MEMINDEX_DATA_DIR;
+    const originalAllSources = process.env.MEMINDEX_SESSION_START_INCLUDE_ALL_SOURCES;
+    process.env.MEMINDEX_DATA_DIR = dataDir;
+    delete process.env.MEMINDEX_SESSION_START_INCLUDE_ALL_SOURCES;
+    const settingsPath = join(dataDir, "settings.json");
+    writeFileSync(settingsPath, JSON.stringify({}));
+
+    const originalFetch = globalThis.fetch;
+    const seenUrls: string[] = [];
+    globalThis.fetch = answeringWorkerChallenge(async (url: string | URL | Request) => {
+      seenUrls.push(String(url));
+      return new Response("# memory context", { status: 200 });
+    }) as typeof fetch;
+
+    try {
+      const { createCore } = await import(
+        `../../src/integrations/opencode-plugin/core.ts?opencode-live-switch-${Date.now()}`
+      );
+      const core = createCore({ directory: "/tmp/x" });
+
+      await core.memoryContext("ses_live_before");
+      writeFileSync(
+        settingsPath,
+        JSON.stringify({ MEMINDEX_SESSION_START_INCLUDE_ALL_SOURCES: "true" }),
+      );
+      await core.memoryContext("ses_live_after");
+
+      const injects = seenUrls.filter((url) => url.includes("/api/context/inject"));
+      expect(injects).toHaveLength(2);
+      expect(new URL(injects[0]).searchParams.get("platformSource")).toBe("opencode");
+      expect(new URL(injects[1]).searchParams.get("platformSource")).toBeNull();
+    } finally {
+      globalThis.fetch = originalFetch;
+      if (originalDataDir === undefined) delete process.env.MEMINDEX_DATA_DIR;
+      else process.env.MEMINDEX_DATA_DIR = originalDataDir;
+      if (originalAllSources === undefined) delete process.env.MEMINDEX_SESSION_START_INCLUDE_ALL_SOURCES;
+      else process.env.MEMINDEX_SESSION_START_INCLUDE_ALL_SOURCES = originalAllSources;
+      removeTree(dataDir, tmpdir());
+    }
+  });
+
+  it("reads the source scope without writing to the settings file", async () => {
+    // The plugin READS this switch on every context request. loadFromFile
+    // migrates a retired default in place, so the per-request read must be
+    // readOnly: rendering context must never rewrite the user's settings.
+    //
+    // The snapshot is taken AFTER the import because core.ts already reads
+    // the file (writably) when it resolves the worker URL, which is
+    // pre-existing behavior this test does not cover. What is guarded here is
+    // the per-request read: it must not change the file again.
+    const dataDir = mkdtempSync(join(tmpdir(), "memindex-opencode-readonly-"));
+    const originalDataDir = process.env.MEMINDEX_DATA_DIR;
+    const originalAllSources = process.env.MEMINDEX_SESSION_START_INCLUDE_ALL_SOURCES;
+    process.env.MEMINDEX_DATA_DIR = dataDir;
+    delete process.env.MEMINDEX_SESSION_START_INCLUDE_ALL_SOURCES;
+    const settingsPath = join(dataDir, "settings.json");
+    const original = JSON.stringify({
+      MEMINDEX_SESSION_START_INCLUDE_ALL_SOURCES: "true",
+      MEMINDEX_OPENROUTER_MODEL: "xiaomi/mimo-v2-flash:free",
+    });
+    writeFileSync(settingsPath, original);
+
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = answeringWorkerChallenge(async () => new Response("# memory context", { status: 200 })) as typeof fetch;
+
+    try {
+      const { createCore } = await import(
+        `../../src/integrations/opencode-plugin/core.ts?opencode-readonly-${Date.now()}`
+      );
+      const core = createCore({ directory: "/tmp/x" });
+
+      // Re-seed the retired default AFTER the import: core.ts already reads
+      // the file (writably) when it resolves the worker URL, which is
+      // pre-existing behavior this test does not cover. What is guarded here
+      // is the per-request read, so the file is put back into a
+      // migration-triggering state right before the context request.
+      writeFileSync(settingsPath, original);
+      await core.memoryContext("ses_readonly");
+
+      // Rendering context must not have rewritten the file: a writable read
+      // would have migrated the retired default away.
+      expect(readFileSync(settingsPath, "utf8")).toBe(original);
+    } finally {
+      globalThis.fetch = originalFetch;
+      if (originalDataDir === undefined) delete process.env.MEMINDEX_DATA_DIR;
+      else process.env.MEMINDEX_DATA_DIR = originalDataDir;
+      if (originalAllSources === undefined) delete process.env.MEMINDEX_SESSION_START_INCLUDE_ALL_SOURCES;
+      else process.env.MEMINDEX_SESSION_START_INCLUDE_ALL_SOURCES = originalAllSources;
+      removeTree(dataDir, tmpdir());
     }
   });
 
@@ -237,6 +454,46 @@ describe("OpenCode plugin event contract", () => {
       expect(obsBody.platformSource).toBe(normalizePlatformSource("opencode"));
     } finally {
       globalThis.fetch = originalFetch;
+    }
+  });
+
+  // #5666: OpenCode names its shell tool `bash`, and the worker only applies
+  // MEMINDEX_SKIP_BASH_PATTERNS to `Bash`, so no command was ever skipped.
+  it("sends bash as Bash so MEMINDEX_SKIP_BASH_PATTERNS applies", async () => {
+    const results: unknown[] = [];
+    const originalFetch = globalThis.fetch;
+    const prevPattern = process.env.MEMINDEX_SKIP_BASH_PATTERNS;
+    process.env.MEMINDEX_SKIP_BASH_PATTERNS = "scripts/write_memory\\.py";
+    setIngestContext({ sessionManager: {} as any, dbManager: {} as any, eventBroadcaster: {} as any });
+    globalThis.fetch = answeringWorkerChallenge(async (url: string | URL | Request, init?: RequestInit) => {
+      if (String(url).includes("/api/sessions/observations")) {
+        const body = JSON.parse(String(init!.body));
+        results.push(await ingestObservation({
+          contentSessionId: body.contentSessionId,
+          toolName: body.tool_name,
+          toolInput: body.tool_input,
+          toolResponse: body.tool_response,
+        }));
+      }
+      return new Response(JSON.stringify({ status: "queued" }), { status: 200 });
+    }) as typeof fetch;
+
+    try {
+      const plugin = await MemIndexPlugin.server(pluginCtx);
+      await plugin["tool.execute.after"](
+        {
+          tool: "bash",
+          sessionID: "ses_bash_skip",
+          callID: "c1",
+          args: { command: "python3 scripts/write_memory.py --x", description: "Write memory" },
+        },
+        { title: "bash", output: "ok", metadata: {} },
+      );
+      expect(results).toEqual([{ ok: true, status: "skipped", reason: "bash_pattern_excluded" }]);
+    } finally {
+      globalThis.fetch = originalFetch;
+      if (prevPattern === undefined) delete process.env.MEMINDEX_SKIP_BASH_PATTERNS;
+      else process.env.MEMINDEX_SKIP_BASH_PATTERNS = prevPattern;
     }
   });
 

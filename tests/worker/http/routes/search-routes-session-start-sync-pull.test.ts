@@ -30,7 +30,7 @@ async function runSessionStart(socketLive: boolean) {
     }),
   };
   const sessionStore = {
-    db: { prepare: () => ({ get: () => ({ count: 0 }) }) },
+    db: { prepare: () => ({ get: () => ({ count: 0 }), finalize: () => {} }) },
     getProjectReadKeys: (projects: string[]) => projects,
     getWorkStateEntries: () => {
       events.push('render');

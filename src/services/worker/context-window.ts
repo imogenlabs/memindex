@@ -170,10 +170,27 @@ export const OBSERVER_MAX_OUTPUT_TOKENS_BOUNDS = { min: 256, max: 1_000_000 } as
 
 export function resolveObserverMaxOutputTokens(settingsPath: string = USER_SETTINGS_PATH): number {
   const raw: unknown = SettingsDefaultsManager.loadFromFile(settingsPath).MEMINDEX_OBSERVER_MAX_OUTPUT_TOKENS;
-  const trimmed = typeof raw === 'string' || typeof raw === 'number' ? String(raw).trim() : '';
-  if (!/^\d+$/.test(trimmed)) return DEFAULT_OBSERVER_MAX_OUTPUT_TOKENS;
-  const parsed = Number(trimmed);
-  return parsed >= OBSERVER_MAX_OUTPUT_TOKENS_BOUNDS.min && parsed <= OBSERVER_MAX_OUTPUT_TOKENS_BOUNDS.max
-    ? parsed
-    : DEFAULT_OBSERVER_MAX_OUTPUT_TOKENS;
+  // Unset (or an empty string) is the default. A value of any other type, such
+  // as null, [] or {} in settings.json, is a typed cap that gets reported.
+  if (raw === undefined) return DEFAULT_OBSERVER_MAX_OUTPUT_TOKENS;
+  if (typeof raw !== 'string' && typeof raw !== 'number') {
+    warnIgnoredObserverMaxOutputTokens(raw);
+    return DEFAULT_OBSERVER_MAX_OUTPUT_TOKENS;
+  }
+  const trimmed = String(raw).trim();
+  if (trimmed === '') return DEFAULT_OBSERVER_MAX_OUTPUT_TOKENS;
+  const parsed = /^\d+$/.test(trimmed) ? Number(trimmed) : NaN;
+  if (parsed >= OBSERVER_MAX_OUTPUT_TOKENS_BOUNDS.min && parsed <= OBSERVER_MAX_OUTPUT_TOKENS_BOUNDS.max) return parsed;
+  warnIgnoredObserverMaxOutputTokens(trimmed);
+  return DEFAULT_OBSERVER_MAX_OUTPUT_TOKENS;
+}
+
+let lastWarnedObserverMaxOutputTokens: string | null = null;
+
+/** A typed cap that is not used is reported, once per value (the resolver runs per request). */
+function warnIgnoredObserverMaxOutputTokens(value: unknown): void {
+  const shown = JSON.stringify(value);
+  if (lastWarnedObserverMaxOutputTokens === shown) return;
+  lastWarnedObserverMaxOutputTokens = shown;
+  logger.warn('SDK', `Ignoring MEMINDEX_OBSERVER_MAX_OUTPUT_TOKENS ${shown}: use a whole number from ${OBSERVER_MAX_OUTPUT_TOKENS_BOUNDS.min} to ${OBSERVER_MAX_OUTPUT_TOKENS_BOUNDS.max}; using ${DEFAULT_OBSERVER_MAX_OUTPUT_TOKENS}`);
 }

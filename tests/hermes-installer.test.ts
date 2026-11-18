@@ -98,7 +98,7 @@ describe('Hermes installer', () => {
     const plugin = hermesPluginDirectory();
     expect(plugin).toBe(join(home, 'plugins', 'memindex'));
     for (const name of ['__init__.py', 'client.py', 'plugin.yaml', 'README.md']) {
-      expect(readFileSync(join(plugin, name))).toEqual(readFileSync(join(process.cwd(), 'integrations', 'hermes', 'memindex', name)));
+      expect(readFileSync(join(plugin, name))).toEqual(readFileSync(join(findHermesPluginSource()!, name)));
     }
 
     const parsed = parseYaml(config());

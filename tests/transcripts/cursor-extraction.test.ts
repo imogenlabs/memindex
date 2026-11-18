@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
-import { readFileSync, writeFileSync, mkdirSync, rmSync, existsSync } from 'fs';
+import { readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync, existsSync } from 'fs';
 import { join } from 'path';
 import { tmpdir, homedir } from 'os';
 import { extractLastMessage, extractLastMessageFromJsonl } from '../../src/shared/transcript-parser.js';
@@ -78,10 +78,14 @@ describe('cursor-extraction: cursorAdapter transcriptPath derivation', () => {
   const sessionId = `c0ffee${Date.now()}`;
   const fakeCwd = join(tmpdir(), 'fake.workspace', 'subdir');
   const slug = fakeCwd.replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '');
-  const transcriptDir = join(homedir(), '.cursor', 'projects', slug, 'agent-transcripts', sessionId);
-  const transcriptPath = join(transcriptDir, `${sessionId}.jsonl`);
+  let ownedHome: string;
+  let transcriptDir: string;
+  let transcriptPath: string;
 
   beforeEach(() => {
+    ownedHome = mkdtempSync(join(tmpdir(), 'cursor-transcript-home-'));
+    transcriptDir = join(ownedHome, '.cursor', 'projects', slug, 'agent-transcripts', sessionId);
+    transcriptPath = join(transcriptDir, `${sessionId}.jsonl`);
     mkdirSync(fakeCwd, { recursive: true });
     mkdirSync(transcriptDir, { recursive: true });
     writeFileSync(
@@ -94,10 +98,21 @@ describe('cursor-extraction: cursorAdapter transcriptPath derivation', () => {
     if (existsSync(transcriptPath)) rmSync(transcriptPath);
     if (existsSync(transcriptDir)) rmSync(transcriptDir, { recursive: true, force: true });
     if (existsSync(fakeCwd)) rmSync(fakeCwd, { recursive: true, force: true });
+    rmSync(ownedHome, { recursive: true, force: true });
   });
 
+  function normalizeInOwnedHome(raw: unknown) {
+    const adapter = new URL('../../src/cli/adapters/cursor.ts', import.meta.url).href;
+    const child = Bun.spawnSync([process.execPath, '-e', `
+      const { cursorAdapter } = await import(${JSON.stringify(adapter)});
+      console.log(JSON.stringify(cursorAdapter.normalizeInput(${JSON.stringify(raw)})));
+    `], { env: { ...process.env, HOME: ownedHome, USERPROFILE: ownedHome }, stdout: 'pipe', stderr: 'pipe' });
+    expect(child.exitCode, child.stderr.toString()).toBe(0);
+    return JSON.parse(child.stdout.toString());
+  }
+
   it('derives transcriptPath from cwd + conversation_id when the file exists (Bug A regression)', () => {
-    const normalized = cursorAdapter.normalizeInput({
+    const normalized = normalizeInOwnedHome({
       cwd: fakeCwd,
       conversation_id: sessionId,
     });
@@ -108,7 +123,7 @@ describe('cursor-extraction: cursorAdapter transcriptPath derivation', () => {
 
   it('returns transcriptPath: undefined when the file does not exist', () => {
     rmSync(transcriptPath);
-    const normalized = cursorAdapter.normalizeInput({
+    const normalized = normalizeInOwnedHome({
       cwd: fakeCwd,
       conversation_id: sessionId,
     });

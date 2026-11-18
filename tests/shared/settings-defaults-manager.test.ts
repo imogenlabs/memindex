@@ -1,8 +1,9 @@
 
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
 import { mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, readdirSync, statSync, chmodSync, symlinkSync } from 'fs';
-import { join } from 'path';
-import { tmpdir } from 'os';
+import { dirname, join } from 'path';
+import { homedir, tmpdir } from 'os';
+import { removeTree } from '../../src/shared/safe-remove.js';
 import { SettingsDefaultsManager } from '../../src/shared/SettingsDefaultsManager.js';
 import { readFlatSettings } from '../../src/npx-cli/utils/settings.js';
 import { DEFAULT_SETTINGS as VIEWER_DEFAULT_SETTINGS } from '../../src/ui/viewer/constants/settings.js';
@@ -47,6 +48,130 @@ describe('SettingsDefaultsManager', () => {
   });
 
   describe('loadFromFile', () => {
+    describe('pinned Haiku note-taker migration', () => {
+      function migrationWarnings(warnings: string[]): string[] {
+        return warnings.filter((line) => line.includes('Migrated Claude model off the pinned'));
+      }
+
+      it('ships an alias, not a dated id', () => {
+        expect(SettingsDefaultsManager.getAllDefaults().MEMINDEX_MODEL).toBe('haiku');
+        expect(VIEWER_DEFAULT_SETTINGS.MEMINDEX_MODEL).toBe('haiku');
+      });
+
+      it.each(['claude-haiku-4-5-20251001', 'claude-haiku-4-5'])('moves a saved %s to haiku once', (pinned) => {
+        writeFileSync(settingsPath, JSON.stringify({
+          MEMINDEX_PROVIDER: 'claude',
+          MEMINDEX_CLAUDE_AUTH_METHOD: 'subscription',
+          MEMINDEX_MODEL: pinned,
+        }));
+
+        const first = captureWarnings(() => SettingsDefaultsManager.loadFromFile(settingsPath));
+
+        expect(first.value.MEMINDEX_MODEL).toBe('haiku');
+        const parsed = JSON.parse(readFileSync(settingsPath, 'utf-8'));
+        expect(parsed.MEMINDEX_MODEL).toBe('haiku');
+        expect(parsed.MEMINDEX_CLAUDE_AUTH_METHOD).toBe('subscription');
+        const [logLine, ...extra] = migrationWarnings(first.warnings);
+        expect(extra).toEqual([]);
+        expect(logLine).toContain(`${pinned} to haiku`);
+
+        const second = captureWarnings(() => SettingsDefaultsManager.loadFromFile(settingsPath));
+        expect(second.value.MEMINDEX_MODEL).toBe('haiku');
+        expect(migrationWarnings(second.warnings)).toEqual([]);
+      });
+
+      it('keeps a model the user chose', () => {
+        for (const model of ['claude-sonnet-5', 'claude-opus-4-8', 'sonnet', 'claude-haiku-5-5']) {
+          const raw = JSON.stringify({ MEMINDEX_MODEL: model });
+          writeFileSync(settingsPath, raw);
+
+          const { value, warnings } = captureWarnings(() => SettingsDefaultsManager.loadFromFile(settingsPath));
+
+          expect(value.MEMINDEX_MODEL).toBe(model);
+          expect(readFileSync(settingsPath, 'utf-8')).toBe(raw);
+          expect(migrationWarnings(warnings)).toEqual([]);
+        }
+      });
+
+      it('never touches a gateway install, which serves its own model names', () => {
+        const raw = JSON.stringify({
+          MEMINDEX_CLAUDE_AUTH_METHOD: 'gateway',
+          MEMINDEX_MODEL: 'claude-haiku-4-5-20251001',
+        });
+        writeFileSync(settingsPath, raw);
+
+        const { value, warnings } = captureWarnings(() => SettingsDefaultsManager.loadFromFile(settingsPath));
+
+        expect(value.MEMINDEX_MODEL).toBe('claude-haiku-4-5-20251001');
+        expect(readFileSync(settingsPath, 'utf-8')).toBe(raw);
+        expect(migrationWarnings(warnings)).toEqual([]);
+      });
+
+      it('never touches an install whose memindex .env points at a gateway', () => {
+        const raw = JSON.stringify({ MEMINDEX_MODEL: 'claude-haiku-4-5-20251001' });
+        writeFileSync(settingsPath, raw);
+        const envPath = join(dirname(settingsPath), '.env');
+        writeFileSync(envPath, 'ANTHROPIC_BASE_URL=http://127.0.0.1:4000\nANTHROPIC_AUTH_TOKEN=sk-litellm\n');
+        const saved = process.env.MEMINDEX_ENV_FILE;
+        delete process.env.MEMINDEX_ENV_FILE;
+        try {
+          const { value, warnings } = captureWarnings(() => SettingsDefaultsManager.loadFromFile(settingsPath));
+
+          expect(value.MEMINDEX_MODEL).toBe('claude-haiku-4-5-20251001');
+          expect(readFileSync(settingsPath, 'utf-8')).toBe(raw);
+          expect(migrationWarnings(warnings)).toEqual([]);
+        } finally {
+          if (saved !== undefined) process.env.MEMINDEX_ENV_FILE = saved;
+          rmSync(envPath, { force: true });
+        }
+      });
+
+      it('still moves an install whose .env has an empty ANTHROPIC_BASE_URL', () => {
+        writeFileSync(settingsPath, JSON.stringify({ MEMINDEX_MODEL: 'claude-haiku-4-5-20251001' }));
+        const envPath = join(dirname(settingsPath), '.env');
+        writeFileSync(envPath, 'ANTHROPIC_BASE_URL=\nANTHROPIC_API_KEY=sk-ant-test\n');
+        const saved = process.env.MEMINDEX_ENV_FILE;
+        delete process.env.MEMINDEX_ENV_FILE;
+        try {
+          const { value } = captureWarnings(() => SettingsDefaultsManager.loadFromFile(settingsPath));
+
+          expect(value.MEMINDEX_MODEL).toBe('haiku');
+          expect(JSON.parse(readFileSync(settingsPath, 'utf-8')).MEMINDEX_MODEL).toBe('haiku');
+        } finally {
+          if (saved !== undefined) process.env.MEMINDEX_ENV_FILE = saved;
+          rmSync(envPath, { force: true });
+        }
+      });
+
+      it('never touches a gateway .env saved with a BOM', () => {
+        const raw = JSON.stringify({ MEMINDEX_MODEL: 'claude-haiku-4-5-20251001' });
+        writeFileSync(settingsPath, raw);
+        const envPath = join(dirname(settingsPath), '.env');
+        writeFileSync(envPath, '\uFEFFANTHROPIC_BASE_URL=http://127.0.0.1:4000\n');
+        const saved = process.env.MEMINDEX_ENV_FILE;
+        delete process.env.MEMINDEX_ENV_FILE;
+        try {
+          const { value } = captureWarnings(() => SettingsDefaultsManager.loadFromFile(settingsPath));
+
+          expect(value.MEMINDEX_MODEL).toBe('claude-haiku-4-5-20251001');
+          expect(readFileSync(settingsPath, 'utf-8')).toBe(raw);
+        } finally {
+          if (saved !== undefined) process.env.MEMINDEX_ENV_FILE = saved;
+          rmSync(envPath, { force: true });
+        }
+      });
+
+      it('rewrites in memory only when read-only', () => {
+        const raw = JSON.stringify({ MEMINDEX_MODEL: 'claude-haiku-4-5-20251001' });
+        writeFileSync(settingsPath, raw);
+
+        const value = SettingsDefaultsManager.loadFromFile(settingsPath, false, { readOnly: true });
+
+        expect(value.MEMINDEX_MODEL).toBe('haiku');
+        expect(readFileSync(settingsPath, 'utf-8')).toBe(raw);
+      });
+    });
+
     describe('file does not exist', () => {
       it('should create file with defaults when file does not exist', () => {
         expect(existsSync(settingsPath)).toBe(false);
@@ -977,9 +1102,14 @@ describe('SettingsDefaultsManager', () => {
 
   describe('get', () => {
     it('should return default value for key', () => {
-      expect(SettingsDefaultsManager.get('MEMINDEX_MODEL')).toBe('claude-haiku-4-5-20251001');
+      expect(SettingsDefaultsManager.get('MEMINDEX_MODEL')).toBe('haiku');
       const expectedPort = SettingsDefaultsManager.getAllDefaults().MEMINDEX_WORKER_PORT;
       expect(SettingsDefaultsManager.get('MEMINDEX_WORKER_PORT')).toBe(expectedPort);
+    });
+
+    it('expands a leading ~ in MEMINDEX_DATA_DIR from the environment', () => {
+      process.env.MEMINDEX_DATA_DIR = '~/x';
+      expect(SettingsDefaultsManager.get('MEMINDEX_DATA_DIR')).toBe(join(homedir(), 'x'));
     });
   });
 
@@ -1237,5 +1367,64 @@ describe('Chroma embedding function default', () => {
 describe('cloud sync live-updates setting', () => {
   it('MEMINDEX_CLOUD_SYNC_WS is on by default, and the client falls back to polling when the hub has no live updates', () => {
     expect(SettingsDefaultsManager.get('MEMINDEX_CLOUD_SYNC_WS')).toBe('true');
+  });
+});
+
+describe('transcript-watch config path follows the data dir', () => {
+  const keys = ['MEMINDEX_DATA_DIR', 'MEMINDEX_TRANSCRIPTS_CONFIG_PATH'] as const;
+  let saved: Record<string, string | undefined>;
+  let tempDir: string;
+  let settingsPath: string;
+  const legacyDefault = SettingsDefaultsManager.getAllDefaults().MEMINDEX_TRANSCRIPTS_CONFIG_PATH;
+
+  beforeEach(() => {
+    saved = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
+    for (const key of keys) delete process.env[key];
+    tempDir = join(tmpdir(), `transcripts-path-test-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+    mkdirSync(tempDir, { recursive: true });
+    settingsPath = join(tempDir, 'settings.json');
+  });
+
+  afterEach(() => {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    removeTree(tempDir, tmpdir());
+  });
+
+  it('resolves under MEMINDEX_DATA_DIR from the environment', () => {
+    process.env.MEMINDEX_DATA_DIR = join(tempDir, 'env-data');
+    const settings = SettingsDefaultsManager.loadFromFile(settingsPath);
+    expect(settings.MEMINDEX_TRANSCRIPTS_CONFIG_PATH).toBe(join(tempDir, 'env-data', 'transcript-watch.json'));
+  });
+
+  it('resolves under MEMINDEX_DATA_DIR from settings.json, also when the file persisted the old default', () => {
+    const dataDir = join(tempDir, 'file-data');
+    writeFileSync(settingsPath, JSON.stringify({ MEMINDEX_DATA_DIR: dataDir, MEMINDEX_TRANSCRIPTS_CONFIG_PATH: legacyDefault }));
+    const settings = SettingsDefaultsManager.loadFromFile(settingsPath);
+    expect(settings.MEMINDEX_TRANSCRIPTS_CONFIG_PATH).toBe(join(dataDir, 'transcript-watch.json'));
+  });
+
+  it('expands a ~ data dir from the environment to an absolute path under home', () => {
+    process.env.MEMINDEX_DATA_DIR = '~/x';
+    const settings = SettingsDefaultsManager.loadFromFile(settingsPath);
+    expect(settings.MEMINDEX_TRANSCRIPTS_CONFIG_PATH).toBe(join(homedir(), 'x', 'transcript-watch.json'));
+  });
+
+  it('expands a ~ data dir from settings.json to an absolute path under home', () => {
+    writeFileSync(settingsPath, JSON.stringify({ MEMINDEX_DATA_DIR: '~/x', MEMINDEX_TRANSCRIPTS_CONFIG_PATH: legacyDefault }));
+    const settings = SettingsDefaultsManager.loadFromFile(settingsPath);
+    expect(settings.MEMINDEX_TRANSCRIPTS_CONFIG_PATH).toBe(join(homedir(), 'x', 'transcript-watch.json'));
+  });
+
+  it('keeps an explicitly configured path', () => {
+    const custom = join(tempDir, 'custom', 'watch.json');
+    writeFileSync(settingsPath, JSON.stringify({ MEMINDEX_DATA_DIR: join(tempDir, 'file-data'), MEMINDEX_TRANSCRIPTS_CONFIG_PATH: custom }));
+    expect(SettingsDefaultsManager.loadFromFile(settingsPath).MEMINDEX_TRANSCRIPTS_CONFIG_PATH).toBe(custom);
+  });
+
+  it('is unchanged for the default data dir', () => {
+    expect(SettingsDefaultsManager.loadFromFile(settingsPath).MEMINDEX_TRANSCRIPTS_CONFIG_PATH).toBe(legacyDefault);
   });
 });

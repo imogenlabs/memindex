@@ -16,8 +16,8 @@ const observation = {
   files_modified: '[]',
   prompt_number: 1,
   discovery_tokens: 0,
-  created_at: '2025-01-01T00:00:00.000Z',
-  created_at_epoch: 1735689600000,
+  created_at: new Date().toISOString(),
+  created_at_epoch: Date.now(),
 };
 
 describe('SearchOrchestrator Chroma zero fallback', () => {
@@ -80,6 +80,7 @@ describe('SearchOrchestrator Chroma zero fallback', () => {
       'legacy docs',
       100,
       { $and: [{ doc_type: 'observation' }, { $or: [{ project: 'orchestrator-project' }, { merged_into_project: 'orchestrator-project' }] }, { platform_source: 'cursor' }] },
+      expect.any(Object),
     );
     expect(searchObservations).toHaveBeenCalledWith('legacy docs', expect.objectContaining({
       project: 'orchestrator-project',
