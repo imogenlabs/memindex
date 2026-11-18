@@ -878,7 +878,9 @@ function buildSymbols(matches: RawMatch[], lines: string[], language: string): {
       `${kindCapture.startRow}:${kindCapture.startCol}:${kindCapture.endRow}:${kindCapture.endCol}`)) continue;
 
     const startRow = kindCapture.startRow;
-    const endRow = kindCapture.endRow;
+    const endRow = kindCapture.endCol === 0 && kindCapture.endRow > startRow
+      ? kindCapture.endRow - 1
+      : kindCapture.endRow;
     let kind = kindCapture.tag === "default_export" ? "export" : KIND_MAP[kindCapture.tag];
     let name = kindCapture.tag === "default_export" ? "default" : (nameCapture && captureText(lines, nameCapture)) || "anonymous";
     if (kind === "method" && ["javascript", "typescript", "tsx"].includes(language)) {
@@ -913,7 +915,7 @@ function buildSymbols(matches: RawMatch[], lines: string[], language: string): {
       }
       const headingLine = lines[startRow] || "";
       const hashMatch = headingLine.match(/^ {0,3}(#{1,6})\s/);
-      const underline = lines[endRow - (kindCapture.endCol === 0 ? 1 : 0)] || "";
+      const underline = lines[endRow] || "";
       const level = hashMatch ? hashMatch[1].length : /^\s*-+\s*$/.test(underline) ? 2 : 1;
       signature = `${"#".repeat(level)} ${name}`;
     } else if (language === "markdown" && kind === "code") {
