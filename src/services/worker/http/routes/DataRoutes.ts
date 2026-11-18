@@ -20,6 +20,7 @@ import { normalizePlatformSource } from '../../../../shared/platform-source.js';
 import { getObservationsByFilePath } from '../../../sqlite/observations/get.js';
 import { getFirstObservationCreatedAt } from '../../../sqlite/observations/recent.js';
 import { getParkedSlotWaiterCount } from '../../../../supervisor/process-registry.js';
+import { readObserverHealth } from '../../../../shared/observer-health.js';
 import { getUptimeSeconds } from '../../../../shared/uptime.js';
 import { projectReadKeysFor } from '../../search/project-where-filter.js';
 import { assertCanonicalDecimal, type ContentKind } from '../../../sync/CanonicalContent.js';
@@ -610,7 +611,8 @@ export class DataRoutes extends BaseRouteHandler {
     const queueDepth = await this.sessionManager.getTotalActiveWork();
     const parkedSessions = getParkedSlotWaiterCount();
     const abandonedStallSessions = this.sessionManager.getAbandonedStallSessions();
-    res.json({ isProcessing, queueDepth, parkedSessions, abandonedStallSessions });
+    const lastSuccessfulStoreAt = readObserverHealth()?.lastSuccessAt ?? null;
+    res.json({ isProcessing, queueDepth, parkedSessions, abandonedStallSessions, lastSuccessfulStoreAt });
   });
 
   private parsePaginationParams(req: Request): { offset: number; limit: number; project?: string; platformSource?: string; contentSessionId?: string } {
