@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from 'fs';
+import { mkdirSync, rmSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import {
   classifyError,
@@ -73,6 +73,17 @@ function writeLastInstallError(
     mkdirSync(dataDir, { recursive: true });
     writeFileSync(join(dataDir, 'last-install-error.json'), JSON.stringify(payload, null, 2));
   } catch {
+  }
+}
+
+export function clearLastInstallError(dataDir: string = resolveDataDir()): void {
+  const recordPath = join(dataDir, 'last-install-error.json');
+  try {
+    rmSync(recordPath, { force: true });
+  } catch (error: unknown) {
+    console.warn(
+      `Could not remove ${recordPath} (${causeMessage(error)}); \`memindex doctor\` may still show an earlier install error. Delete the file to clear it.`,
+    );
   }
 }
 

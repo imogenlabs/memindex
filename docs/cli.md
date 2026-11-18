@@ -203,7 +203,7 @@ The command first prints one usage-reporting notice per install, including witho
 | `settings.json` in the Claude config directory | `enabledPlugins["memindex@memindex"]`. With `--disable-auto-memory`: `env.CLAUDE_CODE_DISABLE_AUTO_MEMORY`. With the status line accepted and none set before: `statusLine`. |
 | `settings.json` in the data directory | Provider, model, runtime, server URL and server key. An unreadable file is moved aside and a new file starts. |
 | `.env` in the data directory | `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL` and `ANTHROPIC_AUTH_TOKEN` set to empty (provider `claude`). |
-| `last-install-error.json` in the data directory | Written when a step fails. `doctor` reads it. |
+| `last-install-error.json` in the data directory | Written when a run aborts; cleared after install or repair finishes. `doctor` reads any remaining record. |
 | Files of each integration | See [hooks-and-integrations.md](hooks-and-integrations.md). |
 
 The command also starts the worker process and downloads Bun, uv and the plugin dependencies.
