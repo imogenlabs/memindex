@@ -17,6 +17,7 @@ export async function assertContextReadResponsive(options: { entry?: string; cwd
     try {
       const session = store.createSDKSession('read-content', 'app', 'context read');
       store.ensureMemorySessionIdRegistered(session, 'read-memory');
+      store.appendWorkStateEntry({ project: 'app', listName: 'reader', fields: { task: 'KEEP_SAVED_WORK_STATE', status: 'todo' } });
       store.storeObservation('read-memory', 'app', {
         type: 'discovery', title: 'KEEP_CONTEXT_RECORD', subtitle: null,
         facts: [], narrative: 'Read-only context remains available.', concepts: ['how-it-works'],

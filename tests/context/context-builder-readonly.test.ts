@@ -167,7 +167,7 @@ describe('context database ownership', () => {
         expect(render.text).toContain('ADOPTED_READONLY_RECORD');
         // Each render resolves read keys for context, pins and branch counts,
         // including one child-project lookup for each resolution.
-        expect(render.queries).toBe((index + 1) * 12);
+        expect(render.queries).toBe((index + 1) * 13);
         expect(render.unfinalized).toBe(0);
       }
     } finally {

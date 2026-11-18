@@ -32,7 +32,7 @@ function summary(id: number): SessionSummary {
   };
 }
 
-const scope = (cfg: ContextConfig) => ({ config: cfg, cwd: process.cwd() });
+const scope = (cfg: ContextConfig) => ({ config: cfg, cwd: process.cwd(), project: 'budget-project' });
 function unlimited(observations: Observation[], summaries: SessionSummary[], cfg: ContextConfig): string {
   return renderContextFromRows({ observations, summaries }, {
     full: true, includeHealthWarning: false,

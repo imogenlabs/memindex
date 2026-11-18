@@ -1,3 +1,4 @@
+import { buildWorkStateContextSection } from '../../src/services/context/sections/WorkStateRenderer.js';
 import { ModeManager } from '../../src/services/domain/ModeManager.js';
 import { getContextReadWorker } from '../../src/services/context/ContextReadWorkerClient.js';
 import { generateContextWithStats } from '../../src/services/context/ContextBuilder.js';
@@ -12,12 +13,13 @@ const server = Bun.serve({
     if (path !== '/context') return new Response('Not found', { status: 404 });
     console.log('CONTEXT_READ_STARTED');
     try {
-      const input = { projects: ['app'], includePriorMessage: false, timePlaceholders: true, workStateSection: 'KEEP_SAVED_WORK_STATE' };
+      const input = { projects: ['app'], includePriorMessage: false, timePlaceholders: true };
       await getContextReadWorker().freshness(input.projects);
       const result = await generateContextWithStats(input, false, { execution: 'worker' });
       const inline = await generateContextWithStats(input, false);
       if (result.text !== inline.text) throw new Error('Isolated context bytes differ from the inline render');
-      return new Response(result.text);
+      const work = buildWorkStateContextSection(await getContextReadWorker().workState(input.projects), 'placeholders');
+      return new Response([work, result.text].filter(Boolean).join('\n\n'));
     } catch (error) {
       return new Response(error instanceof Error ? error.message : String(error), { status: 500 });
     }

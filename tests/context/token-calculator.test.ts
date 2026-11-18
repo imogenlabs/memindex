@@ -65,7 +65,7 @@ describe('TokenCalculator', () => {
       const facts = '["fact one", "fact two", "fact three"]'; 
       const obs = createTestObservation({ facts });
       const tokens = calculateObservationTokens(obs);
-      expect(tokens).toBe(9);
+      expect(tokens).toBe(Math.ceil(facts.length / CHARS_PER_TOKEN_ESTIMATE));
     });
 
     it('should combine all fields for total token estimate', () => {

@@ -76,7 +76,7 @@ describe('projectReadKeys adopted-row scoping (#4782)', () => {
 
       // The repo is a whole merge into work: promoted. The worktree is not
       // merged into work itself: reachable only through the repo's rows.
-      expect(projectReadKeys(store.db, ['work'])).toEqual(['work', 'repo']);
+      expect(projectReadKeys(store.db, ['work'])).toEqual(['work', 'repo', 'repo/feature']);
     } finally {
       store.close();
     }

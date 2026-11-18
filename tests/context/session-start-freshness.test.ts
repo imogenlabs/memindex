@@ -77,7 +77,8 @@ describe('cached SessionStart panel stays current', () => {
     `;
     expect(runFixture(seed + insertInto('project', "'FRESH-Proj'")).served).toBeNull();
     expect(runFixture(seed + insertInto('project, merged_into_project', "'old-name', 'fresh-proj'")).served).toBeNull();
-    // old-name was merged into fresh-proj earlier, so the renderer reads it too.
+    // Adding an unmerged row makes old-name a partial adoption. The renderer
+    // still reads the stamped row, but must exclude this new private row.
     const viaMerge = String.raw`
       const raw0 = new Database(dbPath);
       raw0.run("INSERT INTO observations (memory_session_id, project, merged_into_project, type, title, created_at, created_at_epoch) VALUES ('observer', 'old-name', 'fresh-proj', 'discovery', 'MERGED', '2026-11-02T00:00:00Z', 1793577600000)");
@@ -88,7 +89,7 @@ describe('cached SessionStart panel stays current', () => {
       raw.close();
       console.log(JSON.stringify({ served: serve() }));
     `;
-    expect(runFixture(seed + viaMerge).served).toBeNull();
+    expect(runFixture(seed + viaMerge).served).toBe('PANEL');
   });
 
   it('does not throw away a panel when neither settings nor notes moved', () => {
