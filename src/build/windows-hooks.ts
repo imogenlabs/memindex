@@ -25,7 +25,7 @@ interface WindowsHookLaunch {
 
 function scriptArguments(command: string): string[] {
   // Only decode our canonical template. Refuse unfamiliar shell semantics.
-  const invocation = command.match(/node ((?:"\$_P\/scripts\/[^"\n]+"|[\w-]+)(?: (?:"\$_P\/scripts\/[^"\n]+"|[\w-]+))*)(?:;|$)/);
+  const invocation = command.match(/node ((?:"\$_P\/scripts\/[^"\n]+"|[\w-]+)(?: (?:"\$_P\/scripts\/[^"\n]+"|[\w-]+))*)(?:;|'$|$)/);
   const tokens = invocation?.[1].match(/"[^"]+"|[^\s]+/g);
   if (tokens) {
     const args = tokens.map(token => token.replace(/^"\$_P\/scripts\/(.+)"$/, '$1'));
