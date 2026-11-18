@@ -4,7 +4,7 @@ import { homedir } from 'os';
 import { fileURLToPath } from 'url';
 import { spawnSync } from 'child_process';
 import { existsSync, readFileSync, mkdirSync, unlinkSync } from 'fs';
-import { writeFileAtomic } from '../../shared/atomic-json.js';
+import { parseJsonWithBom, writeFileAtomic } from '../../shared/atomic-json.js';
 import { buildSpawnSyncInvocation, lookupWindowsCommand } from '../../shared/spawn.js';
 import { logger } from '../../utils/logger.js';
 import { CONTEXT_TAG_OPEN, findContextBlockRange } from '../../utils/context-injection.js';
@@ -181,7 +181,7 @@ export function registerOpenCodePluginInConfig(api: OpenCodePluginApi = 1): numb
 
   try {
     const config = existsSync(configPath)
-      ? JSON.parse(readFileSync(configPath, 'utf-8')) as OpenCodeConfig
+      ? parseJsonWithBom<OpenCodeConfig>(readFileSync(configPath, 'utf-8'))
       : defaultConfig;
     const withPlugin = api === 2
       ? removeOpenCodePluginReference(config)
@@ -215,7 +215,7 @@ export function deregisterOpenCodePluginFromConfig(): number {
   }
 
   try {
-    const config = JSON.parse(readFileSync(configPath, 'utf-8')) as OpenCodeConfig;
+    const config = parseJsonWithBom<OpenCodeConfig>(readFileSync(configPath, 'utf-8'));
     const updatedConfig = removeOpenCodeMcpReference(removeOpenCodePluginReference(config));
 
     writeFileAtomic(configPath, `${JSON.stringify(updatedConfig, null, 2)}\n`);

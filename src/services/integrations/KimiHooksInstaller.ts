@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readFileSync } from 'fs';
-import { writeFileAtomic } from '../../shared/atomic-json.js';
+import { parseJsonWithBom, writeFileAtomic } from '../../shared/atomic-json.js';
 import { kimiCodeHome, kimiConfigPath, kimiMcpJsonPath } from '../../shared/kimi-paths.js';
 import {
   getBunAbsolutePath,
@@ -105,7 +105,7 @@ export function configureKimiMcp(): number {
   try {
     mkdirSync(kimiCodeHome(), { recursive: true });
     const config: { mcpServers?: Record<string, unknown> } = existsSync(mcpPath)
-      ? JSON.parse(readFileSync(mcpPath, 'utf-8'))
+      ? parseJsonWithBom(readFileSync(mcpPath, 'utf-8'))
       : {};
     config.mcpServers ??= {};
     if (config.mcpServers['mcp-search']) {
@@ -129,7 +129,7 @@ export function configureKimiMcp(): number {
 function removeKimiMcpServer(): void {
   const mcpPath = kimiMcpJsonPath();
   if (!existsSync(mcpPath)) return;
-  const config: { mcpServers?: Record<string, { args?: unknown }> } = JSON.parse(readFileSync(mcpPath, 'utf-8'));
+  const config: { mcpServers?: Record<string, { args?: unknown }> } = parseJsonWithBom(readFileSync(mcpPath, 'utf-8'));
   const args = config.mcpServers?.['mcp-search']?.args;
   const isOurs = Array.isArray(args) && args.some((arg) => typeof arg === 'string' && arg.endsWith('mcp-server.cjs'));
   if (!isOurs) return;
