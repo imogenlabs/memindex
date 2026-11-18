@@ -76,16 +76,24 @@ async function resolveMainRepoPath(cwd: string): Promise<string | null> {
   return existsSync(mainRoot) ? mainRoot : null;
 }
 
-async function listWorktrees(mainRepo: string): Promise<WorktreeEntry[]> {
-  const raw = await gitCapture(mainRepo, ['worktree', 'list', '--porcelain']);
-  if (!raw) return [];
+/** Null means the inventory failed, which says nothing about which checkouts are live. */
+async function listWorktrees(mainRepo: string): Promise<WorktreeEntry[] | null> {
+  // NUL fields preserve newlines, tabs, and edge whitespace in checkout paths.
+  const nulSeparated = await gitCapture(mainRepo, ['worktree', 'list', '--porcelain', '-z']);
+  if (nulSeparated !== null) return parseWorktreeFields(nulSeparated.split('\0'));
 
+  // `worktree list -z` needs Git 2.36. On older Git a newline in a path still truncates it.
+  const lineSeparated = await gitCapture(mainRepo, ['worktree', 'list', '--porcelain']);
+  return lineSeparated === null ? null : parseWorktreeFields(lineSeparated.split('\n'));
+}
+
+function parseWorktreeFields(fields: string[]): WorktreeEntry[] {
   const entries: WorktreeEntry[] = [];
   let current: Partial<WorktreeEntry> = {};
-  for (const line of raw.split('\n')) {
+  for (const line of fields) {
     if (line.startsWith('worktree ')) {
       if (current.path) entries.push({ path: current.path, branch: current.branch ?? null, head: current.head ?? null });
-      current = { path: line.slice('worktree '.length).trim(), branch: null, head: null };
+      current = { path: line.slice('worktree '.length), branch: null, head: null };
     } else if (line.startsWith('HEAD ')) {
       current.head = line.slice('HEAD '.length).trim() || null;
     } else if (line.startsWith('branch ')) {
@@ -208,19 +216,29 @@ async function wasWrittenUnderRepository(
   return attributableRow != null;
 }
 
-async function listSubmodulePaths(mainRepo: string): Promise<string[]> {
-  const raw = await gitCapture(mainRepo, ['submodule', 'status', '--recursive']);
-  if (!raw) return [];
+async function listSubmodulePaths(mainRepo: string): Promise<string[] | null> {
+  // Gitlinks identify submodules without parsing the human-readable path and
+  // optional describe suffix from `git submodule status`.
+  const raw = await gitCapture(mainRepo, ['ls-files', '--stage', '-z']);
+  if (raw === null) return null;
 
-  const paths: string[] = [];
-  for (const line of raw.split('\n')) {
-    if (!line.trim()) continue;
-    const match = line.match(/^[\s+\-U]*[0-9a-f]{7,40}\s+(.+?)(?:\s+\([^)]*\))?$/);
-    if (!match) continue;
-    const absolute = path.resolve(mainRepo, match[1]);
-    if (existsSync(absolute)) paths.push(absolute);
+  const paths = new Set<string>();
+  for (const record of raw.split('\0')) {
+    if (!record.startsWith('160000 ')) continue;
+    const separator = record.indexOf('\t');
+    if (separator === -1) continue;
+    const absolute = path.resolve(mainRepo, record.slice(separator + 1));
+    if (!existsSync(absolute) || paths.has(absolute)) continue;
+    paths.add(absolute);
+    // Only initialized submodules have their own Git directory marker. An
+    // empty uninitialized checkout would otherwise rediscover the superproject.
+    if (existsSync(path.join(absolute, '.git'))) {
+      const nestedPaths = await listSubmodulePaths(absolute);
+      if (nestedPaths === null) return null;
+      for (const nested of nestedPaths) paths.add(nested);
+    }
   }
-  return paths;
+  return [...paths];
 }
 
 async function resolveCandidateOids(mainRepo: string): Promise<Set<string>> {
@@ -280,7 +298,7 @@ export async function adoptMergedWorktrees(opts: {
   }
 
   const allWorktrees = await listWorktrees(mainRepo);
-  const childWorktrees = allWorktrees.filter(w => w.path !== mainRepo);
+  const childWorktrees = (allWorktrees ?? []).filter(w => w.path !== mainRepo);
   result.scannedWorktrees = childWorktrees.length;
 
   let targets: WorktreeEntry[];
@@ -388,19 +406,26 @@ export async function adoptMergedWorktrees(opts: {
       result.adoptedSummaries += sumChanges;
     };
 
-    const liveCheckouts = [...childWorktrees.map(w => w.path), ...(await listSubmodulePaths(mainRepo))];
-    const liveWorktreeProjects = new Set([currentProject]);
-    for (const checkout of liveCheckouts) {
-      liveWorktreeProjects.add((await getPathModeProjectContextAsync(checkout)).primary);
-      liveWorktreeProjects.add((await getProjectContextAsync(checkout)).primary);
+    let orphanProjects: string[] = [];
+    if (!opts.onlyBranch) {
+      const submoduleCheckouts = await listSubmodulePaths(mainRepo);
+      if (allWorktrees === null || submoduleCheckouts === null) {
+        const error = `orphan sweep skipped: could not list ${allWorktrees === null ? 'worktrees' : 'submodules'}`;
+        logger.warn('SYSTEM', 'Worktree adoption orphan sweep skipped', { repoPath: mainRepo, error });
+        result.errors.push({ worktree: mainRepo, error });
+      } else {
+        const liveWorktreeProjects = new Set([currentProject]);
+        for (const checkout of [...childWorktrees.map(w => w.path), ...submoduleCheckouts]) {
+          liveWorktreeProjects.add((await getPathModeProjectContextAsync(checkout)).primary);
+          liveWorktreeProjects.add((await getProjectContextAsync(checkout)).primary);
+        }
+        for (const checkout of submoduleCheckouts) {
+          for (const key of (await getPathModeProjectContextAsync(checkout)).allProjects) liveWorktreeProjects.add(key);
+        }
+        orphanProjects = await listOrphanProjectKeys(db, parentProject, liveWorktreeProjects, true, writerEvidence);
+        result.orphanedWorktrees = await listOrphanProjectKeys(db, parentProject, liveWorktreeProjects, false, writerEvidence);
+      }
     }
-
-    const orphanProjects = opts.onlyBranch
-      ? []
-      : await listOrphanProjectKeys(db, parentProject, liveWorktreeProjects, true, writerEvidence);
-    result.orphanedWorktrees = opts.onlyBranch
-      ? []
-      : await listOrphanProjectKeys(db, parentProject, liveWorktreeProjects, false, writerEvidence);
 
     const targetLabels: Array<{ project: string; label: string }> = [];
     for (const wt of targets) {
