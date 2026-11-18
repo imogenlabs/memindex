@@ -227,6 +227,7 @@ export class SettingsRoutes extends BaseRouteHandler {
       'MEMINDEX_CONTEXT_SHOW_WORK_TOKENS',
       'MEMINDEX_CONTEXT_SHOW_SAVINGS_AMOUNT',
       'MEMINDEX_CONTEXT_SHOW_SAVINGS_PERCENT',
+      'MEMINDEX_CONTEXT_SHOW_TERMINAL_OUTPUT',
       'MEMINDEX_CONTEXT_OBSERVATION_TYPES',
       'MEMINDEX_CONTEXT_OBSERVATION_CONCEPTS',
       'MEMINDEX_CONTEXT_FULL_COUNT',
@@ -234,6 +235,8 @@ export class SettingsRoutes extends BaseRouteHandler {
       'MEMINDEX_CONTEXT_SESSION_COUNT',
       'MEMINDEX_CONTEXT_SHOW_LAST_SUMMARY',
       'MEMINDEX_CONTEXT_SHOW_LAST_MESSAGE',
+      'MEMINDEX_MEMORY_INSTRUCTIONS_ENABLED',
+      'MEMINDEX_WELCOME_HINT_ENABLED',
       'MEMINDEX_FILE_READ_GATE_ENABLED',
       'MEMINDEX_ENDLESS_MODE_ENABLED',
       'MEMINDEX_CONTEXT_MAIN_AGENT_ONLY',
@@ -339,8 +342,8 @@ export class SettingsRoutes extends BaseRouteHandler {
 
     if (settings.MEMINDEX_CONTEXT_OBSERVATIONS !== undefined) {
       const obsCount = parseContextCountValue(settings.MEMINDEX_CONTEXT_OBSERVATIONS);
-      if (obsCount === undefined || obsCount < 1 || obsCount > 200) {
-        return { valid: false, error: 'MEMINDEX_CONTEXT_OBSERVATIONS must be between 1 and 200' };
+      if (obsCount === undefined || obsCount < 0 || obsCount > 200) {
+        return { valid: false, error: 'MEMINDEX_CONTEXT_OBSERVATIONS must be between 0 and 200' };
       }
     }
 
@@ -413,8 +416,11 @@ export class SettingsRoutes extends BaseRouteHandler {
       'MEMINDEX_CONTEXT_SHOW_WORK_TOKENS',
       'MEMINDEX_CONTEXT_SHOW_SAVINGS_AMOUNT',
       'MEMINDEX_CONTEXT_SHOW_SAVINGS_PERCENT',
+      'MEMINDEX_CONTEXT_SHOW_TERMINAL_OUTPUT',
       'MEMINDEX_CONTEXT_SHOW_LAST_SUMMARY',
       'MEMINDEX_CONTEXT_SHOW_LAST_MESSAGE',
+      'MEMINDEX_MEMORY_INSTRUCTIONS_ENABLED',
+      'MEMINDEX_WELCOME_HINT_ENABLED',
       'MEMINDEX_FILE_READ_GATE_ENABLED',
       'MEMINDEX_ENDLESS_MODE_ENABLED',
       'MEMINDEX_CONTEXT_MAIN_AGENT_ONLY',
@@ -423,7 +429,7 @@ export class SettingsRoutes extends BaseRouteHandler {
     ];
 
     for (const key of booleanSettings) {
-      if (settings[key] && !['true', 'false'].includes(settings[key])) {
+      if (settings[key] !== undefined && !['true', 'false'].includes(settings[key])) {
         return { valid: false, error: `${key} must be "true" or "false"` };
       }
     }
@@ -437,8 +443,8 @@ export class SettingsRoutes extends BaseRouteHandler {
 
     if (settings.MEMINDEX_CONTEXT_SESSION_COUNT !== undefined) {
       const count = parseContextCountValue(settings.MEMINDEX_CONTEXT_SESSION_COUNT);
-      if (count === undefined || count < 1 || count > 50) {
-        return { valid: false, error: 'MEMINDEX_CONTEXT_SESSION_COUNT must be between 1 and 50' };
+      if (count === undefined || count < 0 || count > 50) {
+        return { valid: false, error: 'MEMINDEX_CONTEXT_SESSION_COUNT must be between 0 and 50' };
       }
     }
 
