@@ -190,6 +190,12 @@ function positiveIntegerRowLimit(limit: unknown): number | undefined {
   return Number.isSafeInteger(parsedLimit) && parsedLimit > 0 ? parsedLimit : undefined;
 }
 
+/** The projects whose context an imported row changes. */
+function importedRowProjects(row: { project: string; merged_into_project?: string | null }): string[] {
+  return typeof row.merged_into_project === 'string' && row.merged_into_project
+    ? [row.project, row.merged_into_project] : [row.project];
+}
+
 export class SessionStore {
   public db: Database;
   private readonly syncOpsEnabled: boolean;
@@ -4152,7 +4158,7 @@ export class SessionStore {
       summary.created_at_epoch,
       typeof summary.merged_into_project === 'string' ? summary.merged_into_project : null
     );
-    emitContextInvalidation({ projects: [summary.project] }, 'importSessionSummary');
+    emitContextInvalidation({ projects: importedRowProjects(summary) }, 'importSessionSummary');
 
     return { imported: true, id: result.lastInsertRowid as number };
   }
@@ -4242,7 +4248,7 @@ export class SessionStore {
       replaceObservationFileIndex(this.db, id, obs.files_read, obs.files_modified);
       return id;
     })();
-    emitContextInvalidation({ projects: [obs.project] }, 'importObservation');
+    emitContextInvalidation({ projects: importedRowProjects(obs) }, 'importObservation');
 
     return { imported: true, id: importedId };
   }
