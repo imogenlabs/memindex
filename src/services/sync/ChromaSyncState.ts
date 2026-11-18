@@ -88,6 +88,7 @@ function createProjectMap(): Record<string, ProjectWatermarks> {
  * twice per row, and each failed write can block for the full rename retry.
  */
 const PERSIST_FAILURE_BACKOFF_MS = 5_000;
+let pendingGapsPersistFailed = false;
 let persistBlockedUntil = 0;
 
 /**
@@ -329,6 +330,7 @@ export const ChromaSyncState = {
     stateFile = null;
     pendingDeletesCache = null;
     persistBlockedUntil = 0;
+    pendingGapsPersistFailed = false;
   },
 
   /**
@@ -518,13 +520,15 @@ export const ChromaSyncState = {
     const existing = current.pending?.[kind] ?? [];
     const merged = [...new Set([...existing, ...normalizedIds])].sort((a, b) => a - b);
     if (merged.length === existing.length && merged.every((id, index) => id === existing[index])) {
-      return;
+      if (!pendingGapsPersistFailed) return;
     }
 
     current.pending = current.pending ?? {};
     current.pending[kind] = merged;
     all[project] = current;
-    persist();
+    pendingGapsPersistFailed = true;
+    persistOrThrow();
+    pendingGapsPersistFailed = false;
   },
 
   /**
