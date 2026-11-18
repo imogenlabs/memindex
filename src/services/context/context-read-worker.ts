@@ -1,3 +1,4 @@
+import { SessionSearch } from '../sqlite/SessionSearch.js';
 import type { Database } from 'bun:sqlite';
 import { parentPort } from 'node:worker_threads';
 import { DB_PATH } from '../../shared/paths.js';
@@ -26,6 +27,30 @@ function readDatabase<T>(read: (db: Database) => T): T {
   }
 }
 
+/**
+ * Keyword search keeps one read-only connection for the life of this thread.
+ * It is not `query_only`: SessionSearch builds fts5vocab tables in the
+ * connection's temp schema to pick rare terms (#4804), and query_only refuses
+ * even temp DDL, which silently degraded long and multi-word queries. The
+ * read-only open still refuses every write to the database. Keeping the
+ * connection also reuses those vocab tables and never closes a connection
+ * under SessionSearch's prepared statements.
+ */
+let keywordSearch: SessionSearch | null = null;
+
+function keywordSearchReader(): SessionSearch {
+  if (keywordSearch) return keywordSearch;
+  const db = openReaderDatabase(DB_PATH);
+  try {
+    db.run(`PRAGMA busy_timeout = ${SQLITE_BUSY_TIMEOUT_MS}`);
+    keywordSearch = new SessionSearch(db, { readOnly: true });
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+  return keywordSearch;
+}
+
 async function execute(request: ContextReadRequest): Promise<unknown> {
   switch (request.method) {
     case 'render':
@@ -42,6 +67,12 @@ async function execute(request: ContextReadRequest): Promise<unknown> {
     case 'hasObservations':
       return readDatabase(db => countObservationsByProjects({ db }, projectReadKeys(db, request.input.projects), request.input.platformSource) > 0
         || countObservationsByProjects({ db }, [GLOBAL_PROJECT]) > 0);
+    case 'searchObservations':
+      return keywordSearchReader().searchObservations(request.input.query, request.input.options);
+    case 'searchSessions':
+      return keywordSearchReader().searchSessions(request.input.query, request.input.options);
+    case 'searchUserPrompts':
+      return keywordSearchReader().searchUserPrompts(request.input.query, request.input.options);
     case 'projectsForCwd':
       return (await getProjectContextAsync(request.input.cwd)).allProjects;
   }

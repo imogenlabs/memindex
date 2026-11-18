@@ -2,6 +2,7 @@ import type { ContextConfig, ContextInput } from './types.js';
 import type { ContextInjectStats } from './ContextBuilder.js';
 import type { WorkStateEntry } from '../sqlite/work-state.js';
 import type { ModeConfig } from '../domain/types.js';
+import type { ObservationSearchResult, SearchOptions, SessionSummarySearchResult, UserPromptSearchResult } from '../sqlite/types.js';
 
 export interface ContextReadOptions {
   execution?: 'inline' | 'worker';
@@ -27,6 +28,9 @@ export interface ContextReadExecutor {
 }
 
 export interface ContextReadMethods {
+  searchObservations: { input: { query: string | undefined; options: SearchOptions }; result: ObservationSearchResult[] };
+  searchSessions: { input: { query: string | undefined; options: SearchOptions }; result: SessionSummarySearchResult[] };
+  searchUserPrompts: { input: { query: string | undefined; options: SearchOptions }; result: UserPromptSearchResult[] };
   render: {
     input: ContextRenderRequest;
     result: ContextReadResult;
