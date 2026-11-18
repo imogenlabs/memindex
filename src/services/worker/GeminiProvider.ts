@@ -354,6 +354,7 @@ export class GeminiProvider extends OpenAICompatibleProvider<GeminiConfig> {
 
   private fetchGenerateContent(
     url: string,
+    apiKey: string,
     contents: GeminiContent[],
     systemInstruction: string | null,
     maxOutputTokens: number,
@@ -364,6 +365,7 @@ export class GeminiProvider extends OpenAICompatibleProvider<GeminiConfig> {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey,
         'x-client-request-id': clientAttemptId,
       },
       body: JSON.stringify({
@@ -399,7 +401,10 @@ export class GeminiProvider extends OpenAICompatibleProvider<GeminiConfig> {
       maxOutputTokens,
     });
 
-    const url = `${GEMINI_API_URL}/${model}:generateContent?key=${apiKey}`;
+    // The key travels in a header, never the URL: a query string reaches proxy
+    // and server access logs, and Google accepts x-goog-api-key (every other
+    // provider here already authenticates by header).
+    const url = `${GEMINI_API_URL}/${model}:generateContent`;
 
     await enforceRateLimitForModel(model, rateLimitingEnabled, signal);
 
@@ -409,7 +414,7 @@ export class GeminiProvider extends OpenAICompatibleProvider<GeminiConfig> {
     const data = await withRetry<GeminiResponse>(async (attemptSignal) => {
       let response: Response;
       try {
-        response = await this.fetchGenerateContent(url, contents, system, maxOutputTokens, clientAttemptId, attemptSignal);
+        response = await this.fetchGenerateContent(url, apiKey, contents, system, maxOutputTokens, clientAttemptId, attemptSignal);
       } catch (networkError: unknown) {
         const err = networkError instanceof Error ? networkError : new Error(String(networkError));
         throw classifyGeminiError({
