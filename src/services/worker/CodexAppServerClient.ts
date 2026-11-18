@@ -12,7 +12,7 @@ import {
 } from 'node:fs';
 import { lstat, opendir, readFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { executableFingerprint } from '../../shared/executable-fingerprint.js';
 import { killProcessTree } from '../../shared/kill-process-tree.js';
 import { buildSpawnSyncInvocation, lookupWindowsCommand, spawnHidden } from '../../shared/spawn.js';
@@ -208,8 +208,8 @@ function codexTurnError(prefix: string, error: unknown): Error {
 }
 
 function resolveNativeCodexHome(explicitHome?: string): string {
-  const configured = explicitHome?.trim() || process.env.CODEX_HOME?.trim();
-  return configured || join(process.env.HOME?.trim() || homedir(), '.codex');
+  const configured = explicitHome || process.env.CODEX_HOME;
+  return resolve(configured || join(process.env.HOME || homedir(), '.codex'));
 }
 
 export const CODEX_SETUP_REQUIRED_CODE = 'codex_setup_required';
