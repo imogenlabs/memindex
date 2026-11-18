@@ -229,6 +229,7 @@ export interface MemIndexCore {
     sessionID: string;
     args?: Record<string, unknown>;
     output: string;
+    failed?: boolean;
   }): Promise<void>;
   captureUserPrompt(sessionID: string, promptText: string): Promise<void>;
   captureAssistantMessage(sessionID: string, messageText: string): Promise<void>;
@@ -280,7 +281,7 @@ export function createCore(ctx: CoreContext): MemIndexCore {
   }
 
   return {
-    async captureTool({ tool, sessionID, args, output }) {
+    async captureTool({ tool, sessionID, args, output, failed }) {
       const contentSessionId = resolveContentSessionId(sessionID);
       let toolInput: Record<string, unknown> = args || {};
       if (tool === "apply_patch" && typeof toolInput.patchText === "string") {
@@ -291,7 +292,7 @@ export function createCore(ctx: CoreContext): MemIndexCore {
         contentSessionId,
         tool_name: CAPTURE_TOOL_NAMES.get(tool) ?? tool,
         tool_input: toolInput,
-        tool_response: truncate(output || ""),
+        tool_response: failed ? { is_error: true, error: truncate(output || "") } : truncate(output || ""),
         cwd: ctx.directory,
         platform_source: PLATFORM_SOURCE,
       });
