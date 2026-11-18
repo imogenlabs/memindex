@@ -49,7 +49,7 @@ const ENV_KEYS = [
 
 const mockMode = {
   name: 'code',
-  prompts: { init: 'init prompt', observation: 'obs prompt', summary: 'summary prompt' },
+  prompts: JSON.parse(readFileSync(new URL('../../../../plugin/modes/code.json', import.meta.url), 'utf8')).prompts,
   observation_types: [{ id: 'discovery' }],
   observation_concepts: [],
 };

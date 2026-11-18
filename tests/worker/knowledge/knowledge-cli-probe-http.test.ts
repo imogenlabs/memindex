@@ -204,7 +204,7 @@ describe.skipIf(process.platform === 'win32')('knowledge CLI probes and concurre
 
   it('still rejects a CLI without dontAsk before starting an SDK request', () => {
     const result = outcome('incompatible');
-    expect(result.status).toBe(500);
+    expect(result.status).toBe(424);
     expect(result.sdkCalls).toEqual([]);
     expect(result.probes.map(probe => probe.args)).toEqual([['--permission-mode', 'dontAsk', '--version'], ['--version']]);
   });

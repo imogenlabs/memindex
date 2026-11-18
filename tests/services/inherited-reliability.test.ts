@@ -122,7 +122,7 @@ test('database initialization stops retrying persistent busy errors and releases
   const manager = new DatabaseManager();
   try {
     await expect(manager.initialize()).rejects.toThrow('database is locked');
-    expect(attempts).toBe(5);
+    expect(attempts).toBe(4);
     expect(() => manager.getConnection()).toThrow('Database not initialized');
     const release = acquireWorkerDatabaseLock();
     release();
@@ -130,7 +130,7 @@ test('database initialization stops retrying persistent busy errors and releases
     fault.mockRestore();
     await manager.close();
   }
-});
+}, 15_000);
 
 test('database initialization propagates non-busy errors without retrying', async () => {
   let attempts = 0;

@@ -134,7 +134,7 @@ describe('DataRoutes import platform scoping', () => {
       },
       rejected: { sessions: [], summaries: [], observations: [], prompts: [] },
       sessionIdentities: {
-        memorySessionIds: [['memindexory', 'memindexory'], ['cursor-memory', 'cursor-memory']],
+        memorySessionIds: [['claude-memory', 'claude-memory'], ['cursor-memory', 'cursor-memory']],
         contentSessionIds: [[contentSessionId, [
           { id: store.findSessionDbIdByContentSessionId(contentSessionId, 'claude'), platformSource: 'claude' },
           { id: store.findSessionDbIdByContentSessionId(contentSessionId, 'cursor'), platformSource: 'cursor' },

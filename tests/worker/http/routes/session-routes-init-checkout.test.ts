@@ -197,8 +197,8 @@ describe('session-init keys a checkout-only host with the shared resolver (#3803
 
 describe('session-init oversized prompt logging', () => {
   it('logs only sizes and session identity when a prompt exceeds the limit', async () => {
-    const response = await postInit({ contentSessionId: 'oversized-private', project: 'acme',
-      prompt: '<private>private-message</private>' + ' '.repeat(300000) });
+    const response = await postInit({ contentSessionId: 'oversized-private', project: 'acme', platformSource: 'cursor',
+      prompt: '<private>private-message</private>' + 'public '.repeat(50000) });
     expect(response.status).toBe(200);
     const warning = loggerSpies[2].mock.calls.find(call => call[1].includes('oversized prompt'));
     expect(warning).toBeDefined();

@@ -16,7 +16,8 @@ const fixture = String.raw`
   } }));
   const envManager = await import('./src/shared/EnvManager.ts');
   mock.module('./src/shared/EnvManager.ts', () => ({ ...envManager, buildIsolatedEnvWithFreshOAuth: async () => { throw new Error('Claude credentials must not be read'); } }));
-  mock.module('./src/shared/find-claude-executable.ts', () => ({ findClaudeExecutable: () => { throw new Error('Claude must not be started'); } }));
+  const claudeExecutable = await import('./src/shared/find-claude-executable.ts');
+  mock.module('./src/shared/find-claude-executable.ts', () => ({ ...claudeExecutable, findClaudeExecutable: () => { throw new Error('Claude must not be started'); } }));
   const { KnowledgeAgent } = await import('./src/services/worker/knowledge/KnowledgeAgent.ts');
   const { OpenAICompatibleProvider } = await import('./src/services/worker/OpenAICompatibleProvider.ts');
   const { CorpusStore } = await import('./src/services/worker/knowledge/CorpusStore.ts');
