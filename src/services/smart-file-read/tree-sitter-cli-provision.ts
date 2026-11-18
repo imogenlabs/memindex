@@ -8,6 +8,8 @@ import { removeTree } from '../../shared/safe-remove.js';
 
 const TREE_SITTER_VERSION_TIMEOUT_MS = 10_000;
 
+export const TREE_SITTER_CLI_CANNOT_RUN = "cannot run on this system";
+
 function treeSitterCliPackageDir(pluginRoot: string): string {
   return join(pluginRoot, "node_modules", "tree-sitter-cli");
 }
@@ -96,7 +98,7 @@ export async function ensureTreeSitterCliBinary(
     }
     if (!(await answersTreeSitterVersion(stagedExecutable))) {
       throw Object.assign(
-        new Error(`tree-sitter-cli install completed without creating a working executable ${treeSitterCliBinaryPath(pluginRoot)}`),
+        new Error(`The downloaded tree-sitter ${version} executable matches the pinned SHA-256 but ${TREE_SITTER_CLI_CANNOT_RUN}; it was not moved to ${treeSitterCliBinaryPath(pluginRoot)}`),
         installOutput,
       );
     }

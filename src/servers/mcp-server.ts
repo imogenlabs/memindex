@@ -19,7 +19,7 @@ import { getWorkerPort, workerHttpRequest, resolveWorkerScriptPath } from '../sh
 import { ensureWorkerStarted } from '../services/worker-spawner.js';
 import { searchCodebase, formatSearchResults } from '../services/smart-file-read/search.js';
 import { parseFile, formatFoldedView, unfoldSymbol, formatAvailableSymbols } from '../services/smart-file-read/parser.js';
-import { isTreeSitterCliAvailable } from '../services/smart-file-read/tree-sitter-bin-path.js';
+import { isTreeSitterCliAvailable, treeSitterCliUnavailableMessage } from '../services/smart-file-read/tree-sitter-bin-path.js';
 import { resolveWithinWorkspace } from '../services/smart-file-read/workspace-path.js';
 import { readSourceFile } from '../services/smart-file-read/read-source.js';
 import { existsSync } from 'node:fs';
@@ -470,7 +470,7 @@ function treeSitterUnavailableResult(toolName: string) {
   return {
     content: [{
       type: 'text' as const,
-      text: `${toolName} is unavailable: the tree-sitter program is missing or cannot run on this system. Read the file directly instead.`
+      text: `${toolName} is unavailable: ${treeSitterCliUnavailableMessage() ?? "the tree-sitter program is unavailable"}. Read the file directly instead.`
     }]
   };
 }
