@@ -1,0 +1,1 @@
+Keep SQLite server API-key verification and first-use upgrades off the request loop. A bounded crypto queue returns a retryable response when full, and keys revoked, expired or changed during verification cannot authorize requests.
