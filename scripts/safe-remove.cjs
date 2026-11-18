@@ -54,7 +54,7 @@ const inside = (candidate, root) => candidate.startsWith(root.endsWith(path.sep)
 function assertRemovable(target, within, extraProtected = []) {
   const spelled = path.resolve(target);
   const real = physical(target);
-  if ((!inside(spelled, path.resolve(within)) && !inside(spelled, physicalFolder(within))) || !inside(real, physicalFolder(within))) {
+  if (!inside(real, physicalFolder(within))) {
     throw new RefusedRemoveError(`Refused to remove ${spelled}: it is not inside ${path.resolve(within)}.`);
   }
   for (const guarded of protectedPaths(extraProtected)) {

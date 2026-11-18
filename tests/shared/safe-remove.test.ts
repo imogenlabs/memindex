@@ -40,6 +40,9 @@ describe('removeTree refuses what must never go', () => {
     mkdirSync(child);
     expect(assertRemovable(child, root)).toBe(child);
     expect(twin.assertRemovable(child, root)).toBe(child);
+    const aliasChild = join(root, 'child');
+    expect(assertRemovable(aliasChild, realpathSync(root))).toBe(aliasChild);
+    expect(twin.assertRemovable(aliasChild, realpathSync(root))).toBe(aliasChild);
   });
 
   it('protects a data folder named only in a settings file, in both helpers', () => {
