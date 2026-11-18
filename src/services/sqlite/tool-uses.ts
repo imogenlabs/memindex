@@ -83,9 +83,8 @@ export function truncatePayload(value: string, maxBytes: number = MAX_TOOL_PAYLO
   const byteLength = Buffer.byteLength(value, 'utf8');
   if (byteLength <= maxBytes) return value;
 
-  const buf = Buffer.from(value, 'utf8');
-  let end = maxBytes;
-  while (end > 0 && (buf[end] & 0xc0) === 0x80) end--;
+  const buf = Buffer.allocUnsafe(maxBytes);
+  const end = buf.write(value, 'utf8');
   return `${buf.subarray(0, end).toString('utf8')}…[truncated: ${byteLength} bytes]`;
 }
 
@@ -94,10 +93,11 @@ export function computeToolUseContentHash(
   toolInput: string | null | undefined,
   toolResponse: string | null | undefined
 ): string {
-  return createHash('sha256')
-    .update(encodeHashTuple([toolName || '', toolInput || '', toolResponse || '']))
-    .digest('hex')
-    .slice(0, 16);
+  const parts = [toolName || '', toolInput || '', toolResponse || ''];
+  const hash = createHash('sha256');
+  if (parts.some(part => part.includes('\0'))) hash.update(encodeHashTuple(parts));
+  else hash.update(parts[0]).update('\0').update(parts[1]).update('\0').update(parts[2]);
+  return hash.digest('hex').slice(0, 16);
 }
 
 export function createToolUsesSchema(db: Database): void {
