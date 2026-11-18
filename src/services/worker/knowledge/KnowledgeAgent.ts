@@ -10,6 +10,7 @@ import { findClaudeExecutable } from '../../../shared/find-claude-executable.js'
 import { sanitizeEnv } from '../../../supervisor/env-sanitizer.js';
 import { resolveTierAlias } from '../model-aliases.js';
 import { AppError } from '../../server/ErrorHandler.js';
+import { isAuthFailureObserverOutput, isOrgDisabledSubscriptionObserverOutput } from '../../../sdk/output-classifier.js';
 import { randomUUID } from 'node:crypto';
 import { providerNameFor, type ProviderName } from '../../../shared/note-writer-switches.js';
 import type { OpenAICompatibleProvider } from '../OpenAICompatibleProvider.js';
@@ -36,6 +37,12 @@ function errorFromUnsuccessfulResult(
     : (Array.isArray(resultMessage.errors)
       ? resultMessage.errors.map((entry) => String(entry).trim()).filter(Boolean).join('; ')
       : '');
+  if (isAuthFailureObserverOutput(details)) {
+    // A signed-out CLI or a refused key is the user's setup state, not a worker
+    // fault: a 4xx keeps it out of the error sink and tells the caller what to fix.
+    const remedy = isOrgDisabledSubscriptionObserverOutput(details) ? '' : ' Run /login in Claude Code, then retry.';
+    return new AppError(`Knowledge ${action} failed: Claude Code is not authenticated (${details}).${remedy}`, 401, 'CLAUDE_NOT_AUTHENTICATED');
+  }
   return new Error(`Knowledge ${action} failed (${resultMessage.subtype})${details ? `: ${details}` : ''}`);
 }
 
@@ -171,7 +178,9 @@ export class KnowledgeAgent {
     } catch (error) {
       if (callOptions.abortController?.signal.aborted) throw error;
       if (!isSessionResumeError(error)) {
-        if (error instanceof Error) {
+        if (error instanceof AppError && error.statusCode < 500) {
+          logger.warn('WORKER', `Query rejected for corpus "${corpus.name}"`, {}, error);
+        } else if (error instanceof Error) {
           logger.error('WORKER', `Query failed for corpus "${corpus.name}"`, {}, error);
         } else {
           logger.error('WORKER', `Query failed for corpus "${corpus.name}" (non-Error thrown)`, { thrownValue: String(error) });
