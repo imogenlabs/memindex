@@ -22,11 +22,13 @@ const CONTEXT_CACHE_INDEX_FILENAME = 'variants.json';
 export interface ContextVariantRender {
   body: string;
   cacheable: boolean;
+  readKeys?: string[];
+  invalidationGenerationAtStart?: number;
 }
 
 export interface ContextCacheServiceOptions {
   renderVariant: (keys: ContextCacheKeys) => Promise<ContextVariantRender>;
-  expandProjectReadKeys: (projects: string[]) => string[];
+  expandProjectReadKeys: (projects: string[]) => string[] | Promise<string[]>;
   debounceMs?: number;
   maxVariants?: number;
   /** False keeps the files unservable until setServable(true). Default true. */
@@ -53,6 +55,7 @@ export class ContextCacheService {
   private unsubscribe: (() => void) | null = null;
   private stopped = false;
   private removalGeneration = 0;
+  private invalidationGeneration = 0;
   private servable: boolean;
   private readonly debounceMs: number;
   private readonly maxVariants: number;
@@ -101,7 +104,7 @@ export class ContextCacheService {
     renderedAtEpochMs: number,
     removalGenerationAtRenderStart?: number,
     freshness?: string,
-  ): void {
+  ): void | Promise<void> {
     if (this.stopped) return;
     const variantId = contextCacheVariantId(keys);
     if (!this.variants.has(variantId)) {
@@ -111,27 +114,49 @@ export class ContextCacheService {
       this.writeIndex();
       logger.debug('CONTEXT_CACHE', 'Learned a SessionStart context variant', { variantId, keys });
     }
-    this.refreshReadKeys(variantId);
-    if (removalGenerationAtRenderStart !== undefined && removalGenerationAtRenderStart !== this.removalGeneration) {
-      this.requeueAfterRemoval(variantId);
-      return;
-    }
-    this.persistRender(keys, render, renderedAtEpochMs, freshness);
+    const variant = this.variants.get(variantId);
+    if (!variant) return;
+    const complete = () => {
+      if (this.stopped || this.variants.get(variantId) !== variant) return;
+      if (removalGenerationAtRenderStart !== undefined && removalGenerationAtRenderStart !== this.removalGeneration) {
+        this.requeueAfterRemoval(variantId);
+        return;
+      }
+      this.persistRender(keys, render, renderedAtEpochMs, freshness);
+      if (render.invalidationGenerationAtStart !== undefined && render.invalidationGenerationAtStart !== this.invalidationGeneration) {
+        this.pendingVariantIds.add(variantId);
+        this.scheduleRender();
+      }
+    };
+    const refreshed = this.refreshReadKeys(variantId, render.readKeys);
+    if (refreshed) return refreshed.then(complete);
+    complete();
   }
 
-  warmVariant(keys: ContextCacheKeys): void {
+  warmVariant(keys: ContextCacheKeys, readKeys?: string[]): void | Promise<void> {
     if (this.stopped) return;
     const variantId = contextCacheVariantId(keys);
-    if (!this.variants.has(variantId)) {
-      this.recordLiveRender(keys, { body: '', cacheable: false }, this.now());
+    const complete = () => {
+      if (this.stopped || !this.variants.has(variantId) || readContextCache(keys, this.now())) return;
+      this.pendingVariantIds.add(variantId);
+      this.scheduleRender();
+    };
+    if (this.variants.has(variantId)) {
+      if (readKeys) this.refreshReadKeys(variantId, readKeys);
+      complete();
+      return;
     }
-    if (readContextCache(keys, this.now())) return;
-    this.pendingVariantIds.add(variantId);
-    this.scheduleRender();
+    const learned = this.recordLiveRender(keys, { body: '', cacheable: false, readKeys }, this.now());
+    if (learned) return learned.then(complete);
+    complete();
   }
 
   removalGenerationNow(): number {
     return this.removalGeneration;
+  }
+
+  invalidationGenerationNow(): number {
+    return this.invalidationGeneration;
   }
 
   async flushPendingRenders(): Promise<void> {
@@ -168,11 +193,13 @@ export class ContextCacheService {
   }
 
   private handleInvalidation(invalidation: ContextInvalidation): void {
+    this.invalidationGeneration++;
     const removal = invalidation.kind === 'removal';
     if (removal) this.removalGeneration++;
     let matched = 0;
     for (const [variantId, variant] of this.variants) {
-      if (invalidation.scope === 'all' || invalidation.scope.projects.some(project => variant.readKeys.has(project.toLowerCase()))) {
+      const unresolvedRemoval = removal && (variant.readKeys.size === 0 || this.activeVariantIds.has(variantId));
+      if (unresolvedRemoval || invalidation.scope === 'all' || invalidation.scope.projects.some(project => variant.readKeys.has(project.toLowerCase()))) {
         this.pendingVariantIds.add(variantId);
         if (removal) this.removeFile(variant.keys);
         matched++;
@@ -218,7 +245,8 @@ export class ContextCacheService {
       const freshness = currentContextFreshness(variant.keys.projects);
       this.activeVariantIds.add(variantId);
       try {
-        this.refreshReadKeys(variantId);
+        await this.refreshReadKeys(variantId);
+        if (this.stopped || this.variants.get(variantId) !== variant) continue;
         const render = await this.options.renderVariant(variant.keys);
         if (this.stopped || this.variants.get(variantId) !== variant) continue;
         if (removalGenerationAtStart !== this.removalGeneration) {
@@ -259,13 +287,19 @@ export class ContextCacheService {
     }
   }
 
-  private refreshReadKeys(variantId: string): void {
+  private refreshReadKeys(variantId: string, provided?: string[]): void | Promise<void> {
     const variant = this.variants.get(variantId);
     if (!variant) return;
-    variant.readKeys = new Set(
-      [...variant.keys.projects, GLOBAL_PROJECT, ...this.options.expandProjectReadKeys(variant.keys.projects)]
-        .map(project => project.toLowerCase())
-    );
+    const expanded = provided ?? this.options.expandProjectReadKeys(variant.keys.projects);
+    const apply = (readKeys: string[]) => {
+      if (this.stopped || this.variants.get(variantId) !== variant) return;
+      variant.readKeys = new Set([...variant.keys.projects, GLOBAL_PROJECT, ...readKeys].map(project => project.toLowerCase()));
+    };
+    if (Array.isArray(expanded)) {
+      apply(expanded);
+      return;
+    }
+    return expanded.then(apply);
   }
 
   /** The same panel for an earlier merge state (`facts`) can never be served again: remove it now, not at eviction. */
