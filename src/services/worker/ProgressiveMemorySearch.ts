@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { ProgressiveSearch, MemoryProgressiveCursorStore, projectMemoryContent, type ProgressiveSearchInput, type MemoryIndexRow, type MemoryDetail } from '../../shared/progressive-search.js';
 import type { SearchManager } from './SearchManager.js';
 import type { SessionStore } from '../sqlite/SessionStore.js';
+import { SEARCH_CONSTANTS } from './search/types.js';
 import { logger } from '../../utils/logger.js';
 import { DEFAULT_PLATFORM_SOURCE, normalizePlatformSource } from '../../shared/platform-source.js';
 
@@ -35,7 +36,9 @@ export class ProgressiveMemorySearch {
     const platformScope = source ? `${scope}/platform/${source}` : scope;
     const result = await new ProgressiveSearch({
       search: async ({ query, project, limit }) => {
-        const result = await this.searchManager.search({ query, project, projects, platformSource: source, limit, format: 'json' });
+        // Rerank the complete candidate window before trimming the index.
+        const candidateLimit = Math.max(limit, SEARCH_CONSTANTS.CHROMA_BATCH_SIZE);
+        const result = await this.searchManager.search({ query, project, projects, platformSource: source, limit: candidateLimit, format: 'json' });
         const terms = [...new Set(query.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])];
         const categories: Array<[MemoryIndexRow['kind'], StoredRow[]]> = [
           ['observation', result.observations], ['summary', result.sessions], ['prompt', result.prompts],
