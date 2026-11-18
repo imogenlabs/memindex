@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { ProgressiveSearch, MemoryProgressiveCursorStore, projectMemoryContent, type ProgressiveSearchInput, type MemoryIndexRow, type MemoryDetail } from '../../shared/progressive-search.js';
+import { ProgressiveSearch, MemoryProgressiveCursorStore, projectMemoryContent, isMemoryDetailCandidate, type ProgressiveSearchInput, type MemoryIndexRow, type MemoryDetail } from '../../shared/progressive-search.js';
 import type { SearchManager } from './SearchManager.js';
 import type { SessionStore } from '../sqlite/SessionStore.js';
 import { SEARCH_CONSTANTS } from './search/types.js';
@@ -46,8 +46,9 @@ export class ProgressiveMemorySearch {
         return categories.flatMap(([kind, rows]) => rows.map((stored, position) => {
           const row = indexRow(stored, kind);
           const titleWords = new Set(row.title.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
-          return { row, position, score: terms.filter(term => titleWords.has(term)).length };
-        })).sort((a, b) => b.score - a.score || a.position - b.position)
+          const score = terms.filter(term => titleWords.has(term)).length;
+          return { row, position, score, fetchableMatch: isMemoryDetailCandidate(row, query) };
+        })).sort((a, b) => Number(b.fetchableMatch) - Number(a.fetchableMatch) || b.score - a.score || a.position - b.position)
           .slice(0, limit).map(candidate => candidate.row);
       },
       timeline: async ({ anchor, depthBefore, depthAfter }) => this.timeline(anchor, depthBefore, depthAfter, source),
