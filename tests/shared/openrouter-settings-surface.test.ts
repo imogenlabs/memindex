@@ -22,7 +22,7 @@ describe('OpenRouter custom endpoint settings surface (#3188)', () => {
 
     expect(modalSource).toContain('OpenRouter Base URL');
     expect(modalSource).toContain(`formState.${OPENROUTER_BASE_URL_KEY}`);
-    expect(modalSource).toContain(`updateSetting('${OPENROUTER_BASE_URL_KEY}'`);
+    expect(modalSource).not.toContain(`updateSetting('${OPENROUTER_BASE_URL_KEY}'`);
     expect(modalSource).toContain('placeholder="https://openrouter.ai/api/v1"');
   });
 
@@ -32,21 +32,21 @@ describe('OpenRouter custom endpoint settings surface (#3188)', () => {
     expect(modalSource).not.toContain('memindex observer');
   });
 
-  it('keeps the base URL editable whatever it holds, so a leftover hosted URL can be replaced', () => {
+  it('keeps the provider destination outside viewer control', () => {
     const modalSource = readFileSync('src/ui/viewer/components/ContextSettingsModal.tsx', 'utf-8');
     const field = modalSource.slice(
       modalSource.indexOf('label="OpenRouter Base URL"'),
       modalSource.indexOf('</FormField>', modalSource.indexOf('label="OpenRouter Base URL"')),
     );
-    expect(field).toContain("updateSetting('MEMINDEX_OPENROUTER_BASE_URL'");
-    expect(field).not.toContain('readOnly');
+    expect(field).not.toContain("updateSetting('MEMINDEX_OPENROUTER_BASE_URL'");
+    expect(field).toContain('readOnly');
   });
 
-  it('allows the worker settings API to persist the base URL', () => {
+  it('keeps the worker settings API from persisting the base URL', () => {
     const routeSource = readFileSync('src/services/worker/http/routes/SettingsRoutes.ts', 'utf-8');
 
     expect(routeSource).toContain(`'${OPENROUTER_BASE_URL_KEY}'`);
-    expect(routeSource).toContain(`${OPENROUTER_BASE_URL_KEY} must be an HTTP(S) URL`);
+    expect(routeSource).not.toContain(`${OPENROUTER_BASE_URL_KEY} must be an HTTP(S) URL`);
   });
 });
 
@@ -70,17 +70,22 @@ describe('openai-compatible settings surface', () => {
     expect(position('codex')).toBeGreaterThan(position('openrouter'));
   });
 
-  it('edits the preset, base URL and model, and never the key', () => {
+  it('edits the model while endpoint, preset and key stay outside the viewer', () => {
     const source = modalSource();
-    for (const key of ['MEMINDEX_OPENAI_COMPAT_PRESET', 'MEMINDEX_OPENAI_COMPAT_BASE_URL', 'MEMINDEX_OPENAI_COMPAT_MODEL']) {
-      expect(source).toContain(`updateSetting('${key}'`);
+    expect(source).toContain("updateSetting('MEMINDEX_OPENAI_COMPAT_MODEL'");
+    for (const key of ['MEMINDEX_OPENROUTER_BASE_URL', 'MEMINDEX_OPENAI_COMPAT_PRESET', 'MEMINDEX_OPENAI_COMPAT_BASE_URL', 'MEMINDEX_OPENAI_COMPAT_API_KEY']) {
+      expect(source).not.toContain(`updateSetting('${key}'`);
     }
-    expect(source).not.toContain("updateSetting('MEMINDEX_OPENAI_COMPAT_API_KEY'");
+    for (const key of ['MEMINDEX_OPENROUTER_BASE_URL', 'MEMINDEX_OPENAI_COMPAT_BASE_URL']) {
+      expect(source.match(new RegExp(`<input[^>]*value=\\{formState\\.${key}[^>]*>`, 's'))?.[0]).toContain('readOnly');
+    }
+    expect(source.match(/<select[^>]*value=\{openAICompatPresetOption[^>]*>/s)?.[0]).toContain('disabled');
 
     const routeSource = readFileSync('src/services/worker/http/routes/SettingsRoutes.ts', 'utf-8');
     const writeList = routeSource.slice(routeSource.indexOf('const settingKeys = ['), routeSource.indexOf('];', routeSource.indexOf('const settingKeys = [')));
-    for (const key of ['MEMINDEX_OPENAI_COMPAT_PRESET', 'MEMINDEX_OPENAI_COMPAT_BASE_URL', 'MEMINDEX_OPENAI_COMPAT_MODEL']) {
-      expect(writeList).toContain(`'${key}'`);
+    expect(writeList).toContain("'MEMINDEX_OPENAI_COMPAT_MODEL'");
+    for (const key of ['MEMINDEX_OPENROUTER_BASE_URL', 'MEMINDEX_OPENAI_COMPAT_PRESET', 'MEMINDEX_OPENAI_COMPAT_BASE_URL']) {
+      expect(writeList).not.toContain(`'${key}'`);
     }
     expect(writeList).not.toContain("'MEMINDEX_OPENAI_COMPAT_API_KEY'");
     expect(writeList).not.toContain("'MEMINDEX_OPENAI_COMPAT_API_KEYS'");
