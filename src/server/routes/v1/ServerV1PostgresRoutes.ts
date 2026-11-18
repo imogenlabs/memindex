@@ -18,6 +18,7 @@ import { PostgresObservationRepository, PostgresObservationSourcesRepository, ty
 import { PostgresProjectsRepository } from '../../../storage/postgres/projects.js';
 import { logger } from '../../../utils/logger.js';
 import { isValidAdvertisedHost } from '../../middleware/request-auth-helpers.js';
+import { apiKeyPrefix, hashApiKeyAsync } from '../../auth/api-key-hash.js';
 import { requirePostgresPermission } from '../../middleware/postgres-auth.js';
 import { PERMISSIONS, WRITE_SCOPE, type PermissionAction } from '../../auth/permissions.js';
 import { PostgresDataDeletionRepository } from '../../../storage/postgres/data-deletion.js';
@@ -30,7 +31,7 @@ import { requireRateLimit, requireMonthlyQuota } from '../../middleware/rate-lim
 import { meterRequests } from '../../middleware/usage-metering.js';
 import { PostgresUsageRepository } from '../../../storage/postgres/usage.js';
 import type { GenerationLedger, GenerationStatus } from '../../generation/ledger.js';
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { PostgresServerSessionsRepository } from '../../../storage/postgres/server-sessions.js';
 import { IngestEventsService, type EnqueueOutcome } from '../../services/IngestEventsService.js';
 import { EndSessionService } from '../../services/EndSessionService.js';
@@ -246,14 +247,15 @@ export class ServerV1PostgresRoutes implements RouteHandler {
           return;
         }
         const raw = `mi_${randomBytes(24).toString('hex')}`;
-        const keyHash = createHash('sha256').update(raw).digest('hex');
+        const keyHash = await hashApiKeyAsync(raw);
         const expiresAt = body.expiresInDays
           ? new Date(Date.now() + body.expiresInDays * 86_400_000)
           : null;
         let key;
         try {
-          key = await withPostgresTransaction(this.options.pool, client => new PostgresAuthRepository(client).createApiKey({
+          key = await withPostgresTransaction(this.options.pool, client => new PostgresAuthRepository(client).createApiKeyWithPrefix({
             keyHash,
+            keyPrefix: apiKeyPrefix(raw),
             teamId,
             projectId: req.authContext?.projectId ?? null,
             actorId,

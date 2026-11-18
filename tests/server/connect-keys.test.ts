@@ -100,6 +100,10 @@ describe('POST /v1/keys + GET /v1/connect', () => {
     expect(body.connectCommand).toContain('/v1/mcp');
     expect(body.connectCommand).toContain(body.apiKey);
     expect(body.expiresAt).toBeTruthy();
+    const stored = (await client.query('SELECT key_hash, key_prefix FROM api_keys ORDER BY created_at DESC LIMIT 1')).rows[0];
+    expect(stored.key_hash).toStartWith('scrypt$');
+    expect(stored.key_prefix).toBe(body.apiKey.slice(0, 10));
+
   });
 
   it('the minted key actually authenticates against the API', async () => {
@@ -113,6 +117,9 @@ describe('POST /v1/keys + GET /v1/connect', () => {
   it('bootstraps an mi_ key that authenticates against the API', async () => {
     const result = await bootstrapServerApiKey({ pool, closePool: false });
     expect(result.rawKey).toMatch(/^mi_[A-Za-z0-9_-]{43}$/);
+    const stored = (await client.query('SELECT key_hash FROM api_keys WHERE id = $1', [result.apiKeyId])).rows[0];
+    expect(stored.key_hash).toStartWith('scrypt$');
+
     const usage = await fetch(url('/v1/usage'), { headers: { Authorization: `Bearer ${result.rawKey}` } });
     expect(usage.status).toBe(200);
   });
@@ -128,6 +135,9 @@ describe('POST /v1/keys + GET /v1/connect', () => {
       await runServerApiKeyCli(['create']);
       const result = JSON.parse(output.mock.calls[0][0]) as { key: string };
       expect(result.key).toMatch(/^mi_[a-f0-9]{48}$/);
+      const stored = (await client.query('SELECT key_hash FROM api_keys ORDER BY created_at DESC LIMIT 1')).rows[0];
+      expect(stored.key_hash).toStartWith('scrypt$');
+
       const usage = await fetch(url('/v1/usage'), { headers: { Authorization: `Bearer ${result.key}` } });
       expect(usage.status).toBe(200);
     } finally {

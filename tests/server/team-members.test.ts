@@ -131,6 +131,10 @@ describe('team members', () => {
     expect(accepted.status).toBe(201);
     expect(accepted.json.member).toMatchObject({ userId: email, role: 'viewer' });
     expect(accepted.json.apiKey).toMatch(/^mi_[a-f0-9]{48}$/);
+    const storedKey = (await dbPool.query('SELECT key_hash, key_prefix FROM api_keys WHERE id = $1', [accepted.json.keyId])).rows[0];
+    expect(storedKey.key_hash).toStartWith('scrypt$');
+    expect(storedKey.key_prefix).toBe(accepted.json.apiKey.slice(0, 10));
+
     expect(accepted.json.connectCommand).toContain(accepted.json.apiKey);
     expect((await read(team, accepted.json.apiKey)).status).toBe(200);
     expect((await write(team, accepted.json.apiKey)).status).toBe(403);

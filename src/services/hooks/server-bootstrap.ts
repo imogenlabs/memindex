@@ -1,4 +1,6 @@
-import { createHash, randomBytes } from 'crypto';
+import { randomBytes } from 'crypto';
+import { apiKeyPrefix, hashApiKey as hashApiKeyStorage, hashApiKeyAsync } from '../../server/auth/api-key-hash.js';
+import { ensureApiKeySchema } from '../../storage/postgres/schema.js';
 import { logger } from '../../utils/logger.js';
 import { updateSettingsDocument } from '../../shared/settings-document.js';
 import { createPostgresPool, type PostgresPool } from '../../storage/postgres/pool.js';
@@ -35,16 +37,18 @@ export async function bootstrapServerApiKey(
   const pool = deps.pool ?? buildPoolFromEnv();
 
   try {
+    await ensureApiKeySchema(pool);
     const teamId = await findOrCreateTeam(pool);
     const projectId = await findOrCreateProject(pool, teamId);
 
     const rawKey = createRawApiKey();
-    const keyHash = hashApiKey(rawKey);
+    const keyHash = await hashApiKeyAsync(rawKey);
 
     await new PostgresTeamsRepository(pool).ensureMember({ teamId, userId: LOCAL_HOOK_ACTOR_ID, role: 'owner' });
     const repo = new PostgresAuthRepository(pool);
-    const created = await repo.createApiKey({
+    const created = await repo.createApiKeyWithPrefix({
       keyHash,
+      keyPrefix: apiKeyPrefix(rawKey),
       teamId,
       projectId,
       actorId: LOCAL_HOOK_ACTOR_ID,
@@ -170,7 +174,7 @@ export function createRawApiKey(): string {
 }
 
 export function hashApiKey(rawKey: string): string {
-  return createHash('sha256').update(rawKey).digest('hex');
+  return hashApiKeyStorage(rawKey);
 }
 
 async function findOrCreateTeam(pool: PostgresPool): Promise<string> {

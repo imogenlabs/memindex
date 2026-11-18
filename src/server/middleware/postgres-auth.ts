@@ -1,4 +1,6 @@
 import { createHash } from 'crypto';
+import { PostgresAuthRepository } from '../../storage/postgres/auth.js';
+import { apiKeyPrefix, isSaltedHash, ScryptQueueFullError, verifyRawKeyAgainstStoredHashAsync } from '../auth/api-key-hash.js';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import type { PostgresPool } from '../../storage/postgres/pool.js';
 import type { PostgresTeamRole } from '../../storage/postgres/teams.js';
@@ -46,6 +48,11 @@ function requirePostgresServerAuth(
     try {
       await authenticatePostgresRequest(pool, options, req, res, next);
     } catch (error) {
+      if (error instanceof ScryptQueueFullError) {
+        res.setHeader('Retry-After', '1');
+        res.status(503).json({ error: 'Service Unavailable', message: error.message });
+        return;
+      }
       const err = error instanceof Error ? error : new Error(String(error));
       logger.warn('HTTP', 'postgres auth middleware failed', { path: req.path }, err);
       next(error);
@@ -135,6 +142,18 @@ interface VerifiedPostgresApiKey {
   scopes: string[];
 }
 
+interface PostgresKeyAuthRow {
+  id: string;
+  key_hash: string;
+  team_id: string;
+  project_id: string | null;
+  actor_id: string;
+  scopes: unknown;
+  revoked_at: Date | null;
+  expires_at: Date | null;
+  role: string;
+}
+
 export async function verifyPostgresApiKey(
   pool: PostgresPool,
   rawKey: string,
@@ -143,7 +162,7 @@ export async function verifyPostgresApiKey(
   const keyHash = createHash('sha256').update(rawKey).digest('hex');
   const result = await pool.query(
     `
-      SELECT k.id, k.team_id, k.project_id, k.actor_id, k.scopes, k.revoked_at, k.expires_at,
+      SELECT k.id, k.key_hash, k.team_id, k.project_id, k.actor_id, k.scopes, k.revoked_at, k.expires_at,
              m.role
       FROM api_keys k
       INNER JOIN team_members m ON m.team_id = k.team_id AND m.user_id = k.actor_id
@@ -151,18 +170,25 @@ export async function verifyPostgresApiKey(
     `,
     [keyHash],
   );
-  const row = result.rows[0] as {
-    id: string;
-    team_id: string;
-    project_id: string | null;
-    actor_id: string;
-    scopes: unknown;
-    revoked_at: Date | null;
-    expires_at: Date | null;
-    role: string;
-  } | undefined;
+  let row = result.rows[0] as PostgresKeyAuthRow | undefined;
   if (!row) {
-    return null;
+    const proof = await resolveSaltedKeyProof(pool, rawKey, keyHash);
+    if (!proof) return null;
+    // Crypto can yield while a member is removed, a key is revoked/re-keyed,
+    // or its scope changes. Authorize only from a fresh membership join after
+    // derivation (also on cache hits); never share authorization snapshots.
+    const fresh = await pool.query(
+      `SELECT k.id, k.key_hash, k.team_id, k.project_id, k.actor_id, k.scopes, k.revoked_at, k.expires_at, m.role
+       FROM api_keys k
+       INNER JOIN team_members m ON m.team_id = k.team_id AND m.user_id = k.actor_id
+       WHERE k.id = $1`,
+      [proof.apiKeyId],
+    );
+    row = fresh.rows[0] as PostgresKeyAuthRow | undefined;
+    if (!row || row.key_hash !== proof.keyHash) {
+      verifiedKeyCacheByPool.get(pool)?.delete(keyHash);
+      return null;
+    }
   }
   if (row.revoked_at) {
     return null;
@@ -186,6 +212,55 @@ export async function verifyPostgresApiKey(
     role: row.role,
     scopes,
   };
+}
+
+interface CachedKeyProof {
+  apiKeyId: string;
+  keyHash: string;
+}
+
+const VERIFIED_KEY_CACHE_MAX_ENTRIES = 10_000;
+const verifiedKeyCacheByPool = new WeakMap<PostgresPool, Map<string, CachedKeyProof>>();
+const inFlightVerificationsByPool = new WeakMap<PostgresPool, Map<string, Promise<CachedKeyProof | null>>>();
+
+function poolScopedMap<T>(store: WeakMap<PostgresPool, Map<string, T>>, pool: PostgresPool): Map<string, T> {
+  let map = store.get(pool);
+  if (!map) { map = new Map(); store.set(pool, map); }
+  return map;
+}
+
+async function resolveSaltedKeyProof(pool: PostgresPool, rawKey: string, digest: string): Promise<CachedKeyProof | null> {
+  const cache = poolScopedMap(verifiedKeyCacheByPool, pool);
+  const cached = cache.get(digest);
+  if (cached) return cached;
+  const inFlight = poolScopedMap(inFlightVerificationsByPool, pool);
+  const pending = inFlight.get(digest);
+  if (pending) return pending;
+  const verification = (async () => {
+    const repo = new PostgresAuthRepository(pool);
+    const attempted = new Set<string>();
+    // One recheck allows a concurrently provisioned key to appear. Candidates
+    // already tried are never derived twice; the repository caps each read.
+    for (let pass = 0; pass < 2; pass++) {
+      for (const candidate of await repo.listApiKeysByPrefix(apiKeyPrefix(rawKey))) {
+        if (attempted.has(candidate.id)) continue;
+        attempted.add(candidate.id);
+        if (!isSaltedHash(candidate.keyHash)
+          || !await verifyRawKeyAgainstStoredHashAsync(rawKey, candidate.keyHash)) continue;
+        const proof = { apiKeyId: candidate.id, keyHash: candidate.keyHash };
+        if (cache.size >= VERIFIED_KEY_CACHE_MAX_ENTRIES) {
+          const oldest = cache.keys().next().value;
+          if (oldest !== undefined) cache.delete(oldest);
+        }
+        cache.set(digest, proof);
+        return proof;
+      }
+    }
+    return null;
+  })();
+  inFlight.set(digest, verification);
+  try { return await verification; }
+  finally { inFlight.delete(digest); }
 }
 
 function normalizeScopes(value: unknown): string[] {

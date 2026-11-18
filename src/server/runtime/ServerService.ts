@@ -540,11 +540,14 @@ export async function runServerApiKeyCli(argv: string[]): Promise<void> {
 
   const { getSharedPostgresPool } = await import('../../storage/postgres/index.js');
   const { PostgresAuthRepository } = await import('../../storage/postgres/auth.js');
-  const { createHash, randomBytes } = await import('crypto');
+  const { randomBytes } = await import('crypto');
+  const { hashApiKeyAsync, apiKeyPrefix } = await import('../auth/api-key-hash.js');
+  const { ensureApiKeySchema } = await import('../../storage/postgres/schema.js');
   const pool = getSharedPostgresPool({ requireDatabaseUrl: true });
   const repo = new PostgresAuthRepository(pool);
 
   try {
+    await ensureApiKeySchema(pool);
     if (sub === 'create') {
       const scopes = (options.scope ?? options.scopes ?? 'memories:read')
         .split(',')
@@ -559,7 +562,7 @@ export async function runServerApiKeyCli(argv: string[]): Promise<void> {
         projectId = options['team-wide'] ? null : result.projectId;
       }
       const rawKey = `mi_${randomBytes(24).toString('hex')}`;
-      const keyHash = createHash('sha256').update(rawKey).digest('hex');
+      const keyHash = await hashApiKeyAsync(rawKey);
       const actorId = options.actor ?? 'system:server-cli';
       const role = options.role ?? 'owner';
       if (!['owner', 'admin', 'member', 'viewer'].includes(role)) {
@@ -572,8 +575,9 @@ export async function runServerApiKeyCli(argv: string[]): Promise<void> {
         userId: actorId,
         role: role as 'owner' | 'admin' | 'member' | 'viewer',
       });
-      const created = await repo.createApiKey({
+      const created = await repo.createApiKeyWithPrefix({
         keyHash,
+        keyPrefix: apiKeyPrefix(rawKey),
         teamId,
         projectId,
         scopes,

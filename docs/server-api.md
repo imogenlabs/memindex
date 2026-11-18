@@ -60,7 +60,7 @@ A client MUST send an API key on every route except the ones marked "No key". Th
 
 If both are present, the `Authorization` header wins.
 
-**Postgres server.** The server hashes the key with SHA-256 and looks it up. The key works only while all of these are true:
+**Postgres server.** The server verifies new keys against salted scrypt hashes using their non-secret prefix. Legacy SHA-256 keys keep their deterministic lookup and stored hash unchanged, including after successful sign-in, so the previous server can still accept them after rollback. The key works only while all of these are true:
 
 1. The key is not revoked.
 2. The key has not expired.
@@ -1174,7 +1174,7 @@ All routes in this section take the team from the key. No route reads a team id 
 | `expiresInDays` | integer | No | no expiry | 1 to 365. |
 
 - **Behavior:**
-  1. The route generates `mi_` plus 48 hex characters and stores its SHA-256.
+  1. The route generates `mi_` plus 48 hex characters and stores a salted scrypt hash and the first 10 characters as a non-secret lookup prefix.
   2. The key belongs to the caller's member. It inherits the caller's project limit. Its scope is `memories:read` only.
   3. The member check and the insert run in one transaction, so a concurrent removal revokes the key.
   4. It writes the audit action `api_key.created`.

@@ -65,6 +65,22 @@ async function applySyncIdentityMigration(client: PostgresQueryable): Promise<vo
     VALUES (3, 'hosted sync identity is stable across project moves')`);
 }
 
+// Additive only: existing digests stay intact so the previous server can
+// still authenticate every key that predates this upgrade after a rollback.
+export const API_KEY_SCHEMA_SQL = `
+ALTER TABLE IF EXISTS api_keys ADD COLUMN IF NOT EXISTS key_prefix TEXT;
+CREATE INDEX IF NOT EXISTS idx_api_keys_key_prefix ON api_keys(key_prefix);
+`;
+
+/** Standalone key commands may run before the server's full bootstrap. */
+export async function ensureApiKeySchema(client: PostgresQueryable): Promise<void> {
+  const table = await client.query<{ present: boolean }>(
+    `SELECT to_regclass('api_keys') IS NOT NULL AS present`,
+  );
+  if (table.rows[0]?.present !== true) return;
+  await client.query(API_KEY_SCHEMA_SQL);
+}
+
 async function applyPhase1Migration(client: PostgresQueryable): Promise<void> {
   await client.query(PHASE_1_SCHEMA_SQL);
   await client.query(
@@ -227,6 +243,7 @@ CREATE TABLE IF NOT EXISTS team_members (
 CREATE TABLE IF NOT EXISTS api_keys (
   id TEXT PRIMARY KEY,
   key_hash TEXT NOT NULL UNIQUE,
+  key_prefix TEXT,
   team_id TEXT REFERENCES teams(id) ON DELETE CASCADE,
   project_id TEXT REFERENCES projects(id) ON DELETE CASCADE,
   actor_id TEXT NOT NULL,
@@ -238,6 +255,8 @@ CREATE TABLE IF NOT EXISTS api_keys (
   CHECK (project_id IS NULL OR team_id IS NOT NULL),
   FOREIGN KEY (project_id, team_id) REFERENCES projects(id, team_id) ON DELETE CASCADE
 );
+
+${API_KEY_SCHEMA_SQL}
 
 CREATE TABLE IF NOT EXISTS audit_log (
   id TEXT PRIMARY KEY,
