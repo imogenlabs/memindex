@@ -1,3 +1,4 @@
+import { removeTree } from '../../src/shared/safe-remove.js';
 import { afterAll, afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
@@ -120,7 +121,7 @@ describe('transcript turns need a known working directory (R5-3)', () => {
   afterEach(() => {
     for (const watcher of watchers.splice(0)) watcher.stop();
     loggerSpies.forEach(spy => spy.mockRestore());
-    rmSync(tmpRoot, { recursive: true, force: true });
+    removeTree(tmpRoot, tmpdir());
   });
 
   it('skips turns until the session reports a directory, then sends them with it', async () => {
@@ -219,6 +220,36 @@ describe('transcript turns need a known working directory (R5-3)', () => {
       await new Promise(resolve => setTimeout(resolve, 120));
 
       expect(inits).toEqual([{ prompt: 'live turn', cwd: PROJECT_DIR }]);
+    });
+  }
+
+  for (const copiedAfterStartup of [false, true]) {
+    it(`reads a first header spanning zstd frames before admitting live events (copied=${copiedAfterStartup})`, async () => {
+      const filePath = join(tmpRoot, 'split-header.jsonl.zstd');
+      const cwd = PROJECT_DIR + '/项目';
+      const header = Buffer.from(JSON.stringify({ ...sessionLine('split-header'), cwd, createdAt: Date.now() - 60_000 }) + '\n');
+      const seam = header.indexOf(Buffer.from('项')) + 1;
+      const encode = (entries: unknown[]) => zstdCompressSync(Buffer.from(entries.map(entry => JSON.stringify(entry) + '\n').join('')));
+      const historical = Buffer.concat([
+        zstdCompressSync(header.subarray(0, seam)), zstdCompressSync(header.subarray(seam)),
+        encode([userLine('split-header', 'old prompt'), toolLine('split-header')]),
+      ]);
+      const watch: WatchTarget = { name: 'dsh', path: filePath, schema, startAtEnd: true };
+      const watcher = new TranscriptWatcher({ version: 1, watches: [] }, join(tmpRoot, 'split-state.json'));
+      watchers.push(watcher);
+      await watcher.start();
+      writeFileSync(filePath, historical);
+      await (watcher as any).addTailer(filePath, watch, schema, copiedAfterStartup);
+      await (watcher as any).tailers.get(filePath).readTask;
+      expect(inits).toEqual([]);
+      expect(observations).toEqual([]);
+
+      appendFileSync(filePath, encode([userLine('split-header', 'live prompt'), toolLine('split-header')]));
+      (watcher as any).tailers.get(filePath).poke();
+      await (watcher as any).tailers.get(filePath).readTask;
+      expect(inits).toEqual([{ prompt: 'live prompt', cwd }]);
+      expect(observations).toEqual([{ toolName: 'Bash', cwd }]);
+      expect(capturedSessionIds).toEqual(['split-header']);
     });
   }
 
