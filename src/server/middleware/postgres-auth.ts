@@ -7,6 +7,8 @@ import {
   checkPermission,
   isTeamRole,
   PERMISSIONS,
+  READ_SCOPE,
+  WRITE_SCOPE,
   type PermissionAction,
   type PermissionRule,
   type TeamRole,
@@ -219,7 +221,7 @@ export function requirePostgresPermission(
 ): PermissionGuard {
   const authenticate = requirePostgresServerAuth(pool, {
     ...options,
-    requiredScopes: [PERMISSIONS[action].scope],
+    requiredScopes: action === 'key.create' ? [READ_SCOPE, WRITE_SCOPE] : [PERMISSIONS[action].scope],
   });
   const guard: RequestHandler = (req, res, next) => {
     authenticate(req, res, (error?: unknown) => {

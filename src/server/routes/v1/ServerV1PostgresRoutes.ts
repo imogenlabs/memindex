@@ -278,7 +278,7 @@ export class ServerV1PostgresRoutes implements RouteHandler {
       res.status(200).json({
         mcpUrl,
         connectCommand: mcpConnectCommand(mcpUrl, '<YOUR_API_KEY>'),
-        hint: 'POST /v1/keys (an admin or owner, with a write-scoped key) to mint a read-only key for this link.',
+        hint: 'POST /v1/keys (an admin or owner, with read and write scopes) to mint a read-only key for this link.',
       });
     }));
 

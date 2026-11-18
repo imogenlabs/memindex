@@ -77,7 +77,7 @@ The server reads the member role on every request. The route then checks the per
 | `memory.write` | `memories:write` | owner, admin, member | No |
 | `memory.delete` | `memories:write` | owner, admin, member | No |
 | `project.purge` | `memories:write` | owner, admin | No |
-| `key.create` | `memories:write` | owner, admin | No |
+| `key.create` | `memories:read` and `memories:write` | owner, admin | No |
 | `key.read` | `memories:read` | owner, admin | Yes |
 | `key.revoke` | `memories:write` | owner, admin | Yes |
 | `member.read` | `memories:read` | owner, admin | Yes |
@@ -1188,7 +1188,7 @@ All routes in this section take the team from the key. No route reads a team id 
 | Standard errors. | See section 3.3. |
 
 - **Side effects:** One row in `api_keys`. One audit row.
-- **Security:** Needs `key.create` (owner or admin, write scope). The key is shown once.
+- **Security:** Needs `key.create` (owner or admin, read and write scopes). The key is shown once.
 - **Example:** `curl -s -X POST $URL/v1/keys -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" -d '{"expiresInDays":30}'`.
 - **Related:** 5.1.4, 5.7.8.
 
