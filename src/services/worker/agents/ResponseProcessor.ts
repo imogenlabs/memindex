@@ -2,7 +2,7 @@
 import { logger } from '../../../utils/logger.js';
 import { hasStorableTitle } from '../../sqlite/observations/store.js';
 import { hasSummaryProgress } from './summary-content.js';
-import { maskXmlLiteralMarkup, parseAgentXml, type ParsedObservation, type ParsedSummary } from '../../../sdk/parser.js';
+import { maskXmlLiteralMarkup, parseAgentXml, OBSERVATION_OPEN_TAG, OBSERVATION_BLOCK, SUMMARY_BLOCK, type ParsedObservation, type ParsedSummary } from '../../../sdk/parser.js';
 import {
   classifyObserverOutput,
   isRateLimitedObserverOutput,
@@ -422,10 +422,10 @@ export function isOutputCapFinishReason(finishReason: string | null | undefined)
  */
 export function hasUnfinishedObservationBlock(text: string): boolean {
   const outsideWholeBlocks = maskXmlLiteralMarkup(text)
-    .replace(/<observation>[\s\S]*?<\/observation>/gi, '')
-    .replace(/<summary>[\s\S]*?<\/summary>/gi, '')
+    .replace(new RegExp(OBSERVATION_BLOCK.source, 'gi'), '')
+    .replace(new RegExp(SUMMARY_BLOCK.source, 'gi'), '')
     .replace(/<skip_summary(?:\s+reason="[^"]*")?\s*\/>/gi, '');
-  return /<observation>/i.test(outsideWholeBlocks);
+  return OBSERVATION_OPEN_TAG.test(outsideWholeBlocks);
 }
 
 /** End an answered turn without a memory row, preserving its source evidence. */
