@@ -113,7 +113,7 @@ interface StreamChunk {
   usage?: unknown;
   error?: { code?: unknown; message?: unknown } | null;
   choices?: Array<{
-    delta?: { content?: unknown; refusal?: unknown; reasoning?: unknown; reasoning_content?: unknown; tool_calls?: unknown } | null;
+    delta?: { content?: unknown; refusal?: unknown; reasoning?: unknown; reasoning_content?: unknown; reasoning_details?: unknown; tool_calls?: unknown } | null;
     finish_reason?: unknown;
   }>;
 }
@@ -362,7 +362,7 @@ async function assembleStream(opened: OpenedExchange, request: ChatCompletionReq
       const text = deltaText(delta?.content);
       content += text;
       if (typeof delta?.refusal === 'string') refusal += delta.refusal;
-      if (text || isNonEmpty(delta?.refusal) || isNonEmpty(delta?.reasoning) || isNonEmpty(delta?.reasoning_content) || isNonEmpty(delta?.tool_calls)) {
+      if (text || isNonEmpty(delta?.refusal) || isNonEmpty(delta?.reasoning) || isNonEmpty(delta?.reasoning_content) || isNonEmpty(delta?.reasoning_details) || isNonEmpty(delta?.tool_calls)) {
         outputStarted = true;
       }
       if (typeof choice.finish_reason === 'string' && choice.finish_reason) finishReason = choice.finish_reason;
