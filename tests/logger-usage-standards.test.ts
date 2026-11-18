@@ -6,11 +6,15 @@ import { readFileSync } from "fs";
 const PROJECT_ROOT = join(import.meta.dir, "..");
 const SRC_DIR = join(PROJECT_ROOT, "src");
 
-const EXCLUDED_PATTERNS = [
-  // Pure calculations and SQL fragment/read helpers have no logging side effects.
+// Pure calculations and SQL fragment/read helpers have no logging side effects, so they need no
+// logger import. They are still scanned for console output like every other background file.
+const LOGGER_IMPORT_EXEMPT = [
   /sync\/(SyncScheduling|SyncQueueEvidence)\.ts$/,
   /worker\/reasoning-budget\.ts$/,
   /worker\/agents\/summary-content\.ts$/,
+];
+
+const EXCLUDED_PATTERNS = [
   /types\//,
   /constants\//,
   /\.d\.ts$/,
@@ -175,7 +179,9 @@ describe("Logger Usage Standards", () => {
   });
 
   it("should have logger coverage in high-priority files", () => {
-    const highPriorityFiles = relevantFiles.filter(f => f.isHighPriority);
+    const highPriorityFiles = relevantFiles.filter(
+      f => f.isHighPriority && !LOGGER_IMPORT_EXEMPT.some(pattern => pattern.test(f.relativePath.replace(/^src\//, ""))),
+    );
     const withoutLogger = highPriorityFiles.filter(f => !f.hasLoggerImport);
 
     if (withoutLogger.length > 0) {
