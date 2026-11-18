@@ -108,6 +108,20 @@ function* parseJsonlLinesBackward(content: string): Generator<any> {
   }
 }
 
+export function findLastJsonlEntryBackward<T>(
+  transcriptPath: string,
+  probe: (node: any) => T | undefined,
+  options: TranscriptTailOptions = {},
+): T | undefined {
+  return scanTranscriptBackward(transcriptPath, (chunk) => {
+    for (const node of parseJsonlLinesBackward(chunk)) {
+      const result = probe(node);
+      if (result !== undefined) return result;
+    }
+    return undefined;
+  }, options);
+}
+
 export function extractLastMessage(
   transcriptPath: string,
   role: 'user' | 'assistant',
@@ -194,7 +208,7 @@ const COPILOT_TYPE_TO_ROLE: Record<string, 'user' | 'assistant'> = {
   'assistant.message': 'assistant',
 };
 
-function contentToText(msgContent: unknown): string | null {
+export function contentToText(msgContent: unknown): string | null {
   if (typeof msgContent === 'string') return msgContent;
   if (Array.isArray(msgContent)) {
     return msgContent
