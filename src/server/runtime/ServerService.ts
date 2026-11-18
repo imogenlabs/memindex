@@ -72,16 +72,16 @@ class ServerRuntimeInfoRoutes implements RouteHandler {
       res.json({
         name: 'memindex-server',
         runtime: SERVER_RUNTIME,
-        authMode: this.graph.authMode,
         postgres: {
           initialized: this.graph.postgres.bootstrap.initialized,
-          schemaVersion: this.graph.postgres.bootstrap.schemaVersion,
         },
         boundaries: {
-          queueManager: this.graph.queueManager.getHealth(),
-          generationWorkerManager: this.graph.generationWorkerManager.getHealth(),
+          queueManager: { status: this.graph.queueManager.getHealth().status },
+          generationWorkerManager: { status: this.graph.generationWorkerManager.getHealth().status },
         },
-        queueLanes,
+        queueLanes: queueLanes.map(({ kind, name, waiting, active, completed, failed, delayed, stalled, unavailable }) => ({
+          kind, name, waiting, active, completed, failed, delayed, stalled, unavailable,
+        })),
       });
     });
   }

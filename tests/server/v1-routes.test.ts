@@ -61,6 +61,15 @@ describe('server REST API v1 routes', () => {
     mock.restore();
   });
 
+  it('publishes identity without the authentication configuration at /v1/info', async () => {
+    const response = await fetch(`http://127.0.0.1:${port}/v1/info`);
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.name).toBe('memindex-server');
+    expect(typeof body.version).toBe('string');
+    expect(body.authMode).toBeUndefined();
+  });
+
   it.each(['/v1/search', '/v1/context'])('rejects oversized distinct search queries with HTTP 400 at %s', async route => {
     const { project } = await (await post('/v1/projects', { name: 'Query bounds' })).json();
     const response = await post(route, { projectId: project.id,

@@ -243,8 +243,8 @@ The Postgres server reads an optional top-level `branch` (string, the git branch
   1. The Postgres server reads the schema bootstrap state.
   2. It reads the health of the queue manager and the generation worker.
   3. It reads the counts of each queue lane. If Redis fails, it returns an empty `queueLanes` array.
-  4. The local worker returns only its name, version, runtime and auth mode.
-- **Output:** Postgres server: `name` (`memindex-server`), `runtime`, `authMode`, `postgres` (`initialized`, `schemaVersion`), `boundaries` (`queueManager`, `generationWorkerManager`), `queueLanes` (per lane: `kind`, `name`, `waiting`, `active`, `completed`, `failed`, `delayed`, `stalled`, `unavailable`). Local worker: `name`, `version`, `runtime` (when set), `authMode`.
+  4. The local worker returns only its name, version and runtime (when set).
+- **Output:** Postgres server: `name` (`memindex-server`), `runtime`, `postgres` (`initialized`), `boundaries` (`queueManager` and `generationWorkerManager`, each containing only `status`), `queueLanes` (per lane: `kind`, `name`, `waiting`, `active`, `completed`, `failed`, `delayed`, `stalled`, `unavailable`). Local worker: `name`, `version`, `runtime` (when set).
 - **Errors:**
 
 | Condition | Result |
@@ -252,8 +252,8 @@ The Postgres server reads an optional top-level `branch` (string, the git branch
 | Queue unreachable. | 200. The `queueLanes` array is empty or marks a lane `unavailable`. |
 
 - **Side effects:** None.
-- **Security:** No key. The route exposes counts and configuration names. It never returns secrets.
-- **Example:** `curl -s http://127.0.0.1:38877/v1/info` returns a JSON object that starts `{"name":"memindex-server","runtime":"server-beta","authMode":"api-key",...}`.
+- **Security:** No key. The route exposes readiness and queue counts. Authentication mode, schema version, connection details and raw driver errors are omitted.
+- **Example:** `curl -s http://127.0.0.1:38877/v1/info` returns a JSON object that starts `{"name":"memindex-server","runtime":"server-beta",...}`.
 - **Related:** 5.1.1.
 
 #### 5.1.3 GET /

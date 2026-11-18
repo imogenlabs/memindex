@@ -225,7 +225,7 @@ const CASES: Record<string, Case> = {
 
 const PUBLIC_ROUTES: Record<string, string> = {
   'GET /healthz': 'liveness probe; fixed JSON, no tenant data',
-  'GET /v1/info': 'deploy probe; runtime, schema version and aggregate queue depth only',
+  'GET /v1/info': 'deploy probe; runtime, initialization state and aggregate queue depth only',
   'GET /api/health': 'deploy probe; process, dependency and queue health, no tenant data',
   'GET /api/readiness': 'deploy probe; ready or initializing',
   'GET /api/ready': 'boot-phase event stream; process-wide state (open stream, so not called here)',

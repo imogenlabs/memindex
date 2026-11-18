@@ -70,7 +70,8 @@ describe('server runtime in-process smoke (#2550)', () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.runtime).toBe('server-beta');
-    expect(body.authMode).toBe('api-key');
+    expect(body.authMode).toBeUndefined();
+    expect(Object.keys(body).sort()).toEqual(['name', 'runtime', 'version']);
   });
 
   it('rejects an unauthenticated request (auth contract enforced)', async () => {
