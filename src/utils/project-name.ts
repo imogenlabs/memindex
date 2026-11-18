@@ -272,11 +272,18 @@ export function getProjectContext(
   cwd: string | null | undefined,
   platform: NodeJS.Platform = process.platform,
 ): ProjectContext {
-  if (!cwd || cwd.trim() === '') return emptyCwdContext(cwd, platform);
+  return getProjectContextWithRoot(cwd, platform).context;
+}
+
+export function getProjectContextWithRoot(
+  cwd: string | null | undefined,
+  platform: NodeJS.Platform = process.platform,
+): { context: ProjectContext; repoRoot: string | null } {
+  if (!cwd || cwd.trim() === '') return { context: emptyCwdContext(cwd, platform), repoRoot: null };
   const expandedCwd = expandHome(cwd, platform);
   const repoRoot = findGitRepoRoot(expandedCwd);
   const slug = repoRoot ? gitRemoteProjectSlug(repoRoot) : null;
-  return buildProjectContext(cwd, expandedCwd, repoRoot, slug);
+  return { context: buildProjectContext(cwd, expandedCwd, repoRoot, slug), repoRoot };
 }
 
 export async function getProjectContextAsync(
