@@ -135,6 +135,7 @@ export type IngestResult =
 export interface ObservationPayload {
   contentSessionId: string;
   toolName: string;
+  nativeToolName?: string;
   toolInput: unknown;
   toolResponse: unknown;
   cwd?: string;
@@ -167,7 +168,7 @@ export async function ingestObservation(payload: ObservationPayload, handoff: In
     return { ok: true, status: 'skipped', reason: 'project_excluded' };
   }
 
-  if (isToolSkipped(payload.toolName, settings.MEMINDEX_SKIP_TOOLS)) {
+  if (isToolSkipped(payload.toolName, settings.MEMINDEX_SKIP_TOOLS, payload.nativeToolName)) {
     if (payload.toolName === 'Skill') {
       const { skill_id, skill_source } = classifySkillId(
         skillNameFromToolInput(payload.toolName, payload.toolInput),
