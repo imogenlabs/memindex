@@ -236,7 +236,7 @@ export function disableClaudeAutoMemory(): boolean {
 
 async function offerClaudeStatusLine(options: InstallOptions): Promise<void> {
   try {
-    if (options.statusLine === false || claudeHasStatusLine()) return;
+    if (options.statusLine === false || (options.update && options.statusLine !== true) || claudeHasStatusLine()) return;
     let accept = options.statusLine === true;
     if (!accept && isInteractive) {
       const answer = await p.confirm({
@@ -271,6 +271,8 @@ async function resolveClaudeAutoMemoryChoice(
   if (options.disableAutoMemory) {
     return 'disable';
   }
+
+  if (options.update) return 'not-applicable';
 
   if (!isInteractive) {
     return 'leave-enabled';
@@ -1082,6 +1084,14 @@ function requireSupportedRuntime(selectedIDEs: string[], runtime: RuntimeId): vo
 }
 
 export async function promptRuntime(options: InstallOptions, selectedIDEs: string[]): Promise<RuntimeId> {
+  if (options.update && options.runtime === undefined) {
+    const stored = readPersistedInstallerSettings().MEMINDEX_RUNTIME;
+    const runtime = normalizeRuntimeFlag(typeof stored === 'string' ? stored : 'worker');
+    if (runtime !== null) {
+      requireSupportedRuntime(selectedIDEs, runtime);
+      return runtime;
+    }
+  }
   if (options.runtime !== undefined) {
     const requested = normalizeRuntimeFlag(options.runtime);
     if (requested === null) {
@@ -1270,7 +1280,7 @@ export async function promptProvider(options: InstallOptions): Promise<ProviderI
   return selectedProvider;
 }
 
-async function promptClaudeModel(options: InstallOptions): Promise<void> {
+async function promptClaudeModel(options: InstallOptions, interactive = isInteractive): Promise<void> {
   const allowed = new Set([
     'haiku',
     'sonnet',
@@ -1301,7 +1311,7 @@ async function promptClaudeModel(options: InstallOptions): Promise<void> {
     return;
   }
 
-  if (!isInteractive) return;
+  if (!interactive) return;
 
   const initialModel = getSetting('MEMINDEX_MODEL');
 
@@ -1356,6 +1366,8 @@ async function promptClaudeModel(options: InstallOptions): Promise<void> {
 }
 
 export interface InstallOptions {
+  /** Updates keep configured choices and ask only for missing requirements. */
+  update?: boolean;
   ide?: string;
   dshProfile?: string;
   provider?: 'claude' | 'codex' | 'gemini' | 'openrouter' | 'openai-compatible' | 'host';
@@ -1532,6 +1544,40 @@ function hasPersonalProviderKey(provider: 'gemini' | 'openrouter', persisted: Re
   );
 }
 
+function isPersistedProvider(value: unknown): value is ProviderId {
+  return value === 'claude' || value === 'codex' || value === 'gemini'
+    || value === 'openrouter' || value === 'openai-compatible';
+}
+
+/** Snapshot saved choices before a settings getter can fill defaults. */
+export function prepareUpdateOptions(options: InstallOptions, alreadyInstalled: boolean): void {
+  if (!options.update || options.provider) return;
+  const provider = readPersistedInstallerSettings().MEMINDEX_PROVIDER;
+  if (isPersistedProvider(provider) || (provider === undefined && alreadyInstalled)) {
+    options.provider = isPersistedProvider(provider) ? provider : 'claude';
+    options.providerSource = 'persisted';
+  }
+}
+
+/** Repair only a missing key without replacing the saved model, endpoint or sync account. */
+export async function completeUpdateProviderSetup(options: InstallOptions): Promise<void> {
+  if (!options.update || options.providerSource !== 'persisted' || !options.provider) return;
+  const provider = options.provider;
+  if (provider !== 'gemini' && provider !== 'openrouter') return;
+  if (hasPersonalProviderKey(provider, readPersistedInstallerSettings())) return;
+  if (!isInteractive) throw new Error('Provider credentials are missing. Run npx memindex update in an interactive terminal to finish setup.');
+  const apiKey = await p.password({
+    message: `Paste your ${provider === 'gemini' ? 'Gemini' : 'OpenRouter'} API key:`,
+    mask: '*',
+    validate: (value?: string) => value?.trim() ? undefined : 'API key required',
+  });
+  if (p.isCancel(apiKey) || !String(apiKey).trim()) {
+    throw new Error('Provider setup cancelled. Your existing provider configuration was kept.');
+  }
+  const keyName = provider === 'gemini' ? 'MEMINDEX_GEMINI_API_KEY' : 'MEMINDEX_OPENROUTER_API_KEY';
+  if (!mergeSettings({ [keyName]: String(apiKey).trim() })) throw new Error('Could not save the missing provider API key.');
+}
+
 export function validateNonInteractiveProvider(
   options: InstallOptions,
   summary: InstallSummary,
@@ -1568,6 +1614,8 @@ export function validateNonInteractiveProvider(
     log.info('No --provider given on a non-interactive run: defaulting to your Anthropic plan (local memory).');
   }
 
+  if (options.providerSource === 'persisted' && (options.provider === 'gemini' || options.provider === 'openrouter')
+    && hasPersonalProviderKey(options.provider, readPersistedInstallerSettings())) return;
   if (options.provider === 'host') return;
   if (options.provider !== 'gemini' && options.provider !== 'openrouter') return;
   const keyName = options.provider === 'gemini'
@@ -1624,18 +1672,19 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
 
   const installStartedAt = Date.now();
   const version = readPluginVersion();
+  const marketplaceDir = marketplaceDirectory();
+  const alreadyInstalled = existsSync(join(marketplaceDir, 'plugin', '.claude-plugin', 'plugin.json'));
+  prepareUpdateOptions(options, alreadyInstalled);
   validateNonInteractiveProvider(options, summary);
   let installedBunVersion: string | undefined;
   let installedUvVersion: string | undefined;
 
   if (isInteractive) {
-    await playBanner();
-    p.intro(styleText(['bgCyan', 'black'], ' memindex install '));
+    if (!options.update) await playBanner();
+    p.intro(styleText(['bgCyan', 'black'], options.update ? ' memindex update ' : ' memindex install '));
   } else {
-    console.log('memindex install');
+    console.log(options.update ? 'memindex update' : 'memindex install');
   }
-  const marketplaceDir = marketplaceDirectory();
-  const alreadyInstalled = existsSync(join(marketplaceDir, 'plugin', '.claude-plugin', 'plugin.json'));
 
   let existingVersion: string | undefined;
   if (alreadyInstalled) {
@@ -1665,7 +1714,7 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
     }
   }
 
-  if (alreadyInstalled) {
+  if (alreadyInstalled && !options.update) {
     if (isInteractive) {
       const shouldContinue = await p.confirm({
         message: 'Overwrite existing installation?',
@@ -1690,6 +1739,10 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
       log.info(`Available IDEs: ${allIDEs.map((i) => i.id).join(', ')}`);
       process.exit(1);
     }
+  } else if (options.update && (alreadyInstalled || options.providerSource === 'persisted')) {
+    // Legacy installs did not save agent selections; refresh the shared plugin
+    // without opting into other agents detected on the machine.
+    selectedIDEs = ['claude-code'];
   } else if (isInteractive) {
     selectedIDEs = await promptForIDESelection();
   } else {
@@ -1728,6 +1781,7 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
       {
         title: 'Enabling plugin in Claude settings',
         task: async () => {
+          if (options.update && alreadyInstalled) return 'Keeping Claude Code plugin preferences';
           enablePluginInClaudeSettings();
           return `Plugin enabled ${styleText('green', 'OK')}`;
         },
@@ -1844,6 +1898,7 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
     log.info('Claude Code: leaving native auto-memory enabled unless you explicitly opt in to disabling it.');
   }
 
+  await completeUpdateProviderSetup(options);
   const selectedProvider = await promptProvider(options);
   const cloudSyncConfigured = [
     getSetting('MEMINDEX_CLOUD_SYNC_TOKEN'),
@@ -1851,7 +1906,7 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
     getSetting('MEMINDEX_CLOUD_SYNC_HUB_URL'),
   ].every((value) => typeof value === 'string' && value.trim().length > 0);
   if (selectedProvider === 'claude') {
-    await promptClaudeModel(options);
+    await promptClaudeModel(options, isInteractive && !(options.update && options.providerSource === 'persisted'));
   }
 
   const autoStartSkipped = options.noAutoStart === true || selectedRuntime === 'server';
@@ -1897,7 +1952,9 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
   ]);
 
   const hasFailures = summary.failedIDEs.length > 0;
-  const installStatus = hasFailures ? 'Installation Partial' : 'Installation Complete';
+  const installStatus = options.update
+    ? hasFailures ? 'Update Partial' : 'Update Complete'
+    : hasFailures ? 'Installation Partial' : 'Installation Complete';
   const summaryLines = [
     `Version:     ${styleText('cyan', version)}`,
     `Plugin dir:  ${styleText('cyan', marketplaceDir)}`,
@@ -2012,7 +2069,7 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
     : `run ${openViewerCommand}`;
   const hostingLines = hostingOfferLines(getSetting('MEMINDEX_HOSTING_OFFER'));
   const hostingOfferNote = hostingLines.length > 0 ? ['', ...hostingLines] : [];
-  const nextSteps = [
+  const nextSteps = options.update ? [nextStepsHeadline] : [
     nextStepsHeadline,
     ``,
     `${styleText('bold', 'Start working.')} Memory builds passively from your first prompt — observations stream in as Claude reads, edits, and runs commands.`,
@@ -2033,7 +2090,7 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
     if (failedIDEs.length > 0) {
       p.outro(styleText('yellow', 'memindex installed with some IDE setup failures.'));
     } else {
-      p.outro(styleText('green', 'memindex installed successfully!'));
+      p.outro(styleText('green', options.update ? 'memindex updated successfully!' : 'memindex installed successfully!'));
     }
   } else {
     console.log('\n  Next Steps');
@@ -2050,7 +2107,7 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
     } else if (workerMissing) {
       console.log('\nmemindex installed, but the worker is not running.');
     } else {
-      console.log('\nmemindex installed successfully!');
+      console.log(options.update ? '\nmemindex updated successfully!' : '\nmemindex installed successfully!');
     }
   }
 

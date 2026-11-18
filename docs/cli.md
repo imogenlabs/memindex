@@ -236,15 +236,21 @@ npx memindex@latest update [--yes]
 
 **Behavior:**
 
-1. Run the `install` flow with the supplied options.
-2. Without a terminal, keep the provider saved in settings. The command uses `claude` only when no provider is saved.
-3. Without a terminal, keep a saved `worker` or `server` runtime, including the existing hosting connection. Use `worker` when no valid runtime is saved.
+1. Refresh the installed plugin with the supplied options, keeping completed setup and optional preferences.
+2. Keep the saved provider unless `--provider` selects another. Legacy installs without a saved provider use `claude`. Ask only for missing provider credentials.
+3. Keep a saved `worker` or `server` runtime, including the hosting connection, unless `--runtime` selects another. Use `worker` when no valid runtime is saved.
+
+`npx memindex@latest update` refreshes the installed plugin while keeping the saved
+provider, model, runtime, hosting endpoint, credentials and optional preferences.
+It asks only for missing provider credentials. Use `--ide` to refresh a specific
+integration; older installs without saved agent selections refresh the shared
+Claude Code plugin by default.
 
 For Codex CLI, updates check hook trust again because a release can change the hooks' fingerprint. Until the changed hooks are trusted, Codex records no memory. See `codex trust-hooks` (5.34).
 
 You SHOULD use `@latest` so that `npx` fetches the newest release instead of a cached copy.
 
-**Output:** The same as `install`.
+**Output:** Task lines and a summary labeled `Update Complete` or `Update Partial`, followed by the worker status. A completed update prints `memindex updated successfully!`.
 
 **Errors:**
 

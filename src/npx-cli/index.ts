@@ -32,7 +32,7 @@ ${styleText('bold', 'Install Commands')} (no Bun required):
   ${styleText('cyan', 'npx memindex install --runtime server --server-url <url>')}   Point the hosting runtime at a specific base URL
   ${styleText('cyan', 'npx memindex repair')}                Repair runtime (re-runs Bun/uv setup and bun install in plugin cache)
   ${styleText('cyan', 'npx memindex prune [--dry-run] [--keep <n>]')}   Remove superseded plugin cache versions (keeps newest 2 + live worker + registered install)
-  ${styleText('cyan', 'npx memindex@latest update')}        Update to the latest release
+  ${styleText('cyan', 'npx memindex@latest update')}        Update while keeping your setup; asks only for missing configuration
   ${styleText('cyan', 'npx memindex codex trust-hooks [--yes]')}   Trust MemIndex hooks so Codex can record memory
   ${styleText('cyan', 'npx memindex uninstall')}            Remove plugin and configs
   ${styleText('cyan', 'npx memindex version')}              Print version
@@ -157,7 +157,7 @@ async function main(): Promise<void> {
     case 'update':
     case 'upgrade': {
       const { runInstallCommand } = await import('./commands/install.js');
-      await runInstallCommand(parseInstallOptions(args));
+      await runInstallCommand({ ...parseInstallOptions(args), update: true });
       break;
     }
 
