@@ -15,6 +15,7 @@ import { isDirectChild, normalizePath } from '../shared/path-utils.js';
 import { logger } from '../utils/logger.js';
 import { getProjectContext } from '../utils/project-name.js';
 import { replaceTaggedContent } from '../utils/claude-md-utils.js';
+import { toBmpSafe } from '../utils/bmp-safe.js';
 import { readPlainFileOrSkip, writeContextFile } from '../utils/context-file-write.js';
 import { paths } from '../shared/paths.js';
 import { pageMatchingRows } from '../services/sqlite/stream-rows.js';
@@ -331,7 +332,7 @@ function writeClaudeMdToFolder(folderPath: string, newContent: string, workingDi
     throw new Error(`Folder does not exist: ${folderPath}`);
   }
 
-  const skipped = writeContextFile(folderPath, 'CLAUDE.md', existing => replaceTaggedContent(existing, newContent), workingDir);
+  const skipped = writeContextFile(folderPath, 'CLAUDE.md', existing => replaceTaggedContent(existing, toBmpSafe(newContent)), workingDir);
   if (skipped) throw new Error(skipped === 'outside-root' ? 'Path escapes project root' : 'CLAUDE.md is a link or not a plain file');
 }
 
