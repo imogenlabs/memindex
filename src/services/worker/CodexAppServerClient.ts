@@ -770,7 +770,6 @@ export class CodexAppServerClient {
       const timer = setTimeout(() => {
         pending.removeAbort?.();
         this.pending.delete(id);
-        pending.removeAbort?.();
         const error = new Error(`Codex app-server ${method} timed out after ${timeoutMs}ms`);
         reject(error);
         this.invalidate(error, child);

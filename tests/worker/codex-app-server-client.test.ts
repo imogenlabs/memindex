@@ -21,6 +21,7 @@ import { accumulateObserverUsage } from '../../src/services/worker/observer-usag
 import { shouldRecycleConversation } from '../../src/shared/observer-recycle.js';
 import type { ActiveSession } from '../../src/services/worker-types.js';
 
+const FAKE_CODEX_CONFIG_FILE = 'fake-config.json';
 const itPosix = process.platform === 'win32' ? it.skip : it;
 
 interface FakeCodex {
@@ -37,7 +38,7 @@ interface FakeCodexOptions {
   terminalItemType?: string;
   instructionSources?: string[];
   mode?: 'normal' | 'terminal-response' | 'slow-first-turn' | 'reject-first-init' | 'usage-limit' | 'retried-error'
-    | 'empty-first-turn' | 'empty-always' | 'missing-message' | 'slow-exit' | 'finish-during-interrupt';
+    | 'empty-first-turn' | 'empty-always' | 'missing-message' | 'slow-exit' | 'finish-during-interrupt' | 'silent-init' | 'hold-first-turn';
 }
 
 function createFakeCodex(options: FakeCodexOptions = {}): FakeCodex {
@@ -49,12 +50,14 @@ function createFakeCodex(options: FakeCodexOptions = {}): FakeCodex {
   const authHome = join(root, options.authHomeName ?? 'native-codex-home');
   mkdirSync(authHome, { mode: 0o700 });
   writeFileSync(join(authHome, 'auth.json'), JSON.stringify({ auth_mode: 'chatgpt', tokens: {} }), { mode: 0o600 });
+  const configFile = join(root, FAKE_CODEX_CONFIG_FILE);
+  writeFileSync(configFile, JSON.stringify({ mode }));
   const source = [
     '#!/usr/bin/env bun',
-    "import { appendFileSync, statSync, existsSync } from 'node:fs';",
+    "import { appendFileSync, statSync, existsSync, readFileSync } from 'node:fs';",
     `const trace = ${JSON.stringify(trace)};`,
     `const instructionSources = ${JSON.stringify(instructionSources)};`,
-    `const mode = ${JSON.stringify(mode)};`,
+    `const mode = JSON.parse(readFileSync(${JSON.stringify(configFile)}, "utf8")).mode;`,
     `const networkUrl = ${JSON.stringify(options.networkUrl)};`,
     `const usage = ${JSON.stringify(options.usage)};`,
     `const terminalItemType = ${JSON.stringify(options.terminalItemType)};`,
@@ -66,6 +69,7 @@ function createFakeCodex(options: FakeCodexOptions = {}): FakeCodex {
     'let buffer = "";',
     'let turn = 0;',
     'let releaseFirstTurn;',
+    "process.on('SIGUSR1', () => releaseFirstTurn?.());",
     "process.stdin.setEncoding('utf8');",
     "process.stdin.on('data', chunk => {",
     '  buffer += chunk;',
@@ -76,6 +80,7 @@ function createFakeCodex(options: FakeCodexOptions = {}): FakeCodex {
     '    record(message);',
     "    if (message.method === 'initialized') continue;",
     "    if (message.method === 'initialize') {",
+    "      if (mode === 'silent-init') continue;",
     "      void (async () => {",
     "        if (networkUrl) {",
     "          try {",
@@ -117,7 +122,7 @@ function createFakeCodex(options: FakeCodexOptions = {}): FakeCodex {
     "        send({ id: message.id, result: { turn: { id: turnId, status: 'completed', items: [...terminalItems, { type: 'agentMessage', phase: 'final_answer', text: content }] } } });",
     '      } else {',
     '        send({ id: message.id, result: { turn: { id: turnId, status: \'inProgress\' } } });',
-    "        if (mode === 'finish-during-interrupt' && turn === 1) releaseFirstTurn = finish; else if (mode === 'slow-first-turn' && turn === 1) setTimeout(finish, 250); else finish();",
+    "        if ((mode === 'finish-during-interrupt' || mode === 'hold-first-turn') && turn === 1) releaseFirstTurn = finish; else if (mode === 'slow-first-turn' && turn === 1) setTimeout(finish, 250); else finish();",
     '      }',
     '    }',
     "    else if (message.method === 'thread/unsubscribe') send({ id: message.id, result: {} });",
