@@ -1,0 +1,1 @@
+Remove private-tagged content and redact recognized secrets before SQLite server notes reach storage or search indexes. Private-only writes cannot create an empty note or clear its last searchable field. Secret redaction follows the existing setting (on by default); private tags are always removed.
