@@ -184,6 +184,14 @@ const WARP_CONFIG: McpInstallerConfig = {
   contextPath: path.join(process.cwd(), 'WARP.md'),
 };
 
+/** Remove MemIndex from Warp's global MCP servers. */
+export function uninstallWarpMcpIntegration(): number {
+  const { configPath } = WARP_CONFIG;
+  if (!removeMemIndexServer(configPath, 'mcpServers')) return 1;
+  console.log(`  Removed MemIndex from the Warp MCP servers in: ${configPath}`);
+  return 0;
+}
+
 // Goose reads %APPDATA%\Block\goose\config on Windows and ~/.config/goose elsewhere.
 export function getGooseConfigPath(
   platform: NodeJS.Platform = process.platform,
@@ -206,9 +214,9 @@ function buildGooseMemIndexEntryYaml(mcpServerPath: string, withHeader = false):
   return [
     ...(withHeader ? ['mcpServers:'] : []),
     '  memindex:',
-    `    command: ${getNodeAbsolutePath()}`,
+    `    command: ${JSON.stringify(getNodeAbsolutePath())}`,
     '    args:',
-    `      - ${mcpServerPath}`,
+    `      - ${JSON.stringify(mcpServerPath)}`,
   ].join('\n');
 }
 
@@ -236,7 +244,7 @@ export async function installGooseMcpIntegration(): Promise<number> {
   }
 }
 
-function mergeGooseYamlConfig(configPath: string, mcpServerPath: string): void {
+export function mergeGooseYamlConfig(configPath: string, mcpServerPath: string): void {
   if (existsSync(configPath)) {
     let yamlContent = readFileSync(configPath, 'utf-8');
 
@@ -263,8 +271,11 @@ function mergeGooseYamlConfig(configPath: string, mcpServerPath: string): void {
       writeFileAtomic(configPath, yamlContent);
       console.log(`  Added memindex to existing mcpServers in: ${configPath}`);
     } else {
-      const mcpBlock = '\n' + buildGooseMemIndexEntryYaml(mcpServerPath, true) + '\n';
-      yamlContent = yamlContent.trimEnd() + '\n' + mcpBlock;
+      const lines = yamlContent.trimEnd() ? yamlContent.trimEnd().split('\n') : [];
+      const documentEnd = lines.findIndex(line => /^\.\.\.(?:\s|$)/.test(line));
+      lines.splice(documentEnd === -1 ? lines.length : documentEnd, 0,
+        ...buildGooseMemIndexEntryYaml(mcpServerPath, true).split('\n'));
+      yamlContent = lines.join('\n') + '\n';
       writeFileAtomic(configPath, yamlContent);
       console.log(`  Appended mcpServers section to: ${configPath}`);
     }

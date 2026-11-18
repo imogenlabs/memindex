@@ -2,7 +2,7 @@ import { execSync, execFileSync } from 'child_process';
 import { existsSync, realpathSync } from 'fs';
 import { homedir } from 'os';
 import { join } from 'path';
-import { isWindowsNativeExecutable } from './spawn.js';
+import { isCurrentDirectoryCandidate, isWindowsNativeExecutable, windowsWhereExecutablePath } from './spawn.js';
 import { SettingsDefaultsManager } from './SettingsDefaultsManager.js';
 import { USER_SETTINGS_PATH, expandTilde } from './paths.js';
 import { logger, type Component } from '../utils/logger.js';
@@ -138,13 +138,13 @@ function discoverCandidates(): string[] {
   if (_internals.platform() === 'win32') {
     for (const name of ['claude', 'claude.cmd']) {
       try {
-        const output = _internals.execFileSync('where.exe', [name], {
+        const output = _internals.execFileSync(windowsWhereExecutablePath(), [name], {
           encoding: 'utf8',
           windowsHide: true,
           stdio: ['ignore', 'pipe', 'ignore'],
         });
         candidates.push(
-          ...output.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).filter((line) => _internals.existsSync(line)),
+          ...output.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).filter(line => !isCurrentDirectoryCandidate(line)).filter((line) => _internals.existsSync(line)),
         );
       } catch {
       }

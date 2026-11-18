@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readFileSync } from 'fs';
-import { writeFileAtomic } from '../../shared/atomic-json.js';
+import { parseJsonWithBom, writeFileAtomic } from '../../shared/atomic-json.js';
 import { kimiCodeHome, kimiConfigPath, kimiMcpJsonPath } from '../../shared/kimi-paths.js';
 import {
   getBunAbsolutePath,
@@ -13,8 +13,13 @@ import {
 export const KIMI_MARKER_BEGIN = '# >>> memindex kimi hooks (managed by memindex; do not edit) >>>';
 export const KIMI_MARKER_END = '# <<< memindex kimi hooks <<<';
 
+function tomlString(value: string): string {
+  if (!value.includes("'")) return `'${value}'`;
+  return `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+}
+
 export function buildKimiHooksBlock(bunPath: string, workerPath: string, hookPath = workerPath): string {
-  const run = (suffix: string, script = hookPath) => `'"${bunPath}" "${script}" ${suffix}'`;
+  const run = (suffix: string, script = hookPath) => tomlString(`"${bunPath}" "${script}" ${suffix}`);
   const rules = [
     { event: 'SessionStart', matcher: 'startup|resume', command: run('start', workerPath), timeout: 120 },
     { event: 'UserPromptSubmit', matcher: undefined, command: run('hook kimi session-init-context'), timeout: 120 },
@@ -100,7 +105,7 @@ export function configureKimiMcp(): number {
   try {
     mkdirSync(kimiCodeHome(), { recursive: true });
     const config: { mcpServers?: Record<string, unknown> } = existsSync(mcpPath)
-      ? JSON.parse(readFileSync(mcpPath, 'utf-8'))
+      ? parseJsonWithBom(readFileSync(mcpPath, 'utf-8'))
       : {};
     config.mcpServers ??= {};
     if (config.mcpServers['mcp-search']) {
@@ -124,7 +129,7 @@ export function configureKimiMcp(): number {
 function removeKimiMcpServer(): void {
   const mcpPath = kimiMcpJsonPath();
   if (!existsSync(mcpPath)) return;
-  const config: { mcpServers?: Record<string, { args?: unknown }> } = JSON.parse(readFileSync(mcpPath, 'utf-8'));
+  const config: { mcpServers?: Record<string, { args?: unknown }> } = parseJsonWithBom(readFileSync(mcpPath, 'utf-8'));
   const args = config.mcpServers?.['mcp-search']?.args;
   const isOurs = Array.isArray(args) && args.some((arg) => typeof arg === 'string' && arg.endsWith('mcp-server.cjs'));
   if (!isOurs) return;

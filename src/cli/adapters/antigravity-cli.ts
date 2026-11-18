@@ -1,8 +1,18 @@
 import type { PlatformAdapter } from '../types.js';
 import { AdapterRejectedInput, isValidCwd } from './errors.js';
 import type { NormalizedHookInput } from '../types.js';
-import { extractLastMessage, lastAntigravityNodeType } from '../../shared/transcript-parser.js';
+import { contentToText, extractLastMessage, findLastJsonlEntryBackward, lastAntigravityNodeType } from '../../shared/transcript-parser.js';
 import { logger } from '../../utils/logger.js';
+
+function antigravityInvocationResponse(transcriptPath: string | undefined): string {
+  if (!transcriptPath) return '';
+  const text = findLastJsonlEntryBackward<string>(transcriptPath, (node) => {
+    if (node?.type === 'USER_INPUT') return '';
+    if (node?.type === 'PLANNER_RESPONSE') return contentToText(node.content) ?? '';
+    return undefined;
+  });
+  return text?.trim() ? text : '';
+}
 
 function unwrapAgyUserInput(text: string): string {
   const match = text.match(/<USER_REQUEST>\s*([\s\S]*?)\s*<\/USER_REQUEST>/);
@@ -79,12 +89,10 @@ export const antigravityCliAdapter: PlatformAdapter = {
     const prompt: string | undefined = r.prompt ?? (transcriptPrompt || undefined);
 
     if (isInvocationEvent) {
-      const response = transcriptPath
-        ? extractLastMessage(transcriptPath, 'assistant')
-        : '';
-      toolName = 'AntigravityProvider';
+      const response = antigravityInvocationResponse(transcriptPath);
+      toolName = response ? 'AntigravityProvider' : undefined;
       toolInput = { prompt: prompt ?? 'User Query' };
-      toolResponse = { response: response || 'Completed' };
+      toolResponse = response ? { response } : undefined;
     }
 
     if (hasToolCall && toolName && !toolResponse) {

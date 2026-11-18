@@ -1,6 +1,8 @@
+import { removeTree } from '../src/shared/safe-remove.js';
+import { dirname as removalParent } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { getOrCreateWorkerSecret } from '../src/shared/worker-auth.js';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import registerMemIndexHook from '../integrations/omp/hooks/memindex.ts';
@@ -119,7 +121,7 @@ describe('OMP MemIndex hook', () => {
       if (savedEnv[key] === undefined) delete process.env[key];
       else process.env[key] = savedEnv[key];
     }
-    rmSync(dataDir, { recursive: true, force: true });
+    removeTree(dataDir, removalParent(dataDir));
   });
 
   it('includes omp platformSource in the session shutdown summarize request', async () => {
@@ -744,7 +746,8 @@ describe('OMP MemIndex hook', () => {
 
   it('installs into the agent dir OMP reads, honouring PI_CODING_AGENT_DIR', async () => {
     const agentDir = mkdtempSync(join(tmpdir(), 'omp-agent-dir-'));
-    const saved = { agent: process.env.PI_CODING_AGENT_DIR, dev: process.env.MEMINDEX_DEV_HOOK_SOURCE };
+    const saved = { agent: process.env.PI_CODING_AGENT_DIR, dev: process.env.MEMINDEX_DEV_HOOK_SOURCE, profile: process.env.OMP_PROFILE };
+    process.env.OMP_PROFILE = '';
     process.env.PI_CODING_AGENT_DIR = agentDir;
     process.env.MEMINDEX_DEV_HOOK_SOURCE = '1';
     try {
@@ -760,7 +763,9 @@ describe('OMP MemIndex hook', () => {
       else process.env.PI_CODING_AGENT_DIR = saved.agent;
       if (saved.dev === undefined) delete process.env.MEMINDEX_DEV_HOOK_SOURCE;
       else process.env.MEMINDEX_DEV_HOOK_SOURCE = saved.dev;
-      rmSync(agentDir, { recursive: true, force: true });
+      if (saved.profile === undefined) delete process.env.OMP_PROFILE;
+      else process.env.OMP_PROFILE = saved.profile;
+      removeTree(agentDir, removalParent(agentDir));
     }
   });
 

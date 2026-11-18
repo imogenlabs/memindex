@@ -1,6 +1,7 @@
 import path from 'path';
 import { homedir } from 'os';
-import { chmodSync, existsSync, readFileSync, readdirSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync } from 'fs';
+import { existsSync, readFileSync, readdirSync, rmSync, rmdirSync, statSync } from 'fs';
+import { writeJsonFileAtomic, writeFileAtomic } from '../../shared/atomic-json.js';
 import { MARKETPLACE_ROOT, devSourceFromCwdEnabled } from '../../shared/paths.js';
 import { replaceOwnedFiles } from '../../shared/owned-file-install.js';
 import { getMcpServerAbsolutePath, getNodeAbsolutePath } from './install-paths.js';
@@ -69,10 +70,7 @@ function readConfig(): string {
 function writeConfig(text: string): void {
   const target = hermesConfigPath();
   const mode = existsSync(target) ? statSync(target).mode & 0o777 : 0o600;
-  const staging = `${target}.memindex-${process.pid}.tmp`;
-  writeFileSync(staging, text, { encoding: 'utf-8', mode: 0o600 });
-  chmodSync(staging, mode);
-  renameSync(staging, target);
+  writeFileAtomic(target, text, { mode });
 }
 
 function mcpEntry(mcpServerPath: string) {
@@ -124,7 +122,7 @@ export function installHermesIntegration(): number {
 
     const files = OWNED_FILES.map(name => ({ name, contents: readFileSync(path.join(source, name)) }));
     replaceOwnedFiles(hermesPluginDirectory(), files);
-    writeFileSync(path.join(hermesPluginDirectory(), RECEIPT_FILE), JSON.stringify(receipt, null, 2) + '\n', 'utf-8');
+    writeJsonFileAtomic(path.join(hermesPluginDirectory(), RECEIPT_FILE), receipt);
     if (text !== original) writeConfig(text);
 
     console.log(`  Hermes plugin installed to: ${hermesPluginDirectory()}`);

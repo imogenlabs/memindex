@@ -1,9 +1,11 @@
+import { removeTree } from '../../src/shared/safe-remove.js';
+import { dirname as removalParent } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { dirname, join } from 'path';
 import { USER_SETTINGS_PATH } from '../../src/shared/paths.js';
-import { promptProvider, promptRuntime, validateNonInteractiveProvider, type InstallOptions } from '../../src/npx-cli/commands/install.js';
+import { prepareUpdateOptions, promptProvider, promptRuntime, validateNonInteractiveProvider, type InstallOptions } from '../../src/npx-cli/commands/install.js';
 import { createInstallSummary, InstallAbortError } from '../../src/npx-cli/install/error-reporter.js';
 
 const ENV_KEYS = [
@@ -13,7 +15,8 @@ const ENV_KEYS = [
 ];
 
 async function runUpdateProviderStep(): Promise<{ provider: string; options: InstallOptions }> {
-  const options: InstallOptions = {};
+  const options: InstallOptions = { update: true };
+  prepareUpdateOptions(options, false);
   validateNonInteractiveProvider(options, createInstallSummary());
   const provider = await promptProvider(options);
   return { provider, options };
@@ -49,7 +52,7 @@ describe('npx memindex update keeps the configured provider', () => {
       if (savedEnv[key] === undefined) delete process.env[key];
       else process.env[key] = savedEnv[key];
     }
-    rmSync(envDir, { recursive: true, force: true });
+    removeTree(envDir, removalParent(envDir));
   });
 
   it('keeps openai-compatible and leaves the gateway and sync settings untouched', async () => {
@@ -162,4 +165,35 @@ describe('npx memindex update keeps the configured provider', () => {
       MEMINDEX_RUNTIME: 'server', MEMINDEX_SERVER_URL: 'https://memory.example.test',
     });
   });
+  it('keeps a legacy default provider without inventing saved setup state', () => {
+    const before = writeSettings({ MEMINDEX_CLOUD_SYNC_TOKEN: 'keep-sync' });
+    const options: InstallOptions = { update: true };
+    prepareUpdateOptions(options, true);
+    expect(options).toMatchObject({ provider: 'claude', providerSource: 'persisted' });
+    expect(readFileSync(USER_SETTINGS_PATH, 'utf-8')).toBe(before);
+  });
+
+  it('does not select a provider for a fresh unconfigured update', () => {
+    writeSettings({});
+    const options: InstallOptions = { update: true };
+    prepareUpdateOptions(options, false);
+    expect(options.provider).toBeUndefined();
+  });
+
+  it('honors an explicit update provider over the configured provider', () => {
+    writeSettings({ MEMINDEX_PROVIDER: 'gemini' });
+    const options: InstallOptions = { update: true, provider: 'codex', providerSource: 'flag' };
+    prepareUpdateOptions(options, true);
+    expect(options).toMatchObject({ provider: 'codex', providerSource: 'flag' });
+  });
+
+  for (const runtime of ['worker', 'server', 'server-beta']) {
+    it(`updates the saved ${runtime} runtime without resetting its endpoint or credentials`, async () => {
+      const before = writeSettings({ MEMINDEX_RUNTIME: runtime,
+        MEMINDEX_SERVER_URL: 'https://memory.example.test', MEMINDEX_SERVER_API_KEY: 'keep-key' });
+      expect(await promptRuntime({ update: true }, ['claude-code'])).toBe(runtime === 'worker' ? 'worker' : 'server');
+      expect(readFileSync(USER_SETTINGS_PATH, 'utf-8')).toBe(before);
+    });
+  }
+
 });

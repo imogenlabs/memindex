@@ -1,7 +1,6 @@
 import { retainTextHeadTail } from '../../shared/text-truncation.js';
 import { logChromaWriteFailure } from '../worker/search/errors.js';
 import type { DatabaseManager } from '../worker/DatabaseManager.js';
-import '../sqlite/manual-session.js';
 import { logger } from '../../utils/logger.js';
 import { computeObservationContentHash } from '../sqlite/observations/store.js';
 import { computeTitleNormKey } from '../sqlite/dedup-store.js';

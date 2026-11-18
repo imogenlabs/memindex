@@ -287,7 +287,7 @@ export function runMcpCommand(): void {
 }
 
 export function runHookCommand(extraArgs: string[] = []): void {
-  const workerScript = packagePluginScriptPath('hook-runner.cjs');
+  const workerScript = join(pluginRootOrExit(), 'scripts', 'hook-runner.cjs');
   if (!existsSync(workerScript)) {
     console.error(styleText('red', `Hook script not found at: ${workerScript}`));
     process.exit(1);

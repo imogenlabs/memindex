@@ -32,7 +32,7 @@ ${styleText('bold', 'Install Commands')} (no Bun required):
   ${styleText('cyan', 'npx memindex install --runtime server --server-url <url>')}   Point the hosting runtime at a specific base URL
   ${styleText('cyan', 'npx memindex repair')}                Repair runtime (re-runs Bun/uv setup and bun install in plugin cache)
   ${styleText('cyan', 'npx memindex prune [--dry-run] [--keep <n>]')}   Remove superseded plugin cache versions (keeps newest 2 + live worker + registered install)
-  ${styleText('cyan', 'npx memindex@latest update')}        Update to the latest release
+  ${styleText('cyan', 'npx memindex@latest update')}        Update while keeping your setup; asks only for missing configuration
   ${styleText('cyan', 'npx memindex codex trust-hooks [--yes]')}   Trust MemIndex hooks so Codex can record memory
   ${styleText('cyan', 'npx memindex uninstall')}            Remove plugin and configs
   ${styleText('cyan', 'npx memindex version')}              Print version
@@ -66,6 +66,7 @@ ${styleText('bold', 'Runtime Commands')} (requires Bun, delegates to installed p
   ${styleText('cyan', 'npx memindex distill [--project <name>] [--apply [--only 1,3 | --yes]]')}   Suggest project rules and skills from what your memory keeps repeating; writes nothing unless you approve it
   ${styleText('cyan', 'npx memindex export [--project <name>] [--out <file>]')}   Save all your memory (or one project's) to a file that import reads back
   ${styleText('cyan', 'npx memindex transcript watch')}     Start transcript watcher
+  ${styleText('cyan', 'npx memindex memory ingest [--source <dir> | --all] [--dry-run] [--require-cwd]')}   Import Claude Code auto-memory notes as observations
   ${styleText('cyan', 'npx memindex transcript import [--since <time>] [--until <time>] [--project-dir <folder>] [--dry-run]')}   Replay Claude Code transcripts into memory (skips what is already stored)
   ${styleText('cyan', 'npx memindex antigravity-cli install|status|uninstall')}   Manage Antigravity CLI hooks + MCP config
   ${styleText('cyan', 'npx memindex kimi install|status|uninstall')}   Manage Kimi Code CLI hooks + MCP config
@@ -127,8 +128,15 @@ function parseInstallOptions(argv: string[]): InstallOptions {
   };
 }
 
+// Handle help before dispatching commands that otherwise ignore it. Search keeps
+// its free-form query, which may contain either help flag.
 const HELP_AWARE_COMMANDS = new Set([
-  '', 'install', 'update', 'upgrade', 'uninstall', 'remove', 'repair', 'prune', 'start', 'stop', 'restart', 'import', 'export', 'snapshot', 'distill', 'adopt', 'cleanup', 'codex',
+  '', 'install', 'update', 'upgrade', 'uninstall', 'remove', 'repair', 'prune',
+  'start', 'stop', 'restart', 'status', 'doctor', 'mcp', 'hook',
+  'import', 'export', 'snapshot', 'distill', 'adopt', 'cleanup', 'codex',
+  'memory', 'telemetry', 'project', 'server', 'worker', 'transcript',
+  'kimi', 'antigravity-cli', 'pi', 't3code', 't3-code', 't3',
+  'backup', 'restore', 'devin',
 ]);
 
 async function main(): Promise<void> {
@@ -154,7 +162,7 @@ async function main(): Promise<void> {
     case 'update':
     case 'upgrade': {
       const { runInstallCommand } = await import('./commands/install.js');
-      await runInstallCommand(parseInstallOptions(args));
+      await runInstallCommand({ ...parseInstallOptions(args), update: true });
       break;
     }
 

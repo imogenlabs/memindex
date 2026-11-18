@@ -72,6 +72,7 @@ const CAPTURE_TOOL_NAMES = new Map([
   ["read", "Read"],
   ["write", "Write"],
   ["edit", "Edit"],
+  ["bash", "Bash"],
 ]);
 
 const JSON_HEADERS: Record<string, string> = { "Content-Type": "application/json" };
@@ -102,6 +103,7 @@ async function postToWorker(fetchImpl: typeof fetch, path: string, payload: stri
     if (!response.ok) {
       console.warn(`[memindex] Worker POST ${path} returned ${response.status}`);
     }
+    await response.body?.cancel();
     return false;
   } catch (error: unknown) {
     if (isConnectionRefusedError(error)) return true;
@@ -132,6 +134,7 @@ async function workerGetText(path: string): Promise<string | null> {
     const response = await fetch(url, { ...init, signal: AbortSignal.timeout(WORKER_REQUEST_TIMEOUT_MS) });
     if (!response.ok) {
       console.warn(`[memindex] Worker GET ${path} returned ${response.status}`);
+      await response.body?.cancel();
       return null;
     }
     return await response.text();
@@ -143,8 +146,6 @@ async function workerGetText(path: string): Promise<string | null> {
   }
 }
 
-const contentSessionIdsByOpenCodeSessionId = new Map<string, string>();
-
 const MAX_SESSION_MAP_ENTRIES = 1000;
 
 interface CachedMemoryContext {
@@ -155,26 +156,9 @@ const contextByOpenCodeSessionId = new Map<string, CachedMemoryContext>();
 
 const FAILED_CONTEXT_RETRY_MS = 60_000;
 
-function getOrCreateContentSessionId(openCodeSessionId: string): string {
-  if (!contentSessionIdsByOpenCodeSessionId.has(openCodeSessionId)) {
-    while (contentSessionIdsByOpenCodeSessionId.size >= MAX_SESSION_MAP_ENTRIES) {
-      const oldestKey = contentSessionIdsByOpenCodeSessionId.keys().next().value;
-      if (oldestKey !== undefined) {
-        contentSessionIdsByOpenCodeSessionId.delete(oldestKey);
-      } else {
-        break;
-      }
-    }
-    contentSessionIdsByOpenCodeSessionId.set(
-      openCodeSessionId,
-      `opencode-${openCodeSessionId}-${Date.now()}`,
-    );
-  }
-  return contentSessionIdsByOpenCodeSessionId.get(openCodeSessionId)!;
-}
-
+// The host's native ID remains stable across restarts and cache eviction.
 function resolveContentSessionId(openCodeSessionId: string): string {
-  return getOrCreateContentSessionId(openCodeSessionId);
+  return openCodeSessionId;
 }
 
 async function initializeSessionForUserPrompt(
@@ -231,6 +215,7 @@ async function latestAssistantText(
 export interface MemIndexCore {
   captureTool(input: {
     tool: string;
+    nativeToolName?: string;
     sessionID: string;
     args?: Record<string, unknown>;
     output: string;
@@ -246,12 +231,15 @@ export interface MemIndexCore {
 }
 
 export function createCore(ctx: CoreContext): MemIndexCore {
+  const contextKeyFor = (sessionID: string): string => JSON.stringify([ctx.directory, sessionID]);
+
   function memoryContextFor(openCodeSessionId: string, cwd: string): Promise<string | null> {
-    const cached = contextByOpenCodeSessionId.get(openCodeSessionId);
+    const key = contextKeyFor(openCodeSessionId);
+    const cached = contextByOpenCodeSessionId.get(key);
     if (cached && (cached.failedAt === undefined || Date.now() - cached.failedAt < FAILED_CONTEXT_RETRY_MS)) {
       return cached.request;
     }
-    contextByOpenCodeSessionId.delete(openCodeSessionId);
+    contextByOpenCodeSessionId.delete(key);
 
     while (contextByOpenCodeSessionId.size >= MAX_SESSION_MAP_ENTRIES) {
       const oldestKey = contextByOpenCodeSessionId.keys().next().value;
@@ -264,7 +252,7 @@ export function createCore(ctx: CoreContext): MemIndexCore {
         `/api/context/inject?cwd=${encodeURIComponent(cwd)}${platformSourceParam}`,
       ),
     };
-    contextByOpenCodeSessionId.set(openCodeSessionId, entry);
+    contextByOpenCodeSessionId.set(key, entry);
     void entry.request.then((context) => {
       if (!context) entry.failedAt = Date.now();
     });
@@ -286,7 +274,7 @@ export function createCore(ctx: CoreContext): MemIndexCore {
   }
 
   return {
-    async captureTool({ tool, sessionID, args, output, failed }) {
+    async captureTool({ tool, nativeToolName, sessionID, args, output, failed }) {
       const contentSessionId = resolveContentSessionId(sessionID);
       let toolInput: Record<string, unknown> = args || {};
       if (tool === "apply_patch" && typeof toolInput.patchText === "string") {
@@ -296,6 +284,7 @@ export function createCore(ctx: CoreContext): MemIndexCore {
       await workerPost("/api/sessions/observations", {
         contentSessionId,
         tool_name: CAPTURE_TOOL_NAMES.get(tool) ?? tool,
+        ...(nativeToolName ? { native_tool_name: nativeToolName } : {}),
         tool_input: toolInput,
         tool_response: failed ? { is_error: true, error: truncate(output || "") } : truncate(output || ""),
         cwd: ctx.directory,
@@ -323,12 +312,11 @@ export function createCore(ctx: CoreContext): MemIndexCore {
     captureSummary,
 
     forgetMemoryContext(sessionID) {
-      contextByOpenCodeSessionId.delete(sessionID);
+      contextByOpenCodeSessionId.delete(contextKeyFor(sessionID));
     },
 
     forgetSession(sessionID) {
-      contentSessionIdsByOpenCodeSessionId.delete(sessionID);
-      contextByOpenCodeSessionId.delete(sessionID);
+      contextByOpenCodeSessionId.delete(contextKeyFor(sessionID));
     },
 
     memoryContext(sessionID) {

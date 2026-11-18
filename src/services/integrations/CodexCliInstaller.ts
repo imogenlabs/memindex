@@ -13,15 +13,15 @@ import {
   mkdirSync,
   readFileSync,
   readlinkSync,
-  writeFileSync,
 } from 'fs';
 import { fileURLToPath } from 'url';
+import { findTomlAssignmentInTable, stripTomlComment, tomlStructuralLines, tomlTableKey } from '../../shared/codex-toml.js';
 import { logger } from '../../utils/logger.js';
 import { findContextBlockRange } from '../../utils/context-injection.js';
-import { readJsonFileWithBom } from '../../shared/atomic-json.js';
+import { readJsonFileWithBom, writeJsonFileAtomic, writeFileAtomic } from '../../shared/atomic-json.js';
 import { devSourceFromCwdEnabled, paths } from '../../shared/paths.js';
 import { disabledBundledSkills } from '../../shared/bundled-skills.js';
-import { buildSpawnSyncInvocation, type SpawnSyncInvocation } from '../../shared/spawn.js';
+import { buildSpawnSyncInvocation, lookupWindowsCommandCandidates, type SpawnSyncInvocation } from '../../shared/spawn.js';
 
 const CODEX_DIR = path.join(homedir(), '.codex');
 const CODEX_AGENTS_MD_PATH = path.join(CODEX_DIR, 'AGENTS.md');
@@ -74,7 +74,7 @@ export function commandExists(command: string): boolean {
 
   try {
     if (process.platform === 'win32') {
-      execFileSync('where.exe', [command], { stdio: 'ignore', windowsHide: true });
+      return lookupWindowsCommandCandidates(command).length > 0;
     } else {
       execFileSync('which', [command], { stdio: 'ignore' });
     }
@@ -157,23 +157,7 @@ export function resolveWindowsCodexLink(
 }
 
 function lookupCodexOnWindows(): string | null {
-  let stdout: string;
-  try {
-    stdout = execFileSync('where.exe', ['codex'], {
-      encoding: 'utf-8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-      windowsHide: true,
-    });
-  } catch (error) {
-    const err = error instanceof Error ? error : new Error(String(error));
-    logger.warn('WORKER', 'Failed to locate codex via where; falling back to codex.cmd', { command: 'where codex' }, err);
-    return null;
-  }
-
-  const candidates = stdout
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
+  const candidates = lookupWindowsCommandCandidates('codex');
   const candidate = candidates.find((candidate) => WINDOWS_CODEX_EXTENSIONS.has(path.extname(candidate).toLowerCase()))
     ?? candidates[0]
     ?? null;
@@ -257,125 +241,28 @@ function registerCodexMarketplace(marketplaceRoot: string, run = runCodex): void
   run(['plugin', 'marketplace', 'add', marketplaceRoot]);
 }
 
-/** Read semantic key names without changing their spelling in the user's document. */
-function tomlKeyPath(input: string): { keys: string[]; rest: string } | null {
-  const keys: string[] = [];
-  const escapes: Record<string, string> = { '"': '"', '\\': '\\', b: '\b', t: '\t', n: '\n', f: '\f', r: '\r' };
-  while (true) {
-    const part = /^[ \t]*(?:([A-Za-z0-9_-]+)|"((?:[^"\\\r\n]|\\(?:["\\btnfr]|u[\da-fA-F]{4}|U[\da-fA-F]{8}))*)"|'([^'\r\n]*)')[ \t]*/.exec(input);
-    if (!part) return null;
-    const name = part[1] ?? part[3] ?? part[2].replace(
-      /\\(?:u([\da-fA-F]{4})|U([\da-fA-F]{8})|(["\\btnfr]))/g,
-      (_escape, short: string | undefined, long: string | undefined, simple: string) =>
-        short || long ? String.fromCodePoint(Number.parseInt(short ?? long!, 16)) : escapes[simple],
-    );
-    keys.push(name);
-    input = input.slice(part[0].length);
-    if (!input.startsWith('.')) return { keys, rest: input };
-    input = input.slice(1);
-  }
-}
-
-function tomlTableKey(line: string): string | null {
-  const table = /^\s*\[(?!\[)(.*)\]\s*$/.exec(line);
-  const parsed = table ? tomlKeyPath(table[1]) : null;
-  return parsed && !parsed.rest ? JSON.stringify(parsed.keys) : null;
-}
-
-function stripTomlComment(line: string): string {
-  let quote: '"' | "'" | null = null;
-  for (let index = 0; index < line.length; index++) {
-    const character = line[index];
-    if (quote !== null) {
-      if (quote === '"' && character === '\\') index++;
-      else if (character === quote) quote = null;
-    } else if (character === '"' || character === "'") {
-      quote = character;
-    } else if (character === '#') {
-      return line.slice(0, index);
-    }
-  }
-  return line;
-}
-
-function tomlStructuralLines(lines: string[]): string[] {
-  let multiline: '"""' | "'''" | null = null;
-  return lines.map((line) => {
-    const structural = multiline === null ? stripTomlComment(line) : '';
-    let quote: '"' | "'" | null = null;
-    for (let index = 0; index < line.length; index++) {
-      if (multiline !== null) {
-        if (multiline === '"""' && line[index] === '\\') {
-          index++;
-        } else if (line.startsWith(multiline, index)) {
-          const character = multiline[0];
-          let count = 3;
-          while (count < 5 && line[index + count] === character) count++;
-          index += count - 1;
-          multiline = null;
-        }
-      } else if (quote !== null) {
-        if (quote === '"' && line[index] === '\\') index++;
-        else if (line[index] === quote) quote = null;
-      } else if (line[index] === '#') {
-        break;
-      } else if (line.startsWith('"""', index) || line.startsWith("'''", index)) {
-        multiline = line.slice(index, index + 3) as '"""' | "'''";
-        index += 2;
-      } else if (line[index] === '"' || line[index] === "'") {
-        quote = line[index] as '"' | "'";
-      }
-    }
-    return structural;
-  });
-}
-
-/** Read the same semantic table/key names that the managed writer updates. */
-export function readTomlBooleanInTable(content: string, header: string, key: string): boolean | undefined {
-  const tableKey = tomlTableKey(header);
-  let inTable = false;
-  for (const line of tomlStructuralLines(content.split('\n'))) {
-    if (/^\s*\[/.test(line)) {
-      inTable = tableKey !== null && tomlTableKey(line) === tableKey;
-      continue;
-    }
-    if (!inTable) continue;
-    const parsed = tomlKeyPath(line);
-    if (parsed?.keys.length !== 1 || parsed.keys[0] !== key) continue;
-    const value = /^=\s*(true|false)\s*$/.exec(parsed.rest);
-    if (value) return value[1] === 'true';
-  }
-  return undefined;
-}
+export { readTomlBooleanInTable } from '../../shared/codex-toml.js';
 
 export function setTomlBooleanInTable(content: string, header: string, key: string, enabled: boolean): string {
   const booleanLine = `${key} = ${enabled ? 'true' : 'false'}`;
   const lines = content.split('\n');
   const structuralLines = tomlStructuralLines(lines);
-  const headerIndex = structuralLines.findIndex((line) => line.trim() === header);
+  const assignment = findTomlAssignmentInTable(structuralLines, header, key);
+  if (assignment) {
+    // Preserve a dotted key's parent path; appending a second table would
+    // redefine the same key and make an otherwise valid config unreadable.
+    lines[assignment.index] = `${lines[assignment.index].slice(0, assignment.keyEnd)}= ${enabled ? 'true' : 'false'}`;
+    return lines.join('\n');
+  }
+  const tableKey = tomlTableKey(header);
+  const headerIndex = structuralLines.findIndex((line) => tableKey !== null && tomlTableKey(line) === tableKey);
 
   if (headerIndex === -1) {
     const trimmed = content.trimEnd();
     return `${trimmed}${trimmed ? '\n\n' : ''}${header}\n${booleanLine}\n`;
   }
 
-  let sectionEnd = headerIndex + 1;
-  while (sectionEnd < lines.length && !/^\s*\[/.test(structuralLines[sectionEnd])) {
-    sectionEnd += 1;
-  }
-
-  const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const keyPattern = new RegExp(`^\\s*${escapedKey}\\s*=`);
-  const keyIndex = structuralLines.findIndex(
-    (line, index) => index > headerIndex && index < sectionEnd && keyPattern.test(line),
-  );
-
-  if (keyIndex === -1) {
-    lines.splice(headerIndex + 1, 0, booleanLine);
-  } else {
-    lines[keyIndex] = booleanLine;
-  }
-
+  lines.splice(headerIndex + 1, 0, booleanLine);
   return lines.join('\n');
 }
 
@@ -528,7 +415,7 @@ function writeCodexPluginConfig(enabled: boolean, configPath = CODEX_CONFIG_PATH
   next = setTomlPluginEnabled(next, CODEX_PLUGIN_ID, enabled);
 
   if (next === current) return false;
-  writeFileSync(configPath, next);
+  writeFileAtomic(configPath, next);
   return true;
 }
 
@@ -593,9 +480,9 @@ export function readAndStripContextTags(agentsMdPath = CODEX_AGENTS_MD_PATH): vo
   const finalContent = (before + (after ? '\n\n' + after : '')).trim();
 
   if (finalContent) {
-    writeFileSync(agentsMdPath, finalContent + '\n');
+    writeFileAtomic(agentsMdPath, finalContent + '\n');
   } else {
-    writeFileSync(agentsMdPath, '');
+    writeFileAtomic(agentsMdPath, '');
   }
 
   console.log(`  Removed legacy global context from ${agentsMdPath}`);
@@ -660,7 +547,7 @@ export function stripLegacyTranscriptWatchContexts(configPath = CODEX_TRANSCRIPT
   }
 
   if (changed) {
-    writeFileSync(configPath, `${JSON.stringify(parsed, null, 2)}\n`);
+    writeJsonFileAtomic(configPath, parsed);
     console.log(`  Disabled legacy Codex transcript AGENTS.md context in ${configPath}`);
   }
 }

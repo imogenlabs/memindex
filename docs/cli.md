@@ -147,7 +147,7 @@ npx memindex [install] [--ide <id>] [--provider <name>] [--model <id>]
 |---|---|---|---|---|
 | `--ide` | string | No | Chosen at a prompt on a terminal. `claude-code` when no terminal is attached. | MUST be an identifier from section 3.5. |
 | `--provider` | string | No | Chosen at a prompt on a terminal. Without a terminal: the provider saved in settings, or `claude` on a fresh install. | One of `claude`, `codex`, `gemini`, `openrouter`, `host`. |
-| `--model` | string | No | None. | With `claude`: one of `claude-haiku-4-5-20251001`, `claude-sonnet-5`, `claude-opus-4-8`. Any id is accepted when the Claude authentication method is `gateway`. With `codex`: saved as `MEMINDEX_CODEX_MODEL`; MUST NOT be empty. |
+| `--model` | string | No | None. | With `claude`: `haiku` (default), `sonnet` or `opus`, which follow the newest release of their tier. The older `claude-haiku-4-5-20251001`, `claude-sonnet-5` and `claude-opus-4-8` pins remain accepted. Any id is accepted when the Claude authentication method is `gateway`. With `codex`: saved as `MEMINDEX_CODEX_MODEL`; MUST NOT be empty. |
 | `--runtime` | string | No | `worker` | `worker` or `server`. |
 | `--server-url` | string | No | `http://127.0.0.1:38877` | A base URL. The MCP endpoint is the URL plus `/mcp`. |
 | `--dsh-profile` | string | No | `web` | Used only for the `dsh` integration. |
@@ -186,7 +186,7 @@ The command first prints one usage-reporting notice per install, including witho
 | Unknown `--provider` | `Unknown --provider: <value>. Allowed: claude, codex, gemini, openrouter, host`. Exit 1. |
 | Unknown `--runtime` | `Unknown --runtime: <value>. Allowed: worker, server`. Exit 1. |
 | Unknown `--ide` | Lists the available identifiers. Exit 1. |
-| Unknown Claude model | Error that lists the three allowed model ids. |
+| Unknown Claude model | Error that lists the allowed aliases and legacy model ids. |
 | Provider key missing, no terminal | Install aborts. Exit 1. |
 | An integration fails, no terminal | `Installation Partial`. Exit 1. |
 | The worker does not answer after a start without prompts | Says the worker is not ready and names `npx memindex start`. Exit 1. |
@@ -203,7 +203,7 @@ The command first prints one usage-reporting notice per install, including witho
 | `settings.json` in the Claude config directory | `enabledPlugins["memindex@memindex"]`. With `--disable-auto-memory`: `env.CLAUDE_CODE_DISABLE_AUTO_MEMORY`. With the status line accepted and none set before: `statusLine`. |
 | `settings.json` in the data directory | Provider, model, runtime, server URL and server key. An unreadable file is moved aside and a new file starts. |
 | `.env` in the data directory | `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL` and `ANTHROPIC_AUTH_TOKEN` set to empty (provider `claude`). |
-| `last-install-error.json` in the data directory | Written when a step fails. `doctor` reads it. |
+| `last-install-error.json` in the data directory | Written when a run aborts; cleared after install or repair finishes. `doctor` reads any remaining record. |
 | Files of each integration | See [hooks-and-integrations.md](hooks-and-integrations.md). |
 
 The command also starts the worker process and downloads Bun, uv and the plugin dependencies.
@@ -236,15 +236,21 @@ npx memindex@latest update [--yes]
 
 **Behavior:**
 
-1. Run the `install` flow with the supplied options.
-2. Without a terminal, keep the provider saved in settings. The command uses `claude` only when no provider is saved.
-3. Without a terminal, keep a saved `worker` or `server` runtime, including the existing hosting connection. Use `worker` when no valid runtime is saved.
+1. Refresh the installed plugin with the supplied options, keeping completed setup and optional preferences.
+2. Keep the saved provider unless `--provider` selects another. Legacy installs without a saved provider use `claude`. Ask only for missing provider credentials.
+3. Keep a saved `worker` or `server` runtime, including the hosting connection, unless `--runtime` selects another. Use `worker` when no valid runtime is saved.
+
+`npx memindex@latest update` refreshes the installed plugin while keeping the saved
+provider, model, runtime, hosting endpoint, credentials and optional preferences.
+It asks only for missing provider credentials. Use `--ide` to refresh a specific
+integration; older installs without saved agent selections refresh the shared
+Claude Code plugin by default.
 
 For Codex CLI, updates check hook trust again because a release can change the hooks' fingerprint. Until the changed hooks are trusted, Codex records no memory. See `codex trust-hooks` (5.34).
 
 You SHOULD use `@latest` so that `npx` fetches the newest release instead of a cached copy.
 
-**Output:** The same as `install`.
+**Output:** Task lines and a summary labeled `Update Complete` or `Update Partial`, followed by the worker status. A completed update prints `memindex updated successfully!`.
 
 **Errors:**
 

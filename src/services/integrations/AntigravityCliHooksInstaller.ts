@@ -2,7 +2,7 @@
 import path from 'path';
 import { homedir, tmpdir } from 'os';
 import { existsSync, readFileSync, mkdirSync, mkdtempSync } from 'fs';
-import { writeFileAtomic } from '../../shared/atomic-json.js';
+import { parseJsonWithBom, writeFileAtomic } from '../../shared/atomic-json.js';
 import { execSync, execFileSync } from 'child_process';
 import { logger } from '../../utils/logger.js';
 import {
@@ -123,7 +123,7 @@ export function toSpaceFreePath(filePath: string): string {
   }
   try {
     const shortPath = execSync(
-      `for %~I in ("${filePath}") do @echo %~sI`,
+      `for %I in ("${filePath}") do @echo %~sI`,
       { shell: 'cmd.exe', encoding: 'utf-8', stdio: ['pipe', 'pipe', 'ignore'] },
     ).trim();
     if (shortPath && !shortPath.includes(' ')) return shortPath;
@@ -198,7 +198,7 @@ function readAntigravitySettings(): AntigravitySettingsJson {
 
   const content = readFileSync(GEMINI_SETTINGS_PATH, 'utf-8');
   try {
-    return JSON.parse(content) as AntigravitySettingsJson;
+    return parseJsonWithBom<AntigravitySettingsJson>(content);
   } catch (error) {
     if (error instanceof Error) {
       logger.error('WORKER', 'Corrupt JSON in Antigravity CLI (shared Gemini) settings', { path: GEMINI_SETTINGS_PATH }, error);
@@ -223,7 +223,7 @@ function readAntigravityHooksConfig(): AntigravityHooksConfig {
     return {};
   }
   try {
-    return JSON.parse(content) as AntigravityHooksConfig;
+    return parseJsonWithBom<AntigravityHooksConfig>(content);
   } catch (error) {
     logger.error(
       'WORKER',

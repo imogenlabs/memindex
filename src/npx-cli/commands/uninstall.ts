@@ -1,8 +1,8 @@
 import * as p from '@clack/prompts';
 import { styleText } from 'node:util';
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'fs';
+import { existsSync, readFileSync, readdirSync } from 'fs';
 import { homedir } from 'os';
-import { dirname, join } from 'path';
+import { dirname, join, posix } from 'path';
 import {
   claudeSettingsPath,
   installedPluginsPath,
@@ -12,9 +12,10 @@ import {
   pluginsDirectory,
   writeJsonFileAtomic,
 } from '../utils/paths.js';
+import { writeFileAtomic } from '../../shared/atomic-json.js';
 import { readJsonSafe } from '../../utils/json-utils.js';
 import { SettingsDefaultsManager } from '../../shared/SettingsDefaultsManager.js';
-import { USER_SETTINGS_PATH } from '../../shared/paths.js';
+import { USER_SETTINGS_PATH, resolveDataDir } from '../../shared/paths.js';
 import { updateSettingsDocument } from '../../shared/settings-document.js';
 import { shutdownWorkerAndWait, type ShutdownResult } from '../../services/install/shutdown-helper.js';
 import { getWorkerPort } from '../../shared/worker-utils.js';
@@ -86,8 +87,7 @@ function removeFromInstalledPlugins(): void {
   }
 }
 
-function stripLegacyMemIndexAlias(): void {
-  const home = homedir();
+export function stripLegacyMemIndexAlias(home: string = homedir()): void {
   const candidateFiles = [
     join(home, '.bashrc'),
     join(home, '.zshrc'),
@@ -109,7 +109,9 @@ function stripLegacyMemIndexAlias(): void {
     const filtered = lines.filter((line) => !aliasLineRegex.test(line));
     if (filtered.length === lines.length) continue; 
     try {
-      writeFileSync(filePath, filtered.join('\n'));
+      // The user's own shell rc: a crash mid-write must leave the previous
+      // contents, never a truncated file, so write through the shared helper.
+      writeFileAtomic(filePath, filtered.join('\n'));
       console.error(`Removed legacy memindex alias from ${filePath}`);
     } catch (error: unknown) {
       console.warn(`[uninstall] Could not rewrite ${filePath}:`, error instanceof Error ? error.message : String(error));
@@ -223,6 +225,43 @@ export function uninstallShutdownNotice(result: ShutdownResult): { level: 'info'
     case 'worker-still-running':
       return { level: 'warn', message: `Worker service (PID ${result.blocker.pid}) did not confirm shutdown; continuing uninstall cleanup.` };
   }
+}
+
+/** PowerShell ends a single-quoted string at any of these; doubling one keeps it. */
+const POWERSHELL_SINGLE_QUOTES = /['‘’‚‛]/g;
+
+/**
+ * Where the data directory that uninstall keeps is, and a command that removes
+ * it. The directory honors MEMINDEX_DATA_DIR. Windows shells have no
+ * `rm -rf`: PowerShell reads `-rf` as an unknown parameter and cmd has no `rm`.
+ * Windows gets a PowerShell command with the path in single quotes, where
+ * PowerShell expands nothing. Wrapping it in `powershell -c "…"` would let the
+ * shell it is pasted into expand `$name` or `$(…)` in the path, and a
+ * `…\$archive` directory would then remove its parent. Exported for tests.
+ */
+export function preservedDataDirectoryHint(
+  dataDirectory: string = resolveDataDir(),
+  platform: NodeJS.Platform = process.platform,
+  home: string = homedir(),
+): { location: string; removeCommand: string; shell: 'PowerShell' | 'sh' } {
+  if (platform === 'win32') {
+    const quoted = `'${dataDirectory.replace(POWERSHELL_SINGLE_QUOTES, (quote) => quote + quote)}'`;
+    return { location: dataDirectory, removeCommand: `Remove-Item -LiteralPath ${quoted} -Recurse -Force`, shell: 'PowerShell' };
+  }
+  if (dataDirectory === posix.join(home, '.memindex')) {
+    return { location: '~/.memindex', removeCommand: 'rm -rf ~/.memindex', shell: 'sh' };
+  }
+  // `--` because a relative MEMINDEX_DATA_DIR such as `-memory` would otherwise be read as options.
+  return { location: dataDirectory, removeCommand: `rm -rf -- '${dataDirectory.replaceAll("'", "'\\''")}'`, shell: 'sh' };
+}
+
+export async function removeCursorIntegration(): Promise<number> {
+  const { hasCursorIntegration, uninstallCursorHooks } = await import('../../services/integrations/CursorHooksInstaller.js');
+  if (!hasCursorIntegration('user')) {
+    console.log('  Cursor hooks + MCP not installed; nothing to remove.');
+    return 0;
+  }
+  return uninstallCursorHooks('user');
 }
 
 export async function runUninstallCommand(): Promise<void> {
@@ -366,9 +405,14 @@ export async function runUninstallCommand(): Promise<void> {
       const { uninstallPiExtension } = await import('../../services/integrations/PiInstaller.js');
       return uninstallPiExtension();
     }},
+    { label: 'Cursor hooks + MCP', fn: removeCursorIntegration },
     { label: 'Windsurf hooks', fn: async () => {
       const { uninstallWindsurfHooks } = await import('../../services/integrations/WindsurfHooksInstaller.js');
       return uninstallWindsurfHooks();
+    }},
+    { label: 'Warp MCP server', fn: async () => {
+      const { uninstallWarpMcpIntegration } = await import('../../services/integrations/McpIntegrations.js');
+      return uninstallWarpMcpIntegration();
     }},
     { label: 'OpenCode plugin', fn: async () => {
       const { uninstallOpenCodePlugin } = await import('../../services/integrations/OpenCodeInstaller.js');
@@ -427,10 +471,13 @@ export async function runUninstallCommand(): Promise<void> {
     }
   }
 
+  const dataDirectory = preservedDataDirectoryHint();
   p.note(
     [
-      `Your data directory at ${styleText('cyan', '~/.memindex')} was preserved.`,
-      'To remove it manually: rm -rf ~/.memindex',
+      `Your data directory at ${styleText('cyan', dataDirectory.location)} was preserved.`,
+      dataDirectory.shell === 'PowerShell'
+        ? `To remove it manually, in PowerShell: ${dataDirectory.removeCommand}`
+        : `To remove it manually: ${dataDirectory.removeCommand}`,
     ].join('\n'),
     'Note',
   );

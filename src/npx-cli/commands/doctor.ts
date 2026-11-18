@@ -1,12 +1,13 @@
+import { checkTreeSitterCliLoadable, resolveTreeSitterBinPathFor, TREE_SITTER_CLI_PATH_WORKAROUND } from '../../services/smart-file-read/tree-sitter-bin-path.js';
 import { existsSync, readFileSync } from 'fs';
 import { createRequire } from 'module';
-import { join } from 'path';
+import { isAbsolute, join } from 'path';
 import { styleText } from 'node:util';
 import { IS_WINDOWS, marketplaceDirectory, readPluginVersion } from '../utils/paths.js';
 import { formatHostForUrl, getWorkerHost, getWorkerPort, resolvePluginRoot, type PluginRootResolution } from '../../shared/worker-utils.js';
 import { readWorkerSecret, verifiedWorkerAuth, verifyWorkerIdentity } from '../../shared/worker-auth.js';
 import { getBunVersion, getUvVersion, isInstallCurrent } from '../install/setup-runtime.js';
-import { isTreeSitterCliBinaryUsable, treeSitterCliBinaryPath } from '../../services/smart-file-read/tree-sitter-cli-provision.js';
+import { treeSitterCliBinaryPath } from '../../services/smart-file-read/tree-sitter-cli-provision.js';
 import { USER_SETTINGS_PATH, resolveDataDir } from '../../shared/paths.js';
 import { SettingsDefaultsManager } from '../../shared/SettingsDefaultsManager.js';
 import { usesBuiltInVectorSearch } from '../../services/sync/native-vector/backend.js';
@@ -293,17 +294,26 @@ export function pluginRootCheck(resolution: PluginRootResolution | null): CheckR
   };
 }
 
-export async function treeSitterCliCheck(pluginRoot: string): Promise<CheckResult> {
+export async function treeSitterCliCheck(pluginRoot: string, searchPath: string = process.env.PATH ?? ''): Promise<CheckResult> {
   const name = 'tree-sitter CLI';
-  const binaryPath = treeSitterCliBinaryPath(pluginRoot);
-  return (await isTreeSitterCliBinaryUsable(pluginRoot))
-    ? { name, status: 'ok', detail: binaryPath, required: false }
-    : {
-        name,
-        status: 'warn',
-        detail: `missing or unusable at ${binaryPath} — smart_search/smart_outline disabled; run \`npx memindex repair\``,
-        required: false,
-      };
+  const packageLocalBinPath = treeSitterCliBinaryPath(pluginRoot);
+  const resolvedBinPath = resolveTreeSitterBinPathFor(packageLocalBinPath, searchPath);
+  const check = checkTreeSitterCliLoadable(resolvedBinPath, searchPath);
+  if (check.loadable) {
+    return {
+      name,
+      status: 'ok',
+      detail: isAbsolute(resolvedBinPath) ? resolvedBinPath : `${resolvedBinPath} on PATH`,
+      required: false,
+    };
+  }
+  const problem = check.present ? check.reason : `missing at ${packageLocalBinPath} and not on PATH`;
+  return {
+    name,
+    status: 'warn',
+    detail: `${problem} — smart_search/smart_outline disabled; run \`npx memindex repair\`, or ${TREE_SITTER_CLI_PATH_WORKAROUND}`,
+    required: false,
+  };
 }
 
 export function marketplaceManifestCheck(marketplaceDir: string): CheckResult {

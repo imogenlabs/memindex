@@ -12,11 +12,11 @@ import {
 } from 'node:fs';
 import { lstat, opendir, readFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { executableFingerprint } from '../../shared/executable-fingerprint.js';
 import { killProcessTree } from '../../shared/kill-process-tree.js';
 import { buildSpawnSyncInvocation, lookupWindowsCommand, spawnHidden } from '../../shared/spawn.js';
-import { sanitizeEnv } from '../../supervisor/env-sanitizer.js';
+import { ENV_PROXY_VARS, sanitizeEnv } from '../../supervisor/env-sanitizer.js';
 import { getSupervisor } from '../../supervisor/index.js';
 import { logger } from '../../utils/logger.js';
 import { removeTree, removeTreeAsync } from '../../shared/safe-remove.js';
@@ -208,14 +208,21 @@ function codexTurnError(prefix: string, error: unknown): Error {
 }
 
 function resolveNativeCodexHome(explicitHome?: string): string {
-  const configured = explicitHome?.trim() || process.env.CODEX_HOME?.trim();
-  return configured || join(process.env.HOME?.trim() || homedir(), '.codex');
+  const configured = explicitHome || process.env.CODEX_HOME;
+  return resolve(configured || join(process.env.HOME || homedir(), '.codex'));
 }
 
 export const CODEX_SETUP_REQUIRED_CODE = 'codex_setup_required';
 
 function codexSetupError(message: string): Error {
   return Object.assign(new Error(message), { code: CODEX_SETUP_REQUIRED_CODE });
+}
+
+function hasChatGptAuth(auth: unknown): boolean {
+  if (!isObject(auth)) return false;
+  if (auth.auth_mode != null) return auth.auth_mode === 'chatgpt' || auth.auth_mode === 'chatgptAuthTokens';
+  return isObject(auth.tokens) && [auth.OPENAI_API_KEY, auth.personal_access_token,
+    auth.bedrock_api_key, auth.bedrock_access_keys].every(value => value == null);
 }
 
 export const CODEX_NO_AGENT_MESSAGE_CODE = 'codex_no_agent_message';
@@ -315,7 +322,7 @@ function createPrivateRuntime(nativeCodexHome: string): PrivateRuntime {
     } catch (error) {
       throw codexSetupError(`Cannot read Codex ChatGPT auth: ${error instanceof Error ? error.message : String(error)}`);
     }
-    if (!isObject(auth) || (auth.auth_mode !== 'chatgpt' && auth.auth_mode !== 'chatgptAuthTokens')) {
+    if (!hasChatGptAuth(auth)) {
       throw codexSetupError('memindex requires Codex CLI to be logged in with ChatGPT, not an API key');
     }
 
@@ -337,19 +344,17 @@ function normalizeUsage(usage: JsonObject | null): Omit<CodexAppServerTurnResult
   if (!usage) return {};
 
   const total = isObject(usage.total) ? usage.total : usage;
+  // Codex's input/output totals already include their cache/reasoning
+  // breakdowns. Adding those details again inflates usage and context size.
   const inputTokens = tokenNumber(total.inputTokens ?? total.input_tokens);
-  const cachedInputTokens = tokenNumber(total.cachedInputTokens ?? total.cached_input_tokens) ?? 0;
   const outputTokens = tokenNumber(total.outputTokens ?? total.output_tokens);
-  const reasoningTokens = tokenNumber(total.reasoningOutputTokens ?? total.reasoning_output_tokens) ?? 0;
-  const normalizedInput = inputTokens === undefined ? undefined : inputTokens + cachedInputTokens;
-  const normalizedOutput = outputTokens === undefined ? undefined : outputTokens + reasoningTokens;
-  const tokensUsed = normalizedInput === undefined && normalizedOutput === undefined
+  const tokensUsed = inputTokens === undefined && outputTokens === undefined
     ? undefined
-    : (normalizedInput ?? 0) + (normalizedOutput ?? 0);
+    : (inputTokens ?? 0) + (outputTokens ?? 0);
 
   return {
-    ...(normalizedInput !== undefined ? { inputTokens: normalizedInput } : {}),
-    ...(normalizedOutput !== undefined ? { outputTokens: normalizedOutput } : {}),
+    ...(inputTokens !== undefined ? { inputTokens } : {}),
+    ...(outputTokens !== undefined ? { outputTokens } : {}),
     ...(tokensUsed !== undefined ? { tokensUsed } : {}),
   };
 }
@@ -572,17 +577,23 @@ export class CodexAppServerClient {
   private async waitForTurn(active: ActiveTurn, timeoutMs: number, signal?: AbortSignal): Promise<void> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let removeAbort: (() => void) | undefined;
+    let stoppedError: Error | undefined;
+    let interrupt: Promise<void> | undefined;
+    const stop = (error: Error, reject: (error: Error) => void) => {
+      if (stoppedError) return;
+      stoppedError = error;
+      interrupt = this.interruptOrInvalidate(active);
+      void interrupt.then(() => reject(error), () => reject(error));
+    };
     const timeout = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
-        const error = new Error(`Codex app-server turn timed out after ${timeoutMs}ms`);
-        void this.interruptOrInvalidate(active).finally(() => reject(error));
+        stop(new Error(`Codex app-server turn timed out after ${timeoutMs}ms`), reject);
       }, timeoutMs);
     });
     const aborted = new Promise<never>((_, reject) => {
       if (!signal) return;
       const onAbort = () => {
-        const error = new Error('Codex app-server turn aborted');
-        void this.interruptOrInvalidate(active).finally(() => reject(error));
+        stop(new Error('Codex app-server turn aborted'), reject);
       };
       if (signal.aborted) onAbort();
       else {
@@ -593,6 +604,13 @@ export class CodexAppServerClient {
 
     try {
       await Promise.race([active.completion, timeout, aborted]);
+      // A completion notification may arrive while turn/interrupt is still
+      // awaiting acknowledgement. Once stopped, that answer cannot turn the
+      // cancelled request back into a successful observation.
+      if (stoppedError) {
+        await interrupt;
+        throw stoppedError;
+      }
     } finally {
       if (timer) clearTimeout(timer);
       removeAbort?.();
@@ -900,6 +918,9 @@ export class CodexAppServerClient {
     if (Array.isArray(turn.items)) {
       active.terminalItems += turn.items.length;
       for (const raw of turn.items) {
+        if (isObject(raw) && typeof raw.type === 'string' && FORBIDDEN_ITEM_TYPES.has(raw.type)) {
+          active.protocolError = new Error(`Codex app-server attempted forbidden ${raw.type} capability`);
+        }
         if (isObject(raw) && raw.type === 'agentMessage' && typeof raw.text === 'string') {
           active.agentMessages += 1;
           if (raw.phase === 'final_answer' || active.finalText === null) active.finalText = raw.text;
@@ -962,6 +983,7 @@ export class CodexAppServerClient {
 }
 
 const APP_SERVER_ENV_ALLOWLIST = new Set([
+  ...ENV_PROXY_VARS,
   'APPDATA',
   'CODEX_HOME',
   'HOME',

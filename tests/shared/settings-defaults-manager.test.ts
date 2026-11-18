@@ -1,7 +1,7 @@
 
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
 import { mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, readdirSync, statSync, chmodSync, symlinkSync } from 'fs';
-import { join } from 'path';
+import { dirname, join } from 'path';
 import { homedir, tmpdir } from 'os';
 import { removeTree } from '../../src/shared/safe-remove.js';
 import { SettingsDefaultsManager } from '../../src/shared/SettingsDefaultsManager.js';
@@ -48,6 +48,130 @@ describe('SettingsDefaultsManager', () => {
   });
 
   describe('loadFromFile', () => {
+    describe('pinned Haiku note-taker migration', () => {
+      function migrationWarnings(warnings: string[]): string[] {
+        return warnings.filter((line) => line.includes('Migrated Claude model off the pinned'));
+      }
+
+      it('ships an alias, not a dated id', () => {
+        expect(SettingsDefaultsManager.getAllDefaults().MEMINDEX_MODEL).toBe('haiku');
+        expect(VIEWER_DEFAULT_SETTINGS.MEMINDEX_MODEL).toBe('haiku');
+      });
+
+      it.each(['claude-haiku-4-5-20251001', 'claude-haiku-4-5'])('moves a saved %s to haiku once', (pinned) => {
+        writeFileSync(settingsPath, JSON.stringify({
+          MEMINDEX_PROVIDER: 'claude',
+          MEMINDEX_CLAUDE_AUTH_METHOD: 'subscription',
+          MEMINDEX_MODEL: pinned,
+        }));
+
+        const first = captureWarnings(() => SettingsDefaultsManager.loadFromFile(settingsPath));
+
+        expect(first.value.MEMINDEX_MODEL).toBe('haiku');
+        const parsed = JSON.parse(readFileSync(settingsPath, 'utf-8'));
+        expect(parsed.MEMINDEX_MODEL).toBe('haiku');
+        expect(parsed.MEMINDEX_CLAUDE_AUTH_METHOD).toBe('subscription');
+        const [logLine, ...extra] = migrationWarnings(first.warnings);
+        expect(extra).toEqual([]);
+        expect(logLine).toContain(`${pinned} to haiku`);
+
+        const second = captureWarnings(() => SettingsDefaultsManager.loadFromFile(settingsPath));
+        expect(second.value.MEMINDEX_MODEL).toBe('haiku');
+        expect(migrationWarnings(second.warnings)).toEqual([]);
+      });
+
+      it('keeps a model the user chose', () => {
+        for (const model of ['claude-sonnet-5', 'claude-opus-4-8', 'sonnet', 'claude-haiku-5-5']) {
+          const raw = JSON.stringify({ MEMINDEX_MODEL: model });
+          writeFileSync(settingsPath, raw);
+
+          const { value, warnings } = captureWarnings(() => SettingsDefaultsManager.loadFromFile(settingsPath));
+
+          expect(value.MEMINDEX_MODEL).toBe(model);
+          expect(readFileSync(settingsPath, 'utf-8')).toBe(raw);
+          expect(migrationWarnings(warnings)).toEqual([]);
+        }
+      });
+
+      it('never touches a gateway install, which serves its own model names', () => {
+        const raw = JSON.stringify({
+          MEMINDEX_CLAUDE_AUTH_METHOD: 'gateway',
+          MEMINDEX_MODEL: 'claude-haiku-4-5-20251001',
+        });
+        writeFileSync(settingsPath, raw);
+
+        const { value, warnings } = captureWarnings(() => SettingsDefaultsManager.loadFromFile(settingsPath));
+
+        expect(value.MEMINDEX_MODEL).toBe('claude-haiku-4-5-20251001');
+        expect(readFileSync(settingsPath, 'utf-8')).toBe(raw);
+        expect(migrationWarnings(warnings)).toEqual([]);
+      });
+
+      it('never touches an install whose memindex .env points at a gateway', () => {
+        const raw = JSON.stringify({ MEMINDEX_MODEL: 'claude-haiku-4-5-20251001' });
+        writeFileSync(settingsPath, raw);
+        const envPath = join(dirname(settingsPath), '.env');
+        writeFileSync(envPath, 'ANTHROPIC_BASE_URL=http://127.0.0.1:4000\nANTHROPIC_AUTH_TOKEN=sk-litellm\n');
+        const saved = process.env.MEMINDEX_ENV_FILE;
+        delete process.env.MEMINDEX_ENV_FILE;
+        try {
+          const { value, warnings } = captureWarnings(() => SettingsDefaultsManager.loadFromFile(settingsPath));
+
+          expect(value.MEMINDEX_MODEL).toBe('claude-haiku-4-5-20251001');
+          expect(readFileSync(settingsPath, 'utf-8')).toBe(raw);
+          expect(migrationWarnings(warnings)).toEqual([]);
+        } finally {
+          if (saved !== undefined) process.env.MEMINDEX_ENV_FILE = saved;
+          rmSync(envPath, { force: true });
+        }
+      });
+
+      it('still moves an install whose .env has an empty ANTHROPIC_BASE_URL', () => {
+        writeFileSync(settingsPath, JSON.stringify({ MEMINDEX_MODEL: 'claude-haiku-4-5-20251001' }));
+        const envPath = join(dirname(settingsPath), '.env');
+        writeFileSync(envPath, 'ANTHROPIC_BASE_URL=\nANTHROPIC_API_KEY=sk-ant-test\n');
+        const saved = process.env.MEMINDEX_ENV_FILE;
+        delete process.env.MEMINDEX_ENV_FILE;
+        try {
+          const { value } = captureWarnings(() => SettingsDefaultsManager.loadFromFile(settingsPath));
+
+          expect(value.MEMINDEX_MODEL).toBe('haiku');
+          expect(JSON.parse(readFileSync(settingsPath, 'utf-8')).MEMINDEX_MODEL).toBe('haiku');
+        } finally {
+          if (saved !== undefined) process.env.MEMINDEX_ENV_FILE = saved;
+          rmSync(envPath, { force: true });
+        }
+      });
+
+      it('never touches a gateway .env saved with a BOM', () => {
+        const raw = JSON.stringify({ MEMINDEX_MODEL: 'claude-haiku-4-5-20251001' });
+        writeFileSync(settingsPath, raw);
+        const envPath = join(dirname(settingsPath), '.env');
+        writeFileSync(envPath, '\uFEFFANTHROPIC_BASE_URL=http://127.0.0.1:4000\n');
+        const saved = process.env.MEMINDEX_ENV_FILE;
+        delete process.env.MEMINDEX_ENV_FILE;
+        try {
+          const { value } = captureWarnings(() => SettingsDefaultsManager.loadFromFile(settingsPath));
+
+          expect(value.MEMINDEX_MODEL).toBe('claude-haiku-4-5-20251001');
+          expect(readFileSync(settingsPath, 'utf-8')).toBe(raw);
+        } finally {
+          if (saved !== undefined) process.env.MEMINDEX_ENV_FILE = saved;
+          rmSync(envPath, { force: true });
+        }
+      });
+
+      it('rewrites in memory only when read-only', () => {
+        const raw = JSON.stringify({ MEMINDEX_MODEL: 'claude-haiku-4-5-20251001' });
+        writeFileSync(settingsPath, raw);
+
+        const value = SettingsDefaultsManager.loadFromFile(settingsPath, false, { readOnly: true });
+
+        expect(value.MEMINDEX_MODEL).toBe('haiku');
+        expect(readFileSync(settingsPath, 'utf-8')).toBe(raw);
+      });
+    });
+
     describe('file does not exist', () => {
       it('should create file with defaults when file does not exist', () => {
         expect(existsSync(settingsPath)).toBe(false);
@@ -978,7 +1102,7 @@ describe('SettingsDefaultsManager', () => {
 
   describe('get', () => {
     it('should return default value for key', () => {
-      expect(SettingsDefaultsManager.get('MEMINDEX_MODEL')).toBe('claude-haiku-4-5-20251001');
+      expect(SettingsDefaultsManager.get('MEMINDEX_MODEL')).toBe('haiku');
       const expectedPort = SettingsDefaultsManager.getAllDefaults().MEMINDEX_WORKER_PORT;
       expect(SettingsDefaultsManager.get('MEMINDEX_WORKER_PORT')).toBe(expectedPort);
     });

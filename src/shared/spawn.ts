@@ -6,7 +6,7 @@ import {
   type SpawnSyncOptionsWithStringEncoding,
 } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { dirname, extname, join } from 'node:path';
+import { dirname, extname, join, win32 } from 'node:path';
 
 export type SpawnHiddenOptions = SpawnOptions;
 
@@ -39,10 +39,34 @@ export function isWindowsNativeExecutable(command: string): boolean {
   return WINDOWS_NATIVE_EXTENSIONS.has(extname(command).toLowerCase());
 }
 
-export function lookupWindowsCommandCandidates(command: string): string[] {
+export function windowsWhereExecutablePath(env: NodeJS.ProcessEnv = process.env): string {
+  const systemRoot = env.SystemRoot || env.SYSTEMROOT || env.windir || env.WINDIR || 'C:\\Windows';
+  return join(systemRoot, 'System32', 'where.exe');
+}
+
+/**
+ * True when `candidatePath` sits directly inside `cwd`. On Windows, where.exe
+ * searches the current directory BEFORE PATH, so a `bun.exe` / `codex.exe` /
+ * `dsh.exe` planted in the project a hook runs from would outrank the real
+ * install and execute untrusted code.
+ *
+ * The comparison is flavor-aware and separator-insensitive: a Windows-style
+ * `C:\tools\bun.exe` is parsed with win32 rules even on a POSIX test host
+ * (POSIX dirname would otherwise treat the whole string as a basename and
+ * resolve() would fold it into cwd, which is the bug this filter exists to
+ * prevent). Case-folded: NTFS is case-insensitive. Injectable `cwd` for tests.
+ */
+export function isCurrentDirectoryCandidate(candidatePath: string, cwd: string = process.cwd()): boolean {
+  const looksWindows = /^[a-zA-Z]:[\\/]|\\\\/.test(candidatePath);
+  const dir = looksWindows ? win32.dirname(candidatePath) : dirname(candidatePath);
+  const normalize = (p: string) => p.replace(/[\\/]+/g, '/').replace(/\/+$/, '').toLowerCase();
+  return normalize(dir) === normalize(cwd);
+}
+
+export function lookupWindowsCommandCandidates(command: string, cwd: string = process.cwd()): string[] {
   if (process.platform !== 'win32') return [];
   try {
-    const result = spawnSync('where', [command], {
+    const result = spawnSync(windowsWhereExecutablePath(), [command], {
       encoding: 'utf-8',
       stdio: ['ignore', 'pipe', 'ignore'],
       windowsHide: true,
@@ -52,6 +76,7 @@ export function lookupWindowsCommandCandidates(command: string): string[] {
       .split(/\r?\n/)
       .map(line => line.trim())
       .filter(Boolean)
+      .filter(line => !isCurrentDirectoryCandidate(line, cwd))
       .filter(line => existsSync(line));
   } catch {
     return [];

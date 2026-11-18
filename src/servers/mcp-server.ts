@@ -20,7 +20,7 @@ import { getWorkerPort, workerHttpRequest, resolveWorkerScriptPath } from '../sh
 import { ensureWorkerStarted } from '../services/worker-spawner.js';
 import { searchCodebase, formatSearchResults } from '../services/smart-file-read/search.js';
 import { parseFile, formatFoldedView, unfoldSymbol, formatAvailableSymbols } from '../services/smart-file-read/parser.js';
-import { isTreeSitterCliAvailable } from '../services/smart-file-read/tree-sitter-bin-path.js';
+import { isTreeSitterCliAvailable, treeSitterCliUnavailableMessage } from '../services/smart-file-read/tree-sitter-bin-path.js';
 import { resolveWithinWorkspace } from '../services/smart-file-read/workspace-path.js';
 import { readSourceFile } from '../services/smart-file-read/read-source.js';
 import { existsSync } from 'node:fs';
@@ -469,7 +469,7 @@ function treeSitterUnavailableResult(toolName: string) {
   return {
     content: [{
       type: 'text' as const,
-      text: `${toolName} is unavailable: the tree-sitter program is missing or cannot run on this system. Read the file directly instead.`
+      text: `${toolName} is unavailable: ${treeSitterCliUnavailableMessage() ?? "the tree-sitter program is unavailable"}. Read the file directly instead.`
     }]
   };
 }
@@ -729,12 +729,13 @@ Optional mem_search guided mode provides the same disclosure order with continua
   },
   {
     name: 'get_observations',
-    description: 'Step 3 (worker memory): fetch only observation IDs selected after search and timeline, or from the injected context. Batch small groups; request fewer records if details are shortened. This reads the local worker, not server observation IDs; server runtime uses observation_context. Params: ids (array of observation IDs, required), orderBy, limit, project',
+    description: 'Step 3 (worker memory, at most 100 ids per call): fetch only observation IDs selected after search and timeline, or from the injected context. Batch small groups; request fewer records if details are shortened. This reads the local worker, not server observation IDs; server runtime uses observation_context. Params: ids (array of observation IDs, required), orderBy, limit, project',
     inputSchema: {
       type: 'object',
       properties: {
         ids: {
           type: 'array',
+          maxItems: 100,
           items: { type: 'number' },
           description: 'Array of observation IDs to fetch (required)'
         }

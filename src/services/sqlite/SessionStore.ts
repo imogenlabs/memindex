@@ -4020,29 +4020,31 @@ export class SessionStore {
   }
 
   getOrCreateManualSession(project: string, platformSource = DEFAULT_PLATFORM_SOURCE): string {
-    const memorySessionId = `manual-${project}`;
-    const contentSessionId = `manual-content-${project}`;
+    const normalizedPlatformSource = normalizePlatformSource(platformSource);
+    const baseMemorySessionId = `manual-${project}-${normalizedPlatformSource}`;
+    const contentSessionId = `manual-content-${project}-${normalizedPlatformSource}`;
+
+    // Recover a previously separated scope before testing the legacy base ID.
+    const scoped = this.db.prepare(`SELECT memory_session_id FROM sdk_sessions
+      WHERE content_session_id = ? AND project = ? AND platform_source = ?`)
+      .get(contentSessionId, project, normalizedPlatformSource) as { memory_session_id: string } | undefined;
+    if (scoped) return scoped.memory_session_id;
 
     const existing = this.db.prepare(
-      'SELECT memory_session_id FROM sdk_sessions WHERE memory_session_id = ?'
-    ).get(memorySessionId) as { memory_session_id: string } | undefined;
-
-    if (existing) {
-      if (platformSource && platformSource !== DEFAULT_PLATFORM_SOURCE) {
-        this.db.prepare(
-          'UPDATE sdk_sessions SET platform_source = ? WHERE memory_session_id = ?'
-        ).run(platformSource, memorySessionId);
-      }
-      return memorySessionId;
+      'SELECT memory_session_id, project, platform_source FROM sdk_sessions WHERE memory_session_id = ?'
+    ).get(baseMemorySessionId) as { memory_session_id: string; project: string; platform_source: string } | undefined;
+    if (existing?.project === project && normalizePlatformSource(existing.platform_source) === normalizedPlatformSource) {
+      return existing.memory_session_id;
     }
+    const memorySessionId = existing ? `${baseMemorySessionId}-${randomUUID()}` : baseMemorySessionId;
 
     const now = new Date();
     this.db.prepare(`
       INSERT INTO sdk_sessions (memory_session_id, content_session_id, project, platform_source, started_at, started_at_epoch, status)
       VALUES (?, ?, ?, ?, ?, ?, 'active')
-    `).run(memorySessionId, contentSessionId, project, DEFAULT_PLATFORM_SOURCE, now.toISOString(), now.getTime());
+    `).run(memorySessionId, contentSessionId, project, normalizedPlatformSource, now.toISOString(), now.getTime());
 
-    logger.info('SESSION', 'Created manual session', { memorySessionId, project });
+    logger.info('SESSION', 'Created manual session', { memorySessionId, project, platformSource: normalizedPlatformSource });
 
     return memorySessionId;
   }

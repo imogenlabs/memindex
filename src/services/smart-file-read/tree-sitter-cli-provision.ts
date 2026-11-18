@@ -24,6 +24,8 @@ import { condaPackageUnsupportedReason, treeSitterExecutableFromCondaPackage } f
 const TREE_SITTER_VERSION_TIMEOUT_MS = 10_000;
 const TREE_SITTER_VERSION_OUTPUT = /^tree-sitter \d+\.\d+\.\d+(?:\s|$)/;
 
+export const TREE_SITTER_CLI_CANNOT_RUN = "cannot run on this system";
+
 function treeSitterCliPackageDir(pluginRoot: string): string {
   return join(pluginRoot, "node_modules", "tree-sitter-cli");
 }
@@ -353,8 +355,8 @@ export async function ensureTreeSitterCliBinary(
       // not find an intact-but-unrunnable binary either way.
       return await useGlibcCompatibleBuildOrThrow(stagedProbe, Object.assign(
         new Error(
-          `tree-sitter-cli install completed without creating a working executable ${treeSitterCliBinaryPath(pluginRoot)}`
-          + `${stagedProbe.reason ? `: ${stagedProbe.reason}` : ""}`,
+          `The downloaded tree-sitter ${version} executable matches the pinned SHA-256 but ${TREE_SITTER_CLI_CANNOT_RUN}`
+          + `${stagedProbe.reason ? `: ${stagedProbe.reason}` : ""}; it was not moved to ${treeSitterCliBinaryPath(pluginRoot)}`,
         ),
         installOutput,
       ));

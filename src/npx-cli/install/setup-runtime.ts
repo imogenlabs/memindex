@@ -1,12 +1,12 @@
 import { existsSync, readFileSync, writeFileSync } from 'fs';
-import { execFile, execSync, spawnSync, type SpawnSyncOptionsWithStringEncoding } from 'child_process';
+import { execFile, execSync } from 'child_process';
 import { createRequire } from 'module';
 import { join } from 'path';
-import { homedir } from 'os';
-import { ErrorSeverity } from './error-taxonomy.js';
+import { classifyError, ErrorSeverity } from './error-taxonomy.js';
 import { installerError, type InstallSummary } from './error-reporter.js';
 import { USER_SETTINGS_PATH } from '../../shared/paths.js';
-import { buildSpawnSyncInvocation, lookupWindowsCommand } from '../../shared/spawn.js';
+import { bunCommonPaths, getToolPath, isExecutableFile, spawnVersionProbe } from './tool-path.js';
+export { bunCommonPaths } from './tool-path.js';
 import { IS_WINDOWS } from '../utils/paths.js';
 import { readJsonFileWithBom } from '../../shared/atomic-json.js';
 import { withLegacySettingKeys } from '../../shared/env-compat.js';
@@ -68,24 +68,6 @@ function builtInSearchApplies(): boolean {
   return usesBuiltInVectorSearch(settings);
 }
 
-export function bunCommonPaths(env: NodeJS.ProcessEnv = process.env): string[] {
-  const binName = IS_WINDOWS ? 'bun.exe' : 'bun';
-  const homeRoots = [homedir(), env.USERPROFILE].filter((v): v is string => Boolean(v));
-  const localAppData = IS_WINDOWS && env.LOCALAPPDATA
-    ? [join(env.LOCALAPPDATA, 'bun', binName), join(env.LOCALAPPDATA, 'bun', 'bin', binName)]
-    : [];
-  const systemPaths = IS_WINDOWS
-    ? []
-    : ['/usr/local/bin/bun', '/opt/homebrew/bin/bun', '/home/linuxbrew/.linuxbrew/bin/bun', '/usr/bin/bun', '/snap/bin/bun'];
-  const candidates = [
-    ...(env.BUN_INSTALL ? [join(env.BUN_INSTALL, 'bin', binName)] : []),
-    ...homeRoots.map(root => join(root, '.bun', 'bin', binName)),
-    ...localAppData,
-    ...systemPaths,
-  ];
-  return [...new Set(candidates)];
-}
-
 export function uvCommonPaths(env: NodeJS.ProcessEnv = process.env): string[] {
   const binName = IS_WINDOWS ? 'uv.exe' : 'uv';
   return getUvxBinDirs({ env }).map(dir => join(dir, binName));
@@ -103,28 +85,6 @@ const LEGACY_VERSION_MARKER_RE =
 
 function markerPath(targetDir: string): string {
   return join(targetDir, '.install-version');
-}
-
-function spawnVersionProbe(command: string, args: string[]) {
-  const options: SpawnSyncOptionsWithStringEncoding = {
-    encoding: 'utf-8',
-    stdio: ['pipe', 'pipe', 'pipe'],
-  };
-  const invocation = buildSpawnSyncInvocation(command, args, options);
-  return spawnSync(invocation.command, invocation.args, invocation.options);
-}
-
-function getToolPath(command: string, commonPaths: string[]): string | null {
-  const pathCommand = IS_WINDOWS ? lookupWindowsCommand(command) : command;
-  try {
-    if (pathCommand) {
-      const result = spawnVersionProbe(pathCommand, ['--version']);
-      if (result.status === 0) return pathCommand;
-    }
-  } catch {
-  }
-
-  return commonPaths.find(existsSync) || null;
 }
 
 export function getBunPath(): string | null {
@@ -322,7 +282,7 @@ export async function ensureBun(summary?: InstallSummary): Promise<{ bunPath: st
 
   let bunPath = getBunPath();
   if (!bunPath) {
-    bunPath = bunCommonPaths().find(existsSync) ?? null;
+    bunPath = bunCommonPaths().find(isExecutableFile) ?? null;
   }
   if (!bunPath) {
     installerError(ErrorSeverity.ABORT, {
@@ -382,7 +342,7 @@ export async function ensureUv(
 
   let uvPath = getUvPath();
   if (!uvPath) {
-    uvPath = uvCommonPaths().find(existsSync) ?? null;
+    uvPath = uvCommonPaths().find(isExecutableFile) ?? null;
   }
   if (!uvPath) {
     if (options.allowVectorSearchOptOut && userHasOptedOutOfVectorSearch()) {
@@ -478,15 +438,16 @@ export async function provisionTreeSitterCli(
       : typeof processError.code === 'number'
         ? `exited with code ${processError.code}`
         : err.message;
+    const matchContext = { component: 'tree-sitter-cli-cache', phase: 'dependency-install' };
+    const cause = Object.assign(new Error(`tree-sitter-cli provisioning failed in ${targetDir}: ${failure}`), {
+      code: processError.code,
+      killed: processError.killed,
+    });
     installerError(severity, {
-      component: 'tree-sitter-cli-cache',
-      phase: 'dependency-install',
-      cause: Object.assign(new Error(`tree-sitter-cli provisioning failed in ${targetDir}: ${failure}`), {
-        code: processError.code,
-        killed: processError.killed,
-      }),
+      ...matchContext,
+      cause,
       details: describeExecError(err, true).slice(0, 4000),
-      ...(severity === ErrorSeverity.WARN_CONTINUE
+      ...(severity === ErrorSeverity.WARN_CONTINUE && classifyError(cause, matchContext).id !== 'tree-sitter-cli-cannot-run'
         ? { remediation: 'smart_search and smart_outline stay disabled until the tree-sitter CLI is provisioned: run `npx memindex repair`.' }
         : {}),
     }, summary);

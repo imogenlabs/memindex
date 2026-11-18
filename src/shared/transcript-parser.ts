@@ -217,7 +217,7 @@ const COPILOT_TYPE_TO_ROLE: Record<string, 'user' | 'assistant'> = {
   'assistant.message': 'assistant',
 };
 
-function contentToText(msgContent: unknown): string | null {
+export function contentToText(msgContent: unknown): string | null {
   if (typeof msgContent === 'string') return msgContent;
   if (Array.isArray(msgContent)) {
     return msgContent
