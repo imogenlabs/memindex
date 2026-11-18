@@ -177,6 +177,7 @@ export class SessionRoutes extends BaseRouteHandler {
     }
 
     if (!isObserverEnabled(SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH))) {
+      this.sessionManager.discardUnclaimedWork(sessionDbId);
       logger.debug('SESSION', 'Skipping generator start: note writing is paused (MEMINDEX_OBSERVER_ENABLED=false)', {
         sessionId: sessionDbId,
         source,

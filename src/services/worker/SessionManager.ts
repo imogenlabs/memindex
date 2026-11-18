@@ -1,3 +1,7 @@
+import { CAPTURE_DISABLED_ABORT_REASON } from './session/abort-reason.js';
+import { isObserverEnabled } from '../../shared/note-writer-switches.js';
+import { SettingsDefaultsManager } from '../../shared/SettingsDefaultsManager.js';
+import { USER_SETTINGS_PATH } from '../../shared/paths.js';
 import { DatabaseManager } from './DatabaseManager.js';
 import { logger } from '../../utils/logger.js';
 import { stripMemoryTags } from '../../utils/tag-stripping.js';
@@ -497,7 +501,19 @@ export class SessionManager {
   }
 
   async clearPendingForSession(sessionDbId: number): Promise<number> {
-    return this.buffer.clear(sessionDbId);
+    const session = this.sessions.get(sessionDbId);
+    if (session) {
+      session.abortReason = CAPTURE_DISABLED_ABORT_REASON;
+      session.abortController.abort();
+    }
+    return this.discardBufferedWork(sessionDbId);
+  }
+
+  discardUnclaimedWork(sessionDbId: number): number {
+    const claimed = new Set(this.sessions.get(sessionDbId)?.claimedMessageIds ?? []);
+    const unclaimed = this.buffer.getMessagesByIds(sessionDbId).filter(message => !claimed.has(message._persistentId));
+    if (!this.recordDisposition(sessionDbId, unclaimed, 'done', ['pending', 'sent', 'parked', null])) return 0;
+    return this.buffer.clearUnclaimed(sessionDbId);
   }
 
   discardBufferedWork(sessionDbId: number): number {
@@ -810,6 +826,10 @@ export class SessionManager {
         });
         session.abortReason = PROVIDER_SWITCH_BOUNDARY_ABORT_REASON;
         session.abortController.abort();
+        return;
+      }
+      if (!isObserverEnabled(SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH))) {
+        await this.clearPendingForSession(sessionDbId);
         return;
       }
       session.claimedMessageIds.push(message._persistentId);

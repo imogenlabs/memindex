@@ -1,5 +1,7 @@
 import { DEADLINE_EXCEEDED_CODE } from '../provider-errors.js';
 
+export const CAPTURE_DISABLED_ABORT_REASON = 'capture_disabled';
+
 export type NormalizedAbortReason =
   | 'idle'
   | 'shutdown'
@@ -11,6 +13,7 @@ export type NormalizedAbortReason =
   | 'provider_switch'
   | 'output_retry'
   | 'drift'
+  | typeof CAPTURE_DISABLED_ABORT_REASON
   | typeof DEADLINE_EXCEEDED_CODE
   | 'none';
 
@@ -44,6 +47,7 @@ export function normalizeAbortReason(reason: string | null | undefined): Normali
     case 'provider_switch': return 'provider_switch';
     case 'output_retry': return 'output_retry';
     case 'drift': return 'drift';
+    case CAPTURE_DISABLED_ABORT_REASON: return CAPTURE_DISABLED_ABORT_REASON;
     default: return 'none';
   }
 }

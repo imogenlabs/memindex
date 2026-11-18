@@ -172,6 +172,18 @@ export class SessionMessageBuffer {
     return cleared;
   }
 
+  clearUnclaimed(sessionDbId: number): number {
+    const list = this.buffers.get(sessionDbId) ?? [];
+    const kept = list.filter(message => message.claimed);
+    const removed = list.filter(message => !message.claimed);
+    if (removed.length === 0) return 0;
+    if (removed.some(message => message.message.type === 'summarize')) this.events.get(sessionDbId)?.emit('summary-discarded');
+    if (kept.length) this.buffers.set(sessionDbId, kept);
+    else this.buffers.delete(sessionDbId);
+    this.onMutate?.();
+    return removed.length;
+  }
+
   discardKeepingDedup(sessionDbId: number): number {
     const discarded = this.buffers.get(sessionDbId)?.length ?? 0;
     this.buffers.delete(sessionDbId);
