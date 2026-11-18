@@ -233,7 +233,9 @@ export function redactSensitive(input: string, config: RedactionConfig): Redacti
     const scope = pattern.endMarker ? endOfLastMatch(working, pattern.endMarker) : working.length;
     if (scope === 0) continue;
     pattern.regex.lastIndex = 0;
-    working = working.slice(0, scope).replace(pattern.regex, () => {
+    working = working.slice(0, scope).replace(pattern.regex, (match) => {
+      // A shell variable reference names a credential; it does not contain it.
+      if (pattern.name === 'generic_token' && /^\$[A-Za-z_][A-Za-z0-9_]*$/.test(match)) return match;
       counts[pattern.name] = (counts[pattern.name] ?? 0) + 1;
       return `<redacted type='${pattern.name}'/>`;
     }) + working.slice(scope);
