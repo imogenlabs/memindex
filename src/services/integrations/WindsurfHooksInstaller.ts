@@ -2,11 +2,11 @@ import { isMemIndexSourcePath } from '../../utils/repository-context-guard.js';
 
 import path from 'path';
 import { homedir } from 'os';
-import { existsSync, readFileSync, writeFileSync, unlinkSync, mkdirSync } from 'fs';
+import { existsSync, readFileSync, unlinkSync, mkdirSync } from 'fs';
 import { logger } from '../../utils/logger.js';
 import { getProjectContext } from '../../utils/project-name.js';
 import { formatHostForUrl, getWorkerHost, getWorkerPort } from '../../shared/worker-utils.js';
-import { parseJsonWithBom } from '../../shared/atomic-json.js';
+import { parseJsonWithBom, writeJsonFileAtomic } from '../../shared/atomic-json.js';
 import { verifiedWorkerAuth, WorkerIdentityError } from '../../shared/worker-auth.js';
 import { DATA_DIR } from '../../shared/paths.js';
 import { getBunAbsolutePath as findBunPath, getHookScriptAbsolutePath as findWorkerServicePath } from './install-paths.js';
@@ -62,7 +62,7 @@ export function readWindsurfRegistry(): WindsurfProjectRegistry {
 export function writeWindsurfRegistry(registry: WindsurfProjectRegistry): void {
   const dir = path.dirname(WINDSURF_REGISTRY_FILE);
   mkdirSync(dir, { recursive: true });
-  writeFileSync(WINDSURF_REGISTRY_FILE, JSON.stringify(registry, null, 2));
+  writeJsonFileAtomic(WINDSURF_REGISTRY_FILE, registry);
 }
 
 export function registerWindsurfProject(workspacePath: string): void {
@@ -148,7 +148,7 @@ function mergeAndWriteHooksJson(
   }
 
   mergeWindsurfHooks(existingConfig, bunPath, workerServicePath);
-  writeFileSync(WINDSURF_HOOKS_JSON_PATH, JSON.stringify(existingConfig, null, 2));
+  writeJsonFileAtomic(WINDSURF_HOOKS_JSON_PATH, existingConfig);
 }
 
 export function mergeWindsurfHooks(
@@ -342,7 +342,7 @@ function removeMemIndexHookEntries(): void {
     unlinkSync(WINDSURF_HOOKS_JSON_PATH);
     console.log(`  Removed hooks.json (no hooks remaining)`);
   } else {
-    writeFileSync(WINDSURF_HOOKS_JSON_PATH, JSON.stringify(config, null, 2));
+    writeJsonFileAtomic(WINDSURF_HOOKS_JSON_PATH, config);
     console.log(`  Removed memindex entries from hooks.json (other hooks preserved)`);
   }
 }
