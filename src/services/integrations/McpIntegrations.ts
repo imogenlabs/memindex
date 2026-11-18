@@ -184,6 +184,14 @@ const WARP_CONFIG: McpInstallerConfig = {
   contextPath: path.join(process.cwd(), 'WARP.md'),
 };
 
+/** Remove MemIndex from Warp's global MCP servers. */
+export function uninstallWarpMcpIntegration(): number {
+  const { configPath } = WARP_CONFIG;
+  if (!removeMemIndexServer(configPath, 'mcpServers')) return 1;
+  console.log(`  Removed MemIndex from the Warp MCP servers in: ${configPath}`);
+  return 0;
+}
+
 // Goose reads %APPDATA%\Block\goose\config on Windows and ~/.config/goose elsewhere.
 export function getGooseConfigPath(
   platform: NodeJS.Platform = process.platform,
