@@ -431,6 +431,7 @@ describe('SearchManager platform-scoped Chroma hydration', () => {
       ],
     }, expect.any(Object));
     expect(getSessionSummariesByIds).toHaveBeenCalledWith([session.id], {
+      dateRange: undefined,
       orderBy: 'relevance',
       project: 'search-project',
       projects: ['search-project'],
@@ -489,6 +490,7 @@ describe('SearchManager platform-scoped Chroma hydration', () => {
     });
 
     expect(getUserPromptsByIds).toHaveBeenCalledWith([prompt.id], {
+      dateRange: undefined,
       orderBy: 'relevance',
       project: 'search-project',
       projects: ['search-project'],
@@ -825,7 +827,7 @@ describe('SearchManager platform-scoped Chroma hydration', () => {
         { doc_type: 'observation' },
         { $or: [{ project: spellings }, { merged_into_project: spellings }] },
       ],
-    });
+    }, expect.any(Object));
   });
 
   it('searches every project of a checkout and hydrates with the same keys', async () => {
@@ -899,7 +901,7 @@ describe('SearchManager platform-scoped Chroma hydration', () => {
         { doc_type: 'observation' },
         { $or: [{ project: keys }, { merged_into_project: keys }] },
       ],
-    });
+    }, expect.any(Object));
     expect(getObservationsByIds).toHaveBeenCalledWith([observation.id], expect.objectContaining({
       projects: ['api', 'acme/api', 'old-folder'],
     }));

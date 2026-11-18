@@ -919,43 +919,27 @@ export class SearchManager {
   async searchObservations(args: any): Promise<any> {
     const normalized = this.normalizeParams(args);
     const { query, branch, ...options } = normalized;
+    const limit = options.limit || 20;
     let results: ObservationSearchResult[] = [];
-    const semanticWork = { budgetReached: false };
+    const useUnifiedSemantic = !!query && !!this.chromaSync;
     const rankByCurrentBranch = typeof branch === 'string' && branch !== '' && !options.orderBy && workerBranchMemoryEnabled();
-    const page = { offset: Number(options.offset ?? 0) || 0, limit: Number(options.limit ?? SEARCH_CONSTANTS.DEFAULT_LIMIT) || SEARCH_CONSTANTS.DEFAULT_LIMIT };
-    if (rankByCurrentBranch) {
+    const page = { offset: Number(options.offset ?? 0) || 0, limit: Number(limit) };
+    if (rankByCurrentBranch && !useUnifiedSemantic) {
       options.offset = 0;
       options.limit = Math.max(page.offset + page.limit, BRANCH_RANK_POOL);
     }
 
-    if (this.chromaSync) {
-      logger.debug('SEARCH', 'Using hybrid semantic search (Chroma + SQLite)', {});
+    if (useUnifiedSemantic) {
+      const retrieved = await this.search({
+        ...options, branch, query, type: 'observations', obs_type: options.type,
+        format: 'json', limit,
+      });
+      results = retrieved.observations;
+    } else {
       try {
-        const limit = options.limit || 20;
-        results = await this.hybridSemanticHydrate(query, 'observation', options.project, options.platformSource, (ids, readKeys) =>
-          this.sessionStore.getObservationsByIds(ids, { ...options, orderBy: 'relevance', limit, projects: readKeys }),
-          options.projects,
-          options.dateRange,
-          options.type || options.concepts || options.files || options.dateRange ? limit : undefined,
-          semanticWork
-        );
-      } catch (chromaError) {
-        const errorObject = chromaError instanceof Error ? chromaError : new Error(String(chromaError));
-        logger.error('WORKER', 'Chroma search failed for observations, falling back to FTS', {}, errorObject);
-      }
-    }
-
-    if (results.length === 0 || semanticWork.budgetReached) {
-      try {
-        const ftsResults = this.sessionSearch.searchObservations(query, options);
-        if (ftsResults.length > 0) {
-          const seen = new Set(results.map(row => row.id));
-          results = [...results, ...ftsResults.filter(row => {
-            if (seen.has(row.id)) return false;
-            seen.add(row.id);
-            return true;
-          })].slice(0, options.limit || 20);
-        }
+        results = this.contextReader
+          ? await this.contextReader.searchObservations(query, { ...options, limit: options.limit || limit })
+          : this.sessionSearch.searchObservations(query, { ...options, limit: options.limit || limit });
       } catch (ftsError) {
         logger.warn('SEARCH', 'FTS fallback failed for observations', {}, ftsError instanceof Error ? ftsError : undefined);
       }
@@ -970,7 +954,7 @@ export class SearchManager {
       };
     }
 
-    if (rankByCurrentBranch) {
+    if (rankByCurrentBranch && !useUnifiedSemantic) {
       results = rankObservationsForBranch(this.sessionStore.db, results, branch, projectReadKeysFor(this.sessionStore, options.project, options.projects))
         .slice(page.offset, page.offset + page.limit);
     }
