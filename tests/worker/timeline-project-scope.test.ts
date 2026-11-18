@@ -141,7 +141,7 @@ describe('Smart search project scope across index, timeline, and selected detail
     });
     expect(result.isError).not.toBe(true);
     const body = text(result);
-    expect(ids(body)).toEqual([parentAnchor, anchor, partialAdopted]);
+    expect(ids(body)).toEqual([1, parentAnchor, anchor, partialAdopted]);
     expect(body).toContain('Allowed merged prompt');
     expect(body).not.toContain('Unadopted private prompt');
     expect(body).not.toContain('Unrelated private prompt');

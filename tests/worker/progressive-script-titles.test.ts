@@ -55,14 +55,14 @@ describe('Dumb search title evidence in unsegmented scripts', () => {
       await new Promise<void>(resolve => server.once('listening', resolve));
       try {
         const port = (server.address() as { port: number }).port;
-        const response = await fetch(`http://127.0.0.1:${port}/api/dumb-search`, {
+        const response = await fetch(`http://127.0.0.1:${port}/api/mem-search`, {
           method: 'POST', headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ query, project, limit: 1, maxDetails: 1, depthBefore: 0, depthAfter: 0 }),
+          body: JSON.stringify({ mode: 'auto', query, project, limit: 1, maxDetails: 1, depthBefore: 0, depthAfter: 0 }),
         });
         expect(response.status).toBe(200);
         const result = await response.json() as { content: Array<{ type: string; text: string }> };
         const text = result.content[0].text;
-        expect(text).toStartWith('dumb-search — selected details');
+        expect(text).toStartWith('mem-search step 3 of 3 — selected details');
         expect(text).toContain(`### [${expectedId}]`);
         expect(text).toContain(evidence);
         expect(text).not.toContain('DECOY_BODY');
@@ -87,8 +87,8 @@ describe('Dumb search title evidence in unsegmented scripts', () => {
         type: 'decision', title, subtitle: null, narrative: `${query} is a different outcome.`,
         facts: [], concepts: [], files_read: [], files_modified: [],
       }, 1);
-      const result = progressiveSearchToolResult(await new ProgressiveMemorySearch(manager, store).run({ query, project: 'prefix-fixture', depthBefore: 0, depthAfter: 0 }));
-      expect(result.content[0].text).toStartWith('dumb-search — index');
+      const result = progressiveSearchToolResult(await new ProgressiveMemorySearch(manager, store).run({ mode: 'auto', query, project: 'prefix-fixture', depthBefore: 0, depthAfter: 0 }));
+      expect(result.content[0].text).toStartWith('mem-search step 1 of 3 — index');
       expect(result.content[0].text).not.toContain('is a different outcome.');
     } finally { db.close(); }
   });

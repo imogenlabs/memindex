@@ -16,8 +16,8 @@ const observation = {
   files_modified: '[]',
   prompt_number: 1,
   discovery_tokens: 0,
-  created_at: '2025-01-01T00:00:00.000Z',
-  created_at_epoch: 1735689600000,
+  created_at: new Date().toISOString(),
+  created_at_epoch: Date.now(),
 };
 
 describe('SearchOrchestrator Chroma zero fallback', () => {

@@ -42,7 +42,7 @@ describe('quoted legacy list values in selected memory details', () => {
   it('keeps the same evidence through the complete dumb-search selection path', async () => {
     const manager = new SearchManager(new SessionSearch(store.db), store, null,
       new FormattingService(), new TimelineService());
-    const result = await new ProgressiveMemorySearch(manager, store).run({ query: 'deployment', project,
+    const result = await new ProgressiveMemorySearch(manager, store).run({ mode: 'auto', query: 'deployment', project,
       limit: 1, maxDetails: 1, depthBefore: 0, depthAfter: 0 });
     expect(result.step).toBe(3);
     expect(result.observations.map(row => row.id)).toEqual([String(id)]);

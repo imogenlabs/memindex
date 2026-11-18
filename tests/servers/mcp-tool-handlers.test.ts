@@ -576,7 +576,7 @@ describe('smart_search, smart_outline and smart_unfold', () => {
   });
   nativeTest('smart_unfold shows one symbol, lists the others when the name is wrong, and stays inside the workspace', async () => {
     const unfolded = await call('smart_unfold', { file_path: 'src/servers/checkout-search-scope.ts', symbol_name: 'withCheckoutProjects' });
-    expect(unfolded.text).toContain("return { ...args, projects: checkout.allProjects.join(',') };");
+    expect(unfolded.text).toContain("return { ...args, projects: checkout.allProjects };");
     expect((await call('smart_unfold', { file_path: 'src/servers/checkout-search-scope.ts', symbol_name: 'nothingHere' })).text)
       .toBe('Symbol "nothingHere" not found in src/servers/checkout-search-scope.ts.\n\nAvailable symbols:\n  - withCheckoutProjects (function)');
     const outside = await call('smart_unfold', { file_path: '/etc/hosts', symbol_name: 'x' });
