@@ -11,9 +11,9 @@ describe('ServerV1PostgresRoutes content session linkage', () => {
       async query(text: string, values?: unknown[]) {
         calls.push({ text, values });
         const key = JSON.stringify(values);
-        const rowsByKey = new Map<string, Array<{ id: string }>>([
-          [JSON.stringify(['shared-content', 'project-1', 'team-1', true, 'cursor']), [{ id: 'cursor-session' }]],
-          [JSON.stringify(['shared-content', 'project-1', 'team-1', true, 'codex']), [{ id: 'codex-session' }]],
+        const rowsByKey = new Map([
+          [JSON.stringify(['team-1', 'project-1', false, null, 'shared-content', true, 'cursor']), [{ id: 'cursor-session', project_id: 'project-1' }]],
+          [JSON.stringify(['team-1', 'project-1', false, null, 'shared-content', true, 'codex']), [{ id: 'codex-session', project_id: 'project-1' }]],
         ]);
         return {
           command: 'SELECT',
@@ -40,6 +40,7 @@ describe('ServerV1PostgresRoutes content session linkage', () => {
         inputs: CreatePostgresAgentEventInput[],
         rawBodies: unknown[],
         teamId: string,
+        allowProjectRouting: boolean,
       ): Promise<void>;
     }).applyContentSessionLinks(
       inputs,
@@ -50,6 +51,7 @@ describe('ServerV1PostgresRoutes content session linkage', () => {
         { platformSource: 'cursor' },
       ],
       'team-1',
+      false,
     );
 
     expect(inputs.map(input => input.serverSessionId ?? null)).toEqual([
@@ -60,10 +62,11 @@ describe('ServerV1PostgresRoutes content session linkage', () => {
     ]);
     expect(calls).toHaveLength(3);
     expect(calls.map(call => call.values)).toEqual([
-      ['shared-content', 'project-1', 'team-1', true, 'cursor'],
-      ['shared-content', 'project-1', 'team-1', true, 'codex'],
-      ['missing-content', 'project-1', 'team-1', true, 'cursor'],
+      ['team-1', 'project-1', false, null, 'shared-content', true, 'cursor'],
+      ['team-1', 'project-1', false, null, 'shared-content', true, 'codex'],
+      ['team-1', 'project-1', false, null, 'missing-content', true, 'cursor'],
     ]);
+    expect(inputs.map(input => input.projectId)).toEqual(Array(4).fill('project-1'));
   });
 
   it('distinguishes omitted platformSource from explicit null for contentSessionId lookup', async () => {
@@ -72,9 +75,9 @@ describe('ServerV1PostgresRoutes content session linkage', () => {
       async query(_text: string, values?: unknown[]) {
         calls.push({ values });
         const key = JSON.stringify(values);
-        const rowsByKey = new Map<string, Array<{ id: string }>>([
-          [JSON.stringify(['shared-content', 'project-1', 'team-1', true, null]), [{ id: 'legacy-session' }]],
-          [JSON.stringify(['shared-content', 'project-1', 'team-1', false, null]), [{ id: 'latest-any-platform-session' }]],
+        const rowsByKey = new Map([
+          [JSON.stringify(['team-1', 'project-1', false, null, 'shared-content', true, null]), [{ id: 'legacy-session', project_id: 'project-1' }]],
+          [JSON.stringify(['team-1', 'project-1', false, null, 'shared-content', false, null]), [{ id: 'latest-any-platform-session', project_id: 'project-1' }]],
         ]);
         return {
           command: 'SELECT',
@@ -99,6 +102,7 @@ describe('ServerV1PostgresRoutes content session linkage', () => {
         inputs: CreatePostgresAgentEventInput[],
         rawBodies: unknown[],
         teamId: string,
+        allowProjectRouting: boolean,
       ): Promise<void>;
     }).applyContentSessionLinks(
       inputs,
@@ -107,6 +111,7 @@ describe('ServerV1PostgresRoutes content session linkage', () => {
         {},
       ],
       'team-1',
+      false,
     );
 
     expect(inputs.map(input => input.serverSessionId ?? null)).toEqual([
@@ -114,8 +119,8 @@ describe('ServerV1PostgresRoutes content session linkage', () => {
       'latest-any-platform-session',
     ]);
     expect(calls.map(call => call.values)).toEqual([
-      ['shared-content', 'project-1', 'team-1', true, null],
-      ['shared-content', 'project-1', 'team-1', false, null],
+      ['team-1', 'project-1', false, null, 'shared-content', true, null],
+      ['team-1', 'project-1', false, null, 'shared-content', false, null],
     ]);
   });
 
@@ -130,11 +135,12 @@ describe('ServerV1PostgresRoutes content session linkage', () => {
           contentSessionId: string | null;
           projectId: string;
           teamId: string;
+          allowProjectRouting: boolean;
           platformSource?: string | null;
-        }): Promise<string | null>;
+        }): Promise<{ id: string; projectId: string; project: string | null } | null>;
       };
 
-    const okPool = (rows: Array<{ id: string }>) => {
+    const okPool = (rows: Array<{ id: string; project_id: string; project: string | null }>) => {
       const calls: unknown[][] = [];
       return {
         pool: {
@@ -147,27 +153,30 @@ describe('ServerV1PostgresRoutes content session linkage', () => {
       };
     };
 
-    it('prefers an explicit serverSessionId and does not query', async () => {
-      const { pool, calls } = okPool([{ id: 'should-not-be-used' }]);
+    it('prefers an explicit serverSessionId after validating its scope', async () => {
+      const { pool, calls } = okPool([{ id: 'explicit-session', project_id: 'project-1', project: 'this-repo' }]);
       const linked = await routesWith(pool).resolveMemorySessionLink({
         serverSessionId: 'explicit-session',
         contentSessionId: 'content-1',
         projectId: 'project-1',
         teamId: 'team-1',
+        allowProjectRouting: false,
       });
-      expect(linked).toBe('explicit-session');
-      expect(calls).toHaveLength(0);
+      expect(linked).toEqual({ id: 'explicit-session', projectId: 'project-1', project: 'this-repo' });
+      expect(calls).toEqual([['team-1', 'project-1', false, 'explicit-session', 'content-1', false, null]]);
     });
 
     it('resolves contentSessionId when serverSessionId is absent', async () => {
-      const { pool } = okPool([{ id: 'resolved-session' }]);
+      const { pool, calls } = okPool([{ id: 'resolved-session', project_id: 'project-1', project: null }]);
       const linked = await routesWith(pool).resolveMemorySessionLink({
         serverSessionId: null,
         contentSessionId: 'content-1',
         projectId: 'project-1',
         teamId: 'team-1',
+        allowProjectRouting: false,
       });
-      expect(linked).toBe('resolved-session');
+      expect(linked).toEqual({ id: 'resolved-session', projectId: 'project-1', project: null });
+      expect(calls).toEqual([['team-1', 'project-1', false, null, 'content-1', false, null]]);
     });
 
     it('stores unlinked when neither id is supplied', async () => {
@@ -177,6 +186,7 @@ describe('ServerV1PostgresRoutes content session linkage', () => {
         contentSessionId: null,
         projectId: 'project-1',
         teamId: 'team-1',
+        allowProjectRouting: false,
       });
       expect(linked).toBeNull();
       expect(calls).toHaveLength(0);
@@ -188,7 +198,7 @@ describe('ServerV1PostgresRoutes content session linkage', () => {
       const pool = {
         async query(_text: string, values?: unknown[]) {
           calls.push(values ?? []);
-          return { command: 'SELECT', rowCount: 1, oid: 0, fields: [], rows: [{ id: 'scoped-session' }] };
+          return { command: 'SELECT', rowCount: 1, oid: 0, fields: [], rows: [{ id: 'scoped-session', project_id: 'project-1', project: null }] };
         },
       };
       const linked = await routesWith(pool).resolveMemorySessionLink({
@@ -196,10 +206,11 @@ describe('ServerV1PostgresRoutes content session linkage', () => {
         contentSessionId: 'shared-content',
         projectId: 'project-1',
         teamId: 'team-1',
+        allowProjectRouting: false,
         platformSource: 'cursor',
       });
-      expect(linked).toBe('scoped-session');
-      expect(calls[0]).toContain('cursor');
+      expect(linked).toEqual({ id: 'scoped-session', projectId: 'project-1', project: null });
+      expect(calls).toEqual([['team-1', 'project-1', false, null, 'shared-content', true, 'cursor']]);
     });
 
     it('distinguishes an omitted platformSource from an explicit null', async () => {
@@ -212,10 +223,10 @@ describe('ServerV1PostgresRoutes content session linkage', () => {
       };
       const routes = routesWith(pool);
       await routes.resolveMemorySessionLink({
-        serverSessionId: null, contentSessionId: 'c', projectId: 'p', teamId: 't',
+        serverSessionId: null, contentSessionId: 'c', projectId: 'p', teamId: 't', allowProjectRouting: false,
       });
       await routes.resolveMemorySessionLink({
-        serverSessionId: null, contentSessionId: 'c', projectId: 'p', teamId: 't', platformSource: null,
+        serverSessionId: null, contentSessionId: 'c', projectId: 'p', teamId: 't', allowProjectRouting: false, platformSource: null,
       });
       expect(seen).toHaveLength(2);
       expect(JSON.stringify(seen[0])).not.toBe(JSON.stringify(seen[1]));
@@ -232,6 +243,7 @@ describe('ServerV1PostgresRoutes content session linkage', () => {
         contentSessionId: 'content-1',
         projectId: 'project-1',
         teamId: 'team-1',
+        allowProjectRouting: false,
       });
       expect(linked).toBeNull();
     });
