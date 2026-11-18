@@ -888,6 +888,40 @@ describe('SyncApply', () => {
     expect(native.memory_session_id).toBeNull();
   });
 
+  it('repairs a platform-less prompt link through its live memory parent beside another platform tombstone', () => {
+    const contentSessionId = 'shared-deleted-content';
+    db.prepare(`INSERT INTO deleted_sessions
+      (content_session_id, platform_source, memory_session_id, project, deleted_at_epoch, reason)
+      VALUES (?, 'claude', 'deleted-claude-memory', 'deleted-project', ?, 'user')`)
+      .run(contentSessionId, FIXED_NOW);
+    const codexSessionId = Number(db.prepare(`INSERT INTO sdk_sessions
+      (content_session_id, memory_session_id, project, platform_source, started_at, started_at_epoch, status)
+      VALUES (?, 'live-codex-memory', 'codex-project', 'codex', ?, ?, 'active')`)
+      .run(contentSessionId, ISO, REMOTE_EPOCH).lastInsertRowid);
+    db.prepare(`INSERT INTO user_prompts
+      (content_session_id, session_db_id, prompt_number, prompt_text, created_at, created_at_epoch,
+       origin_device_id, origin_local_id, sync_rev)
+      VALUES (?, NULL, 1, 'retained Codex prompt', ?, ?, ?, '31', '1')`)
+      .run(contentSessionId, ISO, REMOTE_EPOCH, REMOTE);
+
+    const result = makeApply().applyOps([op(1, 'mutation', 'repair-live-codex', {
+      op: 'set_prompt_session',
+      target: { origin_device_id: REMOTE, origin_local_id: '31' },
+      // Legacy repairs can omit platform_source. The existing memory parent
+      // resolves it before the content id is checked against tombstones.
+      fields: { memory_session_id: 'live-codex-memory', project: 'codex-project', content_session_id: contentSessionId },
+    }, { rev: 2 })]);
+
+    expect(result).toMatchObject({ applied: 1, skippedStale: 0 });
+    expect(db.prepare(`SELECT session_db_id, sync_rev FROM user_prompts
+      WHERE origin_device_id = ? AND origin_local_id = '31'`).get(REMOTE))
+      .toEqual({ session_db_id: codexSessionId, sync_rev: '2' });
+    expect(db.prepare('SELECT platform_source FROM sdk_sessions WHERE content_session_id = ?')
+      .all(contentSessionId)).toEqual([{ platform_source: 'codex' }]);
+    expect(db.prepare('SELECT platform_source FROM deleted_sessions WHERE content_session_id = ?')
+      .all(contentSessionId)).toEqual([{ platform_source: 'claude' }]);
+  });
+
   it('mutations from another device apply to NATIVE rows via the self-origin identity', () => {
     // A native prompt (origin columns NULL — NULL = this device).
     db.prepare(`

@@ -222,6 +222,9 @@ export async function ingestObservation(payload: ObservationPayload, handoff: In
     promptNumber = store.getPromptNumberFromUserPrompts(payload.contentSessionId, sessionDbId, payload.enqueuedAtEpochMs);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
+    if (message === 'session_deleted') {
+      return { ok: true, status: 'skipped', reason: 'session_deleted' };
+    }
     logger.error('INGEST', 'Observation session resolution failed', {
       contentSessionId: payload.contentSessionId,
       toolName: payload.toolName,
@@ -241,6 +244,9 @@ export async function ingestObservation(payload: ObservationPayload, handoff: In
     return { ok: true, status: 'skipped', reason: 'private' };
   }
 
+  if (store.isSessionDeleted(payload.contentSessionId, platformSource)) {
+    return { ok: true, status: 'skipped', reason: 'session_deleted' };
+  }
   const cleanedToolInput = payload.toolInput !== undefined
     ? stripMemoryTags(JSON.stringify(payload.toolInput))
     : '{}';
@@ -267,6 +273,11 @@ export async function ingestObservation(payload: ObservationPayload, handoff: In
         orSessionId: typeof payload.orSessionId === 'string' ? payload.orSessionId : null,
       });
     } catch (error) {
+      // A concurrent SQLite connection can delete the session after the
+      // post-capture check. The write trigger closes that final DB race.
+      if (error instanceof Error && error.message === 'session_deleted') {
+        return { ok: true, status: 'skipped', reason: 'session_deleted' };
+      }
       logger.warn('INGEST', 'tool_uses backup write failed (observation still queued)', {
         sessionId: sessionDbId,
         toolName: payload.toolName,
@@ -277,6 +288,19 @@ export async function ingestObservation(payload: ObservationPayload, handoff: In
 
   if (isExplicitMemoryWrite(payload.toolName)) {
     return { ok: true, status: 'skipped', reason: 'explicit_memory_write' };
+  }
+
+  if (payload.toolUseId) {
+    try {
+      if (store.hasCommittedToolUse(platformSource, payload.contentSessionId, payload.toolUseId)) {
+        return { ok: true, status: 'skipped', reason: 'already_processed' };
+      }
+    } catch (error) {
+      logger.error('INGEST', 'Committed tool-use lookup failed; observation skipped, not queued', {
+        sessionId: sessionDbId, toolName: payload.toolName,
+      }, error instanceof Error ? error : new Error(String(error)));
+      return { ok: true, status: 'skipped', reason: 'committed_lookup_failed' };
+    }
   }
 
   sessionManager.queueObservation(sessionDbId, {
@@ -342,6 +366,7 @@ export async function ingestSummarize(
 
   const store = dbManager.getSessionStore();
 
+  if (store.isSessionDeleted(contentSessionId, platformSource)) return { status: 'skipped', reason: 'session_deleted' };
   const sessionDbId = store.findSessionDbIdByContentSessionId(contentSessionId, platformSource);
   if (sessionDbId === null) {
     return { status: 'unknown_session' };
@@ -402,6 +427,9 @@ export async function ingestSessionEnd(
   handoff: IngestHandoff = {},
 ): Promise<SessionIngestOutcome> {
   const store = deps.dbManager.getSessionStore();
+  if (store.isSessionDeleted(payload.contentSessionId, payload.platformSource)) {
+    return { status: 'skipped', reason: 'session_deleted' };
+  }
   const sessionDbId = store.findSessionDbIdByContentSessionId(payload.contentSessionId, payload.platformSource);
   if (sessionDbId === null) {
     return { status: 'unknown_session' };

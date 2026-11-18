@@ -519,71 +519,71 @@ export class DataRoutes extends BaseRouteHandler {
     const platformSource = normalizePlatformSource(rawPlatformSource);
 
     const store = this.dbManager.getSessionStore();
-    const sessionRow = store.db.prepare(`
-      SELECT id, memory_session_id, project
-      FROM sdk_sessions
-      WHERE content_session_id = ? AND COALESCE(platform_source, 'claude') = ?
-    `).get(contentSessionId, platformSource) as { id: number; memory_session_id: string | null; project: string } | undefined;
+    const deleted = store.db.transaction(() => {
+      const sessionRow = store.db.prepare(`
+        SELECT id, memory_session_id, project
+        FROM sdk_sessions
+        WHERE content_session_id = ? AND COALESCE(platform_source, 'claude') = ?
+      `).get(contentSessionId, platformSource) as { id: number; memory_session_id: string | null; project: string } | undefined;
 
-    if (!sessionRow) {
-      this.notFound(res, `Session ${platformSource}/${contentSessionId} not found`);
-      return;
-    }
-
-    if (this.sessionManager.getSession(sessionRow.id)) {
-      res.status(409).json({ error: 'session is still active; delete it after it ends' });
-      return;
-    }
-
-    // Rows synced from another device belong to that device: the FK cascade
-    // would drop them here without a tombstone. Refuse instead.
-    const remoteChildren = store.db.prepare(`
-      SELECT
-        (SELECT COUNT(*) FROM observations WHERE memory_session_id = ? AND origin_device_id IS NOT NULL)
-        + (SELECT COUNT(*) FROM session_summaries WHERE memory_session_id = ? AND origin_device_id IS NOT NULL)
-        + (SELECT COUNT(*) FROM user_prompts WHERE session_db_id = ? AND origin_device_id IS NOT NULL) AS n
-    `).get(sessionRow.memory_session_id, sessionRow.memory_session_id, sessionRow.id) as { n: number };
-    if (remoteChildren.n > 0) {
-      res.status(409).json({
-        error: 'session holds memories synced from another device; delete those on that device first',
-        remoteItemCount: remoteChildren.n,
-      });
-      return;
-    }
-
-    type ChildRow = { kind: ContentKind; table: 'observations' | 'session_summaries' | 'user_prompts'; id: string };
-    const childRows: ChildRow[] = [];
-
-    if (sessionRow.memory_session_id) {
-      const observations = store.db.prepare(
-        `SELECT CAST(id AS TEXT) AS id FROM observations WHERE memory_session_id = ? AND origin_device_id IS NULL`
-      ).all(sessionRow.memory_session_id) as Array<{ id: string }>;
-      childRows.push(...observations.map(row => ({ kind: 'observation' as ContentKind, table: 'observations' as const, id: row.id })));
-
-      const summaries = store.db.prepare(
-        `SELECT CAST(id AS TEXT) AS id FROM session_summaries WHERE memory_session_id = ? AND origin_device_id IS NULL`
-      ).all(sessionRow.memory_session_id) as Array<{ id: string }>;
-      childRows.push(...summaries.map(row => ({ kind: 'summary' as ContentKind, table: 'session_summaries' as const, id: row.id })));
-    }
-
-    const prompts = store.db.prepare(
-      `SELECT CAST(id AS TEXT) AS id FROM user_prompts WHERE session_db_id = ? AND origin_device_id IS NULL`
-    ).all(sessionRow.id) as Array<{ id: string }>;
-    childRows.push(...prompts.map(row => ({ kind: 'prompt' as ContentKind, table: 'user_prompts' as const, id: row.id })));
-
-    const cloudSync = this.dbManager.getCloudSync();
-
-    // Pre-flight: validate every row can be safely deleted BEFORE mutating any of them.
-    for (const row of childRows) {
-      const check = this.assertRowDeletable(cloudSync, store, row.kind, row.id);
-      if (!check.ok) {
-        res.status(check.status).json({ error: check.error });
+      if (!sessionRow) {
+        this.notFound(res, `Session ${platformSource}/${contentSessionId} not found`);
         return;
       }
-    }
 
-    const deletedCounts = { observations: 0, summaries: 0, prompts: 0, toolUses: 0 };
-    store.db.transaction(() => {
+      if (this.sessionManager.getSession(sessionRow.id)) {
+        res.status(409).json({ error: 'session is still active; delete it after it ends' });
+        return;
+      }
+
+      // Rows synced from another device belong to that device: the FK cascade
+      // would drop them here without a tombstone. Refuse instead.
+      const remoteChildren = store.db.prepare(`
+        SELECT
+          (SELECT COUNT(*) FROM observations WHERE memory_session_id = ? AND origin_device_id IS NOT NULL)
+          + (SELECT COUNT(*) FROM session_summaries WHERE memory_session_id = ? AND origin_device_id IS NOT NULL)
+          + (SELECT COUNT(*) FROM user_prompts WHERE session_db_id = ? AND origin_device_id IS NOT NULL) AS n
+      `).get(sessionRow.memory_session_id, sessionRow.memory_session_id, sessionRow.id) as { n: number };
+      if (remoteChildren.n > 0) {
+        res.status(409).json({
+          error: 'session holds memories synced from another device; delete those on that device first',
+          remoteItemCount: remoteChildren.n,
+        });
+        return;
+      }
+
+      type ChildRow = { kind: ContentKind; table: 'observations' | 'session_summaries' | 'user_prompts'; id: string };
+      const childRows: ChildRow[] = [];
+
+      if (sessionRow.memory_session_id) {
+        const observations = store.db.prepare(
+          `SELECT CAST(id AS TEXT) AS id FROM observations WHERE memory_session_id = ? AND origin_device_id IS NULL`
+        ).all(sessionRow.memory_session_id) as Array<{ id: string }>;
+        childRows.push(...observations.map(row => ({ kind: 'observation' as ContentKind, table: 'observations' as const, id: row.id })));
+
+        const summaries = store.db.prepare(
+          `SELECT CAST(id AS TEXT) AS id FROM session_summaries WHERE memory_session_id = ? AND origin_device_id IS NULL`
+        ).all(sessionRow.memory_session_id) as Array<{ id: string }>;
+        childRows.push(...summaries.map(row => ({ kind: 'summary' as ContentKind, table: 'session_summaries' as const, id: row.id })));
+      }
+
+      const prompts = store.db.prepare(
+        `SELECT CAST(id AS TEXT) AS id FROM user_prompts WHERE session_db_id = ? AND origin_device_id IS NULL`
+      ).all(sessionRow.id) as Array<{ id: string }>;
+      childRows.push(...prompts.map(row => ({ kind: 'prompt' as ContentKind, table: 'user_prompts' as const, id: row.id })));
+
+      const cloudSync = this.dbManager.getCloudSync();
+
+      // Pre-flight: validate every row can be safely deleted BEFORE mutating any of them.
+      for (const row of childRows) {
+        const check = this.assertRowDeletable(cloudSync, store, row.kind, row.id);
+        if (!check.ok) {
+          res.status(check.status).json({ error: check.error });
+          return;
+        }
+      }
+
+      const deletedCounts = { observations: 0, summaries: 0, prompts: 0, toolUses: 0 };
       store.db.prepare(`
         INSERT INTO deleted_sessions (content_session_id, platform_source, memory_session_id, project, deleted_at_epoch, reason)
         VALUES (?, ?, ?, ?, ?, 'user')
@@ -598,12 +598,15 @@ export class DataRoutes extends BaseRouteHandler {
       deletedCounts.toolUses = store.db.prepare(
         `DELETE FROM tool_uses WHERE session_db_id = ? OR (content_session_id = ? AND platform_source = ?)`
       ).run(sessionRow.id, contentSessionId, platformSource).changes;
+      store.db.prepare(`DELETE FROM committed_observation_tool_uses WHERE content_session_id = ? AND platform_source = ?`).run(contentSessionId, platformSource);
       store.db.prepare(`DELETE FROM sdk_sessions WHERE id = ?`).run(sessionRow.id);
-    })();
+      return deletedCounts;
+    }).immediate();
+    if (!deleted) return;
     emitContextInvalidation('all', 'delete-session', 'removal');
 
     this.sseBroadcaster.broadcast({ type: 'session_deleted', platformSource, contentSessionId });
-    res.json({ success: true, platformSource, contentSessionId, deletedCounts });
+    res.json({ success: true, platformSource, contentSessionId, deletedCounts: deleted });
   });
 
   private handleGetProcessingStatus = this.wrapHandler(async (req: Request, res: Response): Promise<void> => {

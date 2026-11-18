@@ -114,6 +114,7 @@ let claimedMessages: Array<{
   type: 'observation' | 'summarize';
   tool_name?: string;
   tool_input?: unknown;
+  toolUseId?: string;
 }> = [];
 let mockGetClaimedMessages: ReturnType<typeof mock>;
 
@@ -282,6 +283,43 @@ describe('ResponseProcessor', () => {
       expect(readObserverHealth()?.consecutiveFailures).toBe(0);
       expect(readObserverHealth()?.lastSuccessAt).not.toBeNull();
       expect(getQuotaCooldown('claude')).toBeNull();
+    } finally {
+      store.close();
+    }
+  });
+
+  it('passes claimed tool identities into the observation commit', async () => {
+    claimedMessages = [{
+      type: 'observation', tool_name: 'Bash', toolUseId: 'toolu_claimed_1',
+    }];
+    await processAgentResponse(
+      '<observation><type>discovery</type><title>Stored</title><narrative>Result</narrative></observation>',
+      createMockSession({ platformSource: 'codex' }),
+      mockDbManager, mockSessionManager, mockWorker, 100, null, 'TestAgent',
+    );
+    expect(mockStoreObservations).toHaveBeenCalledTimes(1);
+    expect(mockStoreObservations.mock.calls[0][8]).toMatchObject({
+      committedToolUses: {
+        platformSource: 'codex', contentSessionId: 'content-session-123',
+        toolUseIds: ['toolu_claimed_1'],
+      },
+    });
+  });
+
+  it('commits a real claimed tool identity with its stored observation', async () => {
+    const store = new SessionStore(':memory:');
+    const sessionDbId = store.createSDKSession('content-session-123', 'test-project', 'prompt', undefined, 'codex');
+    store.ensureMemorySessionIdRegistered(sessionDbId, 'memory-session-456');
+    mockDbManager = { ...mockDbManager, getSessionStore: () => store } as unknown as DatabaseManager;
+    claimedMessages = [{ type: 'observation', tool_name: 'Bash', toolUseId: 'toolu_real_1' }];
+    try {
+      await processAgentResponse(
+        '<observation><type>discovery</type><title>Stored</title><narrative>Result</narrative></observation>',
+        createMockSession({ sessionDbId, platformSource: 'codex' }),
+        mockDbManager, mockSessionManager, mockWorker, 100, null, 'TestAgent',
+      );
+      expect(store.hasCommittedToolUse('codex', 'content-session-123', 'toolu_real_1')).toBe(true);
+      expect(store.hasCommittedToolUse('claude', 'content-session-123', 'toolu_real_1')).toBe(false);
     } finally {
       store.close();
     }
@@ -1703,6 +1741,46 @@ describe('ResponseProcessor', () => {
       expect(mockStoreObservations).not.toHaveBeenCalled();
       expect(session.lastSummaryStored).toBe(false);
       expect(session.earliestPendingTimestamp).toBeNull();
+    });
+
+    it('commits a skip marker before confirming claimed work without a memory session id', async () => {
+      const store = new SessionStore(':memory:');
+      const sessionDbId = store.createSDKSession('content-session-123', 'test-project', 'prompt', undefined, 'claude');
+      const { confirmClaimedMessages } = sessionManagerWithSpies();
+      mockSessionManager = {
+        ...mockSessionManager,
+        getClaimedMessages: mock(() => [{ type: 'observation', toolUseId: 'toolu_skip_1' }]),
+      } as unknown as SessionManager;
+      mockDbManager = { ...mockDbManager, getSessionStore: () => store } as unknown as DatabaseManager;
+      try {
+        await processAgentResponse('<skip_summary reason="noise" />',
+          createMockSession({ sessionDbId, memorySessionId: null }),
+          mockDbManager, mockSessionManager, mockWorker, 0, null, 'TestAgent');
+        expect(store.hasCommittedToolUse('claude', 'content-session-123', 'toolu_skip_1')).toBe(true);
+        expect(confirmClaimedMessages).toHaveBeenCalledWith(sessionDbId, 'skipped');
+      } finally {
+        store.close();
+      }
+    });
+
+    it('commits a skip marker for a cut-off skip reply without a memory session id', async () => {
+      const store = new SessionStore(':memory:');
+      const sessionDbId = store.createSDKSession('content-session-123', 'test-project', 'prompt', undefined, 'claude');
+      const { confirmClaimedMessages } = sessionManagerWithSpies();
+      mockSessionManager = {
+        ...mockSessionManager,
+        getClaimedMessages: mock(() => [{ type: 'observation', toolUseId: 'toolu_skip_cut_1' }]),
+      } as unknown as SessionManager;
+      mockDbManager = { ...mockDbManager, getSessionStore: () => store } as unknown as DatabaseManager;
+      try {
+        await processAgentResponse('<skip_summary reason="noise" />\n<observation><type>change</type><title>Unfinished',
+          createMockSession({ sessionDbId, memorySessionId: null, lastFinishReason: 'length' } as Partial<ActiveSession>),
+          mockDbManager, mockSessionManager, mockWorker, 0, null, 'TestAgent');
+        expect(store.hasCommittedToolUse('claude', 'content-session-123', 'toolu_skip_cut_1')).toBe(true);
+        expect(confirmClaimedMessages).toHaveBeenCalledWith(sessionDbId, 'skipped');
+      } finally {
+        store.close();
+      }
     });
 
     it('still defers an observation until the id arrives', async () => {

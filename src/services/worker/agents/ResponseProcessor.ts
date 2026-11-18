@@ -616,6 +616,11 @@ export async function processAgentResponse(
   if (!session.memorySessionId) {
     if (parsed.summary?.skipped) {
       session.lastSummaryStored = false;
+      const toolUseIds = sessionManager.getClaimedMessages(session.sessionDbId)
+        .map(message => message.toolUseId).filter((id): id is string => typeof id === 'string' && id.length > 0);
+      if (toolUseIds.length) dbManager.getSessionStore().markCommittedToolUses({
+        platformSource: session.platformSource, contentSessionId: session.contentSessionId, toolUseIds,
+      });
       await sessionManager.confirmClaimedMessages(session.sessionDbId, 'skipped');
       session.earliestPendingTimestamp = null;
       worker?.broadcastProcessingStatus?.();
@@ -630,6 +635,12 @@ export async function processAgentResponse(
 
   const { observations, summary } = parsed;
   const claimedMessages = sessionManager.getClaimedMessages(session.sessionDbId);
+  const claimedToolUseIds = Array.from(new Set(
+    claimedMessages
+      .map(message => message.toolUseId)
+      .filter((id): id is string => typeof id === 'string' && id.length > 0)
+  ));
+
   const fileEvidence = extractObservationFileEvidence(claimedMessages);
   const sanitizedObservations = sanitizeObservationFiles(observations, fileEvidence);
   const summaryForStore = attachObservationFilesToSummary(
@@ -677,7 +688,10 @@ export async function processAgentResponse(
       discoveryTokens,
       originalTimestamp ?? undefined,
       modelId,
-      { branch: await branchOfSession(sessionStore, session.sessionDbId, originalTimestamp ?? Date.now()) }
+      { branch: await branchOfSession(sessionStore, session.sessionDbId, originalTimestamp ?? Date.now()),
+        committedToolUses: claimedToolUseIds.length ? { platformSource: session.platformSource,
+          contentSessionId: session.contentSessionId, toolUseIds: claimedToolUseIds } : undefined,
+      }
     );
   } finally {
     session.pendingAgentId = null;
@@ -704,11 +718,6 @@ export async function processAgentResponse(
 
   session.lastSummaryStored = result.summaryId !== null;
 
-  const claimedToolUseIds = Array.from(new Set(
-    claimedMessages
-      .map(message => message.toolUseId)
-      .filter((id): id is string => typeof id === 'string' && id.length > 0)
-  ));
   const linkObservationId = firstStoredObservationId(result);
   if (claimedToolUseIds.length > 0 && linkObservationId !== undefined) {
     try {
