@@ -717,6 +717,8 @@ export class SearchManager {
     const normalized = this.normalizeParams(args);
     const { anchor, query, depth_before, depth_after, project, platformSource } = normalized;
     const projects = projectReadKeysFor(this.sessionStore, project, normalized.projects);
+    const readKeysForAnchor = (anchorProject: string): string[] => projects.length > 0
+      ? projects : projectReadKeysFor(this.sessionStore, anchorProject, undefined);
     const parseDepth = (value: unknown): number => value == null ? 10
       : typeof value === 'number' || (typeof value === 'string' && value.trim() !== '')
         ? Number(value) : NaN;
@@ -793,7 +795,7 @@ export class SearchManager {
       anchorId = topResult.id;
       anchorEpoch = topResult.created_at_epoch;
       logger.debug('SEARCH', 'Query mode: Using observation as timeline anchor', { observationId: topResult.id });
-      timelineData = this.sessionStore.getTimelineAroundObservation(topResult.id, topResult.created_at_epoch, depthBefore, depthAfter, project, platformSource, projects);
+      timelineData = this.sessionStore.getTimelineAroundObservation(topResult.id, topResult.created_at_epoch, depthBefore, depthAfter, project, platformSource, readKeysForAnchor(topResult.project));
     }
     else if (anchorAsNumber !== null) {
       const obs = this.sessionStore.getObservationsByIds([anchorAsNumber], { project, projects, platformSource, limit: 1 })[0] ?? null;
@@ -808,7 +810,7 @@ export class SearchManager {
       }
       anchorId = anchorAsNumber;
       anchorEpoch = obs.created_at_epoch;
-      timelineData = this.sessionStore.getTimelineAroundObservation(anchorAsNumber, anchorEpoch, depthBefore, depthAfter, project, platformSource, projects);
+      timelineData = this.sessionStore.getTimelineAroundObservation(anchorAsNumber, anchorEpoch, depthBefore, depthAfter, project, platformSource, readKeysForAnchor(obs.project));
     } else if (typeof anchor === 'string') {
       if (anchor.startsWith('S') || anchor.startsWith('#S')) {
         const sessionMatch = /^#?S(\d+)$/.exec(anchor);
@@ -828,7 +830,7 @@ export class SearchManager {
         }
         anchorEpoch = sessions[0].created_at_epoch;
         anchorId = `S${sessionNum}`;
-        timelineData = this.sessionStore.getTimelineAroundTimestamp(anchorEpoch, depthBefore, depthAfter, project, platformSource, projects);
+        timelineData = this.sessionStore.getTimelineAroundTimestamp(anchorEpoch, depthBefore, depthAfter, project, platformSource, readKeysForAnchor(sessions[0].project));
       } else {
         const date = new Date(anchor);
         if (isNaN(date.getTime())) {

@@ -369,8 +369,9 @@ Each entry follows one template. In every tool, a parameter that the entry does 
   1. The worker rejects a call that has both `anchor` and `query`, or neither.
   2. With `query`, the worker picks the best-matching observation as the anchor.
   3. With a number, the worker loads that observation.
-  4. The worker collects the records around the anchor, sorts them by time, and applies the depths.
-  5. The worker renders day tables. The anchor row carries `<- **ANCHOR**`.
+  4. Without an explicit project scope, an observation, summary or query anchor scopes surrounding records to its project and merged aliases. Explicit scopes win. A timestamp-only anchor remains unscoped unless a project is supplied.
+  5. The worker collects the records around the anchor, sorts them by time, and applies the depths.
+  6. The worker renders day tables. The anchor row carries `<- **ANCHOR**`.
 - **Output:** Text. The first line is `# Timeline around anchor: <id>`, or `# Timeline for query: "<query>"` followed by `**Anchor:** Observation #<id> - <title>`. The next line is `**Window:** <n> records before -> <m> records after | **Items:** <k>`.
 - **Errors:**
 
