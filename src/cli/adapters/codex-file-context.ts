@@ -87,7 +87,7 @@ function extractFromBash(toolInput: unknown, cwd: string): string[] {
 
   let tokens: ParsedToken[];
   try {
-    tokens = parse(command);
+    tokens = parse(command, process.env);
   } catch {
     return [];
   }
