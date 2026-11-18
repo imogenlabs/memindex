@@ -1736,13 +1736,17 @@ export class ServerV1PostgresRoutes implements RouteHandler {
             payload = $4::jsonb,
             updated_at = now()
         WHERE id = $1 AND project_id = $2 AND team_id = $3
+          AND status IN ('failed', 'cancelled')
         RETURNING *
       `,
       [id, current.projectId, teamId, JSON.stringify(newPayload)],
     );
     const updatedRow = updated.rows[0];
     if (!updatedRow) {
-      res.status(404).json({ error: 'NotFound', message: 'Generation job not found' });
+      res.status(409).json({
+        error: 'Conflict',
+        message: 'Generation job changed state; reload it before retrying',
+      });
       return null;
     }
 
