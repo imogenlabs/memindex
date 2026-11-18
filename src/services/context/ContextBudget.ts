@@ -45,10 +45,35 @@ export function fitContextToBudget<T>(
     if (!next) {
       return { text, config: currentConfig, observationCount: currentCount, reductions, overBudget: true };
     }
+    const previousConfig = currentConfig;
+    const previousCount = currentCount;
     currentConfig = next.config;
     currentCount = next.observationCount;
     text = render(observations.slice(0, currentCount), currentConfig);
     reductions++;
+
+    // Halving finds a fitting interval quickly, but stopping there can discard
+    // almost half the timeline for a one-character overflow. Refine only the
+    // last count reduction, preserving the existing priority of earlier losses.
+    if (text.length <= limit) {
+      const sessionsReduced = currentConfig.sessionCount < previousConfig.sessionCount;
+      let low = (sessionsReduced ? currentConfig.sessionCount : currentCount) + 1;
+      let high = (sessionsReduced ? previousConfig.sessionCount : previousCount) - 1;
+      while (low <= high) {
+        const mid = low + Math.floor((high - low) / 2);
+        const candidateConfig = sessionsReduced ? { ...currentConfig, sessionCount: mid } : currentConfig;
+        const candidateCount = sessionsReduced ? currentCount : mid;
+        const candidateText = render(observations.slice(0, candidateCount), candidateConfig);
+        if (candidateText.length <= limit) {
+          currentConfig = candidateConfig;
+          currentCount = candidateCount;
+          text = candidateText;
+          low = mid + 1;
+        } else {
+          high = mid - 1;
+        }
+      }
+    }
   }
 
   return { text, config: currentConfig, observationCount: currentCount, reductions, overBudget: false };
