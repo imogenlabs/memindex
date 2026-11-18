@@ -206,9 +206,9 @@ function buildGooseMemIndexEntryYaml(mcpServerPath: string, withHeader = false):
   return [
     ...(withHeader ? ['mcpServers:'] : []),
     '  memindex:',
-    `    command: ${getNodeAbsolutePath()}`,
+    `    command: ${JSON.stringify(getNodeAbsolutePath())}`,
     '    args:',
-    `      - ${mcpServerPath}`,
+    `      - ${JSON.stringify(mcpServerPath)}`,
   ].join('\n');
 }
 
@@ -236,7 +236,7 @@ export async function installGooseMcpIntegration(): Promise<number> {
   }
 }
 
-function mergeGooseYamlConfig(configPath: string, mcpServerPath: string): void {
+export function mergeGooseYamlConfig(configPath: string, mcpServerPath: string): void {
   if (existsSync(configPath)) {
     let yamlContent = readFileSync(configPath, 'utf-8');
 
