@@ -68,6 +68,8 @@ export function mcpConnectUrl(req: Pick<Request, 'protocol' | 'get'>): string | 
   const hostHeader = req.get('host');
   const host = hostHeader === undefined ? 'localhost' : hostHeader.trim();
   if (!isValidAdvertisedHost(host)) return null;
+  // Behind a trusted proxy the protocol comes from a request header, so it gets the same care as the Host.
+  if (req.protocol !== 'http' && req.protocol !== 'https') return null;
   return `${req.protocol}://${host}/v1/mcp`;
 }
 /** Where an OAuth client learns how to sign in; null (no challenge) when the server has no public address. */

