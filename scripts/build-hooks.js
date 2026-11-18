@@ -338,6 +338,12 @@ async function buildHooks() {
       });
     });
 
+    await build({
+      entryPoints: ['src/build/qoder-hook-launcher.js'],
+      outfile: `${hooksDir}/qoder-hook-launcher.cjs`,
+      bundle: true, platform: 'node', format: 'cjs', logLevel: 'error',
+    });
+
     console.log(`\n🔧 Building worker service...`);
     await build({
       entryPoints: [WORKER_SERVICE.source],
