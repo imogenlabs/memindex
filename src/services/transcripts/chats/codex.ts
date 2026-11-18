@@ -12,7 +12,9 @@ const ROLLOUT = /^rollout-.*\.jsonl$/;
 const SESSION_ID = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/i;
 
 export function findCodexSessions(root: string): SessionFiles[] {
-  return findFiles(root, ROLLOUT, 5).map(file => ({
+  // Codex archives by moving a rollout beside sessions, retaining its identity.
+  const directories = basename(root) === 'sessions' ? [root, join(root, '..', 'archived_sessions')] : [root];
+  return directories.flatMap(directory => findFiles(directory, ROLLOUT, 5)).map(file => ({
     sessionId: SESSION_ID.exec(file.path)?.[1] ?? basename(file.path, '.jsonl'),
     transcriptPath: file.path,
     subagentPaths: [],
