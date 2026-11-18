@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [1.7.3] — Search by meaning loads after an update, and Codex trust works on Windows
+
+### Fixed
+
+- Codex hook trust checks and setup commands now work on Windows when Codex was installed through WinGet.
+
+- Fixed search by meaning staying off after an install or update because the worker started from a folder without its libraries. Worker launchers now prefer an installed folder with the libraries present. Notes waiting for search by meaning are picked up on the next indexing pass, and `npx memindex doctor` checks the running worker and explains when a restart is needed.
+
 ## [1.7.2] — Codex memory survives updates, and usage reporting with an off switch
 
 ### Changed
