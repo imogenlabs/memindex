@@ -40,6 +40,10 @@ const KIMI_BOOKKEEPING_TOOLS = new Set([
   'CronDelete',
 ]);
 
+const HERMES_FILTER_TOOL_NAMES = new Map([
+  ['terminal', 'Bash'], ['read_file', 'Read'], ['write_file', 'Write'], ['patch', 'Edit'],
+]);
+
 const bashPatternCache = new Map<string, RegExp | null>();
 
 function getBashSkipPattern(pattern: string): RegExp | null {
@@ -168,7 +172,10 @@ export async function ingestObservation(payload: ObservationPayload, handoff: In
     return { ok: true, status: 'skipped', reason: 'project_excluded' };
   }
 
-  if (isToolSkipped(payload.toolName, settings.MEMINDEX_SKIP_TOOLS)) {
+  const filterToolName = platformSource === 'hermes'
+    ? HERMES_FILTER_TOOL_NAMES.get(payload.toolName) ?? payload.toolName : payload.toolName;
+  if (isToolSkipped(payload.toolName, settings.MEMINDEX_SKIP_TOOLS)
+    || isToolSkipped(filterToolName, settings.MEMINDEX_SKIP_TOOLS)) {
     if (payload.toolName === 'Skill') {
       const { skill_id, skill_source } = classifySkillId(
         skillNameFromToolInput(payload.toolName, payload.toolInput),
@@ -187,7 +194,7 @@ export async function ingestObservation(payload: ObservationPayload, handoff: In
   }
 
   const skipBashPatterns = settings.MEMINDEX_SKIP_BASH_PATTERNS.trim();
-  const command = skipBashPatterns ? shellCommandOf(payload.toolName, payload.toolInput) : '';
+  const command = skipBashPatterns ? shellCommandOf(filterToolName, payload.toolInput) : '';
   if (command) {
     const pattern = getBashSkipPattern(skipBashPatterns);
     if (pattern && pattern.test(command)) {
@@ -201,9 +208,10 @@ export async function ingestObservation(payload: ObservationPayload, handoff: In
   }
 
   const fileOperationTools = new Set(['Edit', 'Write', 'Read', 'NotebookEdit']);
-  if (fileOperationTools.has(payload.toolName) && payload.toolInput && typeof payload.toolInput === 'object') {
-    const input = payload.toolInput as { file_path?: string; notebook_path?: string };
-    const filePath = input.file_path || input.notebook_path;
+  if (fileOperationTools.has(filterToolName) && payload.toolInput && typeof payload.toolInput === 'object') {
+    const input = payload.toolInput as { file_path?: string; notebook_path?: string; path?: unknown };
+    const filePath = input.file_path || input.notebook_path
+      || (platformSource === 'hermes' && typeof input.path === 'string' ? input.path : '');
     if (filePath && filePath.includes('session-memory')) {
       return { ok: true, status: 'skipped', reason: 'session_memory_meta' };
     }
