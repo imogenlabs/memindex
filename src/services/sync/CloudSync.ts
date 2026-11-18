@@ -469,6 +469,16 @@ const KINDS: KindSpec[] = [
   },
 ];
 
+export function getNativeContentOperation(db: Database, kind: ContentKind, id: string, deviceId: string, revision?: string) {
+  const spec = KINDS.find(item => item.kind === kind);
+  if (!spec) throw new Error('Unsupported content kind');
+  const row = db.prepare(spec.selectOneSql).get(assertCanonicalDecimal(id)) as LocalRow | undefined;
+  if (!row) return null;
+  const localRevision = assertCanonicalDecimal(row.sync_rev, { positive: true });
+  return { revision: localRevision, operation: buildContentOperation({ kind, originDeviceId: deviceId,
+    originLocalId: id, entityRev: revision ?? localRevision, payload: spec.toBody(row) }) };
+}
+
 export type CloudSyncSettingKeys = Pick<SettingsDefaults,
   | 'MEMINDEX_CLOUD_SYNC_TOKEN'
   | 'MEMINDEX_CLOUD_SYNC_USER_ID'
