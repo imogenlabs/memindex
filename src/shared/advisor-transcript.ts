@@ -112,6 +112,7 @@ export function extractAdvisorCallsFromJsonl(
     const msgContent = entry?.message?.content;
 
     if (entryType === 'user') {
+      if (entry.isMeta === true) continue;
       const text = stripSystemReminders(textFromContent(msgContent))
         .replace(/\n{3,}/g, '\n\n')
         .trim();
