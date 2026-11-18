@@ -9,6 +9,7 @@ export class TeamServerPoolFixture {
   failInsert: string | null = null;
   failReindex = false;
   private snapshot: Record<string, Row[]> | null = null;
+  private savepoints = new Map<string, Record<string, Row[]>>();
   readonly pool = {
     query: (sql: string, values?: unknown[]) => this.query(sql, values),
     connect: async () => ({
@@ -47,6 +48,12 @@ export class TeamServerPoolFixture {
     if (sql === 'BEGIN') { this.snapshot = structuredClone(this.tables); return result([]); }
     if (sql === 'COMMIT') { this.snapshot = null; return result([]); }
     if (sql === 'ROLLBACK') { this.tables = this.snapshot!; this.snapshot = null; return result([]); }
+    const savepoint = sql.match(/^SAVEPOINT (\w+)$/);
+    if (savepoint) { this.savepoints.set(savepoint[1]!, structuredClone(this.tables)); return result([]); }
+    const rollback = sql.match(/^ROLLBACK TO SAVEPOINT (\w+)$/);
+    if (rollback) { this.tables = structuredClone(this.savepoints.get(rollback[1]!)!); return result([]); }
+    const release = sql.match(/^RELEASE SAVEPOINT (\w+)$/);
+    if (release) { this.savepoints.delete(release[1]!); return result([]); }
 
     const insert = sql.match(/^INSERT INTO (\w+) \(([^)]+)\)/);
     if (insert) {

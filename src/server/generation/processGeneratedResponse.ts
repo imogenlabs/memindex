@@ -343,9 +343,13 @@ async function persistGeneratedObservations(
           kind,
         },
       };
+      await client.query('SAVEPOINT observation_created_audit');
       try {
         await auditRepo.createAuditLog(observationAuditEntry);
+        await client.query('RELEASE SAVEPOINT observation_created_audit');
       } catch (auditError) {
+        await client.query('ROLLBACK TO SAVEPOINT observation_created_audit');
+        await client.query('RELEASE SAVEPOINT observation_created_audit');
         logger.warn('SYSTEM', 'audit_log observation.created insert failed', {
           observationId: observation.id,
           error: auditError instanceof Error ? auditError.message : String(auditError),
@@ -404,9 +408,13 @@ async function persistGeneratedObservations(
         sourceType: fresh.sourceType,
       },
     };
+    await client.query('SAVEPOINT generation_completed_audit');
     try {
       await auditRepo.createAuditLog(jobCompletedAuditEntry);
+      await client.query('RELEASE SAVEPOINT generation_completed_audit');
     } catch (auditError) {
+      await client.query('ROLLBACK TO SAVEPOINT generation_completed_audit');
+      await client.query('RELEASE SAVEPOINT generation_completed_audit');
       logger.warn('SYSTEM', 'audit log insert failed during generation', {
         jobId: fresh.id,
         error: auditError instanceof Error ? auditError.message : String(auditError),
