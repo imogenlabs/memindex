@@ -27,6 +27,8 @@ describe.skipIf(process.platform === 'win32')('installer Bun discovery', () => {
     mkdirSync(join(process.env.CLAUDE_PLUGIN_ROOT, 'scripts'), { recursive: true });
     writeFileSync(join(process.env.CLAUDE_PLUGIN_ROOT, 'scripts', 'hook-runner.cjs'),
       'console.log(JSON.stringify({ marker: "fixture-worker", args: process.argv.slice(2) }));\n');
+    // A plugin root given explicitly must be complete; the installer no longer borrows scripts from another install.
+    writeFileSync(join(process.env.CLAUDE_PLUGIN_ROOT, 'scripts', 'worker-service.cjs'), '');
   });
 
   afterEach(() => {
