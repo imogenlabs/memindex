@@ -51,7 +51,7 @@ for (const isError of [false, true]) {
     const content = prefix + '<private>' + 'PRIVATE-CONTENT '.repeat(2_000) + '</private> public suffix';
     await handlers.get('tool_result')!({ toolName: 'custom', content, isError }, context);
     const response = observations[0].tool_response;
-    const text = response;
+    const text = isError ? response.error : response;
     expect(text.includes('PRIVATE-CONTENT')).toBe(false);
     expect(text.endsWith('public suffix')).toBe(true);
     expect(text.length).toBeLessThanOrEqual(100_000);

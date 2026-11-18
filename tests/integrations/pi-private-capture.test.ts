@@ -1,3 +1,4 @@
+import { getOrCreateWorkerSecret } from '../../src/shared/worker-auth.js';
 import { removeTree } from '../../src/shared/safe-remove.js';
 import { describe, expect, it } from 'bun:test';
 import express from 'express';
@@ -13,6 +14,7 @@ import { setIngestContext } from '../../src/services/worker/http/shared.js';
 
 async function capturePiResult(content: unknown, isError = false) {
   const cwd = mkdtempSync(join(tmpdir(), 'cmem-pi-private-'));
+  getOrCreateWorkerSecret(cwd);
   const store = new SessionStore(':memory:', { syncOpsEnabled: false });
   const dbManager = {
     getSessionStore: () => store,
@@ -85,9 +87,10 @@ describe('Pi tool privacy before the transport cap', () => {
     const result = await capturePiResult(input, isError);
     expect(JSON.stringify(result).includes('PRIVATE-PI-EVIDENCE-')).toBe(false);
     const expected = 'visible before  visible after';
-    expect(result.transported).toEqual(expected);
-    expect(result.stored).toBe(JSON.stringify(expected));
-    expect(result.queued).toEqual(expected);
+    const response = isError ? { is_error: true, error: expected } : expected;
+    expect(result.transported).toEqual(response);
+    expect(result.stored).toBe(JSON.stringify(response));
+    expect(result.queued).toEqual(response);
     expect(input[0].text).toContain(secret);
   });
 

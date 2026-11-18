@@ -1,3 +1,4 @@
+import { getOrCreateWorkerSecret } from '../../src/shared/worker-auth.js';
 import { removeTree } from '../../src/shared/safe-remove.js';
 import { expect, it } from 'bun:test';
 import { workerChallengeAnswer } from '../helpers/worker-identity.js';
@@ -11,6 +12,7 @@ const harnessModule = new URL('../../src/integrations/harness-worker.ts', import
 // Fresh processes give the worker's real cached bind/deadline getters the same
 // owned settings file as the Pi/DSH client. No installed worker is started.
 async function requestContext(dataDir: string, overrides: Record<string, string> = {}) {
+  getOrCreateWorkerSecret(dataDir);
   const env = { ...process.env, MEMINDEX_DATA_DIR: dataDir };
   for (const key of ['MEMINDEX_WORKER_PORT', 'MEMINDEX_WORKER_HOST', 'MEMINDEX_API_TIMEOUT_MS', 'AGENT_MEM_WORKER_PORT', 'AGENT_MEM_WORKER_HOST', 'AGENT_MEM_API_TIMEOUT_MS', 'CLAUDE_MEM_WORKER_PORT', 'CLAUDE_MEM_WORKER_HOST', 'CLAUDE_MEM_API_TIMEOUT_MS']) delete env[key];
   Object.assign(env, overrides);

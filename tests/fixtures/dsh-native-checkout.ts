@@ -1,3 +1,5 @@
+import { identityProofFor } from '../helpers/worker-identity.js';
+import { getOrCreateWorkerSecret } from '../../src/shared/worker-auth.js';
 import assert from 'node:assert/strict';
 import express from 'express';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -25,8 +27,10 @@ process.env.MEMINDEX_EXCLUDED_PROJECTS = excluded ? checkout : '';
 
 const store = new SessionStore(join(dataDir, 'memory.sqlite'));
 const dbManager = { getSessionStore: () => store, getChromaSync: () => null, getCloudSync: () => null };
+getOrCreateWorkerSecret(dataDir);
 const app = express();
 app.use(express.json());
+app.get('/api/health', (req, res) => res.json({ status: 'ok', ...identityProofFor('http://127.0.0.1' + req.originalUrl, dataDir) }));
 let posted: Record<string, unknown> | undefined;
 app.use((req, _res, next) => { posted = req.body; next(); });
 new MemoryRoutes(dbManager as any, 'worker-default').setupRoutes(app);

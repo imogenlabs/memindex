@@ -1,3 +1,4 @@
+import { answeringWorkerChallenge } from '../helpers/worker-identity.js';
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import { setupV2, type V2ToolExecuteAfterEvent } from '../../src/integrations/opencode-plugin/v2.js';
@@ -32,7 +33,7 @@ describe('OpenCode V2 failed tools through local ingestion', () => {
       ensureGeneratorRunning: async () => {},
     });
     // Every fetch ends at this owned SQLite fixture; no provider is started.
-    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    globalThis.fetch = answeringWorkerChallenge(async (url: string | URL | Request, init?: RequestInit) => {
       expect(new URL(String(url)).pathname).toBe('/api/sessions/observations');
       const body = JSON.parse(String(init?.body));
       const result = await ingestObservation({ contentSessionId: body.contentSessionId,

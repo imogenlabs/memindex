@@ -11,7 +11,7 @@ describe('DSH memory hook source', () => {
       { platformSource, injectContext: false, ingest: true, summarize: false, toolFilter: { names: ['read'] } });
     const agent = { session: { id: 's1', header: { cwd: '/tmp/proj' } } };
     await handlers.get('tools/result')!({ name: 'read', agent }, { isError: false, content: [{ type: 'text', text: 'file body' }] });
-    expect(posts).toEqual([{ text: '[read] file body', project: 'proj',
+    expect(posts).toEqual([{ text: '[read] file body', cwd: '/tmp/proj',
       ...(platformSource ? { metadata: { platformSource } } : {}),
     }]);
   });

@@ -1,3 +1,5 @@
+import { identityProofFor } from '../helpers/worker-identity.js';
+import { getOrCreateWorkerSecret } from '../../src/shared/worker-auth.js';
 import { removeTree } from '../../src/shared/safe-remove.js';
 import { expect, it, spyOn } from 'bun:test';
 import express from 'express';
@@ -64,8 +66,10 @@ for (const fixture of cases) {
     routes.ensureGeneratorRunning = start;
     setIngestContext({ sessionManager: manager, dbManager: db as any, eventBroadcaster: broadcaster as any,
       ensureGeneratorRunning: start });
+    getOrCreateWorkerSecret(cwd);
     const app = express();
     app.use(express.json());
+    app.get('/api/health', (req, res) => res.json({ status: 'ok', ...identityProofFor('http://127.0.0.1' + req.originalUrl, cwd) }));
     const replies: any[] = [];
     app.use('/api/sessions/observations', (_req, res, next) => {
       const send = res.json.bind(res);
