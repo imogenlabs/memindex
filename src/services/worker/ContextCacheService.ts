@@ -38,6 +38,12 @@ interface KnownVariant {
   keys: ContextCacheKeys;
   learnedAtEpochMs: number;
   readKeys: Set<string>;
+  /**
+   * beginRenderSequence() of the last render whose result reached this
+   * variant's file. A render that started earlier (lower sequence) finishing
+   * later is dropped, so an older body never replaces a newer one.
+   */
+  lastPersistedRenderSequence: number;
 }
 
 interface PersistedVariantIndex {
@@ -53,6 +59,7 @@ export class ContextCacheService {
   private unsubscribe: (() => void) | null = null;
   private stopped = false;
   private removalGeneration = 0;
+  private renderSequence = 0;
   private servable: boolean;
   private readonly debounceMs: number;
   private readonly maxVariants: number;
@@ -71,6 +78,7 @@ export class ContextCacheService {
         keys: entry.keys,
         learnedAtEpochMs: entry.learnedAtEpochMs,
         readKeys: new Set(),
+        lastPersistedRenderSequence: 0,
       });
     }
     this.removeOrphanedFiles();
@@ -101,12 +109,13 @@ export class ContextCacheService {
     renderedAtEpochMs: number,
     removalGenerationAtRenderStart?: number,
     freshness?: string,
+    renderSequenceAtStart?: number,
   ): void {
     if (this.stopped) return;
     const variantId = contextCacheVariantId(keys);
     if (!this.variants.has(variantId)) {
       this.dropSupersededVariants(keys);
-      this.variants.set(variantId, { keys, learnedAtEpochMs: this.now(), readKeys: new Set() });
+      this.variants.set(variantId, { keys, learnedAtEpochMs: this.now(), readKeys: new Set(), lastPersistedRenderSequence: 0 });
       this.evictOldestVariants();
       this.writeIndex();
       logger.debug('CONTEXT_CACHE', 'Learned a SessionStart context variant', { variantId, keys });
@@ -116,7 +125,8 @@ export class ContextCacheService {
       this.requeueAfterRemoval(variantId);
       return;
     }
-    this.persistRender(keys, render, renderedAtEpochMs, freshness);
+    const variant = this.variants.get(variantId)!;
+    this.persistRender(variant, keys, render, renderedAtEpochMs, freshness, renderSequenceAtStart);
   }
 
   warmVariant(keys: ContextCacheKeys): void {
@@ -132,6 +142,10 @@ export class ContextCacheService {
 
   removalGenerationNow(): number {
     return this.removalGeneration;
+  }
+
+  beginRenderSequence(): number {
+    return ++this.renderSequence;
   }
 
   async flushPendingRenders(): Promise<void> {
@@ -215,6 +229,7 @@ export class ContextCacheService {
       }
       const renderedAtEpochMs = this.now();
       const removalGenerationAtStart = this.removalGeneration;
+      const renderSequenceAtStart = this.beginRenderSequence();
       const freshness = currentContextFreshness(variant.keys.projects);
       this.activeVariantIds.add(variantId);
       try {
@@ -225,21 +240,24 @@ export class ContextCacheService {
           this.requeueAfterRemoval(variantId);
           continue;
         }
-        this.persistRender(variant.keys, render, renderedAtEpochMs, freshness);
+        this.persistRender(variant, variant.keys, render, renderedAtEpochMs, freshness, renderSequenceAtStart);
       } catch (error) {
         logger.error('CONTEXT_CACHE', 'Context re-render failed; removing the cached block', { variantId, keys: variant.keys },
           error instanceof Error ? error : new Error(String(error)));
-        if (this.variants.get(variantId) === variant) this.removeFile(variant.keys);
+        if (this.variants.get(variantId) === variant && this.claimRenderSequence(variant, renderSequenceAtStart)) {
+          this.removeFile(variant.keys);
+        }
       } finally {
         this.activeVariantIds.delete(variantId);
       }
     }
   }
 
-  private persistRender(keys: ContextCacheKeys, render: ContextVariantRender, renderedAtEpochMs: number, freshness?: string): void {
+  private persistRender(variant: KnownVariant, keys: ContextCacheKeys, render: ContextVariantRender, renderedAtEpochMs: number, freshness?: string, renderSequenceAtStart?: number): boolean {
+    if (!this.claimRenderSequence(variant, renderSequenceAtStart)) return false;
     if (!render.cacheable || !this.servable) {
       this.removeFile(keys);
-      return;
+      return true;
     }
     try {
       writeContextCache(keys, render.body, renderedAtEpochMs, freshness);
@@ -248,6 +266,29 @@ export class ContextCacheService {
         error instanceof Error ? error : new Error(String(error)));
       this.removeFile(keys);
     }
+    return true;
+  }
+
+  /**
+   * Order render results by render start, not completion: a render that began
+   * before the one already on disk carries an older body, so neither its write
+   * nor its removal may land. Returns false for such a render; otherwise records
+   * its ticket as the variant's latest. An untickted render (undefined) is not
+   * ordered. Authoritative removals (an invalidation, eviction, teardown,
+   * setServable(false)) call removeFile directly and are not gated.
+   */
+  private claimRenderSequence(variant: KnownVariant, renderSequenceAtStart: number | undefined): boolean {
+    if (renderSequenceAtStart === undefined) return true;
+    if (renderSequenceAtStart < variant.lastPersistedRenderSequence) {
+      logger.debug('CONTEXT_CACHE', 'Dropped a render a newer render overtook', {
+        variantId: contextCacheVariantId(variant.keys),
+        renderSequenceAtStart,
+        lastPersistedRenderSequence: variant.lastPersistedRenderSequence,
+      });
+      return false;
+    }
+    variant.lastPersistedRenderSequence = renderSequenceAtStart;
+    return true;
   }
 
   private removeFile(keys: ContextCacheKeys): void {
