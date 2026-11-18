@@ -321,6 +321,15 @@ describe('installer pre-overwrite stop — never aborts before sign-in without a
     expect(summary.warnings[0].message).toContain('MEMINDEX_WORKER_AUTOSTART=false');
   });
 
+  it('stops the worker owned by this data folder on its recorded port before checking the new port', async () => {
+    process.env.MEMINDEX_WORKER_AUTOSTART = 'true';
+    const { stop, calls } = fakeStop({ workerWasRunning: true, stopped: true });
+    await requireWorkerStopped(PORT, 'provider-cutover', createInstallSummary(), {
+      stopWorker: stop, readOwnedWorker: () => ownedWorker({ port: PORT + 1 }),
+    });
+    expect(calls).toEqual([PORT + 1, PORT]);
+  });
+
   it('warns and continues when the port was taken again after the worker stopped', async () => {
     const { stop } = fakeStop({ workerWasRunning: true, stopped: false, blocker: { kind: 'port-rebound', ownerPid: null } });
     const summary = createInstallSummary();

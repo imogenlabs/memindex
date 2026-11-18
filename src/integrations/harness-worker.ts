@@ -1,12 +1,13 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { isConnectionRefusedError } from '../shared/connection-errors.js';
 import { expandHome } from '../shared/expand-home.js';
 import { isMemindexKey, legacyNamesOf } from '../shared/env-compat.js';
 import { verifiedWorkerAuth } from '../shared/worker-auth.js';
 import { defaultWorkerPort } from '../shared/worker-isolation.js';
+import { resolveWorkerScript } from '../shared/worker-script-resolution.js';
 
 const TIMEOUT_MS = 5_000;
 
@@ -34,10 +35,9 @@ let starting: Promise<void> | undefined;
 
 export function startHarnessWorker(): Promise<void> {
   if (starting) return starting;
-  const root = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'plugins', 'marketplaces', 'memindex');
-  const runner = join(root, 'plugin', 'scripts', 'bun-runner.js');
-  const worker = join(root, 'plugin', 'scripts', 'worker-service.cjs');
-  if (!existsSync(runner) || !existsSync(worker)) {
+  const worker = resolveWorkerScript()?.scriptPath;
+  const runner = worker && join(dirname(worker), 'bun-runner.js');
+  if (!worker || !runner || !existsSync(runner)) {
     return Promise.reject(new Error('Run npx memindex install to install the worker.'));
   }
   const attempt = new Promise<void>((resolve, reject) => {
