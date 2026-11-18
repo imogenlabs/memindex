@@ -1,31 +1,31 @@
 import { describe, expect, test } from 'bun:test';
-import { MAX_SUBSTRING_TERMS, substringTerms } from '../../../src/services/sqlite/search-query.js';
+import { SessionSearch } from '../../../src/services/sqlite/SessionSearch.js';
+
+const buildSubstringClause = (SessionSearch as unknown as {
+  buildSubstringClause(query: string, columns: string[]): { clause: string; params: string[] };
+}).buildSubstringClause;
+const patterns = (query: string) => buildSubstringClause(query, ['o.title']).params;
 
 describe('substring term selection', () => {
   test('retains the leading distinct terms while ignoring duplicates', () => {
-    expect(substringTerms('first first second first third fourth', 3)).toEqual(['first', 'second', 'third']);
+    expect(patterns('first first second first third fourth')).toEqual(['%first%', '%second%', '%third%', '%fourth%']);
   });
 
   test('keeps mixed-script runs intact at the term boundary', () => {
-    expect(substringTerms('alpha数据库beta𠮷野gamma 数据库', 4)).toEqual(['alpha', '数据库', 'beta', '𠮷野']);
+    expect(patterns('alpha数据库beta𠮷野gamma 数据库')).toEqual(['%alpha%', '%数据库%', '%beta%', '%𠮷野%', '%gamma%']);
   });
 
-  test('applies the default cap and allows one extra term for overflow detection', () => {
-    const terms = Array.from({ length: MAX_SUBSTRING_TERMS + 20 }, (_, index) => `term${index}`);
-    const query = terms.join(' ');
-    expect(substringTerms(query)).toEqual(terms.slice(0, MAX_SUBSTRING_TERMS));
-    expect(substringTerms(query, MAX_SUBSTRING_TERMS + 1)).toEqual(terms.slice(0, MAX_SUBSTRING_TERMS + 1));
+  test('stops after the default number of distinct terms', () => {
+    const terms = Array.from({ length: SessionSearch.MAX_SUBSTRING_TERMS + 20 }, (_, index) => `term${index}`);
+    expect(patterns(terms.join(' '))).toEqual(terms.slice(0, SessionSearch.MAX_SUBSTRING_TERMS).map(term => `%${term}%`));
   });
 
   test('starts a fresh scan after an earlier scan stops at its cap', () => {
-    expect(substringTerms('one two three', 1)).toEqual(['one']);
-    expect(substringTerms('four five six', 2)).toEqual(['four', 'five']);
+    patterns(Array.from({ length: SessionSearch.MAX_SUBSTRING_TERMS + 1 }, (_, index) => `term${index}`).join(' '));
+    expect(patterns('four five six')).toEqual(['%four%', '%five%', '%six%']);
   });
 
-  test('preserves empty queries and slice limit semantics', () => {
-    expect(substringTerms(' \n\t ')).toEqual([]);
-    for (const limit of [0, 1.5, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
-      expect(substringTerms('one two three', limit)).toEqual(['one', 'two', 'three'].slice(0, limit));
-    }
+  test('preserves the empty-query fallback', () => {
+    expect(patterns('')).toEqual(['%%']);
   });
 });

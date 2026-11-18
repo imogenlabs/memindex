@@ -335,8 +335,12 @@ export class SessionSearch {
   static readonly MAX_SUBSTRING_TERMS = 500;
 
   private static buildSubstringClause(query: string, columns: string[]): { clause: string; params: string[] } {
-    const terms = [...new Set(query.match(SessionSearch.UNSEGMENTED_RUN) ?? [])]
-      .slice(0, SessionSearch.MAX_SUBSTRING_TERMS);
+    const distinct = new Set<string>();
+    for (const match of query.matchAll(SessionSearch.UNSEGMENTED_RUN)) {
+      distinct.add(match[0]);
+      if (distinct.size >= SessionSearch.MAX_SUBSTRING_TERMS) break;
+    }
+    const terms = [...distinct];
     if (terms.length === 0) {
       terms.push(query);
     }
