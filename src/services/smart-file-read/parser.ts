@@ -94,17 +94,18 @@ function resolveGrammarPath(language: string): string | null {
 
 const QUERIES: Record<string, string> = {
   jsts: `
-(function_declaration name: (identifier) @name) @func
+(function_declaration name: (identifier) @name body: (_) @signature_body) @func @native_signature
 (ambient_declaration (function_signature name: (identifier) @name)) @ts_signature
-(generator_function_declaration name: (identifier) @name) @func
-(lexical_declaration (variable_declarator name: (identifier) @name value: [(arrow_function) (function_expression) (generator_function)] @signature_value)) @const_func
-(variable_declaration (variable_declarator name: (identifier) @name value: [(arrow_function) (function_expression) (generator_function)] @signature_value)) @const_func
+(generator_function_declaration name: (identifier) @name body: (_) @signature_body) @func @native_signature
+(lexical_declaration kind: ["const" "let"] @signature_prefix (variable_declarator name: (identifier) @name value: [(arrow_function body: (_) @signature_body) (function_expression body: (_) @signature_body) (generator_function body: (_) @signature_body)] @signature_value) @signature_start) @const_func @native_signature
+(variable_declaration "var" @signature_prefix (variable_declarator name: (identifier) @name value: [(arrow_function body: (_) @signature_body) (function_expression body: (_) @signature_body) (generator_function body: (_) @signature_body)] @signature_value) @signature_start) @const_func @native_signature
 (class_declaration name: (type_identifier) @name) @cls
 (abstract_class_declaration name: (type_identifier) @name) @cls
-(method_definition name: [(property_identifier) (private_property_identifier) (string) (number) (computed_property_name)] @name) @method
-(abstract_method_signature name: [(property_identifier) (private_property_identifier) (string) (number) (computed_property_name)] @name) @method
-(public_field_definition name: (_) @name value: [(arrow_function) (function_expression) (generator_function)] @signature_value) @method
-(public_field_definition name: (_) @name value: (parenthesized_expression [(arrow_function) (function_expression) (generator_function)] @signature_value)) @method
+(method_definition name: [(property_identifier) (private_property_identifier) (string) (number) (computed_property_name)] @name body: (_) @signature_body) @method @native_signature
+(abstract_method_signature name: [(property_identifier) (private_property_identifier) (string) (number) (computed_property_name)] @name) @method @native_signature
+(class_body (abstract_method_signature) @terminated_signature . (comment)* . [";" ","] @signature_terminator)
+(public_field_definition name: (_) @name value: [(arrow_function body: (_) @signature_body) (function_expression body: (_) @signature_body) (generator_function body: (_) @signature_body)] @signature_value) @method @native_signature
+(public_field_definition name: (_) @name value: (parenthesized_expression [(arrow_function body: (_) @signature_body) (function_expression body: (_) @signature_body) (generator_function body: (_) @signature_body)] @signature_value)) @method @native_signature
 (interface_declaration name: (type_identifier) @name) @iface
 (type_alias_declaration name: (type_identifier) @name) @tdef
 (enum_declaration name: (identifier) @name) @enm
@@ -116,14 +117,14 @@ const QUERIES: Record<string, string> = {
 `,
 
   js: `
-(function_declaration name: (identifier) @name) @func
-(generator_function_declaration name: (identifier) @name) @func
-(lexical_declaration (variable_declarator name: (identifier) @name value: [(arrow_function) (function_expression) (generator_function)] @signature_value)) @const_func
-(variable_declaration (variable_declarator name: (identifier) @name value: [(arrow_function) (function_expression) (generator_function)] @signature_value)) @const_func
+(function_declaration name: (identifier) @name body: (_) @signature_body) @func @native_signature
+(generator_function_declaration name: (identifier) @name body: (_) @signature_body) @func @native_signature
+(lexical_declaration kind: ["const" "let"] @signature_prefix (variable_declarator name: (identifier) @name value: [(arrow_function body: (_) @signature_body) (function_expression body: (_) @signature_body) (generator_function body: (_) @signature_body)] @signature_value) @signature_start) @const_func @native_signature
+(variable_declaration "var" @signature_prefix (variable_declarator name: (identifier) @name value: [(arrow_function body: (_) @signature_body) (function_expression body: (_) @signature_body) (generator_function body: (_) @signature_body)] @signature_value) @signature_start) @const_func @native_signature
 (class_declaration name: (identifier) @name) @cls
-(method_definition name: [(property_identifier) (private_property_identifier) (string) (number) (computed_property_name)] @name) @method
-(field_definition property: (_) @name value: [(arrow_function) (function_expression) (generator_function)] @signature_value) @method
-(field_definition property: (_) @name value: (parenthesized_expression [(arrow_function) (function_expression) (generator_function)] @signature_value)) @method
+(method_definition name: [(property_identifier) (private_property_identifier) (string) (number) (computed_property_name)] @name body: (_) @signature_body) @method @native_signature
+(field_definition property: (_) @name value: [(arrow_function body: (_) @signature_body) (function_expression body: (_) @signature_body) (generator_function body: (_) @signature_body)] @signature_value) @method @native_signature
+(field_definition property: (_) @name value: (parenthesized_expression [(arrow_function body: (_) @signature_body) (function_expression body: (_) @signature_body) (generator_function body: (_) @signature_body)] @signature_value)) @method @native_signature
 (import_statement) @imp
 (export_statement) @exp
 (export_statement "default" value: (_) @default_value) @default_export
@@ -140,8 +141,8 @@ const QUERIES: Record<string, string> = {
 `,
 
   go: `
-(function_declaration name: (identifier) @name) @func
-(method_declaration receiver: (parameter_list (parameter_declaration type: (_) @receiver)) name: (field_identifier) @name) @method
+(function_declaration name: (identifier) @name body: (_)? @signature_body) @func @native_signature
+(method_declaration receiver: (parameter_list (parameter_declaration type: (_) @receiver)) name: (field_identifier) @name body: (_)? @signature_body) @method @native_signature
 (type_declaration (type_spec name: (type_identifier) @name)) @tdef
 (type_declaration (type_alias name: (type_identifier) @name)) @tdef
 (type_declaration "(" (type_spec name: (type_identifier) @name) @tdef)
@@ -151,7 +152,8 @@ const QUERIES: Record<string, string> = {
 `,
 
   rust: `
-(function_item name: (identifier) @name) @func
+(function_signature_item name: (identifier) @name) @func @native_signature
+(function_item name: (identifier) @name body: (_) @signature_body) @func @native_signature
 (struct_item name: (type_identifier) @name) @struct_def
 (enum_item name: (type_identifier) @name) @enm
 (trait_item name: (type_identifier) @name) @trait_def
@@ -173,8 +175,10 @@ const QUERIES: Record<string, string> = {
 
   java: `
 (modifiers [(annotation) (marker_annotation)] @java_annotation)
-(method_declaration name: (identifier) @name) @method
-(constructor_declaration name: (identifier) @name parameters: (formal_parameters) @parameters) @ctor
+(method_declaration name: (identifier) @name body: (_)? @signature_body) @method @native_signature
+(constructor_declaration name: (identifier) @name parameters: (formal_parameters) @parameters body: (_) @signature_body) @ctor @native_signature
+(record_declaration parameters: (formal_parameters) @parameters body: (class_body
+  (compact_constructor_declaration name: (identifier) @name body: (_) @signature_body) @ctor @native_signature))
 (class_declaration name: (identifier) @name) @cls
 (record_declaration name: (identifier) @name) @cls
 (interface_declaration name: (identifier) @name) @iface
@@ -185,7 +189,7 @@ const QUERIES: Record<string, string> = {
 `,
 
   c: `
-(function_definition) @func
+(function_definition body: (_)? @signature_body) @func @native_signature
 (function_declarator declarator: (identifier) @function_name) @c_named_function
 (declaration declarator: (_) @c_declarator) @c_declaration
 (parameter_list) @c_nonfunction_scope
@@ -198,7 +202,7 @@ const QUERIES: Record<string, string> = {
 `,
 
   cpp: `
-(function_definition) @func
+(function_definition body: (_)? @signature_body) @func @native_signature
 (function_declarator declarator: [(identifier) (field_identifier) (qualified_identifier) (destructor_name) (operator_name)] @function_name) @c_named_function
 (declaration declarator: (_) @c_declarator) @c_declaration
 (field_declaration declarator: (_) @c_declarator) @c_declaration
@@ -215,20 +219,20 @@ const QUERIES: Record<string, string> = {
 `,
 
   kotlin: `
-(secondary_constructor (function_value_parameters) @parameters) @kotlin_ctor
-(function_declaration (simple_identifier) @name) @func
+(secondary_constructor (function_value_parameters) @parameters "{"? @signature_body) @kotlin_ctor @native_signature
+(function_declaration (simple_identifier) @name (function_body)? @signature_body) @func @native_signature
 (class_declaration (type_identifier) @name) @cls
 (object_declaration (type_identifier) @name) @cls
 (import_header) @imp
 `,
 
   swift: `
-(init_declaration name: "init" @name) @swift_init
+(init_declaration name: "init" @name body: (_)? @signature_body) @swift_init @native_signature
 (init_declaration (parameter) @swift_parameter) @swift_parameters
 (init_declaration (type_parameters) @swift_generics) @swift_header
 (init_declaration (type_constraints) @swift_constraints) @swift_header
-(deinit_declaration "deinit" @name) @method
-(function_declaration name: (simple_identifier) @name) @func
+(deinit_declaration "deinit" @name body: (_) @signature_body) @method @native_signature
+(function_declaration name: (simple_identifier) @name body: (_) @signature_body) @func @native_signature
 (protocol_function_declaration name: (simple_identifier) @name) @func
 (class_declaration name: (type_identifier) @name) @cls
 (class_declaration declaration_kind: "extension" name: (_) @name) @impl_def
@@ -237,12 +241,12 @@ const QUERIES: Record<string, string> = {
 `,
 
   php: `
-(function_definition name: (name) @name) @func
+(function_definition name: (name) @name body: (_) @signature_body) @func @native_signature
 (class_declaration name: (name) @name) @cls
 (interface_declaration name: (name) @name) @iface
 (trait_declaration name: (name) @name) @trait_def
 (enum_declaration name: (name) @name) @enm
-(method_declaration name: (name) @name) @method
+(method_declaration name: (name) @name body: (_)? @signature_body) @method @native_signature
 (namespace_use_declaration) @imp
 `,
 
@@ -256,7 +260,7 @@ const QUERIES: Record<string, string> = {
 `,
 
   scala: `
-(function_definition name: (identifier) @name) @func
+(function_definition name: (identifier) @name body: (_) @signature_body) @func @native_signature
 (function_declaration name: (identifier) @name) @func
 (class_definition name: (identifier) @name) @cls
 (object_definition name: (identifier) @name) @cls
@@ -265,7 +269,7 @@ const QUERIES: Record<string, string> = {
 `,
 
   bash: `
-(function_definition name: (word) @name) @func
+(function_definition name: (word) @name body: (_) @signature_body) @func @native_signature
 `,
 
   haskell: `
@@ -281,11 +285,11 @@ const QUERIES: Record<string, string> = {
 `,
 
   zig: `
-(function_declaration name: (identifier) @name) @func
+(function_declaration name: (identifier) @name body: (_)? @signature_body) @func @native_signature
 (variable_declaration (identifier) @name [(struct_declaration) (enum_declaration) (union_declaration) (opaque_declaration)]) @cls
-(test_declaration (string) @name) @func
-(test_declaration (identifier) @name) @doctest
-(test_declaration . (block)) @func
+(test_declaration (string) @name (block) @signature_body) @func @native_signature
+(test_declaration (identifier) @name (block) @signature_body) @doctest @native_signature
+(test_declaration . (block) @signature_body) @func @native_signature
 `,
 
   css: `
@@ -335,7 +339,7 @@ const QUERIES: Record<string, string> = {
 
   generic: `
 (function_declaration name: (identifier) @name) @func
-(function_definition name: (identifier) @name) @func
+(function_definition name: (identifier) @name body: (_) @signature_body) @func @native_signature
 (class_declaration name: (identifier) @name) @cls
 (class_definition name: (identifier) @name) @cls
 (import_statement) @imp
@@ -775,6 +779,7 @@ function buildSymbols(matches: RawMatch[], lines: string[], language: string): {
   // the whole-group match a member also produces is dropped.
   const goTypeGroups = new Set<string>();
   const decoratedRanges = new Map<string, RawCapture>();
+  const signatureTerminators = new Map<string, RawCapture>();
   const pythonDocstrings = new Map<string, string>();
   const swiftParameters = new Map<string, string[]>();
   const swiftHeaders = new Map<string, { generics?: string; constraints?: string }>();
@@ -810,6 +815,10 @@ function buildSymbols(matches: RawMatch[], lines: string[], language: string): {
       if (cap.tag === "python_doc_owner") {
         const doc = match.captures.find(capture => capture.tag === "python_docstring");
         if (doc) pythonDocstrings.set(`${cap.startRow}:${cap.startCol}`, captureLines(lines, doc).join("\n").trim());
+      }
+      if (cap.tag === "terminated_signature") {
+        const terminator = match.captures.find(c => c.tag === "signature_terminator");
+        if (terminator) signatureTerminators.set(`${cap.startRow}:${cap.startCol}`, terminator);
       }
       if (cap.tag === "haskell_default") haskellDefaults.push(cap);
       if (cap.tag === "exp") {
@@ -1015,11 +1024,23 @@ function buildSymbols(matches: RawMatch[], lines: string[], language: string): {
         endRow: body?.startRow ?? endRow,
         endCol: body?.startCol ?? kindCapture.endCol,
       });
-      signature = exportPrefix + (kindCapture.tag === "ts_signature"
-        ? formatSignature(normalizeSignatureWhitespace(captureLines(lines, kindCapture).join("\n")), 200 - exportPrefix.length)
-        : body
-          ? formatSignature(normalizeSignatureWhitespace(header.join("\n")).trim().replace(/[:;{]$/, ""), 200 - exportPrefix.length)
-          : extractSignatureFromLines(header, 0, header.length - 1, 200 - exportPrefix.length, 0, language));
+      if (match.captures.some(c => c.tag === "native_signature")) {
+        const start = match.captures.find(c => c.tag === "signature_start") ?? kindCapture;
+        const nativeBody = match.captures.find(c => c.tag === "signature_body") ?? body;
+        const prefix = match.captures.find(c => c.tag === "signature_prefix");
+        const end = signatureTerminators.get(`${start.startRow}:${start.startCol}`) ?? start;
+        const nativeHeader = captureLines(lines, nativeBody
+          ? { ...start, endRow: nativeBody.startRow, endCol: nativeBody.startCol }
+          : { ...start, endRow: end.endRow, endCol: end.endCol }).join("\n");
+        signature = formatSignature(exportPrefix + (prefix ? captureText(lines, prefix) + " " : "")
+          + normalizeSignatureWhitespace(nativeHeader), 200);
+      } else {
+        signature = exportPrefix + (kindCapture.tag === "ts_signature"
+            ? formatSignature(normalizeSignatureWhitespace(captureLines(lines, kindCapture).join("\n")), 200 - exportPrefix.length)
+          : body
+            ? formatSignature(normalizeSignatureWhitespace(header.join("\n")).trim().replace(/[:;{]$/, ""), 200 - exportPrefix.length)
+            : extractSignatureFromLines(header, 0, header.length - 1, 200 - exportPrefix.length, 0, language));
+      }
     }
 
     const commentStartRow = kindCapture.tag === "c_declaration"
