@@ -63,7 +63,7 @@ describe('OpenRouter output-token limit', () => {
     fetchSpy = mockFetchResponse({
       model: 'test/model',
       choices: [{ message: { content: '<observation><type>bugfix</type><title>half a ti' }, finish_reason: 'length' }],
-      usage: { prompt_tokens: 900, completion_tokens: 5120, total_tokens: 6020 },
+      usage: { prompt_tokens: 900, completion_tokens: 4096, total_tokens: 4996 },
     });
     warnSpy = spyOn(logger, 'warn').mockImplementation(() => {});
 
@@ -71,8 +71,11 @@ describe('OpenRouter output-token limit', () => {
 
     const sentBody = JSON.parse(String((fetchSpy.mock.calls[0][1] as RequestInit).body));
     expect(sentBody.max_tokens).toBe(5120);
+    const retry = JSON.parse(String((fetchSpy.mock.calls[1][1] as RequestInit).body));
+    expect(retry.max_tokens).toBe(4096);
+    expect(retry.reasoning).toEqual({ enabled: false });
     expect(warnSpy).toHaveBeenCalledWith('SDK', TRUNCATION_WARNING, expect.objectContaining({
-      maxTokens: 5120, answerMaxTokens: 4096, reasoningMaxTokens: 1024,
+      maxTokens: 4096, answerMaxTokens: 4096, reasoningMaxTokens: 0,
     }));
   });
 

@@ -400,6 +400,8 @@ describe('Claude observer feed pacing (#4066)', () => {
 
   it('a backlog far over the budget makes progress instead of recycling on an unanswered burst', async () => {
     const h = createHarness(200, 4_000);
+    // Exercise the upstream long-generation scenario independently of MemIndex's smaller default.
+    (h.provider as any).conversationMaxChars = () => 400_000;
     liveSessions.push(h.session);
     const recycleLog: Array<{ answeredTurns: number; claimed: number; history: number }> = [];
 

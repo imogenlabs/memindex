@@ -103,7 +103,7 @@ describe('default Anthropic-plan fallback: dispatch', () => {
     recordQuotaExhausted('openrouter', 'The observer is briefly over capacity.', 'rate_limit');
     expect(selectProviderForGenerator()).toEqual({ provider: 'claude', fallbackFrom: 'openrouter' });
     expect(getSelectedProvider()).toBe('claude');
-    expect(warnLines).toContain('Primary cannot serve right now; memory runs on the Anthropic plan (Claude) until it recovers');
+    expect(warnLines).toContain('Primary (OpenRouter) cannot serve right now; memory runs on the Anthropic plan (Claude), which spends your Anthropic account, until it recovers. To stop this, set MEMINDEX_QUOTA_FALLBACK_PROVIDER=off');
   });
 
   it('moves openrouter work to Claude while an outage / unusable-reply breaker holds', () => {
