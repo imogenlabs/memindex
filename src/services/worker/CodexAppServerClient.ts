@@ -218,6 +218,13 @@ function codexSetupError(message: string): Error {
   return Object.assign(new Error(message), { code: CODEX_SETUP_REQUIRED_CODE });
 }
 
+function hasChatGptAuth(auth: unknown): boolean {
+  if (!isObject(auth)) return false;
+  if (auth.auth_mode != null) return auth.auth_mode === 'chatgpt' || auth.auth_mode === 'chatgptAuthTokens';
+  return isObject(auth.tokens) && [auth.OPENAI_API_KEY, auth.personal_access_token,
+    auth.bedrock_api_key, auth.bedrock_access_keys].every(value => value == null);
+}
+
 export const CODEX_NO_AGENT_MESSAGE_CODE = 'codex_no_agent_message';
 
 export const CODEX_MALFORMED_OUTPUT_CODE = 'codex_malformed_structured_output';
@@ -315,7 +322,7 @@ function createPrivateRuntime(nativeCodexHome: string): PrivateRuntime {
     } catch (error) {
       throw codexSetupError(`Cannot read Codex ChatGPT auth: ${error instanceof Error ? error.message : String(error)}`);
     }
-    if (!isObject(auth) || (auth.auth_mode !== 'chatgpt' && auth.auth_mode !== 'chatgptAuthTokens')) {
+    if (!hasChatGptAuth(auth)) {
       throw codexSetupError('memindex requires Codex CLI to be logged in with ChatGPT, not an API key');
     }
 
