@@ -225,7 +225,7 @@ function kimiWireRole(line: any): 'user' | 'assistant' | undefined {
 }
 
 function kimiWireText(line: any, role: 'user' | 'assistant'): string {
-  if (role === 'user' && line?.type === 'context.append_message') {
+  if (line?.type === 'context.append_message') {
     return contentToText(line.message?.content) ?? '';
   }
   if (role === 'assistant' && line?.type === 'context.append_loop_event') {
