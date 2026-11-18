@@ -37,6 +37,12 @@ function matchAfterEscapedWhitespace(pattern: RedactionPattern): RedactionPatter
   return { ...pattern, regex: new RegExp(source, pattern.regex.flags) };
 }
 
+const BOUNDED_SPACE = String.raw`\s{0,8}`;
+const OPTIONAL_QUOTE = String.raw`\\{0,3}["']?`;
+function keyedLookbehind(key: string): string {
+  return `(?<=${key}${OPTIONAL_QUOTE}${BOUNDED_SPACE}[=:]${BOUNDED_SPACE}${OPTIONAL_QUOTE})`;
+}
+
 export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   { name: 'cookie', regex: /(?<=(?:^|[\r\n])[ \t]*(?:[<>][ \t]*)?(?:set-)?cookie[ \t]*:[ \t]*)(?![ \t])[^\r\n<]{4,}|(?<='(?:set-)?cookie[ \t]*:[ \t]*)(?![ \t])[^'\r\n<]{4,}|(?<="(?:set-)?cookie[ \t]*:[ \t]*)(?![ \t])(?:\\.|[^"\\\r\n<]){4,}|(?<=\b(?:set-)?cookie\\{0,2}["']?\s*:\s*\\{0,2}["']?)(?![ \t])[^\\\r\n"'`<]{4,}/gi },
   { name: 'aws_access_key',  regex: /AKIA[0-9A-Z]{16}/g },
@@ -83,7 +89,7 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   { name: 'shopify_token',       regex: /\bshp(?:at|ca|pa|ss)_[a-fA-F0-9]{32}(?!\w)/g },
   { name: 'docker_hub_token',    regex: /\bdckr_pat_[A-Za-z0-9_-]{20,}(?![\w-])/g },
   { name: 'aws_temp_access_key', regex: /\bASIA[0-9A-Z]{16}\b/g },
-  { name: 'aws_session_token',   regex: /(?<=\bAWS_(?:SESSION|SECURITY)_TOKEN\\{0,2}["']?\s*[=:]\s*\\{0,2}["']?)[A-Za-z0-9\/+=]{100,}/gi },
+  { name: 'aws_session_token', regex: new RegExp(`${keyedLookbehind(String.raw`\b(?:aws_(?:session|security)_token|SessionToken)`)}[A-Za-z0-9/+=]{100,}`, 'gi') },
   { name: 'memindex_worker_secret', regex: /(?<=\bworker-secret=|\bX-Memindex-Secret\s*:\s*)[a-f0-9]{64}(?![a-f0-9])/gi },
   { name: 'memindex_key',  regex: new RegExp('\\bmi_[A-Za-z0-9_-]{32,}', 'g') },
   { name: 'generic_password', regex: genericBuiltinRegex(String.raw`(?<=\b\w*_?(?:password|passwd|pwd)\\{0,2}["']?\s*[=:]\s*\\{0,2}["']?)`) },
@@ -327,13 +333,28 @@ export function redactForLog(text: string): string {
   }
 }
 
+// The aws_session_token built-in anchors on `SessionToken: …`, so a payload
+// like `{"Credentials": {"SessionToken": "…"}}` needs the key paired with the
+// value again. Same key names and value floor as the text pattern; it is a
+// built-in, so it applies whether or not the generic group is on.
+const AWS_SESSION_TOKEN_KEY = /^(?:aws_session_token|SessionToken)$/i;
+const WHOLE_AWS_SESSION_TOKEN_VALUE = /^[A-Za-z0-9/+=]{100,}$/;
+
+function awsSessionTokenMarkerForKeyedValue(key: string, value: string, config: RedactionConfig): string | null {
+  if (config.disabledBuiltinPatterns?.includes('aws_session_token')) return null;
+  if (!AWS_SESSION_TOKEN_KEY.test(key) || !WHOLE_AWS_SESSION_TOKEN_VALUE.test(value)) return null;
+  return "<redacted type='aws_session_token'/>";
+}
+
 export function redactJsonStrings<T>(value: T, config: RedactionConfig = getRedactionConfig()): T {
   if (!config.enabled) return value;
   const walk = (node: unknown, key?: string): unknown => {
     if (typeof node === 'string') {
       if (key && /^(?:set-)?cookie$/i.test(key) && node.trim().length >= 4
         && !config.disabledBuiltinPatterns?.includes('cookie')) return "<redacted type='cookie'/>";
-      return redactSensitive(node, config).redacted;
+      const result = redactSensitive(node, config);
+      if (key === undefined || Object.keys(result.counts).length > 0) return result.redacted;
+      return awsSessionTokenMarkerForKeyedValue(key, node, config) ?? result.redacted;
     }
     if (Array.isArray(node)) return node.map(child => walk(child, key));
     if (node !== null && typeof node === 'object') {
