@@ -114,7 +114,7 @@ let dirtyPath: string | null = null;
 /** Remember that the in-memory state differs from the file, and schedule one write. */
 function schedulePersist(): void {
   persistPending = true;
-  dirtyPath = statePath();
+  dirtyPath ??= statePath();
   if (coalesceTimer) return;
   // A failed write backs off; the retry waits it out instead of dropping the
   // change on the floor.

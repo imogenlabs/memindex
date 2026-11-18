@@ -1,6 +1,7 @@
 import type { DatabaseManager } from '../worker/DatabaseManager.js';
 import '../sqlite/manual-session.js';
 import { logger } from '../../utils/logger.js';
+import { replaceObservationFileIndex } from '../sqlite/observations/files.js';
 import { computeObservationContentHash } from '../sqlite/observations/store.js';
 import { computeTitleNormKey } from '../sqlite/dedup-store.js';
 import { normalizePlatformSource } from '../../shared/platform-source.js';
@@ -76,8 +77,8 @@ function rewriteInPlace(
   text: string,
 ) {
   const existing = { ...found, ...(dbManager.getConnection().query(
-    'SELECT memory_session_id, created_at_epoch, origin_device_id FROM observations WHERE id = ?',
-  ).get(found.id) as { memory_session_id: string; created_at_epoch: number; origin_device_id: string | null }) };
+    'SELECT memory_session_id, created_at_epoch, origin_device_id, files_read FROM observations WHERE id = ?',
+  ).get(found.id) as { memory_session_id: string; created_at_epoch: number; origin_device_id: string | null; files_read: string | null }) };
   if (existing.origin_device_id) {
     return { success: true, id: existing.id, title: existing.title, project, duplicate: true, foreign: true,
       message: `Memory #${existing.id} came from another device and was left as it is` };
@@ -94,11 +95,14 @@ function rewriteInPlace(
   const rev = (db.prepare('SELECT CAST(sync_rev AS TEXT) AS rev FROM observations WHERE id = ?').get(existing.id) as { rev: string }).rev;
   const kind = input.type ?? 'discovery';
   const files = input.files ?? [];
-  db.prepare(`UPDATE observations SET memory_session_id = ?, title = ?, subtitle = ?, narrative = ?, metadata = ?, type = ?, files_modified = ?, content_hash = ?, title_norm_key = ?, sync_rev = ?, synced_at = NULL
-    WHERE id = ? AND origin_device_id IS NULL`).run(
-    sessionId, title, subtitle, text, input.metadata ? JSON.stringify(input.metadata) : null, kind, JSON.stringify(files),
-    computeObservationContentHash(sessionId, title, text),
-    computeTitleNormKey(project, platform, title, false), incrementCanonicalDecimal(rev), existing.id);
+  db.transaction(() => {
+    db.prepare(`UPDATE observations SET memory_session_id = ?, title = ?, subtitle = ?, narrative = ?, metadata = ?, type = ?, files_modified = ?, content_hash = ?, title_norm_key = ?, sync_rev = ?, synced_at = NULL
+      WHERE id = ? AND origin_device_id IS NULL`).run(
+      sessionId, title, subtitle, text, input.metadata ? JSON.stringify(input.metadata) : null, kind, JSON.stringify(files),
+      computeObservationContentHash(sessionId, title, text),
+      computeTitleNormKey(project, platform, title, false), incrementCanonicalDecimal(rev), existing.id);
+    replaceObservationFileIndex(db, existing.id, existing.files_read, JSON.stringify(files));
+  }).immediate();
   emitContextInvalidation({ projects: [project] }, 'rewriteManualMemory', 'removal');
   logger.info('HTTP', 'Manual observation rewritten in place', { id: existing.id, project });
   dbManager.getCloudSync()?.notify();

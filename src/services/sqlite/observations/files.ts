@@ -34,7 +34,7 @@ export function parseIndexedFilePaths(value: string | null | undefined): string[
  * revision's paths searchable. Call it inside the same transaction as the
  * observation row write it mirrors — a row committed without its mappings is
  * permanently unsearchable by file (the import replay match skips the row and
- * the v68 migration is already stamped, so nothing repairs it later).
+ * the v70 migration is already stamped, so nothing repairs it later).
  */
 export function replaceObservationFileIndex(
   db: Database,

@@ -1,3 +1,4 @@
+import { savePromptAt } from '../../../helpers/save-prompt-at.js';
 import { removeTree } from '../../../../src/shared/safe-remove.js';
 import { expect, it } from 'bun:test';
 import express from 'express';
@@ -45,7 +46,7 @@ it('round-trips distinct synced prompts sharing a turn number through the real e
         const sid = origin.createSDKSession('shared-conversation', 'prompt-project', 'Opening');
         origin.ensureMemorySessionIdRegistered(sid, 'shared-memory');
         // Independent devices number their first stored prompt as turn 1.
-        const id = origin.saveUserPrompt('shared-conversation', 1, text, sid, undefined, undefined, 1_790_000_000_000 + index);
+        const id = savePromptAt(origin, 'shared-conversation', 1, text, sid, undefined, undefined, 1_790_000_000_000 + index);
         const operation = getNativeContentOperation(origin.db, 'prompt', String(id), `origin-${index}`)!.operation;
         const result = apply.applyOps(decodeChanges([{ ...operation, seq: String(index + 1), server_ts: '1790000000100' }]));
         expect(result.quarantined).toBe(0);
@@ -65,7 +66,7 @@ it('round-trips distinct synced prompts sharing a turn number through the real e
     expect(exported.prompts.map((row: { prompt_number: number }) => row.prompt_number)).toEqual([1, 1, 1]);
     // The destination already has its own first turn in this conversation.
     const native = target.createSDKSession('shared-conversation', 'prompt-project', 'Local opening');
-    target.saveUserPrompt('shared-conversation', 1, 'Local request', native, undefined, undefined, 1_789_000_000_000);
+    savePromptAt(target, 'shared-conversation', 1, 'Local request', native, undefined, undefined, 1_789_000_000_000);
     for (const replay of [false, true]) {
       const response = await fetch(`${targetHttp.url}/api/import`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(exported),
@@ -95,7 +96,7 @@ it('keeps distinct native receipts with identical preview, timestamp and turn nu
     const sid = source.createSDKSession('native-session', 'prompt-project', 'Opening');
     const hash = createHash('sha256').update('Same preview').digest('hex');
     const ids = ['first-receipt', 'second-receipt'].map(key =>
-      source.saveUserPrompt('native-session', 1, 'Same preview', sid, key, hash, 1000));
+      savePromptAt(source, 'native-session', 1, 'Same preview', sid, key, hash, 1000));
     target.importSdkSession(source.getSdkSessionsBySessionIds([], ids)[0]);
     const prompts = source.getUserPromptsByIds(ids);
     for (const row of prompts) expect(target.importUserPrompt(row).imported).toBe(true);
@@ -116,7 +117,7 @@ function importPair(seed: (target: SessionStore, sid: number) => number) {
 
 it('skips a known native receipt even when its time or text differs, instead of failing the import', () => {
   const { target, stored, existingId } = importPair((store, sid) =>
-    store.saveUserPrompt('receipt-session', 1, 'Captured here', sid, 'receipt-x', 'hash-x', 1));
+    savePromptAt(store, 'receipt-session', 1, 'Captured here', sid, 'receipt-x', 'hash-x', 1));
   try {
     // The same native prompt captured on another device: a different time and a redacted text.
     expect(target.importUserPrompt({ ...stored, created_at_epoch: 2, prompt_text: 'Captured there' }))
@@ -127,7 +128,7 @@ it('skips a known native receipt even when its time or text differs, instead of 
 
 it('skips an export taken before receipts when the matching row has gained one since', () => {
   const { target, stored, existingId } = importPair((store, sid) =>
-    store.saveUserPrompt('receipt-session', 1, 'Same ask', sid, 'receipt-y', 'hash-y', 5));
+    savePromptAt(store, 'receipt-session', 1, 'Same ask', sid, 'receipt-y', 'hash-y', 5));
   try {
     expect(target.importUserPrompt({ ...stored, native_prompt_id: null, native_prompt_hash: null }))
       .toEqual({ imported: false, id: existingId });

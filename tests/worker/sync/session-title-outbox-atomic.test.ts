@@ -1,5 +1,6 @@
+import { removeTree } from '../../../src/shared/safe-remove.js';
 import { describe, expect, it } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SessionStore } from '../../../src/services/sqlite/SessionStore.js';
@@ -77,7 +78,7 @@ describe('local session titles and their sync operations commit together', () =>
         expect(receiver.getSessionById(receiverId)?.custom_title).toBe('Chosen title');
       } finally {
         sync?.stop(); store.close(); receiver.close();
-        rmSync(directory, { recursive: true, force: true });
+        removeTree(directory, tmpdir());
       }
     });
   }

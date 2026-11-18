@@ -1,7 +1,7 @@
 import { forceBuiltInVectorSearchForTesting } from '../../../src/services/sync/native-vector/backend.js';
 import { removeTree } from '../../../src/shared/safe-remove.js';
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync } from "fs";
+import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { ChromaSyncState } from "../../../src/services/sync/ChromaSyncState.js";
@@ -117,4 +117,26 @@ describe("ChromaSyncState write coalescing", () => {
       removeTree(laterDataDir, tmpdir());
     }
   });
+
+  it("keeps failed progress retries bound to the original data directory", () => {
+    const laterDataDir = mkdtempSync(join(tmpdir(), "memindex-state-failed-retry-"));
+    const now = Date.now();
+    let clock: ReturnType<typeof spyOn> | undefined;
+    try {
+      ChromaSyncState.bump(project, "observations", 9);
+      mkdirSync(statePath(dataDir)); // The atomic rename cannot replace this directory.
+      process.env.MEMINDEX_DATA_DIR = laterDataDir;
+      ChromaSyncState.flush();
+      rmdirSync(statePath(dataDir));
+      clock = spyOn(Date, "now").mockReturnValue(now + 10_000);
+      ChromaSyncState.flush();
+      expect(existsSync(statePath(laterDataDir))).toBe(false);
+      expect(readWatermark(dataDir)).toBe(9);
+    } finally {
+      clock?.mockRestore();
+      process.env.MEMINDEX_DATA_DIR = dataDir;
+      removeTree(laterDataDir, tmpdir());
+    }
+  });
+
 });

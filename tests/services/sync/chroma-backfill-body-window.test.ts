@@ -1,5 +1,6 @@
+import { removeTree } from '../../../src/shared/safe-remove.js';
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { SessionStore } from '../../../src/services/sqlite/SessionStore.js';
@@ -42,7 +43,7 @@ describe('Chroma backfill materializes one current body at a time', () => {
     ChromaSyncState.resetCacheForTests();
     if (priorDataDir === undefined) delete process.env.MEMINDEX_DATA_DIR;
     else process.env.MEMINDEX_DATA_DIR = priorDataDir;
-    rmSync(dir, { recursive: true, force: true });
+    removeTree(dir, tmpdir());
   });
 
   function seed(kind: typeof kinds[number], pending: boolean) {

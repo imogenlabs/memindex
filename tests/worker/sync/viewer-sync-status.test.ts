@@ -70,7 +70,7 @@ describe('viewer sync evidence', () => {
     const { client } = fixture((async () => Response.json({ code: 'invalid_token' }, { status: 401 })) as typeof fetch);
     await client.pullOnce();
     expect(client.status().authPaused).toBe(true);
-    expect(client.status().lastError).toContain('Reconnect');
+    expect(client.status().lastError).toContain('Get a new token');
   });
 
   it('wakes a viewed idle replica but does not bypass a failed pull retry deadline', async () => {

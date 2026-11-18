@@ -110,4 +110,3 @@ export function readSyncQueueInventory(db: Database, flags: SyncQueueFlags): Syn
   });
   return read();
 }
-

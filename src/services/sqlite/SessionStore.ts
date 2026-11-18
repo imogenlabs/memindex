@@ -4345,7 +4345,7 @@ export class SessionStore {
     // The row and its observation_files mappings commit together: an import
     // interrupted between the two writes leaves an observation permanently
     // unsearchable by file — the replay match skips the existing row and the
-    // v68 migration is already stamped, so neither repairs the gap.
+    // v70 migration is already stamped, so neither repairs the gap.
     const importedId = this.db.transaction(() => {
       const result = stmt.run(
         obs.memory_session_id,

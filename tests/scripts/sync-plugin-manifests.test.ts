@@ -1,5 +1,6 @@
+import { removeTree } from '../../src/shared/safe-remove.js';
 import { describe, it, expect } from 'bun:test';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { dirname, join } from 'path';
 import { spawnSync } from 'child_process';
@@ -73,7 +74,7 @@ describe('sync-plugin-manifests', () => {
       expect(claudeMem?.version).toBe('9.9.9');
       expect(otherPluginVersions(marketplace.plugins)).toEqual(otherVersionsBefore);
     } finally {
-      rmSync(fixtureRoot, { recursive: true, force: true });
+      removeTree(fixtureRoot, tmpdir());
     }
   });
 });

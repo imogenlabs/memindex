@@ -1,5 +1,6 @@
+import { removeTree } from '../../../src/shared/safe-remove.js';
 import { describe, expect, it } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -132,7 +133,7 @@ function run(kind: string): any {
     if (result.exitCode !== 0) throw new Error(new TextDecoder().decode(result.stderr));
     return JSON.parse(new TextDecoder().decode(result.stdout).trim().split('\n').at(-1)!);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    removeTree(dir, tmpdir());
   }
 }
 

@@ -1,3 +1,4 @@
+import { savePromptAt } from '../helpers/save-prompt-at.js';
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { ModeManager } from '../../src/services/domain/ModeManager.js';
 import { SessionStore } from '../../src/services/sqlite/SessionStore.js';
@@ -23,7 +24,7 @@ describe('timeline context outside observation history', () => {
   }
 
   function prompt(owner: ReturnType<typeof session>, label: string, offset: number) {
-    return store.saveUserPrompt(owner.content, ++sequence, label, owner.id, undefined, undefined, EPOCH + offset);
+    return savePromptAt(store, owner.content, ++sequence, label, owner.id, undefined, undefined, EPOCH + offset);
   }
 
   function summary(owner: ReturnType<typeof session>, label: string, offset: number) {

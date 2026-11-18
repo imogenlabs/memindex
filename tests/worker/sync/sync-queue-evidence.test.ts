@@ -73,4 +73,3 @@ it('counts mutation-held revisions while leaving unrelated rows and frozen prere
     oldestMutationHeldQueuedAt: 2000, oldestEligibleQueuedAt: 1000,
   });
 });
-

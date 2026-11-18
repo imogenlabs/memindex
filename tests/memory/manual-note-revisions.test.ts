@@ -1,3 +1,4 @@
+import { getObservationsByFilePath } from '../../src/services/sqlite/observations/get.js';
 import { afterEach, describe, expect, it } from 'bun:test';
 import { saveMemory } from '../../src/services/memory/save-memory.js';
 import { SessionStore } from '../../src/services/sqlite/SessionStore.js';
@@ -51,4 +52,34 @@ describe('explicit memory note revisions', () => {
       store.close();
     }
   });
+
+  it('updates file lookup with an explicit rewrite and rolls both back if indexing fails', () => {
+    const store = new SessionStore(':memory:');
+    const manager = { getConnection: () => store.db, getSessionStore: () => store,
+      getCloudSync: () => null, getChromaSync: () => null };
+    const metadata = { sourceFingerprint: 'file-revision' };
+    try {
+      const saved = saveMemory(manager as any, 'notes', {
+        title: 'Files', text: 'Before', files: ['src/old.ts'], metadata,
+      });
+      store.db.prepare('UPDATE observations SET files_read = ? WHERE id = ?')
+        .run('["src/read.ts"]', saved.id);
+      saveMemory(manager as any, 'notes', {
+        title: 'Files', text: 'After', files: ['src/new.ts'], metadata, upsert: true,
+      });
+      expect(getObservationsByFilePath(store.db, 'src/old.ts')).toEqual([]);
+      for (const path of ['src/new.ts', 'src/read.ts']) {
+        expect(getObservationsByFilePath(store.db, path).map(row => row.id)).toEqual([saved.id]);
+      }
+      store.db.run(`CREATE TRIGGER refuse_fixture_file BEFORE INSERT ON observation_files
+        WHEN NEW.path = 'src/refused.ts' BEGIN SELECT RAISE(ABORT, 'fixture index failure'); END`);
+      expect(() => saveMemory(manager as any, 'notes', {
+        title: 'Files', text: 'Refused', files: ['src/refused.ts'], metadata, upsert: true,
+      })).toThrow('fixture index failure');
+      expect(store.db.query('SELECT narrative, files_modified FROM observations WHERE id = ?').get(saved.id))
+        .toEqual({ narrative: 'After', files_modified: '["src/new.ts"]' });
+      expect(getObservationsByFilePath(store.db, 'src/new.ts').map(row => row.id)).toEqual([saved.id]);
+    } finally { store.close(); }
+  });
+
 });

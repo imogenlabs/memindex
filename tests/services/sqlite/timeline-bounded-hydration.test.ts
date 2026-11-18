@@ -1,3 +1,4 @@
+import { savePromptAt } from '../../helpers/save-prompt-at.js';
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { SessionStore } from '../../../src/services/sqlite/SessionStore.js';
 import { SessionSearch } from '../../../src/services/sqlite/SessionSearch.js';
@@ -72,7 +73,7 @@ describe('timeline row hydration', () => {
     observation(100, 'Earlier');
     const tied = Array.from({ length: 4 }, (_, i) => observation(200, `TiedObservation${i}`));
     const anchor = summary(200, 'TiedSummary');
-    store.saveUserPrompt('bounded-content', 1, 'TiedPrompt', sessionId, undefined, undefined, EPOCH + 200);
+    savePromptAt(store, 'bounded-content', 1, 'TiedPrompt', sessionId, undefined, undefined, EPOCH + 200);
     observation(300, 'Later');
 
     const rows = store.getTimelineAroundTimestamp(EPOCH + 200, 0, 0, PROJECT);
