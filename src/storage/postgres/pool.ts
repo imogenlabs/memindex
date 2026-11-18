@@ -10,7 +10,7 @@ export type PostgresPoolClient = PgPoolClient;
 let sharedPool: PostgresPool | null = null;
 
 export function createPostgresPool(config: PostgresConfig): PostgresPool {
-  return new Pool({
+  const pool = new Pool({
     connectionString: config.connectionString,
     max: config.max,
     idleTimeoutMillis: config.idleTimeoutMillis,
@@ -18,6 +18,10 @@ export function createPostgresPool(config: PostgresConfig): PostgresPool {
     statement_timeout: config.statementTimeoutMillis,
     ssl: config.ssl
   });
+  pool.on('error', (error) => {
+    logger.warn('DB', 'Postgres idle connection error', {}, error);
+  });
+  return pool;
 }
 
 export function getSharedPostgresPool(options: { requireDatabaseUrl?: boolean } = {}): PostgresPool {
