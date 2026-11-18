@@ -1,8 +1,8 @@
 import { mkdir, readdir, readFile, rename, unlink } from 'fs/promises';
 import { createHash } from 'crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync } from 'fs';
-import { dirname, join } from 'path';
-import { writeJsonFileAtomic } from './atomic-json.js';
+import { dirname, join, resolve } from 'path';
+import { WINDOWS_RENAME_RETRY_CODES, writeJsonFileAtomic } from './atomic-json.js';
 import { resolveDataDir } from './paths.js';
 import { normalizePlatformSource } from './platform-source.js';
 import { logger } from '../utils/logger.js';
@@ -89,6 +89,7 @@ const ENTRY_FILENAME = /^[a-z_]+-[A-Za-z0-9_-]+\.json$/;
 const FILENAME_SAFE_TOOL_USE_ID = /^[A-Za-z0-9_-]{1,128}$/;
 const CORRUPT_DIRNAME = 'corrupt';
 const EXPIRED_DIRNAME = 'expired';
+const reportedTransientQuarantineFailures = new Set<string>();
 
 export const HOOK_SPOOL_RETRY_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -383,6 +384,7 @@ export class HookSpool {
     try {
       mkdirSync(this.corruptDirectory, { recursive: true });
       renameSync(source, join(this.corruptDirectory, filename));
+      reportedTransientQuarantineFailures.delete(source);
       logger.error('HOOK', 'Quarantined corrupt hook spool entry', {
         file: filename,
         reason,
@@ -390,7 +392,20 @@ export class HookSpool {
       });
       return true;
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return true;
+      const code = (error as NodeJS.ErrnoException).code ?? '';
+      if (code === 'ENOENT') {
+        reportedTransientQuarantineFailures.delete(source);
+        return true;
+      }
+      if (WINDOWS_RENAME_RETRY_CODES.has(code)) {
+        if (!reportedTransientQuarantineFailures.has(source)) {
+          reportedTransientQuarantineFailures.add(source);
+          logger.warn('HOOK', 'Corrupt hook spool entry is locked; leaving it in place and retrying on a later drain', {
+            file: filename, reason,
+          }, error instanceof Error ? error : new Error(String(error)));
+        }
+        return false;
+      }
       logger.error('HOOK', 'Corrupt hook spool entry could not be quarantined; leaving it in place', {
         file: filename,
         reason,
@@ -404,6 +419,7 @@ export class HookSpool {
     try {
       await mkdir(this.corruptDirectory, { recursive: true });
       await rename(source, join(this.corruptDirectory, filename));
+      reportedTransientQuarantineFailures.delete(source);
       logger.error('HOOK', 'Quarantined corrupt hook spool entry', {
         file: filename,
         reason,
@@ -411,12 +427,37 @@ export class HookSpool {
       });
       return true;
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return true;
+      const code = (error as NodeJS.ErrnoException).code ?? '';
+      if (code === 'ENOENT') {
+        reportedTransientQuarantineFailures.delete(source);
+        return true;
+      }
+      if (WINDOWS_RENAME_RETRY_CODES.has(code)) {
+        if (!reportedTransientQuarantineFailures.has(source)) {
+          reportedTransientQuarantineFailures.add(source);
+          logger.warn('HOOK', 'Corrupt hook spool entry is locked; leaving it in place and retrying on a later drain', {
+            file: filename, reason,
+          }, error instanceof Error ? error : new Error(String(error)));
+        }
+        return false;
+      }
       logger.error('HOOK', 'Corrupt hook spool entry could not be quarantined; leaving it in place', {
         file: filename,
         reason,
       }, error instanceof Error ? error : new Error(String(error)));
       return false;
+    }
+  }
+
+  /** A reported locked file that has left the spool no longer needs suppressing. */
+  private forgetReportedQuarantineFailuresNotIn(filenames: readonly string[]): void {
+    if (reportedTransientQuarantineFailures.size === 0) return;
+    const spoolDirectory = resolve(this.directory);
+    const listedPaths = new Set(filenames.map(filename => join(this.directory, filename)));
+    for (const reportedPath of reportedTransientQuarantineFailures) {
+      if (resolve(dirname(reportedPath)) === spoolDirectory && !listedPaths.has(reportedPath)) {
+        reportedTransientQuarantineFailures.delete(reportedPath);
+      }
     }
   }
 
@@ -432,6 +473,7 @@ export class HookSpool {
       return { files: [], quarantined: 0 };
     }
 
+    this.forgetReportedQuarantineFailuresNotIn(filenames);
     const files: HookSpoolFile[] = [];
     let quarantined = 0;
     for (const filename of filenames) {
@@ -451,6 +493,7 @@ export class HookSpool {
         if (this.quarantineSync(filename, parsed.corruptReason)) quarantined++;
         continue;
       }
+      reportedTransientQuarantineFailures.delete(entryPath);
       files.push({ entry: parsed, path: entryPath, filename });
     }
 
@@ -470,6 +513,7 @@ export class HookSpool {
       return { files: [], quarantined: 0 };
     }
 
+    this.forgetReportedQuarantineFailuresNotIn(filenames);
     const files: HookSpoolFile[] = [];
     let quarantined = 0;
     for (const filename of filenames) {
@@ -489,6 +533,7 @@ export class HookSpool {
         if (await this.quarantine(filename, parsed.corruptReason)) quarantined++;
         continue;
       }
+      reportedTransientQuarantineFailures.delete(entryPath);
       files.push({ entry: parsed, path: entryPath, filename });
     }
 

@@ -19,7 +19,7 @@ import { emitDiagnostic } from './hook-io.js';
 
 export const IS_WINDOWS_PLATFORM = process.platform === 'win32';
 
-const WINDOWS_RENAME_RETRY_CODES = new Set(['EPERM', 'EBUSY', 'EACCES']);
+export const WINDOWS_RENAME_RETRY_CODES = new Set(['EPERM', 'EBUSY', 'EACCES']);
 const WINDOWS_RENAME_RETRY_DELAYS_MS = [10, 20, 40, 80, 160, 320];
 
 export function renameWithWindowsRetry(
