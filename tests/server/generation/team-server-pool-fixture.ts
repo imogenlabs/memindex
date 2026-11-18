@@ -38,7 +38,12 @@ export class TeamServerPoolFixture {
   private async query(raw: string, values: unknown[] = []): Promise<{ rows: Row[]; rowCount: number }> {
     const sql = raw.replace(/--[^\n]*/g, '').replace(/\s+/g, ' ').trim();
     this.statements.push(sql);
-    const result = (rows: Row[]) => ({ rows: structuredClone(rows), rowCount: rows.length });
+    const result = (rows: Row[]) => ({
+      rows: structuredClone(sql.includes('AS locked_at_token')
+        ? rows.map(row => ({ ...row, locked_at_token: row.locked_at ? (row.locked_at.getTime() / 1000).toFixed(6) : null }))
+        : rows),
+      rowCount: rows.length,
+    });
     if (sql === 'BEGIN') { this.snapshot = structuredClone(this.tables); return result([]); }
     if (sql === 'COMMIT') { this.snapshot = null; return result([]); }
     if (sql === 'ROLLBACK') { this.tables = this.snapshot!; this.snapshot = null; return result([]); }

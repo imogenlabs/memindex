@@ -29,6 +29,7 @@ export type ProcessGeneratedResponseOutcome =
       observations: PostgresObservation[];
       privateContentDetected: boolean;
     }
+  | { kind: 'superseded'; jobId: string }
   | { kind: 'parse_error'; jobId: string; reason: string }
   | { kind: 'empty_response'; jobId: string; reason: string };
 
@@ -105,6 +106,8 @@ export interface MarkGenerationFailedInput {
   classification?: string;
   retryable: boolean;
   workerId?: string;
+  /** Required after claiming; absent for pre-claim guards. */
+  expectedAttempt?: PostgresObservationGenerationJob;
 }
 
 export async function markGenerationFailed(input: MarkGenerationFailedInput): Promise<void> {
@@ -112,12 +115,16 @@ export async function markGenerationFailed(input: MarkGenerationFailedInput): Pr
     const jobsRepo = new PostgresObservationGenerationJobRepository(client);
     const eventsLogRepo = new PostgresObservationGenerationJobEventsRepository(client);
 
-    const fresh = await jobsRepo.getByIdForScope({
+    const fresh = await jobsRepo.getByIdForScopeForUpdate({
       id: input.job.id,
       projectId: input.job.projectId,
       teamId: input.job.teamId,
     });
     if (!fresh || fresh.status === 'completed' || fresh.status === 'cancelled') {
+      return;
+    }
+
+    if (input.expectedAttempt && !ownsProcessingAttempt(fresh, input.expectedAttempt)) {
       return;
     }
 
@@ -206,6 +213,20 @@ interface RenderedObservation {
   metadata: Record<string, unknown>;
 }
 
+function ownsProcessingAttempt(
+  current: PostgresObservationGenerationJob,
+  expected: PostgresObservationGenerationJob,
+): boolean {
+  // Operator retry may reuse both the attempt number and worker. Preserve
+  // microseconds so two leases within the same millisecond remain distinct.
+  return current.status === 'processing'
+    && expected.status === 'processing'
+    && expected.lockedAtToken != null
+    && current.lockedAtToken === expected.lockedAtToken
+    && current.lockedBy === expected.lockedBy
+    && current.attempts === expected.attempts;
+}
+
 async function persistGeneratedObservations(
   input: ProcessGeneratedResponseInput,
   rendered: RenderedObservation[],
@@ -221,7 +242,7 @@ async function persistGeneratedObservations(
     const eventsLogRepo = new PostgresObservationGenerationJobEventsRepository(client);
     const auditRepo = new PostgresAuthRepository(client);
 
-    const fresh = await jobsRepo.getByIdForScope({
+    const fresh = await jobsRepo.getByIdForScopeForUpdate({
       id: job.id,
       projectId: job.projectId,
       teamId: job.teamId,
@@ -240,6 +261,11 @@ async function persistGeneratedObservations(
         observations: [],
         privateContentDetected,
       };
+    }
+
+    if (!ownsProcessingAttempt(fresh, job)) {
+      logger.info('SYSTEM', 'generation attempt superseded; discarding response', { jobId: job.id });
+      return { kind: 'superseded', jobId: job.id };
     }
 
     const sessionProject = await fetchSessionProject(client, fresh.serverSessionId, fresh.id);

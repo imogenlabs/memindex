@@ -19,13 +19,13 @@ beforeAll(() => { ModeManager.getInstance().loadMode('code'); });
 
 async function fixture(processing = false) {
   const db = new TeamServerPoolFixture();
-  const { outbox } = await new IngestEventsService({ pool: db.pool, resolveEventQueue: () => null }).ingestOne({
+  let { outbox } = await new IngestEventsService({ pool: db.pool, resolveEventQueue: () => null }).ingestOne({
     id: 'event-a', teamId: 'team-a', projectId: 'project-a', serverSessionId: 'session-a',
     sourceAdapter: 'hooks', sourceEventId: 'source-a', eventType: 'tool_use',
     occurredAt: new Date(), payload: { tool: 'Read', result: 'hello' },
   });
   if (processing) {
-    await new PostgresObservationGenerationJobRepository(db.pool).transitionStatus({
+    outbox = await new PostgresObservationGenerationJobRepository(db.pool).transitionStatus({
       id: outbox!.id, projectId: outbox!.projectId, teamId: outbox!.teamId, status: 'processing',
     });
   }

@@ -371,6 +371,12 @@ A job has the status `queued`, `processing`, `completed`, `failed` or `cancelled
 4. A stalled message is counted and writes the audit action `generation_job.stalled`. At start, and every 5 minutes after, the worker reclaims rows that stay in `processing` with a lock older than 15 minutes, or older than one provider call plus the lock time if that is longer. A reclaimed row returns to `queued` and is republished. If it cannot be republished, it becomes `failed`.
 5. After a job commits, the worker records the tokens used as usage kind `tokens` and the number of observations as kind `observation`.
 
+Each generation attempt may write notes or report a failure only while it owns the
+Postgres processing lock. Late replies from reclaimed attempts are discarded,
+including session summaries. The ownership check locks the row through the write
+transaction, without holding a database lock during the provider call. Recovery
+may still require another paid provider call; provider execution is not exactly once.
+
 ### 12.4 Retry and cancel
 
 | Job state | Retry | Cancel |
