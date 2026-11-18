@@ -160,7 +160,8 @@ class FileTailer {
   private readPending = false;
   private closed = false;
   private readonly isZstd: boolean;
-  private pendingRecord: Buffer = Buffer.alloc(0);
+  private pendingRecordParts: Buffer[] = [];
+  private pendingRecordBytes = 0;
   private frameLinesDone: number;
   private zstdPartialBytes?: Buffer;
   private fileIdentity?: string;
@@ -257,7 +258,8 @@ class FileTailer {
     if (identityChanged && this.fileIdentity !== undefined) {
       if (keepsCheckpointBytes(this.filePath, identity, size, this.tailState.offset, this.checkpointFingerprint)) {
         this.tailState.readOffset = this.tailState.offset;
-        this.pendingRecord = Buffer.alloc(0);
+        this.pendingRecordParts = [];
+        this.pendingRecordBytes = 0;
       } else {
         replaced = true;
       }
@@ -271,7 +273,8 @@ class FileTailer {
       this.tailState.readOffset = 0;
       this.tailState.partial = '';
       this.zstdPartialBytes = undefined;
-      this.pendingRecord = Buffer.alloc(0);
+      this.pendingRecordParts = [];
+      this.pendingRecordBytes = 0;
       this.frameLinesDone = 0;
     }
 
@@ -309,28 +312,32 @@ class FileTailer {
     if (chunk.length === 0) return;
     this.tailState.readOffset = readFrom + chunk.length;
 
-    const buffer = this.pendingRecord.length > 0 ? Buffer.concat([this.pendingRecord, chunk]) : chunk;
-    const base = this.tailState.offset;
     let lineStart = 0;
     let dispatched = 0;
-    for (let newline = buffer.indexOf(0x0a); newline !== -1; newline = buffer.indexOf(0x0a, lineStart)) {
+    for (let newline = chunk.indexOf(0x0a); newline !== -1; newline = chunk.indexOf(0x0a, lineStart)) {
       if (this.closed) {
-        this.checkpoint(base + lineStart);
+        this.checkpoint(this.tailState.offset);
         return;
       }
-      const line = buffer.toString('utf8', lineStart, newline).trim();
+      const tail = chunk.subarray(lineStart, newline);
+      const bytes = this.pendingRecordParts.length
+        ? Buffer.concat([...this.pendingRecordParts, tail], this.pendingRecordBytes + tail.length) : tail;
+      this.pendingRecordParts = [];
+      this.pendingRecordBytes = 0;
+      const line = bytes.toString('utf8').trim();
       if (line) {
         try {
           await this.onLine(line);
         } catch {
-          this.pendingRecord = Buffer.alloc(0);
-          this.tailState.readOffset = base + lineStart;
-          this.checkpoint(base + lineStart);
+          this.pendingRecordParts = [];
+          this.pendingRecordBytes = 0;
+          this.tailState.readOffset = this.tailState.offset;
+          this.checkpoint(this.tailState.offset);
           return;
         }
       }
       lineStart = newline + 1;
-      this.tailState.offset = base + lineStart;
+      this.tailState.offset = readFrom + lineStart;
       if (line && ++dispatched % YIELD_EVERY_N_LINES === 0) {
         this.checkpoint(this.tailState.offset);
         await yieldToEventLoop();
@@ -339,8 +346,12 @@ class FileTailer {
       }
     }
 
-    this.pendingRecord = Buffer.from(buffer.subarray(lineStart));
-    this.checkpoint(base + lineStart);
+    if (lineStart < chunk.length) {
+      const tail = lineStart === 0 ? chunk : Buffer.from(chunk.subarray(lineStart));
+      this.pendingRecordParts.push(tail);
+      this.pendingRecordBytes += tail.length;
+    }
+    this.checkpoint(this.tailState.offset);
     if (this.tailState.readOffset < size) this.readPending = true;
   }
 
