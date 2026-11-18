@@ -26,6 +26,7 @@ import { assertCanonicalDecimal, type ContentKind } from '../../../sync/Canonica
 import type { CloudSync } from '../../../sync/CloudSync.js';
 import { emitContextInvalidation } from '../../../../shared/context-invalidation.js';
 import { ChromaSync } from '../../../sync/ChromaSync.js';
+import { scheduleChromaRowCleanup, type IndexedRowKind } from '../../../sync/chroma-row-cleanup.js';
 import type { SessionStore } from '../../../sqlite/SessionStore.js';
 import {
   jsonStringifyFields,
@@ -42,15 +43,6 @@ import { writeLinesToResponse } from '../../../../shared/stream-lines.js';
 // elements may arrive as numeric strings; non-numeric strings stay invalid.
 const numericStringToNumber = (item: unknown): unknown =>
   typeof item === 'string' && /^\d+$/.test(item.trim()) ? Number(item.trim()) : item;
-
-// Chroma doc_type per content kind. Observation and summary id spaces overlap,
-// so the delete-route cleanup must be scoped by doc_type, not sqlite_id alone.
-type IndexedRowKind = Exclude<ContentKind, 'work_state'>;
-const CHROMA_DOC_TYPES: Record<IndexedRowKind, string> = {
-  observation: 'observation',
-  summary: 'session_summary',
-  prompt: 'user_prompt',
-};
 
 const integerArrayLike = z.preprocess((value) => {
   if (Array.isArray(value)) return value.map(numericStringToNumber);
@@ -135,6 +127,7 @@ const SEARCH_INDEX_CATCH_UP_ATTEMPTS = 10;
 const SEARCH_INDEX_CATCH_UP_DELAY_MS = 60_000;
 
 export class DataRoutes extends BaseRouteHandler {
+  private chromaCleanupTail: Promise<void> = Promise.resolve();
   constructor(
     private paginationHelper: PaginationHelper,
     private dbManager: DatabaseManager,
@@ -415,15 +408,7 @@ export class DataRoutes extends BaseRouteHandler {
   private scheduleChromaRowCleanup(rows: ReadonlyArray<{ kind: IndexedRowKind; id: string }>): void {
     const chromaSync = this.dbManager.getChromaSync();
     if (!chromaSync || rows.length === 0) return;
-    void (async () => {
-      for (const row of rows) {
-        try {
-          await chromaSync.deleteRowDocuments(CHROMA_DOC_TYPES[row.kind], Number(row.id));
-        } catch (error: unknown) {
-          logger.warn('CHROMA_SYNC', 'Post-delete Chroma cleanup failed', { kind: row.kind, sqlite_id: row.id, error });
-        }
-      }
-    })();
+    this.chromaCleanupTail = scheduleChromaRowCleanup(chromaSync, rows);
   }
 
   /** Production deletion surface: safety check and row delete for a single content row. */

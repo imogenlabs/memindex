@@ -11,13 +11,43 @@ export const CHROMA_RESTORE_MARKER = '.chroma-restore-pending';
 
 type PendingIdsByKind = Partial<Record<DocKind, number[]>>;
 
+/**
+ * One post-delete Chroma cleanup that failed and must be retried (#5664). The
+ * SQLite row is already committed gone, so the Chroma doc_type and sqlite_id
+ * are all a retry needs: the row's DELETE route answers 404 from now on, and
+ * backfill only walks rows that still exist, so nothing else can reach the
+ * documents these name.
+ */
+export interface PendingRowDelete {
+  /** Chroma doc_type, e.g. 'observation' — what deleteRowDocuments takes. */
+  docType: string;
+  sqliteId: number;
+}
+
+/**
+ * Key of the retry list inside chroma-sync-state.json, whose other entries are
+ * project watermarks. The list is an array and a project entry is an object, so
+ * a project that happens to carry this name still loads as a project.
+ */
+const PENDING_DELETES_KEY = '__pending_row_deletes__';
+
 export interface ProjectWatermarks {
   observations: number;
   summaries: number;
   prompts: number;
   pending?: PendingIdsByKind;
+  /** Rows whose remote revision must remove obsolete document fragments. */
   fragmentReconciliation?: PendingIdsByKind;
+  /**
+   * Set once this project's title-only observations, which older versions
+   * skipped while advancing the watermark, have been requeued (#4069).
+   */
   titleOnlyRequeued?: boolean;
+  /**
+   * Set when this project's documents went with a dropped corrupt collection
+   * (#3202). Its next backfill starts from zero and clears the flag only when
+   * it completes, so a restart mid-rebuild simply rebuilds again.
+   */
   rebuildPending?: boolean;
 }
 
@@ -33,11 +63,31 @@ function statePath(): string {
 }
 
 let cache: Record<string, ProjectWatermarks> | null = null;
+/**
+ * Failed post-delete cleanups, in the same file as the watermarks so they
+ * survive the worker that gave up on them. Null until the file is read.
+ */
+let pendingDeletesCache: PendingRowDelete[] | null = null;
+
+/**
+ * The last attempt to persist a retry record failed, so the record exists only
+ * in memory. A repeated mark of the same rows must then retry the write instead
+ * of taking the duplicate shortcut: while Chroma is down nothing else writes
+ * the file, and an exit would lose the documents' only record (#5664).
+ */
+let pendingDeletesPersistFailed = false;
 
 function createProjectMap(): Record<string, ProjectWatermarks> {
-  // Directory names, including __proto__, must be own serializable keys.
+  // Project names come from directory names, so every string (including
+  // __proto__) must be an own, serializable entry in the checkpoint map.
   return Object.create(null);
 }
+
+/**
+ * After a failed write, skip writes for this long. The backfill writes once or
+ * twice per row, and each failed write can block for the full rename retry.
+ */
+const PERSIST_FAILURE_BACKOFF_MS = 5_000;
 let persistBlockedUntil = 0;
 
 function normalizePendingIds(ids: unknown): number[] {
@@ -48,6 +98,32 @@ function normalizePendingIds(ids: unknown): number[] {
   return [...new Set(
     ids.filter((id): id is number => Number.isInteger(id) && id > 0)
   )].sort((a, b) => a - b);
+}
+
+/** Drop malformed and duplicate entries; keep the first occurrence's order. */
+function normalizePendingRowDeletes(value: unknown): PendingRowDelete[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  const seen = new Set<string>();
+  const rows: PendingRowDelete[] = [];
+  for (const entry of value) {
+    if (typeof entry !== 'object' || entry === null) continue;
+    const docType = (entry as { docType?: unknown }).docType;
+    const sqliteId = (entry as { sqliteId?: unknown }).sqliteId;
+    if (typeof docType !== 'string' || docType.length === 0) continue;
+    if (typeof sqliteId !== 'number' || !Number.isInteger(sqliteId) || sqliteId <= 0) continue;
+    const key = pendingDeleteKey({ docType, sqliteId });
+    if (seen.has(key)) continue;
+    seen.add(key);
+    rows.push({ docType, sqliteId });
+  }
+  return rows;
+}
+
+function pendingDeleteKey(row: PendingRowDelete): string {
+  return `${row.docType}:${row.sqliteId}`;
 }
 
 function normalizeProjectWatermarks(marks: Partial<ProjectWatermarks> | undefined): ProjectWatermarks {
@@ -92,24 +168,35 @@ function load(): Record<string, ProjectWatermarks> {
   const path = statePath();
   if (!existsSync(path)) {
     cache = createProjectMap();
+    pendingDeletesCache = [];
     return cache;
   }
-  let parsed: Record<string, Partial<ProjectWatermarks>>;
+  let parsed: Record<string, unknown>;
   try {
-    parsed = readJsonFileWithBom<Record<string, Partial<ProjectWatermarks>>>(path);
+    parsed = readJsonFileWithBom<Record<string, unknown>>(path);
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
       throw new Error('checkpoint must be a project-watermark object');
     }
   } catch (error) {
+    // A truncated or corrupt state file must not abort the sync pipeline. Treat
+    // it as empty and rebuild from the SQLite watermarks on the next backfill.
     logger.warn('CHROMA_SYNC', 'Unreadable chroma-sync-state.json, treating as empty', {
       path
     }, error instanceof Error ? error : new Error(String(error)));
     cache = createProjectMap();
+    pendingDeletesCache = [];
     return cache;
   }
   const normalized = createProjectMap();
+  pendingDeletesCache = [];
   for (const [project, marks] of Object.entries(parsed)) {
-    normalized[project] = normalizeProjectWatermarks(marks);
+    // The retry list is the file's one array-valued entry; a project entry is
+    // always an object, so a project named like the reserved key still loads.
+    if (project === PENDING_DELETES_KEY && Array.isArray(marks)) {
+      pendingDeletesCache = normalizePendingRowDeletes(marks);
+      continue;
+    }
+    normalized[project] = normalizeProjectWatermarks(marks as Partial<ProjectWatermarks>);
   }
   cache = normalized;
   return cache;
@@ -117,18 +204,40 @@ function load(): Record<string, ProjectWatermarks> {
 
 function persistOrThrow(): void {
   if (!cache) return;
-  writeJsonFileAtomic(statePath(), cache);
+  // The common path (a watermark or pending-row change) writes the project map
+  // exactly as before; only retry records need the extra entry.
+  if (!pendingDeletesCache || pendingDeletesCache.length === 0) {
+    writeJsonFileAtomic(statePath(), cache);
+    return;
+  }
+  const body: Record<string, unknown> = createProjectMap();
+  for (const [project, marks] of Object.entries(cache)) {
+    body[project] = marks;
+  }
+  if (Object.hasOwn(body, PENDING_DELETES_KEY)) {
+    // A project own-names the reserved key. Keeping its watermarks matters
+    // more than the retry list, which is only ever a fallback.
+    logger.warn('CHROMA_SYNC', 'A project shadows the pending-delete key; its watermarks are kept and the retry list is not persisted', {
+      project: PENDING_DELETES_KEY
+    });
+  } else {
+    body[PENDING_DELETES_KEY] = pendingDeletesCache;
+  }
+  writeJsonFileAtomic(statePath(), body);
 }
 
+/**
+ * A failed write must not abort the sync pipeline. The cache keeps the
+ * change, the next persist writes it, and SQLite stays the source of truth.
+ */
 function persist(): void {
   if (Date.now() < persistBlockedUntil) return;
   try {
     persistOrThrow();
-    persistBlockedUntil = 0;
   } catch (error) {
-    persistBlockedUntil = Date.now() + 5_000;
-    logger.warn('CHROMA_SYNC', 'Could not save search progress; the next change will retry', {
-      path: statePath(),
+    persistBlockedUntil = Date.now() + PERSIST_FAILURE_BACKOFF_MS;
+    logger.warn('CHROMA_SYNC', 'Could not write chroma-sync-state.json, will retry on the next change', {
+      path: statePath()
     }, error instanceof Error ? error : new Error(String(error)));
   }
 }
@@ -136,17 +245,31 @@ function persist(): void {
 export const ChromaSyncState = {
   resetForRestore(): void {
     cache = createProjectMap();
+    pendingDeletesCache = [];
+    pendingDeletesPersistFailed = false;
     persistOrThrow();
   },
 
+  /** Test hook: drop the in-memory watermark cache so the next read hits disk. */
   resetCacheForTests(): void {
     cache = null;
     stateFile = null;
+    pendingDeletesCache = null;
     persistBlockedUntil = 0;
   },
 
   exists(): boolean {
     return existsSync(statePath());
+  },
+
+  /**
+   * True when the file records at least one project watermark. A file holding
+   * only pending row deletes says nothing about which rows are already
+   * indexed, so it still needs the one-time bootstrap.
+   */
+  hasProjectState(): boolean {
+    if (!this.exists()) return false;
+    return Object.keys(load()).length > 0;
   },
 
   get(project: string): ProjectWatermarks {
@@ -156,6 +279,65 @@ export const ChromaSyncState = {
 
   getPending(project: string, kind: DocKind): number[] {
     return this.get(project).pending?.[kind] ?? [];
+  },
+
+  /**
+   * Post-delete cleanups Chroma refused, oldest first. They are retried by the
+   * next backfill sweep, the same pass that drains pending writes.
+   */
+  getPendingRowDeletes(): PendingRowDelete[] {
+    load();
+    return (pendingDeletesCache ?? []).map(row => ({ ...row }));
+  },
+
+  /** Record failed cleanups. One write per batch, not per row. */
+  markPendingRowDeletes(rows: ReadonlyArray<PendingRowDelete>): void {
+    const added = normalizePendingRowDeletes(rows);
+    if (added.length === 0) return;
+
+    load();
+    const existing = pendingDeletesCache ?? [];
+    const seen = new Set(existing.map(pendingDeleteKey));
+    const merged = [...existing];
+    for (const row of added) {
+      const key = pendingDeleteKey(row);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      merged.push(row);
+    }
+    if (merged.length === existing.length && !pendingDeletesPersistFailed) return;
+
+    pendingDeletesCache = merged;
+    // The record must reach the disk before the caller proceeds: the process
+    // that just failed the cleanup is the one that may exit next, and `persist`
+    // silently defers behind its failure backoff. Keep the cleanup lane
+    // non-throwing, but report a write that could not happen. A failed write
+    // leaves the record in memory only, so a repeated mark of the same rows has
+    // to try again instead of taking the duplicate shortcut above.
+    try {
+      persistOrThrow();
+      pendingDeletesPersistFailed = false;
+    } catch (error) {
+      pendingDeletesPersistFailed = true;
+      logger.warn('CHROMA_SYNC', 'Could not record a pending post-delete cleanup', {},
+        error instanceof Error ? error : new Error(String(error)));
+    }
+  },
+
+  /** Forget cleanups that succeeded (or whose row came back) in one write. */
+  clearPendingRowDeletes(rows: ReadonlyArray<PendingRowDelete>): void {
+    const done = normalizePendingRowDeletes(rows);
+    if (done.length === 0) return;
+
+    load();
+    const existing = pendingDeletesCache ?? [];
+    if (existing.length === 0) return;
+    const finished = new Set(done.map(pendingDeleteKey));
+    const remaining = existing.filter(row => !finished.has(pendingDeleteKey(row)));
+    if (remaining.length === existing.length) return;
+
+    pendingDeletesCache = remaining;
+    persist();
   },
 
   isTitleOnlyRequeued(project: string): boolean {
@@ -171,6 +353,11 @@ export const ChromaSyncState = {
     persist();
   },
 
+  /**
+   * Flag every project with recorded progress for a rebuild from zero (#3202).
+   * Throws when the write fails: the collection is dropped only after the
+   * flags are on disk.
+   */
   markAllForRebuild(): void {
     const all = load();
     for (const project of Object.keys(all)) {
@@ -183,6 +370,11 @@ export const ChromaSyncState = {
     return this.get(project).rebuildPending === true;
   },
 
+  /**
+   * Zero a flagged project's progress at the start of its rebuild. This drops
+   * whatever live writes bumped since the collection was dropped, so they
+   * cannot hide older rows; the flag stays until finishRebuild.
+   */
   resetForRebuild(project: string): void {
     const all = load();
     all[project] = { ...ZERO, rebuildPending: true };
@@ -244,16 +436,20 @@ export const ChromaSyncState = {
     const existing = current.pending?.[kind] ?? [];
     const merged = [...new Set([...existing, ...normalizedIds])].sort((a, b) => a - b);
     if (merged.length === existing.length && merged.every((id, index) => id === existing[index])) {
-      persistOrThrow();
       return;
     }
 
     current.pending = current.pending ?? {};
     current.pending[kind] = merged;
     all[project] = current;
-    persistOrThrow();
+    persist();
   },
 
+  /**
+   * Throws when the write fails: the caller changes a row's existing documents
+   * only after its pending entry and repair flag are on disk, so a restart
+   * mid-repair retries the row even below the watermark.
+   */
   markFragmentReconciliation(project: string, kind: DocKind, id: number): void {
     const all = load();
     const current = normalizeProjectWatermarks(all[project] ?? ZERO);

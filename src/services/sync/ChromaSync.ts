@@ -1,6 +1,7 @@
 
 import { ChromaMcpManager } from './ChromaMcpManager.js';
-import { CHROMA_RESTORE_MARKER, ChromaSyncState, ProjectWatermarks } from './ChromaSyncState.js';
+import { runOnChromaRowCleanupLane } from './chroma-row-cleanup.js';
+import { CHROMA_RESTORE_MARKER, ChromaSyncState, ProjectWatermarks, type PendingRowDelete } from './ChromaSyncState.js';
 import { existsSync, unlinkSync } from 'fs';
 import { join } from 'path';
 import { parseStringListField } from './string-list-field.js';
@@ -201,6 +202,20 @@ function isMetadataScalar(value: unknown): value is string | number | boolean {
   return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean';
 }
 
+const DOC_TYPE_TABLE: Record<string, string> = {
+  observation: 'observations',
+  session_summary: 'session_summaries',
+  user_prompt: 'user_prompts',
+};
+
+/**
+ * How many recorded post-delete cleanups one pass retries. An outage-time
+ * session delete can record hundreds or thousands of rows on a large install,
+ * and the pass runs before the backfill's writes; the remainder waits for the
+ * next sweep or reconnect instead of stalling startup.
+ */
+const MAX_PENDING_ROW_DELETE_RETRIES_PER_PASS = 100;
+
 const PENDING_LOOKUP_CHUNK = 500;
 
 function selectInChunks<T>(ids: number[], select: (chunk: number[]) => T[]): T[] {
@@ -209,6 +224,10 @@ function selectInChunks<T>(ids: number[], select: (chunk: number[]) => T[]): T[]
     rows.push(...select(ids.slice(offset, offset + PENDING_LOOKUP_CHUNK)));
   }
   return rows;
+}
+
+function requestPendingRowDeleteDrain(): void {
+  ChromaSync.requestPendingRowDeleteDrain();
 }
 
 export class ChromaSync {
@@ -226,6 +245,8 @@ export class ChromaSync {
   private static restoreReset: Promise<void> | null = null;
 
   private static backfillStore: SessionStore | null = null;
+  private static pendingDeleteDrain: Promise<void> | null = null;
+  private static pendingDeleteDrainRequested = false;
 
   private static rowWriters = new Map<string, Promise<void>>();
 
@@ -266,6 +287,73 @@ export class ChromaSync {
 
   static registerBackfillStore(store: SessionStore): void {
     ChromaSync.backfillStore = store;
+    // Retry the post-delete cleanups Chroma refused as soon as it is back
+    // (#5664), not only on the next sweep: a worker can outlive the outage for
+    // days, and the records are the documents' only way out. The listener is a
+    // module-level function so repeated registration cannot stack calls.
+    ChromaMcpManager.getInstance().onConnectionRecovered(requestPendingRowDeleteDrain);
+  }
+
+  /**
+   * Chroma came back after an outage: retry the cleanups it refused (#5664)
+   * now instead of on the next worker start. Deferred while a backfill sweep
+   * owns the lane — the sweep runs it before returning — because the two passes
+   * must never run at the same time. Idempotent and single-flight: a repeated
+   * reconnect joins the pass already running, and a pass that fails or is
+   * stopped leaves the records in the checkpoint for the next attempt.
+   */
+  static requestPendingRowDeleteDrain(): void {
+    const store = ChromaSync.backfillStore;
+    if (!store) return;
+    if (ChromaSync.backfillInProgress) {
+      ChromaSync.pendingDeleteDrainRequested = true;
+      return;
+    }
+    void ChromaSync.runPendingRowDeleteDrain(store, true);
+  }
+
+  /**
+   * Run one drain pass, or join the one already running. A sweep enters with
+   * onCleanupLane=false because it is not competing with the delete routes; a
+   * connection recovery enters on the cleanup lane so a burst of scheduled
+   * cleanups cannot interleave with it.
+   */
+  private static runPendingRowDeleteDrain(store: SessionStore, onCleanupLane: boolean): Promise<void> {
+    const running = ChromaSync.pendingDeleteDrain;
+    if (running) return running;
+
+    const pass = async (): Promise<void> => {
+      // Cheap when nothing was refused: a recovery is common, records are not.
+      if (ChromaSyncState.getPendingRowDeletes().length === 0) return;
+      const sync = new ChromaSync('memindex');
+      // One pass drains a bounded batch so a large outage backlog cannot stall
+      // the backfill's writes. The next batch is only worth starting when the
+      // previous one cleared something: a still-failing provider would
+      // otherwise retry the same head forever, and shutdown must leave the rest
+      // recorded. Loop here, at the entry that owns the retry, rather than
+      // leaving the remainder for "the next sweep", which can be days away.
+      for (;;) {
+        const cleared = await sync.drainPendingRowDeletes(store);
+        if (cleared === 0 || shutdownBegan()) return;
+        if (ChromaSyncState.getPendingRowDeletes().length === 0) return;
+      }
+    };
+
+    let drain: Promise<void>;
+    drain = (onCleanupLane ? runOnChromaRowCleanupLane(pass) : pass())
+      // A failed pass keeps every record and never rejects: the recovery call
+      // is fire-and-forget, so an unhandled rejection would crash the worker.
+      .catch((error: unknown) => {
+        logger.warn('CHROMA_SYNC', 'Post-delete cleanup retry pass failed; the records stay for the next attempt',
+          {}, error instanceof Error ? error : new Error(String(error)));
+      })
+      .finally(() => {
+        if (ChromaSync.pendingDeleteDrain === drain) {
+          ChromaSync.pendingDeleteDrain = null;
+        }
+      });
+    ChromaSync.pendingDeleteDrain = drain;
+    return drain;
   }
 
   static getLastCollectionDrop(): ChromaCollectionDrop | null {
@@ -815,6 +903,66 @@ export class ChromaSync {
     } finally {
       release();
     }
+  }
+
+  private async drainPendingRowDeletes(store: SessionStore): Promise<number> {
+    const pending = ChromaSyncState.getPendingRowDeletes();
+    if (pending.length === 0) return 0;
+    const batch = pending.slice(0, MAX_PENDING_ROW_DELETE_RETRIES_PER_PASS);
+    if (batch.length < pending.length) {
+      logger.info('CHROMA_SYNC', 'Post-delete cleanup retry pass bounded; the rest continues in the next batch', {
+        retrying: batch.length,
+        remaining: pending.length - batch.length
+      });
+    }
+
+    const finished: PendingRowDelete[] = [];
+    let removedDocuments = 0;
+    for (const row of batch) {
+      if (shutdownBegan()) {
+        logger.info('CHROMA_SYNC', 'Post-delete cleanup retry stopped: worker shutdown began', {
+          remaining: pending.length - finished.length
+        });
+        break;
+      }
+      try {
+        const table = DOC_TYPE_TABLE[row.docType];
+        const rowIsBack = table
+          ? store.db.prepare(`SELECT 1 AS found FROM ${table} WHERE id = ? LIMIT 1`).get(row.sqliteId) !== undefined
+          : false;
+        if (rowIsBack) {
+          // A restore or re-import reused the id, so its own sync owns these
+          // documents now: the stale delete must not remove them.
+          logger.info('CHROMA_SYNC', 'Dropped a post-delete cleanup whose row exists again', {
+            doc_type: row.docType,
+            sqlite_id: row.sqliteId
+          });
+          finished.push(row);
+          continue;
+        }
+        removedDocuments += await this.deleteRowDocuments(row.docType, row.sqliteId);
+        finished.push(row);
+      } catch (error: unknown) {
+        logger.warn('CHROMA_SYNC', 'Post-delete Chroma cleanup retry failed; keeping it for the next backfill', {
+          doc_type: row.docType,
+          sqlite_id: row.sqliteId
+        }, error instanceof Error ? error : new Error(String(error)));
+      }
+    }
+
+    // Clear only the rows this pass finished: a live delete can record a new
+    // failure while the retries above run.
+    if (finished.length > 0) {
+      ChromaSyncState.clearPendingRowDeletes(finished);
+      logger.info('CHROMA_SYNC', 'Post-delete Chroma cleanup retry finished', {
+        cleared: finished.length,
+        removedDocuments,
+        remaining: ChromaSyncState.getPendingRowDeletes().length
+      });
+    }
+    // Progress signal for the caller's loop: zero means the rest failed again
+    // or shutdown began, so another batch would retry the same head.
+    return finished.length;
   }
 
   async syncObservation(
@@ -1842,10 +1990,16 @@ export class ChromaSync {
 
     ChromaSync.backfillInProgress = true;
     try {
+      const recoveryDrain = ChromaSync.pendingDeleteDrain;
+      if (recoveryDrain) await recoveryDrain;
       for (;;) {
         const generation = ChromaSync.collectionGeneration;
         const completed = await ChromaSync.sweepAllProjects(store, generation);
         if (ChromaSync.collectionGeneration === generation) {
+          if (ChromaSync.pendingDeleteDrainRequested) {
+            ChromaSync.pendingDeleteDrainRequested = false;
+            await ChromaSync.runPendingRowDeleteDrain(store, true);
+          }
           return completed;
         }
         logger.info('CHROMA_SYNC', 'Collection dropped during the backfill sweep; rebuilding every project');
@@ -1875,7 +2029,7 @@ export class ChromaSync {
 
     logger.info('CHROMA_SYNC', `Backfill check for ${projects.length} projects`);
 
-    if (!ChromaSyncState.exists()) {
+    if (!ChromaSyncState.hasProjectState()) {
       logger.info('CHROMA_SYNC', 'Watermark cache missing — bootstrapping from Chroma (one-time)');
       for (const { project } of projects) {
         if (shutdownBegan()) {
@@ -1895,6 +2049,9 @@ export class ChromaSync {
       }
       logger.info('CHROMA_SYNC', 'Bootstrap complete — incremental backfills will use watermarks');
     }
+
+    ChromaSync.pendingDeleteDrainRequested = false;
+    await ChromaSync.runPendingRowDeleteDrain(store, false);
 
     const concurrency = ChromaSync.BACKFILL_CONCURRENCY_LIMIT;
     for (let i = 0; i < projects.length; i += concurrency) {
