@@ -13,7 +13,7 @@ import { buildSummaryPrompt } from '../../src/sdk/prompts.js';
 import { ModeManager } from '../../src/services/domain/ModeManager.js';
 import type { TranscriptSchema, WatchTarget } from '../../src/services/transcripts/types.js';
 
-const schema = JSON.parse(readFileSync(new URL('../../dsh/transcript-schema.json', import.meta.url), 'utf8')) as TranscriptSchema;
+const schema = JSON.parse(readFileSync(new URL('../../integrations/dsh/transcript-schema.json', import.meta.url), 'utf8')) as TranscriptSchema;
 const reasoning = 'Internal hypothesis: the migration may have failed.';
 const answer = 'The migration completed and the records are available.';
 const text = (value: string, type: string | undefined = 'text') => ({ type, text: value });
