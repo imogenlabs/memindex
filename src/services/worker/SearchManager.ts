@@ -18,7 +18,7 @@ import {
 } from './search/index.js';
 import type { SearchResults, StrategySearchResult, DateRange } from './search/index.js';
 import { assertSearchHasQueryOrFilter } from './search/SearchOrchestrator.js';
-import { isCategoryRequested, buildCategoryWhereFilter } from './search/types.js';
+import { isCategoryRequested } from './search/types.js';
 import { ResultFormatter } from './search/ResultFormatter.js';
 import { ChromaUnavailableError } from './search/errors.js';
 import { buildProjectWhereFilter, projectReadKeysFor } from './search/project-where-filter.js';
@@ -335,90 +335,6 @@ export class SearchManager {
     return { category: 'observations', effectiveObsType: mergedObsType };
   }
 
-  private async performChromaSemanticSearch(
-    query: string,
-    whereFilter: Record<string, any> | undefined,
-    options: any,
-    scope: {
-      obs_type: any;
-      concepts: any;
-      files: any;
-      searchObservations: boolean;
-      searchSessions: boolean;
-      searchPrompts: boolean;
-    }
-  ): Promise<SearchResults> {
-    const { obs_type, concepts, files, searchObservations, searchSessions, searchPrompts } = scope;
-    let observations: ObservationSearchResult[] = [];
-    let sessions: SessionSummarySearchResult[] = [];
-    let prompts: UserPromptSearchResult[] = [];
-
-    const requestedDateOrder: 'date_desc' | 'date_asc' | undefined =
-      options.orderBy === 'date_desc' || options.orderBy === 'date_asc' ? options.orderBy : undefined;
-    const chromaResults = await this.queryChroma(query, SEARCH_CONSTANTS.CHROMA_BATCH_SIZE, whereFilter);
-    logger.debug('SEARCH', 'ChromaDB returned semantic matches', { matchCount: chromaResults.ids.length });
-
-    if (chromaResults.ids.length > 0) {
-      const { dateRange } = options;
-      const startEpoch = !dateRange && this.searchRecencyWindowMs > 0
-        ? Date.now() - this.searchRecencyWindowMs : undefined;
-
-      const recentMetadata = chromaResults.metadatas.map((meta, idx) => ({
-        id: chromaResults.ids[idx],
-        meta,
-        isRecent: meta && (dateRange || (meta.created_at_epoch != null
-          && (startEpoch === undefined || meta.created_at_epoch >= startEpoch)))
-      })).filter(item => item.isRecent);
-
-      logger.debug('SEARCH', dateRange ? 'Candidates for canonical date filtering' : 'Results within default recency window', { count: recentMetadata.length });
-
-      const obsIds: number[] = [];
-      const sessionIds: number[] = [];
-      const promptIds: number[] = [];
-
-      for (const item of recentMetadata) {
-        const docType = item.meta?.doc_type;
-        if (docType === 'observation' && searchObservations) {
-          obsIds.push(item.id);
-        } else if (docType === 'session_summary' && searchSessions) {
-          sessionIds.push(item.id);
-        } else if (docType === 'user_prompt' && searchPrompts) {
-          promptIds.push(item.id);
-        }
-      }
-
-      if (obsIds.length > 0) {
-        const obsOptions = { ...options, type: obs_type, concepts, files, orderBy: requestedDateOrder ?? 'relevance' };
-        observations = this.sessionStore.getObservationsByIds(obsIds, obsOptions);
-        if (!requestedDateOrder) {
-          observations.sort((a, b) => obsIds.indexOf(a.id) - obsIds.indexOf(b.id));
-        }
-      }
-      if (sessionIds.length > 0) {
-        sessions = this.sessionStore.getSessionSummariesByIds(sessionIds, {
-          orderBy: requestedDateOrder ?? 'relevance',
-          limit: options.limit,
-          project: options.project,
-          projects: options.projects,
-          platformSource: options.platformSource,
-          dateRange
-        });
-      }
-      if (promptIds.length > 0) {
-        prompts = this.sessionStore.getUserPromptsByIds(promptIds, {
-          orderBy: requestedDateOrder ?? 'relevance',
-          limit: options.limit,
-          project: options.project,
-          projects: options.projects,
-          platformSource: options.platformSource,
-          dateRange
-        });
-      }
-    }
-
-    return { observations, sessions, prompts };
-  }
-
   private mergeKeywordMatchesByDate(
     query: string,
     dateOrder: 'date_desc' | 'date_asc',
@@ -507,31 +423,26 @@ export class SearchManager {
       let chromaSucceeded = false;
       logger.debug('SEARCH', 'Using ChromaDB semantic search', { typeFilter: category || 'all' });
 
-      const whereFilters: Array<Record<string, any>> = [];
-      const categoryFilter = buildCategoryWhereFilter(category);
-      if (categoryFilter) whereFilters.push(categoryFilter);
-
-      if (projectReadKeys.length > 0) {
-        whereFilters.push(buildProjectWhereFilter(projectReadKeys));
-      }
-
-      if (options.platformSource) {
-        whereFilters.push({ platform_source: normalizePlatformSource(options.platformSource) });
-      }
-
-      const whereFilter = whereFilters.length === 0
-        ? undefined
-        : whereFilters.length === 1
-          ? whereFilters[0]
-          : { $and: whereFilters };
-
       const offset = Number(options.offset || 0);
       const dateOrdered = options.orderBy === 'date_desc' || options.orderBy === 'date_asc';
       const limit = options.limit ? Number(options.limit) : (dateOrdered ? SEARCH_CONSTANTS.DEFAULT_LIMIT : undefined);
       const candidateOptions = { ...options, offset: 0, limit: limit === undefined ? undefined : offset + limit };
 
       try {
-        const chromaResults = await this.performChromaSemanticSearch(query, whereFilter, candidateOptions, { obs_type: effectiveObsType, concepts, files, searchObservations, searchSessions, searchPrompts });
+        const chromaResult = await this.orchestrator.searchChroma({
+          ...candidateOptions,
+          // The strategy resolves stored project keys itself; do not expand
+          // the already-resolved candidateOptions.projects a second time.
+          projects: normalized.projects,
+          query,
+          searchType: category ?? 'all',
+          obsType: effectiveObsType,
+          concepts,
+          files,
+          orderBy: options.orderBy ?? 'relevance',
+          // Omitted-limit JSON searches historically expose the ranked window.
+          limit: candidateOptions.limit ?? SEARCH_CONSTANTS.CHROMA_BATCH_SIZE,
+        });
         chromaSucceeded = true;
         const supplemented = await this.orchestrator.supplementEmptyCategories(
           {
@@ -544,7 +455,7 @@ export class SearchManager {
             files,
             orderBy: options.orderBy ?? 'relevance',
           },
-          { results: chromaResults, usedChroma: true, strategy: 'chroma' }
+          chromaResult
         );
         ({ observations, sessions, prompts } = supplemented.results);
         chromaSupplementStrategy = supplemented.strategy;
