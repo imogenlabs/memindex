@@ -22,8 +22,11 @@ function harnessSetting(): (key: string, fallback: string) => string {
       && Object.keys(nested).some(isMemindexKey) ? nested : document ?? {};
   } catch {
   }
-  const stored = (key: string): string =>
-    typeof settings[key] === 'string' && settings[key] ? String(settings[key]) : '';
+  const stored = (key: string): string => {
+    const value = settings[key];
+    return typeof value === 'string' || (typeof value === 'number' && Number.isFinite(value))
+      ? String(value) : '';
+  };
   return (key: string, fallback: string): string =>
     process.env[key] || legacyNamesOf(key).map(name => process.env[name]).find(Boolean) || stored(key) || legacyNamesOf(key).map(stored).find(Boolean) || fallback;
 }
