@@ -1,5 +1,6 @@
 import { Type, type TSchema } from 'typebox';
 import { createHarnessWorkerClient } from '../harness-worker.js';
+import { stripMemoryTags } from '../../utils/tag-stripping.js';
 
 interface PiMessage {
   role?: string;
@@ -212,7 +213,7 @@ export default function memIndexPi(pi: PiExtensionAPI): void {
   pi.on('tool_result', (event, ctx) => {
     const session = current;
     if (!session || !event.toolName || event.toolName.startsWith('mem_')) return;
-    const text = extractTextContent(event.content);
+    const text = stripMemoryTags(extractTextContent(event.content));
     return enqueue(session, ctx, async () => {
       if (!session.anchored || session.excluded) return;
       await worker.post('/api/sessions/observations', {
