@@ -1,3 +1,4 @@
+import { logChromaWriteFailure } from '../../search/errors.js';
 
 import express, { Request, Response } from 'express';
 import { z } from 'zod';
@@ -803,7 +804,7 @@ export class SessionRoutes extends BaseRouteHandler {
             prompt: truncatedPrompt
           });
         }).catch((error) => {
-          logger.error('CHROMA', 'User prompt sync failed, continuing without vector search', {
+          logChromaWriteFailure('CHROMA', 'User prompt sync failed, continuing without vector search', {
             promptId: savedUserPrompt.id,
             prompt: promptText.length > 60 ? promptText.substring(0, 60) + '...' : promptText
           }, error);
