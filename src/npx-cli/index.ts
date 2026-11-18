@@ -128,10 +128,15 @@ function parseInstallOptions(argv: string[]): InstallOptions {
   };
 }
 
+// Handle help before dispatching commands that otherwise ignore it. Search keeps
+// its free-form query, which may contain either help flag.
 const HELP_AWARE_COMMANDS = new Set([
-  'memory', 'telemetry', 'project', 'backup', 'restore', 'server', 'worker', 'transcript',
-  'kimi', 'devin', 'antigravity-cli', 'pi',
-  '', 'install', 'update', 'upgrade', 'uninstall', 'remove', 'repair', 'prune', 'start', 'stop', 'restart', 'import', 'export', 'snapshot', 'distill', 'adopt', 'cleanup', 'codex',
+  '', 'install', 'update', 'upgrade', 'uninstall', 'remove', 'repair', 'prune',
+  'start', 'stop', 'restart', 'status', 'doctor', 'mcp', 'hook',
+  'import', 'export', 'snapshot', 'distill', 'adopt', 'cleanup', 'codex',
+  'memory', 'telemetry', 'project', 'server', 'worker', 'transcript',
+  'kimi', 'antigravity-cli', 'pi', 't3code', 't3-code', 't3',
+  'backup', 'restore', 'devin',
 ]);
 
 async function main(): Promise<void> {

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { spawnSync } from 'child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from 'fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { removeTree } from '../../src/shared/safe-remove.js';
 
@@ -12,6 +12,9 @@ const cliEntry = join(packageRoot, 'dist', 'npx-cli', 'index.js');
 beforeAll(() => {
   mkdirSync(join(packageRoot, 'dist', 'npx-cli'), { recursive: true });
   copyFileSync(join(repoRoot, 'package.json'), join(packageRoot, 'package.json'));
+  const pluginScripts = join(packageRoot, 'plugin', 'scripts');
+  mkdirSync(pluginScripts, { recursive: true });
+  writeFileSync(join(pluginScripts, 'mcp-server.cjs'), "console.log('MCP fixture started');\n");
   const build = spawnSync(
     process.execPath,
     ['build', join(repoRoot, 'src', 'npx-cli', 'index.ts'), '--target', 'node', '--outfile', cliEntry],
@@ -26,16 +29,16 @@ afterAll(() => {
 
 function runCli(args: string[]) {
   const home = mkdtempSync(join(packageRoot, 'home-'));
-  const env = {
-    ...process.env, HOME: home, USERPROFILE: home,
-    APPDATA: join(home, 'AppData', 'Roaming'), CLAUDE_CONFIG_DIR: join(home, '.claude'),
-    MEMINDEX_DATA_DIR: join(home, '.memindex'), MEMINDEX_WORKER_PORT: '1',
-    BUN_RUNTIME_TRANSPILER_CACHE_PATH: '0',
+  const env: NodeJS.ProcessEnv = {
+    ...process.env, HOME: home, USERPROFILE: home, MEMINDEX_DATA_DIR: join(home, '.memindex'),
+    CLAUDE_CONFIG_DIR: join(home, '.claude'), CODEX_HOME: join(home, '.codex'),
+    APPDATA: join(home, 'AppData', 'Roaming'), LOCALAPPDATA: join(home, 'AppData', 'Local'),
+    MEMINDEX_WORKER_PORT: '1', MEMINDEX_WORKER_URL: 'http://127.0.0.1:1',
+    BUN_RUNTIME_TRANSPILER_CACHE_PATH: '0', CLAUDE_PLUGIN_ROOT: join(packageRoot, 'plugin'),
+    KIMI_CODE_HOME: join(home, '.kimi'), PI_CODING_AGENT_DIR: join(home, '.pi'),
+    T3CODE_HOME: join(home, '.t3'), MEMINDEX_T3CODE_SETTINGS_PATH: join(home, '.t3', 'settings.json'),
   };
   delete env.MEMINDEX_WORKER_SCRIPT_PATH;
-  delete env.CLAUDE_PLUGIN_ROOT;
-  delete env.KIMI_CODE_HOME;
-  delete env.PI_CODING_AGENT_DIR;
   try {
     const result = spawnSync(process.execPath, [cliEntry, ...args], {
       encoding: 'utf-8',
@@ -105,4 +108,34 @@ describe('npx CLI subcommand --help', () => {
       });
     }
   }
+  for (const command of [
+    ['status'], ['doctor'], ['hook', 'cursor'], ['t3code', 'uninstall'],
+    ['t3-code', 'status'], ['t3', 'uninstall'], ['memory', 'status'],
+    ['telemetry', 'disable'], ['project', 'list'], ['worker', 'start'],
+    ['transcript', 'watch'], ['pi', 'uninstall'], ['kimi', 'uninstall'],
+  ]) {
+    for (const flag of ['--help', '-h']) {
+      it(`${command.join(' ')} ${flag} prints help without dispatching`, () => {
+        const result = runCli([...command, flag]);
+        expect(result.status).toBe(0);
+        expect(result.stdout).toContain('Install Commands');
+        expect(result.homeEntries).toEqual([]);
+      });
+    }
+  }
+
+  it('mcp --help prints help without launching the packaged stdio server', () => {
+    const result = runCli(['mcp', '--help']);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('Install Commands');
+    expect(result.stdout).not.toContain('MCP fixture started');
+    expect(result.homeEntries).toEqual([]);
+  });
+
+  it('mcp without help still launches its packaged stdio server', () => {
+    const result = runCli(['mcp']);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('MCP fixture started');
+  });
+
 });
