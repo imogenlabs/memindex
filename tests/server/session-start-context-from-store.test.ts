@@ -59,12 +59,12 @@ describe('server-runtime session start reads the shared store', () => {
     await storage.observations.create({
       projectId, teamId, serverSessionId: session.id, kind: 'bugfix',
       content: 'Fixed the import batch abort',
-      metadata: { title: 'Import no longer aborts on a bad row', project: 'this-repo' },
+      metadata: { title: 'Import no longer aborts on a bad row', project: 'this-repo', concepts: ['problem-solution'] },
     });
     await storage.observations.create({
       projectId, teamId, serverSessionId: session.id, kind: 'discovery',
       content: 'Another repo entirely',
-      metadata: { title: 'Work in a different repo', project: 'other-repo' },
+      metadata: { title: 'Work in a different repo', project: 'other-repo', concepts: ['how-it-works'] },
     });
     await storage.observations.create({
       projectId, teamId, serverSessionId: session.id, kind: 'summary',
@@ -125,9 +125,10 @@ describe('server-runtime session start reads the shared store', () => {
       projects: ['this-repo'],
       cwd: process.cwd(),
       platformSource: 'claude',
+      branch: null,
     });
 
-    expect(text).toContain('# [this-repo] recent context');
+    expect(text).toContain('# [memindex] recent context · this-repo');
     expect(text).toContain('Import no longer aborts on a bad row');
     expect(text).toContain('Stop one bad row from aborting the restore');
     expect(text).not.toContain('Work in a different repo');
@@ -151,7 +152,7 @@ describe('server-runtime session start reads the shared store', () => {
       for (let index = 0; index < 65; index++) {
         await storage.observations.create({
           projectId, teamId, kind, content: `Recent ${kind} ${index}`,
-          metadata: { title: `Recent ${kind} ${index}`, request: `Task ${index}`, project: 'this-repo' },
+          metadata: { title: `Recent ${kind} ${index}`, request: `Task ${index}`, project: 'this-repo', concepts: ['how-it-works'] },
         });
       }
       const { text, stats } = await generateServerContextWithStats(runtime(), {
