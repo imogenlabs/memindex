@@ -6,6 +6,7 @@ import { HOOK_TIMEOUTS, defaultSessionInitRequestTimeoutMs, getTimeout } from '.
 import { parseJsonWithBom, writeJsonFileAtomic } from './atomic-json.js';
 import { isOpenRouterApiUrl } from './openrouter-base-url.js';
 import { withLegacySettingKeys } from './env-compat.js';
+import { expandHome } from './expand-home.js';
 import { settingsTarget, withoutStaleRootCopies } from './settings-document.js';
 import { ISOLATED_IDLE_EXIT_SEC, defaultWorkerPort, isIsolatedHome, userServerPort } from './worker-isolation.js';
 
@@ -419,6 +420,15 @@ export class SettingsDefaultsManager {
   private static finalizeSettings(settings: SettingsDefaults, applyEnvOverrides: boolean): SettingsDefaults {
     const result = applyEnvOverrides ? this.applyEnvOverrides(settings) : settings;
     result.MEMINDEX_WORKER_HOST = this.normalizeWorkerHost(result.MEMINDEX_WORKER_HOST);
+    // The default points at <home>/.memindex, and fresh settings files persist
+    // it, so a custom MEMINDEX_DATA_DIR would still share the home install's
+    // transcript watches. Only an explicitly configured path is kept as is.
+    // The data dir is home-expanded the same way paths.ts resolves it, so every
+    // reader of this setting gets one absolute path.
+    const dataDir = result.MEMINDEX_DATA_DIR?.trim();
+    if (dataDir && result.MEMINDEX_TRANSCRIPTS_CONFIG_PATH === this.DEFAULTS.MEMINDEX_TRANSCRIPTS_CONFIG_PATH) {
+      result.MEMINDEX_TRANSCRIPTS_CONFIG_PATH = join(expandHome(dataDir), 'transcript-watch.json');
+    }
     return result;
   }
 
