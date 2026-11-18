@@ -1,3 +1,4 @@
+import { dirname as removalParent } from 'node:path';
 import { removeTree } from '../../src/shared/safe-remove.js';
 import { describe, expect, it, spyOn } from 'bun:test';
 import { getSupervisor } from '../../src/supervisor/index.js';
@@ -35,7 +36,7 @@ interface FakeCodexOptions {
   networkUrl?: string;
   instructionSources?: string[];
   mode?: 'normal' | 'terminal-response' | 'slow-first-turn' | 'reject-first-init' | 'usage-limit' | 'retried-error'
-    | 'empty-first-turn' | 'empty-always' | 'missing-message' | 'slow-exit';
+    | 'empty-first-turn' | 'empty-always' | 'missing-message' | 'slow-exit' | 'finish-during-interrupt';
 }
 
 function createFakeCodex(options: FakeCodexOptions = {}): FakeCodex {
@@ -62,6 +63,7 @@ function createFakeCodex(options: FakeCodexOptions = {}): FakeCodex {
     "const send = value => process.stdout.write(JSON.stringify(value) + '\\n');",
     'let buffer = "";',
     'let turn = 0;',
+    'let releaseFirstTurn;',
     "process.stdin.setEncoding('utf8');",
     "process.stdin.on('data', chunk => {",
     '  buffer += chunk;',
@@ -112,11 +114,14 @@ function createFakeCodex(options: FakeCodexOptions = {}): FakeCodex {
     "        send({ id: message.id, result: { turn: { id: turnId, status: 'completed', items: [{ type: 'agentMessage', phase: 'final_answer', text: content }] } } });",
     '      } else {',
     '        send({ id: message.id, result: { turn: { id: turnId, status: \'inProgress\' } } });',
-    "        if (mode === 'slow-first-turn' && turn === 1) setTimeout(finish, 250); else finish();",
+    "        if (mode === 'finish-during-interrupt' && turn === 1) releaseFirstTurn = finish; else if (mode === 'slow-first-turn' && turn === 1) setTimeout(finish, 250); else finish();",
     '      }',
     '    }',
     "    else if (message.method === 'thread/unsubscribe') send({ id: message.id, result: {} });",
-    "    else if (message.method === 'turn/interrupt') send({ id: message.id, result: {} });",
+    "    else if (message.method === 'turn/interrupt') {",
+    "      if (mode === 'finish-during-interrupt') { releaseFirstTurn?.(); setTimeout(() => send({ id: message.id, result: {} }), 30); }",
+    "      else send({ id: message.id, result: {} });",
+    "    }",
     "    else if (message.id !== undefined) send({ id: message.id, error: { code: -32601, message: 'unsupported' } });",
     '  }',
     '});',
@@ -839,3 +844,32 @@ describe('app-server transport boundaries', () => {
     } finally { invalidate.mockRestore(); handle.mockRestore(); }
   });
 });
+
+for (const stop of ['abort', 'timeout'] as const) {
+  itPosix(`rejects after ${stop} even when completion arrives during the interrupt acknowledgement`, async () => {
+    const fake = createFakeCodex({ mode: 'finish-during-interrupt' });
+    const client = new CodexAppServerClient({ nativeCodexHome: fake.authHome });
+    const controller = new AbortController();
+    try {
+      const turn = client.runTurn({ codexPath: fake.executable, model: '', reasoningEffort: null,
+        prompt: 'Summarize.', timeoutMs: 1000, signal: controller.signal })
+        .then(value => ({ value, error: null }), error => ({ value: null, error }));
+      if (stop === 'abort') {
+        const deadline = Date.now() + 5000;
+        while (!readTrace(fake.trace).some(entry => entry.method === 'turn/start')) {
+          if (Date.now() > deadline) throw new Error('fake turn did not start');
+          await Bun.sleep(10);
+        }
+        controller.abort();
+      }
+      const result = await turn;
+      expect(result.error).toBeInstanceOf(Error);
+      expect(result.error.message).toContain(stop === 'abort' ? 'aborted' : 'timed out');
+      expect(result.value).toBeNull();
+      expect(readTrace(fake.trace).filter(entry => entry.method === 'turn/interrupt')).toHaveLength(1);
+    } finally {
+      await client.close();
+      removeTree(fake.root, removalParent(fake.root));
+    }
+  });
+}
