@@ -721,12 +721,13 @@ Optional mem_search guided mode provides the same disclosure order with continua
   },
   {
     name: 'get_observations',
-    description: 'Step 3 (worker memory): fetch only observation IDs selected after search and timeline, or from the injected context. Batch small groups; request fewer records if details are shortened. This reads the local worker, not server observation IDs; server runtime uses observation_context. Params: ids (array of observation IDs, required), orderBy, limit, project',
+    description: 'Step 3 (worker memory, at most 100 ids per call): fetch only observation IDs selected after search and timeline, or from the injected context. Batch small groups; request fewer records if details are shortened. This reads the local worker, not server observation IDs; server runtime uses observation_context. Params: ids (array of observation IDs, required), orderBy, limit, project',
     inputSchema: {
       type: 'object',
       properties: {
         ids: {
           type: 'array',
+          maxItems: 100,
           items: { type: 'number' },
           description: 'Array of observation IDs to fetch (required)'
         }

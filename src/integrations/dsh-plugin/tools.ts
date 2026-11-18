@@ -81,7 +81,7 @@ export function applyMemoryTools(ctx: Context, worker: WorkerClient, config: Too
 
   if (config.getObservations !== false) mount('mem_get_observations',
     'Open selected memory records with their complete stored details.', {
-      ids: { ...needed(list(scalar('integer'))), description: 'Identifiers selected from recall results.' },
+      ids: { ...needed(list(scalar('integer'))), description: 'Identifiers selected from recall results (at most 100; split larger selections).'  },
       project: projectParameter,
     }, rowsSchema(detailFields), async (args, execution) => {
       if (!args.ids.length) throw new Error('Choose one or more memory identifiers.');
