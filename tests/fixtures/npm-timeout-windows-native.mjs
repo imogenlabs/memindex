@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
+import { removeTree } from '../../scripts/safe-remove.cjs';
 import childProcess from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
-import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -88,5 +89,13 @@ try {
   syncBuiltinESMExports();
   if (oldPath === undefined) delete process.env.PATH; else process.env.PATH = oldPath;
   if (oldTimeout === undefined) delete process.env.MEMINDEX_INSTALL_TIMEOUT_MS; else process.env.MEMINDEX_INSTALL_TIMEOUT_MS = oldTimeout;
-  rmSync(root, { recursive: true, force: true });
+  // taskkill can return before Windows releases the fixture cwd handle.
+  // Bound cleanup retries without changing the settlement assertions above.
+  for (let attempt = 0; ; attempt++) {
+    try { removeTree(root, tmpdir()); break; }
+    catch (error) {
+      if (attempt >= 5 || !['EBUSY', 'EPERM', 'ENOTEMPTY'].includes(error.code)) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+    }
+  }
 }
