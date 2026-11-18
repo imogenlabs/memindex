@@ -285,6 +285,14 @@ describe('Plugin Distribution - Qoder', () => {
 });
 
 describe('Plugin Distribution - Codex Marketplace', () => {
+  it('injects memory for every Codex context source, including forked threads', () => {
+    const entries = readJson('plugin/hooks/codex-hooks.json').hooks.SessionStart;
+    expect(entries).toHaveLength(1);
+    for (const source of ['startup', 'resume', 'clear', 'compact', 'fork']) {
+      expect(entries[0].matcher.split('|')).toContain(source);
+    }
+  });
+
   it('points Codex at the bundled plugin root', () => {
     const marketplacePath = path.join(projectRoot, '.agents/plugins/marketplace.json');
     const marketplace = JSON.parse(readFileSync(marketplacePath, 'utf-8'));
