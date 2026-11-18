@@ -34,6 +34,7 @@ interface FakeCodexOptions {
   usage?: Record<string, number>;
   authHomeName?: string;
   networkUrl?: string;
+  terminalItemType?: string;
   instructionSources?: string[];
   mode?: 'normal' | 'terminal-response' | 'slow-first-turn' | 'reject-first-init' | 'usage-limit' | 'retried-error'
     | 'empty-first-turn' | 'empty-always' | 'missing-message' | 'slow-exit' | 'finish-during-interrupt';
@@ -56,6 +57,7 @@ function createFakeCodex(options: FakeCodexOptions = {}): FakeCodex {
     `const mode = ${JSON.stringify(mode)};`,
     `const networkUrl = ${JSON.stringify(options.networkUrl)};`,
     `const usage = ${JSON.stringify(options.usage)};`,
+    `const terminalItemType = ${JSON.stringify(options.terminalItemType)};`,
     "const rejectInit = mode === 'reject-first-init' && !existsSync(trace);",
     "const record = value => appendFileSync(trace, JSON.stringify(value) + '\\n');",
     "record({ method: 'process/start', args: process.argv.slice(2), codexHome: process.env.CODEX_HOME, pid: process.pid });",
@@ -95,11 +97,12 @@ function createFakeCodex(options: FakeCodexOptions = {}): FakeCodex {
     "    else if (message.method === 'turn/start') {",
     '      turn += 1;',
     "      const turnId = 'turn-' + turn;",
+    "      const terminalItems = terminalItemType ? [{ type: terminalItemType }] : [];",
     "      const content = JSON.stringify({ content: mode === 'empty-always' || (mode === 'empty-first-turn' && turn === 1) ? '   ' : '<observation><type>discovery</type><title>Turn ' + turn + '</title><narrative>Captured.</narrative></observation>' });",
     "      const finish = () => {",
     "        send({ method: 'thread/tokenUsage/updated', params: { threadId: message.params.threadId, tokenUsage: { total: usage ?? { inputTokens: 10, cachedInputTokens: 2, outputTokens: 3, reasoningOutputTokens: 1, totalTokens: 13 } } } });",
     "        if (mode !== 'missing-message') send({ method: 'item/completed', params: { threadId: message.params.threadId, turnId, item: { type: 'agentMessage', phase: 'final_answer', text: content } } });",
-    "        send({ method: 'turn/completed', params: { threadId: message.params.threadId, turn: { id: turnId, status: 'completed', items: [] } } });",
+    "        send({ method: 'turn/completed', params: { threadId: message.params.threadId, turn: { id: turnId, status: 'completed', items: terminalItems } } });",
     '      };',
     "      const turnError = { message: 'You have hit your usage limit.', codexErrorInfo: 'usageLimitExceeded', additionalDetails: null };",
     "      if (mode === 'usage-limit') {",
@@ -111,7 +114,7 @@ function createFakeCodex(options: FakeCodexOptions = {}): FakeCodex {
     "        send({ method: 'error', params: { threadId: message.params.threadId, turnId, willRetry: true, error: { message: 'stream disconnected', codexErrorInfo: { responseStreamDisconnected: { httpStatusCode: null } }, additionalDetails: null } } });",
     "        finish();",
     "      } else if (mode === 'terminal-response') {",
-    "        send({ id: message.id, result: { turn: { id: turnId, status: 'completed', items: [{ type: 'agentMessage', phase: 'final_answer', text: content }] } } });",
+    "        send({ id: message.id, result: { turn: { id: turnId, status: 'completed', items: [...terminalItems, { type: 'agentMessage', phase: 'final_answer', text: content }] } } });",
     '      } else {',
     '        send({ id: message.id, result: { turn: { id: turnId, status: \'inProgress\' } } });',
     "        if (mode === 'finish-during-interrupt' && turn === 1) releaseFirstTurn = finish; else if (mode === 'slow-first-turn' && turn === 1) setTimeout(finish, 250); else finish();",
@@ -872,4 +875,25 @@ for (const stop of ['abort', 'timeout'] as const) {
       removeTree(fake.root, removalParent(fake.root));
     }
   });
+}
+
+for (const mode of ['normal', 'terminal-response'] as const) {
+  for (const terminalItemType of ['commandExecution', 'fileChange', 'mcpToolCall', 'webSearch']) {
+    itPosix(`rejects forbidden terminal items without another turn (${mode}, ${terminalItemType})`, async () => {
+      const fake = createFakeCodex({ mode, terminalItemType });
+      const client = new CodexAppServerClient({ nativeCodexHome: fake.authHome });
+      try {
+        await expect(client.runTurn({ codexPath: fake.executable, model: '', reasoningEffort: null,
+          prompt: 'Summarize the supplied text.', timeoutMs: 5000 }))
+          .rejects.toThrow(`forbidden ${terminalItemType} capability`);
+        const trace = readTrace(fake.trace);
+        expect(trace.filter(entry => entry.method === 'turn/start')).toHaveLength(1);
+        // The completed turn needs no interrupt, and rejection never retries it.
+        expect(trace.filter(entry => entry.method === 'turn/interrupt')).toHaveLength(0);
+      } finally {
+        await client.close();
+        removeTree(fake.root, removalParent(fake.root));
+      }
+    });
+  }
 }
