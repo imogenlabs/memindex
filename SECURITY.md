@@ -27,7 +27,12 @@ A problem in a dependency belongs to that project. Tell us as well, so that we c
 
 MemIndex keeps its database, search index, logs and settings in `~/.memindex/` on your own computer.
 
-Observation text leaves the computer only through a provider or integration that you set up. The note-writing provider you choose receives the text of the work it summarizes. An embedding backend other than the built-in local one receives the text it indexes. Review `~/.memindex/settings.json` before you send sensitive work through a provider.
+Local storage does not mean that no data leaves the computer.
+
+- **Telemetry:** Usage analytics and redacted error reports go to MemIndex’s own PostHog project, identified by a random install UUID. Run `npx memindex telemetry disable` or set `DO_NOT_TRACK=1` to disable them.
+- **Optional cloud sync:** When configured, MemIndex hosting receives observations, session summaries, user prompts. See [Cloud Sync](docs/public/cloud-sync.mdx) for details.
+
+Observation text also leaves the computer through a provider or integration that you set up. The note-writing provider you choose receives the text of the work it summarizes. An embedding backend other than the built-in local one receives the text it indexes. Review `~/.memindex/settings.json` before you send sensitive work through a provider.
 
 Content inside `<private>` tags is not stored.
 
