@@ -3687,10 +3687,14 @@ export class SessionStore {
   updateDiscoveryTokens(observationIds: number[], summaryId: number | null, discoveryTokens: number): void {
     if (observationIds.length === 0 && summaryId === null) return;
     this.db.transaction(() => {
-      const observationStmt = this.db.prepare('UPDATE observations SET discovery_tokens = ? WHERE id = ?');
-      for (const id of observationIds) observationStmt.run(discoveryTokens, id);
+      // Corrected usage can arrive after the first snapshot was acknowledged.
+      const observationStmt = this.db.prepare(`UPDATE observations SET discovery_tokens = ?,
+        synced_at = CASE WHEN discovery_tokens IS NOT ? THEN NULL ELSE synced_at END WHERE id = ?`);
+      for (const id of observationIds) observationStmt.run(discoveryTokens, discoveryTokens, id);
       if (summaryId !== null) {
-        this.db.prepare('UPDATE session_summaries SET discovery_tokens = ? WHERE id = ?').run(discoveryTokens, summaryId);
+        this.db.prepare(`UPDATE session_summaries SET discovery_tokens = ?,
+          synced_at = CASE WHEN discovery_tokens IS NOT ? THEN NULL ELSE synced_at END WHERE id = ?`)
+          .run(discoveryTokens, discoveryTokens, summaryId);
       }
     })();
   }
