@@ -9,6 +9,7 @@ import { buildIsolatedEnvWithFreshOAuth } from '../../../shared/EnvManager.js';
 import { findClaudeExecutable } from '../../../shared/find-claude-executable.js';
 import { sanitizeEnv } from '../../../supervisor/env-sanitizer.js';
 import { resolveTierAlias } from '../model-aliases.js';
+import { AppError } from '../../server/ErrorHandler.js';
 import { randomUUID } from 'node:crypto';
 import { providerNameFor, type ProviderName } from '../../../shared/note-writer-switches.js';
 import type { OpenAICompatibleProvider } from '../OpenAICompatibleProvider.js';
@@ -135,7 +136,7 @@ export class KnowledgeAgent {
 
   async query(corpus: CorpusFile, question: string, callOptions: KnowledgeAgentCallOptions = {}): Promise<QueryResult> {
     if (!corpus.session_id) {
-      throw new Error(`Corpus "${corpus.name}" has no session — call prime first`);
+      throw new AppError(`Corpus "${corpus.name}" has no session — call prime first`, 409, 'CORPUS_NOT_PRIMED');
     }
 
     const provider = this.selectedProvider();
