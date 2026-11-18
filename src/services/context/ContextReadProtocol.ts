@@ -28,6 +28,7 @@ export interface ContextReadExecutor {
 }
 
 export interface ContextReadMethods {
+  freshness: { input: { projects: string[] }; result: string };
   searchObservations: { input: { query: string | undefined; options: SearchOptions }; result: ObservationSearchResult[] };
   searchSessions: { input: { query: string | undefined; options: SearchOptions }; result: SessionSummarySearchResult[] };
   searchUserPrompts: { input: { query: string | undefined; options: SearchOptions }; result: UserPromptSearchResult[] };

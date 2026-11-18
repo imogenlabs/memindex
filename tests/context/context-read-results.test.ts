@@ -31,6 +31,8 @@ const readScript = `
   import { generateContextWithStats } from './src/services/context/ContextBuilder.ts';
   import { ContextReadWorkerClient } from './src/services/context/ContextReadWorkerClient.ts';
   import { loadContextConfig } from './src/services/context/ContextConfigLoader.ts';
+  import { currentContextFreshness } from './src/shared/context-freshness.ts';
+  import { contextCacheKeys, readContextCache, writeContextCache } from './src/shared/context-cache.ts';
   ModeManager.getInstance().loadMode('code');
   const reader = new ContextReadWorkerClient();
   const projects = ['folder', 'acme/app'];
@@ -48,10 +50,15 @@ const readScript = `
     config.totalObservationCount = 2;
     const inline = await generateContextWithStats(input, false, { config });
     const isolated = await reader.render({ context: input, forHuman: false, mode, config });
+    const freshness = await reader.freshness(projects);
+    const keysForCache = contextCacheKeys(projects, undefined, false);
+    writeContextCache(keysForCache, isolated.text, Date.now(), freshness);
+    const validCache = readContextCache(keysForCache, Date.now(), freshness);
+    const staleCache = readContextCache(keysForCache, Date.now(), freshness + "-stale");
     const dispatched = await generateContextWithStats(input, false, { execution: 'worker', reader, config });
     console.log(JSON.stringify({
       keys: keys.sort(), scopes: state.map(entry => entry.scope_project ?? entry.project),
-      present, absent,
+      present, absent, sameFreshness: freshness === currentContextFreshness(projects), validCache: Boolean(validCache), staleCache: Boolean(staleCache),
       sameStats: JSON.stringify(inline.stats) === JSON.stringify(isolated.stats), text: isolated.text, inlineText: inline.text, dispatchedText: dispatched.text,
     }));
   } finally {
@@ -78,6 +85,9 @@ describe('isolated context read results', () => {
         expect(result.keys).toEqual(['acme/app', 'folder', 'legacy']);
         expect(result.scopes).toEqual(['acme/app', 'acme/app', 'legacy']);
         expect(result.present).toBe(true);
+        expect(result.sameFreshness).toBe(true);
+        expect(result.validCache).toBe(true);
+        expect(result.staleCache).toBe(false);
         expect(result.absent).toBe(false);
         expect(result.text).toBe(result.inlineText);
         expect(result.dispatchedText).toBe(result.inlineText);

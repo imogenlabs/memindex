@@ -129,7 +129,7 @@ export function removeContextCache(keys: ContextCacheKeys): void {
   if (existsSync(filePath)) unlinkSync(filePath);
 }
 
-export function readContextCache(keys: ContextCacheKeys, nowEpochMs: number): CachedContextFile | null {
+export function readContextCache(keys: ContextCacheKeys, nowEpochMs: number, freshness?: string): CachedContextFile | null {
   const filePath = contextCacheFilePath(keys);
   if (!existsSync(filePath)) return null;
   let parsed: Partial<CachedContextFile>;
@@ -152,7 +152,7 @@ export function readContextCache(keys: ContextCacheKeys, nowEpochMs: number): Ca
     });
     return null;
   }
-  if (parsed.freshness !== currentContextFreshness(keys.projects)) {
+  if (parsed.freshness !== (freshness ?? currentContextFreshness(keys.projects))) {
     logger.debug('HOOK', 'Context cache rendered before the settings or notes changed; using the live path', { filePath });
     return null;
   }

@@ -37,6 +37,7 @@ const routeScript = `
   const reader = new ContextReadWorkerClient();
   const cache = new ContextCacheService({
     renderVariant: keys => wired.renderContextVariant(keys),
+    readFreshness: projects => reader.freshness(projects),
     expandProjectReadKeys: projects => process.env.FAIL_CACHE_KEYS === 'true'
       ? Promise.reject(new Error('Synthetic cache alias lookup failure'))
       : reader.readKeys(projects),

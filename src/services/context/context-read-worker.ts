@@ -2,6 +2,7 @@ import { SessionSearch } from '../sqlite/SessionSearch.js';
 import type { Database } from 'bun:sqlite';
 import { parentPort } from 'node:worker_threads';
 import { DB_PATH } from '../../shared/paths.js';
+import { currentContextFreshness } from '../../shared/context-freshness.js';
 import { GLOBAL_PROJECT } from '../../shared/global-project.js';
 import { getProjectContextAsync } from '../../utils/project-name.js';
 import { ModeManager } from '../domain/ModeManager.js';
@@ -57,6 +58,8 @@ async function execute(request: ContextReadRequest): Promise<unknown> {
       if (resolveRuntimeContext().runtime !== 'worker') throw new Error('Context render reader only supports local SQLite');
       ModeManager.getInstance().useModeSnapshot(request.input.mode);
       return generateContextWithStats(request.input.context, request.input.forHuman, { config: request.input.config });
+    case 'freshness':
+      return currentContextFreshness(request.input.projects);
     case 'readKeys':
       return readDatabase(db => projectReadKeys(db, request.input.projects));
     case 'workState':

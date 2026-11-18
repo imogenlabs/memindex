@@ -1,5 +1,6 @@
 import { beforeAll, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync } from 'node:fs';
+import { removeTree } from '../../../../src/shared/safe-remove.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -60,7 +61,7 @@ beforeAll(() => {
     });
     if (run.exitCode !== 0) throw new Error(new TextDecoder().decode(run.stderr));
     output = JSON.parse(new TextDecoder().decode(run.stdout).trim().split('\n').at(-1)!);
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+  } finally { removeTree(dir, tmpdir()); }
 });
 
 for (const [index, project] of ['repo', 'repo ', ' repo', 'repo\t'].entries()) {

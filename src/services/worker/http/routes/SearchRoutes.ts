@@ -385,10 +385,13 @@ export class SearchRoutes extends BaseRouteHandler {
       void this.syncClient.pullOnce();
     }
     const removalGenerationAtRenderStart = this.contextCache?.removalGenerationNow();
-    const freshnessAtRenderStart = currentContextFreshness(projects);
     const invalidationGenerationAtStart = this.contextCache?.invalidationGenerationNow?.();
+    let freshnessAtRenderStart: string;
     let rendered: ContextInjectRender;
     try {
+      freshnessAtRenderStart = this.contextReader
+        ? await this.contextReader.freshness(projects)
+        : currentContextFreshness(projects);
       rendered = await this.renderContextInjectBody({ projects, platformSource, forHuman, full, cwd: hostCwd || undefined, sessionId: hostSessionId, includePriorMessage: showLastMessage, branch });
     } catch (error) {
       const normalizedError = error instanceof Error ? error : new Error(String(error));

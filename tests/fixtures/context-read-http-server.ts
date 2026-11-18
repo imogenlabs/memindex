@@ -1,4 +1,5 @@
 import { ModeManager } from '../../src/services/domain/ModeManager.js';
+import { getContextReadWorker } from '../../src/services/context/ContextReadWorkerClient.js';
 import { generateContextWithStats } from '../../src/services/context/ContextBuilder.js';
 
 ModeManager.getInstance().loadMode('code');
@@ -12,6 +13,7 @@ const server = Bun.serve({
     console.log('CONTEXT_READ_STARTED');
     try {
       const input = { projects: ['app'], includePriorMessage: false, timePlaceholders: true, workStateSection: 'KEEP_SAVED_WORK_STATE' };
+      await getContextReadWorker().freshness(input.projects);
       const result = await generateContextWithStats(input, false, { execution: 'worker' });
       const inline = await generateContextWithStats(input, false);
       if (result.text !== inline.text) throw new Error('Isolated context bytes differ from the inline render');

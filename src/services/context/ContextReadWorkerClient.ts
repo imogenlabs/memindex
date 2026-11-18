@@ -19,6 +19,10 @@ export class ContextReadWorkerClient {
     return this.request('render', request);
   }
 
+  async freshness(projects: string[]): Promise<string> {
+    return this.request('freshness', { projects });
+  }
+
   async readKeys(projects: string[]): Promise<string[]> {
     return this.request('readKeys', { projects });
   }

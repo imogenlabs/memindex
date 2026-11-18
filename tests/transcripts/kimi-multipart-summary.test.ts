@@ -1,8 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { dirname, join } from 'path';
 import { removeTree } from '../../src/shared/safe-remove.js';
+import { settleHookSpoolNudges } from '../../src/cli/spool-hook-event.js';
+import { SettingsDefaultsManager } from '../../src/shared/SettingsDefaultsManager.js';
+import * as hookSettings from '../../src/shared/hook-settings.js';
+import * as workerUtils from '../../src/shared/worker-utils.js';
 import { kimiAdapter } from '../../src/cli/adapters/kimi.js';
 import { summarizeHandler } from '../../src/cli/handlers/summarize.js';
 import {
@@ -42,6 +46,8 @@ describe('Kimi multipart assistant summaries', () => {
   let root: string;
   let wirePath: string;
   let tempSpool: ReturnType<typeof useTempHookSpoolDataDir>;
+  let settingsSpy: ReturnType<typeof spyOn>;
+  let nudgeSpy: ReturnType<typeof spyOn>;
   const savedHome = process.env.KIMI_CODE_HOME;
 
   beforeEach(() => {
@@ -50,9 +56,21 @@ describe('Kimi multipart assistant summaries', () => {
     wirePath = join(root, 'sessions', 'project', 'session_multipart', 'agents', 'main', 'wire.jsonl');
     mkdirSync(dirname(wirePath), { recursive: true });
     tempSpool = useTempHookSpoolDataDir();
+    settingsSpy = spyOn(hookSettings, 'loadFromFileOnce').mockReturnValue({
+      ...SettingsDefaultsManager.getAllDefaults(),
+      MEMINDEX_EXCLUDED_PROJECTS: '',
+      MEMINDEX_OBSERVER_ENABLED: 'true',
+      MEMINDEX_CAPTURE_ADVISOR_CALLS: 'false',
+      MEMINDEX_DELIVERABLES_ENABLED: 'false',
+      MEMINDEX_RUNTIME: 'worker',
+    });
+    nudgeSpy = spyOn(workerUtils, 'workerHttpRequest').mockResolvedValue(new Response(null, { status: 202 }));
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    await settleHookSpoolNudges();
+    nudgeSpy.mockRestore();
+    settingsSpy.mockRestore();
     tempSpool.restore();
     if (savedHome === undefined) delete process.env.KIMI_CODE_HOME;
     else process.env.KIMI_CODE_HOME = savedHome;

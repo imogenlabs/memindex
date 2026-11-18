@@ -29,6 +29,7 @@ export interface ContextVariantRender {
 export interface ContextCacheServiceOptions {
   renderVariant: (keys: ContextCacheKeys) => Promise<ContextVariantRender>;
   expandProjectReadKeys: (projects: string[]) => string[] | Promise<string[]>;
+  readFreshness?: (projects: string[]) => string | Promise<string>;
   debounceMs?: number;
   maxVariants?: number;
   /** False keeps the files unservable until setServable(true). Default true. */
@@ -136,19 +137,24 @@ export class ContextCacheService {
   warmVariant(keys: ContextCacheKeys, readKeys?: string[]): void | Promise<void> {
     if (this.stopped) return;
     const variantId = contextCacheVariantId(keys);
-    const complete = () => {
-      if (this.stopped || !this.variants.has(variantId) || readContextCache(keys, this.now())) return;
-      this.pendingVariantIds.add(variantId);
-      this.scheduleRender();
+    const complete = (): void | Promise<void> => {
+      if (this.stopped || !this.variants.has(variantId)) return;
+      const apply = (freshness: string) => {
+        if (this.stopped || !this.variants.has(variantId) || readContextCache(keys, this.now(), freshness)) return;
+        this.pendingVariantIds.add(variantId);
+        this.scheduleRender();
+      };
+      const freshness = this.readFreshness(keys.projects);
+      if (typeof freshness === 'string') return apply(freshness);
+      return freshness.then(apply);
     };
     if (this.variants.has(variantId)) {
       if (readKeys) this.refreshReadKeys(variantId, readKeys);
-      complete();
-      return;
+      return complete();
     }
     const learned = this.recordLiveRender(keys, { body: '', cacheable: false, readKeys }, this.now());
     if (learned) return learned.then(complete);
-    complete();
+    return complete();
   }
 
   removalGenerationNow(): number {
@@ -242,9 +248,9 @@ export class ContextCacheService {
       }
       const renderedAtEpochMs = this.now();
       const removalGenerationAtStart = this.removalGeneration;
-      const freshness = currentContextFreshness(variant.keys.projects);
       this.activeVariantIds.add(variantId);
       try {
+        const freshness = await this.readFreshness(variant.keys.projects);
         await this.refreshReadKeys(variantId);
         if (this.stopped || this.variants.get(variantId) !== variant) continue;
         const render = await this.options.renderVariant(variant.keys);
@@ -262,6 +268,10 @@ export class ContextCacheService {
         this.activeVariantIds.delete(variantId);
       }
     }
+  }
+
+  private readFreshness(projects: string[]): string | Promise<string> {
+    return this.options.readFreshness ? this.options.readFreshness(projects) : currentContextFreshness(projects);
   }
 
   private persistRender(keys: ContextCacheKeys, render: ContextVariantRender, renderedAtEpochMs: number, freshness?: string): void {

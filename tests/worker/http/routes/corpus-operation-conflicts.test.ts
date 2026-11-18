@@ -1,4 +1,4 @@
-import { describe, it } from 'node:test';
+import { describe, it } from 'bun:test';
 import assert from 'node:assert/strict';
 import express from 'express';
 import type { Server } from 'node:http';
@@ -125,12 +125,21 @@ describe('corpus operations preserve one another', () => {
     const build = post(url + '/api/corpus', { name: 'alpha' }, abort.signal).catch(error => error);
     try {
       await entered.promise; abort.abort(); await build;
-      assert.equal((await post(url + '/api/corpus/alpha/prime')).status, 409);
-      assert.equal(routes.corpusBuildsRunning(), 1);
+      const conflict = await post(url + '/api/corpus/alpha/prime');
+      assert.equal(conflict.status, 409);
+      assert.equal((await conflict.json() as { code: string }).code, 'CORPUS_BUSY');
       release.resolve();
+      // Observe admission through the public route: the aborted client is
+      // already gone, but the lock must outlive the builder's deferred work.
       const deadline = Date.now() + 2_000;
-      while (routes.corpusBuildsRunning() > 0 && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 5));
-      assert.equal((await post(url + '/api/corpus/alpha/prime')).status, 200);
+      let retry = await post(url + '/api/corpus/alpha/prime');
+      while (retry.status === 409 && Date.now() < deadline) {
+        await retry.body?.cancel();
+        await new Promise(resolve => setTimeout(resolve, 5));
+        retry = await post(url + '/api/corpus/alpha/prime');
+      }
+      assert.equal(retry.status, 200);
+      await retry.body?.cancel();
     } finally { release.resolve(); await build; await close(server); }
   });
 });

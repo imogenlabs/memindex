@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { mkdirSync, writeFileSync } from 'fs';
 import { join } from 'path';
+import { settleHookSpoolNudges } from '../../src/cli/spool-hook-event.js';
+import * as workerUtils from '../../src/shared/worker-utils.js';
 import { kimiAdapter } from '../../src/cli/adapters/kimi.js';
 import { summarizeHandler } from '../../src/cli/handlers/summarize.js';
 import { SettingsDefaultsManager } from '../../src/shared/SettingsDefaultsManager.js';
@@ -25,12 +27,14 @@ const migratedWire = [
 describe('Kimi appended assistant messages', () => {
   let temp: ReturnType<typeof useTempHookSpoolDataDir>;
   let settingsSpy: ReturnType<typeof spyOn>;
+  let nudgeSpy: ReturnType<typeof spyOn>;
   let wirePath: string;
   const originalHome = process.env.KIMI_CODE_HOME;
   const originalDisableSummary = process.env.MEMINDEX_DISABLE_SUMMARY;
 
   beforeEach(() => {
     temp = useTempHookSpoolDataDir();
+    nudgeSpy = spyOn(workerUtils, 'workerHttpRequest').mockResolvedValue(new Response(null, { status: 202 }));
     process.env.KIMI_CODE_HOME = join(temp.dataDir, 'kimi');
     delete process.env.MEMINDEX_DISABLE_SUMMARY;
     const sessionDir = join(process.env.KIMI_CODE_HOME, 'sessions', 'workdir-key', 'imported-session', 'agents', 'main');
@@ -47,7 +51,9 @@ describe('Kimi appended assistant messages', () => {
     });
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    await settleHookSpoolNudges();
+    nudgeSpy.mockRestore();
     settingsSpy.mockRestore();
     if (originalHome === undefined) delete process.env.KIMI_CODE_HOME;
     else process.env.KIMI_CODE_HOME = originalHome;
