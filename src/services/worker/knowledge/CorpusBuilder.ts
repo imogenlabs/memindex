@@ -42,7 +42,7 @@ export class CorpusBuilder {
   ): Promise<CorpusFile> {
     logger.debug('WORKER', `Building corpus "${name}" with filter`, { filter });
 
-    const searchArgs: Record<string, unknown> = { searchType: 'observations' };
+    const searchArgs: Record<string, unknown> = { searchType: 'observations', limit: filter.limit ?? 500 };
     if (filter.project) searchArgs.project = filter.project;
     if (filter.types && filter.types.length > 0) searchArgs.obs_type = filter.types.join(',');
     if (filter.concepts && filter.concepts.length > 0) searchArgs.concepts = filter.concepts;
@@ -50,7 +50,6 @@ export class CorpusBuilder {
     if (filter.query) searchArgs.query = filter.query;
     if (filter.date_start) searchArgs.dateStart = filter.date_start;
     if (filter.date_end) searchArgs.dateEnd = filter.date_end;
-    if (filter.limit) searchArgs.limit = filter.limit;
     searchArgs.ignoreDefaultRecencyWindow = true;
 
     const searchResult = await this.searchOrchestrator.search(searchArgs);
