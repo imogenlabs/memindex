@@ -1,3 +1,4 @@
+import { parseProjectList, projectsQueryValues } from '../shared/project-list.js';
 import '../shared/env-compat.js';
 
 declare const __DEFAULT_PACKAGE_VERSION__: string;
@@ -141,7 +142,11 @@ async function requestWorker(endpoint: string, opts: WorkerCallOptions): Promise
     const searchParams = new URLSearchParams();
     for (const [key, value] of Object.entries(opts.query ?? {})) {
       if (value !== undefined && value !== null) {
-        searchParams.append(key, String(value));
+        if (key === 'projects' && Array.isArray(value)) {
+          for (const entry of projectsQueryValues(value)) searchParams.append(key, entry);
+        } else {
+          searchParams.append(key, String(value));
+        }
       }
     }
     response = await workerHttpRequest(`${endpoint}?${searchParams}`);
@@ -383,21 +388,8 @@ interface SessionStartContextArgs {
 }
 
 function normalizeProjectsArg(args: SessionStartContextArgs): string[] {
-  if (Array.isArray(args.projects)) {
-    return args.projects
-      .map(project => typeof project === 'string' ? project.trim() : '')
-      .filter(Boolean);
-  }
-  if (typeof args.projects === 'string') {
-    return args.projects
-      .split(',')
-      .map(project => project.trim())
-      .filter(Boolean);
-  }
-  if (typeof args.project === 'string' && args.project.trim().length > 0) {
-    return [args.project.trim()];
-  }
-  return [];
+  if (args.projects !== undefined) return parseProjectList(args.projects);
+  return parseProjectList(args.project === undefined ? undefined : [args.project]);
 }
 
 async function handleSessionStartContext(
@@ -416,7 +408,7 @@ async function handleSessionStartContext(
 
   return callWorker('/api/context/inject', {
     query: {
-      projects: projects.join(','),
+      projects,
       ...(args.platformSource !== undefined ? { platformSource: normalizeMcpPlatformSource(args.platformSource) } : {}),
       ...(args.full !== undefined ? { full: args.full } : {}),
       ...(args.colors !== undefined ? { colors: args.colors } : {}),

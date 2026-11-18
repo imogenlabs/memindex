@@ -8,6 +8,7 @@ import type { SearchTelemetryEnvelope } from '../../SearchManager.js';
 import { BaseRouteHandler } from '../BaseRouteHandler.js';
 import { resolveDateBound } from '../../../../shared/date-bounds.js';
 import { AppError } from '../../../server/ErrorHandler.js';
+import { parseProjectList } from '../../../../shared/project-list.js';
 import { scopedProjects } from '../../../sqlite/project-read-keys.js';
 import { validateBody } from '../middleware/validateBody.js';
 import { logger } from '../../../../utils/logger.js';
@@ -337,7 +338,7 @@ export class SearchRoutes extends BaseRouteHandler {
   });
 
   private handleContextInject = this.wrapHandler(async (req: Request, res: Response): Promise<void> => {
-    let projectsParam = (req.query.projects as string) || (req.query.project as string);
+    let projectsParam: unknown = req.query.projects || (req.query.project ? [req.query.project].flat() : undefined);
     const requestedCwd = typeof req.query.cwd === 'string' ? req.query.cwd : '';
     const hostCwd = requestedCwd.trim() && requestPathProblem(requestedCwd.trim()) === null ? requestedCwd : '';
     if (requestedCwd.trim() && !hostCwd) {
@@ -358,7 +359,7 @@ export class SearchRoutes extends BaseRouteHandler {
       const resolvedProjects = this.contextReader
         ? await this.contextReader.projectsForCwd(hostCwd)
         : (await getProjectContextAsync(hostCwd)).allProjects;
-      projectsParam = resolvedProjects.join(',');
+      projectsParam = resolvedProjects;
     }
     const forHuman = req.query.colors === 'true';
     const full = req.query.full === 'true';
@@ -372,7 +373,7 @@ export class SearchRoutes extends BaseRouteHandler {
       return;
     }
 
-    const projects = projectsParam.split(',').map(p => p.trim()).filter(Boolean);
+    const projects = SearchRoutes.parseProjectsParam(projectsParam);
 
     if (projects.length === 0) {
       this.badRequest(res, 'At least one project is required');
@@ -698,7 +699,7 @@ export class SearchRoutes extends BaseRouteHandler {
         'INVALID_PROJECTS'
       );
     }
-    return scopedProjects({ projects: entries.flatMap(entry => entry.split(',')) });
+    return scopedProjects({ projects: parseProjectList(value) });
   }
 
   private handleOnboardingExplainer = this.wrapHandler((_req: Request, res: Response): void => {

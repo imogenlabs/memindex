@@ -81,7 +81,7 @@ export function contextCacheKeys(
   facts?: string | null,
 ): ContextCacheKeys {
   return {
-    projects: projects.map(project => project.trim()).filter(Boolean),
+    projects: projects.filter(project => project.trim().length > 0),
     platformSource: platformSource || ALL_PLATFORM_SOURCES_CACHE_KEY,
     colors,
     ...(colors && cwd ? { cwd } : {}),
@@ -96,7 +96,7 @@ export function contextCacheDir(): string {
 
 export function contextCacheVariantId(keys: ContextCacheKeys): string {
   return createHash('sha256')
-    .update(JSON.stringify([keys.projects.join(','), keys.platformSource, keys.colors, ...(keys.colors && keys.cwd ? [keys.cwd] : []), ...(keys.branch ? [`branch:${keys.branch}`] : []), ...(keys.facts ? [`facts:${keys.facts}`] : [])]))
+    .update(JSON.stringify([keys.projects, keys.platformSource, keys.colors, ...(keys.colors && keys.cwd ? [keys.cwd] : []), ...(keys.branch ? [`branch:${keys.branch}`] : []), ...(keys.facts ? [`facts:${keys.facts}`] : [])]))
     .digest('hex');
 }
 

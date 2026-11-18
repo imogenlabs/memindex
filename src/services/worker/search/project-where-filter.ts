@@ -1,3 +1,4 @@
+import { parseProjectList } from '../../../shared/project-list.js';
 import type { SessionStore } from '../../sqlite/SessionStore.js';
 import { scopedProjects } from '../../sqlite/project-read-keys.js';
 
@@ -6,9 +7,7 @@ export function projectReadKeysFor(
   project: unknown,
   projects: unknown
 ): string[] {
-  const listed = typeof projects === 'string'
-    ? projects.split(',')
-    : Array.isArray(projects) ? projects.filter((entry): entry is string => typeof entry === 'string') : [];
+  const listed = parseProjectList(projects);
   const requested = scopedProjects({ projects: [...(typeof project === 'string' ? [project] : []), ...listed] });
   return requested.length > 0 ? sessionStore.getProjectReadKeys(requested) : [];
 }

@@ -1,3 +1,4 @@
+import { parseProjectList } from '../../../../shared/project-list.js';
 
 import express, { Request, Response } from 'express';
 import { z } from 'zod';
@@ -211,8 +212,7 @@ export class DataRoutes extends BaseRouteHandler {
       return;
     }
 
-    const projectsParam = req.query.projects as string | undefined;
-    const projects = projectsParam ? projectsParam.split(',').filter(Boolean) : undefined;
+    const projects = req.query.projects === undefined ? undefined : parseProjectList(req.query.projects);
     const parsedLimit = req.query.limit ? parseInt(req.query.limit as string, 10) : undefined;
     const limit = Number.isFinite(parsedLimit) && parsedLimit! > 0 ? parsedLimit : undefined;
     const platformSource = this.getOptionalPlatformSourceFromRequest(req);
