@@ -1,6 +1,6 @@
 import { createHash } from 'crypto';
 import { closeSync, existsSync, fstatSync, openSync, readSync, statSync, watch as fsWatch } from 'fs';
-import { open } from 'fs/promises';
+import { open, stat as statAsync } from 'fs/promises';
 import { basename, join, resolve as resolvePath, sep as pathSep } from 'path';
 import { logger } from '../../utils/logger.js';
 import { expandHomePath } from './config.js';
@@ -35,6 +35,8 @@ const MAX_BYTES_PER_PASS = 4 * 1024 * 1024;
 const RESUME_SCAN_BYTES_PER_STEP = 16 * 1024 * 1024;
 
 const WATCH_ROOT_SETTLE_MS = 100;
+// Catch open-file appends within seconds even when the platform misses fs.watch.
+const TAILED_APPEND_POLL_MS = 3000;
 
 const YIELD_EVERY_N_LINES = 100;
 
@@ -216,6 +218,15 @@ class FileTailer {
 
   poke(): void {
     this.requestRead();
+  }
+
+  /** True when the file ends past the bytes already read. A missing file does not. */
+  async hasBytesPastReadOffset(): Promise<boolean> {
+    try {
+      return (await statAsync(this.filePath)).size > this.tailState.readOffset;
+    } catch {
+      return false;
+    }
   }
 
   private requestRead(): void {
@@ -443,12 +454,15 @@ export class TranscriptWatcher {
   private warnedZstdUnsupported = false;
   private startingTailers = new Set<string>();
   private stopped = false;
+  private appendPollTimer: ReturnType<typeof setInterval> | null = null;
+  private appendPollInFlight = false;
 
   constructor(
     private config: TranscriptWatchConfig,
     private statePath: string,
     observationTransport: TranscriptObservationTransport = 'in-process',
     private checkpointGate?: TranscriptCheckpointGate,
+    private appendPollIntervalMs = TAILED_APPEND_POLL_MS,
   ) {
     this.processor = new TranscriptEventProcessor(observationTransport);
     this.state = loadWatchState(statePath);
@@ -464,6 +478,7 @@ export class TranscriptWatcher {
     for (const file of Object.keys(this.state.pendingTools ?? {})) {
       if (!this.tailers.has(file)) this.scheduleRetirementCheck(file);
     }
+    this.startAppendPoll();
   }
 
   stop(): void {
@@ -484,6 +499,38 @@ export class TranscriptWatcher {
     if (this.heldCheckpointTimer) clearInterval(this.heldCheckpointTimer);
     this.heldCheckpointTimer = null;
     this.heldCheckpoints.clear();
+    if (this.appendPollTimer) clearInterval(this.appendPollTimer);
+    this.appendPollTimer = null;
+  }
+
+  private startAppendPoll(): void {
+    if (this.appendPollTimer !== null || this.appendPollIntervalMs <= 0) return;
+    this.appendPollTimer = setInterval(() => {
+      void this.pollTailedAppends();
+    }, this.appendPollIntervalMs);
+    this.appendPollTimer.unref?.();
+  }
+
+  /**
+   * Already-tailed files only. Stats are awaited one at a time, so a user with
+   * thousands of historical rollouts never blocks hook or HTTP handling on a
+   * synchronous stat loop, and the poll holds at most one stat in flight. A
+   * tick still running when the next one fires makes that one a no-op. stop()
+   * ends the tick at the next file, and a tailer removed meanwhile is skipped.
+   */
+  private async pollTailedAppends(): Promise<void> {
+    if (this.stopped || this.appendPollInFlight) return;
+    this.appendPollInFlight = true;
+    try {
+      for (const [file, tailer] of [...this.tailers]) {
+        if (this.stopped) return;
+        const unread = await tailer.hasBytesPastReadOffset();
+        if (this.stopped) return;
+        if (unread && this.tailers.get(file) === tailer) tailer.poke();
+      }
+    } finally {
+      this.appendPollInFlight = false;
+    }
   }
 
   private commitHeldCheckpoints(): void {
