@@ -4,7 +4,7 @@ export interface ContextInput {
   transcript_path?: string;
   cwd?: string;
   hook_event_name?: string;
-  source?: "startup" | "resume" | "clear" | "compact";
+  source?: "startup" | "resume" | "clear" | "compact" | "fork";
   projects?: string[];
   platformSource?: string;
   full?: boolean;
