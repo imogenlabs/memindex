@@ -47,22 +47,56 @@ function withWorktreeChildren(db: Database, projects: string[]): string[] {
 export function projectReadKeys(db: Database, projects: string[]): string[] {
   const requested = withWorktreeChildren(db, scopedProjects({ projects }));
   if (requested.length === 0) return [];
-  const placeholders = requested.map(() => '?').join(',');
+  return db.transaction(() => {
+    const keys = new Set(requested);
+    // SQLite NOCASE folds ASCII only. Keep every literal spelling for Chroma,
+    // but another spelling of an already queried key needs no extra pass.
+    const fold = (key: string) => key.replace(/[A-Z]/g, letter => letter.toLowerCase());
+    const queried = new Set(requested.map(fold));
+    for (;;) {
+      let expanded = false;
+      for (const key of readProjectKeyPass(db, [...keys])) {
+        keys.add(key);
+        const folded = fold(key);
+        if (!queried.has(folded)) {
+          queried.add(folded);
+          expanded = true;
+        }
+      }
+      if (!expanded) return [...keys];
+    }
+  })();
+}
+
+function readProjectKeyPass(db: Database, requested: string[]): string[] {
+  // Every lookup uses the same list; reuse its bind slots across the compound query.
+  const placeholders = requested.map((_, i) => `?${i + 1}`).join(',');
   const lookups = [
     `SELECT project AS key FROM sdk_sessions WHERE project COLLATE NOCASE IN (${placeholders})`,
     `SELECT project FROM observations WHERE project COLLATE NOCASE IN (${placeholders})`,
     `SELECT merged_into_project FROM observations WHERE merged_into_project COLLATE NOCASE IN (${placeholders})`,
     `SELECT project FROM session_summaries WHERE project COLLATE NOCASE IN (${placeholders})`,
     `SELECT merged_into_project FROM session_summaries WHERE merged_into_project COLLATE NOCASE IN (${placeholders})`,
-    `SELECT project FROM observations WHERE merged_into_project COLLATE NOCASE IN (${placeholders})`,
-    `SELECT project FROM session_summaries WHERE merged_into_project COLLATE NOCASE IN (${placeholders})`,
+    // Projects whose every stored row is stamped into one of `projects`.
+    `SELECT candidates.key FROM (
+        SELECT project AS key FROM observations WHERE merged_into_project COLLATE NOCASE IN (${placeholders})
+        UNION
+        SELECT project AS key FROM session_summaries WHERE merged_into_project COLLATE NOCASE IN (${placeholders})
+      ) candidates
+      WHERE (
+        (SELECT COUNT(*) FROM observations WHERE project COLLATE NOCASE = candidates.key)
+        + (SELECT COUNT(*) FROM session_summaries WHERE project COLLATE NOCASE = candidates.key)
+      ) = (
+        (SELECT COUNT(*) FROM observations
+          WHERE project COLLATE NOCASE = candidates.key AND merged_into_project COLLATE NOCASE IN (${placeholders}))
+        + (SELECT COUNT(*) FROM session_summaries
+          WHERE project COLLATE NOCASE = candidates.key AND merged_into_project COLLATE NOCASE IN (${placeholders}))
+      )`,
   ];
   const statement = db.prepare(lookups.join(' UNION '));
   try {
-    const rows = statement.all(
-      ...lookups.flatMap(() => requested)
-    ) as Array<{ key: string }>;
-    return [...new Set([...requested, ...rows.map(row => row.key)])];
+    const rows = statement.all(...requested) as Array<{ key: string }>;
+    return rows.map(row => row.key);
   } finally {
     statement.finalize();
   }
