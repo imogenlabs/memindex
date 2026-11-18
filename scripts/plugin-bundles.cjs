@@ -12,7 +12,7 @@
 
 const { execFileSync } = require('child_process');
 
-const MAPPED_SCRIPTS = ['worker-service', 'hook-runner', 'mcp-server', 'context-generator', 'transcript-watcher'];
+const MAPPED_SCRIPTS = ['worker-service', 'hook-runner', 'mcp-server', 'context-generator', 'transcript-watcher', 'context-read-worker'];
 const PLAIN_SCRIPTS = ['windows-hook-launcher', 'statusline', 'safe-remove'];
 
 const PATHSPECS = [
