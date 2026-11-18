@@ -1,25 +1,29 @@
 import { createHash } from 'crypto';
-import { readFileSync } from 'fs';
+import { existsSync, readFileSync } from 'fs';
 import { homedir } from 'os';
 import { basename, join } from 'path';
 import { compareReleaseVersions } from '../../../shared/version-order.js';
 import type { ClaudeCodeSession, SessionFiles, TranscriptEvent, TranscriptToolEvent } from '../claude-code-transcript.js';
+import { decompressZstdFrameBytes, isZstdSupported, scanZstdFramesInFile } from '../zstd-frames.js';
 import { asData, findFiles, isRecord, parseTime, textOf } from './walk.js';
 
 export const CODEX_SESSIONS_DIR = (): string => join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'sessions');
 
-const ROLLOUT = /^rollout-.*\.jsonl$/;
-const SESSION_ID = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/i;
+const ROLLOUT = /^rollout-.*\.jsonl(?:\.zst)?$/;
+const SESSION_ID = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl(?:\.zst)?$/i;
 
 export function findCodexSessions(root: string): SessionFiles[] {
   // Codex archives by moving a rollout beside sessions, retaining its identity.
   const directories = basename(root) === 'sessions' ? [root, join(root, '..', 'archived_sessions')] : [root];
-  return directories.flatMap(directory => findFiles(directory, ROLLOUT, 5)).map(file => ({
-    sessionId: SESSION_ID.exec(file.path)?.[1] ?? basename(file.path, '.jsonl'),
-    transcriptPath: file.path,
-    subagentPaths: [],
-    lastModifiedMs: file.mtimeMs,
-  }));
+  return directories.flatMap(directory => findFiles(directory, ROLLOUT, 5))
+    // The plain sibling remains authoritative while Codex compresses a rollout.
+    .filter(file => !file.path.endsWith('.zst') || !existsSync(file.path.slice(0, -4)))
+    .map(file => ({
+      sessionId: SESSION_ID.exec(file.path)?.[1] ?? basename(file.path).replace(/\.jsonl(?:\.zst)?$/, ''),
+      transcriptPath: file.path,
+      subagentPaths: [],
+      lastModifiedMs: file.mtimeMs,
+    }));
 }
 
 // What Codex puts in the conversation as a "user" turn that no person typed.
@@ -193,5 +197,18 @@ export function parseCodexRollout(text: string, fallbackSessionId: string, trans
 }
 
 export async function readCodexSession(files: SessionFiles): Promise<ClaudeCodeSession> {
-  return parseCodexRollout(readFileSync(files.transcriptPath, 'utf8'), files.sessionId, files.transcriptPath);
+  let text: string;
+  if (files.transcriptPath.endsWith('.jsonl.zst')) {
+    if (!isZstdSupported()) throw new Error('this runtime cannot decode compressed Codex history (zlib.zstdDecompressSync is missing)');
+    const bytes = readFileSync(files.transcriptPath);
+    // Some decoders accept a truncated frame; reject it before importing any turns.
+    const scan = scanZstdFramesInFile(files.transcriptPath, 0, bytes.length);
+    if (scan.tornStart !== null || scan.frames.length === 0) {
+      throw new Error('incomplete Zstandard frame in compressed Codex history');
+    }
+    text = Buffer.concat(scan.frames.map(frame => decompressZstdFrameBytes(bytes, frame))).toString('utf8');
+  } else {
+    text = readFileSync(files.transcriptPath, 'utf8');
+  }
+  return parseCodexRollout(text, files.sessionId, files.transcriptPath);
 }
