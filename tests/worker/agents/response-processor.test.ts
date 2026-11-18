@@ -279,6 +279,9 @@ describe('ResponseProcessor', () => {
     expect(isOutputCapFinishReason(null)).toBe(false);
     expect(hasUnfinishedObservationBlock('<observation>a</observation><observation>b')).toBe(true);
     expect(hasUnfinishedObservationBlock('<observation>a</observation>')).toBe(false);
+    expect(hasUnfinishedObservationBlock('<!-- <observation>example -->')).toBe(false);
+    expect(hasUnfinishedObservationBlock('<![CDATA[<observation>example]]>')).toBe(false);
+    expect(hasUnfinishedObservationBlock('<!-- <observation>example --><observation>cut')).toBe(true);
     // A tag inside a stored block's content is content, not a block boundary.
     expect(hasUnfinishedObservationBlock('<observation><![CDATA[<observation>]]></observation>')).toBe(false);
     expect(hasUnfinishedObservationBlock('<observation>say "<observation>" twice: <observation></observation>')).toBe(false);
