@@ -144,8 +144,8 @@ export function removeFromClaudeSettings(): void {
   }
 }
 
-function removeStrayMemIndexPaths(): number {
-  const home = homedir();
+/** Exported for tests; `home` is injectable so tests never touch the real home directory. */
+export function removeStrayMemIndexPaths(home: string = homedir()): number {
   let removedCount = 0;
 
   const npxRoot = join(home, '.npm', '_npx');
@@ -198,7 +198,7 @@ function removeStrayMemIndexPaths(): number {
     }
   }
 
-  const pluginDataDir = join(home, '.claude', 'plugins', 'data', 'memindex-memindex');
+  const pluginDataDir = join(pluginsDirectory(), 'data', 'memindex-memindex');
   if (existsSync(pluginDataDir)) {
     try {
       removeTree(pluginDataDir, dirname(pluginDataDir));
