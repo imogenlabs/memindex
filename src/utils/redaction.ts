@@ -73,6 +73,7 @@ const GENERIC_TOKEN_REGEX = new RegExp([
 ].join('|'), 'gi');
 
 export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
+  { name: 'url_password', regex: /(?<=\b[a-z][a-z0-9+.-]*:\/\/[^\s:\/@'\"<>]*:)(?![${<])[^\s\/@'\"<>]+(?=@)/gi },
   { name: 'cookie', regex: /(?<=(?:^|[\r\n])[ \t]*(?:[<>][ \t]*)?(?:set-)?cookie[ \t]*:[ \t]*)(?![ \t])[^\r\n<]{4,}|(?<='(?:set-)?cookie[ \t]*:[ \t]*)(?![ \t])[^'\r\n<]{4,}|(?<="(?:set-)?cookie[ \t]*:[ \t]*)(?![ \t])(?:\\.|[^"\\\r\n<]){4,}|(?<=\b(?:set-)?cookie\\{0,2}["']?\s*:\s*\\{0,2}["']?)(?![ \t])[^\\\r\n"'`<]{4,}/gi },
   { name: 'aws_access_key',  regex: /AKIA[0-9A-Z]{16}/g },
   { name: 'aws_secret_key', regex: new RegExp(`${keyedLookbehind(String.raw`(?:aws_secret_access_key|\bSecretAccessKey)`)}[A-Za-z0-9/+=]{40}`, 'gi') },
@@ -128,8 +129,7 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   { name: 'bearer_token',     regex: genericBuiltinRegex(String.raw`(?<=\bAuthorization\s*:\s*Bearer\s*)`) },
   { name: 'basic_auth',         regex: new RegExp(String.raw`(?<=\bAuthorization\s*:\s*Basic\s+)[A-Za-z0-9+/_-]{8,}={0,2}`, 'gi') },
   { name: 'cli_flag_secret',    regex: new RegExp(String.raw`(?<=(?:^|\s)--(?:auth[-_]?token|access[-_]?token|api[-_]?key|client[-_]?secret|token|password|passwd|secret)(?:=|\s+)["']?)[^\s"'<>$%]{8,}`, 'gi') },
-  { name: 'url_password',       regex: /\b[A-Za-z][A-Za-z0-9+.-]{1,20}:\/\/[^\s\/:@'"<>]{1,128}:[^\s\/@'"<>]{1,256}(?=@)/g },
-  { name: 'bare_secret', regex: new RegExp(GENERIC_TOKEN_REGEX.source.replaceAll(BARE_TOKEN_KEY, '(?:api-key|apikey)'), 'gi') },
+  { name: 'bare_secret', regex: genericBuiltinRegex(keyedLookbehind(String.raw`\b(?:api-key|apikey)`)) },
 ].map(matchAfterEscapedWhitespace);
 
 const MAX_INPUT_CHARS = 1024 * 1024;
@@ -165,7 +165,7 @@ export function redactSensitive(input: string, config: RedactionConfig): Redacti
     try { JSON.parse(input); isJson = true; } catch { }
     if (isJson) {
       const marker = "<redacted type='cookie'/>";
-      const pattern = BUILTIN_REDACTION_PATTERNS[0].regex;
+      const pattern = BUILTIN_REDACTION_PATTERNS.find(pattern => pattern.name === 'cookie')!.regex;
       const mask = (): string => { counts.cookie = (counts.cookie ?? 0) + 1; return marker; };
       const cookieArrays: boolean[] = [];
       let cookieKey = false;

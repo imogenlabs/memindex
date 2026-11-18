@@ -18,6 +18,20 @@ const tokens: Array<[string, string]> = [
 ];
 
 describe('secrets in JSON-stringified tool output', () => {
+  it('redacts decoded cookie headers after escaped whitespace', () => {
+    const input = JSON.stringify({ stdout: 'Cookie:\tsecret-session-value\r\nAccept: application/json' });
+    const result = redactSensitive(input, { enabled: true });
+    expect(JSON.parse(result.redacted).stdout).toBe("Cookie:\t<redacted type='cookie'/>\r\nAccept: application/json");
+    expect(result.counts).toEqual({ cookie: 1 });
+  });
+
+  it('keeps URL-password opt-outs independent of decoded cookie scanning', () => {
+    const input = JSON.stringify({ stdout: 'https://user:private-pass@host/repo', Cookie: 'private-session' });
+    const result = redactSensitive(input, { enabled: true, disabledBuiltinPatterns: ['url_password'] });
+    expect(JSON.parse(result.redacted)).toEqual({ stdout: 'https://user:private-pass@host/repo', Cookie: "<redacted type='cookie'/>" });
+    expect(result.counts).toEqual({ cookie: 1 });
+  });
+
   it('preserves unsafe integer digits when masking a JSON Cookie value', () => {
     const input = '{"id":9223372036854775807,"headers":{"Cookie":"session=private"}}';
     const result = redactSensitive(input, { enabled: true });
