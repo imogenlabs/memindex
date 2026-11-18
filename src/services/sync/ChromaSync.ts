@@ -973,7 +973,12 @@ export class ChromaSync {
     }
     return {
       watermark,
-      pending: sourceIds.filter(id => id <= watermark && !existingIds.has(id)),
+      // Every unindexed row is pending, including rows above the watermark:
+      // bootstrap snapshots every project up front while each backfill runs
+      // much later, so a live bump() in between would advance the watermark
+      // past them and hide them from the `id > watermark` scan (#4818). A
+      // live bump() only removes the id it actually wrote from pending.
+      pending: sourceIds.filter(id => !existingIds.has(id)),
     };
   }
 
@@ -1089,6 +1094,22 @@ export class ChromaSync {
     const observationBootstrap = this.summarizeBootstrapPending(observationRows.sourceIds, observationRows.completeIds);
     const summaryBootstrap = this.summarizeBootstrapPending(summaryRows.sourceIds, summaryRows.completeIds);
     const promptBootstrap = this.summarizeBootstrapPending(promptIds.map(row => row.id), existing.prompts);
+
+    const hasSourceRows = observationRows.sourceIds.length > 0
+      || summaryRows.sourceIds.length > 0
+      || promptIds.length > 0;
+    const hasIndexedRows = observationRows.completeIds.size > 0
+      || summaryRows.completeIds.size > 0
+      || existing.prompts.size > 0;
+    if (hasSourceRows && !hasIndexedRows) {
+      // Chroma holds none of this project's rows (a wiped or fresh collection).
+      // Rebuild it from zero at its backfill turn rather than listing every
+      // row pending: resetForRebuild drops whatever watermark live writes
+      // bumped while the project waited in the queue (#4818).
+      ChromaSyncState.replace(project, { observations: 0, summaries: 0, prompts: 0, rebuildPending: true });
+      logger.info('CHROMA_SYNC', 'Bootstrapped watermarks from Chroma: no rows indexed, project will rebuild from SQLite', { project });
+      return;
+    }
 
     ChromaSyncState.replace(project, {
       observations: observationBootstrap.watermark,
