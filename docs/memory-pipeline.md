@@ -887,7 +887,7 @@ When the cooldown ends, one probe goes to the selected provider. If it succeeds,
 
 `MEMINDEX_QUOTA_FALLBACK_MODEL` (default empty) sets the Claude model for a fallback run. Empty means `MEMINDEX_MODEL` with tier routing. It has no effect for any other fallback. With `off`, the work waits for the selected provider.
 
-The worker logs one line for each change between these states: on the selected provider, on the fallback, probing, and blocked.
+The worker logs one line for each change between these states: on the selected provider, on the fallback, probing, and blocked. The fallback warning names both providers. When Claude takes over, it says that saving memories uses your Anthropic account. Set `MEMINDEX_QUOTA_FALLBACK_PROVIDER=off` to stop fallback work.
 
 ### 5.18 API key pools and rotation
 
