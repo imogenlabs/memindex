@@ -79,7 +79,9 @@ export async function assertContextReadResponsive(options: { entry?: string; cwd
     expect(await health.json()).toEqual({ status: 'ok' });
     const context = await contextRequest;
     expect(context.ok).toBe(true);
-    expect(await context.text()).toContain('KEEP_CONTEXT_RECORD');
+    const contextBody = await context.text();
+    expect(contextBody).toContain('KEEP_CONTEXT_RECORD');
+    expect(contextBody).toContain('KEEP_SAVED_WORK_STATE');
   } finally {
     clearTimeout(startupTimeout);
     if (unlockTimer.value) clearTimeout(unlockTimer.value);
