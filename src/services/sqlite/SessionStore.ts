@@ -3182,52 +3182,54 @@ export class SessionStore {
       this.validateSetTitleMutation(contentSessionId, normalizedPlatformSource, customTitle);
     }
 
-    const existing = this.db.prepare(`
-      SELECT id, platform_source
-      FROM sdk_sessions
-      WHERE COALESCE(NULLIF(platform_source, ''), ?) = ?
-        AND content_session_id = ?
-    `).get(DEFAULT_PLATFORM_SOURCE, normalizedPlatformSource, contentSessionId) as { id: number; platform_source: string | null } | undefined;
+    return this.db.transaction(() => {
+      const existing = this.db.prepare(`
+        SELECT id, platform_source
+        FROM sdk_sessions
+        WHERE COALESCE(NULLIF(platform_source, ''), ?) = ?
+          AND content_session_id = ?
+      `).get(DEFAULT_PLATFORM_SOURCE, normalizedPlatformSource, contentSessionId) as { id: number; platform_source: string | null } | undefined;
 
-    if (existing) {
-      if (project) {
-        this.db.prepare(`
-          UPDATE sdk_sessions SET project = ?
-          WHERE id = ? AND (project IS NULL OR project = '' OR (project = 'unknown' AND cwd IS NULL))
-        `).run(project, existing.id);
-      }
-      if (storedUserPrompt && storedUserPrompt !== MEDIA_PROMPT_PLACEHOLDER) {
-        this.db.prepare(`
-          UPDATE sdk_sessions SET user_prompt = ?
-          WHERE id = ? AND (user_prompt IS NULL OR user_prompt = '' OR user_prompt = ?)
-        `).run(storedUserPrompt, existing.id, MEDIA_PROMPT_PLACEHOLDER);
-      }
-      if (customTitle) {
-        const current = this.db.prepare(
-          'SELECT custom_title FROM sdk_sessions WHERE id = ?'
-        ).get(existing.id) as { custom_title: string | null } | undefined;
-        if (current && current.custom_title === null) {
+      if (existing) {
+        if (project) {
           this.db.prepare(`
-            UPDATE sdk_sessions SET custom_title = ?
-            WHERE id = ? AND custom_title IS NULL
-          `).run(customTitle, existing.id);
-          this.enqueueSetTitleOp(contentSessionId, normalizedPlatformSource, customTitle);
+            UPDATE sdk_sessions SET project = ?
+            WHERE id = ? AND (project IS NULL OR project = '' OR (project = 'unknown' AND cwd IS NULL))
+          `).run(project, existing.id);
         }
+        if (storedUserPrompt && storedUserPrompt !== MEDIA_PROMPT_PLACEHOLDER) {
+          this.db.prepare(`
+            UPDATE sdk_sessions SET user_prompt = ?
+            WHERE id = ? AND (user_prompt IS NULL OR user_prompt = '' OR user_prompt = ?)
+          `).run(storedUserPrompt, existing.id, MEDIA_PROMPT_PLACEHOLDER);
+        }
+        if (customTitle) {
+          const current = this.db.prepare(
+            'SELECT custom_title FROM sdk_sessions WHERE id = ?'
+          ).get(existing.id) as { custom_title: string | null } | undefined;
+          if (current && current.custom_title === null) {
+            this.db.prepare(`
+              UPDATE sdk_sessions SET custom_title = ?
+              WHERE id = ? AND custom_title IS NULL
+            `).run(customTitle, existing.id);
+            this.enqueueSetTitleOp(contentSessionId, normalizedPlatformSource, customTitle);
+          }
+        }
+        return existing.id;
       }
-      return existing.id;
-    }
 
-    const result = this.db.prepare(`
-      INSERT INTO sdk_sessions
-      (content_session_id, memory_session_id, project, platform_source, user_prompt, custom_title, started_at, started_at_epoch, status)
-      VALUES (?, NULL, ?, ?, ?, ?, ?, ?, 'active')
-    `).run(contentSessionId, project, normalizedPlatformSource, storedUserPrompt, customTitle || null, now.toISOString(), nowEpoch);
+      const result = this.db.prepare(`
+        INSERT INTO sdk_sessions
+        (content_session_id, memory_session_id, project, platform_source, user_prompt, custom_title, started_at, started_at_epoch, status)
+        VALUES (?, NULL, ?, ?, ?, ?, ?, ?, 'active')
+      `).run(contentSessionId, project, normalizedPlatformSource, storedUserPrompt, customTitle || null, now.toISOString(), nowEpoch);
 
-    if (customTitle) {
-      this.enqueueSetTitleOp(contentSessionId, normalizedPlatformSource, customTitle);
-    }
+      if (customTitle) {
+        this.enqueueSetTitleOp(contentSessionId, normalizedPlatformSource, customTitle);
+      }
 
-    return Number(result.lastInsertRowid);
+      return Number(result.lastInsertRowid);
+    }).immediate();
   }
 
   setSessionCwd(sessionDbId: number, cwd: string, projectKeySource?: ProjectKeySource | null): void {
