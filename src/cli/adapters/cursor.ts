@@ -23,13 +23,17 @@ export const cursorAdapter: PlatformAdapter = {
       throw new AdapterRejectedInput('invalid_cwd');
     }
     const sessionId = r.conversation_id || r.generation_id || r.id;
+    const failureMessage = typeof r.error_message === 'string' ? r.error_message : undefined;
+    const toolResponse = isShellCommand
+      ? { output: r.output }
+      : r.result_json ?? r.tool_output ?? (failureMessage === undefined ? undefined : { is_error: true, error: failureMessage });
     return {
       sessionId,
       cwd,
       prompt: r.prompt ?? r.query ?? r.input ?? r.message,
       toolName: isShellCommand ? 'Bash' : r.tool_name,
       toolInput: isShellCommand ? { command: r.command } : r.tool_input,
-      toolResponse: isShellCommand ? { output: r.output } : r.result_json,
+      toolResponse,
       toolUseId: typeof r.tool_use_id === 'string' ? r.tool_use_id : (typeof r.tool_call_id === 'string' ? r.tool_call_id : undefined),
       transcriptPath: deriveCursorTranscriptPath(cwd, sessionId),
       filePath: r.file_path,
