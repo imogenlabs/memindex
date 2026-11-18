@@ -10,8 +10,10 @@ import { ensureWorkerRunning, workerHttpRequest } from '../../shared/worker-util
 import { expandHome } from '../../shared/expand-home.js';
 import { cliFlagValue } from '../../shared/cli-flag-value.js';
 
-function getArgValue(args: string[], name: string): string | null {
-  return cliFlagValue(args, name) ?? null;
+function getArgValue(args: string[], name: string): string | undefined {
+  const value = cliFlagValue(args, name);
+  if (value === null) throw new Error(`${name} requires a value`);
+  return value;
 }
 
 function hasFlag(args: string[], name: string): boolean {
@@ -26,10 +28,11 @@ const USAGE =
   '  --require-cwd: skip orphaned dirs whose cwd cannot be resolved';
 
 function resolveSource(args: string[]): { source: string; all: boolean } {
+  const explicit = getArgValue(args, '--source');
+  const cwd = getArgValue(args, '--cwd');
   const all = hasFlag(args, '--all');
   if (all) return { source: claudeProjectsDir(), all: true };
-  const callerCwd = resolve(getArgValue(args, '--cwd') ?? process.cwd());
-  const explicit = getArgValue(args, '--source');
+  const callerCwd = resolve(cwd ?? process.cwd());
   if (explicit) return { source: resolve(callerCwd, expandHome(explicit)), all: false };
   return { source: memoryDirForCwd(callerCwd), all: false };
 }
@@ -37,7 +40,14 @@ function resolveSource(args: string[]): { source: string; all: boolean } {
 export async function runMemoryCommand(subcommand: string | undefined, args: string[]): Promise<number> {
   switch (subcommand) {
     case 'ingest': {
-      const { source, all } = resolveSource(args);
+      let resolved: ReturnType<typeof resolveSource>;
+      try {
+        resolved = resolveSource(args);
+      } catch (error) {
+        console.error(error instanceof Error ? error.message : String(error));
+        return 1;
+      }
+      const { source, all } = resolved;
 
       if (hasFlag(args, '--dry-run')) {
         try {
