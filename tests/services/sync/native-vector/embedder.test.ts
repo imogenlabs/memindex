@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'bun:test';
-import { embedTexts, setExtractorForTesting } from '../../../../src/services/sync/native-vector/embedder.js';
+import { embedTexts, getMeaningSearchStatus, setExtractorForTesting } from '../../../../src/services/sync/native-vector/embedder.js';
 import { embedWords, fakeExtractor } from './fake-extractor.js';
 
 afterEach(() => setExtractorForTesting(undefined));
@@ -26,6 +26,7 @@ describe('meaning-search embedder', () => {
     const [vector] = (await embedTexts(['some words here']))!;
     expect(Math.hypot(...vector!)).toBeCloseTo(1, 5);
     expect(Array.from(vector!)).toEqual(Array.from(embedWords('some words here')));
+    expect(getMeaningSearchStatus()).toMatchObject({ state: 'loaded', modelLoaded: true });
   });
 
   it('skips a note the model cannot read without losing the rest of its batch', async () => {
@@ -58,5 +59,6 @@ describe('meaning-search embedder', () => {
   it('answers null when the model cannot load', async () => {
     setExtractorForTesting(null);
     expect(await embedTexts(['anything'])).toBeNull();
+    expect(getMeaningSearchStatus()).toMatchObject({ state: 'unavailable', modelLoaded: false });
   });
 });

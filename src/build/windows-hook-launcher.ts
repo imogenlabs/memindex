@@ -3,6 +3,8 @@ import { existsSync, readdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { legacyNamesOf } from '../shared/env-compat.js';
+import { findMissingPluginDependencies } from '../shared/plugin-dependency-closure.js';
+import { sortPluginRootsByVersion } from '../shared/worker-script-resolution.js';
 
 function newestFirst(a: string, b: string): number {
   const numbers = (value: string) => basename(value).replace(/^v/, '').split('-')[0].split('.').map(Number);
@@ -108,15 +110,13 @@ export function launchWindowsHook(args: string[], overrides: Partial<LauncherOpt
     join(config, 'plugins/marketplaces/memindex/plugin'),
   ];
   const scripts = setup ? ['version-check.js'] : ['bun-runner.js', args[1]];
-  let root: string | undefined;
-  for (const candidate of roots) {
-    if (!candidate) continue;
+  const available = sortPluginRootsByVersion(roots.filter((candidate): candidate is string => Boolean(candidate)).map(candidate => {
     const plugin = existsSync(join(candidate, 'plugin/scripts')) ? join(candidate, 'plugin') : candidate;
-    if (scripts.every(script => existsSync(join(plugin, 'scripts', script)))) {
-      root = plugin;
-      break;
-    }
-  }
+    return scripts.every(script => existsSync(join(plugin, 'scripts', script))) ? plugin : null;
+  }).filter((candidate): candidate is string => candidate !== null));
+  const root = available.find(candidate => findMissingPluginDependencies(candidate, { includeOptional: true }).length === 0)
+    ?? available.find(candidate => findMissingPluginDependencies(candidate).length === 0)
+    ?? available[0];
   if (!root) {
     fail(setup ? 'memindex: version-check.js not found' : 'memindex: plugin scripts not found');
     return;

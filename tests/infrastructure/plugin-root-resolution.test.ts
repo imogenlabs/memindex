@@ -84,6 +84,33 @@ describe('resolvePluginRoot (shared worker-script oracle)', () => {
     expect(resolvePluginRoot(roots)).toEqual({ root: complete, version: '13.29.0', missingDependencies: [] });
   });
 
+  it('prefers an installed meaning model over a newer folder missing its optional library', () => {
+    const incomplete = writeMarketplace('13.30.0');
+    writeFileSync(join(incomplete, 'package.json'), JSON.stringify({
+      optionalDependencies: { '@huggingface/transformers': '*' },
+    }));
+    const complete = writePluginRoot(cacheVersionDir('13.29.0'), { deps: ['@huggingface/transformers'] });
+    expect(resolvePluginRoot(roots)?.root).toBe(complete);
+    expect(findMissingPluginDependencies(incomplete)).toEqual([]);
+    expect(findMissingPluginDependencies(incomplete, { includeOptional: true })).toEqual(['@huggingface/transformers']);
+  });
+
+  it('uses the newest required-complete root and passes doctor when no model library is installed', () => {
+    writeMarketplace('13.31.0', { deps: ['required'], installed: [] });
+    const requiredOnly = writePluginRoot(cacheVersionDir('13.30.0'), { deps: ['required'] });
+    writeFileSync(join(requiredOnly, 'package.json'), JSON.stringify({
+      dependencies: { required: '*' }, optionalDependencies: { '@huggingface/transformers': '*' },
+    }));
+    const older = writePluginRoot(cacheVersionDir('13.29.0'), { deps: ['required'] });
+    writeFileSync(join(older, 'package.json'), JSON.stringify({
+      dependencies: { required: '*' }, optionalDependencies: { '@huggingface/transformers': '*' },
+    }));
+
+    const resolution = resolvePluginRoot(roots);
+    expect(resolution).toEqual({ root: requiredOnly, version: '13.30.0', missingDependencies: [] });
+    expect(pluginRootCheck(resolution)).toMatchObject({ status: 'ok', required: true });
+  });
+
   it('falls back to the highest root when none is complete, and names what is missing', () => {
     const newest = writePluginRoot(cacheVersionDir('13.29.0'), { deps: ['a', 'b'], installed: ['a'] });
     writePluginRoot(cacheVersionDir('13.28.0'), { deps: ['a', 'b'], installed: [] });
@@ -182,6 +209,18 @@ describe('findMissingPluginDependencies', () => {
   it('reports scoped and plain dependencies that this tree does not provide', () => {
     writeFileSync(join(root, 'package.json'), JSON.stringify({ dependencies: { '@scope/pkg': '1', plain: '1' } }));
     expect(findMissingPluginDependencies(root)).toEqual(['@scope/pkg', 'plain']);
+  });
+
+  it('checks optional dependencies only when requested, including optional overrides', () => {
+    writeFileSync(join(root, 'package.json'), JSON.stringify({
+      dependencies: { required: '*', optional: '*' },
+      optionalDependencies: { optional: '*', '@huggingface/transformers': '*' },
+    }));
+    expect(findMissingPluginDependencies(root)).toEqual(['required']);
+    expect(findMissingPluginDependencies(root, { includeOptional: false })).toEqual(['required']);
+    expect(findMissingPluginDependencies(root, { includeOptional: true })).toEqual([
+      'required', 'optional', '@huggingface/transformers',
+    ]);
   });
 
   it('requires the zod subpaths the worker imports, not just the zod directory', () => {

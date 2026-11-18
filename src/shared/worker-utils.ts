@@ -11,12 +11,12 @@ import {
 } from './worker-auth.js';
 import path from "path";
 import { randomUUID } from "crypto";
-import { readFileSync, existsSync, writeFileSync, renameSync, mkdirSync, readdirSync, statSync, unlinkSync } from "fs";
+import { readFileSync, existsSync, writeFileSync, renameSync, mkdirSync, statSync, unlinkSync } from "fs";
 import { logger } from "../utils/logger.js";
 import { HOOK_TIMEOUTS, defaultSessionInitRequestTimeoutMs, getTimeout, maxSessionInitRequestTimeoutMs } from "./hook-constants.js";
 import { readSseEvents } from "./sse-reader.js";
 import { SettingsDefaultsManager, type SettingsDefaults } from "./SettingsDefaultsManager.js";
-import { MARKETPLACE_ROOT, DATA_DIR, resolveDataDir, devSourceFromCwdEnabled } from "./paths.js";
+import { DATA_DIR, resolveDataDir } from "./paths.js";
 import { loadFromFileOnce } from "./hook-settings.js";
 import { isWorkerAutostartDisabled } from "./worker-autostart.js";
 import { viewerBaseUrl, viewerSshTunnelHint } from "./viewer-url.js";
@@ -39,7 +39,19 @@ import { reclaimGhostListeningPort } from "./port-reclaim.js";
 import { sanitizeEnv } from "../supervisor/env-sanitizer.js";
 import { killProcessTree } from "./kill-process-tree.js";
 import { writeJsonFileAtomic } from "./atomic-json.js";
-import { findMissingPluginDependencies } from "./plugin-dependency-closure.js";
+import { resolveWorkerScript, resolveWorkerScriptPath, type WorkerScriptCandidate } from './worker-script-resolution.js';
+export {
+  cacheWorkerScriptCandidates,
+  compareVersionsDescending,
+  pluginRootOfWorkerScript,
+  resolvePluginRoot,
+  resolveWorkerScript,
+  resolveWorkerScriptPath,
+  selectWorkerScript,
+  type PluginRootResolution,
+  type WorkerScriptCandidate,
+  type WorkerScriptSearchRoots,
+} from './worker-script-resolution.js';
 import {
   STANDBY_FAILURE_BACKOFF_MS,
   STANDBY_HEALTH_WAIT_MS as DEFAULT_STANDBY_HEALTH_WAIT_MS,
@@ -546,154 +558,6 @@ async function isWorkerHealthy(timeoutMs: number): Promise<boolean> {
 async function isWorkerReady(timeoutMs: number = HEALTH_CHECK_TIMEOUT_MS): Promise<boolean> {
   const response = await workerHttpRequest('/api/readiness', { timeoutMs });
   return response.ok;
-}
-
-function candidateWorkerScriptPath(root: string): string {
-  const pluginRoot = existsSync(path.join(root, 'plugin', 'scripts'))
-    ? path.join(root, 'plugin')
-    : root;
-  return path.join(pluginRoot, 'scripts', 'worker-service.cjs');
-}
-
-export interface WorkerScriptCandidate {
-  scriptPath: string;
-  version: string | null;
-}
-
-export function compareVersionsDescending(a: string, b: string): number {
-  const parseBase = (version: string): [number, number, number] => {
-    const parts = version.split('-')[0].split('.');
-    return [parseInt(parts[0], 10) || 0, parseInt(parts[1], 10) || 0, parseInt(parts[2], 10) || 0];
-  };
-  const [aMajor, aMinor, aPatch] = parseBase(a);
-  const [bMajor, bMinor, bPatch] = parseBase(b);
-  if (bMajor !== aMajor) return bMajor - aMajor;
-  if (bMinor !== aMinor) return bMinor - aMinor;
-  if (bPatch !== aPatch) return bPatch - aPatch;
-  const aIsPrerelease = a.includes('-') ? 1 : 0;
-  const bIsPrerelease = b.includes('-') ? 1 : 0;
-  if (aIsPrerelease !== bIsPrerelease) return aIsPrerelease - bIsPrerelease;
-  return a < b ? 1 : a > b ? -1 : 0;
-}
-
-export function cacheWorkerScriptCandidates(
-  cacheRoot: string = path.join(path.dirname(path.dirname(MARKETPLACE_ROOT)), 'cache', 'memindex', 'memindex')
-): WorkerScriptCandidate[] {
-  try {
-    return readdirSync(cacheRoot)
-      .filter(name => /^\d/.test(name))
-      .map(name => path.join(cacheRoot, name))
-      .filter(versionDir => {
-        try {
-          if (!statSync(versionDir).isDirectory()) return false;
-        } catch {
-          return false;
-        }
-        return !existsSync(path.join(versionDir, '.orphaned_at'));
-      })
-      .map(versionDir => ({
-        scriptPath: candidateWorkerScriptPath(versionDir),
-        version: path.basename(versionDir),
-      }));
-  } catch {
-    return [];
-  }
-}
-
-function readPackageVersion(packageJsonPath: string): string | null {
-  try {
-    const parsed = JSON.parse(readFileSync(packageJsonPath, 'utf-8')) as { version?: unknown };
-    return typeof parsed.version === 'string' ? parsed.version : null;
-  } catch (error: unknown) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code !== 'ENOENT') {
-      logger.debug('SYSTEM', 'Could not read package version for worker resolution', { packageJsonPath, code });
-    }
-    return null;
-  }
-}
-
-export interface WorkerScriptSearchRoots {
-  cacheRoot: string;
-  marketplaceRoot: string;
-  // Only searched with MEMINDEX_DEV_HOOK_SOURCE=1, and only when nothing is installed: a cloned
-  // repository must never get its own worker run just because memindex started inside it.
-  cwd: string;
-}
-
-function defaultWorkerScriptSearchRoots(): WorkerScriptSearchRoots {
-  return {
-    cacheRoot: path.join(path.dirname(path.dirname(MARKETPLACE_ROOT)), 'cache', 'memindex', 'memindex'),
-    marketplaceRoot: MARKETPLACE_ROOT,
-    cwd: process.cwd(),
-  };
-}
-
-export function resolveWorkerScript(
-  roots: WorkerScriptSearchRoots = defaultWorkerScriptSearchRoots(),
-): WorkerScriptCandidate | null {
-  const override = process.env.MEMINDEX_WORKER_SCRIPT_PATH?.trim();
-  if (override) {
-    if (existsSync(override)) return { scriptPath: override, version: null };
-    logger.debug('SYSTEM', 'Ignoring missing MEMINDEX_WORKER_SCRIPT_PATH override', { override });
-  }
-
-  const installed = selectWorkerScript([
-    ...cacheWorkerScriptCandidates(roots.cacheRoot),
-    {
-      scriptPath: candidateWorkerScriptPath(path.join(roots.marketplaceRoot, 'plugin')),
-      version: readPackageVersion(path.join(roots.marketplaceRoot, 'package.json')),
-    },
-  ]);
-  if (installed || !devSourceFromCwdEnabled()) return installed;
-
-  return selectWorkerScript([{
-    scriptPath: path.join(roots.cwd, 'plugin', 'scripts', 'worker-service.cjs'),
-    version: readPackageVersion(path.join(roots.cwd, 'package.json')),
-  }]);
-}
-
-export function pluginRootOfWorkerScript(scriptPath: string): string {
-  return path.dirname(path.dirname(scriptPath));
-}
-
-function hasCompleteDependencyClosure(candidate: WorkerScriptCandidate): boolean {
-  return findMissingPluginDependencies(pluginRootOfWorkerScript(candidate.scriptPath)).length === 0;
-}
-
-export function selectWorkerScript(
-  candidates: WorkerScriptCandidate[],
-  isComplete: (candidate: WorkerScriptCandidate) => boolean = hasCompleteDependencyClosure,
-): WorkerScriptCandidate | null {
-  const installed = candidates.filter(candidate => existsSync(candidate.scriptPath));
-  if (installed.length === 0) return null;
-
-  installed.sort((a, b) => {
-    if (a.version === null && b.version === null) return 0;
-    if (a.version === null) return 1;
-    if (b.version === null) return -1;
-    return compareVersionsDescending(a.version, b.version);
-  });
-  return installed.find(isComplete) ?? installed[0];
-}
-
-export function resolveWorkerScriptPath(): string | null {
-  return resolveWorkerScript()?.scriptPath ?? null;
-}
-
-export interface PluginRootResolution {
-  root: string;
-  version: string | null;
-  missingDependencies: string[];
-}
-
-export function resolvePluginRoot(
-  roots: WorkerScriptSearchRoots = defaultWorkerScriptSearchRoots(),
-): PluginRootResolution | null {
-  const script = resolveWorkerScript(roots);
-  if (!script) return null;
-  const root = pluginRootOfWorkerScript(script.scriptPath);
-  return { root, version: script.version, missingDependencies: findMissingPluginDependencies(root) };
 }
 
 async function waitForWorkerPort(

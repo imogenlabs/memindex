@@ -27,6 +27,24 @@ let idleTimer: ReturnType<typeof setTimeout> | null = null;
 let override: Extractor | null | undefined;
 let queue: Promise<unknown> = Promise.resolve();
 let active = 0;
+let modelState: MeaningSearchStatus['state'] = 'not_started';
+
+export interface MeaningSearchStatus {
+  state: 'not_started' | 'loading' | 'loaded' | 'idle' | 'unavailable';
+  modelLoaded: boolean;
+  libraryAvailable: boolean;
+}
+
+/** A passive snapshot: health checks must not download or load the model. */
+export function getMeaningSearchStatus(): MeaningSearchStatus {
+  let libraryAvailable = false;
+  try {
+    createRequire(import.meta.url).resolve('@huggingface/transformers');
+    libraryAvailable = true;
+  } catch {}
+  const state = override === undefined ? modelState : override === null ? 'unavailable' : 'loaded';
+  return { state, modelLoaded: state === 'loaded', libraryAvailable };
+}
 
 export function modelsDir(): string {
   return join(resolveDataDir(), 'models');
@@ -68,7 +86,9 @@ function getExtractor(): Promise<Extractor | null> {
   if (override !== undefined) return Promise.resolve(override);
   if (loading) return loading;
   if (failedAt && Date.now() - failedAt < RETRY_AFTER_FAILURE_MS) return Promise.resolve(null);
+  modelState = 'loading';
   loading = loadExtractor().then(extractor => {
+    modelState = extractor ? (loading ? 'loaded' : 'idle') : 'unavailable';
     if (!extractor) {
       failedAt = Date.now();
       loading = null;
@@ -95,6 +115,7 @@ export async function releaseEmbedder(): Promise<void> {
   idleTimer = null;
   const pending = loading;
   loading = null;
+  if (modelState === 'loaded' || modelState === 'loading') modelState = 'idle';
   if (!pending) return;
   const settled = pending.catch(() => null);
   const extractor = await Promise.race([settled, new Promise<null>(resolve => {

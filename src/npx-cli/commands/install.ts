@@ -15,7 +15,7 @@ import { USER_SETTINGS_PATH } from '../../shared/paths.js';
 import { updateSettingsDocument } from '../../shared/settings-document.js';
 import { loadMemIndexEnv, saveMemIndexEnv } from '../../shared/EnvManager.js';
 import { ensureWorkerStarted, getLastWorkerBootFailure, type WorkerStartResult } from '../../services/worker-spawner.js';
-import { formatHostForUrl } from '../../shared/worker-utils.js';
+import { formatHostForUrl, resolveWorkerScript } from '../../shared/worker-utils.js';
 import {
   ensureBun,
   ensureUv,
@@ -1452,10 +1452,10 @@ export async function overwriteWithWorkerStopped(
   }
 }
 
-function readOwnedWorkerOnPort(port: number | string, readOwnedWorker: () => PidInfo | null): PidInfo | null {
+function readOwnedWorkerOnPort(port: number | string | null, readOwnedWorker: () => PidInfo | null): PidInfo | null {
   try {
     const owner = readOwnedWorker();
-    return owner && (!owner.port || Number(owner.port) === Number(port)) ? owner : null;
+    return owner && (port === null || !owner.port || Number(owner.port) === Number(port)) ? owner : null;
   } catch {
     return null;
   }
@@ -1478,6 +1478,12 @@ export async function requireWorkerStopped(
       }, summary);
     }
     return;
+  }
+
+  const owner = readOwnedWorkerOnPort(null, deps.readOwnedWorker ?? readOwnedWorkerPidInfo);
+  const ownedPort = Number(owner?.port);
+  if (Number.isInteger(ownedPort) && ownedPort > 0 && ownedPort <= 65535 && ownedPort !== Number(port)) {
+    await requireWorkerStopped(ownedPort, phase, summary, { ...deps, readOwnedWorker: () => owner });
   }
 
   const spinner = isInteractive ? p.spinner() : null;
@@ -1527,6 +1533,20 @@ export async function requireWorkerStopped(
       remediation: 'When the install finishes, run `npx memindex restart` so the worker runs the new version.',
     }, summary);
   }
+}
+
+export async function startInstalledWorker(
+  port: number,
+  summary: InstallSummary,
+  deps: WorkerStopDeps & {
+    resolveScript?: typeof resolveWorkerScript;
+    startWorker?: typeof ensureWorkerStarted;
+  } = {},
+): Promise<WorkerStartResult> {
+  const script = (deps.resolveScript ?? resolveWorkerScript)();
+  if (!script) throw new Error('Worker not installed. Run npx memindex install.');
+  await requireWorkerStopped(port, 'provider-cutover', summary, deps);
+  return (deps.startWorker ?? ensureWorkerStarted)(port, script.scriptPath);
 }
 
 function holdsKey(value: unknown): boolean {
@@ -1933,12 +1953,8 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
           return 'Skipped (--no-auto-start)';
         }
         const port = Number(getSetting('MEMINDEX_WORKER_PORT'));
-        const marketplaceScriptPath = join(marketplaceDirectory(), 'plugin', 'scripts', 'worker-service.cjs');
-        const cacheScriptPath = join(pluginCacheDirectory(version), 'scripts', 'worker-service.cjs');
-        const scriptPath = existsSync(marketplaceScriptPath) ? marketplaceScriptPath : cacheScriptPath;
         message(`Spawning worker on port ${port}...`);
-        await requireWorkerStopped(port, 'provider-cutover', summary);
-        workerStartResult = await ensureWorkerStarted(port, scriptPath);
+        workerStartResult = await startInstalledWorker(port, summary);
         switch (workerStartResult) {
           case 'ready':
             return `Worker ready at http://localhost:${port} ${styleText('green', 'OK')}`;

@@ -25,6 +25,7 @@ import { flushResponseThen } from './flushResponseThen.js';
 import { getUptimeSeconds } from '../../shared/uptime.js';
 import { snapshotDependencyHealth, type DependencyHealthSnapshot } from '../../shared/dependency-health.js';
 import { globalRateLimitStore } from '../worker/RateLimitStore.js';
+import type { MeaningSearchStatus } from '../sync/native-vector/embedder.js';
 import type { ChromaCrashState } from '../sync/ChromaMcpManager.js';
 import { clearWindowsListenSocketInherit } from '../../shared/windows-listen-socket.js';
 import { getOrCreateWorkerSecret, isWorkerChallenge, workerIdentityProof, WORKER_CHALLENGE_PARAM } from '../../shared/worker-auth.js';
@@ -124,6 +125,7 @@ export interface ServerOptions {
   runtime?: string;
   getAiStatus: () => AiStatus;
   getDependencyHealth?: () => DependencyHealthSnapshot;
+  getMeaningSearchStatus?: () => MeaningSearchStatus;
   getChromaCrashState?: () => ChromaCrashState | undefined;
   preBodyParserRoutes?: RouteHandler[];
   securityHeaders?: boolean;
@@ -432,6 +434,12 @@ export class Server {
         ...(detailed ? {
           ai: this.options.getAiStatus(),
           dependencies: dependencyHealth,
+          ...(this.options.getMeaningSearchStatus ? {
+            meaningSearch: {
+              pluginRoot: path.dirname(path.dirname(this.options.workerPath)),
+              ...this.options.getMeaningSearchStatus(),
+            },
+          } : {}),
           rateLimits: globalRateLimitStore.getMostRecentByWindow(),
         } : {}),
       });

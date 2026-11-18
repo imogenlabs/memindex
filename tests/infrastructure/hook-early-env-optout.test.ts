@@ -17,6 +17,7 @@ function probe(event: string, flag: string, windows = false, value?: string, ext
   try {
     mkdirSync(join(dir, 'scripts'));
     mkdirSync(join(dir, 'node_modules', 'zod'), { recursive: true });
+    writeFileSync(join(dir, 'node_modules', 'zod', 'package.json'), '{}');
     writeFileSync(join(dir, 'scripts', 'hook-runner.cjs'), '');
     writeFileSync(join(dir, 'scripts', 'bun-runner.js'),
       `require('fs').writeFileSync(${JSON.stringify(marker)},'started')`);
