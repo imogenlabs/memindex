@@ -467,8 +467,15 @@ export function progressiveSearchToolResult(result: ProgressiveSearchResult) {
   const content: [{ type: "text"; text: string }] = [{ type: "text", text: renderProgressiveSearchResult(result) }];
   return { content };
 }
+function isWorkerRequestTimeout(error: unknown): error is Error & { timeoutMs: number } {
+  return error instanceof Error && error.name === 'WorkerRequestTimeoutError'
+    && Number.isFinite((error as { timeoutMs?: unknown }).timeoutMs);
+}
+
 export function progressiveSearchToolError(error: unknown) {
-  const message = error instanceof ProgressiveSearchError ? error.message : "Memory retrieval failed. Retry the query.";
+  const message = error instanceof ProgressiveSearchError ? error.message
+    : isWorkerRequestTimeout(error) ? `The local worker did not answer within ${error.timeoutMs}ms.`
+    : "Memory retrieval failed. Retry the query.";
   const text = `Memory search could not continue.\n${message}\nNext: restart mem_search with a query and mode="guided"; follow index → context → selected details.`;
   return { content: [{ type: "text" as const, text }], isError: true as const };
 }
