@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, it, expect } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -11,6 +11,7 @@ import {
   REAL_OPENCODE_EVENT_TYPES,
 } from "../../src/integrations/opencode-plugin/contract";
 import { normalizePlatformSource } from "../../src/shared/platform-source";
+import { ingestObservation, setIngestContext } from "../../src/services/worker/http/shared";
 import { isConnectionRefusedError } from "../../src/shared/connection-errors";
 import { getOrCreateWorkerSecret } from "../../src/shared/worker-auth.js";
 import { removeTree } from "../../src/shared/safe-remove.js";
@@ -77,7 +78,7 @@ describe("OpenCode plugin event contract", () => {
       expect(typeof definition.server).toBe("function");
       expect(typeof definition.setup).toBe("function");
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      removeTree(dir, tmpdir());
     }
   });
 
@@ -106,7 +107,7 @@ describe("OpenCode plugin event contract", () => {
       expect(Object.keys(bundle).sort()).toEqual(["LEAKED", "default"]);
       expect(Array.isArray((bundle as Record<string, unknown>).LEAKED)).toBe(true);
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      removeTree(dir, tmpdir());
     }
   });
 
@@ -161,7 +162,7 @@ describe("OpenCode plugin event contract", () => {
       else process.env.MEMINDEX_DATA_DIR = originalDataDir;
       if (originalPort === undefined) delete process.env.MEMINDEX_WORKER_PORT;
       else process.env.MEMINDEX_WORKER_PORT = originalPort;
-      rmSync(dataDir, { recursive: true, force: true });
+      removeTree(dataDir, tmpdir());
     }
   });
 
@@ -237,6 +238,46 @@ describe("OpenCode plugin event contract", () => {
       expect(obsBody.platformSource).toBe(normalizePlatformSource("opencode"));
     } finally {
       globalThis.fetch = originalFetch;
+    }
+  });
+
+  // #5666: OpenCode names its shell tool `bash`, and the worker only applies
+  // MEMINDEX_SKIP_BASH_PATTERNS to `Bash`, so no command was ever skipped.
+  it("sends bash as Bash so MEMINDEX_SKIP_BASH_PATTERNS applies", async () => {
+    const results: unknown[] = [];
+    const originalFetch = globalThis.fetch;
+    const prevPattern = process.env.MEMINDEX_SKIP_BASH_PATTERNS;
+    process.env.MEMINDEX_SKIP_BASH_PATTERNS = "scripts/write_memory\\.py";
+    setIngestContext({ sessionManager: {} as any, dbManager: {} as any, eventBroadcaster: {} as any });
+    globalThis.fetch = answeringWorkerChallenge(async (url: string | URL | Request, init?: RequestInit) => {
+      if (String(url).includes("/api/sessions/observations")) {
+        const body = JSON.parse(String(init!.body));
+        results.push(await ingestObservation({
+          contentSessionId: body.contentSessionId,
+          toolName: body.tool_name,
+          toolInput: body.tool_input,
+          toolResponse: body.tool_response,
+        }));
+      }
+      return new Response(JSON.stringify({ status: "queued" }), { status: 200 });
+    }) as typeof fetch;
+
+    try {
+      const plugin = await MemIndexPlugin.server(pluginCtx);
+      await plugin["tool.execute.after"](
+        {
+          tool: "bash",
+          sessionID: "ses_bash_skip",
+          callID: "c1",
+          args: { command: "python3 scripts/write_memory.py --x", description: "Write memory" },
+        },
+        { title: "bash", output: "ok", metadata: {} },
+      );
+      expect(results).toEqual([{ ok: true, status: "skipped", reason: "bash_pattern_excluded" }]);
+    } finally {
+      globalThis.fetch = originalFetch;
+      if (prevPattern === undefined) delete process.env.MEMINDEX_SKIP_BASH_PATTERNS;
+      else process.env.MEMINDEX_SKIP_BASH_PATTERNS = prevPattern;
     }
   });
 

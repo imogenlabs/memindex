@@ -48,6 +48,7 @@ const CAPTURE_TOOL_NAMES = new Map([
   ["read", "Read"],
   ["write", "Write"],
   ["edit", "Edit"],
+  ["bash", "Bash"],
 ]);
 
 const JSON_HEADERS: Record<string, string> = { "Content-Type": "application/json" };
