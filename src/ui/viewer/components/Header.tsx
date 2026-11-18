@@ -80,6 +80,7 @@ export function Header({
         </a>
         {PUBLIC_REPO_URL && <GitHubStarsButton repoUrl={PUBLIC_REPO_URL} />}
         <select
+          aria-label="Filter memories by project"
           value={currentFilter}
           onChange={e => onFilterChange(e.target.value)}
         >

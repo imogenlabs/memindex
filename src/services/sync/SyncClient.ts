@@ -98,7 +98,7 @@ function localPayload(payload: Record<string, unknown> | null): Record<string, u
   return result;
 }
 
-function decodeChanges(values: unknown[]): Array<SyncOp | UndecodableOp> {
+export function decodeChanges(values: unknown[]): Array<SyncOp | UndecodableOp> {
   return values.map((value): SyncOp | UndecodableOp => {
     try {
       const decoded = decodeHubChange(value as CanonicalHubChange);
