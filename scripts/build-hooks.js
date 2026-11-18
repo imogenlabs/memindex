@@ -79,9 +79,10 @@ function shellTemplateManifest(buildShellCommand, buildCodexWindowsCommand) {
     trailingCommand: ccTrailing(...tail), notFoundMessage: 'memindex: plugin scripts not found',
     extraEnv: { MEMINDEX_CODEX_HOOK: '1' },
   });
-  const codexHookPair = (tail) => ({
+  const codexHookPair = (tail, entryOptions = {}) => ({
     command: codexHook(tail),
     commandWindows: buildCodexWindowsCommand(tail),
+    ...entryOptions,
   });
 
   return {
@@ -116,7 +117,7 @@ function shellTemplateManifest(buildShellCommand, buildCodexWindowsCommand) {
         'SessionStart.0.0': codexHookPair(['hook', 'codex', 'context']),
         'UserPromptSubmit.0.0': codexHookPair(['hook', 'codex', 'session-init']),
         'PreToolUse.0.0': codexHookPair(['hook', 'codex', 'file-context']),
-        'PostToolUse.0.0': codexHookPair(['hook', 'codex', 'observation']),
+        'PostToolUse.0.0': codexHookPair(['hook', 'codex', 'observation'], { timeout: 5 }),
         'Stop.0.0': codexHookPair(['hook', 'codex', 'summarize']),
         'SubagentStart.0.0': codexHookPair(['hook', 'codex', 'subagent-context']),
         'PostCompact.0.0': codexHookPair(['hook', 'codex', 'post-compact']),

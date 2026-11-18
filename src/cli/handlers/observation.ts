@@ -13,6 +13,9 @@ import { isServerClientError, type ServerRecordEventRequest } from '../../servic
 import { drainServerOutbox, holdForServer, serverOutboxFor, shouldHoldForServer } from '../../services/hooks/server-outbox.js';
 import { isRecursiveMemoryTool, isExplicitMemoryWrite } from '../../shared/memory-retrieval-tools.js';
 
+// Keep the server attempt within the five-second Codex observation hook budget.
+const SERVER_OBSERVATION_TIMEOUT_MS = 2_000;
+
 function spoolObservation(input: NormalizedHookInput, platformSource: string): HookResult {
   spoolHookEvent('observation', {
     contentSessionId: input.sessionId,
@@ -92,7 +95,7 @@ export const observationHandler: EventHandler = {
         ...hookEventBranch(cwd),
       };
       try {
-        await runtime.client.recordEvent(event);
+        await runtime.client.recordEvent(event, input.platform === 'codex' ? { timeoutMs: SERVER_OBSERVATION_TIMEOUT_MS } : undefined);
         logger.debug('HOOK', 'Observation sent successfully via server', { toolName });
         await drainServerOutbox(runtime.client, serverOutboxFor(runtime));
         return { continue: true, suppressOutput: true };
