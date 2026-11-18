@@ -20,8 +20,8 @@ for (const key of ['Enter', 'Space'] as const) {
         import { createRoot } from 'react-dom/client';
         import { SessionCard } from './src/ui/viewer/components/SessionCard';
         window.opens = 0; window.deletes = 0; window.confirm = () => true;
-        createRoot(document.getElementById('root')).render(<SessionCard session={${JSON.stringify(session)}}
-          onOpen={() => window.opens++} onDelete={async () => { window.deletes++; }} />);
+        createRoot(document.getElementById('root')).render(<><button id="outside">Outside</button><SessionCard session={${JSON.stringify(session)}}
+          onOpen={() => window.opens++} onDelete={async () => { window.deletes++; }} /></>);
       ` },
     });
     const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch(request) {
@@ -82,6 +82,15 @@ for (const key of ['Enter', 'Space'] as const) {
         await send('Input.dispatchKeyEvent', { type: 'keyUp', ...event });
         await settle();
       };
+      const click = async (selector: string) => {
+        const { x, y } = await evaluate(`(() => {
+          const rect = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
+          return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+        })()`);
+        await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
+        await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
+        await settle();
+      };
       await send('Emulation.setFocusEmulationEnabled', { enabled: true });
       await send('Page.bringToFront');
       const renderDeadline = Date.now() + 10000;
@@ -89,6 +98,18 @@ for (const key of ['Enter', 'Space'] as const) {
         if (Date.now() > renderDeadline) throw new Error('Session card did not render');
         await Bun.sleep(10);
       }
+      const triggerIcon = '.session-card-menu-trigger circle:first-child';
+      const hasMenu = () => evaluate('!!document.querySelector(".session-card-menu")');
+      await click(triggerIcon);
+      const clickedOpen = await hasMenu();
+      await click(triggerIcon);
+      const clickedClosed = !await hasMenu();
+      // Put both the baseline and the fixed UI in the same state before testing outside dismissal.
+      if (clickedClosed) await click(triggerIcon);
+      await click('#outside');
+      const outsideClosed = !await hasMenu();
+      const outsideFocused = await evaluate('document.activeElement.id === "outside"');
+
       await evaluate('document.querySelector(".session-card").focus()'); await press(key);
       const ownCardOpens = await evaluate('window.opens');
       await evaluate('window.opens=0;document.querySelector(".session-card-menu-trigger").focus()');
@@ -96,14 +117,17 @@ for (const key of ['Enter', 'Space'] as const) {
       const buttonOpens = await evaluate('window.opens');
       const menuOpened = await evaluate('!!document.querySelector(".session-card-menu")');
       if (!menuOpened) { await evaluate('document.querySelector(".session-card-menu-trigger").click()'); await settle(); }
+      await evaluate('document.querySelector(".session-card-menu-item").focus()');
       await press('Escape');
       const escaped = await evaluate('!document.querySelector(".session-card-menu")');
+      const restoredFocus = await evaluate('document.activeElement === document.querySelector(".session-card-menu-trigger")');
       await evaluate('document.querySelector(".session-card-menu-trigger").click()'); await settle();
       await evaluate('window.opens=0;document.querySelector(".session-card-menu-item--danger").focus()');
       await press(key);
       const deleteOpens = await evaluate('window.opens');
       const deletes = await evaluate('window.deletes');
-      expect({ ownCardOpens, buttonOpens, menuOpened, deleteOpens, deletes, escaped }).toEqual({
+      expect({ clickedOpen, clickedClosed, outsideClosed, outsideFocused, restoredFocus, ownCardOpens, buttonOpens, menuOpened, deleteOpens, deletes, escaped }).toEqual({
+        clickedOpen: true, clickedClosed: true, outsideClosed: true, outsideFocused: true, restoredFocus: true,
         ownCardOpens: 1, buttonOpens: 0, menuOpened: true, deleteOpens: 0, deletes: 1, escaped: true,
       });
     } finally {
