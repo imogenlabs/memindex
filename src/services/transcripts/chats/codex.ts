@@ -2,6 +2,7 @@ import { createHash } from 'crypto';
 import { readFileSync } from 'fs';
 import { homedir } from 'os';
 import { basename, join } from 'path';
+import { compareReleaseVersions } from '../../../shared/version-order.js';
 import type { ClaudeCodeSession, SessionFiles, TranscriptEvent, TranscriptToolEvent } from '../claude-code-transcript.js';
 import { asData, findFiles, isRecord, parseTime, textOf } from './walk.js';
 
@@ -42,6 +43,15 @@ interface Turn {
   id: string;
 }
 
+function forkThreadId(meta: Record<string, unknown>): string | null {
+  const version = meta.cli_version;
+  const order = typeof version === 'string' && !version.split('+')[0].includes('-')
+    ? compareReleaseVersions(version, '0.154.0') : null;
+  return typeof meta.id === 'string' && meta.id
+    && typeof meta.forked_from_id === 'string' && meta.forked_from_id
+    && order !== null && order >= 0 ? meta.id : null;
+}
+
 /**
  * Reads one Codex CLI rollout file. Codex has written the same conversation in more than
  * one shape over its versions; turns are taken from completed items, plain events and the raw
@@ -55,6 +65,8 @@ export function parseCodexRollout(text: string, fallbackSessionId: string, trans
   const calls = new Map<string, TranscriptToolEvent>();
   const finished: TranscriptToolEvent[] = [];
   let order = 0;
+  let sawSessionMeta = false;
+  let awaitingThreadId: string | null = null;
 
   for (const raw of text.split('\n')) {
     if (!raw.trim()) continue;
@@ -70,9 +82,20 @@ export function parseCodexRollout(text: string, fallbackSessionId: string, trans
     const kind = payload.type;
 
     if (line.type === 'session_meta') {
-      const id = payload.id ?? payload.session_id;
-      if (typeof id === 'string' && id) sessionId = id;
-      cwd ??= withoutScheme(payload.cwd);
+      if (!sawSessionMeta) {
+        sawSessionMeta = true;
+        const id = payload.id ?? payload.session_id;
+        if (typeof id === 'string' && id) sessionId = id;
+        cwd ??= withoutScheme(payload.cwd);
+        awaitingThreadId = forkThreadId(payload);
+      }
+      continue;
+    }
+    // Verified fork creators write child settings after the copied history.
+    // Older creators retain their historical interpretation on resume/upgrade.
+    if (awaitingThreadId !== null) {
+      if (line.type === 'event_msg' && kind === 'thread_settings_applied'
+        && payload.thread_id === awaitingThreadId) awaitingThreadId = null;
       continue;
     }
     if (line.type === 'turn_context') {
