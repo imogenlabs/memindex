@@ -122,8 +122,6 @@ async function workerGetText(path: string): Promise<string | null> {
   }
 }
 
-const contentSessionIdsByOpenCodeSessionId = new Map<string, string>();
-
 const MAX_SESSION_MAP_ENTRIES = 1000;
 
 interface CachedMemoryContext {
@@ -134,26 +132,9 @@ const contextByOpenCodeSessionId = new Map<string, CachedMemoryContext>();
 
 const FAILED_CONTEXT_RETRY_MS = 60_000;
 
-function getOrCreateContentSessionId(openCodeSessionId: string): string {
-  if (!contentSessionIdsByOpenCodeSessionId.has(openCodeSessionId)) {
-    while (contentSessionIdsByOpenCodeSessionId.size >= MAX_SESSION_MAP_ENTRIES) {
-      const oldestKey = contentSessionIdsByOpenCodeSessionId.keys().next().value;
-      if (oldestKey !== undefined) {
-        contentSessionIdsByOpenCodeSessionId.delete(oldestKey);
-      } else {
-        break;
-      }
-    }
-    contentSessionIdsByOpenCodeSessionId.set(
-      openCodeSessionId,
-      `opencode-${openCodeSessionId}-${Date.now()}`,
-    );
-  }
-  return contentSessionIdsByOpenCodeSessionId.get(openCodeSessionId)!;
-}
-
+// The host's native ID remains stable across restarts and cache eviction.
 function resolveContentSessionId(openCodeSessionId: string): string {
-  return getOrCreateContentSessionId(openCodeSessionId);
+  return openCodeSessionId;
 }
 
 async function initializeSessionForUserPrompt(
@@ -300,7 +281,6 @@ export function createCore(ctx: CoreContext): MemIndexCore {
     },
 
     forgetSession(sessionID) {
-      contentSessionIdsByOpenCodeSessionId.delete(sessionID);
       contextByOpenCodeSessionId.delete(sessionID);
     },
 
