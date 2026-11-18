@@ -1,12 +1,13 @@
 import { createServer, type ServerResponse } from 'node:http';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { removeTree } from '../../src/shared/safe-remove.js';
+import { identityProofFor } from '../helpers/worker-identity.js';
 
 // A separate process sets DATA_DIR before the integrations import paths.ts.
 // Responses stay pending until the test releases them; no timing sleeps or
 // mocked fetches are needed to reproduce two summaries completing out of order.
 const root = process.env.CONTEXT_REFRESH_ROOT!;
-const integration = process.env.CONTEXT_REFRESH_INTEGRATION!;
 const scenario = process.env.CONTEXT_REFRESH_SCENARIO!;
 const workspace = path.join(root, 'project');
 mkdirSync(workspace, { recursive: true });
@@ -14,6 +15,13 @@ mkdirSync(workspace, { recursive: true });
 const responses: ServerResponse[] = [];
 const arrivals: Array<() => void> = [];
 const server = createServer((request, response) => {
+  const url = new URL(request.url ?? '/', 'http://127.0.0.1');
+  if (url.pathname === '/api/health') {
+    response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
+      status: 'ok', ...identityProofFor(url, path.join(root, 'data')),
+    }));
+    return;
+  }
   if (!request.url?.startsWith('/api/context/inject?')) {
     response.writeHead(404).end();
     return;
@@ -24,7 +32,8 @@ const server = createServer((request, response) => {
 await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
 const address = server.address();
 if (!address || typeof address === 'string') throw new Error('No HTTP port');
-process.env.MEMINDEX_WORKER_URL = `http://127.0.0.1:${address.port}`;
+process.env.MEMINDEX_WORKER_HOST = '127.0.0.1';
+process.env.MEMINDEX_WORKER_PORT = String(address.port);
 
 const waitForRequest = async (count: number): Promise<void> => {
   while (responses.length < count) await new Promise<void>((resolve) => arrivals.push(resolve));
@@ -33,21 +42,10 @@ const respond = (index: number, body: string, status = 200): void => {
   responses[index].writeHead(status, { 'Content-Type': 'text/plain' }).end(body);
 };
 
-let refresh: (dir: string) => Promise<void>;
-let file: (dir: string) => string;
-let install: (dir: string) => void;
-if (integration === 'cursor') {
-  const cursor = await import('../../src/services/integrations/CursorHooksInstaller.js');
-  install = (dir) => cursor.registerCursorProject(path.basename(dir), dir);
-  refresh = (dir) => cursor.updateCursorContextForProject(path.basename(dir));
-  file = (dir) => path.join(dir, '.cursor', 'rules', 'memindex-context.mdc');
-} else {
-  const grok = await import('../../src/services/integrations/GrokBuildRules.js');
-  const { getProjectContext } = await import('../../src/utils/project-name.js');
-  install = (dir) => { grok.installGrokBuildContext(dir); };
-  refresh = (dir) => grok.updateGrokContextForProject(getProjectContext(dir).primary);
-  file = grok.grokRulesFile;
-}
+const cursor = await import('../../src/services/integrations/CursorHooksInstaller.js');
+const install = (dir: string): void => cursor.registerCursorProject(path.basename(dir), dir);
+const refresh = (dir: string): Promise<void> => cursor.updateCursorContextForProject(path.basename(dir));
+const file = (dir: string): string => path.join(dir, '.cursor', 'rules', 'memindex-context.mdc');
 
 try {
   install(workspace);
@@ -80,13 +78,13 @@ try {
     await older;
   } else {
     if (scenario === 'write-failure') {
-      rmSync(file(workspace));
+      unlinkSync(file(workspace));
       mkdirSync(file(workspace));
     }
     respond(1, scenario === 'empty' ? '   ' : 'newer snapshot', scenario === 'http-error' ? 503 : 200);
     await newer;
     if (scenario === 'write-failure') {
-      rmSync(file(workspace), { recursive: true });
+      removeTree(file(workspace), workspace);
       writeFileSync(file(workspace), 'initial context');
     }
     respond(0, 'older snapshot');
