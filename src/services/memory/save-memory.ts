@@ -41,11 +41,24 @@ function persistMemory(dbManager: DatabaseManager, defaultProject: string, input
   const platformSource = memoryPlatform(metadata);
   const sourceFingerprint = typeof metadata?.sourceFingerprint === 'string' ? metadata.sourceFingerprint : undefined;
   if (sourceFingerprint) {
-    const existing = dbManager.getConnection().query(`SELECT o.id, o.title FROM observations o
+    let existing = dbManager.getConnection().query(`SELECT o.id, o.title FROM observations o
       LEFT JOIN sdk_sessions s ON s.memory_session_id = o.memory_session_id
       WHERE o.project = ? AND COALESCE(NULLIF(s.platform_source, ''), '${DEFAULT_PLATFORM_SOURCE}') = ?
         AND CASE WHEN json_valid(o.metadata) THEN json_extract(o.metadata, '$.sourceFingerprint') END = ?
       ORDER BY o.id DESC LIMIT 1`).get(project, normalizePlatformSource(platformSource), sourceFingerprint) as { id: number; title: string } | null;
+    // Earlier imports used the default Claude manual session. Only a namespaced
+    // import fingerprint with no declared source may migrate to its real source;
+    // ordinary file replays remain strictly platform-scoped.
+    if (!existing && input.upsert && (metadata?.source === 'jira' || metadata?.source === 'github-review')
+      && sourceFingerprint.startsWith(`${metadata.source}:`)) {
+      existing = dbManager.getConnection().query(`SELECT o.id, o.title FROM observations o
+        LEFT JOIN sdk_sessions s ON s.memory_session_id = o.memory_session_id
+        WHERE o.project = ? AND COALESCE(NULLIF(s.platform_source, ''), '${DEFAULT_PLATFORM_SOURCE}') = ?
+          AND CASE WHEN json_valid(o.metadata) THEN json_extract(o.metadata, '$.sourceFingerprint') END = ?
+          AND json_extract(CASE WHEN json_valid(o.metadata) THEN o.metadata ELSE '{}' END, '$.source') IS NULL
+          AND json_extract(CASE WHEN json_valid(o.metadata) THEN o.metadata ELSE '{}' END, '$.platformSource') IS NULL
+        ORDER BY o.id DESC LIMIT 1`).get(project, DEFAULT_PLATFORM_SOURCE, sourceFingerprint) as { id: number; title: string } | null;
+    }
     if (existing && input.upsert) return rewriteInPlace(dbManager, existing, project, input, text);
     if (existing) return { success: true, id: existing.id, title: existing.title, project, duplicate: true, message: `Memory already saved as observation #${existing.id}` };
   }
