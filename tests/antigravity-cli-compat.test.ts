@@ -1,3 +1,4 @@
+import { removeTree } from '../src/shared/safe-remove.js';
 import { describe, it, expect } from 'bun:test';
 import { mkdtempSync, writeFileSync, mkdirSync } from 'fs';
 import { spawnSync } from 'child_process';
@@ -11,6 +12,7 @@ import {
   describeAntigravityHooks,
   mergeHooksIntoConfig,
   removeMemIndexHooks,
+  toSpaceFreePath,
 } from '../src/services/integrations/AntigravityCliHooksInstaller.js';
 
 const INSTALLER_PATH = 'src/services/integrations/AntigravityCliHooksInstaller.ts';
@@ -745,5 +747,28 @@ describe('Antigravity prompts are recorded once per turn', () => {
   it('records nothing when the transcript is missing or unreadable, so it can never bring back one prompt per model call', () => {
     expect(preInvocation(undefined).submittedPrompt).toBeNull();
     expect(preInvocation('/nonexistent/transcript.jsonl').submittedPrompt).toBeNull();
+  });
+});
+
+// agy splits hook commands on spaces, so the installer writes the 8.3 short
+// form of a Windows path that has one. The lookup ran `for %~I`, which cmd
+// rejects at the command line, so it never shortened anything.
+describe.skipIf(process.platform !== 'win32')('toSpaceFreePath on Windows', () => {
+  it('returns the 8.3 short path Windows reports for a path with a space', () => {
+    const root = mkdtempSync(join(tmpdir(), 'agy-short-'));
+    try {
+      const dir = join(root, 'with space');
+      mkdirSync(dir);
+      const file = join(dir, 'bun.exe');
+      writeFileSync(file, '');
+      const expected = spawnSync('powershell.exe', ['-NoProfile', '-Command',
+        '(New-Object -ComObject Scripting.FileSystemObject).GetFile($env:P).ShortPath'],
+        { encoding: 'utf-8', env: { ...process.env, P: file } }).stdout.trim();
+      // A volume with 8.3 names disabled has no short form; the raw path comes back.
+      // Windows paths compare case-insensitively; cmd and the COM object differ in case.
+      expect(toSpaceFreePath(file).toLowerCase()).toBe((expected.includes(' ') ? file : expected).toLowerCase());
+    } finally {
+      removeTree(root, tmpdir());
+    }
   });
 });

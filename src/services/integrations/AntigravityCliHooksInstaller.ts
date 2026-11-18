@@ -123,7 +123,7 @@ export function toSpaceFreePath(filePath: string): string {
   }
   try {
     const shortPath = execSync(
-      `for %~I in ("${filePath}") do @echo %~sI`,
+      `for %I in ("${filePath}") do @echo %~sI`,
       { shell: 'cmd.exe', encoding: 'utf-8', stdio: ['pipe', 'pipe', 'ignore'] },
     ).trim();
     if (shortPath && !shortPath.includes(' ')) return shortPath;
