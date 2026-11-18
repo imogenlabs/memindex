@@ -1,4 +1,5 @@
 
+import { WORKER_JSON_BODY_LIMIT_BYTES } from '../../../shared/worker-http-limits.js';
 import express, { Request, Response, NextFunction, RequestHandler } from 'express';
 import path from 'path';
 import { isIP } from 'net';
@@ -17,7 +18,7 @@ import { WORKER_SECRET_HEADER } from '../../../shared/worker-auth.js';
 export function createMiddleware(): RequestHandler[] {
   const middlewares: RequestHandler[] = [];
 
-  middlewares.push(express.json({ limit: '5mb' }));
+  middlewares.push(express.json({ limit: WORKER_JSON_BODY_LIMIT_BYTES }));
 
   middlewares.push((req: Request, res: Response, next: NextFunction) => {
     const staticExtensions = ['.html', '.js', '.css', '.svg', '.png', '.jpg', '.jpeg', '.webp', '.woff', '.woff2', '.ttf', '.eot'];

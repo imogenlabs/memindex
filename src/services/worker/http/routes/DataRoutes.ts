@@ -682,10 +682,6 @@ export class DataRoutes extends BaseRouteHandler {
     if (Array.isArray(observations)) {
       const importedObservations = importer.importObservations(observations);
 
-      if (importer.stats.observationsImported > 0) {
-        store.rebuildObservationsFTSIndex();
-      }
-
       if (chromaSync && importedObservations.length > 0) {
         const safeParseJson = (val: string | null): string[] => {
           if (!val) return [];
@@ -815,6 +811,7 @@ export class DataRoutes extends BaseRouteHandler {
       success: true,
       stats: { ...importer.stats, ...rejectedCounts },
       rejected: importer.rejected,
+      sessionIdentities: importer.sessionIdentities(),
     });
   });
 

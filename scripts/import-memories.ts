@@ -4,12 +4,113 @@ import { existsSync, readFileSync } from 'fs';
 import { SettingsDefaultsManager } from '../src/shared/SettingsDefaultsManager.js';
 import { USER_SETTINGS_PATH } from '../src/shared/paths.js';
 import { formatHostForUrl } from '../src/shared/worker-url.js';
+import { WORKER_JSON_BODY_LIMIT_BYTES } from '../src/shared/worker-http-limits.js';
+import { normalizePlatformSource } from '../src/shared/platform-source.js';
 import { withWorkerAuth } from '../src/shared/worker-auth.js';
 
 const workerSettings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
 const WORKER_HOST = workerSettings.MEMINDEX_WORKER_HOST;
 const WORKER_PORT = process.env.MEMINDEX_WORKER_PORT || workerSettings.MEMINDEX_WORKER_PORT;
 const WORKER_URL = `http://${formatHostForUrl(WORKER_HOST)}:${WORKER_PORT}`;
+
+const IMPORT_KINDS = ['sessions', 'summaries', 'observations', 'prompts'] as const;
+type ImportKind = typeof IMPORT_KINDS[number];
+
+async function postImport(body: string) {
+  const response = await fetch(`${WORKER_URL}/api/import`, withWorkerAuth({
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body,
+  }));
+  if (!response.ok) {
+    throw new Error(`${response.status} ${response.statusText}\n${await response.text()}`);
+  }
+  return response.json();
+}
+
+async function importExportRows(payload: Record<ImportKind, any[]>) {
+  const body = JSON.stringify(payload);
+  if (Buffer.byteLength(body) <= WORKER_JSON_BODY_LIMIT_BYTES) return postImport(body);
+
+  // A file may contain many individually importable rows. Size requests by
+  // encoded bytes, without truncating records or raising the worker's limit.
+  const envelope = (kind: ImportKind) => `{"${kind}":[`;
+  const checkRowSize = (kind: ImportKind, row: any, index: number, context = '') => {
+    if (Buffer.byteLength(envelope(kind) + JSON.stringify(row) + ']}') > WORKER_JSON_BODY_LIMIT_BYTES) {
+      throw new Error(`${kind}[${index}] exceeds the worker's ${WORKER_JSON_BODY_LIMIT_BYTES}-byte request limit${context}`);
+    }
+  };
+  for (const kind of IMPORT_KINDS) {
+    payload[kind].forEach((row, index) => checkRowSize(kind, row, index));
+  }
+
+  const stats: Record<string, number> = {};
+  const rejected: Record<string, Array<{ index: number; reason: string }>> = {};
+  const memoryIds = new Map<string, string>();
+  const contentIds = new Map<string, Array<{ id: number; platformSource: string }>>();
+  const remap = (kind: ImportKind, row: any) => {
+    if (!row || typeof row !== 'object' || Array.isArray(row)) return row;
+    if (kind === 'observations' || kind === 'summaries') {
+      const memoryId = memoryIds.get(row.memory_session_id);
+      return memoryId === undefined ? row : { ...row, memory_session_id: memoryId };
+    }
+    if (kind === 'prompts') {
+      const contexts = contentIds.get(row.content_session_id) ?? [];
+      const platform = typeof row.platform_source === 'string' ? normalizePlatformSource(row.platform_source) : undefined;
+      const context = platform ? contexts.findLast(value => value.platformSource === platform)
+        : contexts.length === 1 ? contexts[0] : undefined;
+      return context ? { ...row, session_db_id: context.id, platform_source: platform ?? context.platformSource } : row;
+    }
+    return row;
+  };
+
+  // Parent identities are resolved by the worker, including an existing
+  // local memory id and same-content sessions owned by different platforms.
+  // Carry those identities across requests instead of re-importing parents.
+  for (const kind of IMPORT_KINDS) {
+    if (kind === 'summaries') {
+      // Existing destination identities can be longer than the exported ones.
+      // They are now known: check all resolved children before sending any.
+      for (const childKind of IMPORT_KINDS.slice(1)) {
+        payload[childKind].forEach((row, index) =>
+          checkRowSize(childKind, remap(childKind, row), index, ' after resolving its session'));
+      }
+    }
+    let start = 0;
+    while (start < payload[kind].length) {
+      const rows: string[] = [];
+      const prefix = envelope(kind);
+      let bytes = Buffer.byteLength(prefix) + 2;
+      let end = start;
+      while (end < payload[kind].length) {
+        const row = JSON.stringify(remap(kind, payload[kind][end]));
+        const size = Buffer.byteLength(row) + (rows.length ? 1 : 0);
+        if (bytes + size > WORKER_JSON_BODY_LIMIT_BYTES) {
+          if (rows.length === 0) throw new Error(`${kind}[${end}] exceeds the worker's request limit after resolving its session`);
+          break;
+        }
+        rows.push(row); bytes += size; end++;
+      }
+      const result = await postImport(prefix + rows.join(',') + ']}');
+      for (const [key, value] of Object.entries(result.stats)) stats[key] = (stats[key] ?? 0) + Number(value);
+      for (const [key, entries] of Object.entries(result.rejected ?? {})) {
+        (rejected[key] ??= []).push(...(entries as Array<{ index: number; reason: string }>)
+          .map(row => ({ ...row, index: row.index + start })));
+      }
+      if (kind === 'sessions') {
+        if (!result.sessionIdentities) throw new Error('Update the worker before importing a file that requires multiple requests; it must return imported session identities.');
+        for (const [source, local] of result.sessionIdentities.memorySessionIds) memoryIds.set(source, local);
+        for (const [content, contexts] of result.sessionIdentities.contentSessionIds) {
+          const known = new Map<string, { id: number; platformSource: string }>(
+            (contentIds.get(content) ?? []).map(context => [context.platformSource, context]),
+          );
+          for (const context of contexts) known.set(context.platformSource, context);
+          contentIds.set(content, [...known.values()]);
+        }
+      }
+      start = end;
+    }
+  }
+  return { stats, rejected };
+}
 
 async function importMemories(inputFile: string) {
   if (!existsSync(inputFile)) {
@@ -42,30 +143,16 @@ async function importMemories(inputFile: string) {
 
   console.log('🔄 Importing via worker API...');
 
-  const response = await fetch(`${WORKER_URL}/api/import`, withWorkerAuth({
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify({
-      sessions: exportData.sessions || [],
-      summaries: exportData.summaries || [],
-      observations: exportData.observations || [],
-      prompts: exportData.prompts || []
-    })
-  }));
-
-  if (!response.ok) {
-    const errorText = await response.text();
-    console.error(`❌ Import failed: ${response.status} ${response.statusText}`);
-    console.error(`   ${errorText}`);
-    process.exit(1);
-  }
-
-  const result = await response.json();
+  const result = await importExportRows({
+    sessions: exportData.sessions || [], summaries: exportData.summaries || [],
+    observations: exportData.observations || [], prompts: exportData.prompts || [],
+  });
   const stats = result.stats;
 
-  console.log('\n✅ Import complete!');
+  const hasRejectedRows = ['sessionsRejected', 'summariesRejected', 'observationsRejected', 'promptsRejected']
+    .some(key => (stats[key] ?? 0) > 0);
+  if (hasRejectedRows) process.exitCode = 1;
+  console.log(hasRejectedRows ? '\nImport finished with rejected rows.' : '\n✅ Import complete!');
   console.log('📊 Summary:');
   console.log(`   Sessions:     ${stats.sessionsImported} imported, ${stats.sessionsSkipped} skipped, ${stats.sessionsRejected ?? 0} rejected`);
   console.log(`   Summaries:    ${stats.summariesImported} imported, ${stats.summariesSkipped} skipped, ${stats.summariesRejected ?? 0} rejected`);
@@ -91,4 +178,7 @@ if (args.length < 1) {
 }
 
 const [inputFile] = args;
-importMemories(inputFile);
+importMemories(inputFile).catch(error => {
+  console.error('❌ Import failed:', error instanceof Error ? error.message : String(error));
+  process.exitCode = 1;
+});

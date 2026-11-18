@@ -144,6 +144,13 @@ export class MemoryRowImporter {
   }
 
 
+  sessionIdentities() {
+    return {
+      memorySessionIds: [...this.importedMemorySessionIds],
+      contentSessionIds: [...this.sessionContextsByContentId],
+    };
+  }
+
   rejectedCounts() {
     return {
       sessionsRejected: this.rejected.sessions.length,
