@@ -1,3 +1,4 @@
+import { retainTextHeadTail } from '../../shared/text-truncation.js';
 import type { DatabaseManager } from '../worker/DatabaseManager.js';
 import '../sqlite/manual-session.js';
 import { logger } from '../../utils/logger.js';
@@ -50,7 +51,7 @@ function persistMemory(dbManager: DatabaseManager, defaultProject: string, input
   const store = dbManager.getSessionStore();
   const sessionId = store.getOrCreateManualSession(project, platformSource);
   const observation = {
-    type: input.type ?? 'discovery', title: title?.trim() || text.substring(0, 60).trim() + (text.length > 60 ? '...' : ''),
+    type: input.type ?? 'discovery', title: title?.trim() || retainTextHeadTail(text, 60, 0).head.trim() + (text.length > 60 ? '...' : ''),
     subtitle: noteSubtitle(text), facts: [] as string[], narrative: text, concepts: [] as string[],
     files_read: [] as string[], files_modified: input.files ?? [], metadata: metadata ? JSON.stringify(metadata) : null,
   };
@@ -84,7 +85,7 @@ function rewriteInPlace(
     return { success: true, id: existing.id, title: existing.title, project, duplicate: true, foreign: true,
       message: `Memory #${existing.id} came from another device and was left as it is` };
   }
-  const title = input.title?.trim() || text.substring(0, 60).trim() + (text.length > 60 ? '...' : '');
+  const title = input.title?.trim() || retainTextHeadTail(text, 60, 0).head.trim() + (text.length > 60 ? '...' : '');
   const db = dbManager.getConnection();
   const previousPlatform = (db.prepare('SELECT platform_source FROM sdk_sessions WHERE memory_session_id = ? LIMIT 1')
     .get(existing.memory_session_id) as { platform_source: string | null } | undefined)?.platform_source;
