@@ -669,7 +669,10 @@ export function extractSignatureFromLines(lines: string[], startRow: number, end
   return formatSignature(signature, maxLen);
 }
 
-function findCommentAbove(lines: string[], startRow: number): string | undefined {
+const HASH_COMMENT_LANGUAGES = new Set(["python", "ruby", "bash", "php", "toml", "yaml"]);
+const DECORATOR_LANGUAGES = new Set(["python", "javascript", "typescript", "tsx"]);
+
+function findCommentAbove(lines: string[], startRow: number, language: string): string | undefined {
   const commentLines: string[] = [];
   let foundComment = false;
   // Every line inside a /* ... */ block is comment text, whatever it starts
@@ -689,9 +692,15 @@ function findCommentAbove(lines: string[], startRow: number): string | undefined
       if (foundComment) break;
       continue;
     }
+    // A Rust outer attribute is not documentation; a doc comment, if there is
+    // one, is above it.
+    if (language === "rust" && trimmed.startsWith("#[")) {
+      continue;
+    }
     if (trimmed.startsWith("/**") || trimmed.startsWith("*") || trimmed.startsWith("*/") ||
         trimmed.startsWith("//") || trimmed.startsWith("///") || trimmed.startsWith("//!") ||
-        trimmed.startsWith("#") || trimmed.startsWith("@")) {
+        (HASH_COMMENT_LANGUAGES.has(language) && trimmed.startsWith("#") && !(i === 0 && trimmed.startsWith("#!"))) ||
+        (DECORATOR_LANGUAGES.has(language) && trimmed.startsWith("@"))) {
       commentLines.unshift(lines[i]);
       foundComment = true;
       if (trimmed.endsWith("*/") && !trimmed.startsWith("/*") &&
@@ -932,9 +941,9 @@ function buildSymbols(matches: RawMatch[], lines: string[], language: string): {
         .reduce<RawCapture | undefined>((last, c) => !last || c.endRow > last.endRow
           || (c.endRow === last.endRow && c.endCol > last.endCol) ? c : last, undefined)
         ?? nameCapture ?? kindCapture;
-      signature = formatSignature(normalizeSignatureWhitespace(captureLines(lines, {
+      signature = formatSignature(captureText(lines, {
         ...kindCapture, endRow: end.endRow, endCol: end.endCol,
-      }).join("\n")), 200);
+      }), 200);
     } else {
       let exportPrefix = "";
       if (kind !== "method") {
@@ -966,7 +975,7 @@ function buildSymbols(matches: RawMatch[], lines: string[], language: string): {
         : extractSignatureFromLines(header, 0, header.length - 1, 200 - exportPrefix.length, 0, language));
     }
 
-    const comment = language === "markdown" ? undefined : findCommentAbove(lines, startRow);
+    const comment = language === "markdown" ? undefined : findCommentAbove(lines, startRow, language);
     const capturedDocstring = pythonDocstrings.get(`${startRow}:${kindCapture.startCol}`)?.replace(/^[rRuU]/, "");
     const docstring = capturedDocstring && docCommentSummary(capturedDocstring) ? capturedDocstring : undefined;
 
