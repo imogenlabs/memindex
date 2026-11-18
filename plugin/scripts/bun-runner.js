@@ -126,6 +126,7 @@ function findBun() {
 }
 
 function isPluginDisabledInClaudeSettings() {
+  if (process.env.MEMINDEX_QODER_HOOK === '1') return false;
   try {
     const configDir = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude');
     const settingsPath = join(configDir, 'settings.json');

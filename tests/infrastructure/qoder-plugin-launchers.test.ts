@@ -128,7 +128,7 @@ describe('Qoder hook launcher execution', () => {
       path.join(scripts, 'bun-runner.js'),
     );
     writeFileSync(
-      path.join(scripts, 'worker-service.cjs'),
+      path.join(scripts, 'hook-runner.cjs'),
       `require('fs').writeFileSync(${JSON.stringify(marker)}, process.env.MEMINDEX_QODER_HOOK || '');\n`,
     );
 
