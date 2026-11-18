@@ -43,8 +43,8 @@ for (const scope of ['project', 'session']) {
             select.value = 'A'; select.dispatchEvent(new Event('change', {bubbles:true}));
             await until(() => aLoaded > 0 && has('MEMORY_1_END') && !has('Loading more...'), 'project read');
           }
-          scrollBottom();
-          await until(() => has('MEMORY_100_END'), 'second page');
+          // Keep scrolling while waiting: one scroll before layout settles never reaches the end.
+          await until(() => { if (!has('MEMORY_100_END')) scrollBottom(); return has('MEMORY_100_END'); }, 'second page');
           await fetch('/mutate', {method:'POST'});
           await until(() => has('UPDATED_1_END') && has('NEW_1001_END') && !has('MEMORY_2_END')
             && (${JSON.stringify(scope)} === 'session' || !has('MEMORY_3_END')) && !has('Loading more...'), 'remote reconciliation');

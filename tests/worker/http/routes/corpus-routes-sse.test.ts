@@ -308,7 +308,10 @@ describe('CorpusRoutes query on a corpus that was never primed', () => {
 
     expect(res.statusCode).toBe(409);
     expect(res.jsonBodies).toEqual([{ error: 'Corpus "alpha" has no session — call prime first', code: 'CORPUS_NOT_PRIMED' }]);
-    expect(warnSpy).toHaveBeenCalledTimes(1);
+    // Count only this request's rejection: the spy is process-wide, and a timer left by an
+    // earlier test file can log its own warning while this one runs.
+    const rejections = warnSpy.mock.calls.filter(([, , context]) => (context as { statusCode?: number } | undefined)?.statusCode === 409);
+    expect(rejections).toHaveLength(1);
     expect(errorSink).not.toHaveBeenCalled();
   });
 
