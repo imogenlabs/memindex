@@ -8,6 +8,7 @@ export interface V2Registration {
 }
 
 export interface V2ToolExecuteAfterEvent {
+  id?: string;
   status?: string;
   tool?: string;
   sessionID?: string;
