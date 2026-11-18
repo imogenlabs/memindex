@@ -89,6 +89,7 @@ const ENTRY_FILENAME = /^[a-z_]+-[A-Za-z0-9_-]+\.json$/;
 const FILENAME_SAFE_TOOL_USE_ID = /^[A-Za-z0-9_-]{1,128}$/;
 const CORRUPT_DIRNAME = 'corrupt';
 const EXPIRED_DIRNAME = 'expired';
+const DRAIN_READ_BATCH_SIZE = 64;
 const reportedTransientQuarantineFailures = new Set<string>();
 
 export const HOOK_SPOOL_RETRY_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
@@ -193,6 +194,25 @@ function monotonicNowEpochMs(): number {
   return lastEnqueuedAtEpochMs;
 }
 
+/** Oldest first; the filename breaks ties between same-millisecond enqueues. */
+function compareSpoolFiles(a: HookSpoolFile, b: HookSpoolFile): number {
+  return a.entry.enqueuedAtEpochMs - b.entry.enqueuedAtEpochMs || a.filename.localeCompare(b.filename);
+}
+
+/**
+ * Sort the collected entries and keep only the oldest `maxEntries`, returning
+ * how many were dropped. The reader calls it as each entry is collected, so a
+ * bounded drain never holds more than `maxEntries` parsed payloads even when the
+ * spool holds thousands of files.
+ */
+export function retainOldestEntries(files: HookSpoolFile[], maxEntries: number): number {
+  files.sort(compareSpoolFiles);
+  if (files.length <= maxEntries) return 0;
+  const omitted = files.length - maxEntries;
+  files.length = maxEntries;
+  return omitted;
+}
+
 export class HookSpool {
   constructor(readonly directory: string = resolveHookSpoolDirectory()) {}
 
@@ -236,10 +256,11 @@ export class HookSpool {
   async drain(
     accept: (entry: HookSpoolEntry, markHandedOff: () => void) => boolean | 'expired' | Promise<boolean | 'expired'>,
     consumedMarkers?: HookSpoolConsumedMarkers,
+    options: { maxEntries?: number } = {},
   ): Promise<HookSpoolDrainResult> {
-    const { files, quarantined } = await this.readEntriesAsync();
+    const { files, quarantined, omitted } = await this.readEntriesAsync(options.maxEntries);
     let drained = 0;
-    let retained = 0;
+    let retained = omitted;
     let expired = 0;
 
     consumedMarkers?.pruneConsumedBefore(Date.now() - HOOK_SPOOL_RETRY_WINDOW_MS);
@@ -501,8 +522,8 @@ export class HookSpool {
     return { files, quarantined };
   }
 
-  private async readEntriesAsync(): Promise<{ files: HookSpoolFile[]; quarantined: number }> {
-    if (!existsSync(this.directory)) return { files: [], quarantined: 0 };
+  private async readEntriesAsync(maxEntries: number = Number.POSITIVE_INFINITY): Promise<{ files: HookSpoolFile[]; quarantined: number; omitted: number }> {
+    if (!existsSync(this.directory)) return { files: [], quarantined: 0, omitted: 0 };
 
     let filenames: string[];
     try {
@@ -510,35 +531,54 @@ export class HookSpool {
     } catch (error) {
       logger.warn('HOOK', 'Could not list hook spool entries', { directory: this.directory },
         error instanceof Error ? error : new Error(String(error)));
-      return { files: [], quarantined: 0 };
+      return { files: [], quarantined: 0, omitted: 0 };
     }
-
     this.forgetReportedQuarantineFailuresNotIn(filenames);
+
     const files: HookSpoolFile[] = [];
     let quarantined = 0;
-    for (const filename of filenames) {
-      const entryPath = join(this.directory, filename);
-      let raw: string;
-      try {
-        raw = await readFile(entryPath, 'utf-8');
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-          logger.warn('HOOK', 'Could not read hook spool entry; will retry', { file: filename },
-            error instanceof Error ? error : new Error(String(error)));
+    let omitted = 0;
+    // Parse inside each read so a batch never holds more than one batch of raw
+    // payloads at once; a bounded drain keeps at most `maxEntries` parsed
+    // entries, so the batch shrinks with the caller's limit instead of
+    // dominating it.
+    const batchSize = Math.max(1, Math.min(DRAIN_READ_BATCH_SIZE, maxEntries));
+    for (let start = 0; start < filenames.length; start += batchSize) {
+      const batch = filenames.slice(start, start + batchSize);
+      const reads = await Promise.all(batch.map(async (filename): Promise<{ file: HookSpoolFile } | { corrupt: string; filename: string } | null> => {
+        const entryPath = join(this.directory, filename);
+        let raw: string;
+        try {
+          raw = await readFile(entryPath, 'utf-8');
+        } catch (error) {
+          // ENOENT: drained by a concurrent pass after the listing. Anything
+          // else is retried on the next pass.
+          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+            logger.warn('HOOK', 'Could not read hook spool entry; will retry', { file: filename },
+              error instanceof Error ? error : new Error(String(error)));
+          }
+          return null;
         }
-        continue;
+        const parsed = parseHookSpoolEntry(raw);
+        if ('corruptReason' in parsed) return { corrupt: parsed.corruptReason, filename };
+        return { file: { entry: parsed, path: entryPath, filename } };
+      }));
+
+      for (const read of reads) {
+        if (read === null) continue;
+        if ('corrupt' in read) {
+          if (await this.quarantine(read.filename, read.corrupt)) quarantined++;
+          continue;
+        }
+        // Rewritten with a valid entry: a later corrupt write here is a new failure to report.
+        reportedTransientQuarantineFailures.delete(read.file.path);
+        files.push(read.file);
+        if (files.length > maxEntries) omitted += retainOldestEntries(files, maxEntries);
       }
-      const parsed = parseHookSpoolEntry(raw);
-      if ('corruptReason' in parsed) {
-        if (await this.quarantine(filename, parsed.corruptReason)) quarantined++;
-        continue;
-      }
-      reportedTransientQuarantineFailures.delete(entryPath);
-      files.push({ entry: parsed, path: entryPath, filename });
     }
 
-    files.sort((a, b) => a.entry.enqueuedAtEpochMs - b.entry.enqueuedAtEpochMs || a.filename.localeCompare(b.filename));
-    return { files, quarantined };
+    files.sort(compareSpoolFiles);
+    return { files, quarantined, omitted };
   }
 }
 
