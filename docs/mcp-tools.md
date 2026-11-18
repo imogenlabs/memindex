@@ -359,8 +359,8 @@ Each entry follows one template. In every tool, a parameter that the entry does 
 |---|---|---|---|---|
 | `anchor` | number | One of `anchor` and `query` | None | An observation id. The worker also accepts a session id such as `S123` and an ISO timestamp. |
 | `query` | string | One of `anchor` and `query` | None | Text that selects the anchor. The best match becomes the anchor. |
-| `depth_before` | number | No | 10 | A non-negative whole number. |
-| `depth_after` | number | No | 10 | A non-negative whole number. |
+| `depth_before` | number | No | 10 | A whole number from 0 through 50. |
+| `depth_after` | number | No | 10 | A whole number from 0 through 50. |
 | `project` | string | No | None (all projects) | Widened to all keys of the checkout as in `search`. |
 
   **NOTE:** The tool description says the default depth is 3. The worker uses 10 when the caller omits the depth (`SearchManager.ts`). Send an explicit depth to get a smaller window.

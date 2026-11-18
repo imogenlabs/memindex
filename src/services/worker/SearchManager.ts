@@ -27,6 +27,8 @@ import { BRANCH_RANK_POOL, rankObservationsForBranch } from './search/branch-ran
 import { workerBranchMemoryEnabled } from '../../shared/event-branch.js';
 
 
+const TIMELINE_MAX_DEPTH = 50;
+
 export interface SearchTelemetryEnvelope {
   result_count?: number;
   search_strategy?: 'chroma' | 'fts' | 'hybrid' | 'filter_only';
@@ -729,6 +731,14 @@ export class SearchManager {
 
     if (![depthBefore, depthAfter].every(depth => Number.isSafeInteger(depth) && depth >= 0)) {
       return { content: [{ type: 'text' as const, text: 'Invalid timeline depth: depth_before and depth_after must be non-negative safe integers' }], isError: true };
+    }
+    // A safe integer is still unbounded: depth is the one dimension on this
+    // route with no ceiling, and each unit is a row fetched and rendered. Left
+    // open, `depth_before=100000` walks the whole project history in one
+    // request. The progressive search path already caps this at 3; keep the
+    // direct route generous but finite.
+    if (depthBefore > TIMELINE_MAX_DEPTH || depthAfter > TIMELINE_MAX_DEPTH) {
+      return { content: [{ type: 'text' as const, text: `Invalid timeline depth: depth_before and depth_after must be at most ${TIMELINE_MAX_DEPTH}` }], isError: true };
     }
     if (anchorAsNumber !== null && (!Number.isSafeInteger(anchorAsNumber) || anchorAsNumber <= 0)) {
       return { content: [{ type: 'text' as const, text: 'Invalid observation anchor: must be a positive safe integer' }], isError: true };
