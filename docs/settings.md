@@ -397,6 +397,8 @@ Search by meaning runs inside the worker. It needs no Python, no `uv` and no `ch
 
 **Behavior**:
 
+With title deduplication off, observations with different facts, subtitles, types or concepts stay separate even when their title and narrative match. Repeating the same content reuses the original observation, including observations saved before an upgrade.
+
 1. Tier-0: a title that matches after normalization inside the same project, platform and agent scope merges into the existing row. MemIndex increments `occurrence_count` and reinforces the row.
 2. Tier-1: near duplicates by IDF cosine are stored in `observation_dedup_candidates` for review. MemIndex does not merge them.
 3. A value that is not a number falls back to the default. Integer keys are truncated.
