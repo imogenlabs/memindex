@@ -37,7 +37,7 @@ export class MemoryRoutes extends BaseRouteHandler {
 
   private handleSaveMemory = this.wrapHandler(async (req: Request, res: Response): Promise<void> => {
     const { cwd, ...input } = req.body as { cwd?: string; project?: string; branch?: string; metadata?: Record<string, unknown> };
-    const checkout = typeof cwd === 'string' ? cwd.trim() : '';
+    const checkout = typeof cwd === 'string' && cwd.trim() ? cwd : '';
     if (checkout) {
       const excluded = process.env.MEMINDEX_EXCLUDED_PROJECTS
         ?? SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH).MEMINDEX_EXCLUDED_PROJECTS;
