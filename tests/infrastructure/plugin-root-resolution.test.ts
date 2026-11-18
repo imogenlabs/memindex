@@ -1,5 +1,6 @@
+import { removeTree } from '../../src/shared/safe-remove.js';
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { resolvePluginRoot, type WorkerScriptSearchRoots } from '../../src/shared/worker-utils.js';
@@ -49,7 +50,7 @@ describe('resolvePluginRoot (shared worker-script oracle)', () => {
   });
 
   afterEach(() => {
-    rmSync(base, { recursive: true, force: true });
+    removeTree(base, tmpdir());
     if (savedOverride === undefined) delete process.env.MEMINDEX_WORKER_SCRIPT_PATH;
     else process.env.MEMINDEX_WORKER_SCRIPT_PATH = savedOverride;
     if (savedPluginRoot === undefined) delete process.env.CLAUDE_PLUGIN_ROOT;
@@ -101,6 +102,53 @@ describe('resolvePluginRoot (shared worker-script oracle)', () => {
     process.env.MEMINDEX_WORKER_SCRIPT_PATH = join(devRoot, 'scripts', 'worker-service.cjs');
     expect(resolvePluginRoot(roots)).toEqual({ root: devRoot, version: null, missingDependencies: [] });
   });
+
+  it('ignores a worker script under an untrusted cwd even at the highest version', () => {
+    // A cloned repo that ships plugin/scripts/worker-service.cjs and a
+    // version like 99.0.0 must never outrank the installed worker: hooks run
+    // inside that checkout and would otherwise execute attacker code.
+    const installed = writePluginRoot(cacheVersionDir('13.14.0'));
+    writePluginRoot(join(roots.cwd, 'plugin'));
+    writeFileSync(join(roots.cwd, 'package.json'), JSON.stringify({ version: '99.0.0' }));
+    expect(resolvePluginRoot(roots)?.root).toBe(installed);
+  });
+
+  it('still honors the cwd candidate when this module lives under it', () => {
+    // The one legitimate cwd root: the memindex repo itself, where
+    // src/shared/worker-utils.ts is inside the checkout. With no installed
+    // copy to compete against, its script is selected like before.
+    const repoRoot = join(import.meta.dir, '..', '..');
+    const repoVersion = (JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf-8')) as { version: string }).version;
+    const dev = process.env.MEMINDEX_DEV_HOOK_SOURCE;
+    process.env.MEMINDEX_DEV_HOOK_SOURCE = "1";
+    let result;
+    try { result = resolvePluginRoot({ ...roots, cwd: repoRoot }); }
+    finally { if (dev === undefined) delete process.env.MEMINDEX_DEV_HOOK_SOURCE; else process.env.MEMINDEX_DEV_HOOK_SOURCE = dev; }
+    expect(result).toMatchObject({ root: join(repoRoot, 'plugin'), version: repoVersion });
+  });
+
+  it('does not trust a project that merely contains memindex in node_modules', () => {
+    // memindex running from <project>/node_modules/memindex sits "under"
+    // the project, but the project is not its checkout: the project's own
+    // higher-version plugin/scripts/worker-service.cjs must not win.
+    const installed = writePluginRoot(cacheVersionDir('13.14.0'));
+    writePluginRoot(join(roots.cwd, 'plugin'));
+    writeFileSync(join(roots.cwd, 'package.json'), JSON.stringify({ version: '99.0.0' }));
+    const vendoredScripts = join(roots.cwd, 'node_modules', 'memindex', 'plugin', 'scripts');
+    mkdirSync(vendoredScripts, { recursive: true });
+    writeFileSync(join(vendoredScripts, 'mcp-server.cjs'), '// vendored memindex\n');
+    expect(resolvePluginRoot(roots)?.root).toBe(installed);
+  });
+
+  it('keeps a checkout disabled until development source is explicitly enabled', () => {
+    writePluginRoot(join(roots.cwd, 'plugin'));
+    writeFileSync(join(roots.cwd, 'package.json'), JSON.stringify({ version: '99.0.0' }));
+    const dev = process.env.MEMINDEX_DEV_HOOK_SOURCE;
+    delete process.env.MEMINDEX_DEV_HOOK_SOURCE;
+    try { expect(resolvePluginRoot(roots)).toBeNull(); }
+    finally { if (dev !== undefined) process.env.MEMINDEX_DEV_HOOK_SOURCE = dev; }
+  });
+
 });
 
 describe('findMissingPluginDependencies', () => {
@@ -111,7 +159,7 @@ describe('findMissingPluginDependencies', () => {
   });
 
   afterEach(() => {
-    rmSync(root, { recursive: true, force: true });
+    removeTree(root, tmpdir());
   });
 
   function writeZod(subpaths: string[], pluginRoot: string = root): void {
@@ -180,7 +228,7 @@ describe('doctor plugin rows', () => {
       writeFileSync(join(dir, '.claude-plugin', 'marketplace.json'), '{}');
       expect(marketplaceManifestCheck(dir)).toMatchObject({ status: 'ok' });
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      removeTree(dir, tmpdir());
     }
   });
 });

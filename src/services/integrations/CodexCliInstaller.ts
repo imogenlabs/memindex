@@ -21,7 +21,7 @@ import { findContextBlockRange } from '../../utils/context-injection.js';
 import { readJsonFileWithBom } from '../../shared/atomic-json.js';
 import { devSourceFromCwdEnabled, paths } from '../../shared/paths.js';
 import { disabledBundledSkills } from '../../shared/bundled-skills.js';
-import { buildSpawnSyncInvocation, type SpawnSyncInvocation } from '../../shared/spawn.js';
+import { buildSpawnSyncInvocation, lookupWindowsCommandCandidates, type SpawnSyncInvocation } from '../../shared/spawn.js';
 
 const CODEX_DIR = path.join(homedir(), '.codex');
 const CODEX_AGENTS_MD_PATH = path.join(CODEX_DIR, 'AGENTS.md');
@@ -74,7 +74,7 @@ export function commandExists(command: string): boolean {
 
   try {
     if (process.platform === 'win32') {
-      execFileSync('where.exe', [command], { stdio: 'ignore', windowsHide: true });
+      return lookupWindowsCommandCandidates(command).length > 0;
     } else {
       execFileSync('which', [command], { stdio: 'ignore' });
     }
@@ -157,23 +157,7 @@ export function resolveWindowsCodexLink(
 }
 
 function lookupCodexOnWindows(): string | null {
-  let stdout: string;
-  try {
-    stdout = execFileSync('where.exe', ['codex'], {
-      encoding: 'utf-8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-      windowsHide: true,
-    });
-  } catch (error) {
-    const err = error instanceof Error ? error : new Error(String(error));
-    logger.warn('WORKER', 'Failed to locate codex via where; falling back to codex.cmd', { command: 'where codex' }, err);
-    return null;
-  }
-
-  const candidates = stdout
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
+  const candidates = lookupWindowsCommandCandidates('codex');
   const candidate = candidates.find((candidate) => WINDOWS_CODEX_EXTENSIONS.has(path.extname(candidate).toLowerCase()))
     ?? candidates[0]
     ?? null;
