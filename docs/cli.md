@@ -147,7 +147,7 @@ npx memindex [install] [--ide <id>] [--provider <name>] [--model <id>]
 |---|---|---|---|---|
 | `--ide` | string | No | Chosen at a prompt on a terminal. `claude-code` when no terminal is attached. | MUST be an identifier from section 3.5. |
 | `--provider` | string | No | Chosen at a prompt on a terminal. Without a terminal: the provider saved in settings, or `claude` on a fresh install. | One of `claude`, `codex`, `gemini`, `openrouter`, `host`. |
-| `--model` | string | No | None. | With `claude`: one of `claude-haiku-4-5-20251001`, `claude-sonnet-5`, `claude-opus-4-8`. Any id is accepted when the Claude authentication method is `gateway`. With `codex`: saved as `MEMINDEX_CODEX_MODEL`; MUST NOT be empty. |
+| `--model` | string | No | None. | With `claude`: `haiku` (default), `sonnet` or `opus`, which follow the newest release of their tier. The older `claude-haiku-4-5-20251001`, `claude-sonnet-5` and `claude-opus-4-8` pins remain accepted. Any id is accepted when the Claude authentication method is `gateway`. With `codex`: saved as `MEMINDEX_CODEX_MODEL`; MUST NOT be empty. |
 | `--runtime` | string | No | `worker` | `worker` or `server`. |
 | `--server-url` | string | No | `http://127.0.0.1:38877` | A base URL. The MCP endpoint is the URL plus `/mcp`. |
 | `--dsh-profile` | string | No | `web` | Used only for the `dsh` integration. |
@@ -186,7 +186,7 @@ The command first prints one usage-reporting notice per install, including witho
 | Unknown `--provider` | `Unknown --provider: <value>. Allowed: claude, codex, gemini, openrouter, host`. Exit 1. |
 | Unknown `--runtime` | `Unknown --runtime: <value>. Allowed: worker, server`. Exit 1. |
 | Unknown `--ide` | Lists the available identifiers. Exit 1. |
-| Unknown Claude model | Error that lists the three allowed model ids. |
+| Unknown Claude model | Error that lists the allowed aliases and legacy model ids. |
 | Provider key missing, no terminal | Install aborts. Exit 1. |
 | An integration fails, no terminal | `Installation Partial`. Exit 1. |
 | The worker does not answer after a start without prompts | Says the worker is not ready and names `npx memindex start`. Exit 1. |
