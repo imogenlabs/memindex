@@ -54,8 +54,9 @@ export function parseAgentXml(raw: string, correlationId?: string | number): Par
 
   raw = stripCodeFences(raw);
 
+  const firstRoot = /<(observation|summary)\b/i.exec(raw);
   const skipMatch = /<skip_summary(?:\s+reason="([^"]*)")?\s*\/>/i.exec(raw);
-  if (skipMatch) {
+  if (skipMatch && (!firstRoot || skipMatch.index < firstRoot.index)) {
     return {
       valid: true,
       observations: [],
@@ -72,7 +73,6 @@ export function parseAgentXml(raw: string, correlationId?: string | number): Par
     };
   }
 
-  const firstRoot = /<(observation|summary)\b/i.exec(raw);
   if (!firstRoot) {
     return { valid: false };
   }
