@@ -1438,26 +1438,12 @@ export class ChromaSync {
   }
 
   private async backfillKind<T extends { id: number }>(
-    rows: T[],
+    rows: Array<{ id: number }>,
     formatDocs: (row: T) => ChromaDocument[],
     kind: 'observations' | 'summaries' | 'prompts',
     backfillProject: string,
     loadRow: (id: number) => T | undefined
   ): Promise<BackfillKindResult> {
-    const rowsWithDocs: Array<{ row: T; docs: ChromaDocument[] }> = [];
-    for (const row of rows) {
-      try {
-        rowsWithDocs.push({ row, docs: formatDocs(row) });
-      } catch (error) {
-        ChromaSyncState.markPending(backfillProject, kind, [row.id]);
-        logger.warn('CHROMA_SYNC', 'Skipped unformattable row during backfill', {
-          project: backfillProject,
-          kind,
-          rowId: row.id
-        }, error instanceof Error ? error : new Error(String(error)));
-      }
-    }
-    const totalDocs = rowsWithDocs.reduce((sum, { docs }) => sum + docs.length, 0);
     let processedDocs = 0;
     let writtenDocs = 0;
     let emptyRows = 0;
@@ -1475,13 +1461,16 @@ export class ChromaSync {
       return { writtenDocs, emptyRows, abortReason: 'collection_dropped', writeFailures: false };
     };
 
-    for (let rowIndex = 0; rowIndex < rowsWithDocs.length; rowIndex += 1) {
-      const snapshot = rowsWithDocs[rowIndex];
-      const release = await this.acquireRowWriter(kind, snapshot.row.id);
+    for (let rowIndex = 0; rowIndex < rows.length; rowIndex += 1) {
+      const rowId = rows[rowIndex].id;
+      const release = await this.acquireRowWriter(kind, rowId);
       try {
-        const row = loadRow(snapshot.row.id);
+        // A live revision can finish while another row is being backfilled. A
+        // lock around the cached documents alone would still write that older
+        // snapshot after the newer revision, so read SQLite inside the turn.
+        const row = loadRow(rowId);
         if (!row) {
-          ChromaSyncState.clearPending(backfillProject, kind, [snapshot.row.id]);
+          ChromaSyncState.clearPending(backfillProject, kind, [rowId]);
           continue;
         }
         let docs: ChromaDocument[];
@@ -1558,7 +1547,9 @@ export class ChromaSync {
           consecutiveFailures = 0;
           logger.debug('CHROMA_SYNC', 'Backfill progress', {
             project: backfillProject,
-            progress: `${Math.min(processedDocs, totalDocs)}/${totalDocs}`
+            processedDocs,
+            row: rowIndex + 1,
+            totalRows: rows.length
           });
         }
 
@@ -1568,7 +1559,7 @@ export class ChromaSync {
               project: backfillProject,
               kind,
               lastRowId: row.id,
-              remainingRows: rowsWithDocs.length - rowIndex - 1
+              remainingRows: rows.length - rowIndex - 1
             });
             return { writtenDocs, emptyRows, abortReason: 'shutdown', writeFailures: false };
           }
@@ -1581,7 +1572,7 @@ export class ChromaSync {
               kind,
               consecutiveFailures,
               lastRowId: row.id,
-              remainingRows: rowsWithDocs.length - rowIndex - 1
+              remainingRows: rows.length - rowIndex - 1
             });
             return { writtenDocs, emptyRows, abortReason: 'write_failures', writeFailures: hadWriteFailures };
           }
@@ -1634,26 +1625,20 @@ export class ChromaSync {
     this.requeueTitleOnlyObservationsOnce(db, backfillProject, watermark);
     const pendingIds = ChromaSyncState.getPending(backfillProject, 'observations');
     const loadChunk = db.db.prepare(`
-      SELECT
-        o.*,
-        COALESCE(NULLIF(s.platform_source, ''), 'claude') as platform_source
+      SELECT o.id
       FROM observations o
-      LEFT JOIN sdk_sessions s ON s.memory_session_id = o.memory_session_id
       WHERE o.project = ? AND o.id > ?
       ORDER BY o.id ASC
       LIMIT ?
     `);
-    let pendingRows: StoredObservation[] = [];
+    let pendingRows: Array<{ id: number }> = [];
     if (pendingIds.length > 0) {
       pendingRows = selectInChunks(pendingIds, chunk => db.db.prepare(`
-          SELECT
-            o.*,
-            COALESCE(NULLIF(s.platform_source, ''), 'claude') as platform_source
+          SELECT o.id
           FROM observations o
-          LEFT JOIN sdk_sessions s ON s.memory_session_id = o.memory_session_id
           WHERE o.project = ? AND o.id IN (${chunk.map(() => '?').join(', ')})
           ORDER BY o.id ASC
-        `).all(backfillProject, ...chunk) as StoredObservation[]);
+        `).all(backfillProject, ...chunk) as Array<{ id: number }>);
       const foundPendingIds = new Set(pendingRows.map(row => row.id));
       const missingPendingIds = pendingIds.filter(id => !foundPendingIds.has(id));
       if (missingPendingIds.length > 0) {
@@ -1683,9 +1668,9 @@ export class ChromaSync {
     try {
       return await this.backfillInChunks(
         pendingRows,
-        afterId => loadChunk.all(backfillProject, afterId, ChromaSync.BACKFILL_ROW_CHUNK) as StoredObservation[],
+        afterId => loadChunk.all(backfillProject, afterId, ChromaSync.BACKFILL_ROW_CHUNK) as Array<{ id: number }>,
         watermark,
-        rows => this.backfillKind(rows, obs => this.formatObservationDocs(obs), 'observations', backfillProject,
+        rows => this.backfillKind<StoredObservation>(rows, obs => this.formatObservationDocs(obs), 'observations', backfillProject,
           id => currentRow.get(backfillProject, id) as StoredObservation | undefined)
       );
     } finally {
@@ -1700,26 +1685,20 @@ export class ChromaSync {
   ): Promise<BackfillKindResult> {
     const pendingIds = ChromaSyncState.getPending(backfillProject, 'summaries');
     const loadChunk = db.db.prepare(`
-      SELECT
-        ss.*,
-        COALESCE(NULLIF(s.platform_source, ''), 'claude') as platform_source
+      SELECT ss.id
       FROM session_summaries ss
-      LEFT JOIN sdk_sessions s ON s.memory_session_id = ss.memory_session_id
       WHERE ss.project = ? AND ss.id > ?
       ORDER BY ss.id ASC
       LIMIT ?
     `);
-    let pendingRows: StoredSummary[] = [];
+    let pendingRows: Array<{ id: number }> = [];
     if (pendingIds.length > 0) {
       pendingRows = selectInChunks(pendingIds, chunk => db.db.prepare(`
-          SELECT
-            ss.*,
-            COALESCE(NULLIF(s.platform_source, ''), 'claude') as platform_source
+          SELECT ss.id
           FROM session_summaries ss
-          LEFT JOIN sdk_sessions s ON s.memory_session_id = ss.memory_session_id
           WHERE ss.project = ? AND ss.id IN (${chunk.map(() => '?').join(', ')})
           ORDER BY ss.id ASC
-        `).all(backfillProject, ...chunk) as StoredSummary[]);
+        `).all(backfillProject, ...chunk) as Array<{ id: number }>);
       const foundPendingIds = new Set(pendingRows.map(row => row.id));
       const missingPendingIds = pendingIds.filter(id => !foundPendingIds.has(id));
       if (missingPendingIds.length > 0) {
@@ -1749,9 +1728,9 @@ export class ChromaSync {
     try {
       return await this.backfillInChunks(
         pendingRows,
-        afterId => loadChunk.all(backfillProject, afterId, ChromaSync.BACKFILL_ROW_CHUNK) as StoredSummary[],
+        afterId => loadChunk.all(backfillProject, afterId, ChromaSync.BACKFILL_ROW_CHUNK) as Array<{ id: number }>,
         watermark,
-        rows => this.backfillKind(rows, summary => this.formatSummaryDocs(summary), 'summaries', backfillProject,
+        rows => this.backfillKind<StoredSummary>(rows, summary => this.formatSummaryDocs(summary), 'summaries', backfillProject,
           id => currentRow.get(backfillProject, id) as StoredSummary | undefined)
       );
     } finally {
@@ -1766,30 +1745,22 @@ export class ChromaSync {
   ): Promise<BackfillKindResult> {
     const pendingIds = ChromaSyncState.getPending(backfillProject, 'prompts');
     const loadChunk = db.db.prepare(`
-      SELECT
-        up.*,
-        s.project,
-        s.memory_session_id,
-        COALESCE(NULLIF(s.platform_source, ''), 'claude') as platform_source
+      SELECT up.id
       FROM user_prompts up
       JOIN sdk_sessions s ON up.session_db_id = s.id
       WHERE s.project = ? AND up.id > ?
       ORDER BY up.id ASC
       LIMIT ?
     `);
-    let pendingRows: StoredUserPrompt[] = [];
+    let pendingRows: Array<{ id: number }> = [];
     if (pendingIds.length > 0) {
       pendingRows = selectInChunks(pendingIds, chunk => db.db.prepare(`
-          SELECT
-            up.*,
-            s.project,
-            s.memory_session_id,
-            COALESCE(NULLIF(s.platform_source, ''), 'claude') as platform_source
+          SELECT up.id
           FROM user_prompts up
           JOIN sdk_sessions s ON up.session_db_id = s.id
           WHERE s.project = ? AND up.id IN (${chunk.map(() => '?').join(', ')})
           ORDER BY up.id ASC
-        `).all(backfillProject, ...chunk) as StoredUserPrompt[]);
+        `).all(backfillProject, ...chunk) as Array<{ id: number }>);
       const foundPendingIds = new Set(pendingRows.map(row => row.id));
       const missingPendingIds = pendingIds.filter(id => !foundPendingIds.has(id));
       if (missingPendingIds.length > 0) {
@@ -1822,9 +1793,9 @@ export class ChromaSync {
     try {
       return await this.backfillInChunks(
         pendingRows,
-        afterId => loadChunk.all(backfillProject, afterId, ChromaSync.BACKFILL_ROW_CHUNK) as StoredUserPrompt[],
+        afterId => loadChunk.all(backfillProject, afterId, ChromaSync.BACKFILL_ROW_CHUNK) as Array<{ id: number }>,
         watermark,
-        rows => this.backfillKind(rows, prompt => [this.formatUserPromptDoc(prompt)], 'prompts', backfillProject,
+        rows => this.backfillKind<StoredUserPrompt>(rows, prompt => [this.formatUserPromptDoc(prompt)], 'prompts', backfillProject,
           id => currentRow.get(backfillProject, id) as StoredUserPrompt | undefined)
       );
     } finally {
