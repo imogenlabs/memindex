@@ -104,6 +104,7 @@ export class SearchRoutes extends BaseRouteHandler {
   private cachedSettingsAt = 0;
   private cachedSettingsSaveCount = -1;
   private readonly projectsKnownNonEmpty = new Set<string>();
+  private projectsKnownNonEmptyGeneration: number | undefined;
 
   constructor(
     private searchManager: SearchManager,
@@ -136,14 +137,19 @@ export class SearchRoutes extends BaseRouteHandler {
     projects: string[],
     platformSource?: string,
   ): boolean {
+    const removalGeneration = this.contextCache?.removalGenerationNow();
+    if (removalGeneration !== this.projectsKnownNonEmptyGeneration) {
+      this.projectsKnownNonEmpty.clear();
+      this.projectsKnownNonEmptyGeneration = removalGeneration;
+    }
     const cacheKey = platformSource ? `${platformSource}\0${projects.join('\0')}` : projects.join('\0');
-    if (this.projectsKnownNonEmpty.has(cacheKey)) {
+    if (removalGeneration !== undefined && this.projectsKnownNonEmpty.has(cacheKey)) {
       return true;
     }
     const readKeys = sessionStore.getProjectReadKeys(projects);
     const observationCount = countObservationsByProjects(sessionStore, readKeys, platformSource);
     if (observationCount > 0) {
-      this.projectsKnownNonEmpty.add(cacheKey);
+      if (removalGeneration !== undefined) this.projectsKnownNonEmpty.add(cacheKey);
       return true;
     }
     // A folder with no notes of its own still has something to show when global notes exist.
