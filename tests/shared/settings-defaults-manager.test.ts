@@ -981,6 +981,11 @@ describe('SettingsDefaultsManager', () => {
       const expectedPort = SettingsDefaultsManager.getAllDefaults().MEMINDEX_WORKER_PORT;
       expect(SettingsDefaultsManager.get('MEMINDEX_WORKER_PORT')).toBe(expectedPort);
     });
+
+    it('expands a leading ~ in MEMINDEX_DATA_DIR from the environment', () => {
+      process.env.MEMINDEX_DATA_DIR = '~/x';
+      expect(SettingsDefaultsManager.get('MEMINDEX_DATA_DIR')).toBe(join(homedir(), 'x'));
+    });
   });
 
   describe('getInt', () => {
