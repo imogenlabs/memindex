@@ -198,6 +198,54 @@ describe('reclaimStaleProcessingJobs', () => {
     expect(published).toEqual([]);
   });
 
+  for (const failure of ['retained', 'remove_failed', 'lookup_failed']) {
+    it(`fails reclamation without publishing when the old queue job is ${failure}`, async () => {
+      const id = await processingJob(STALE_AFTER_MS + 60_000);
+      const before = await row(id);
+      const checkedQueue = {
+        ...queue,
+        remove: async (jobId: string) => {
+          await queue.remove(jobId);
+          if (failure === 'remove_failed') throw new Error('job is locked');
+        },
+        getJob: async (jobId: string) => {
+          expect(jobId).toBe(before.bullmq_job_id);
+          if (failure === 'lookup_failed') throw new Error('redis unavailable');
+          return { id: jobId };
+        },
+      };
+      expect(await reclaimStaleProcessingJobs({
+        pool: client, staleAfterMs: STALE_AFTER_MS, resolveQueue: () => checkedQueue,
+      })).toEqual({ requeued: 0, failed: 1 });
+      expect(published).toEqual([{ op: 'remove', jobId: before.bullmq_job_id }]);
+      const after = await row(id);
+      expect(after.status).toBe('failed');
+      expect(after.last_error).toMatchObject({ reason: 'reclaim_republish_failed' });
+      const events = await client.query(
+        "SELECT event_type, status_after FROM observation_generation_job_events WHERE generation_job_id = $1 AND details->>'source' = 'stale_lock_reclaim'",
+        [id],
+      );
+      expect(events.rows).toEqual([{ event_type: 'failed', status_after: 'failed' }]);
+      expect(await reclaim()).toEqual({ requeued: 0, failed: 0 });
+    });
+  }
+
+  it('checks that removal succeeded before publishing the replacement under the same id', async () => {
+    const id = await processingJob(STALE_AFTER_MS + 60_000);
+    const calls: string[] = [];
+    const checkedQueue = {
+      remove: async (jobId: string) => { calls.push(`remove ${jobId}`); },
+      getJob: async (jobId: string) => { calls.push(`get ${jobId}`); return null; },
+      add: async (jobId: string) => { calls.push(`add ${jobId}`); },
+    };
+    expect(await reclaimStaleProcessingJobs({
+      pool: client, staleAfterMs: STALE_AFTER_MS, resolveQueue: () => checkedQueue,
+    })).toEqual({ requeued: 1, failed: 0 });
+    const after = await row(id);
+    expect(after.status).toBe('queued');
+    expect(calls).toEqual([`remove ${after.bullmq_job_id}`, `get ${after.bullmq_job_id}`, `add ${after.bullmq_job_id}`]);
+  });
+
   it('sweeps once when the generation worker starts', async () => {
     const lockDurationMs = 5 * 60 * 1000;
     const id = await processingJob(3 * lockDurationMs + 60_000);
