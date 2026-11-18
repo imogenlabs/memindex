@@ -77,6 +77,7 @@ export async function resendOnceIfCutOff<T extends ReplyWithChoices>(
   first: T,
   resend: () => Promise<T>,
   label: string,
+  signal?: AbortSignal,
 ): Promise<T> {
   if (!isCutOff(first.choices?.[0]?.finish_reason)) return first;
   logger.warn('SDK', `${label} reply was cut off; asking once more`, { contentChars: contentLength(first) });
@@ -84,6 +85,7 @@ export async function resendOnceIfCutOff<T extends ReplyWithChoices>(
   try {
     second = await resend();
   } catch (error: unknown) {
+    signal?.throwIfAborted();
     logger.warn('SDK', `${label} second attempt after a cut-off reply failed; keeping the first reply`, {},
       error instanceof Error ? error : new Error(String(error)));
     return first;

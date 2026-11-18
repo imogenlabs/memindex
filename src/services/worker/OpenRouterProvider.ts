@@ -616,7 +616,7 @@ export class OpenRouterProvider extends OpenAICompatibleProvider<OpenRouterConfi
     const data = await resendOnceIfCutOff(first, () => {
       forceReasoningOff = true;
       return send();
-    }, 'OpenRouter');
+    }, 'OpenRouter', signal);
 
     const choice = data.choices?.[0];
     const message = choice?.message;
