@@ -1,5 +1,6 @@
 import type { PlatformAdapter, NormalizedHookInput, HookResult } from '../types.js';
 import { AdapterRejectedInput, isValidCwd } from './errors.js';
+import { withPersistedOutputTail } from './claude-code-persisted-output.js';
 import { resolveHookProjectPath } from '../../utils/project-name.js';
 
 const MAX_AGENT_FIELD_LEN = 128;
@@ -43,7 +44,7 @@ export const claudeCodeAdapter: PlatformAdapter = {
       submittedPrompt: normalizeSubmittedPrompt(r),
       toolName: r.tool_name,
       toolInput: r.tool_input,
-      toolResponse: r.tool_response ?? failedToolResponse(r),
+      toolResponse: withPersistedOutputTail(r.tool_response) ?? failedToolResponse(r),
       toolUseId: typeof r.tool_use_id === 'string' ? r.tool_use_id : undefined,
       transcriptPath: r.transcript_path,
       lastAssistantMessage: pickStringField(r.last_assistant_message),
