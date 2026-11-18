@@ -39,13 +39,13 @@ export class ProgressiveMemorySearch {
         // Rerank the complete candidate window before trimming the index.
         const candidateLimit = Math.max(limit, SEARCH_CONSTANTS.CHROMA_BATCH_SIZE);
         const result = await this.searchManager.search({ query, project, projects, platformSource: source, limit: candidateLimit, format: 'json' });
-        const terms = [...new Set(query.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])];
+        const terms = [...new Set(query.normalize('NFC').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])];
         const categories: Array<[MemoryIndexRow['kind'], StoredRow[]]> = [
           ['observation', result.observations], ['summary', result.sessions], ['prompt', result.prompts],
         ];
         return categories.flatMap(([kind, rows]) => rows.map((stored, position) => {
           const row = indexRow(stored, kind);
-          const titleWords = new Set(row.title.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
+          const titleWords = new Set(row.title.normalize('NFC').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
           const score = terms.filter(term => titleWords.has(term)).length;
           return { row, position, score, fetchableMatch: isMemoryDetailCandidate(row, query) };
         })).sort((a, b) => Number(b.fetchableMatch) - Number(a.fetchableMatch) || b.score - a.score || a.position - b.position)

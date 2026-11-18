@@ -181,7 +181,7 @@ MemIndex discloses memory in layers. Each layer costs more tokens than the previ
 `mem_search` has two modes:
 
 - **Guided mode** is the default. The agent chooses the records at each step.
-- **Auto mode** runs all three layers in one call. It ranks index rows by how many query words occur in the title. It does not judge relevance.
+- **Auto mode** runs all three layers in one call. It ranks index rows by how many query words occur in the title. It does not judge relevance. Different Unicode spellings of the same accented word match each other. Titles stay as saved, and different accents remain distinct.
 
 On the `server` runtime, only two layers exist: `observation_search` returns an index and `observation_context` returns evidence for a focused query. The hosted endpoint offers `search`, `context` and `recent`.
 
