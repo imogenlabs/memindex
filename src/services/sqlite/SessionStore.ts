@@ -293,7 +293,11 @@ export class SessionStore {
    */
   private ensureObservationFileIndex(): void {
     this.db.transaction(() => {
-      if (this.db.query('SELECT version FROM schema_versions WHERE version = 72').get()) return;
+      if (this.db.query('SELECT version FROM schema_versions WHERE version = 72').get()) {
+        // Earlier migrations may have repaired a deliberately lowered writer stamp.
+        if (readSchemaWriterStamp(this.db) < 72) this.db.run('PRAGMA user_version = 72');
+        return;
+      }
       this.db.run(`CREATE TABLE IF NOT EXISTS observation_files (
         path TEXT NOT NULL,
         observation_id INTEGER NOT NULL REFERENCES observations(id) ON DELETE CASCADE,

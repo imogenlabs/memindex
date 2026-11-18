@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
+import { LATEST_SCHEMA_VERSION } from '../../src/services/sqlite/connection.js';
 import { SessionStore } from '../../src/services/sqlite/SessionStore.js';
 import { addPin, listPinnedNotes } from '../../src/services/sqlite/branch-memory.js';
 import { promoteMergedBranchPins, resetPromotionCache } from '../../src/services/worker/branch-promotion.js';
@@ -23,7 +24,8 @@ function git(cwd: string, ...args: string[]): string {
 const migrationScript = `
   import { Database } from 'bun:sqlite';
   import { readdirSync, existsSync } from 'fs';
-  import { SessionStore } from './src/services/sqlite/SessionStore.ts';
+  import { LATEST_SCHEMA_VERSION } from '../../src/services/sqlite/connection.js';
+import { SessionStore } from './src/services/sqlite/SessionStore.ts';
   const dir = process.env.MEMINDEX_DATA_DIR;
   const file = dir + '/memindex.db';
   const first = new SessionStore(file);
@@ -71,7 +73,7 @@ describe('the v68 migration', () => {
       expect(result.failure).toContain('memory_pins');
       expect(result.afterFailure).toEqual({ stamp: 66, versions: 0, pinsTable: 0 });
       expect(result.snapshots).toBeGreaterThanOrEqual(1);
-      expect(result.afterRepair).toEqual({ stamp: 69, versions: 2, pinsTable: 1 });
+      expect(result.afterRepair).toEqual({ stamp: LATEST_SCHEMA_VERSION, versions: 2, pinsTable: 1 });
     } finally {
       rmSync(dataDir, { recursive: true, force: true });
     }
