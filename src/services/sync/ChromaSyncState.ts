@@ -33,6 +33,11 @@ function statePath(): string {
 }
 
 let cache: Record<string, ProjectWatermarks> | null = null;
+
+function createProjectMap(): Record<string, ProjectWatermarks> {
+  // Directory names, including __proto__, must be own serializable keys.
+  return Object.create(null);
+}
 let persistBlockedUntil = 0;
 
 function normalizePendingIds(ids: unknown): number[] {
@@ -86,7 +91,7 @@ function load(): Record<string, ProjectWatermarks> {
   if (cache) return cache;
   const path = statePath();
   if (!existsSync(path)) {
-    cache = {};
+    cache = createProjectMap();
     return cache;
   }
   let parsed: Record<string, Partial<ProjectWatermarks>>;
@@ -99,10 +104,10 @@ function load(): Record<string, ProjectWatermarks> {
     logger.warn('CHROMA_SYNC', 'Unreadable chroma-sync-state.json, treating as empty', {
       path
     }, error instanceof Error ? error : new Error(String(error)));
-    cache = {};
+    cache = createProjectMap();
     return cache;
   }
-  const normalized: Record<string, ProjectWatermarks> = {};
+  const normalized = createProjectMap();
   for (const [project, marks] of Object.entries(parsed)) {
     normalized[project] = normalizeProjectWatermarks(marks);
   }
@@ -130,7 +135,7 @@ function persist(): void {
 
 export const ChromaSyncState = {
   resetForRestore(): void {
-    cache = {};
+    cache = createProjectMap();
     persistOrThrow();
   },
 
