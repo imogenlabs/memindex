@@ -51,7 +51,7 @@ export function parseProcessTable(stdout: string): ProcessRow[] {
 }
 
 export async function readProcessTablePosix(): Promise<ProcessRow[]> {
-  const result = await execFileAsync('ps', ['-eo', 'pid=,ppid=,command='], {
+  const result = await execFileAsync('ps', ['-e', '-o', 'pid=', '-o', 'ppid=', '-o', 'args='], {
     timeout: 10_000,
     maxBuffer: 32 * 1024 * 1024,
   });
