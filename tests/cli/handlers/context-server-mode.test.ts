@@ -33,7 +33,7 @@ function serverRows(project: string): Array<Record<string, unknown>> {
       serverSessionId: 'b1d2c3e4-0000-4000-8000-000000000001',
       kind: 'bugfix',
       content: 'Fixed the import batch abort',
-      metadata: { title: 'Import no longer aborts on a bad row', project },
+      metadata: { title: 'Import no longer aborts on a bad row', concepts: ['how-it-works'], project },
       createdAtEpoch: now - 120_000,
       updatedAtEpoch: now - 120_000,
     },
