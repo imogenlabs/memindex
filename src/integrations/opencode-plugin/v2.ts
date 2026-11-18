@@ -151,8 +151,13 @@ export async function setupV2(
   context: OpenCodePluginContextV2,
   options: SetupV2Options = {},
 ): Promise<() => Promise<void>> {
+  const directory = context.location?.directory ?? context.directory;
+  if (typeof directory !== "string" || directory === "") {
+    console.warn("[memindex] OpenCode plugin skipped: context has no directory");
+    return async () => {};
+  }
   const ctx: CoreContext = {
-    directory: context.location?.directory ?? "",
+    directory,
     client: context.client,
   };
 
