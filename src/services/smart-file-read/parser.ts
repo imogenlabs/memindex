@@ -95,6 +95,7 @@ function resolveGrammarPath(language: string): string | null {
 const QUERIES: Record<string, string> = {
   jsts: `
 (function_declaration name: (identifier) @name) @func
+(ambient_declaration (function_signature name: (identifier) @name)) @ts_signature
 (generator_function_declaration name: (identifier) @name) @func
 (lexical_declaration (variable_declarator name: (identifier) @name value: [(arrow_function) (function_expression) (generator_function)] @signature_value)) @const_func
 (variable_declaration (variable_declarator name: (identifier) @name value: [(arrow_function) (function_expression) (generator_function)] @signature_value)) @const_func
@@ -571,6 +572,7 @@ function parseMultiFileQueryOutput(output: string): Map<string, RawMatch[]> {
 
 const KIND_MAP: Record<string, CodeSymbol["kind"]> = {
   func: "function",
+  ts_signature: "function",
   const_func: "function",
   cls: "class",
   method: "method",
@@ -970,9 +972,11 @@ function buildSymbols(matches: RawMatch[], lines: string[], language: string): {
         endRow: body?.startRow ?? endRow,
         endCol: body?.startCol ?? kindCapture.endCol,
       });
-      signature = exportPrefix + (body
-        ? formatSignature(normalizeSignatureWhitespace(header.join("\n")).trim().replace(/[:;{]$/, ""), 200 - exportPrefix.length)
-        : extractSignatureFromLines(header, 0, header.length - 1, 200 - exportPrefix.length, 0, language));
+      signature = exportPrefix + (kindCapture.tag === "ts_signature"
+        ? formatSignature(normalizeSignatureWhitespace(captureLines(lines, kindCapture).join("\n")), 200 - exportPrefix.length)
+        : body
+          ? formatSignature(normalizeSignatureWhitespace(header.join("\n")).trim().replace(/[:;{]$/, ""), 200 - exportPrefix.length)
+          : extractSignatureFromLines(header, 0, header.length - 1, 200 - exportPrefix.length, 0, language));
     }
 
     const comment = language === "markdown" ? undefined : findCommentAbove(lines, startRow, language);
