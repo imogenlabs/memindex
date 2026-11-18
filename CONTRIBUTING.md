@@ -132,6 +132,10 @@ Root files are kept for these purposes:
 - `THIRD_PARTY_LICENSES` — The MIT license of the project that some of the branch handling is adapted from.
 - `package.json` and `package-lock.json` — Package metadata, commands and pinned dependencies.
 - `tsconfig.json`, `bunfig.toml` and `vitest.config.ts` — Compiler and test runner configuration.
+- `tsconfig.server.json` — Typecheck of the hosted server alone, from its entry point
+- `docker/` — Images for the hosted server and its Postgres, and the Docker end-to-end test
+- `docker-compose.yml` — The hosted stack: server, note worker, queue and Postgres
+- `.dockerignore` — Keeps local files out of the hosted server image
 - `.gitignore`, `.gitattributes` and `.npmignore` — Source and package file boundaries.
 - `.npmrc` — Package manager settings.
 
