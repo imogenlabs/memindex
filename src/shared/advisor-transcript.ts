@@ -1,5 +1,5 @@
 import { closeSync, existsSync, fstatSync, openSync, readSync } from 'fs';
-import { stripSystemReminders } from '../utils/tag-stripping.js';
+import { stripMemoryTags, stripSystemReminders } from '../utils/tag-stripping.js';
 
 export const ADVISOR_SCAN_TAIL_BYTES = 2 * 1024 * 1024;
 
@@ -170,4 +170,9 @@ export function extractAdvisorCallsFromJsonl(
   return completed
     .filter(c => !options.currentTurnOnly || c.userTurnLine === lastUserLine)
     .map(c => c.call);
+}
+
+/** Whether the entire originating user prompt was marked private. */
+export function isPrivatePrompt(text: string): boolean {
+  return text.trim() !== '' && stripMemoryTags(text).trim() === '';
 }

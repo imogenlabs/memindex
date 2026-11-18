@@ -1,3 +1,4 @@
+import { isPrivatePrompt } from '../../../shared/advisor-transcript.js';
 
 import { logger } from '../../../utils/logger.js';
 import type { SessionManager } from '../SessionManager.js';
@@ -481,7 +482,7 @@ export async function ingestAdvisorCalls(
   let privateOnly = 0;
   for (const call of calls) {
     const advice = stripMemoryTags(call.advice).trim();
-    if (!advice) {
+    if (!advice || isPrivatePrompt(call.lastUserMessage ?? '')) {
       privateOnly++;
       continue;
     }
