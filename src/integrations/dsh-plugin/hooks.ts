@@ -41,7 +41,9 @@ export function applyMemoryHooks(ctx: Context, worker: WorkerClient, config: Hoo
       const text = outcome.content.flatMap(block => block.type === 'text' && typeof block.text === 'string' ? [block.text] : []).join('\n').trim();
       if (!text) return;
       try {
-        await worker.save({ project: projectFor(execution.agent), text: `[${execution.name}] ${text}` });
+        await worker.save({ project: projectFor(execution.agent), text: `[${execution.name}] ${text}`,
+          ...(config.platformSource ? { metadata: scope } : {}),
+        });
       } catch {
       }
     });
