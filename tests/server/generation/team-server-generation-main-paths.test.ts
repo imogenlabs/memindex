@@ -92,9 +92,9 @@ describe('team server generated response persistence', () => {
     row.source_type = 'session_summary'; row.source_id = 'session-a'; row.agent_event_id = null;
     await processSessionSummaryResponse({ pool: db.pool,
       job: { ...outbox, sourceType: 'session_summary', sourceId: 'session-a', agentEventId: null },
-      rawText: '<summary><skip_summary reason="private"/></summary>', providerLabel: 'test' });
+      rawText: '<skip_summary reason="private"/>', providerLabel: 'test' });
     expect(db.rows('observations')).toEqual([]);
-    expect(db.rows('observation_generation_job_events').at(-1)!.details).toMatchObject({ privateContentDetected: true, observationCount: 0 });
+    expect(db.rows('observation_generation_job_events').at(-1)!.details).toMatchObject({ privateContentDetected: true, observationCount: 0, skipReason: 'private' });
     expect(row.status).toBe('completed');
   });
 
