@@ -1333,6 +1333,19 @@ describe('SyncApply', () => {
       expect(rows[0].raw_body).toContain(MARKER);
     });
 
+    it('redacts the title a quarantined set_title keeps for diagnosis', () => {
+      useRedaction(true);
+      makeApply().applyOps([op(1, 'mutation', 'uuid-bad-title', {
+        op: 'set_title',
+        target: {},
+        fields: { custom_title: `deploy ${AWS_KEY}` },
+      })]);
+      const rows = db.prepare(`SELECT raw_body FROM sync_pull_quarantine`).all() as Array<{ raw_body: string }>;
+      expect(rows).toHaveLength(1);
+      expect(rows[0].raw_body).not.toContain(AWS_KEY);
+      expect(JSON.parse(rows[0].raw_body).fields.custom_title).toContain(MARKER);
+    });
+
     it('forwards redacted text to Chroma', async () => {
       useRedaction(true);
       const seen: string[] = [];

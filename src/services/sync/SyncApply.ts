@@ -296,7 +296,13 @@ function redactQuarantineBody(rawBody: string, kind: string | null): string {
   const jsonFields: readonly string[] = kind === 'observation' ? OBSERVATION_JSON_FIELDS
     : kind === 'work_state' ? WORK_STATE_JSON_FIELDS
     : ALL_INBOUND_JSON_FIELDS;
-  const redacted = redactFields(body, config, textFields, jsonFields);
+  let redacted = redactFields(body, config, textFields, jsonFields);
+  // A mutation carries its new values one level down (set_title puts the title in fields.custom_title).
+  const fields = body.fields;
+  if (kind === 'mutation' && fields !== null && typeof fields === 'object' && !Array.isArray(fields)) {
+    const walked = redactJsonStrings(fields, config);
+    if (JSON.stringify(walked) !== JSON.stringify(fields)) redacted = { ...redacted, fields: walked };
+  }
   return redacted === body ? rawBody : JSON.stringify(redacted);
 }
 
