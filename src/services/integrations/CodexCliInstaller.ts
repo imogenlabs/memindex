@@ -13,12 +13,11 @@ import {
   mkdirSync,
   readFileSync,
   readlinkSync,
-  writeFileSync,
 } from 'fs';
 import { fileURLToPath } from 'url';
 import { logger } from '../../utils/logger.js';
 import { findContextBlockRange } from '../../utils/context-injection.js';
-import { readJsonFileWithBom } from '../../shared/atomic-json.js';
+import { readJsonFileWithBom, writeJsonFileAtomic, writeFileAtomic } from '../../shared/atomic-json.js';
 import { devSourceFromCwdEnabled, paths } from '../../shared/paths.js';
 import { disabledBundledSkills } from '../../shared/bundled-skills.js';
 import { buildSpawnSyncInvocation, lookupWindowsCommandCandidates, type SpawnSyncInvocation } from '../../shared/spawn.js';
@@ -487,7 +486,7 @@ function writeCodexPluginConfig(enabled: boolean, configPath = CODEX_CONFIG_PATH
   next = setTomlPluginEnabled(next, CODEX_PLUGIN_ID, enabled);
 
   if (next === current) return false;
-  writeFileSync(configPath, next);
+  writeFileAtomic(configPath, next);
   return true;
 }
 
@@ -552,9 +551,9 @@ export function readAndStripContextTags(agentsMdPath = CODEX_AGENTS_MD_PATH): vo
   const finalContent = (before + (after ? '\n\n' + after : '')).trim();
 
   if (finalContent) {
-    writeFileSync(agentsMdPath, finalContent + '\n');
+    writeFileAtomic(agentsMdPath, finalContent + '\n');
   } else {
-    writeFileSync(agentsMdPath, '');
+    writeFileAtomic(agentsMdPath, '');
   }
 
   console.log(`  Removed legacy global context from ${agentsMdPath}`);
@@ -619,7 +618,7 @@ export function stripLegacyTranscriptWatchContexts(configPath = CODEX_TRANSCRIPT
   }
 
   if (changed) {
-    writeFileSync(configPath, `${JSON.stringify(parsed, null, 2)}\n`);
+    writeJsonFileAtomic(configPath, parsed);
     console.log(`  Disabled legacy Codex transcript AGENTS.md context in ${configPath}`);
   }
 }
