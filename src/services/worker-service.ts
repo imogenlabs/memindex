@@ -1295,6 +1295,13 @@ function printWorkerAliasHelp(): never {
   process.exit(1);
 }
 
+function printWorkerServiceUsage(): void {
+  console.error('Usage: worker-service <command>');
+  console.error('Commands: start, stop, restart, status, hook <platform> <event>, worker <command>, server <command>,');
+  console.error('  adopt, project, transcript, generate, clean, cleanup, cursor, memory, kimi, devin, antigravity-cli,');
+  console.error('  --daemon, --version, --help');
+}
+
 function parseServerApiKeyOptions(args: string[]): Record<string, string> {
   const options: Record<string, string> = {};
   for (let i = 0; i < args.length; i++) {
@@ -1861,8 +1868,14 @@ async function main() {
       process.exit(0);
     }
 
-    case '--daemon':
-    default: {
+    case '--help':
+    case '-h': {
+      printWorkerServiceUsage();
+      process.exit(0);
+    }
+
+    case undefined:
+    case '--daemon': {
       pinDaemonWorkingDirectory();
 
       if (isStandbyBoot()) {
@@ -1936,6 +1949,12 @@ async function main() {
         removePidFileIfOwner(process.pid);
         process.exit(WORKER_BOOT_FAILED_EXIT_CODE);
       });
+      break;
+    }
+    default: {
+      console.error(`Unknown command: ${command}`);
+      printWorkerServiceUsage();
+      process.exit(1);
     }
   }
 }
