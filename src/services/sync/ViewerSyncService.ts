@@ -1,3 +1,4 @@
+import { logger } from '../../utils/logger.js';
 import type { CloudSync, CloudSyncStatus } from './CloudSync.js';
 import type { SyncClient } from './SyncClient.js';
 import { onContextInvalidation } from '../../shared/context-invalidation.js';
@@ -88,7 +89,7 @@ export class ViewerSyncService {
       if (this.closed || this.options.cloud() !== cloud) return;
       this.excluded = count;
       this.publish();
-    }).catch(() => { /* Unknown scope remains explicit until the next inventory. */ });
+    }).catch(error => { logger.debug('WORKER', 'Viewer excluded-history inventory unavailable', {}, error instanceof Error ? error : new Error(String(error))); });
     this.refreshing = cloud.statusWithHubProbe().then(status => {
       if (this.closed || this.options.cloud() !== cloud) return;
       // A viewer may have already consumed a local invalidation while this

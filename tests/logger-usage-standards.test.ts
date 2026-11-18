@@ -7,6 +7,10 @@ const PROJECT_ROOT = join(import.meta.dir, "..");
 const SRC_DIR = join(PROJECT_ROOT, "src");
 
 const EXCLUDED_PATTERNS = [
+  // Pure calculations and SQL fragment/read helpers have no logging side effects.
+  /sync\/(SyncScheduling|SyncQueueEvidence)\.ts$/,
+  /worker\/reasoning-budget\.ts$/,
+  /worker\/agents\/summary-content\.ts$/,
   /types\//,
   /constants\//,
   /\.d\.ts$/,

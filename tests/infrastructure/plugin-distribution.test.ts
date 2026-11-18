@@ -269,11 +269,11 @@ describe('Plugin Distribution - Qoder', () => {
       path.join(projectRoot, 'plugin/scripts/qoder-hook-launcher.cjs'),
       'utf-8',
     );
-    expect(launcher).toContain("'hook',\n    'codex'");
+    expect(launcher).toMatch(/["']hook["'],\s*["']codex["']/);
     expect(launcher.indexOf("version-check.js")).toBeLessThan(
       launcher.indexOf("bun-runner.js"),
     );
-    expect(launcher).toContain("event === 'context'");
+    expect(launcher).toMatch(/event === ["']context["']/);
   });
 
   it('gives first-session dependency setup enough time to complete', () => {
