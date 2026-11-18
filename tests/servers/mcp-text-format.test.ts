@@ -78,9 +78,9 @@ describe('purpose-specific model responses', () => {
   it('cuts long titles and excerpts without splitting an emoji', () => {
     const loneSurrogate = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
     const index = formatMcpPayload('search', { prompts: [{ id: 3, prompt_text: `${'x'.repeat(179)}😀 and the rest of the prompt` }] }).content[0].text;
-    expect(index).toContain(`#P3 — ${'x'.repeat(179)}\n`);
+    expect(index).toContain(`#3 — ${'x'.repeat(179)}\n`);
     expect(index).not.toMatch(loneSurrogate);
-    const timeline = formatMcpPayload('server-timeline', { observations: [{ id: 'e', content: `${'x'.repeat(159)}😀 and more context` }] }).content[0].text;
+    const timeline = formatMcpPayload('server-search', { observations: [{ id: 'e', content: `${'x'.repeat(159)}😀 and more context` }] }).content[0].text;
     expect(timeline).toContain(`#e — Excerpt: ${'x'.repeat(159)}…`);
     expect(timeline).not.toMatch(loneSurrogate);
   });
