@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import pg from 'pg';
-import { bootstrapServerPostgresSchema, SERVER_POSTGRES_SCHEMA_VERSION } from '../../../src/storage/postgres/index.js';
+import { bootstrapServerPostgresSchema, TEAM_ROLES_SCHEMA_VERSION } from '../../../src/storage/postgres/index.js';
 import { verifyPostgresApiKey } from '../../../src/server/middleware/postgres-auth.js';
 import { logger } from '../../../src/utils/logger.js';
 import { createIsolatedSchema, dropSchema, newApiKey, poolForSchema } from '../../sdk/pg-isolation.js';
@@ -23,7 +23,7 @@ describe('team roles migration', () => {
     pool = poolForSchema(DATABASE_URL!, schemaName);
     await bootstrapServerPostgresSchema(pool);
     await pool.query('DROP TABLE team_invites');
-    await pool.query('DELETE FROM server_beta_schema_migrations WHERE version = $1', [SERVER_POSTGRES_SCHEMA_VERSION]);
+    await pool.query('DELETE FROM server_beta_schema_migrations WHERE version = $1', [TEAM_ROLES_SCHEMA_VERSION]);
   });
 
   afterEach(async () => {
@@ -78,7 +78,7 @@ describe('team roles migration', () => {
 
     const tables = await pool.query(`SELECT to_regclass('team_invites') AS t`);
     expect(tables.rows[0].t).toBe('team_invites');
-    const version = await pool.query('SELECT 1 FROM server_beta_schema_migrations WHERE version = $1', [SERVER_POSTGRES_SCHEMA_VERSION]);
+    const version = await pool.query('SELECT 1 FROM server_beta_schema_migrations WHERE version = $1', [TEAM_ROLES_SCHEMA_VERSION]);
     expect(version.rowCount).toBe(1);
 
     expect(await members(teamA)).toEqual([['already-viewer', 'viewer'], ['system:server-cli', 'owner']]);
@@ -104,7 +104,7 @@ describe('team roles migration', () => {
     await bootstrapServerPostgresSchema(pool);
     const rows = await pool.query('SELECT count(*)::int AS n FROM team_members');
     expect(rows.rows[0].n).toBe(0);
-    const version = await pool.query('SELECT 1 FROM server_beta_schema_migrations WHERE version = $1', [SERVER_POSTGRES_SCHEMA_VERSION]);
+    const version = await pool.query('SELECT 1 FROM server_beta_schema_migrations WHERE version = $1', [TEAM_ROLES_SCHEMA_VERSION]);
     expect(version.rowCount).toBe(1);
   });
 });
