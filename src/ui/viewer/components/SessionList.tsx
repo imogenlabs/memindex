@@ -9,13 +9,14 @@ interface SessionListProps {
   sessions: SessionCatalogEntry[];
   isLoading: boolean;
   hasMore: boolean;
+  offsetCapReachedAt?: number | null;
   loadError: string | null;
   onOpen: (session: SessionRef) => void;
   onDelete: (session: SessionRef) => Promise<void>;
   onLoadMore: () => void;
 }
 
-export function SessionList({ header, sessions, isLoading, hasMore, loadError, onOpen, onDelete, onLoadMore }: SessionListProps) {
+export function SessionList({ header, sessions, isLoading, hasMore, offsetCapReachedAt, loadError, onOpen, onDelete, onLoadMore }: SessionListProps) {
   const loadMoreRef = useRef<HTMLDivElement>(null);
   const onLoadMoreRef = useRef(onLoadMore);
 
@@ -65,6 +66,11 @@ export function SessionList({ header, sessions, isLoading, hasMore, loadError, o
         )}
         {isLoading && sessions.length > 0 && (
           <div className="session-list-empty">Loading older sessions…</div>
+        )}
+        {offsetCapReachedAt && !hasMore && !isLoading && (
+          <p style={{ textAlign: 'center', color: 'var(--color-text-muted)' }}>
+            This list stops at the newest {offsetCapReachedAt.toLocaleString()} sessions. Use filters to find older sessions.
+          </p>
         )}
         {hasMore && !isLoading && !loadError && sessions.length > 0 && (
           <div ref={loadMoreRef} style={{ height: '20px', margin: '10px 0' }} />

@@ -1,3 +1,4 @@
+import { LISTING_OFFSET_CAP_MESSAGE, MAX_LISTING_OFFSET, capListingPage } from '../../../../shared/listing-offset-cap.js';
 import type { StoredSummary, StoredUserPrompt } from '../../../sync/ChromaSync.js';
 import { ChromaSyncState } from '../../../sync/ChromaSyncState.js';
 import { logChromaWriteFailure } from '../../search/errors.js';
@@ -174,21 +175,24 @@ export class DataRoutes extends BaseRouteHandler {
   }
 
   private handleGetObservations = this.wrapHandler((req: Request, res: Response): void => {
-    const { offset, limit, project, platformSource, contentSessionId } = this.parsePaginationParams(req);
-    const result = this.paginationHelper.getObservations(offset, limit, project, platformSource, contentSessionId);
-    res.json(result);
+    const page = this.parsePaginationParams(req, res);
+    if (!page) return;
+    const { offset, limit, project, platformSource, contentSessionId } = page;
+    res.json(capListingPage(this.paginationHelper.getObservations(offset, limit, project, platformSource, contentSessionId), offset, limit));
   });
 
   private handleGetSummaries = this.wrapHandler((req: Request, res: Response): void => {
-    const { offset, limit, project, platformSource, contentSessionId } = this.parsePaginationParams(req);
-    const result = this.paginationHelper.getSummaries(offset, limit, project, platformSource, contentSessionId);
-    res.json(result);
+    const page = this.parsePaginationParams(req, res);
+    if (!page) return;
+    const { offset, limit, project, platformSource, contentSessionId } = page;
+    res.json(capListingPage(this.paginationHelper.getSummaries(offset, limit, project, platformSource, contentSessionId), offset, limit));
   });
 
   private handleGetPrompts = this.wrapHandler((req: Request, res: Response): void => {
-    const { offset, limit, project, platformSource, contentSessionId } = this.parsePaginationParams(req);
-    const result = this.paginationHelper.getPrompts(offset, limit, project, platformSource, contentSessionId);
-    res.json(result);
+    const page = this.parsePaginationParams(req, res);
+    if (!page) return;
+    const { offset, limit, project, platformSource, contentSessionId } = page;
+    res.json(capListingPage(this.paginationHelper.getPrompts(offset, limit, project, platformSource, contentSessionId), offset, limit));
   });
 
   private handleGetObservationById = this.wrapHandler((req: Request, res: Response): void => {
@@ -257,6 +261,16 @@ export class DataRoutes extends BaseRouteHandler {
 
     const toolName = asString(req.query.tool_name ?? req.query.toolName);
 
+    const requestedOffset = asNumber(req.query.offset);
+    if (requestedOffset !== undefined && (!Number.isSafeInteger(requestedOffset) || requestedOffset < 0)) {
+      this.badRequest(res, 'offset must be a non-negative integer');
+      return;
+    }
+    if (requestedOffset !== undefined && requestedOffset > MAX_LISTING_OFFSET) {
+      this.badRequest(res, LISTING_OFFSET_CAP_MESSAGE);
+      return;
+    }
+
     const rows = store.queryToolUseIndex({
       project: asString(req.query.project),
       contentSessionId: asString(req.query.session ?? req.query.contentSessionId),
@@ -267,7 +281,7 @@ export class DataRoutes extends BaseRouteHandler {
       dateStart: asNumber(req.query.dateStart),
       dateEnd: asNumber(req.query.dateEnd),
       limit: asNumber(req.query.limit),
-      offset: asNumber(req.query.offset),
+      offset: requestedOffset,
       orderBy: req.query.orderBy === 'date_asc' ? 'date_asc' : 'date_desc',
     });
 
@@ -504,12 +518,18 @@ export class DataRoutes extends BaseRouteHandler {
     const project = BaseRouteHandler.firstString(req.query.project)?.trim() || undefined;
     const requestedLimit = Number(BaseRouteHandler.firstString(req.query.limit));
     const requestedOffset = Number(BaseRouteHandler.firstString(req.query.offset));
-    res.json(store.getSessionCatalog({
+    if (Number.isFinite(requestedOffset) && requestedOffset > MAX_LISTING_OFFSET) {
+      this.badRequest(res, LISTING_OFFSET_CAP_MESSAGE);
+      return;
+    }
+    const offset = Number.isFinite(requestedOffset) && requestedOffset > 0 ? requestedOffset : undefined;
+    const catalog = store.getSessionCatalog({
       project,
       platformSource: this.getOptionalPlatformSourceFromRequest(req),
       limit: Number.isFinite(requestedLimit) && requestedLimit > 0 ? requestedLimit : undefined,
-      offset: Number.isFinite(requestedOffset) && requestedOffset > 0 ? requestedOffset : undefined,
-    }));
+      offset,
+    });
+    res.json(capListingPage(catalog, offset ?? 0, catalog.sessions.length));
   });
 
   private handleDeleteSession = this.wrapHandler((req: Request, res: Response): void => {
@@ -621,10 +641,14 @@ export class DataRoutes extends BaseRouteHandler {
     res.json({ isProcessing, queueDepth, parkedSessions, abandonedStallSessions, lastSuccessfulStoreAt });
   });
 
-  private parsePaginationParams(req: Request): { offset: number; limit: number; project?: string; platformSource?: string; contentSessionId?: string } {
+  private parsePaginationParams(req: Request, res: Response): { offset: number; limit: number; project?: string; platformSource?: string; contentSessionId?: string } | null {
     const requestedOffset = parseInt(req.query.offset as string, 10) || 0;
     const requestedLimit = parseInt(req.query.limit as string, 10) || 20;
     const offset = Math.max(Number.isSafeInteger(requestedOffset) ? requestedOffset : 0, 0);
+    if (offset > MAX_LISTING_OFFSET) {
+      this.badRequest(res, LISTING_OFFSET_CAP_MESSAGE);
+      return null;
+    }
     const limit = Math.min(Math.max(requestedLimit, 1), 100);
     const project = req.query.project as string | undefined;
     const platformSource = this.getOptionalPlatformSourceFromRequest(req);

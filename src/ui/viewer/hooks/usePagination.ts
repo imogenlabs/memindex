@@ -7,6 +7,7 @@ import { sessionKey, type SessionRef } from '../utils/sessions';
 interface PaginationState {
   isLoading: boolean;
   hasMore: boolean;
+  offsetCapReachedAt: number | null;
 }
 
 type DataType = 'observations' | 'summaries' | 'prompts';
@@ -20,7 +21,8 @@ function usePaginationFor<TItem extends DataItem>(
 ) {
   const [state, setState] = useState<PaginationState>({
     isLoading: false,
-    hasMore: true
+    hasMore: true,
+    offsetCapReachedAt: null
   });
 
   const selectionKey = `${currentFilter}|${currentSession ? sessionKey(currentSession) : ''}`;
@@ -42,7 +44,7 @@ function usePaginationFor<TItem extends DataItem>(
       offsetRef.current = 0;
       lastLoadedVersionRef.current = selectionVersion;
 
-      const newState = { isLoading: false, hasMore: true };
+      const newState = { isLoading: false, hasMore: true, offsetCapReachedAt: null };
       setState(newState);
       stateRef.current = newState;
     }
@@ -77,20 +79,22 @@ function usePaginationFor<TItem extends DataItem>(
         throw new Error(`Failed to load ${dataType}: ${response.statusText}`);
       }
 
-      const data = await response.json() as { items: TItem[], hasMore: boolean };
+      const data = await response.json() as { items: TItem[], hasMore: boolean, offsetCapReached?: boolean, maxOffset?: number };
       if (isStale()) return [];
 
       const nextState = {
         ...stateRef.current,
         isLoading: false,
-        hasMore: data.hasMore
+        hasMore: data.hasMore,
+        offsetCapReachedAt: data.offsetCapReached && typeof data.maxOffset === 'number' ? data.maxOffset : null
       };
       stateRef.current = nextState;
 
       setState(prev => ({
         ...prev,
         isLoading: false,
-        hasMore: data.hasMore
+        hasMore: data.hasMore,
+        offsetCapReachedAt: data.offsetCapReached && typeof data.maxOffset === 'number' ? data.maxOffset : null
       }));
 
       offsetRef.current += UI.PAGINATION_PAGE_SIZE;
