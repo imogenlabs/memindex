@@ -109,6 +109,13 @@ export interface SettingsDefaults {
   MEMINDEX_CONTEXT_PROJECTS: string;
   MEMINDEX_WORKER_PORT: string;
   MEMINDEX_WORKER_HOST: string;
+  // Hosted server only: its note queue. The public repo dropped these with the server.
+  MEMINDEX_QUEUE_ENGINE: string;
+  MEMINDEX_REDIS_URL: string;
+  MEMINDEX_REDIS_HOST: string;
+  MEMINDEX_REDIS_PORT: string;
+  MEMINDEX_REDIS_MODE: string;
+  MEMINDEX_QUEUE_REDIS_PREFIX: string;
   MEMINDEX_WORKER_HEARTBEAT_STALE_MS: string;
   MEMINDEX_ALLOWED_ORIGINS: string;
   MEMINDEX_PUBLIC_URL: string;
@@ -281,6 +288,12 @@ export class SettingsDefaultsManager {
     MEMINDEX_CONTEXT_PROJECTS: 'current',
     MEMINDEX_WORKER_PORT: String(defaultWorkerPort()),
     MEMINDEX_WORKER_HOST: '127.0.0.1',
+    MEMINDEX_QUEUE_ENGINE: 'sqlite',
+    MEMINDEX_REDIS_URL: '',
+    MEMINDEX_REDIS_HOST: '127.0.0.1',
+    MEMINDEX_REDIS_PORT: '6379',
+    MEMINDEX_REDIS_MODE: 'external',
+    MEMINDEX_QUEUE_REDIS_PREFIX: `memindex_${process.env.MEMINDEX_WORKER_PORT ?? String(38700 + ((process.getuid?.() ?? 77) % 100))}`,
     MEMINDEX_WORKER_HEARTBEAT_STALE_MS: '120000',
     MEMINDEX_ALLOWED_ORIGINS: '',
     MEMINDEX_PUBLIC_URL: '',

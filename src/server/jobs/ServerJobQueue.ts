@@ -1,0 +1,352 @@
+import {
+  Queue,
+  QueueEvents,
+  Worker,
+  type Job,
+  type JobsOptions,
+  type Processor,
+  type QueueEventsOptions,
+  type QueueOptions,
+  type WorkerOptions
+} from 'bullmq';
+import { logger } from '../../utils/logger.js';
+import type { RedisQueueConfig } from '../queue/redis-config.js';
+
+export interface ServerJobCounts {
+  waiting: number;
+  active: number;
+  delayed: number;
+  failed: number;
+  completed: number;
+}
+
+export interface ServerJobLifecycleCounters {
+  stalled: number;
+  errored: number;
+}
+
+export interface ServerJobObservedListener {
+  onCompleted?: (jobId: string, durationMs: number, returnvalue: unknown) => void;
+  onFailed?: (jobId: string | undefined, attemptsMade: number, reason: string) => void;
+  onStalled?: (jobId: string) => void;
+  onError?: (error: unknown) => void;
+}
+
+export interface ServerJobQueueOptions<TPayload> {
+  name: string;
+  config: RedisQueueConfig;
+  concurrency?: number;
+  lockDurationMs?: number;
+  defaultJobOptions?: JobsOptions;
+  queueFactory?: (name: string, options: QueueOptions) => Pick<
+    Queue<TPayload>,
+    'add' | 'getJob' | 'getJobCounts' | 'remove' | 'close'
+  >;
+  workerFactory?: (
+    name: string,
+    processor: Processor<TPayload> | null,
+    options: WorkerOptions
+  ) => Pick<Worker<TPayload>, 'on' | 'run' | 'close'>;
+}
+
+const DEFAULT_LOCK_DURATION_MS = 5 * 60 * 1000;
+
+export class ServerJobQueue<TPayload extends object = object> {
+  readonly name: string;
+  private readonly config: RedisQueueConfig;
+  private readonly concurrency: number;
+  private readonly lockDurationMs: number;
+  private readonly defaultJobOptions: JobsOptions;
+  private readonly queueFactory?: ServerJobQueueOptions<TPayload>['queueFactory'];
+  private readonly workerFactory?: ServerJobQueueOptions<TPayload>['workerFactory'];
+  private queue: ReturnType<NonNullable<ServerJobQueueOptions<TPayload>['queueFactory']>> | Queue<TPayload> | null = null;
+  private worker: ReturnType<NonNullable<ServerJobQueueOptions<TPayload>['workerFactory']>> | Worker<TPayload> | null = null;
+  private queueEvents: QueueEvents | null = null;
+  private started = false;
+  private readonly counters: ServerJobLifecycleCounters = { stalled: 0, errored: 0 };
+  private readonly listeners: ServerJobObservedListener[] = [];
+  private readonly jobStartTimes = new Map<string, number>();
+  private readonly recentlyStalled = new Map<string, NodeJS.Timeout>();
+  private static readonly STALLED_DEDUPE_WINDOW_MS = 30_000;
+
+  constructor(options: ServerJobQueueOptions<TPayload>) {
+    this.name = options.name;
+    this.config = options.config;
+    this.concurrency = options.concurrency ?? 1;
+    this.lockDurationMs = options.lockDurationMs ?? DEFAULT_LOCK_DURATION_MS;
+    this.defaultJobOptions = options.defaultJobOptions ?? {
+      attempts: 3,
+      backoff: { type: 'exponential', delay: 5000 },
+      removeOnComplete: { age: 7 * 24 * 60 * 60, count: 1000 },
+      removeOnFail: { age: 30 * 24 * 60 * 60, count: 1000 }
+    };
+    this.queueFactory = options.queueFactory;
+    this.workerFactory = options.workerFactory;
+  }
+
+  getLockDurationMs(): number {
+    return this.lockDurationMs;
+  }
+
+  private getQueue(): NonNullable<typeof this.queue> {
+    if (this.queue) {
+      return this.queue;
+    }
+    const queueOptions: QueueOptions = {
+      connection: this.config.connection,
+      prefix: this.config.prefix,
+      defaultJobOptions: this.defaultJobOptions
+    };
+    this.queue = this.queueFactory
+      ? this.queueFactory(this.name, queueOptions)
+      : new Queue<TPayload>(this.name, queueOptions);
+    return this.queue;
+  }
+
+  private async addToQueue(jobId: string, payload: TPayload, options?: JobsOptions): Promise<void> {
+    await (this.getQueue().add as (
+      name: string,
+      data: TPayload,
+      opts?: JobsOptions
+    ) => Promise<unknown>)(this.name, payload, {
+      ...this.defaultJobOptions,
+      ...options,
+      jobId
+    });
+  }
+
+  async add(jobId: string, payload: TPayload, options?: JobsOptions): Promise<void> {
+    if (jobId.includes(':')) {
+      throw new Error(`server job ID must not contain ':' (got ${jobId})`);
+    }
+    try {
+      await this.addToQueue(jobId, payload, options);
+    } catch (error) {
+      const err = error instanceof Error ? error : new Error(String(error));
+      throw this.toRedisUnavailableError(err);
+    }
+  }
+
+  async getJob(jobId: string): Promise<Job<TPayload> | null | undefined> {
+    try {
+      return (await this.getQueue().getJob(jobId)) as Job<TPayload> | null | undefined;
+    } catch (error) {
+      const err = error instanceof Error ? error : new Error(String(error));
+      throw this.toRedisUnavailableError(err);
+    }
+  }
+
+  async remove(jobId: string): Promise<void> {
+    try {
+      await this.getQueue().remove(jobId);
+    } catch (error) {
+      const err = error instanceof Error ? error : new Error(String(error));
+      throw this.toRedisUnavailableError(err);
+    }
+  }
+
+  private async readCounts(): Promise<ServerJobCounts> {
+    const counts = await this.getQueue().getJobCounts(
+      'waiting',
+      'active',
+      'delayed',
+      'failed',
+      'completed'
+    );
+    return {
+      waiting: counts.waiting ?? 0,
+      active: counts.active ?? 0,
+      delayed: counts.delayed ?? 0,
+      failed: counts.failed ?? 0,
+      completed: counts.completed ?? 0
+    };
+  }
+
+  async getCounts(): Promise<ServerJobCounts> {
+    try {
+      return await this.readCounts();
+    } catch (error) {
+      const err = error instanceof Error ? error : new Error(String(error));
+      throw this.toRedisUnavailableError(err);
+    }
+  }
+
+  private notifyStalled(jobId: string, source: 'worker' | 'queue-events'): void {
+    if (this.recentlyStalled.has(jobId)) {
+      logger.debug?.('QUEUE', `[generation] job=${jobId} stalled (suppressed duplicate from ${source})`, {
+        queue: this.name,
+        jobId,
+        source,
+      });
+      return;
+    }
+    const timer = setTimeout(() => {
+      this.recentlyStalled.delete(jobId);
+    }, ServerJobQueue.STALLED_DEDUPE_WINDOW_MS);
+    if (typeof (timer as { unref?: () => void }).unref === 'function') {
+      (timer as { unref: () => void }).unref();
+    }
+    this.recentlyStalled.set(jobId, timer);
+    this.counters.stalled += 1;
+    logger.warn('QUEUE', `[generation] job=${jobId} stalled${source === 'queue-events' ? ' (queue-events)' : ''}`, {
+      queue: this.name,
+      jobId,
+      source,
+    });
+    for (const l of this.listeners) {
+      try { l.onStalled?.(jobId); } catch { }
+    }
+  }
+
+  private notifyQueueError(error: unknown, source: 'worker' | 'queue-events'): void {
+    this.counters.errored += 1;
+    logger.warn('QUEUE', `${this.name} ${source} error`, {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    for (const l of this.listeners) {
+      try { l.onError?.(error); } catch { }
+    }
+  }
+
+  start(processor: Processor<TPayload>): void {
+    if (this.started) {
+      throw new Error(`ServerJobQueue ${this.name} is already started`);
+    }
+    const workerOptions: WorkerOptions = {
+      connection: this.config.connection,
+      prefix: this.config.prefix,
+      autorun: false,
+      concurrency: this.concurrency,
+      lockDuration: this.lockDurationMs
+    };
+    const worker = this.workerFactory
+      ? this.workerFactory(this.name, processor, workerOptions)
+      : new Worker<TPayload>(this.name, processor, workerOptions);
+    worker.on('error', (error: unknown) => this.notifyQueueError(error, 'worker'));
+    if (typeof (worker as { on?: unknown }).on === 'function') {
+      const w = worker as Worker<TPayload>;
+      w.on('active', (job: Job<TPayload>) => {
+        if (job.id) this.jobStartTimes.set(job.id, Date.now());
+      });
+      w.on('completed', (job: Job<TPayload>, returnvalue: unknown) => {
+        const startedAt = job.id ? this.jobStartTimes.get(job.id) : undefined;
+        const durationMs = startedAt ? Date.now() - startedAt : 0;
+        if (job.id) this.jobStartTimes.delete(job.id);
+        const sourceType = (job.data as { source_type?: string } | undefined)?.source_type ?? '?';
+        logger.info('QUEUE', `[generation] job=${job.id ?? '?'} source_type=${sourceType} duration=${durationMs}ms`, {
+          queue: this.name,
+          jobId: job.id ?? null,
+          sourceType,
+          durationMs,
+        });
+        for (const l of this.listeners) {
+          try { l.onCompleted?.(job.id ?? '?', durationMs, returnvalue); } catch { }
+        }
+      });
+      w.on('failed', (job: Job<TPayload> | undefined, error: Error) => {
+        if (job?.id) this.jobStartTimes.delete(job.id);
+        const sourceType = (job?.data as { source_type?: string } | undefined)?.source_type ?? '?';
+        const attemptsMade = job?.attemptsMade ?? 0;
+        logger.warn('QUEUE', `[generation] job=${job?.id ?? '?'} source_type=${sourceType} attempts=${attemptsMade} reason=${error.message}`, {
+          queue: this.name,
+          jobId: job?.id ?? null,
+          sourceType,
+          attemptsMade,
+          reason: error.message,
+        });
+        for (const l of this.listeners) {
+          try { l.onFailed?.(job?.id, attemptsMade, error.message); } catch { }
+        }
+      });
+      w.on('progress', (job: Job<TPayload>, progress: unknown) => {
+        logger.debug?.('QUEUE', `[generation] job=${job.id ?? '?'} progress`, {
+          queue: this.name,
+          jobId: job.id ?? null,
+          progress,
+        });
+      });
+      w.on('stalled', (jobId: string) => this.notifyStalled(jobId, 'worker'));
+    }
+    worker.run();
+    this.worker = worker;
+
+    if (!this.workerFactory) {
+      try {
+        const events = new QueueEvents(this.name, {
+          connection: this.config.connection,
+          prefix: this.config.prefix,
+        } as QueueEventsOptions);
+        events.on('stalled', ({ jobId }: { jobId: string }) => this.notifyStalled(jobId, 'queue-events'));
+        events.on('error', (error: Error) => this.notifyQueueError(error, 'queue-events'));
+        this.queueEvents = events;
+      } catch (error) {
+        logger.warn('QUEUE', `${this.name} failed to start QueueEvents listener`, {
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+
+    this.started = true;
+  }
+
+  observe(listener: ServerJobObservedListener): void {
+    this.listeners.push(listener);
+  }
+
+  getLifecycleCounters(): ServerJobLifecycleCounters {
+    return { ...this.counters };
+  }
+
+  isStarted(): boolean {
+    return this.started;
+  }
+
+  async close(): Promise<void> {
+    const errors: Error[] = [];
+    if (this.queueEvents) {
+      try {
+        await this.queueEvents.close();
+      } catch (error) {
+        const err = error instanceof Error ? error : new Error(String(error));
+        logger.warn('QUEUE', `${this.name} failed to close QueueEvents`, { queue: this.name }, err);
+        errors.push(err);
+      }
+      this.queueEvents = null;
+    }
+    if (this.worker) {
+      try {
+        await this.worker.close();
+      } catch (error) {
+        const err = error instanceof Error ? error : new Error(String(error));
+        logger.warn('QUEUE', `${this.name} failed to close worker`, { queue: this.name }, err);
+        errors.push(err);
+      }
+      this.worker = null;
+      this.started = false;
+    }
+    if (this.queue) {
+      try {
+        await this.queue.close();
+      } catch (error) {
+        const err = error instanceof Error ? error : new Error(String(error));
+        logger.warn('QUEUE', `${this.name} failed to close queue`, { queue: this.name }, err);
+        errors.push(err);
+      }
+      this.queue = null;
+    }
+    for (const timer of this.recentlyStalled.values()) {
+      clearTimeout(timer);
+    }
+    this.recentlyStalled.clear();
+    if (errors.length > 0) {
+      throw errors[0];
+    }
+  }
+
+  private toRedisUnavailableError(error: unknown): Error {
+    const message = error instanceof Error ? error.message : String(error);
+    return new Error(
+      `ServerJobQueue ${this.name} requires Redis/Valkey when MEMINDEX_QUEUE_ENGINE=bullmq: ${message}`
+    );
+  }
+}

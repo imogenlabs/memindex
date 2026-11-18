@@ -6,6 +6,8 @@ import { SUMMARY_LOOKAHEAD, type BranchPanel, type ContextConfig, type Observati
 export interface ServerContextRows {
   observations: Observation[];
   summaries: SessionSummary[];
+  /** A plain sentence from the server (notes are waiting, say), to end the context with. */
+  notice?: string;
   panel?: BranchPanel | null;
 }
 
@@ -33,6 +35,7 @@ export async function fetchServerContextRows(
   }
 
   let rows: ServerRow[];
+  let notice: string | undefined;
   let counts: { onBranch: number; onProject: number } | undefined;
   try {
     const result = await runtime.client.contextObservations({
@@ -49,6 +52,8 @@ export async function fetchServerContextRows(
       ...(branch ? { branch } : {}),
     }, timeoutMs === undefined ? {} : { timeoutMs });
     rows = Array.isArray(result?.observations) ? result.observations : [];
+    const said = (result as { notice?: unknown } | null)?.notice;
+    if (typeof said === 'string' && said.trim()) notice = said.trim();
     counts = result?.branchCounts;
   } catch (error) {
     logger.warn('HOOK', '[server-fallback] session-start context unavailable from the server', {
@@ -68,6 +73,7 @@ export async function fetchServerContextRows(
     summaries: summaryRows
       .slice(0, config.sessionCount + SUMMARY_LOOKAHEAD)
       .map(row => toLocalSummaryShape(row, project, platformSource)),
+    ...(notice ? { notice } : {}),
     panel: config.branchMemory === false
       ? null
       : { branch, onBranch: counts?.onBranch ?? 0, onProject: counts?.onProject ?? observations.length, pins: [] },

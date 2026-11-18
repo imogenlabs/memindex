@@ -450,7 +450,10 @@ function renderServerContext(
   if (!read.rows) {
     return { text: healthWarningForContext(input, forHuman), stats: null };
   }
-  return renderContextFromRows(read.rows, input, forHuman, read.scope);
+  const rendered = renderContextFromRows(read.rows, input, forHuman, read.scope);
+  return read.rows.notice
+    ? { ...rendered, text: `${rendered.text}${rendered.text ? '\n\n' : ''}${read.rows.notice}` }
+    : rendered;
 }
 
 export async function generateServerContextWithStats(

@@ -60,3 +60,7 @@ WARP.md
 **/.agent/rules/
 **/.windsurf/rules/
 .claude/reports/
+
+# The hosted server bundle (npm run build:server). Built where it is deployed, never shipped in the package.
+plugin/scripts/server-service.cjs
+plugin/scripts/server-service.cjs.map
