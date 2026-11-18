@@ -8,8 +8,8 @@ const pickAgentField = (v: unknown): string | undefined =>
 const pickStringField = (v: unknown): string | undefined =>
   typeof v === 'string' ? v : undefined;
 
-const failedToolResponse = (r: Record<string, unknown>): { error: unknown; is_interrupt: boolean } | undefined =>
-  r.hook_event_name === 'PostToolUseFailure' ? { error: r.error, is_interrupt: r.is_interrupt === true } : undefined;
+const failedToolResponse = (r: Record<string, unknown>): { is_error: true; error: unknown; is_interrupt: boolean } | undefined =>
+  r.hook_event_name === 'PostToolUseFailure' ? { is_error: true, error: r.error, is_interrupt: r.is_interrupt === true } : undefined;
 
 export const normalizeSubmittedPrompt = (raw: unknown): string | null | undefined => {
   if (typeof raw !== 'object' || raw === null) return undefined;
