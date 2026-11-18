@@ -327,7 +327,8 @@ export function buildOpenRouterRequestBody(input: {
 }): Record<string, unknown> {
   const isOpenRouter = isOpenRouterApiUrl(input.apiUrl);
   const useFallbacks = isOpenRouter && input.fallbackModels.length > 0;
-  const forceOff = input.forceReasoningOff === true;
+  const answerOnly = isOpenRouter && input.label?.kind === 'field_compression';
+  const forceOff = input.forceReasoningOff === true || answerOnly;
   const effort = forceOff ? undefined : input.reasoningEffort;
   const typedReasoning = isOpenRouter && effort !== undefined;
   const extraDecidesReasoning = REASONING_FIELDS.some(field => input.extraBody && field in input.extraBody);
@@ -347,6 +348,7 @@ export function buildOpenRouterRequestBody(input: {
       ? { reasoning: reasoningControl(effort) }
       : {}),
     ...reasoningOff,
+    ...(answerOnly ? { response_format: { type: 'text' } } : {}),
     ...(isOpenRouter ? { usage: { include: true } } : {}),
     ...(input.label && isOpenRouter ? openRouterRequestLabels(input.label) : {}),
   }, typedReasoning ? withoutReasoning(extraBody) : extraBody);
