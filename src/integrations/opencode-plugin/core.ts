@@ -79,6 +79,7 @@ async function postToWorker(fetchImpl: typeof fetch, path: string, payload: stri
     if (!response.ok) {
       console.warn(`[memindex] Worker POST ${path} returned ${response.status}`);
     }
+    await response.body?.cancel();
     return false;
   } catch (error: unknown) {
     if (isConnectionRefusedError(error)) return true;
@@ -109,6 +110,7 @@ async function workerGetText(path: string): Promise<string | null> {
     const response = await fetch(url, { ...init, signal: AbortSignal.timeout(WORKER_REQUEST_TIMEOUT_MS) });
     if (!response.ok) {
       console.warn(`[memindex] Worker GET ${path} returned ${response.status}`);
+      await response.body?.cancel();
       return null;
     }
     return await response.text();
