@@ -263,8 +263,11 @@ export function mergeGooseYamlConfig(configPath: string, mcpServerPath: string):
       writeFileAtomic(configPath, yamlContent);
       console.log(`  Added memindex to existing mcpServers in: ${configPath}`);
     } else {
-      const mcpBlock = '\n' + buildGooseMemIndexEntryYaml(mcpServerPath, true) + '\n';
-      yamlContent = yamlContent.trimEnd() + '\n' + mcpBlock;
+      const lines = yamlContent.trimEnd() ? yamlContent.trimEnd().split('\n') : [];
+      const documentEnd = lines.findIndex(line => /^\.\.\.(?:\s|$)/.test(line));
+      lines.splice(documentEnd === -1 ? lines.length : documentEnd, 0,
+        ...buildGooseMemIndexEntryYaml(mcpServerPath, true).split('\n'));
+      yamlContent = lines.join('\n') + '\n';
       writeFileAtomic(configPath, yamlContent);
       console.log(`  Appended mcpServers section to: ${configPath}`);
     }
