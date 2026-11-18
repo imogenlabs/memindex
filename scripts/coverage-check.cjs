@@ -58,7 +58,8 @@ function walk(root, rel) {
   const abs = path.join(root, rel);
   if (!fs.existsSync(abs)) return out;
   for (const entry of fs.readdirSync(abs, { withFileTypes: true })) {
-    if (entry.name === 'node_modules' || entry.name.startsWith('.')) continue;
+    // src/vendor holds unmodified third-party copies (json5), measured upstream like node_modules.
+    if (entry.name === 'node_modules' || rel === 'src' && entry.name === 'vendor' || entry.name.startsWith('.')) continue;
     const child = path.posix.join(rel, entry.name);
     if (entry.isDirectory()) out.push(...walk(root, child));
     else if (isSource(child)) out.push(child);
