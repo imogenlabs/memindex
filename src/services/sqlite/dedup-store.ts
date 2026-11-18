@@ -1,7 +1,8 @@
 import { createHash } from 'crypto';
 import { encodeHashTuple } from '../../shared/hash-tuple.js';
 import type { Database } from 'bun:sqlite';
-import { exactTitleIdentity, tokenizeWs } from '../dedup/normalize.js';
+import { streamRows } from './stream-rows.js';
+import { exactTitleIdentity, exactTitleMatch, tokenizeWs } from '../dedup/normalize.js';
 import { buildIdfFn, idf } from '../dedup/idf.js';
 import { classifyPair, type ClassifyThresholds } from '../dedup/nearDuplicate.js';
 import { logger } from '../../utils/logger.js';
@@ -42,16 +43,17 @@ export function findTier0Canonical(
   title?: string | null
 ): { id: number; occurrence_count: number; created_at_epoch: number } | null {
   if (normKey === null) return null;
-  const identity = title === undefined ? undefined : exactTitleIdentity(title);
-  const rows = db.prepare(
+  const statement = db.prepare(
     'SELECT id, occurrence_count, created_at_epoch, title FROM observations ' +
     'WHERE project = ? AND title_norm_key = ? ORDER BY created_at_epoch ASC, id ASC'
-  ).iterate(project, normKey) as Iterable<{ id: number; occurrence_count: number; created_at_epoch: number; title: string | null }>;
-  // Older keys discarded identifier punctuation. Validate before merging those rows.
-  for (const row of rows) {
-    if (identity === undefined || exactTitleIdentity(row.title) === identity) return row;
-  }
-  return null;
+  );
+  try {
+    for (const value of streamRows(statement, project, normKey)) {
+      const row = value as { id: number; occurrence_count: number; created_at_epoch: number; title: string | null };
+      if (title === undefined || exactTitleMatch(title, row.title)) return row;
+    }
+    return null;
+  } finally { statement.finalize(); }
 }
 
 export function bumpTokenDf(db: Database, project: string, title: string | null | undefined): void {
