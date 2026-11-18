@@ -23,6 +23,7 @@ import { isTreeSitterCliAvailable } from '../services/smart-file-read/tree-sitte
 import { resolveWithinWorkspace } from '../services/smart-file-read/workspace-path.js';
 import { readSourceFile } from '../services/smart-file-read/read-source.js';
 import { existsSync } from 'node:fs';
+import { marketplaceDirectoryCandidates } from '../shared/known-marketplace-location.js';
 import { dirname, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -1258,10 +1259,9 @@ process.on('SIGINT', cleanup);
 
 function detectMissingMarketplaceMarker(): void {
   const home = homedir();
-  const marketplaceCandidates = [
-    resolve(home, '.claude', 'plugins', 'marketplaces', 'memindex'),
-    resolve(home, '.config', 'claude', 'plugins', 'marketplaces', 'memindex'),
-  ];
+  // Includes the installLocation Claude Code records for a marketplace added
+  // from a local folder (`/plugin marketplace add <path>`).
+  const marketplaceCandidates = marketplaceDirectoryCandidates(home);
   const present = marketplaceCandidates.some(p => p && existsSync(p));
   const cacheCandidates = [
     resolve(home, '.claude', 'plugins','cache','memindex','memindex'),
@@ -1273,7 +1273,7 @@ function detectMissingMarketplaceMarker(): void {
   if (!present && cachePresent) {
     logger.error(
       'SYSTEM',
-      'memindex MCP started but no marketplace directory was found at ~/.claude/plugins/marketplaces/memindex or the XDG equivalent. The IDE plugin loader needs that directory to fire memindex hooks (SessionStart, PostToolUse, Stop, etc.). Without it, MCP search will work but no new memories will be captured. To self-heal, run: node ~/.claude/plugins/cache/memindex/memindex/*/scripts/smart-install.js (or reinstall the plugin from the marketplace).',
+      'memindex MCP started but no marketplace directory was found at ~/.claude/plugins/marketplaces/memindex, the XDG equivalent, or the memindex installLocation in known_marketplaces.json. The IDE plugin loader needs that directory to fire memindex hooks (SessionStart, PostToolUse, Stop, etc.). Without it, MCP search will work but no new memories will be captured. To self-heal, reinstall the plugin from the marketplace (/plugin marketplace add memindex/memindex, then /plugin install memindex@memindex).',
       { marketplaceCandidates, cacheRoot }
     );
   }
