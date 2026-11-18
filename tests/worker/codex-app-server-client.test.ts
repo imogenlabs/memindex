@@ -1,6 +1,7 @@
+import { removeTree } from '../../src/shared/safe-remove.js';
 import { describe, expect, it, spyOn } from 'bun:test';
 import { getSupervisor } from '../../src/supervisor/index.js';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -25,6 +26,7 @@ interface FakeCodex {
 }
 
 interface FakeCodexOptions {
+  networkUrl?: string;
   instructionSources?: string[];
   mode?: 'normal' | 'terminal-response' | 'slow-first-turn' | 'reject-first-init' | 'usage-limit' | 'retried-error'
     | 'empty-first-turn' | 'empty-always' | 'missing-message' | 'slow-exit';
@@ -45,6 +47,7 @@ function createFakeCodex(options: FakeCodexOptions = {}): FakeCodex {
     `const trace = ${JSON.stringify(trace)};`,
     `const instructionSources = ${JSON.stringify(instructionSources)};`,
     `const mode = ${JSON.stringify(mode)};`,
+    `const networkUrl = ${JSON.stringify(options.networkUrl)};`,
     "const rejectInit = mode === 'reject-first-init' && !existsSync(trace);",
     "const record = value => appendFileSync(trace, JSON.stringify(value) + '\\n');",
     "record({ method: 'process/start', args: process.argv.slice(2), codexHome: process.env.CODEX_HOME, pid: process.pid });",
@@ -61,7 +64,18 @@ function createFakeCodex(options: FakeCodexOptions = {}): FakeCodex {
     '    const message = JSON.parse(line);',
     '    record(message);',
     "    if (message.method === 'initialized') continue;",
-    "    if (message.method === 'initialize') send(rejectInit ? { id: message.id, error: { code: -32600, message: 'initialize rejected' } } : { id: message.id, result: { userAgent: 'fake-codex' } });",
+    "    if (message.method === 'initialize') {",
+    "      void (async () => {",
+    "        if (networkUrl) {",
+    "          try {",
+    "            const response = await fetch(networkUrl, { signal: AbortSignal.timeout(3000) });",
+    "            record({ method: 'network/check', body: await response.text(), apiKeyPresent: !!process.env.OPENAI_API_KEY });",
+    "            if (!response.ok) throw new Error('owned network request failed');",
+    "          } catch (error) { send({ id: message.id, error: { code: -32603, message: String(error) } }); return; }",
+    "        }",
+    "        send(rejectInit ? { id: message.id, error: { code: -32600, message: 'initialize rejected' } } : { id: message.id, result: { userAgent: 'fake-codex' } });",
+    "      })();",
+    "    }",
     "    else if (message.method === 'config/read') send({ id: message.id, result: { config: { mcp_servers: { inherited: { command: 'false' } } }, layers: [] } });",
     "    else if (message.method === 'thread/start') {",
     "      const mode = statSync(message.params.cwd).mode & 0o777;",
@@ -127,7 +141,7 @@ itPosix('leaves model and effort selection to Codex when no override is configur
     }
   } finally {
     await client.close();
-    rmSync(fake.root, { recursive: true, force: true });
+    removeTree(fake.root, tmpdir());
   }
 });
 
@@ -141,7 +155,7 @@ it('rejects API-key login before launching a model process', async () => {
     expect(readTrace(fake.trace)).toHaveLength(0);
   } finally {
     await client.close();
-    rmSync(fake.root, { recursive: true, force: true });
+    removeTree(fake.root, tmpdir());
   }
 });
 
@@ -156,7 +170,7 @@ itPosix('keeps usage-limit details from app-server error notifications', async (
     expect(error).toHaveProperty('codexErrorInfo', 'usageLimitExceeded');
   } finally {
     await client.close();
-    rmSync(fake.root, { recursive: true, force: true });
+    removeTree(fake.root, tmpdir());
   }
 });
 
@@ -169,7 +183,7 @@ itPosix('waits for the final turn state when Codex retries an error itself', asy
     expect(result.content).toContain('<title>Turn 1</title>');
   } finally {
     await client.close();
-    rmSync(fake.root, { recursive: true, force: true });
+    removeTree(fake.root, tmpdir());
   }
 });
 
@@ -191,7 +205,7 @@ itPosix('passes an empty structured reply on in one turn and logs counts, never 
   } finally {
     warn.mockRestore();
     await client.close();
-    rmSync(fake.root, { recursive: true, force: true });
+    removeTree(fake.root, tmpdir());
   }
 });
 
@@ -209,7 +223,7 @@ itPosix('passes a turn without an agent message on as an empty reply, without a 
     expect(readTrace(fake.trace).filter(entry => entry.method === 'turn/start')).toHaveLength(1);
   } finally {
     await client.close();
-    rmSync(fake.root, { recursive: true, force: true });
+    removeTree(fake.root, tmpdir());
   }
 });
 
@@ -223,7 +237,7 @@ itPosix('describes a completed turn without an agent message', async () => {
     expect(error).toHaveProperty('code', CODEX_NO_AGENT_MESSAGE_CODE);
   } finally {
     await client.close();
-    rmSync(fake.root, { recursive: true, force: true });
+    removeTree(fake.root, tmpdir());
   }
 });
 
@@ -256,18 +270,62 @@ describe('CodexAppServerClient configuration', () => {
     expect(config['skills.include_instructions']).toBe(false);
   });
 
-  it('passes only the OS and Codex paths needed for ChatGPT login', () => {
+  it('passes OS paths and proxy routing while excluding unrelated credentials', () => {
+    const proxy = Object.fromEntries(['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'http_proxy', 'https_proxy', 'all_proxy'].map(key => [key, 'http://owned-proxy:3128']));
+    Object.assign(proxy, { NO_PROXY: 'localhost', no_proxy: '127.0.0.1' });
     const env = buildCodexAppServerEnv({
+      ...proxy,
       PATH: '/usr/bin', HOME: '/home/tester', CODEX_HOME: '/home/tester/.codex', LANG: 'C.UTF-8',
       OPENROUTER_API_KEY: 'secret', OPENAI_API_KEY: 'secret', ANTHROPIC_API_KEY: 'secret',
       SSH_AUTH_SOCK: '/tmp/agent.sock', CUSTOM_TOKEN: 'secret',
     }, '/tmp/memindex-private-codex');
 
-    expect(env).toEqual({ PATH: '/usr/bin', HOME: '/home/tester', CODEX_HOME: '/tmp/memindex-private-codex', LANG: 'C.UTF-8' });
+    expect(env).toEqual({ ...proxy, PATH: '/usr/bin', HOME: '/home/tester', CODEX_HOME: '/tmp/memindex-private-codex', LANG: 'C.UTF-8' });
   });
 });
 
 describe('CodexAppServerClient transport', () => {
+  for (const casing of ['upper', 'lower']) {
+    for (const bypass of [false, true]) {
+      itPosix(`retains ${casing}-case proxy routing in the real child (bypass=${bypass})`, async () => {
+        const received: string[] = [];
+        const origin = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response('direct') });
+        const originUrl = new URL('/owned-bootstrap', origin.url).href;
+        if (!bypass) await origin.stop(true); // This endpoint is reachable only through the owned proxy.
+        const proxy = Bun.serve({ hostname: '127.0.0.1', port: 0,
+          fetch: request => { received.push(request.url); return new Response('proxied'); },
+        });
+        const keys = ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'all_proxy', 'no_proxy', 'OPENAI_API_KEY'];
+        const previous = Object.fromEntries(keys.map(key => [key, process.env[key]]));
+        const fake = createFakeCodex({ networkUrl: originUrl });
+        const client = new CodexAppServerClient({ nativeCodexHome: fake.authHome });
+        try {
+          for (const key of keys) delete process.env[key];
+          process.env[casing === 'upper' ? 'HTTP_PROXY' : 'http_proxy'] = proxy.url.href;
+          if (bypass) process.env[casing === 'upper' ? 'NO_PROXY' : 'no_proxy'] = '127.0.0.1';
+          process.env.OPENAI_API_KEY = 'owned-key-must-not-reach-child';
+          const result = await client.runTurn({ codexPath: fake.executable, model: '', reasoningEffort: null,
+            prompt: 'Summarize the supplied text.', timeoutMs: 5000 });
+          expect(result.content).toContain('Captured.');
+          expect(readTrace(fake.trace).find(entry => entry.method === 'network/check')).toEqual({
+            method: 'network/check', body: bypass ? 'direct' : 'proxied', apiKeyPresent: false,
+          });
+          expect(received).toEqual(bypass ? [] : [originUrl]);
+          expect(readTrace(fake.trace).filter(entry => entry.method === 'turn/start')).toHaveLength(1);
+        } finally {
+          await client.close();
+          for (const key of keys) {
+            if (previous[key] === undefined) delete process.env[key]; else process.env[key] = previous[key];
+          }
+          await proxy.stop(true);
+          if (bypass) await origin.stop(true);
+          removeTree(fake.root, tmpdir());
+        }
+      });
+    }
+  }
+
+
   itPosix('reaps a rejected handshake and initializes a fresh supervised child', async () => {
     const fake = createFakeCodex({ mode: 'reject-first-init' });
     const client = new CodexAppServerClient({ nativeCodexHome: fake.authHome });
@@ -301,7 +359,7 @@ describe('CodexAppServerClient transport', () => {
       await client.close();
       register.mockRestore();
       unregister.mockRestore();
-      rmSync(fake.root, { recursive: true, force: true });
+      removeTree(fake.root, tmpdir());
     }
   });
 
@@ -320,7 +378,7 @@ describe('CodexAppServerClient transport', () => {
     } finally {
       guard.mockRestore();
       await client.close();
-      rmSync(fake.root, { recursive: true, force: true });
+      removeTree(fake.root, tmpdir());
     }
   });
 
@@ -359,7 +417,7 @@ describe('CodexAppServerClient transport', () => {
       expect(turnStart.params.outputSchema.required).toEqual(['content']);
     } finally {
       await client.close();
-      rmSync(fake.root, { recursive: true, force: true });
+      removeTree(fake.root, tmpdir());
     }
   });
 
@@ -378,7 +436,7 @@ describe('CodexAppServerClient transport', () => {
       expect(error?.code).toBe(CODEX_ISOLATION_UNATTESTED_CODE);
     } finally {
       await client.close();
-      rmSync(fake.root, { recursive: true, force: true });
+      removeTree(fake.root, tmpdir());
     }
   });
 
@@ -396,7 +454,7 @@ describe('CodexAppServerClient transport', () => {
       expect(result.content).toContain('<title>Turn 1</title>');
     } finally {
       await client.close();
-      rmSync(fake.root, { recursive: true, force: true });
+      removeTree(fake.root, tmpdir());
     }
   });
 
@@ -422,7 +480,7 @@ describe('CodexAppServerClient transport', () => {
       expect(readTrace(fake.trace).filter(entry => entry.method === 'process/start')).toHaveLength(1);
     } finally {
       await client.close();
-      rmSync(fake.root, { recursive: true, force: true });
+      removeTree(fake.root, tmpdir());
     }
   });
 
@@ -444,7 +502,7 @@ describe('CodexAppServerClient transport', () => {
       expect(readTrace(fake.trace).filter(entry => entry.method === 'turn/start')).toHaveLength(1);
     } finally {
       await client.close();
-      rmSync(fake.root, { recursive: true, force: true });
+      removeTree(fake.root, tmpdir());
     }
   });
 
@@ -467,7 +525,7 @@ describe('CodexAppServerClient transport', () => {
       expect(readTrace(fake.trace).filter(entry => entry.method === 'process/start')).toHaveLength(2);
     } finally {
       await client.close();
-      rmSync(fake.root, { recursive: true, force: true });
+      removeTree(fake.root, tmpdir());
     }
   });
 
@@ -486,7 +544,7 @@ describe('CodexAppServerClient transport', () => {
     } finally {
       await teardown;
       await client.close();
-      rmSync(fake.root, { recursive: true, force: true });
+      removeTree(fake.root, tmpdir());
     }
   });
 
@@ -510,7 +568,7 @@ describe('CodexAppServerClient transport', () => {
     } finally {
       await teardown;
       await client.close();
-      rmSync(fake.root, { recursive: true, force: true });
+      removeTree(fake.root, tmpdir());
     }
   });
 
@@ -531,7 +589,7 @@ describe('CodexAppServerClient transport', () => {
       expect(() => process.kill(pid, 0)).toThrow();
     } finally {
       await client.close();
-      rmSync(fake.root, { recursive: true, force: true });
+      removeTree(fake.root, tmpdir());
     }
   });
 
@@ -566,7 +624,7 @@ describe('CodexAppServerClient transport', () => {
       expect(readTrace(fake.trace).filter(entry => entry.method === 'process/start')).toHaveLength(2);
     } finally {
       await client.close();
-      rmSync(fake.root, { recursive: true, force: true });
+      removeTree(fake.root, tmpdir());
     }
   }, 15_000);
 
@@ -598,7 +656,7 @@ describe('CodexAppServerClient transport', () => {
       expect(readTrace(fake.trace).filter(entry => entry.method === 'process/start')).toHaveLength(1);
     } finally {
       await client.close();
-      rmSync(fake.root, { recursive: true, force: true });
+      removeTree(fake.root, tmpdir());
     }
   });
 });
