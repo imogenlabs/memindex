@@ -358,6 +358,18 @@ function awsSecretKeyMarkerForKeyedValue(key: string, value: string, config: Red
   return "<redacted type='aws_secret_key'/>";
 }
 
+const GENERIC_PASSWORD_KEY = /(?:password|passwd)$|\w_pwd$/i;
+const GENERIC_TOKEN_KEY = /(?:^|_)(?:secret|token|api_key)$/i;
+const WHOLE_GENERIC_VALUE = new RegExp(`^${GENERIC_VALUE_CLASS}{8,}$`);
+
+function genericMarkerForKeyedValue(key: string, value: string, config: RedactionConfig): string | null {
+  const name = GENERIC_PASSWORD_KEY.test(key) ? 'generic_password'
+    : GENERIC_TOKEN_KEY.test(key) ? 'generic_token' : null;
+  if (!name || config.disabledBuiltinPatterns?.includes(name)) return null;
+  if (!WHOLE_GENERIC_VALUE.test(value) || !/[A-Za-z]/.test(value)) return null;
+  return `<redacted type='${name}'/>`;
+}
+
 export function redactJsonStrings<T>(value: T, config: RedactionConfig = getRedactionConfig()): T {
   if (!config.enabled) return value;
   const walk = (node: unknown, key?: string): unknown => {
@@ -368,6 +380,7 @@ export function redactJsonStrings<T>(value: T, config: RedactionConfig = getReda
       if (key === undefined || Object.keys(result.counts).length > 0) return result.redacted;
       return awsSessionTokenMarkerForKeyedValue(key, node, config)
         ?? awsSecretKeyMarkerForKeyedValue(key, node, config)
+        ?? genericMarkerForKeyedValue(key, node, config)
         ?? result.redacted;
     }
     if (Array.isArray(node)) return node.map(child => walk(child, key));

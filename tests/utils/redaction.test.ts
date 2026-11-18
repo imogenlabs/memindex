@@ -390,6 +390,18 @@ describe('redactSensitive generic built-in patterns', () => {
     expect(r2.counts).toEqual({});
   });
 
+  it('pairs the same password key spellings as the text pattern (structured events)', () => {
+    const event = { env: { MYSQL_PWD: 'Hunter22Example', PGPASSWORD: 'Sup3rSecretValue' }, dbPassword: 'Hunter22Example', PWD: '/home/user/project' };
+    const result = redactJsonStrings(event, cfg) as typeof event;
+    expect(result.env.MYSQL_PWD).toBe("<redacted type='generic_password'/>");
+    expect(result.env.PGPASSWORD).toBe("<redacted type='generic_password'/>");
+    expect(result.dbPassword).toBe("<redacted type='generic_password'/>");
+    expect(result.PWD).toBe('/home/user/project');
+    for (const [key, value] of [['MYSQL_PWD', 'Hunter22Example'], ['PGPASSWORD', 'Sup3rSecretValue'], ['dbPassword', 'Hunter22Example']]) {
+      expect(redactSensitive(`${key}=${value}`, cfg).counts.generic_password).toBe(1);
+    }
+  });
+
   it('redacts generic credentials flowing through redactJsonStrings', () => {
     const payload = { tool_input: { command: 'echo password=Hunter22Example' } };
     const result = redactJsonStrings(payload, { enabled: true });
