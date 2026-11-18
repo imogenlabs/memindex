@@ -16,7 +16,14 @@ export function getObservationsByFilePath(
     : 15;
 
   const candidatePaths = Array.from(
-    new Set((Array.isArray(filePath) ? filePath : [filePath]).filter(p => typeof p === 'string' && p.length > 0))
+    new Set((Array.isArray(filePath) ? filePath : [filePath])
+      .filter(p => typeof p === 'string' && p.length > 0)
+      .flatMap(p => {
+        const forward = p.replaceAll('\\', '/').replace(/^(\.\/)+/, '');
+        const forms = [p, forward];
+        if (forward && !/^(\/|[A-Za-z]:|~\/)/.test(forward)) forms.push(`./${forward}`);
+        return forms.flatMap(form => [form, form.replaceAll('/', '\\')]);
+      }))
   );
   if (candidatePaths.length === 0) {
     logger.debug('DB', 'Skipping observation file lookup with no candidate paths');
