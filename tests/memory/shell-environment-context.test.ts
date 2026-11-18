@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { removeTree } from '../../src/shared/safe-remove.js';
+import { identityProofFor } from '../helpers/worker-identity.js';
 import express from 'express';
 import { SessionStore } from '../../src/services/sqlite/SessionStore.js';
 import { SessionSearch } from '../../src/services/sqlite/SessionSearch.js';
@@ -17,6 +19,7 @@ const adapterPath = join(repo, 'src/cli/adapters/codex.ts');
 const workerEntry = process.env.CMEM_SHELL_HOOK_BUNDLE || join(repo, 'src/services/worker-service.ts');
 const project = 'shell-environment-fixture';
 const title = 'Feedback timeout preference';
+const narrative = 'Saved context for inherited environment paths';
 let root: string;
 let notes: string;
 let file: string;
@@ -39,14 +42,19 @@ beforeEach(async () => {
   const store = new SessionStore(db);
   const session = store.getOrCreateManualSession(project, 'codex');
   observationId = store.storeObservation(session, project, {
-    type: 'decision', title, subtitle: null, narrative: 'PRIVATE_FULL_RECORD',
+    type: 'decision', title, subtitle: null, narrative,
     facts: [], concepts: [], files_read: [file], files_modified: [],
   }, 1).id;
   const manager = new SearchManager(new SessionSearch(db), store, null, new FormattingService(), new TimelineService());
   const app = express();
   lookups = [];
+  app.use(express.json());
+  app.get('/api/health', (req, res) => res.json({
+    status: 'ok', dataDir: join(root, 'data'),
+    ...identityProofFor(new URL(req.originalUrl, 'http://127.0.0.1'), join(root, 'data')),
+  }));
   app.get('/api/ready', (_req, res) => res.type('text/event-stream').send('event: phase\ndata: {"phase":"ready"}\n\n'));
-  app.use('/api/search', (req, _res, next) => { lookups.push({ ...req.query }); next(); });
+  app.use('/api/mem-search', (req, _res, next) => { lookups.push({ ...req.body }); next(); });
   new SearchRoutes(manager).setupRoutes(app);
   server = app.listen(0, '127.0.0.1');
   await new Promise<void>(resolve => server.once('listening', resolve));
@@ -57,7 +65,8 @@ beforeEach(async () => {
     CMEM_NOTE_PATTERN: 'timeout',
     MEMINDEX_DATA_DIR: join(root, 'data'),
     CLAUDE_CONFIG_DIR: join(root, 'native-config'),
-    MEMINDEX_WORKER_URL: `http://127.0.0.1:${port}`,
+    MEMINDEX_WORKER_HOST: '127.0.0.1',
+    MEMINDEX_WORKER_PORT: String(port),
     MEMINDEX_WORKER_AUTOSTART: 'false',
     MEMINDEX_RUNTIME: 'worker',
     MEMINDEX_TELEMETRY: '0',
@@ -71,7 +80,7 @@ beforeEach(async () => {
 afterEach(async () => {
   if (server) await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
   db?.close();
-  if (root) rmSync(root, { recursive: true, force: true });
+  if (root) removeTree(root, tmpdir());
 });
 
 function rawInput(command: string | string[]) {
@@ -105,15 +114,15 @@ describe.skipIf(process.platform === 'win32')('inherited shell environment reach
   it.each([
     ['cat "$CMEM_NOTES_DIR/feedback.md"', 'feedback'],
     ['grep "$CMEM_NOTE_PATTERN" "${CMEM_NOTES_DIR}/feedback.md"', 'timeout'],
-  ])('retrieves saved index rows for %s', async (command, query) => {
+  ])('retrieves saved context for %s', async (command, query) => {
     expect(execFileSync('sh', ['-c', command], { cwd: root, env: environment, encoding: 'utf8' })).toBe('timeout preference\n');
     const output = await child([workerEntry, 'hook', 'codex', 'file-context'], JSON.stringify(rawInput(command)));
     expect(lookups).toHaveLength(1);
-    expect(lookups[0]).toMatchObject({ query, project, platformSource: 'codex', type: 'observations', format: 'json' });
+    expect(lookups[0]).toMatchObject({ query, project, projects: [project], searchScope: JSON.stringify([project]), platformSource: 'codex', mode: 'auto', limit: 8 });
     const context = output.hookSpecificOutput?.additionalContext;
     expect(context).toContain(title);
     expect(context).toContain(String(observationId));
-    expect(context).not.toContain('PRIVATE_FULL_RECORD');
+    expect(context).toContain(narrative);
   });
 
   it('keeps single quotes, escaped dollars and direct argv operands literal', async () => {
