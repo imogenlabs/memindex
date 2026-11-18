@@ -965,13 +965,14 @@ function buildSymbols(matches: RawMatch[], lines: string[], language: string): {
     }
 
     const comment = language === "markdown" ? undefined : findCommentAbove(lines, startRow);
-    const docstring = pythonDocstrings.get(`${startRow}:${kindCapture.startCol}`);
+    const capturedDocstring = pythonDocstrings.get(`${startRow}:${kindCapture.startCol}`)?.replace(/^[rRuU]/, "");
+    const docstring = capturedDocstring && docCommentSummary(capturedDocstring) ? capturedDocstring : undefined;
 
     const sym: CodeSymbol = {
       name,
       kind,
       signature,
-      jsdoc: comment || docstring,
+      jsdoc: [docstring, comment].filter(Boolean).join("\n") || undefined,
       lineStart: decoratedRanges.get(`${startRow}:${kindCapture.startCol}`)?.startRow ?? startRow,
       lineEnd: endRow,
       exported: isExported(nameCapture?.text || name, kindCapture, exportRanges, lines, language),
