@@ -97,7 +97,18 @@ export class WorkerClient {
         const detail = await response.text()
         throw new Api.MemError(`Worker HTTP ${response.status}: ${detail.substring(0, 500)}`, 'MEM_PROVIDER_ERROR')
       }
-      return plain ? await response.text() : await response.json()
+      if (plain) return await response.text()
+      const result: unknown = await response.json()
+      const envelope = recordOf(result)
+      if (envelope.isError === true) {
+        const blocks = Array.isArray(envelope.content) ? envelope.content : []
+        const message = blocks.flatMap(block => {
+          const item = recordOf(block)
+          return item.type === 'text' && typeof item.text === 'string' ? [item.text] : []
+        }).join('\n')
+        throw new Api.MemError(message.slice(0, 500) || 'memory worker returned an error', 'MEM_PROVIDER_ERROR')
+      }
+      return result
     } catch (failure) {
       if (expired) throw new Api.MemError(`Memory operation exceeded ${this.settings.timeoutMs} ms.`, 'MEM_TIMEOUT')
       if (cancellation?.aborted) throw new Api.MemError('Memory operation cancelled.', 'MEM_ABORTED')

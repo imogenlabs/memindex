@@ -499,20 +499,37 @@ export function buildDetachedWorkerDaemonSpawn(
   };
 }
 
+let lastWorkerDaemonLaunchError: string | undefined;
+
+export function getLastWorkerDaemonLaunchError(): string | undefined {
+  return lastWorkerDaemonLaunchError;
+}
+
 export function spawnDetachedWorkerDaemon(
   runtimePath: string,
   scriptPath: string,
   env: NodeJS.ProcessEnv,
   platform: NodeJS.Platform = process.platform
 ): number | undefined {
+  lastWorkerDaemonLaunchError = undefined;
   const { command, args, options } = buildDetachedWorkerDaemonSpawn(runtimePath, scriptPath, env, platform);
-  const child = spawnHidden(command, args, options);
+  let child: ReturnType<typeof spawnHidden>;
+  try {
+    child = spawnHidden(command, args, options);
+  } catch (error) {
+    const err = error instanceof Error ? error : new Error(String(error));
+    lastWorkerDaemonLaunchError = `${command} could not launch the worker: ${err.message}`;
+    logger.error('SYSTEM', 'Failed to spawn worker daemon', { runtimePath, execPath: command }, err);
+    return undefined;
+  }
 
   child.on('error', (error: Error) => {
+    lastWorkerDaemonLaunchError = `${command} could not launch the worker: ${error.message}`;
     logger.error('SYSTEM', BUN_NOT_FOUND_MESSAGE, { runtimePath, execPath: command }, error);
   });
 
   if (child.pid === undefined) {
+    lastWorkerDaemonLaunchError = `could not launch ${command}`;
     return undefined;
   }
 
@@ -525,6 +542,7 @@ export function spawnDaemon(
   port: number,
   extraEnv: Record<string, string> = {}
 ): number | undefined {
+  lastWorkerDaemonLaunchError = undefined;
   getSupervisor().assertCanSpawn('worker daemon');
 
   const env = sanitizeEnv({
@@ -536,6 +554,7 @@ export function spawnDaemon(
   const runtimePath = resolveWorkerRuntimePath();
   if (!runtimePath) {
     logger.error('SYSTEM', BUN_NOT_FOUND_MESSAGE);
+    lastWorkerDaemonLaunchError = BUN_NOT_FOUND_MESSAGE;
     return undefined;
   }
 

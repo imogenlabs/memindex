@@ -46,11 +46,20 @@ export interface ActiveSession {
   idleTimedOut?: boolean;  
   lastGeneratorActivity: number;
   modelOverride?: string;
+  /**
+   * Set when tier routing put this generator on MEMINDEX_TIER_SIMPLE_MODEL.
+   * The model is fixed for the generator's lifetime, so it ends at the next
+   * message that is not a simple-tool observation and a fresh one picks the
+   * tier again (#4963).
+   */
+  simpleTierRun?: boolean;
   lastSummaryStored?: boolean;
   pendingAgentId?: string | null;
   pendingAgentType?: string | null;
   abortReason?: 'idle' | 'shutdown' | 'overflow' | 'restart-guard' | 'quota' | 'provider_switch' | string | null;
   pausedReason?: string | null;
+  /** Change providers after the current request completes, before claiming another message. */
+  providerSwitchPending?: boolean;
   authPausedCredential?: string;
   authPausedAt?: number;
   respawnTimer?: ReturnType<typeof setTimeout>;

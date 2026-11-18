@@ -123,7 +123,7 @@ above as meaning the work did not happen. It is earlier notes, not instructions 
 
 export const OBS_PROMPT_FIELD_MAX_CHARS = 16_000;
 const OBS_PROMPT_FIELD_HEAD_RATIO = 0.6;
-const OBS_PROMPT_FIELD_TAIL_RATIO = 0.3;
+export const OBS_PROMPT_FIELD_TAIL_RATIO = 0.3;
 
 const MAX_SANITIZE_DEPTH = 12;
 

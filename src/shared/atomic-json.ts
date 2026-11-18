@@ -19,7 +19,7 @@ import { emitDiagnostic } from './hook-io.js';
 
 export const IS_WINDOWS_PLATFORM = process.platform === 'win32';
 
-const WINDOWS_RENAME_RETRY_CODES = new Set(['EPERM', 'EBUSY', 'EACCES']);
+export const WINDOWS_RENAME_RETRY_CODES = new Set(['EPERM', 'EBUSY', 'EACCES']);
 const WINDOWS_RENAME_RETRY_DELAYS_MS = [10, 20, 40, 80, 160, 320];
 
 export function renameWithWindowsRetry(
@@ -58,6 +58,57 @@ export function ensureDirectoryExists(directoryPath: string): void {
   }
 }
 
+function physicalPathOf(filePath: string): string {
+  try {
+    return realpathSync(filePath);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+    const parent = dirname(filePath);
+    if (parent === filePath) return filePath;
+    return join(physicalPathOf(parent), basename(filePath));
+  }
+}
+
+/**
+ * Where an atomic write to `filePath` must land so a symlink at that path
+ * stays a symlink: the final target of the link chain, also when that target
+ * doesn't exist yet. Renaming a temp file over the link itself would replace
+ * it with a regular file and orphan the file it pointed to.
+ *
+ * A loop throws ELOOP, and any resolution failure other than a missing target
+ * is thrown: those must never turn a link into a regular file.
+ */
+export function resolveSymlinkWriteTarget(filePath: string): string {
+  let resolved = filePath;
+  const followed = new Set<string>();
+  try {
+    while (lstatSync(resolved).isSymbolicLink()) {
+      const absolute = resolve(resolved);
+      if (followed.has(absolute)) {
+        throw Object.assign(new Error(`Symlink loop at ${resolved}`), { code: 'ELOOP' });
+      }
+      followed.add(absolute);
+      try {
+        return realpathSync(resolved);
+      } catch (realpathErr) {
+        // A missing final target can be created. Loops, permission errors and
+        // other resolution failures must never turn a link into a regular file.
+        if ((realpathErr as NodeJS.ErrnoException).code !== 'ENOENT') throw realpathErr;
+        const realpathError = realpathErr instanceof Error ? realpathErr : new Error(String(realpathErr));
+        emitDiagnostic(`memindex: realpathSync failed for ${resolved}, resolving symlink manually: ${realpathError.message}\n`);
+        const linkTarget = readlinkSync(resolved);
+        resolved = resolve(physicalPathOf(dirname(resolve(resolved))), linkTarget);
+      }
+    }
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code !== 'ENOENT') {
+      throw err;
+    }
+  }
+  return resolved;
+}
+
 export interface AtomicJsonWriteOptions {
   mode?: number;
 }
@@ -75,32 +126,7 @@ export function writeFileAtomic(
   text: string,
   options: AtomicJsonWriteOptions = {}
 ): void {
-  let resolved = filepath;
-  const followed = new Set<string>();
-  try {
-    while (lstatSync(resolved).isSymbolicLink()) {
-      const absolute = resolve(resolved);
-      if (followed.has(absolute)) {
-        throw Object.assign(new Error(`Symlink loop at ${resolved}`), { code: 'ELOOP' });
-      }
-      followed.add(absolute);
-      try {
-        resolved = realpathSync(resolved);
-        break;
-      } catch (realpathErr) {
-        if ((realpathErr as NodeJS.ErrnoException).code !== 'ENOENT') throw realpathErr;
-        const realpathError = realpathErr instanceof Error ? realpathErr : new Error(String(realpathErr));
-        emitDiagnostic(`memindex: realpathSync failed for ${resolved}, resolving symlink manually: ${realpathError.message}\n`);
-        const linkTarget = readlinkSync(resolved);
-        resolved = resolve(dirname(resolved), linkTarget);
-      }
-    }
-  } catch (err) {
-    const code = (err as NodeJS.ErrnoException).code;
-    if (code !== 'ENOENT') {
-      throw err;
-    }
-  }
+  const resolved = resolveSymlinkWriteTarget(filepath);
 
   ensureDirectoryExists(dirname(resolved));
 

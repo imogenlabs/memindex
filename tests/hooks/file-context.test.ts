@@ -1,3 +1,4 @@
+import { removeTree } from '../../src/shared/safe-remove.js';
 
 import { describe, it, expect, beforeEach, afterEach, afterAll, spyOn, mock } from 'bun:test';
 import { Database } from 'bun:sqlite';
@@ -72,6 +73,7 @@ mock.module('../../src/shared/worker-utils.js', () => ({
 mock.module('../../src/utils/project-name.js', () => ({
   getProjectName: () => 'test-project',
   getProjectContext: () => ({ allProjects: ['test-project'] }),
+  getProjectContextWithRoot: () => ({ context: { primary: 'test-project', allProjects: ['test-project'] }, repoRoot: null }),
 }));
 
 mock.module('../../src/utils/project-filter.js', () => ({
@@ -171,7 +173,7 @@ afterEach(() => {
   }
   if (prevDataDir === undefined) delete process.env.MEMINDEX_DATA_DIR;
   else process.env.MEMINDEX_DATA_DIR = prevDataDir;
-  try { rmSync(tmpDir, { recursive: true, force: true }); } catch {}
+  try { removeTree(tmpDir, tmpdir()); } catch {}
 });
 
 afterAll(() => {

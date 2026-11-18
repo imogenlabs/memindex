@@ -2,6 +2,9 @@ import type { ContextConfig } from './types.js';
 
 export const CONTEXT_OUTPUT_LIMIT = 10_000;
 
+// Leave room for the viewer link and hook notices in the same terminal field.
+export const TERMINAL_BANNER_RESERVE_CHARS = 512;
+
 export interface ContextBudgetResult {
   text: string;
   config: ContextConfig;

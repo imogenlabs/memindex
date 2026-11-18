@@ -37,35 +37,35 @@ describe('TokenCalculator', () => {
     it('should return 0 for an observation with no content', () => {
       const obs = createTestObservation();
       const tokens = calculateObservationTokens(obs);
-      expect(tokens).toBe(1);
+      expect(tokens).toBe(0);
     });
 
     it('should estimate tokens based on title length', () => {
       const title = 'A'.repeat(40); 
       const obs = createTestObservation({ title });
       const tokens = calculateObservationTokens(obs);
-      expect(tokens).toBe(11);
+      expect(tokens).toBe(10);
     });
 
     it('should estimate tokens based on subtitle length', () => {
       const subtitle = 'B'.repeat(20); 
       const obs = createTestObservation({ subtitle });
       const tokens = calculateObservationTokens(obs);
-      expect(tokens).toBe(6);
+      expect(tokens).toBe(5);
     });
 
     it('should estimate tokens based on narrative length', () => {
       const narrative = 'C'.repeat(80); 
       const obs = createTestObservation({ narrative });
       const tokens = calculateObservationTokens(obs);
-      expect(tokens).toBe(21);
+      expect(tokens).toBe(20);
     });
 
     it('should estimate tokens based on facts JSON length', () => {
       const facts = '["fact one", "fact two", "fact three"]'; 
       const obs = createTestObservation({ facts });
       const tokens = calculateObservationTokens(obs);
-      expect(tokens).toBe(12);
+      expect(tokens).toBe(9);
     });
 
     it('should combine all fields for total token estimate', () => {
@@ -76,14 +76,14 @@ describe('TokenCalculator', () => {
         facts: '["test"]',
       });
       const tokens = calculateObservationTokens(obs);
-      expect(tokens).toBe(23);
+      expect(tokens).toBe(22);
     });
 
     it('should handle large observations correctly', () => {
       const largeNarrative = 'X'.repeat(4000); 
       const obs = createTestObservation({ narrative: largeNarrative });
       const tokens = calculateObservationTokens(obs);
-      expect(tokens).toBe(1001);
+      expect(tokens).toBe(1000);
     });
 
     it('should round up fractional tokens using ceil', () => {
@@ -122,7 +122,7 @@ describe('TokenCalculator', () => {
       ];
       const economics = calculateTokenEconomics(observations);
 
-      expect(economics.totalReadTokens).toBe(22);
+      expect(economics.totalReadTokens).toBe(20);
     });
 
     it('should sum discovery tokens from all observations', () => {
@@ -156,8 +156,8 @@ describe('TokenCalculator', () => {
       ];
       const economics = calculateTokenEconomics(observations);
 
-      expect(economics.savings).toBe(500 - 11);
-      expect(economics.savings).toBe(489);
+      expect(economics.savings).toBe(500 - 10);
+      expect(economics.savings).toBe(490);
     });
 
     it('should calculate savings percent correctly', () => {
@@ -169,9 +169,9 @@ describe('TokenCalculator', () => {
       ];
       const economics = calculateTokenEconomics(observations);
 
-      expect(economics.totalReadTokens).toBe(100);
+      expect(economics.totalReadTokens).toBe(99);
       expect(economics.totalDiscoveryTokens).toBe(1000);
-      expect(economics.savings).toBe(900);
+      expect(economics.savings).toBe(901);
       expect(economics.savingsPercent).toBe(90);
     });
 

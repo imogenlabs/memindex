@@ -14,10 +14,11 @@ interface FeedProps {
   onDeleted: (itemType: DeletableItemType, id: number) => void;
   isLoading: boolean;
   hasMore: boolean;
+  offsetCapReachedAt?: number | null;
   loadError?: string | null;
 }
 
-export function Feed({ items, header, onLoadMore, onDeleted, isLoading, hasMore, loadError }: FeedProps) {
+export function Feed({ items, header, onLoadMore, onDeleted, isLoading, hasMore, offsetCapReachedAt, loadError }: FeedProps) {
   const loadMoreRef = useRef<HTMLDivElement>(null);
   const feedRef = useRef<HTMLDivElement>(null);
   const onLoadMoreRef = useRef(onLoadMore);
@@ -87,7 +88,7 @@ export function Feed({ items, header, onLoadMore, onDeleted, isLoading, hasMore,
         )}
         {!hasMore && items.length > 0 && (
           <div style={{ textAlign: 'center', padding: '20px', color: 'var(--color-text-muted)', fontSize: '14px' }}>
-            No more items to load
+            {offsetCapReachedAt ? `This list stops at the newest ${offsetCapReachedAt.toLocaleString()} items. Use filters to find older memories.` : 'No more items to load'}
           </div>
         )}
       </div>

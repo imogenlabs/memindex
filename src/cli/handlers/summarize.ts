@@ -22,7 +22,7 @@ import {
   shouldHoldForServer,
   type ServerSummaryRequest,
 } from '../../services/hooks/server-outbox.js';
-import { extractAdvisorCalls } from '../../shared/advisor-transcript.js';
+import { extractAdvisorCalls, isPrivatePrompt } from '../../shared/advisor-transcript.js';
 import { loadFromFileOnce } from '../../shared/hook-settings.js';
 
 const ADVISOR_CALLS_PER_REQUEST = 50;
@@ -37,7 +37,8 @@ function recordAdvisorCalls(
   if (loadFromFileOnce().MEMINDEX_CAPTURE_ADVISOR_CALLS !== 'true') return;
   if (resolveRuntimeContext().runtime === 'server') return;
 
-  const calls = extractAdvisorCalls(transcriptPath, { currentTurnOnly: true });
+  const calls = extractAdvisorCalls(transcriptPath, { currentTurnOnly: true })
+    .filter(call => !isPrivatePrompt(call.lastUserMessage ?? ''));
   if (calls.length === 0) return;
 
   logger.debug('HOOK', 'Stop: spooling advisor calls', { count: calls.length });

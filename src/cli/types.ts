@@ -14,7 +14,7 @@ export interface NormalizedHookInput {
   stopHookActive?: boolean;
   permissionMode?: string;
   model?: string;
-  sessionSource?: 'startup' | 'resume' | 'clear' | 'compact';
+  sessionSource?: 'startup' | 'resume' | 'clear' | 'compact' | 'fork';
   hookEventName?: string;
   filePath?: string;
   edits?: unknown[];

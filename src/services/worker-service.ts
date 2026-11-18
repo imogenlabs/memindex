@@ -182,24 +182,39 @@ export interface StatusOutput {
   message?: string;
 }
 
-export interface StatusOutputOptions {
-  includeSuppressOutput?: boolean;
+export interface CodexSessionStartOutput {
+  continue: true;
+  systemMessage?: string;
 }
 
 export function buildStatusOutput(
   status: 'ready' | 'error',
-  message?: string,
-  options: StatusOutputOptions = {}
+  message?: string
 ): StatusOutput {
-  const output: StatusOutput = {
+  return {
     continue: true,
     status,
-    ...(message && { message })
+    ...(message && { message }),
+    suppressOutput: true
   };
-  if (options.includeSuppressOutput !== false) {
-    output.suppressOutput = true;
-  }
-  return output;
+}
+
+export function buildCodexSessionStartOutput(
+  status: 'ready' | 'error',
+  message?: string
+): CodexSessionStartOutput {
+  // Codex validates SessionStart stdout against its event schema. Keep custom
+  // worker status fields and raw diagnostics internal; systemMessage gets only
+  // a fixed, actionable summary.
+  const systemMessage = status === 'error'
+    ? 'memindex worker failed to start. Run npx memindex doctor.'
+    : message
+      ? 'memindex worker is still warming up.'
+      : undefined;
+  return {
+    continue: true,
+    ...(systemMessage && { systemMessage })
+  };
 }
 
 export type { WorkerShutdownReason } from './worker-shutdown.js';
@@ -786,7 +801,8 @@ export class WorkerService implements WorkerRef {
       }
 
       logger.info('WORKER', 'Initializing database manager...');
-      await this.dbManager.initialize();
+      await this.dbManager.initialize({ shouldStop: () => this.isShuttingDown });
+      if (this.isShuttingDown) return;
       this.initPhaseTracker.setInitPhase('db_ready');
 
       if (!this.isShuttingDown) {
@@ -1280,6 +1296,13 @@ function printWorkerAliasHelp(): never {
   process.exit(1);
 }
 
+function printWorkerServiceUsage(): void {
+  console.error('Usage: worker-service <command>');
+  console.error('Commands: start, stop, restart, status, hook <platform> <event>, worker <command>, server <command>,');
+  console.error('  adopt, project, transcript, generate, clean, cleanup, cursor, memory, kimi, devin, antigravity-cli,');
+  console.error('  --daemon, --version, --help');
+}
+
 function parseServerApiKeyOptions(args: string[]): Record<string, string> {
   const options: Record<string, string> = {};
   for (let i = 0; i < args.length; i++) {
@@ -1422,9 +1445,9 @@ async function main() {
   const port = getWorkerPort({ readOnly: command === 'snapshot' });
 
   function exitWithStatus(status: 'ready' | 'error', message?: string): never {
-    const output = buildStatusOutput(status, message, {
-      includeSuppressOutput: process.env.MEMINDEX_CODEX_HOOK !== '1',
-    });
+    const output = process.env.MEMINDEX_CODEX_HOOK === '1'
+      ? buildCodexSessionStartOutput(status, message)
+      : buildStatusOutput(status, message);
     console.log(JSON.stringify(output));
     process.exit(0);
   }
@@ -1846,8 +1869,14 @@ async function main() {
       process.exit(0);
     }
 
-    case '--daemon':
-    default: {
+    case '--help':
+    case '-h': {
+      printWorkerServiceUsage();
+      process.exit(0);
+    }
+
+    case undefined:
+    case '--daemon': {
       pinDaemonWorkingDirectory();
 
       if (isStandbyBoot()) {
@@ -1921,6 +1950,12 @@ async function main() {
         removePidFileIfOwner(process.pid);
         process.exit(WORKER_BOOT_FAILED_EXIT_CODE);
       });
+      break;
+    }
+    default: {
+      console.error(`Unknown command: ${command}`);
+      printWorkerServiceUsage();
+      process.exit(1);
     }
   }
 }

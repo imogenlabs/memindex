@@ -48,7 +48,7 @@ describe('independent DSH runtime contract', () => {
     await capture!({ name: 'read', agent }, { isError: true, content: [{ type: 'text', text: 'blocked' }] });
     await capture!({ name: 'bash', agent }, { content: [{ type: 'text', text: 'unselected' }] });
     await capture!({ name: 'read' }, { content: [{ type: 'text', text: 'no owner' }] });
-    expect(saved).toEqual([{ text: '[read] final content', project: 'app' }]);
+    expect(saved).toEqual([{ text: '[read] final content', project: 'app', metadata: { platformSource: 'dsh' } }]);
   });
 
   it('declares timestamps present in timeline canonical values', async () => {

@@ -41,7 +41,13 @@ export function applyMemoryHooks(ctx: Context, worker: WorkerClient, config: Hoo
       const text = outcome.content.flatMap(block => block.type === 'text' && typeof block.text === 'string' ? [block.text] : []).join('\n').trim();
       if (!text) return;
       try {
-        await worker.save({ project: projectFor(execution.agent), text: `[${execution.name}] ${text}` });
+        const cwd = execution.agent.session.header.cwd;
+        const project = config.project?.trim() ? config.project : cwd?.trim() ? undefined : 'dsh';
+        await worker.save({ text: `[${execution.name}] ${text}`,
+          ...(project !== undefined ? { project } : {}),
+          ...(cwd?.trim() ? { cwd } : {}),
+          ...(config.platformSource ? { metadata: scope } : {}),
+        });
       } catch {
       }
     });

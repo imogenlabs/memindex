@@ -7,13 +7,13 @@ export const TOOL_USE_REPLAY_MAX_SESSIONS = 1000;
 export interface ToolUseReplayDeps {
   store: {
     findSessionsWithPendingToolUses(limit: number): PendingToolUseSession[];
-    getPendingToolUses(contentSessionId: string): ToolUseRow[];
+    getPendingToolUses(contentSessionId: string, sessionDbId?: number): ToolUseRow[];
   };
   sessionManager: {
     queueObservation(sessionDbId: number, data: ObservationData, enqueuedAtEpochMs?: number): number;
   };
   isExcluded(row: ToolUseRow): boolean;
-  markExcluded(contentSessionId: string, toolUseIds: string[]): void;
+  markExcluded(contentSessionId: string, toolUseIds: string[], platformSource?: string): void;
   ensureGeneratorRunning(sessionDbId: number, source: string): void | Promise<void>;
 }
 
@@ -31,9 +31,12 @@ export async function replayPendingToolUses(
 
   for (const candidate of candidates) {
     try {
-      const pending = deps.store.getPendingToolUses(candidate.content_session_id);
+      const pending = deps.store.getPendingToolUses(candidate.content_session_id, candidate.session_db_id);
       const excluded = pending.filter(row => deps.isExcluded(row));
-      if (excluded.length > 0) deps.markExcluded(candidate.content_session_id, excluded.map(row => row.tool_use_id));
+      for (const platformSource of new Set(excluded.map(row => row.platform_source))) {
+        deps.markExcluded(candidate.content_session_id,
+          excluded.filter(row => row.platform_source === platformSource).map(row => row.tool_use_id), platformSource);
+      }
       const rows = pending.filter(row => !excluded.includes(row));
       let queued = 0;
       for (const row of rows) {

@@ -34,6 +34,52 @@ import { DATA_DIR } from '../../shared/paths.js';
 import { CONTEXT_OUTPUT_LIMIT } from '../../services/context/ContextBudget.js';
 import { retainTextHeadTail } from '../../shared/text-truncation.js';
 
+export function sessionStartBannerFooter(viewerUrl: string, hostingOffer: string | null, tunnelHint: string | null): string {
+  return `\n\nView Observations Live @ ${viewerUrl}${hostingOffer ? `\n${hostingOffer}` : ''}${tunnelHint ? `\n${tunnelHint}` : ''}`;
+}
+
+/**
+ * The user-visible SessionStart `systemMessage`: the once-per-session
+ * worker-outage notice, the terminal preview, then the footer. Claude Code
+ * replaces a field over CONTEXT_OUTPUT_LIMIT with a saved-to-disk stub
+ * (#5079), and neither the notice nor a server-runtime viewer URL is bounded
+ * by the preview reserve, so the message is measured whole: when it
+ * is over, the preview is cut at a line boundary until it fits. The notice and
+ * the footer are never cut. With no preview (banner off) the notice is the
+ * whole message.
+ */
+export function composeSessionStartSystemMessage(
+  preview: string | null,
+  footer: string,
+  workerOutageNotice: string | null,
+  limit: number = CONTEXT_OUTPUT_LIMIT,
+): string | undefined {
+  if (preview === null) return workerOutageNotice ?? undefined;
+  const noticePrefix = workerOutageNotice ? `${workerOutageNotice}\n\n` : '';
+  const previewRoom = limit - noticePrefix.length - footer.length;
+  let fittedPreview = preview;
+  if (preview.length > previewRoom) {
+    const previewCutToRoom = previewRoom > 0 ? preview.slice(0, previewRoom) : '';
+    const lastLineBreak = previewCutToRoom.lastIndexOf('\n');
+    fittedPreview = lastLineBreak > 0 ? previewCutToRoom.slice(0, lastLineBreak) : '';
+    logger.debug('HOOK', 'SessionStart terminal preview cut at a line boundary to keep systemMessage within the field cap', {
+      previewChars: preview.length,
+      keptPreviewChars: fittedPreview.length,
+      noticeChars: noticePrefix.length,
+      footerChars: footer.length,
+      limit,
+    });
+  }
+  const systemMessage = `${noticePrefix}${fittedPreview}${footer}`;
+  if (systemMessage.length > limit) {
+    logger.warn('HOOK', 'SessionStart systemMessage is over the field cap even with no preview', {
+      systemMessageChars: systemMessage.length,
+      limit,
+    });
+  }
+  return systemMessage;
+}
+
 function composeSessionStartContext(body: string, instructions: string, preserveTail = false): string {
   const bodyBudget = CONTEXT_OUTPUT_LIMIT - instructions.length - (instructions ? 2 : 0);
   let boundedBody = retainTextHeadTail(body, bodyBudget, 0).head;
@@ -258,17 +304,20 @@ export const contextHandler: EventHandler = {
     const hostingOffer = showTerminalOutput && !serverRuntime
       ? sessionStartOfferLine(settings.MEMINDEX_HOSTING_OFFER, platform === 'claude-code')
       : '';
-    const viewerMessage = showTerminalOutput && displayContent
-      ? `${serverRuntime ? displayContent : displayContent.replace(workerRestartUrl(), restartLink)}\n\nView Observations Live @ ${viewerUrl}${hostingOffer ? `\n${hostingOffer}` : ''}${tunnelHint ? `\n${tunnelHint}` : ''}`
-      : undefined;
-    const systemMessage = viewerMessage ?? (hostingOffer || undefined);
+    const preview = showTerminalOutput && displayContent
+      ? serverRuntime ? displayContent : displayContent.replace(workerRestartUrl(), restartLink)
+      : null;
+    const notices = [saveWarning, workerOutageNotice].filter(Boolean).join('\n\n') || null;
+    const systemMessage = preview === null
+      ? [notices, hostingOffer].filter(Boolean).join('\n\n') || undefined
+      : composeSessionStartSystemMessage(preview, sessionStartBannerFooter(viewerUrl, hostingOffer, tunnelHint), notices);
 
     return {
       hookSpecificOutput: {
         hookEventName: 'SessionStart',
         additionalContext
       },
-      systemMessage: [saveWarning, workerOutageNotice, systemMessage].filter(Boolean).join('\n\n') || undefined
+      systemMessage
     };
   }
 };

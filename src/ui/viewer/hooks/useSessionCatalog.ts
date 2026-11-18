@@ -18,6 +18,7 @@ export function useSessionCatalog() {
   const [sessions, setSessions] = useState<SessionCatalogEntry[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [hasMore, setHasMore] = useState(false);
+  const [offsetCapReachedAt, setOffsetCapReachedAt] = useState<number | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const requestSeqRef = useRef(0);
   const inFlightRef = useRef(false);
@@ -44,13 +45,14 @@ export function useSessionCatalog() {
       for (;;) {
         const response = await fetch(`${API_ENDPOINTS.SESSIONS}?${params}`);
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        const data = await response.json() as { sessions: SessionCatalogEntry[]; hasMore?: boolean };
+        const data = await response.json() as { sessions: SessionCatalogEntry[]; hasMore?: boolean; offsetCapReached?: boolean; maxOffset?: number };
         if (requestSeq !== requestSeqRef.current) return;
         const journal = journalRef.current;
         const deletedFromPage = data.sessions.filter(entry => journal.removed.has(sessionKey(catalogEntryRef(entry)))).length;
         const pageAdvance = data.sessions.length - deletedFromPage;
         offsetRef.current = mode === 'replace' ? pageAdvance : offsetRef.current + pageAdvance;
         setHasMore(data.hasMore === true);
+        setOffsetCapReachedAt(data.offsetCapReached && typeof data.maxOffset === 'number' ? data.maxOffset : null);
         setSessions(prev => mergeCatalogPage(prev, data.sessions, journal, mode));
         if (mode !== 'replace' || (journal.decreased.size === 0 && journal.recreated.size === 0)) break;
         journalRef.current = {
@@ -126,5 +128,5 @@ export function useSessionCatalog() {
     setSessions(prev => prev.filter(entry => !sameSession(catalogEntryRef(entry), session)));
   }, []);
 
-  return { sessions, isLoading, hasMore, loadError, refresh, loadMore, touch, noteItemRemoved, remove };
+  return { sessions, isLoading, hasMore, offsetCapReachedAt, loadError, refresh, loadMore, touch, noteItemRemoved, remove };
 }

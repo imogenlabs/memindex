@@ -4,7 +4,7 @@ import { logger } from '../../utils/logger.js';
 export const SQLITE_BUSY_TIMEOUT_MS = 5000;
 export const SQLITE_JOURNAL_SIZE_LIMIT_BYTES = 4194304;
 
-export const LATEST_SCHEMA_VERSION = 69;
+export const LATEST_SCHEMA_VERSION = 71;
 
 export const SCHEMA_UPDATE_COMMAND = 'npx memindex@latest update';
 

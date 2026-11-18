@@ -1,3 +1,4 @@
+import { isObserverEnabled } from '../../shared/note-writer-switches.js';
 import { assistantText } from '../../shared/assistant-text.js';
 export { assistantText } from '../../shared/assistant-text.js';
 import { createHash } from 'crypto';
@@ -216,6 +217,10 @@ export abstract class OpenAICompatibleProvider<TConfig extends { apiKey: string;
   }
 
   async startSession(session: ActiveSession, worker?: WorkerRef): Promise<void> {
+    if (!isObserverEnabled(SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH))) {
+      await this.sessionManager.clearPendingForSession(session.sessionDbId);
+      return;
+    }
     const config = this.getConfig();
     const { apiKey, model } = config;
     session.lastModelId = model;

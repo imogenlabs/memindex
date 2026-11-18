@@ -10,7 +10,7 @@ import type { CodexProvider } from '../CodexProvider.js';
 import type { SessionCompletionHandler } from './SessionCompletionHandler.js';
 import { routeAroundUnservableProvider, type SelectableProvider } from '../provider-dispatch.js';
 import { handleGeneratorExit } from './GeneratorExitHandler.js';
-import { normalizeAbortReason } from './abort-reason.js';
+import { normalizeAbortReason, PROVIDER_SWITCH_BOUNDARY_ABORT_REASON } from './abort-reason.js';
 import {
   MAX_CONSECUTIVE_STALL_RESUMES,
   RESPONSE_STALL_RESUME_DELAY_MS,
@@ -110,6 +110,7 @@ export async function startGeneratorWithProvider(
     session.scheduledResumeTimer = undefined;
   }
   session.pausedReason = null;
+  session.providerSwitchPending = false;
 
   if (session.abortController.signal.aborted) {
     logger.debug('SESSION', 'Resetting aborted AbortController before starting generator', {
@@ -359,6 +360,9 @@ export async function startGeneratorWithProvider(
       }
       if (normalizedReason === 'output_retry') {
         resumeGeneratorLater(session, 0, 'output-retry', ensureGeneratorRunning);
+      }
+      if (reason === PROVIDER_SWITCH_BOUNDARY_ABORT_REASON) {
+        resumeGeneratorLater(session, 0, 'provider-switch', ensureGeneratorRunning);
       }
       if (normalizedReason === 'drift') {
         resumeGeneratorLater(session, 0, 'schema-drift', ensureGeneratorRunning);

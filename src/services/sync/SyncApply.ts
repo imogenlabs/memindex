@@ -187,6 +187,62 @@ import {
   incrementCanonicalDecimal,
 } from './CanonicalContent.js';
 import { parseStringListField } from './string-list-field.js';
+import { getRedactionConfig, redactJsonStrings, redactSensitive, type RedactionConfig } from '../../utils/redaction.js';
+import { logChromaWriteFailure } from '../worker/search/errors.js';
+
+function redactInboundFields(
+  body: Record<string, unknown>,
+  textFields: readonly string[],
+  jsonFields: readonly string[] = []
+): Record<string, unknown> {
+  const config = getRedactionConfig();
+  if (!config.enabled) return body;
+  return redactFields(body, config, textFields, jsonFields);
+}
+
+function redactFields(
+  body: Record<string, unknown>,
+  config: RedactionConfig,
+  textFields: readonly string[],
+  jsonFields: readonly string[]
+): Record<string, unknown> {
+  let redacted: Record<string, unknown> | null = null;
+  const replace = (field: string, value: string): void => {
+    redacted ??= { ...body };
+    redacted[field] = value;
+  };
+  for (const field of textFields) {
+    const value = body[field];
+    if (typeof value !== 'string' || value.length === 0) continue;
+    const next = redactSensitive(value, config).redacted;
+    if (next !== value) replace(field, next);
+  }
+  for (const field of jsonFields) {
+    const value = body[field];
+    if (typeof value !== 'string' || value.length === 0) continue;
+    const next = redactJsonText(value, config);
+    if (next !== value) replace(field, next);
+  }
+  return redacted ?? body;
+}
+
+/** Redact a JSON string by walking its parsed values; fall back to text if it does not parse. */
+function redactJsonText(value: string, config: RedactionConfig): string {
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (parsed === null || typeof parsed !== 'object') {
+      return redactSensitive(value, config).redacted;
+    }
+    const walked = redactJsonStrings(parsed, config);
+    const before = JSON.stringify(parsed);
+    const after = JSON.stringify(walked);
+    return after === before ? value : after;
+  } catch {
+    return redactSensitive(value, config).redacted;
+  }
+}
+
+
 
 /**
  * A hub change this client could not decode. It keeps its seq so the page
@@ -829,6 +885,14 @@ export class SyncApply {
     return outcome;
   }
 
+  private isDeletedSessionIdentity(memorySessionId: string | null, contentSessionId: string | null, platformSource: string | null): boolean {
+    const parent = memorySessionId ? this.db.prepare(
+      'SELECT content_session_id, platform_source FROM sdk_sessions WHERE memory_session_id = ?'
+    ).get(memorySessionId) as { content_session_id: string; platform_source: string } | undefined : undefined;
+    return isSessionDeleted(this.db, contentSessionId ?? parent?.content_session_id ?? null,
+      platformSource ?? parent?.platform_source ?? null, memorySessionId);
+  }
+
   private applyRowOp(op: SyncOp, chromaJobs: ChromaJob[]): 'applied' | 'stale' {
     const body = this.parseBody(op);
     switch (op.kind) {
@@ -1421,6 +1485,7 @@ export class SyncApply {
     // apply-vs-park. SELECTs in our transaction are authoritative.
     const memorySessionId = fieldString(op, target, 'memory_session_id');
     if (memorySessionId) {
+      if (this.isDeletedSessionIdentity(memorySessionId, null, null)) return 'stale';
       const session = this.db.prepare(
         'SELECT id FROM sdk_sessions WHERE memory_session_id = ?'
       ).get(memorySessionId) as { id: number } | undefined;
@@ -1439,6 +1504,7 @@ export class SyncApply {
       throw invalidOp(op, 'set_title target requires memory_session_id or content_session_id');
     }
     const platform = normalizePlatformSource(fieldString(op, target, 'platform_source') ?? undefined);
+    if (this.isDeletedSessionIdentity(null, contentSessionId, platform)) return 'stale';
 
     // (1) Direct match on the session identity.
     const direct = this.db.prepare(`
@@ -1485,6 +1551,11 @@ export class SyncApply {
     if (!targetDevice || !targetLocalId || !memorySessionId) {
       throw invalidOp(op, 'set_prompt_session requires target.origin_device_id, target.origin_local_id, fields.memory_session_id');
     }
+    if (this.isDeletedSessionIdentity(
+      memorySessionId,
+      fields ? fieldString(op, fields, 'content_session_id') : null,
+      fields ? fieldString(op, fields, 'platform_source') : null,
+    )) return 'stale';
 
     // Origin identity match: a row that originated HERE is a native row
     // (origin columns NULL, origin_local_id is its rowid); anywhere else it

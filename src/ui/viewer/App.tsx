@@ -293,6 +293,7 @@ export function App() {
 
   const isLoading = pagination.observations.isLoading || pagination.summaries.isLoading || pagination.prompts.isLoading;
   const hasMore = pagination.observations.hasMore || pagination.summaries.hasMore || pagination.prompts.hasMore;
+  const offsetCapReachedAt = pagination.observations.offsetCapReachedAt ?? pagination.summaries.offsetCapReachedAt ?? pagination.prompts.offsetCapReachedAt;
   const activeTab: ViewTab = route.view === 'timeline' ? 'timeline' : route.view === 'savings' ? 'savings' : 'sessions';
   const tabs = (
     <ViewTabs
@@ -311,6 +312,7 @@ export function App() {
         sessions={visibleSessions}
         isLoading={catalog.isLoading}
         hasMore={catalog.hasMore}
+        offsetCapReachedAt={catalog.offsetCapReachedAt}
         loadError={catalog.loadError}
         onOpen={session => navigate(sessionHash(session))}
         onDelete={handleDeleteSession}
@@ -327,6 +329,7 @@ export function App() {
         items={feedItems}
         isLoading={isLoading}
         hasMore={hasMore}
+        offsetCapReachedAt={offsetCapReachedAt}
         loadError={feedLoadError}
         onLoadMore={handleLoadMore}
         onDeleted={removeDeletedItem}
@@ -342,6 +345,7 @@ export function App() {
         onDeleted={removeDeletedItem}
         isLoading={isLoading}
         hasMore={hasMore}
+        offsetCapReachedAt={offsetCapReachedAt}
         loadError={feedLoadError}
       />
     );

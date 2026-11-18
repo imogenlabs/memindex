@@ -12,10 +12,13 @@ import {
   statSync,
 } from 'fs';
 import { basename, dirname, isAbsolute, join, relative } from 'path';
+import { unified } from 'unified';
+import remarkParse from 'remark-parse';
 import { CLAUDE_CONFIG_DIR } from '../../shared/paths.js';
 import { expandHome } from '../../shared/expand-home.js';
 import { cwdToDashed } from '../context/ObservationCompiler.js';
 import { getProjectContext } from '../../utils/project-name.js';
+import { retainTextHeadTail } from '../../shared/text-truncation.js';
 
 const MD_EXT = '.md';
 const JSONL_EXT = '.jsonl';
@@ -103,6 +106,7 @@ function unquote(value: string): string {
 }
 
 export function parseMemoryFrontmatter(raw: string): { frontmatter: MemoryFrontmatter; body: string } {
+  raw = raw.replace(/^\uFEFF/, '');
   const lines = raw.split('\n');
   if (!/^---\r?$/.test(lines[0] ?? '')) return { frontmatter: {}, body: raw };
 
@@ -113,6 +117,7 @@ export function parseMemoryFrontmatter(raw: string): { frontmatter: MemoryFrontm
   if (close === -1) return { frontmatter: {}, body: raw };
 
   const fm: MemoryFrontmatter = {};
+  let topLevelType: string | undefined;
   let inMetadata = false;
   for (let i = 1; i < close; i++) {
     const line = lines[i];
@@ -127,6 +132,7 @@ export function parseMemoryFrontmatter(raw: string): { frontmatter: MemoryFrontm
       inMetadata = key === 'metadata';
       if (key === 'name') fm.name = unquote(value);
       else if (key === 'description') fm.description = unquote(value);
+      else if (key === 'type') topLevelType = unquote(value);
       continue;
     }
     if (inMetadata) {
@@ -136,21 +142,31 @@ export function parseMemoryFrontmatter(raw: string): { frontmatter: MemoryFrontm
     }
   }
 
+  // Notes written outside Claude Code's Write/Edit stamper keep their type at the root.
+  // Preserve the existing stamped value when a file contains both spellings.
+  if (fm.type === undefined && topLevelType !== undefined) fm.type = topLevelType;
   const body = lines.slice(close + 1).join('\n').replace(/^\n+/, '');
   return { frontmatter: fm, body };
 }
 
+const memoryMarkdown = unified().use(remarkParse);
+
+/** Derive a human title: frontmatter name → first H1 → first H2 → filename stem. */
 export function deriveTitle(fileName: string, frontmatter: MemoryFrontmatter, body: string): string {
   if (frontmatter.name && frontmatter.name.trim()) return frontmatter.name.trim();
-  for (const line of body.split('\n')) {
+  let firstH2: string | undefined;
+  // A shell comment or Markdown example inside a code block is not a note
+  // heading. Use the existing Markdown parser for block context, but retain
+  // the source spelling instead of reformatting valid headings.
+  for (const node of memoryMarkdown.parse(body).children) {
+    if (node.type !== 'heading' || node.position?.start.offset === undefined) continue;
+    const line = body.slice(node.position.start.offset, node.position.end.offset).split('\n', 1)[0];
     const h1 = line.match(/^#\s+(.+)/);
     if (h1) return h1[1].trim();
-  }
-  for (const line of body.split('\n')) {
     const h2 = line.match(/^##\s+(.+)/);
-    if (h2) return h2[1].trim();
+    if (h2 && firstH2 === undefined) firstH2 = h2[1].trim();
   }
-  return basename(fileName, MD_EXT);
+  return firstH2 ?? basename(fileName, MD_EXT);
 }
 
 export interface MemoryFileRef {
@@ -464,7 +480,7 @@ export function buildMemoryObservation(ref: MemoryDirRef, file: MemoryFileRef): 
   const concepts = ['memory-import', `memory-type:${memoryType}`];
   const description = file.frontmatter.description?.trim();
   const subtitle = description && description.length
-    ? description.slice(0, 300)
+    ? retainTextHeadTail(description, 300, 0).head
     : `Imported memory (${memoryType})`;
 
   const metadata: Record<string, unknown> = {
@@ -479,7 +495,7 @@ export function buildMemoryObservation(ref: MemoryDirRef, file: MemoryFileRef): 
   return {
     project: ref.project,
     type: 'discovery',
-    title: file.title.slice(0, 200),
+    title: retainTextHeadTail(file.title, 200, 0).head,
     subtitle,
     narrative: file.body,
     concepts,

@@ -1,3 +1,4 @@
+import { removeTree } from '../../src/shared/safe-remove.js';
 import { describe, it, expect, beforeEach, afterEach, afterAll, mock, spyOn } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'fs';
 import { homedir, tmpdir } from 'os';
@@ -58,10 +59,10 @@ describe('GracefulShutdown', () => {
       process.env.MEMINDEX_DATA_DIR = PREVIOUS_DATA_DIR;
     }
     if (DATA_DIR === TEST_DATA_DIR) {
-      rmSync(TEST_DATA_DIR, { recursive: true, force: true });
+      removeTree(TEST_DATA_DIR, tmpdir());
       mkdirSync(TEST_DATA_DIR, { recursive: true });
     } else {
-      rmSync(TEST_DATA_DIR, { recursive: true, force: true });
+      removeTree(TEST_DATA_DIR, tmpdir());
     }
   });
 
@@ -130,6 +131,7 @@ describe('GracefulShutdown', () => {
       expect(callOrder).toContain('chromaMcpManager.stop');
       expect(callOrder).toContain('dbManager.close');
 
+      expect(callOrder.indexOf('serverClose')).toBeLessThan(callOrder.indexOf('closeAllConnections'));
       expect(callOrder.indexOf('serverClose')).toBeLessThan(callOrder.indexOf('sessionManager.shutdownAll'));
 
       expect(callOrder.indexOf('sessionManager.shutdownAll')).toBeLessThan(callOrder.indexOf('mcpClient.close'));

@@ -89,7 +89,7 @@ export const antigravityCliAdapter: PlatformAdapter = {
 
     if (hasToolCall && toolName && !toolResponse) {
       toolResponse = typeof r.error === 'string' && r.error
-        ? { error: r.error }
+        ? { is_error: true, error: r.error }
         : { status: 'completed' };
     }
 

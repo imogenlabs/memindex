@@ -40,7 +40,7 @@ export type MemSearchResult = {
 
 export type MemGetObservationsRequest = OptionalStrings<'project'> & { readonly ids: ReadonlyArray<number> }
 
-export type MemSaveRequest = OptionalStrings<'title' | 'project'> & {
+export type MemSaveRequest = OptionalStrings<'title' | 'project' | 'cwd'> & {
   readonly text: string
   readonly metadata?: Readonly<Record<string, unknown>>
 }

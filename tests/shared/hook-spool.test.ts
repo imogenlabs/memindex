@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, unlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { basename, join } from 'path';
 import {
@@ -9,9 +9,10 @@ import {
   migrateLegacySessionEndReplay,
   resolveHookSpoolDirectory,
   resolveLegacySessionEndReplayDirectory,
+  retainOldestEntries,
 } from '../../src/shared/hook-spool.js';
 import { logger } from '../../src/utils/logger.js';
-import * as fs from 'fs';
+import * as fsAsync from 'fs/promises';
 
 let dataDir: string;
 let savedDataDir: string | undefined;
@@ -56,9 +57,9 @@ describe('HookSpool', () => {
   it('treats a concurrent drain moving an expired entry as already handled', async () => {
     const spool = new HookSpool();
     const source = spool.enqueue('observation', observation('raced-expiry'), Date.now() - HOOK_SPOOL_RETRY_WINDOW_MS - 1000);
-    const originalRename = fs.renameSync;
-    const rename = spyOn(fs, 'renameSync').mockImplementation((from, to) => {
-      originalRename(from, to);
+    const originalRename = fsAsync.rename;
+    const rename = spyOn(fsAsync, 'rename').mockImplementation(async (from, to) => {
+      await originalRename(from, to);
       throw Object.assign(new Error('another drain moved it'), { code: 'ENOENT' });
     });
     try {
@@ -75,9 +76,9 @@ describe('HookSpool', () => {
     const spool = new HookSpool();
     mkdirSync(spool.directory, { recursive: true });
     writeFileSync(join(spool.directory, 'observation-broken.json'), '{');
-    const originalRename = fs.renameSync;
-    const rename = spyOn(fs, 'renameSync').mockImplementation((from, to) => {
-      originalRename(from, to);
+    const originalRename = fsAsync.rename;
+    const rename = spyOn(fsAsync, 'rename').mockImplementation(async (from, to) => {
+      await originalRename(from, to);
       throw Object.assign(new Error('another drain moved it'), { code: 'ENOENT' });
     });
     try {
@@ -250,6 +251,143 @@ describe('HookSpool', () => {
     expect(errorSpy).toHaveBeenCalledTimes(2);
     expect(errorSpy.mock.calls[0][1]).toBe('Quarantined corrupt hook spool entry');
   });
+  it('warns once per file, without an error log, when a locked corrupt file cannot be quarantined', async () => {
+    const spool = new HookSpool();
+    mkdirSync(spool.directory, { recursive: true });
+    const lockedPath = join(spool.directory, 'mystery-kind.json');
+    writeFileSync(lockedPath, JSON.stringify({ kind: 'mystery', payload: { contentSessionId: 's' }, enqueuedAtEpochMs: 1 }));
+    const realRename = fsAsync.rename;
+    let locked = true;
+    const renameSpy = spyOn(fsAsync, 'rename').mockImplementation(async (from, to) => {
+      if (locked) throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' });
+      return realRename(from, to);
+    });
+
+    try {
+      for (let pass = 0; pass < 3; pass++) {
+        expect(await spool.drain(() => true)).toEqual({ drained: 0, retained: 0, quarantined: 0, expired: 0 });
+      }
+      expect(existsSync(lockedPath)).toBe(true);
+      expect(loggerSpies[3]).not.toHaveBeenCalled();
+      const lockedWarnings = loggerSpies[2].mock.calls.filter(call => String(call[1]).includes('is locked'));
+      expect(lockedWarnings).toHaveLength(1);
+      expect(lockedWarnings[0][2]).toMatchObject({ file: 'mystery-kind.json', reason: 'unknown kind "mystery"' });
+
+      locked = false;
+      expect(await spool.drain(() => true)).toEqual({ drained: 0, retained: 0, quarantined: 1, expired: 0 });
+      expect(readdirSync(spool.corruptDirectory)).toEqual(['mystery-kind.json']);
+    } finally {
+      renameSpy.mockRestore();
+    }
+  });
+
+  it('warns again for a locked corrupt file that left the spool and came back', async () => {
+    const spool = new HookSpool();
+    mkdirSync(spool.directory, { recursive: true });
+    const lockedPath = join(spool.directory, 'mystery-kind.json');
+    const corruptEntry = JSON.stringify({ kind: 'mystery', payload: { contentSessionId: 's' }, enqueuedAtEpochMs: 1 });
+    writeFileSync(lockedPath, corruptEntry);
+    const renameSpy = spyOn(fsAsync, 'rename').mockImplementation(async () => {
+      throw Object.assign(new Error('EBUSY: resource busy or locked, rename'), { code: 'EBUSY' });
+    });
+    const lockedWarnings = () => loggerSpies[2].mock.calls.filter(call => String(call[1]).includes('is locked'));
+
+    try {
+      await spool.drain(() => true);
+      expect(lockedWarnings()).toHaveLength(1);
+
+      unlinkSync(lockedPath);
+      await spool.drain(() => true);
+
+      writeFileSync(lockedPath, corruptEntry);
+      await spool.drain(() => true);
+      expect(lockedWarnings()).toHaveLength(2);
+    } finally {
+      renameSpy.mockRestore();
+    }
+  });
+
+  it('still reports a quarantine failure that is not a lock with an error log', async () => {
+    const spool = new HookSpool();
+    mkdirSync(spool.directory, { recursive: true });
+    writeFileSync(join(spool.directory, 'mystery-kind.json'), JSON.stringify({ kind: 'mystery', payload: { contentSessionId: 's' }, enqueuedAtEpochMs: 1 }));
+    const renameSpy = spyOn(fsAsync, 'rename').mockImplementation(async () => {
+      throw Object.assign(new Error('EROFS: read-only file system, rename'), { code: 'EROFS' });
+    });
+
+    try {
+      await spool.drain(() => true);
+    } finally {
+      renameSpy.mockRestore();
+    }
+    expect(loggerSpies[3]).toHaveBeenCalledTimes(1);
+    expect(loggerSpies[3].mock.calls[0][1]).toBe('Corrupt hook spool entry could not be quarantined; leaving it in place');
+  });
+
+  it('retainOldestEntries keeps the oldest entries and counts the dropped ones', () => {
+    const files = [
+      { filename: 'b-2.json', path: '', entry: { enqueuedAtEpochMs: 20 } },
+      { filename: 'a-1.json', path: '', entry: { enqueuedAtEpochMs: 10 } },
+      { filename: 'c-3.json', path: '', entry: { enqueuedAtEpochMs: 30 } },
+      { filename: 'd-3.json', path: '', entry: { enqueuedAtEpochMs: 30 } },
+    ] as unknown as Parameters<typeof retainOldestEntries>[0];
+
+    expect(retainOldestEntries(files, 3)).toBe(1);
+    expect(files.map(file => file.filename)).toEqual(['a-1.json', 'b-2.json', 'c-3.json']);
+  });
+
+  it('drains only the oldest maxEntries and reports the rest as retained', async () => {
+    const spool = new HookSpool();
+    for (let index = 0; index < 40; index++) {
+      spool.enqueue('session_end', { contentSessionId: `session-${index}`, platformSource: 'claude' }, 1000 + index);
+    }
+
+    const seen: string[] = [];
+    const result = await spool.drain(entry => {
+      seen.push(entry.payload.contentSessionId);
+      return true;
+    }, undefined, { maxEntries: 2 });
+
+    expect(seen).toEqual(['session-0', 'session-1']);
+    expect(result).toEqual({ drained: 2, retained: 38, quarantined: 0, expired: 0 });
+  });
+
+  it('reads a backlog in parallel batches of at most 64 files, and no more than maxEntries', async () => {
+    const spool = new HookSpool();
+    for (let index = 0; index < 200; index++) {
+      spool.enqueue('session_end', { contentSessionId: `session-${index}`, platformSource: 'claude' }, 1000 + index);
+    }
+    const realReadFile = fsAsync.readFile;
+    let inFlight = 0;
+    let peakInFlight = 0;
+    const readSpy = spyOn(fsAsync, 'readFile').mockImplementation((async (...args: Parameters<typeof realReadFile>) => {
+      inFlight++;
+      peakInFlight = Math.max(peakInFlight, inFlight);
+      try {
+        await new Promise(resolve => setTimeout(resolve, 1));
+        return await realReadFile(...args);
+      } finally {
+        inFlight--;
+      }
+    }) as typeof realReadFile);
+
+    try {
+      const bounded = await spool.drain(() => true, undefined, { maxEntries: 16 });
+      expect(bounded).toEqual({ drained: 16, retained: 184, quarantined: 0, expired: 0 });
+      expect(peakInFlight).toBeGreaterThan(1);
+      expect(peakInFlight).toBeLessThanOrEqual(16);
+
+      peakInFlight = 0;
+      const unbounded = await spool.drain(() => true);
+      expect(unbounded).toEqual({ drained: 184, retained: 0, quarantined: 0, expired: 0 });
+      expect(peakInFlight).toBeGreaterThan(16);
+      expect(peakInFlight).toBeLessThanOrEqual(64);
+    } finally {
+      readSpy.mockRestore();
+    }
+  });
+
+
 });
 
 describe('migrateLegacySessionEndReplay', () => {

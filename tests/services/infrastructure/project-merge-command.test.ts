@@ -1,3 +1,4 @@
+import { removeTree } from '../../../src/shared/safe-remove.js';
 import { afterAll, afterEach, describe, expect, it, mock } from 'bun:test';
 import type { Server } from 'node:http';
 import express from 'express';
@@ -27,7 +28,7 @@ let tempRoot: string | undefined;
 afterEach(async () => {
   await new Promise<void>(resolve => (server ? server.close(() => resolve()) : resolve()));
   server = undefined;
-  if (tempRoot) rmSync(tempRoot, { recursive: true, force: true });
+  if (tempRoot) removeTree(tempRoot, tmpdir());
   tempRoot = undefined;
 });
 
@@ -54,7 +55,7 @@ async function fakeWorker(handler: express.RequestHandler): Promise<WorkerReques
 }
 
 const noWorker: WorkerRequest = async () => {
-  throw new TypeError('fetch failed: connection refused');
+  throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } });
 };
 
 function seedDatabase(): string {

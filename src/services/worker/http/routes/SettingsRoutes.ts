@@ -16,7 +16,6 @@ import { clearPortCache } from '../../../../shared/worker-utils.js';
 import { snapshotDependencyHealth } from '../../../../shared/dependency-health.js';
 import { withLegacySettingKeys } from '../../../../shared/env-compat.js';
 import { ensureSettingsDocument, updateSettingsDocument } from '../../../../shared/settings-document.js';
-import { isHttpUrl } from '../../../../shared/openrouter-base-url.js';
 import { parseContextCountValue } from '../../../../shared/context-count.js';
 import { OPENROUTER_REASONING_EFFORTS, parseOpenRouterReasoningEffort } from '../../OpenRouterProvider.js';
 import { CODEX_REASONING_EFFORTS, isCodexReasoningEffort } from '../../CodexProvider.js';
@@ -96,6 +95,9 @@ const FILE_ONLY_SETTING_KEYS = new Set([
   'CLAUDE_CODE_PATH',
   'MEMINDEX_CODEX_PATH',
   'MEMINDEX_CHROMA_UVX_PATH',
+  'MEMINDEX_OPENROUTER_BASE_URL',
+  'MEMINDEX_OPENAI_COMPAT_BASE_URL',
+  'MEMINDEX_OPENAI_COMPAT_PRESET',
 ]);
 
 const LOOPBACK_HOSTNAMES = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
@@ -206,12 +208,9 @@ export class SettingsRoutes extends BaseRouteHandler {
       'MEMINDEX_GEMINI_RATE_LIMITING_ENABLED',
       'MEMINDEX_OPENROUTER_API_KEY',
       'MEMINDEX_OPENROUTER_API_KEYS',
-      'MEMINDEX_OPENROUTER_BASE_URL',
       'MEMINDEX_OPENROUTER_MODEL',
       'MEMINDEX_OPENROUTER_SITE_URL',
       'MEMINDEX_OPENROUTER_APP_NAME',
-      'MEMINDEX_OPENAI_COMPAT_PRESET',
-      'MEMINDEX_OPENAI_COMPAT_BASE_URL',
       'MEMINDEX_OPENAI_COMPAT_MODEL',
       'MEMINDEX_OPENROUTER_REASONING_EFFORT',
       'MEMINDEX_OBSERVER_CONTEXT_WINDOW',
@@ -227,6 +226,7 @@ export class SettingsRoutes extends BaseRouteHandler {
       'MEMINDEX_CONTEXT_SHOW_WORK_TOKENS',
       'MEMINDEX_CONTEXT_SHOW_SAVINGS_AMOUNT',
       'MEMINDEX_CONTEXT_SHOW_SAVINGS_PERCENT',
+      'MEMINDEX_CONTEXT_SHOW_TERMINAL_OUTPUT',
       'MEMINDEX_CONTEXT_OBSERVATION_TYPES',
       'MEMINDEX_CONTEXT_OBSERVATION_CONCEPTS',
       'MEMINDEX_CONTEXT_FULL_COUNT',
@@ -234,6 +234,8 @@ export class SettingsRoutes extends BaseRouteHandler {
       'MEMINDEX_CONTEXT_SESSION_COUNT',
       'MEMINDEX_CONTEXT_SHOW_LAST_SUMMARY',
       'MEMINDEX_CONTEXT_SHOW_LAST_MESSAGE',
+      'MEMINDEX_MEMORY_INSTRUCTIONS_ENABLED',
+      'MEMINDEX_WELCOME_HINT_ENABLED',
       'MEMINDEX_FILE_READ_GATE_ENABLED',
       'MEMINDEX_ENDLESS_MODE_ENABLED',
       'MEMINDEX_CONTEXT_MAIN_AGENT_ONLY',
@@ -339,8 +341,8 @@ export class SettingsRoutes extends BaseRouteHandler {
 
     if (settings.MEMINDEX_CONTEXT_OBSERVATIONS !== undefined) {
       const obsCount = parseContextCountValue(settings.MEMINDEX_CONTEXT_OBSERVATIONS);
-      if (obsCount === undefined || obsCount < 1 || obsCount > 200) {
-        return { valid: false, error: 'MEMINDEX_CONTEXT_OBSERVATIONS must be between 1 and 200' };
+      if (obsCount === undefined || obsCount < 0 || obsCount > 200) {
+        return { valid: false, error: 'MEMINDEX_CONTEXT_OBSERVATIONS must be between 0 and 200' };
       }
     }
 
@@ -413,8 +415,11 @@ export class SettingsRoutes extends BaseRouteHandler {
       'MEMINDEX_CONTEXT_SHOW_WORK_TOKENS',
       'MEMINDEX_CONTEXT_SHOW_SAVINGS_AMOUNT',
       'MEMINDEX_CONTEXT_SHOW_SAVINGS_PERCENT',
+      'MEMINDEX_CONTEXT_SHOW_TERMINAL_OUTPUT',
       'MEMINDEX_CONTEXT_SHOW_LAST_SUMMARY',
       'MEMINDEX_CONTEXT_SHOW_LAST_MESSAGE',
+      'MEMINDEX_MEMORY_INSTRUCTIONS_ENABLED',
+      'MEMINDEX_WELCOME_HINT_ENABLED',
       'MEMINDEX_FILE_READ_GATE_ENABLED',
       'MEMINDEX_ENDLESS_MODE_ENABLED',
       'MEMINDEX_CONTEXT_MAIN_AGENT_ONLY',
@@ -423,7 +428,7 @@ export class SettingsRoutes extends BaseRouteHandler {
     ];
 
     for (const key of booleanSettings) {
-      if (settings[key] && !['true', 'false'].includes(settings[key])) {
+      if (settings[key] !== undefined && !['true', 'false'].includes(settings[key])) {
         return { valid: false, error: `${key} must be "true" or "false"` };
       }
     }
@@ -437,8 +442,8 @@ export class SettingsRoutes extends BaseRouteHandler {
 
     if (settings.MEMINDEX_CONTEXT_SESSION_COUNT !== undefined) {
       const count = parseContextCountValue(settings.MEMINDEX_CONTEXT_SESSION_COUNT);
-      if (count === undefined || count < 1 || count > 50) {
-        return { valid: false, error: 'MEMINDEX_CONTEXT_SESSION_COUNT must be between 1 and 50' };
+      if (count === undefined || count < 0 || count > 50) {
+        return { valid: false, error: 'MEMINDEX_CONTEXT_SESSION_COUNT must be between 0 and 50' };
       }
     }
 
@@ -460,17 +465,6 @@ export class SettingsRoutes extends BaseRouteHandler {
         logger.debug('SETTINGS', 'Invalid URL format', { url: settings.MEMINDEX_OPENROUTER_SITE_URL, error: error instanceof Error ? error.message : String(error) });
         return { valid: false, error: 'MEMINDEX_OPENROUTER_SITE_URL must be a valid URL' };
       }
-    }
-
-    if (settings.MEMINDEX_OPENROUTER_BASE_URL) {
-      if (!isHttpUrl(settings.MEMINDEX_OPENROUTER_BASE_URL)) {
-        logger.debug('SETTINGS', 'Invalid OpenRouter base URL protocol', { url: settings.MEMINDEX_OPENROUTER_BASE_URL });
-        return { valid: false, error: 'MEMINDEX_OPENROUTER_BASE_URL must be an HTTP(S) URL' };
-      }
-    }
-
-    if (settings.MEMINDEX_OPENAI_COMPAT_BASE_URL && !isHttpUrl(settings.MEMINDEX_OPENAI_COMPAT_BASE_URL)) {
-      return { valid: false, error: 'MEMINDEX_OPENAI_COMPAT_BASE_URL must be an HTTP(S) URL' };
     }
 
     if (settings.MEMINDEX_CLOUD_SYNC_CONTENT_BATCH_SIZE) {

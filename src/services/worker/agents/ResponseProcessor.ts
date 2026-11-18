@@ -30,7 +30,7 @@ import type { WorkerRef, StorageResult } from './types.js';
 import { broadcastObservation, broadcastSummary } from './ObservationBroadcaster.js';
 import { telemetryBuffer } from '../../telemetry/buffer.js';
 
-type ObservationFileEvidenceMessage = Pick<PendingMessage, 'type' | 'tool_name' | 'tool_input'>;
+type ObservationFileEvidenceMessage = Pick<PendingMessage, 'type' | 'tool_name' | 'tool_input' | 'tool_response'>;
 
 export interface ObservationFileEvidence {
   files_read: string[];
@@ -57,6 +57,13 @@ export function extractObservationFileEvidence(messages: ReadonlyArray<Observati
       continue;
     }
 
+    // A denied, failed or timed-out call changed nothing, so the paths in its
+    // input are not evidence of a read or an edit. Cursor's postToolUseFailure
+    // reports failures this way (#5371).
+    if (toolResponseIndicatesError(message.tool_response)) {
+      continue;
+    }
+
     if (READ_TOOL_NAMES.has(toolName)) {
       for (const filePath of extractPathsFromToolInput(message.tool_input, 'read')) {
         pushUnique(seenRead, filesRead, filePath);
@@ -80,6 +87,16 @@ export function extractObservationFileEvidence(messages: ReadonlyArray<Observati
     files_read: filesRead,
     files_modified: filesModified,
   };
+}
+
+/**
+ * True when a tool response is marked as an error rather than a result.
+ * Pending messages store tool_response as text (ingest JSON.stringify()s it),
+ * so a JSON-string response is parsed the same way tool_input is.
+ */
+function toolResponseIndicatesError(toolResponse: unknown): boolean {
+  const record = maybeParseObject(toolResponse);
+  return record !== null && (record.is_error === true || record.isError === true);
 }
 
 function pushUnique(seen: Set<string>, output: string[], filePath: string): void {
@@ -636,6 +653,11 @@ export async function processAgentResponse(
   if (!session.memorySessionId) {
     if (parsed.summary?.skipped) {
       session.lastSummaryStored = false;
+      const toolUseIds = sessionManager.getClaimedMessages(session.sessionDbId)
+        .map(message => message.toolUseId).filter((id): id is string => typeof id === 'string' && id.length > 0);
+      if (toolUseIds.length) dbManager.getSessionStore().markCommittedToolUses({
+        platformSource: session.platformSource, contentSessionId: session.contentSessionId, toolUseIds,
+      });
       await sessionManager.confirmClaimedMessages(session.sessionDbId, 'skipped');
       session.earliestPendingTimestamp = null;
       worker?.broadcastProcessingStatus?.();
@@ -650,6 +672,12 @@ export async function processAgentResponse(
 
   const { observations, summary } = parsed;
   const claimedMessages = sessionManager.getClaimedMessages(session.sessionDbId);
+  const claimedToolUseIds = Array.from(new Set(
+    claimedMessages
+      .map(message => message.toolUseId)
+      .filter((id): id is string => typeof id === 'string' && id.length > 0)
+  ));
+
   const fileEvidence = extractObservationFileEvidence(claimedMessages);
   const sanitizedObservations = sanitizeObservationFiles(observations, fileEvidence);
   const summaryForStore = attachObservationFilesToSummary(
@@ -697,7 +725,10 @@ export async function processAgentResponse(
       discoveryTokens,
       originalTimestamp ?? undefined,
       modelId,
-      { branch: await branchOfSession(sessionStore, session.sessionDbId, originalTimestamp ?? Date.now()) }
+      { branch: await branchOfSession(sessionStore, session.sessionDbId, originalTimestamp ?? Date.now()),
+        committedToolUses: claimedToolUseIds.length ? { platformSource: session.platformSource,
+          contentSessionId: session.contentSessionId, toolUseIds: claimedToolUseIds } : undefined,
+      }
     );
   } finally {
     session.pendingAgentId = null;
@@ -724,16 +755,12 @@ export async function processAgentResponse(
 
   session.lastSummaryStored = result.summaryId !== null;
 
-  const claimedToolUseIds = Array.from(new Set(
-    claimedMessages
-      .map(message => message.toolUseId)
-      .filter((id): id is string => typeof id === 'string' && id.length > 0)
-  ));
   const linkObservationId = firstStoredObservationId(result);
   if (claimedToolUseIds.length > 0 && linkObservationId !== undefined) {
     try {
       const linked = sessionStore.linkToolUsesToObservation({
         contentSessionId: session.contentSessionId,
+        platformSource: session.platformSource,
         toolUseIds: claimedToolUseIds,
         observationId: linkObservationId,
         memorySessionId: registeredMemorySessionId,

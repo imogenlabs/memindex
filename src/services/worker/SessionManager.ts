@@ -1,3 +1,7 @@
+import { CAPTURE_DISABLED_ABORT_REASON } from './session/abort-reason.js';
+import { isObserverEnabled } from '../../shared/note-writer-switches.js';
+import { SettingsDefaultsManager } from '../../shared/SettingsDefaultsManager.js';
+import { USER_SETTINGS_PATH } from '../../shared/paths.js';
 import { DatabaseManager } from './DatabaseManager.js';
 import { logger } from '../../utils/logger.js';
 import { stripMemoryTags } from '../../utils/tag-stripping.js';
@@ -8,6 +12,8 @@ import { getSupervisor } from '../../supervisor/index.js';
 import { telemetryBuffer } from '../telemetry/buffer.js';
 import { claudeCredentialFingerprint } from '../../shared/claude-credential-fingerprint.js';
 import { MAX_LLM_TIMEOUT_MS, resolveLlmTimeoutMs } from './retry.js';
+import { isSimpleTierMessage } from './session/tier-routing.js';
+import { PROVIDER_SWITCH_BOUNDARY_ABORT_REASON } from './session/abort-reason.js';
 import type { ToolUseDisposition } from '../sqlite/tool-uses.js';
 
 // A sign-in pause is retried on this schedule even when the credential change cannot be seen.
@@ -85,7 +91,7 @@ export class SessionManager {
     if (toolUseIds.length === 0 || !session) return true;
     try {
       const store = (this.dbManager as { getSessionStore?: () => ReturnType<DatabaseManager['getSessionStore']> } | null)?.getSessionStore?.();
-      store?.setToolUseDisposition?.({ contentSessionId: session.contentSessionId, toolUseIds, to, from });
+      store?.setToolUseDisposition?.({ contentSessionId: session.contentSessionId, platformSource: session.platformSource, toolUseIds, to, from });
       return true;
     } catch (error) {
       logger.warn('SESSION', 'Could not record tool use disposition', { sessionId: sessionDbId, to, count: toolUseIds.length },
@@ -495,7 +501,19 @@ export class SessionManager {
   }
 
   async clearPendingForSession(sessionDbId: number): Promise<number> {
-    return this.buffer.clear(sessionDbId);
+    const session = this.sessions.get(sessionDbId);
+    if (session) {
+      session.abortReason = CAPTURE_DISABLED_ABORT_REASON;
+      session.abortController.abort();
+    }
+    return this.discardBufferedWork(sessionDbId);
+  }
+
+  discardUnclaimedWork(sessionDbId: number): number {
+    const claimed = new Set(this.sessions.get(sessionDbId)?.claimedMessageIds ?? []);
+    const unclaimed = this.buffer.getMessagesByIds(sessionDbId).filter(message => !claimed.has(message._persistentId));
+    if (!this.recordDisposition(sessionDbId, unclaimed, 'done', ['pending', 'sent', 'parked', null])) return 0;
+    return this.buffer.clearUnclaimed(sessionDbId);
   }
 
   discardBufferedWork(sessionDbId: number): number {
@@ -798,6 +816,22 @@ export class SessionManager {
         session.abortController.abort();
       }
     })) {
+      const leavesSimpleTier = this.leavesSimpleTier(session, message);
+      if (session.providerSwitchPending || leavesSimpleTier) {
+        logger.info('SESSION', leavesSimpleTier
+          ? 'Ending the simple-tier run at a message boundary for a message it should not serve'
+          : 'Ending generator at a message boundary to switch providers', {
+          sessionDbId,
+          currentProvider: session.currentProvider,
+        });
+        session.abortReason = PROVIDER_SWITCH_BOUNDARY_ABORT_REASON;
+        session.abortController.abort();
+        return;
+      }
+      if (!isObserverEnabled(SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH))) {
+        await this.clearPendingForSession(sessionDbId);
+        return;
+      }
       session.claimedMessageIds.push(message._persistentId);
       if (!this.claimForSend(sessionDbId, session, message)) {
         session.abortReason = 'transport:disposition_write_failed';
@@ -817,11 +851,16 @@ export class SessionManager {
     }
   }
 
+  private leavesSimpleTier(session: ActiveSession, message: PendingMessageWithId): boolean {
+    return Boolean(session.simpleTierRun) && session.currentProvider === 'claude'
+      && !isSimpleTierMessage(message.type, message.tool_name);
+  }
+
   claimNextObservation(sessionDbId: number, accepts: (message: PendingMessageWithId) => boolean): PendingMessageWithId | null {
     const session = this.sessions.get(sessionDbId);
     if (!session || session.abortController.signal.aborted) return null;
     const message = this.buffer.claimNextMatching(sessionDbId,
-      candidate => candidate.type === 'observation' && accepts(candidate));
+      candidate => candidate.type === 'observation' && !this.leavesSimpleTier(session, candidate) && accepts(candidate));
     if (message) {
       session.claimedMessageIds.push(message._persistentId);
       if (!this.claimForSend(sessionDbId, session, message)) return null;

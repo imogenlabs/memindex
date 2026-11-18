@@ -20,7 +20,7 @@ import {
 } from '../../types/database.js';
 import type { DateRange, ObservationSearchResult, SessionSummarySearchResult } from './types.js';
 import { resolveDateBound } from '../../shared/date-bounds.js';
-import { computeObservationContentHash, hasStorableTitle } from './observations/store.js';
+import { computeObservationContentHash, computeObservationDetailsHash, hasStorableTitle, type ObservationDetails } from './observations/store.js';
 import { seedReinforcement, reinforceObservation } from '../reinforcement/persist.js';
 import {
   createToolUsesSchema,
@@ -32,6 +32,8 @@ import {
   linkToolUsesToObservation as linkToolUsesToObservationRows,
   getToolUsesByIds as getToolUsesByIdsRows,
   queryToolUses as queryToolUsesRows,
+  queryToolUseIndex as queryToolUseIndexRows,
+  type ToolUseIndexRow,
   countToolUses as countToolUsesRows,
   type ToolUseRow,
   type ToolUseDisposition,
@@ -269,6 +271,8 @@ export class SessionStore {
     this.ensureNativePromptIdentity();
     this.migrateBranchSchema();
     this.migrateDeletedSessionsSchema();
+    this.db.transaction(() => this.ensureCommittedToolUsesTable()).immediate();
+    this.migrateToolUsePlatformIdentity();
   }
 
   private ensureNativePromptIdentity(): void {
@@ -1810,6 +1814,15 @@ export class SessionStore {
     this.db.prepare('INSERT OR IGNORE INTO schema_versions (version, applied_at) VALUES (?, ?)').run(50, new Date().toISOString());
   }
 
+  private migrateToolUsePlatformIdentity(): void {
+    this.db.transaction(() => {
+      createToolUsesSchema(this.db);
+      this.db.prepare('INSERT OR IGNORE INTO schema_versions (version, applied_at) VALUES (?, ?)')
+        .run(71, new Date().toISOString());
+      if (readSchemaWriterStamp(this.db) < 71) this.db.run('PRAGMA user_version = 71');
+    }).immediate();
+  }
+
   private ensureToolUsesTable(): void {
     createToolUsesSchema(this.db);
     this.db.prepare('INSERT OR IGNORE INTO schema_versions (version, applied_at) VALUES (?, ?)').run(51, new Date().toISOString());
@@ -1891,6 +1904,53 @@ export class SessionStore {
       )
     `);
     this.db.prepare('INSERT OR IGNORE INTO schema_versions (version, applied_at) VALUES (?, ?)').run(62, new Date().toISOString());
+  }
+
+  // Terminal observer outcomes survive transcript replay after a restart.
+  private ensureCommittedToolUsesTable(): void {
+    this.db.run(`
+      CREATE TABLE IF NOT EXISTS committed_observation_tool_uses (
+        platform_source TEXT NOT NULL,
+        content_session_id TEXT NOT NULL,
+        tool_use_id TEXT NOT NULL,
+        committed_at_epoch_ms INTEGER NOT NULL,
+        PRIMARY KEY (platform_source, content_session_id, tool_use_id)
+      )
+    `);
+    this.db.prepare('INSERT OR IGNORE INTO schema_versions (version, applied_at) VALUES (?, ?)').run(70, new Date().toISOString());
+    if (readSchemaWriterStamp(this.db) < 70) this.db.run('PRAGMA user_version = 70');
+  }
+
+  hasCommittedToolUse(platformSource: string, contentSessionId: string, toolUseId: string): boolean {
+    if (!contentSessionId || !toolUseId) return false;
+    return this.db.prepare(`SELECT 1 FROM committed_observation_tool_uses
+      WHERE platform_source = ? AND content_session_id = ? AND tool_use_id = ?`
+    ).get(normalizePlatformSource(platformSource), contentSessionId, toolUseId) != null;
+  }
+
+  /**
+   * Its own transaction, which nests as a savepoint inside the result
+   * transaction: a failure there rolls back the stored result too.
+   */
+  markCommittedToolUses(input: {
+    platformSource: string;
+    contentSessionId: string;
+    toolUseIds: string[];
+  }): void {
+    if (!input.contentSessionId) throw new Error('Committed tool uses require a content session');
+    const insert = this.db.prepare(`
+      INSERT OR IGNORE INTO committed_observation_tool_uses
+      (platform_source, content_session_id, tool_use_id, committed_at_epoch_ms)
+      VALUES (?, ?, ?, ?)
+    `);
+    const platformSource = normalizePlatformSource(input.platformSource);
+    const now = Date.now();
+    this.db.transaction(() => {
+      for (const toolUseId of new Set(input.toolUseIds)) {
+        if (!toolUseId) continue;
+        insert.run(platformSource, input.contentSessionId, toolUseId, now);
+      }
+    })();
   }
 
   isHookSpoolEntryConsumed(entryKey: string): boolean {
@@ -2797,6 +2857,7 @@ export class SessionStore {
 
   linkToolUsesToObservation(params: {
     contentSessionId: string;
+    platformSource?: string;
     toolUseIds: string[];
     observationId: number;
     memorySessionId?: string | null;
@@ -2806,6 +2867,7 @@ export class SessionStore {
 
   setToolUseDisposition(params: {
     contentSessionId: string;
+    platformSource?: string;
     toolUseIds: readonly string[];
     to: ToolUseDisposition;
     from: ReadonlyArray<ToolUseDisposition | null>;
@@ -2817,8 +2879,8 @@ export class SessionStore {
     return findSessionsWithPendingToolUsesRows(this.db, limit);
   }
 
-  getPendingToolUses(contentSessionId: string): ToolUseRow[] {
-    return getPendingToolUsesRows(this.db, contentSessionId);
+  getPendingToolUses(contentSessionId: string, sessionDbId?: number): ToolUseRow[] {
+    return getPendingToolUsesRows(this.db, contentSessionId, sessionDbId);
   }
 
   getToolUsesByIds(
@@ -2826,6 +2888,10 @@ export class SessionStore {
     options: { limit?: number; project?: string; platformSource?: string; contentSessionId?: string } = {}
   ): ToolUseRow[] {
     return getToolUsesByIdsRows(this.db, ids, options);
+  }
+
+  queryToolUseIndex(filters: ToolUseQueryFilters = {}): ToolUseIndexRow[] {
+    return queryToolUseIndexRows(this.db, filters);
   }
 
   queryToolUses(filters: ToolUseQueryFilters = {}): ToolUseRow[] {
@@ -3371,7 +3437,9 @@ export class SessionStore {
     discoveryTokens: number = 0,
     overrideTimestampEpoch?: number,
     generatedByModel?: string,
-    options: { skipTitleDedup?: boolean; branch?: string | null } = {}
+    options: { skipTitleDedup?: boolean; branch?: string | null;
+      committedToolUses?: { platformSource: string; contentSessionId: string; toolUseIds: string[] };
+    } = {}
   ): { id: number; createdAtEpoch: number; mergedIntoExisting: boolean } {
     if (!hasStorableTitle(observation.title)) {
       throw new Error('storeObservation requires a non-empty title');
@@ -3477,7 +3545,9 @@ export class SessionStore {
     discoveryTokens: number = 0,
     overrideTimestampEpoch?: number,
     generatedByModel?: string,
-    options: { skipTitleDedup?: boolean; branch?: string | null } = {}
+    options: { skipTitleDedup?: boolean; branch?: string | null;
+      committedToolUses?: { platformSource: string; contentSessionId: string; toolUseIds: string[] };
+    } = {}
   ): {
     observationIds: number[];
     mergedIntoExisting: boolean[];
@@ -3510,8 +3580,10 @@ export class SessionStore {
         RETURNING id
       `);
       const lookupExistingStmt = this.db.prepare(
-        'SELECT id FROM observations WHERE memory_session_id = ? AND content_hash = ?'
+        'SELECT id, type, subtitle, facts, concepts FROM observations WHERE memory_session_id = ? AND content_hash = ?'
       );
+
+      type ExistingObservation = ObservationDetails & { id: number };
 
       for (const observation of observations) {
         if (!hasStorableTitle(observation.title)) {
@@ -3519,7 +3591,18 @@ export class SessionStore {
           continue;
         }
 
-        const contentHash = computeObservationContentHash(memorySessionId, observation.title, observation.narrative);
+        const legacyHash = computeObservationContentHash(memorySessionId, observation.title, observation.narrative);
+        const detailsHash = computeObservationDetailsHash(legacyHash, observation);
+        let contentHash = legacyHash;
+        // A variant keeps its identity even if the row occupying the legacy
+        // hash was subsequently deleted. Check it before choosing a free hash.
+        const detailedRetry = lookupExistingStmt.get(memorySessionId, detailsHash) as ExistingObservation | null;
+        if (detailedRetry) {
+          reinforceObservation(this.db, detailedRetry.id, reconfirmedOn);
+          observationIds.push(detailedRetry.id);
+          mergedIntoExisting.push(false);
+          continue;
+        }
         const titleNormKey = computeTitleNormKey(
           project,
           sessionPlatform,
@@ -3528,7 +3611,11 @@ export class SessionStore {
         );
 
         if (dedup.enabled) {
-          const retry = lookupExistingStmt.get(memorySessionId, contentHash) as { id: number } | null;
+          let retry = lookupExistingStmt.get(memorySessionId, contentHash) as ExistingObservation | null;
+          if (retry && computeObservationDetailsHash(legacyHash, retry) !== detailsHash) {
+            contentHash = detailsHash;
+            retry = null;
+          }
           if (retry) {
             reinforceObservation(this.db, retry.id, reconfirmedOn);
             observationIds.push(retry.id);
@@ -3546,7 +3633,7 @@ export class SessionStore {
           }
         }
 
-        const inserted = obsStmt.all(
+        const insertObservation = () => obsStmt.all(
           memorySessionId,
           project,
           observation.type,
@@ -3570,7 +3657,16 @@ export class SessionStore {
           reinforcementSeed.dates,
           reinforcementSeed.lastReinforced,
           options.branch ?? null
-        )[0] as { id: number } | undefined;
+         )[0] as { id: number } | undefined;
+
+        let inserted = insertObservation();
+        let existing = inserted ? null : lookupExistingStmt.get(memorySessionId, contentHash) as ExistingObservation | null;
+        if (existing && contentHash === legacyHash
+          && computeObservationDetailsHash(legacyHash, existing) !== detailsHash) {
+          contentHash = detailsHash;
+          inserted = insertObservation();
+          existing = inserted ? null : lookupExistingStmt.get(memorySessionId, contentHash) as ExistingObservation | null;
+        }
 
         if (inserted) {
           if (dedup.enabled) this.maintainDedupOnInsert(project, inserted.id, observation.title, dedup);
@@ -3580,7 +3676,6 @@ export class SessionStore {
           continue;
         }
 
-        const existing = lookupExistingStmt.get(memorySessionId, contentHash) as { id: number } | null;
         if (!existing) {
           throw new Error(
             `storeObservations: ON CONFLICT without existing row for content_hash=${contentHash}`
@@ -3622,10 +3717,11 @@ export class SessionStore {
         summaryId = Number(result.lastInsertRowid);
       }
 
+      if (options.committedToolUses?.toolUseIds.length) this.markCommittedToolUses(options.committedToolUses);
       return { observationIds, mergedIntoExisting, insertedObservationIds, summaryId, createdAtEpoch: timestampEpoch };
     });
 
-    const stored = storeTx();
+    const stored = storeTx.immediate();
     emitContextInvalidation({ projects: [project] }, 'storeObservations');
     return stored;
   }

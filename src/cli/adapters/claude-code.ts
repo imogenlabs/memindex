@@ -1,5 +1,6 @@
 import type { PlatformAdapter, NormalizedHookInput, HookResult } from '../types.js';
 import { AdapterRejectedInput, isValidCwd } from './errors.js';
+import { withPersistedOutputTail } from './claude-code-persisted-output.js';
 import { resolveHookProjectPath } from '../../utils/project-name.js';
 
 const MAX_AGENT_FIELD_LEN = 128;
@@ -8,8 +9,8 @@ const pickAgentField = (v: unknown): string | undefined =>
 const pickStringField = (v: unknown): string | undefined =>
   typeof v === 'string' ? v : undefined;
 
-const failedToolResponse = (r: Record<string, unknown>): { error: unknown; is_interrupt: boolean } | undefined =>
-  r.hook_event_name === 'PostToolUseFailure' ? { error: r.error, is_interrupt: r.is_interrupt === true } : undefined;
+const failedToolResponse = (r: Record<string, unknown>): { is_error: true; error: unknown; is_interrupt: boolean } | undefined =>
+  r.hook_event_name === 'PostToolUseFailure' ? { is_error: true, error: r.error, is_interrupt: r.is_interrupt === true } : undefined;
 
 export const normalizeSubmittedPrompt = (raw: unknown): string | null | undefined => {
   if (typeof raw !== 'object' || raw === null) return undefined;
@@ -43,7 +44,7 @@ export const claudeCodeAdapter: PlatformAdapter = {
       submittedPrompt: normalizeSubmittedPrompt(r),
       toolName: r.tool_name,
       toolInput: r.tool_input,
-      toolResponse: r.tool_response ?? failedToolResponse(r),
+      toolResponse: withPersistedOutputTail(r.tool_response) ?? failedToolResponse(r),
       toolUseId: typeof r.tool_use_id === 'string' ? r.tool_use_id : undefined,
       transcriptPath: r.transcript_path,
       lastAssistantMessage: pickStringField(r.last_assistant_message),

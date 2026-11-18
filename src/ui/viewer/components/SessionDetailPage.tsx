@@ -13,6 +13,7 @@ interface SessionDetailPageProps {
   items: FeedItem[];
   isLoading: boolean;
   hasMore: boolean;
+  offsetCapReachedAt?: number | null;
   loadError?: string | null;
   onLoadMore: () => void;
   onDeleted: (itemType: DeletableItemType, id: number) => void;
@@ -20,7 +21,7 @@ interface SessionDetailPageProps {
 }
 
 export function SessionDetailPage({
-  tabs, session, title, items, isLoading, hasMore, loadError, onLoadMore, onDeleted, onBack,
+  tabs, session, title, items, isLoading, hasMore, offsetCapReachedAt, loadError, onLoadMore, onDeleted, onBack,
 }: SessionDetailPageProps) {
   const [activeCategories, setActiveCategories] = useState<Set<string>>(new Set());
   const currentSessionKey = sessionKey(session);
@@ -81,6 +82,7 @@ export function SessionDetailPage({
       onDeleted={onDeleted}
       isLoading={isLoading}
       hasMore={hasMore}
+      offsetCapReachedAt={offsetCapReachedAt}
       loadError={loadError}
     />
   );

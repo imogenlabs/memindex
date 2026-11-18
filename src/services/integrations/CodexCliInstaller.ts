@@ -257,6 +257,31 @@ function registerCodexMarketplace(marketplaceRoot: string, run = runCodex): void
   run(['plugin', 'marketplace', 'add', marketplaceRoot]);
 }
 
+/** Read semantic key names without changing their spelling in the user's document. */
+function tomlKeyPath(input: string): { keys: string[]; rest: string } | null {
+  const keys: string[] = [];
+  const escapes: Record<string, string> = { '"': '"', '\\': '\\', b: '\b', t: '\t', n: '\n', f: '\f', r: '\r' };
+  while (true) {
+    const part = /^[ \t]*(?:([A-Za-z0-9_-]+)|"((?:[^"\\\r\n]|\\(?:["\\btnfr]|u[\da-fA-F]{4}|U[\da-fA-F]{8}))*)"|'([^'\r\n]*)')[ \t]*/.exec(input);
+    if (!part) return null;
+    const name = part[1] ?? part[3] ?? part[2].replace(
+      /\\(?:u([\da-fA-F]{4})|U([\da-fA-F]{8})|(["\\btnfr]))/g,
+      (_escape, short: string | undefined, long: string | undefined, simple: string) =>
+        short || long ? String.fromCodePoint(Number.parseInt(short ?? long!, 16)) : escapes[simple],
+    );
+    keys.push(name);
+    input = input.slice(part[0].length);
+    if (!input.startsWith('.')) return { keys, rest: input };
+    input = input.slice(1);
+  }
+}
+
+function tomlTableKey(line: string): string | null {
+  const table = /^\s*\[(?!\[)(.*)\]\s*$/.exec(line);
+  const parsed = table ? tomlKeyPath(table[1]) : null;
+  return parsed && !parsed.rest ? JSON.stringify(parsed.keys) : null;
+}
+
 function stripTomlComment(line: string): string {
   let quote: '"' | "'" | null = null;
   for (let index = 0; index < line.length; index++) {

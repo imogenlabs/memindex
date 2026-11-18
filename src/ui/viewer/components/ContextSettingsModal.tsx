@@ -479,12 +479,12 @@ export function ContextSettingsModal({
                   </FormField>
                   <FormField
                     label="OpenRouter Base URL"
-                    tooltip="Optional OpenAI-compatible base URL. Leave blank to use openrouter.ai."
+                    tooltip="Configured in settings.json or the worker environment. Empty uses openrouter.ai."
                   >
                     <input
                       type="text"
                       value={formState.MEMINDEX_OPENROUTER_BASE_URL || ''}
-                      onChange={(e) => updateSetting('MEMINDEX_OPENROUTER_BASE_URL', e.target.value)}
+                      readOnly
                       placeholder="https://openrouter.ai/api/v1"
                     />
                   </FormField>
@@ -533,11 +533,11 @@ export function ContextSettingsModal({
                 <>
                   <FormField
                     label="Endpoint preset"
-                    tooltip="Fills in the base URL and default model; the fields below override it"
+                    tooltip="Configured outside the viewer. Supplies the base URL and default model unless explicitly overridden."
                   >
                     <select
                       value={openAICompatPresetOption(formState.MEMINDEX_OPENAI_COMPAT_PRESET).id}
-                      onChange={(e) => updateSetting('MEMINDEX_OPENAI_COMPAT_PRESET', e.target.value)}
+                      disabled
                     >
                       {OPENAI_COMPAT_PRESET_OPTIONS.map(preset => (
                         <option key={preset.id} value={preset.id}>{preset.label}</option>
@@ -551,15 +551,19 @@ export function ContextSettingsModal({
                   )}
                   <FormField
                     label="Base URL"
-                    tooltip="Leave blank to use the preset's endpoint"
+                    tooltip="Configured in settings.json or the worker environment. Empty uses the preset's endpoint."
                   >
                     <input
                       type="text"
                       value={formState.MEMINDEX_OPENAI_COMPAT_BASE_URL || ''}
-                      onChange={(e) => updateSetting('MEMINDEX_OPENAI_COMPAT_BASE_URL', e.target.value)}
                       placeholder={openAICompatPresetOption(formState.MEMINDEX_OPENAI_COMPAT_PRESET).baseUrl || 'https://my-gateway.example.com/v1'}
+                      readOnly
                     />
                   </FormField>
+                  <span className="toggle-description">
+                    Set the endpoint and preset in <code>~/.memindex/settings.json</code>{' '}
+                    or the worker environment. They determine where your API key is sent.
+                  </span>
                   <FormField
                     label="Model"
                     tooltip="Model id, passed verbatim. Leave blank to use the preset's default"

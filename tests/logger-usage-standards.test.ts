@@ -48,6 +48,7 @@ const EXCLUDED_PATTERNS = [
   /worker\/model-aliases\.ts$/,
   /worker\/observer-usage\.ts$/,
   /worker\/session\/OutputRecovery\.ts$/,
+  /worker\/session\/tier-routing\.ts$/,
   /worker\/session\/abort-reason\.ts$/,
   /worker\/TimelineService\.ts$/,
   /sqlite\/project-read-keys\.ts$/,

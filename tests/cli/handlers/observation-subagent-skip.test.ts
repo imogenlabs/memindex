@@ -31,15 +31,17 @@ mock.module('../../../src/shared/worker-utils.js', () => ({
   workerHttpRequest: () => Promise.resolve(new Response('{"status":"draining"}', { status: 202 })),
 }));
 
-const recordEventLog: Array<unknown> = [];
+const recordEventLog: Array<{ event: unknown; options?: { timeoutMs?: number } }> = [];
+let recordEventError: Error | null = null;
 let mockRuntime: Record<string, unknown> = { runtime: 'worker' };
 const serverRuntime = () => ({
   runtime: 'server',
   projectId: 'proj-test',
   serverBaseUrl: 'http://127.0.0.1:0',
   client: {
-    recordEvent: (evt: unknown) => {
-      recordEventLog.push(evt);
+    recordEvent: (event: unknown, options?: { timeoutMs?: number }) => {
+      recordEventLog.push({ event, options });
+      if (recordEventError) return Promise.reject(recordEventError);
       return Promise.resolve();
     },
   },
@@ -50,6 +52,8 @@ mock.module('../../../src/services/hooks/runtime-selector.js', () => ({
 }));
 
 import { logger } from '../../../src/utils/logger.js';
+import { ServerClientError } from '../../../src/services/hooks/server-client.js';
+import { countHeldForServer, serverOutboxFor } from '../../../src/services/hooks/server-outbox.js';
 import { codexAdapter } from '../../../src/cli/adapters/codex.js';
 import { spooledEntries, useTempHookSpoolDataDir } from '../../helpers/temp-hook-spool.js';
 
@@ -65,6 +69,7 @@ beforeEach(() => {
   tempSpool = useTempHookSpoolDataDir();
   awaitedWorkerCallLog.length = 0;
   recordEventLog.length = 0;
+  recordEventError = null;
   mockRuntime = { runtime: 'worker' };
   mockSettings = {
     MEMINDEX_EXCLUDED_PROJECTS: '',
@@ -223,6 +228,32 @@ describe('observationHandler — subagent observation filtering (#2736)', () => 
     expect(result.continue).toBe(true);
     expect(recordEventLog.length).toBe(1);
     expect(spooled().length).toBe(0);
+  });
+
+  it('bounds Codex server observations while preserving the success path', async () => {
+    mockRuntime = serverRuntime();
+    const { observationHandler } = await import('../../../src/cli/handlers/observation.js');
+
+    const result = await observationHandler.execute(baseInput({ platform: 'codex' }));
+
+    expect(result.continue).toBe(true);
+    expect(recordEventLog).toHaveLength(1);
+    expect(recordEventLog[0]?.options).toEqual({ timeoutMs: 2_000 });
+    expect(spooled()).toHaveLength(0);
+  });
+
+  it('holds exactly one hosted event within the bounded server deadline', async () => {
+    mockRuntime = serverRuntime();
+    recordEventError = new ServerClientError('timeout', 'server request timed out');
+    const { observationHandler } = await import('../../../src/cli/handlers/observation.js');
+
+    const result = await observationHandler.execute(baseInput({ platform: 'codex' }));
+
+    expect(result.continue).toBe(true);
+    expect(recordEventLog).toHaveLength(1);
+    expect(recordEventLog[0]?.options).toEqual({ timeoutMs: 2_000 });
+    expect(spooled()).toHaveLength(0);
+    expect(countHeldForServer(serverOutboxFor(serverRuntime()))).toBe(1);
   });
 
   it('honors MEMINDEX_SKIP_TOOLS on the server runtime (worker ingest never sees server events)', async () => {

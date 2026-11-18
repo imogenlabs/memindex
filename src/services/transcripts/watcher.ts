@@ -1,6 +1,6 @@
 import { createHash } from 'crypto';
 import { closeSync, existsSync, fstatSync, openSync, readSync, statSync, watch as fsWatch } from 'fs';
-import { open } from 'fs/promises';
+import { open, stat as statAsync } from 'fs/promises';
 import { basename, join, resolve as resolvePath, sep as pathSep } from 'path';
 import { logger } from '../../utils/logger.js';
 import { expandHomePath } from './config.js';
@@ -15,7 +15,7 @@ import {
   type TranscriptFileContext,
   type TranscriptObservationTransport,
 } from './processor.js';
-import { decompressZstdFrame, decompressZstdFrameBytes, isZstdSupported, scanZstdFramesInFile, type ZstdScanResult } from './zstd-frames.js';
+import { decompressZstdFrameBytes, isZstdSupported, scanZstdFramesInFile, type ZstdScanResult } from './zstd-frames.js';
 
 interface TailState {
   offset: number;
@@ -35,6 +35,8 @@ const MAX_BYTES_PER_PASS = 4 * 1024 * 1024;
 const RESUME_SCAN_BYTES_PER_STEP = 16 * 1024 * 1024;
 
 const WATCH_ROOT_SETTLE_MS = 100;
+// Catch open-file appends within seconds even when the platform misses fs.watch.
+const TAILED_APPEND_POLL_MS = 3000;
 
 const YIELD_EVERY_N_LINES = 100;
 
@@ -63,14 +65,24 @@ async function zstdResumeOffset(filePath: string, size: number): Promise<number>
 const FIRST_LINE_MAX_BYTES = 1024 * 1024;
 
 async function readFirstLine(filePath: string, isZstd: boolean, limit: number): Promise<string | null> {
-  let text: string;
   if (isZstd) {
-    const { frames } = scanZstdFramesInFile(filePath, 0, Math.min(limit, FIRST_LINE_MAX_BYTES), 1);
-    if (frames.length === 0) return null;
-    text = decompressZstdFrame(await readByteRange(filePath, 0, frames[0].end), frames[0]);
-  } else {
-    text = (await readByteRange(filePath, 0, Math.min(limit, FIRST_LINE_MAX_BYTES))).toString('utf8');
+    const parts: Buffer[] = [];
+    const end = Math.min(limit, FIRST_LINE_MAX_BYTES);
+    for (let offset = 0; offset < end;) {
+      const { frames } = scanZstdFramesInFile(filePath, offset, end, 1);
+      if (frames.length === 0) return null;
+      const frame = frames[0];
+      const compressed = await readByteRange(filePath, frame.start, frame.end - frame.start);
+      const bytes = decompressZstdFrameBytes(compressed, { start: 0, end: compressed.length });
+      const newline = bytes.indexOf(0x0a);
+      parts.push(newline < 0 ? bytes : bytes.subarray(0, newline));
+      // Decode only after the line is complete: a frame can also split UTF-8.
+      if (newline >= 0) return Buffer.concat(parts).toString('utf8');
+      offset = frame.end;
+    }
+    return null;
   }
+  const text = (await readByteRange(filePath, 0, Math.min(limit, FIRST_LINE_MAX_BYTES))).toString('utf8');
   const newline = text.indexOf('\n');
   return newline < 0 ? null : text.slice(0, newline);
 }
@@ -150,7 +162,8 @@ class FileTailer {
   private readPending = false;
   private closed = false;
   private readonly isZstd: boolean;
-  private pendingRecord: Buffer = Buffer.alloc(0);
+  private pendingRecordParts: Buffer[] = [];
+  private pendingRecordBytes = 0;
   private frameLinesDone: number;
   private zstdPartialBytes?: Buffer;
   private fileIdentity?: string;
@@ -207,6 +220,15 @@ class FileTailer {
     this.requestRead();
   }
 
+  /** True when the file ends past the bytes already read. A missing file does not. */
+  async hasBytesPastReadOffset(): Promise<boolean> {
+    try {
+      return (await statAsync(this.filePath)).size > this.tailState.readOffset;
+    } catch {
+      return false;
+    }
+  }
+
   private requestRead(): void {
     if (this.closed) return;
     if (this.readTask) {
@@ -247,7 +269,8 @@ class FileTailer {
     if (identityChanged && this.fileIdentity !== undefined) {
       if (keepsCheckpointBytes(this.filePath, identity, size, this.tailState.offset, this.checkpointFingerprint)) {
         this.tailState.readOffset = this.tailState.offset;
-        this.pendingRecord = Buffer.alloc(0);
+        this.pendingRecordParts = [];
+        this.pendingRecordBytes = 0;
       } else {
         replaced = true;
       }
@@ -261,7 +284,8 @@ class FileTailer {
       this.tailState.readOffset = 0;
       this.tailState.partial = '';
       this.zstdPartialBytes = undefined;
-      this.pendingRecord = Buffer.alloc(0);
+      this.pendingRecordParts = [];
+      this.pendingRecordBytes = 0;
       this.frameLinesDone = 0;
     }
 
@@ -299,28 +323,32 @@ class FileTailer {
     if (chunk.length === 0) return;
     this.tailState.readOffset = readFrom + chunk.length;
 
-    const buffer = this.pendingRecord.length > 0 ? Buffer.concat([this.pendingRecord, chunk]) : chunk;
-    const base = this.tailState.offset;
     let lineStart = 0;
     let dispatched = 0;
-    for (let newline = buffer.indexOf(0x0a); newline !== -1; newline = buffer.indexOf(0x0a, lineStart)) {
+    for (let newline = chunk.indexOf(0x0a); newline !== -1; newline = chunk.indexOf(0x0a, lineStart)) {
       if (this.closed) {
-        this.checkpoint(base + lineStart);
+        this.checkpoint(this.tailState.offset);
         return;
       }
-      const line = buffer.toString('utf8', lineStart, newline).trim();
+      const tail = chunk.subarray(lineStart, newline);
+      const bytes = this.pendingRecordParts.length
+        ? Buffer.concat([...this.pendingRecordParts, tail], this.pendingRecordBytes + tail.length) : tail;
+      this.pendingRecordParts = [];
+      this.pendingRecordBytes = 0;
+      const line = bytes.toString('utf8').trim();
       if (line) {
         try {
           await this.onLine(line);
         } catch {
-          this.pendingRecord = Buffer.alloc(0);
-          this.tailState.readOffset = base + lineStart;
-          this.checkpoint(base + lineStart);
+          this.pendingRecordParts = [];
+          this.pendingRecordBytes = 0;
+          this.tailState.readOffset = this.tailState.offset;
+          this.checkpoint(this.tailState.offset);
           return;
         }
       }
       lineStart = newline + 1;
-      this.tailState.offset = base + lineStart;
+      this.tailState.offset = readFrom + lineStart;
       if (line && ++dispatched % YIELD_EVERY_N_LINES === 0) {
         this.checkpoint(this.tailState.offset);
         await yieldToEventLoop();
@@ -329,8 +357,12 @@ class FileTailer {
       }
     }
 
-    this.pendingRecord = Buffer.from(buffer.subarray(lineStart));
-    this.checkpoint(base + lineStart);
+    if (lineStart < chunk.length) {
+      const tail = lineStart === 0 ? chunk : Buffer.from(chunk.subarray(lineStart));
+      this.pendingRecordParts.push(tail);
+      this.pendingRecordBytes += tail.length;
+    }
+    this.checkpoint(this.tailState.offset);
     if (this.tailState.readOffset < size) this.readPending = true;
   }
 
@@ -422,12 +454,15 @@ export class TranscriptWatcher {
   private warnedZstdUnsupported = false;
   private startingTailers = new Set<string>();
   private stopped = false;
+  private appendPollTimer: ReturnType<typeof setInterval> | null = null;
+  private appendPollInFlight = false;
 
   constructor(
     private config: TranscriptWatchConfig,
     private statePath: string,
     observationTransport: TranscriptObservationTransport = 'in-process',
     private checkpointGate?: TranscriptCheckpointGate,
+    private appendPollIntervalMs = TAILED_APPEND_POLL_MS,
   ) {
     this.processor = new TranscriptEventProcessor(observationTransport);
     this.state = loadWatchState(statePath);
@@ -443,6 +478,7 @@ export class TranscriptWatcher {
     for (const file of Object.keys(this.state.pendingTools ?? {})) {
       if (!this.tailers.has(file)) this.scheduleRetirementCheck(file);
     }
+    this.startAppendPoll();
   }
 
   stop(): void {
@@ -463,6 +499,38 @@ export class TranscriptWatcher {
     if (this.heldCheckpointTimer) clearInterval(this.heldCheckpointTimer);
     this.heldCheckpointTimer = null;
     this.heldCheckpoints.clear();
+    if (this.appendPollTimer) clearInterval(this.appendPollTimer);
+    this.appendPollTimer = null;
+  }
+
+  private startAppendPoll(): void {
+    if (this.appendPollTimer !== null || this.appendPollIntervalMs <= 0) return;
+    this.appendPollTimer = setInterval(() => {
+      void this.pollTailedAppends();
+    }, this.appendPollIntervalMs);
+    this.appendPollTimer.unref?.();
+  }
+
+  /**
+   * Already-tailed files only. Stats are awaited one at a time, so a user with
+   * thousands of historical rollouts never blocks hook or HTTP handling on a
+   * synchronous stat loop, and the poll holds at most one stat in flight. A
+   * tick still running when the next one fires makes that one a no-op. stop()
+   * ends the tick at the next file, and a tailer removed meanwhile is skipped.
+   */
+  private async pollTailedAppends(): Promise<void> {
+    if (this.stopped || this.appendPollInFlight) return;
+    this.appendPollInFlight = true;
+    try {
+      for (const [file, tailer] of [...this.tailers]) {
+        if (this.stopped) return;
+        const unread = await tailer.hasBytesPastReadOffset();
+        if (this.stopped) return;
+        if (unread && this.tailers.get(file) === tailer) tailer.poke();
+      }
+    } finally {
+      this.appendPollInFlight = false;
+    }
   }
 
   private commitHeldCheckpoints(): void {
