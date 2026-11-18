@@ -233,6 +233,84 @@ describe('ChromaSync watermark gap persistence', () => {
     expect(ChromaSyncState.getPending(project, 'observations')).toEqual([2]);
   });
 
+  it('rebuilds a project from zero when bootstrap finds an empty collection (#4818)', async () => {
+    // The v12.4.3 cleanup wiped the collection: bootstrap finds nothing indexed.
+    existingObservationIds = new Set<number>();
+    const sync = new ChromaSync(project);
+
+    await sync.bootstrapWatermarksFromChroma(project, makeStore(project, [1, 2, 3]));
+
+    // Pre-fix this was watermark 0 with nothing pending and no rebuild flag,
+    // so a live bump before this project's backfill turn hid every row.
+    expect(ChromaSyncState.isRebuildPending(project)).toBe(true);
+    expect(ChromaSyncState.getPending(project, 'observations')).toEqual([]);
+
+    // Live syncs write new rows while this project waits in the backfill
+    // queue, advancing the watermark past the bootstrap rows.
+    ChromaSyncState.bump(project, 'observations', 10);
+    ChromaSyncState.bump(project, 'observations', 11);
+    expect(ChromaSyncState.get(project).observations).toBe(11);
+
+    // At its turn the rebuild resets the watermark to zero and visits rows 1-3.
+    const outcome = await sync.ensureBackfilled(project, makeStore(project, [1, 2, 3, 10, 11]));
+
+    const writtenIds = addDocumentCalls.flat();
+    expect(outcome).toBe('completed');
+    expect(writtenIds).toContain('obs_1_narrative');
+    expect(writtenIds).toContain('obs_2_narrative');
+    expect(writtenIds).toContain('obs_3_narrative');
+    expect(ChromaSyncState.isRebuildPending(project)).toBe(false);
+    expect(ChromaSyncState.get(project).observations).toBe(11);
+  });
+
+  it('keeps unindexed rows above the indexed max pending through a live bump (#4818)', async () => {
+    // A partially filled collection: rows 3-5 were never indexed.
+    existingObservationIds = new Set([1, 2]);
+    const sync = new ChromaSync(project);
+
+    await sync.bootstrapWatermarksFromChroma(project, makeStore(project, [1, 2, 3, 4, 5]));
+
+    expect(ChromaSyncState.isRebuildPending(project)).toBe(false);
+    expect(ChromaSyncState.get(project).observations).toBe(2);
+    expect(ChromaSyncState.getPending(project, 'observations')).toEqual([3, 4, 5]);
+
+    // A live write lands before this project's backfill turn.
+    ChromaSyncState.bump(project, 'observations', 10);
+
+    await sync.ensureBackfilled(project, makeStore(project, [1, 2, 3, 4, 5, 10]));
+
+    const writtenIds = addDocumentCalls.flat();
+    expect(writtenIds).toContain('obs_3_narrative');
+    expect(writtenIds).toContain('obs_4_narrative');
+    expect(writtenIds).toContain('obs_5_narrative');
+    expect(writtenIds).not.toContain('obs_1_narrative');
+    expect(ChromaSyncState.getPending(project, 'observations')).toEqual([]);
+  });
+
+  it('reads a large pending list in bounded IN queries (#4818)', async () => {
+    const ids = Array.from({ length: 1200 }, (_, index) => index + 1);
+    ChromaSyncState.replace(project, {
+      observations: 1200, summaries: 0, prompts: 0,
+      pending: { observations: ids },
+    });
+    const store = makeStore(project, ids);
+    const prepare = store.db.prepare.bind(store.db);
+    const inQueryParameterCounts: number[] = [];
+    store.db.prepare = (query: string) => {
+      if (query.includes('IN (')) {
+        inQueryParameterCounts.push((query.match(/\?/g) ?? []).length);
+      }
+      return prepare(query);
+    };
+
+    await new ChromaSync(project).ensureBackfilled(project, store as any);
+
+    expect(inQueryParameterCounts.length).toBeGreaterThan(1);
+    expect(Math.max(...inQueryParameterCounts)).toBeLessThanOrEqual(501);
+    expect(new Set(addDocumentCalls.flat()).size).toBe(1200);
+    expect(ChromaSyncState.getPending(project, 'observations')).toEqual([]);
+  });
+
   it('marks a failed live observation write pending so a later write cannot orphan it (#3917)', async () => {
     ChromaSyncState.replace(project, {
       observations: 4,
@@ -910,11 +988,50 @@ describe('ChromaSync backfill project enumeration (#4069)', () => {
       store.saveUserPrompt('content-prompt', 1, 'a prompt');
       session('content-empty', 'empty-session', 'mem-empty');
       store.storeObservation('mem-empty', '', observation);
+      // A session without prompts names no backfill candidate by itself.
+      session('content-bare', 'bare-session', 'mem-bare');
+      // A project in every table is listed once.
+      session('content-all', 'everywhere', 'mem-all');
+      store.storeObservation('mem-all', 'everywhere', observation);
+      store.storeSummary('mem-all', 'everywhere', {
+        request: 'r', investigated: 'i', learned: 'l', completed: 'c', next_steps: 'n', notes: null,
+      });
+      store.saveUserPrompt('content-all', 1, 'a prompt');
 
       expect(await ChromaSync.backfillAllProjects(store)).toBe(true);
 
-      expect(seen).toEqual(expect.arrayContaining(['obs-only', 'summary-only', 'prompt-only', '']));
+      expect([...seen].sort()).toEqual(['', 'everywhere', 'obs-only', 'prompt-only', 'summary-only']);
     } finally {
+      ensureSpy.mockRestore();
+      store.close();
+    }
+  });
+
+  it('finds projects through the project indexes without a full table scan (#6246)', async () => {
+    useDataDir('memindex-enumeration-plan-');
+    ChromaSyncState.replace('enumeration-seed', { observations: 0, summaries: 0, prompts: 0 });
+    acceptingMutations = true;
+
+    const store = new SessionStore(':memory:');
+    const ensureSpy = spyOn(ChromaSync.prototype, 'ensureBackfilled').mockResolvedValue('completed');
+    const prepared: string[] = [];
+    const prepare = store.db.prepare.bind(store.db);
+    const prepareSpy = spyOn(store.db, 'prepare').mockImplementation(((sql: string) => {
+      prepared.push(sql);
+      return prepare(sql);
+    }) as typeof store.db.prepare);
+
+    try {
+      expect(await ChromaSync.backfillAllProjects(store)).toBe(true);
+      const enumeration = prepared.find(sql => sql.includes('observation_projects'));
+      expect(enumeration).toBeDefined();
+
+      const plan = (store.db.prepare(`EXPLAIN QUERY PLAN ${enumeration}`).all() as { detail: string }[])
+        .map(row => row.detail);
+      expect(plan.filter(detail => /^SCAN (observations|session_summaries|sdk_sessions|user_prompts|s|up)\b/.test(detail)))
+        .toEqual([]);
+    } finally {
+      prepareSpy.mockRestore();
       ensureSpy.mockRestore();
       store.close();
     }

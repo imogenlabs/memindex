@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { Database } from 'bun:sqlite';
+import { LATEST_SCHEMA_VERSION } from '../../src/services/sqlite/connection.js';
 import { SessionStore } from '../../src/services/sqlite/SessionStore.js';
 import { LATEST_SCHEMA_VERSION } from '../../src/services/sqlite/connection.js';
 

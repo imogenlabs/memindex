@@ -206,7 +206,8 @@ export class ViewerRoutes extends BaseRouteHandler {
   constructor(
     private sseBroadcaster: SSEBroadcaster,
     private dbManager: DatabaseManager,
-    private sessionManager: SessionManager
+    private sessionManager: SessionManager,
+    private getSyncStatus?: () => import('../../../../shared/viewer-sync-status.js').ViewerSyncStatus
   ) {
     super();
   }
@@ -279,6 +280,7 @@ export class ViewerRoutes extends BaseRouteHandler {
     const projectCatalog = this.dbManager.getSessionStore().getProjectCatalog();
     this.sseBroadcaster.sendToClient(res, {
       type: 'initial_load',
+      ...(this.getSyncStatus ? { sync: this.getSyncStatus() } : {}),
       projects: projectCatalog.projects,
       sources: projectCatalog.sources,
       projectsBySource: projectCatalog.projectsBySource,

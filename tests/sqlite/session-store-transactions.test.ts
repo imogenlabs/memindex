@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
 import { SessionStore } from '../../src/services/sqlite/SessionStore.js';
+import { LATEST_SCHEMA_VERSION } from '../../src/services/sqlite/connection.js';
 
 function obs(overrides: Partial<Parameters<SessionStore['storeObservations']>[2][number]> = {}) {
   return {
@@ -136,7 +137,7 @@ describe('SessionStore.storeObservations', () => {
       platformSource: 'claude', contentSessionId: 'prior-session', toolUseIds: ['toolu_prior'],
     });
     expect(store.hasCommittedToolUse('claude', 'prior-session', 'toolu_prior')).toBe(true);
-    expect((db.prepare('SELECT MAX(version) AS version FROM schema_versions').get() as { version: number }).version).toBe(70);
+    expect((db.prepare('SELECT MAX(version) AS version FROM schema_versions').get() as { version: number }).version).toBe(LATEST_SCHEMA_VERSION);
   });
 
   it('applies promptNumber to every observation in the batch', () => {

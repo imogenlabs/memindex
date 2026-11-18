@@ -21,10 +21,10 @@ describe('worker dependency preflight', () => {
     resetDependencyStatusesForTesting();
   });
 
-  it('records missing uvx using PATH/file checks without checking Claude for Gemini', () => {
+  it('records missing uvx using PATH/file checks without checking Claude for Gemini', async () => {
     let claudeChecked = false;
 
-    const snapshot = runWorkerDependencyPreflight({
+    const snapshot = await runWorkerDependencyPreflight({
       settings: {
         MEMINDEX_PROVIDER: 'gemini',
         MEMINDEX_CHROMA_ENABLED: 'true',
@@ -51,8 +51,8 @@ describe('worker dependency preflight', () => {
     expect(getDependencyStatus('uvx')?.remediation).toContain('uv/uvx');
   });
 
-  it('does not ask for uvx when search by meaning runs inside the worker', () => {
-    const snapshot = runWorkerDependencyPreflight({
+  it('does not ask for uvx when search by meaning runs inside the worker', async () => {
+    const snapshot = await runWorkerDependencyPreflight({
       settings: {
         MEMINDEX_PROVIDER: 'gemini',
         MEMINDEX_CHROMA_ENABLED: 'true',
@@ -71,10 +71,10 @@ describe('worker dependency preflight', () => {
     expect(getDependencyStatus('uvx')).toBeNull();
   });
 
-  it('recognizes a Homebrew-only uvx install on darwin', () => {
+  it('recognizes a Homebrew-only uvx install on darwin', async () => {
     let claudeChecked = false;
 
-    const snapshot = runWorkerDependencyPreflight({
+    const snapshot = await runWorkerDependencyPreflight({
       settings: {
         MEMINDEX_PROVIDER: 'gemini',
         MEMINDEX_CHROMA_ENABLED: 'true',
@@ -97,10 +97,10 @@ describe('worker dependency preflight', () => {
     expect(getDependencyStatus('uvx')).toBeNull();
   });
 
-  it('finds uvx.exe at the path set in settings on Windows (#4195)', () => {
+  it('finds uvx.exe at the path set in settings on Windows (#4195)', async () => {
     const settingsUvx = 'C:\\Users\\Jane Doe\\AppData\\Local\\Programs\\Python\\Python313\\Scripts\\uvx.exe';
 
-    const snapshot = runWorkerDependencyPreflight({
+    const snapshot = await runWorkerDependencyPreflight({
       settings: {
         MEMINDEX_PROVIDER: 'gemini',
         MEMINDEX_CHROMA_ENABLED: 'true',
@@ -119,10 +119,10 @@ describe('worker dependency preflight', () => {
     expect(getDependencyStatus('uvx')).toBeNull();
   });
 
-  it('clears stale Claude CLI setup status when a non-Claude provider is selected', () => {
+  it('clears stale Claude CLI setup status when a non-Claude provider is selected', async () => {
     recordDependencyStatus('claude_cli', 'setup_required', 'old failure');
 
-    runWorkerDependencyPreflight({
+    await runWorkerDependencyPreflight({
       settings: {
         MEMINDEX_PROVIDER: 'openrouter',
         MEMINDEX_CHROMA_ENABLED: 'false',
@@ -141,8 +141,8 @@ describe('worker dependency preflight', () => {
     expect(getDependencyStatus('claude_cli')).toBeNull();
   });
 
-  it('records Claude CLI setup_required when Claude is selected and discovery fails', () => {
-    runWorkerDependencyPreflight({
+  it('records Claude CLI setup_required when Claude is selected and discovery fails', async () => {
+    await runWorkerDependencyPreflight({
       settings: {
         MEMINDEX_PROVIDER: 'claude',
         MEMINDEX_CHROMA_ENABLED: 'false',

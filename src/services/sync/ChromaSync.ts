@@ -1,6 +1,7 @@
 
 import { ChromaMcpManager } from './ChromaMcpManager.js';
-import { CHROMA_RESTORE_MARKER, ChromaSyncState, ProjectWatermarks } from './ChromaSyncState.js';
+import { isQueuedChromaRowDelete, runOnChromaRowCleanupLane } from './chroma-row-cleanup.js';
+import { CHROMA_RESTORE_MARKER, ChromaSyncState, ProjectWatermarks, type PendingRowDelete } from './ChromaSyncState.js';
 import { existsSync, unlinkSync } from 'fs';
 import { join } from 'path';
 import { parseStringListField } from './string-list-field.js';
@@ -37,6 +38,28 @@ export interface ChromaDocument {
   metadata: Record<string, string | number>;
 }
 
+/**
+ * Chroma doc_type → row-writer kind, mirroring the worker routes'
+ * CHROMA_DOC_TYPES. Row cleanup (`deleteRowDocuments`) receives the doc_type
+ * but must queue on the same `rowWriters` turn live writes and backfill key by
+ * kind, so the two string spaces meet here. Unknown doc types fall back to
+ * their own name: they match no writer key, which only matters if a new doc
+ * type is added without updating this table.
+ */
+const DOC_TYPE_ROW_KIND: Record<string, string> = {
+  observation: 'observations',
+  session_summary: 'summaries',
+  user_prompt: 'prompts',
+};
+
+/**
+ * Why a backfill run stopped before attempting every row: the worker began
+ * shutting down (local Chroma then refuses every write), Chroma refused
+ * writes for MAX_CONSECUTIVE_BATCH_FAILURES rows in a row, or the collection
+ * was dropped as corrupt mid-run (#3202). In the first two cases the rows stay
+ * pending or above the watermark and the next run resumes from them; after a
+ * drop, every project is rebuilt from zero.
+ */
 export type BackfillAbortReason = 'shutdown' | 'write_failures' | 'collection_dropped';
 
 export type BackfillOutcome = 'completed' | 'rows_pending' | BackfillAbortReason;
@@ -179,6 +202,20 @@ function isMetadataScalar(value: unknown): value is string | number | boolean {
   return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean';
 }
 
+const DOC_TYPE_TABLE: Record<string, string> = {
+  observation: 'observations',
+  session_summary: 'session_summaries',
+  user_prompt: 'user_prompts',
+};
+
+/**
+ * How many recorded post-delete cleanups one pass retries. An outage-time
+ * session delete can record hundreds or thousands of rows on a large install,
+ * and the pass runs before the backfill's writes; the remainder waits for the
+ * next sweep or reconnect instead of stalling startup.
+ */
+const MAX_PENDING_ROW_DELETE_RETRIES_PER_PASS = 100;
+
 const PENDING_LOOKUP_CHUNK = 500;
 
 function selectInChunks<T>(ids: number[], select: (chunk: number[]) => T[]): T[] {
@@ -187,6 +224,10 @@ function selectInChunks<T>(ids: number[], select: (chunk: number[]) => T[]): T[]
     rows.push(...select(ids.slice(offset, offset + PENDING_LOOKUP_CHUNK)));
   }
   return rows;
+}
+
+function requestPendingRowDeleteDrain(): void {
+  ChromaSync.requestPendingRowDeleteDrain();
 }
 
 export class ChromaSync {
@@ -204,6 +245,8 @@ export class ChromaSync {
   private static restoreReset: Promise<void> | null = null;
 
   private static backfillStore: SessionStore | null = null;
+  private static pendingDeleteDrain: Promise<void> | null = null;
+  private static pendingDeleteDrainRequested = false;
 
   private static rowWriters = new Map<string, Promise<void>>();
 
@@ -244,6 +287,74 @@ export class ChromaSync {
 
   static registerBackfillStore(store: SessionStore): void {
     ChromaSync.backfillStore = store;
+    // Retry the post-delete cleanups Chroma refused as soon as it is back
+    // (#5664), not only on the next sweep: a worker can outlive the outage for
+    // days, and the records are the documents' only way out. The listener is a
+    // module-level function so repeated registration cannot stack calls.
+    ChromaMcpManager.getInstance().onConnectionRecovered(requestPendingRowDeleteDrain);
+  }
+
+  /**
+   * Chroma came back after an outage: retry the cleanups it refused (#5664)
+   * now instead of on the next worker start. Deferred while a backfill sweep
+   * owns the lane — the sweep runs it before returning — because the two passes
+   * must never run at the same time. Idempotent and single-flight: a repeated
+   * reconnect joins the pass already running, and a pass that fails or is
+   * stopped leaves the records in the checkpoint for the next attempt.
+   */
+  static requestPendingRowDeleteDrain(): void {
+    const store = ChromaSync.backfillStore;
+    if (!store) return;
+    if (ChromaSync.backfillInProgress) {
+      ChromaSync.pendingDeleteDrainRequested = true;
+      return;
+    }
+    void ChromaSync.runPendingRowDeleteDrain(store);
+  }
+
+  /**
+   * Run one drain pass, or join the one already running. A sweep enters with
+   * onCleanupLane=false because it is not competing with the delete routes; a
+   * connection recovery enters on the cleanup lane so a burst of scheduled
+   * cleanups cannot interleave with it.
+   */
+  private static runPendingRowDeleteDrain(store: SessionStore): Promise<void> {
+    const running = ChromaSync.pendingDeleteDrain;
+    if (running) return running;
+
+    const pass = async (): Promise<void> => {
+      // Cheap when nothing was refused: a recovery is common, records are not.
+      if (ChromaSyncState.getPendingRowDeletes().length === 0) return;
+      const sync = new ChromaSync('memindex');
+      // One pass drains a bounded batch so a large outage backlog cannot stall
+      // the backfill's writes. The next batch is only worth starting when the
+      // previous one cleared something or yielded rows to queued cleanups:
+      // those reservations are excluded from the next batch. A still-failing
+      // provider must not retry the same head forever, and shutdown must leave
+      // the rest recorded. Loop here, at the entry that owns the retry, rather than
+      // leaving the remainder for "the next sweep", which can be days away.
+      for (;;) {
+        const { cleared, reserved } = await sync.drainPendingRowDeletes(store);
+        if ((cleared === 0 && reserved === 0) || shutdownBegan()) return;
+        if (ChromaSyncState.getPendingRowDeletes().length === 0) return;
+      }
+    };
+
+    let drain: Promise<void>;
+    drain = runOnChromaRowCleanupLane(pass)
+      // A failed pass keeps every record and never rejects: the recovery call
+      // is fire-and-forget, so an unhandled rejection would crash the worker.
+      .catch((error: unknown) => {
+        logger.warn('CHROMA_SYNC', 'Post-delete cleanup retry pass failed; the records stay for the next attempt',
+          {}, error instanceof Error ? error : new Error(String(error)));
+      })
+      .finally(() => {
+        if (ChromaSync.pendingDeleteDrain === drain) {
+          ChromaSync.pendingDeleteDrain = null;
+        }
+      });
+    ChromaSync.pendingDeleteDrain = drain;
+    return drain;
   }
 
   static getLastCollectionDrop(): ChromaCollectionDrop | null {
@@ -718,7 +829,16 @@ export class ChromaSync {
     return written;
   }
 
-  private async removeObsoleteFragments(docType: string, sqliteId: number, documents: ChromaDocument[]): Promise<void> {
+  /**
+   * Look up the deterministic fragment ids of one content row that belong to
+   * `docType`. Query by sqlite_id alone: chromadb 1.5.9 evaluates an $and
+   * member over every document matching it before the selective condition
+   * narrows anything, so a doc_type prefix scanned ~1.2M observation docs per
+   * lookup and blew the chroma-mcp 60s timeout on a cold page cache (#4682).
+   * doc_type still matters — observation and session_summary ids overlap —
+   * so it is filtered client-side here.
+   */
+  private async lookupRowFragmentIds(docType: string, sqliteId: number): Promise<string[]> {
     await this.ensureCollectionExists();
     const manager = ChromaMcpManager.getInstance();
     const existing = await manager.callTool('chroma_get_documents', {
@@ -734,10 +854,16 @@ export class ChromaSync {
       || (ids.length > 0 && (!Array.isArray(metadatas) || metadatas.length !== ids.length))) {
       throw new Error('Chroma fragment lookup did not return a valid document ID list with metadatas');
     }
+    return (ids as string[]).filter((id, k) =>
+      (metadatas as Array<Record<string, unknown> | null>)[k]?.doc_type === docType);
+  }
+
+  /** Remove only disappeared fragments; surviving deterministic IDs update in place. */
+  private async removeObsoleteFragments(docType: string, sqliteId: number, documents: ChromaDocument[]): Promise<void> {
     const currentIds = new Set(documents.map(doc => doc.id));
-    const obsolete = (ids as string[]).filter((id, k) =>
-      (metadatas as Array<Record<string, unknown> | null>)[k]?.doc_type === docType
-      && !currentIds.has(id));
+    const obsolete = (await this.lookupRowFragmentIds(docType, sqliteId))
+      .filter(id => !currentIds.has(id));
+    const manager = ChromaMcpManager.getInstance();
     for (let i = 0; i < obsolete.length; i += this.BATCH_SIZE) {
       await manager.callTool('chroma_delete_documents', { collection_name: this.collectionName, ids: obsolete.slice(i, i + this.BATCH_SIZE) });
     }
@@ -751,6 +877,98 @@ export class ChromaSync {
     } finally {
       release();
     }
+  }
+
+  /**
+   * Delete every remaining fragment of one content row. The delete routes call
+   * this after the SQLite row is committed gone; without it the row's documents
+   * stay in the index forever (#4805) — backfill walks SQLite rows and never
+   * reconciles toward Chroma, so nothing else reclaims them.
+   * Returns the number of fragments removed.
+   */
+  public async deleteRowDocuments(docType: string, sqliteId: number): Promise<number> {
+    // Queue on the same per-row writer turn live writes and backfill use: a
+    // batch still being written when the delete committed must land before the
+    // lookup below, or it would finish after these deletions and orphan its
+    // fragments again even though every Chroma call here succeeded (Greptile
+    // P1 on PR #4813). Holding the turn through deletion also makes a write
+    // that races the delete wait instead of interleaving with it.
+    const release = await this.acquireRowWriter(DOC_TYPE_ROW_KIND[docType] ?? docType, sqliteId);
+    try {
+      const doomed = await this.lookupRowFragmentIds(docType, sqliteId);
+      const manager = ChromaMcpManager.getInstance();
+      for (let i = 0; i < doomed.length; i += this.BATCH_SIZE) {
+        await manager.callTool('chroma_delete_documents', { collection_name: this.collectionName, ids: doomed.slice(i, i + this.BATCH_SIZE) });
+      }
+      return doomed.length;
+    } finally {
+      release();
+    }
+  }
+
+  private async drainPendingRowDeletes(store: SessionStore): Promise<{ cleared: number; reserved: number }> {
+    const pending = ChromaSyncState.getPendingRowDeletes()
+      .filter(row => !isQueuedChromaRowDelete(row));
+    if (pending.length === 0) return { cleared: 0, reserved: 0 };
+    const batch = pending.slice(0, MAX_PENDING_ROW_DELETE_RETRIES_PER_PASS);
+    if (batch.length < pending.length) {
+      logger.info('CHROMA_SYNC', 'Post-delete cleanup retry pass bounded; the rest continues in the next batch', {
+        retrying: batch.length,
+        remaining: pending.length - batch.length
+      });
+    }
+
+    const finished: PendingRowDelete[] = [];
+    let removedDocuments = 0;
+    for (const row of batch) {
+      // A delete route can reserve another row while the previous I/O awaits.
+      if (isQueuedChromaRowDelete(row)) continue;
+      if (shutdownBegan()) {
+        logger.info('CHROMA_SYNC', 'Post-delete cleanup retry stopped: worker shutdown began', {
+          remaining: pending.length - finished.length
+        });
+        break;
+      }
+      try {
+        const table = DOC_TYPE_TABLE[row.docType];
+        const rowIsBack = table
+          ? store.db.prepare(`SELECT 1 AS found FROM ${table} WHERE id = ? LIMIT 1`).get(row.sqliteId) != null
+          : false;
+        if (rowIsBack) {
+          // A restore or re-import reused the id, so its own sync owns these
+          // documents now: the stale delete must not remove them.
+          logger.info('CHROMA_SYNC', 'Dropped a post-delete cleanup whose row exists again', {
+            doc_type: row.docType,
+            sqlite_id: row.sqliteId
+          });
+          finished.push(row);
+          continue;
+        }
+        removedDocuments += await this.deleteRowDocuments(row.docType, row.sqliteId);
+        finished.push(row);
+      } catch (error: unknown) {
+        logger.warn('CHROMA_SYNC', 'Post-delete Chroma cleanup retry failed; keeping it for the next backfill', {
+          doc_type: row.docType,
+          sqlite_id: row.sqliteId
+        }, error instanceof Error ? error : new Error(String(error)));
+      }
+    }
+
+    // New cleanup reservations can arrive while this pass awaits I/O. They
+    // run after it on the shared lane and must keep their durable checkpoint.
+    const completed = finished.filter(row => !isQueuedChromaRowDelete(row));
+    if (completed.length > 0) {
+      ChromaSyncState.clearPendingRowDeletes(completed);
+      logger.info('CHROMA_SYNC', 'Post-delete Chroma cleanup retry finished', {
+        cleared: completed.length,
+        removedDocuments,
+        remaining: ChromaSyncState.getPendingRowDeletes().length
+      });
+    }
+    // Rows reserved during I/O also make progress: the next batch excludes
+    // them and can reach unreserved rows beyond this one. Only failure (or
+    // shutdown) without either kind of progress should stop the drain.
+    return { cleared: completed.length, reserved: batch.filter(isQueuedChromaRowDelete).length };
   }
 
   async syncObservation(
@@ -973,7 +1191,12 @@ export class ChromaSync {
     }
     return {
       watermark,
-      pending: sourceIds.filter(id => id <= watermark && !existingIds.has(id)),
+      // Every unindexed row is pending, including rows above the watermark:
+      // bootstrap snapshots every project up front while each backfill runs
+      // much later, so a live bump() in between would advance the watermark
+      // past them and hide them from the `id > watermark` scan (#4818). A
+      // live bump() only removes the id it actually wrote from pending.
+      pending: sourceIds.filter(id => !existingIds.has(id)),
     };
   }
 
@@ -1090,6 +1313,22 @@ export class ChromaSync {
     const summaryBootstrap = this.summarizeBootstrapPending(summaryRows.sourceIds, summaryRows.completeIds);
     const promptBootstrap = this.summarizeBootstrapPending(promptIds.map(row => row.id), existing.prompts);
 
+    const hasSourceRows = observationRows.sourceIds.length > 0
+      || summaryRows.sourceIds.length > 0
+      || promptIds.length > 0;
+    const hasIndexedRows = observationRows.completeIds.size > 0
+      || summaryRows.completeIds.size > 0
+      || existing.prompts.size > 0;
+    if (hasSourceRows && !hasIndexedRows) {
+      // Chroma holds none of this project's rows (a wiped or fresh collection).
+      // Rebuild it from zero at its backfill turn rather than listing every
+      // row pending: resetForRebuild drops whatever watermark live writes
+      // bumped while the project waited in the queue (#4818).
+      ChromaSyncState.replace(project, { observations: 0, summaries: 0, prompts: 0, rebuildPending: true });
+      logger.info('CHROMA_SYNC', 'Bootstrapped watermarks from Chroma: no rows indexed, project will rebuild from SQLite', { project });
+      return;
+    }
+
     ChromaSyncState.replace(project, {
       observations: observationBootstrap.watermark,
       summaries: summaryBootstrap.watermark,
@@ -1139,6 +1378,8 @@ export class ChromaSync {
     } catch (error) {
       logger.error('CHROMA_SYNC', 'Backfill failed', { project }, error instanceof Error ? error : new Error(String(error)));
       throw new Error(`Backfill failed: ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      ChromaSyncState.flush();
     }
   }
 
@@ -1205,26 +1446,12 @@ export class ChromaSync {
   }
 
   private async backfillKind<T extends { id: number }>(
-    rows: T[],
+    rows: Array<{ id: number }>,
     formatDocs: (row: T) => ChromaDocument[],
     kind: 'observations' | 'summaries' | 'prompts',
     backfillProject: string,
     loadRow: (id: number) => T | undefined
   ): Promise<BackfillKindResult> {
-    const rowsWithDocs: Array<{ row: T; docs: ChromaDocument[] }> = [];
-    for (const row of rows) {
-      try {
-        rowsWithDocs.push({ row, docs: formatDocs(row) });
-      } catch (error) {
-        ChromaSyncState.markPending(backfillProject, kind, [row.id]);
-        logger.warn('CHROMA_SYNC', 'Skipped unformattable row during backfill', {
-          project: backfillProject,
-          kind,
-          rowId: row.id
-        }, error instanceof Error ? error : new Error(String(error)));
-      }
-    }
-    const totalDocs = rowsWithDocs.reduce((sum, { docs }) => sum + docs.length, 0);
     let processedDocs = 0;
     let writtenDocs = 0;
     let emptyRows = 0;
@@ -1242,13 +1469,16 @@ export class ChromaSync {
       return { writtenDocs, emptyRows, abortReason: 'collection_dropped', writeFailures: false };
     };
 
-    for (let rowIndex = 0; rowIndex < rowsWithDocs.length; rowIndex += 1) {
-      const snapshot = rowsWithDocs[rowIndex];
-      const release = await this.acquireRowWriter(kind, snapshot.row.id);
+    for (let rowIndex = 0; rowIndex < rows.length; rowIndex += 1) {
+      const rowId = rows[rowIndex].id;
+      const release = await this.acquireRowWriter(kind, rowId);
       try {
-        const row = loadRow(snapshot.row.id);
+        // A live revision can finish while another row is being backfilled. A
+        // lock around the cached documents alone would still write that older
+        // snapshot after the newer revision, so read SQLite inside the turn.
+        const row = loadRow(rowId);
         if (!row) {
-          ChromaSyncState.clearPending(backfillProject, kind, [snapshot.row.id]);
+          ChromaSyncState.clearPending(backfillProject, kind, [rowId]);
           continue;
         }
         let docs: ChromaDocument[];
@@ -1325,7 +1555,9 @@ export class ChromaSync {
           consecutiveFailures = 0;
           logger.debug('CHROMA_SYNC', 'Backfill progress', {
             project: backfillProject,
-            progress: `${Math.min(processedDocs, totalDocs)}/${totalDocs}`
+            processedDocs,
+            row: rowIndex + 1,
+            totalRows: rows.length
           });
         }
 
@@ -1335,7 +1567,7 @@ export class ChromaSync {
               project: backfillProject,
               kind,
               lastRowId: row.id,
-              remainingRows: rowsWithDocs.length - rowIndex - 1
+              remainingRows: rows.length - rowIndex - 1
             });
             return { writtenDocs, emptyRows, abortReason: 'shutdown', writeFailures: false };
           }
@@ -1348,7 +1580,7 @@ export class ChromaSync {
               kind,
               consecutiveFailures,
               lastRowId: row.id,
-              remainingRows: rowsWithDocs.length - rowIndex - 1
+              remainingRows: rows.length - rowIndex - 1
             });
             return { writtenDocs, emptyRows, abortReason: 'write_failures', writeFailures: hadWriteFailures };
           }
@@ -1401,26 +1633,20 @@ export class ChromaSync {
     this.requeueTitleOnlyObservationsOnce(db, backfillProject, watermark);
     const pendingIds = ChromaSyncState.getPending(backfillProject, 'observations');
     const loadChunk = db.db.prepare(`
-      SELECT
-        o.*,
-        COALESCE(NULLIF(s.platform_source, ''), 'claude') as platform_source
+      SELECT o.id
       FROM observations o
-      LEFT JOIN sdk_sessions s ON s.memory_session_id = o.memory_session_id
       WHERE o.project = ? AND o.id > ?
       ORDER BY o.id ASC
       LIMIT ?
     `);
-    let pendingRows: StoredObservation[] = [];
+    let pendingRows: Array<{ id: number }> = [];
     if (pendingIds.length > 0) {
       pendingRows = selectInChunks(pendingIds, chunk => db.db.prepare(`
-          SELECT
-            o.*,
-            COALESCE(NULLIF(s.platform_source, ''), 'claude') as platform_source
+          SELECT o.id
           FROM observations o
-          LEFT JOIN sdk_sessions s ON s.memory_session_id = o.memory_session_id
           WHERE o.project = ? AND o.id IN (${chunk.map(() => '?').join(', ')})
           ORDER BY o.id ASC
-        `).all(backfillProject, ...chunk) as StoredObservation[]);
+        `).all(backfillProject, ...chunk) as Array<{ id: number }>);
       const foundPendingIds = new Set(pendingRows.map(row => row.id));
       const missingPendingIds = pendingIds.filter(id => !foundPendingIds.has(id));
       if (missingPendingIds.length > 0) {
@@ -1450,9 +1676,9 @@ export class ChromaSync {
     try {
       return await this.backfillInChunks(
         pendingRows,
-        afterId => loadChunk.all(backfillProject, afterId, ChromaSync.BACKFILL_ROW_CHUNK) as StoredObservation[],
+        afterId => loadChunk.all(backfillProject, afterId, ChromaSync.BACKFILL_ROW_CHUNK) as Array<{ id: number }>,
         watermark,
-        rows => this.backfillKind(rows, obs => this.formatObservationDocs(obs), 'observations', backfillProject,
+        rows => this.backfillKind<StoredObservation>(rows, obs => this.formatObservationDocs(obs), 'observations', backfillProject,
           id => currentRow.get(backfillProject, id) as StoredObservation | undefined)
       );
     } finally {
@@ -1467,26 +1693,20 @@ export class ChromaSync {
   ): Promise<BackfillKindResult> {
     const pendingIds = ChromaSyncState.getPending(backfillProject, 'summaries');
     const loadChunk = db.db.prepare(`
-      SELECT
-        ss.*,
-        COALESCE(NULLIF(s.platform_source, ''), 'claude') as platform_source
+      SELECT ss.id
       FROM session_summaries ss
-      LEFT JOIN sdk_sessions s ON s.memory_session_id = ss.memory_session_id
       WHERE ss.project = ? AND ss.id > ?
       ORDER BY ss.id ASC
       LIMIT ?
     `);
-    let pendingRows: StoredSummary[] = [];
+    let pendingRows: Array<{ id: number }> = [];
     if (pendingIds.length > 0) {
       pendingRows = selectInChunks(pendingIds, chunk => db.db.prepare(`
-          SELECT
-            ss.*,
-            COALESCE(NULLIF(s.platform_source, ''), 'claude') as platform_source
+          SELECT ss.id
           FROM session_summaries ss
-          LEFT JOIN sdk_sessions s ON s.memory_session_id = ss.memory_session_id
           WHERE ss.project = ? AND ss.id IN (${chunk.map(() => '?').join(', ')})
           ORDER BY ss.id ASC
-        `).all(backfillProject, ...chunk) as StoredSummary[]);
+        `).all(backfillProject, ...chunk) as Array<{ id: number }>);
       const foundPendingIds = new Set(pendingRows.map(row => row.id));
       const missingPendingIds = pendingIds.filter(id => !foundPendingIds.has(id));
       if (missingPendingIds.length > 0) {
@@ -1516,9 +1736,9 @@ export class ChromaSync {
     try {
       return await this.backfillInChunks(
         pendingRows,
-        afterId => loadChunk.all(backfillProject, afterId, ChromaSync.BACKFILL_ROW_CHUNK) as StoredSummary[],
+        afterId => loadChunk.all(backfillProject, afterId, ChromaSync.BACKFILL_ROW_CHUNK) as Array<{ id: number }>,
         watermark,
-        rows => this.backfillKind(rows, summary => this.formatSummaryDocs(summary), 'summaries', backfillProject,
+        rows => this.backfillKind<StoredSummary>(rows, summary => this.formatSummaryDocs(summary), 'summaries', backfillProject,
           id => currentRow.get(backfillProject, id) as StoredSummary | undefined)
       );
     } finally {
@@ -1533,30 +1753,22 @@ export class ChromaSync {
   ): Promise<BackfillKindResult> {
     const pendingIds = ChromaSyncState.getPending(backfillProject, 'prompts');
     const loadChunk = db.db.prepare(`
-      SELECT
-        up.*,
-        s.project,
-        s.memory_session_id,
-        COALESCE(NULLIF(s.platform_source, ''), 'claude') as platform_source
+      SELECT up.id
       FROM user_prompts up
       JOIN sdk_sessions s ON up.session_db_id = s.id
       WHERE s.project = ? AND up.id > ?
       ORDER BY up.id ASC
       LIMIT ?
     `);
-    let pendingRows: StoredUserPrompt[] = [];
+    let pendingRows: Array<{ id: number }> = [];
     if (pendingIds.length > 0) {
       pendingRows = selectInChunks(pendingIds, chunk => db.db.prepare(`
-          SELECT
-            up.*,
-            s.project,
-            s.memory_session_id,
-            COALESCE(NULLIF(s.platform_source, ''), 'claude') as platform_source
+          SELECT up.id
           FROM user_prompts up
           JOIN sdk_sessions s ON up.session_db_id = s.id
           WHERE s.project = ? AND up.id IN (${chunk.map(() => '?').join(', ')})
           ORDER BY up.id ASC
-        `).all(backfillProject, ...chunk) as StoredUserPrompt[]);
+        `).all(backfillProject, ...chunk) as Array<{ id: number }>);
       const foundPendingIds = new Set(pendingRows.map(row => row.id));
       const missingPendingIds = pendingIds.filter(id => !foundPendingIds.has(id));
       if (missingPendingIds.length > 0) {
@@ -1589,9 +1801,9 @@ export class ChromaSync {
     try {
       return await this.backfillInChunks(
         pendingRows,
-        afterId => loadChunk.all(backfillProject, afterId, ChromaSync.BACKFILL_ROW_CHUNK) as StoredUserPrompt[],
+        afterId => loadChunk.all(backfillProject, afterId, ChromaSync.BACKFILL_ROW_CHUNK) as Array<{ id: number }>,
         watermark,
-        rows => this.backfillKind(rows, prompt => [this.formatUserPromptDoc(prompt)], 'prompts', backfillProject,
+        rows => this.backfillKind<StoredUserPrompt>(rows, prompt => [this.formatUserPromptDoc(prompt)], 'prompts', backfillProject,
           id => currentRow.get(backfillProject, id) as StoredUserPrompt | undefined)
       );
     } finally {
@@ -1759,10 +1971,16 @@ export class ChromaSync {
 
     ChromaSync.backfillInProgress = true;
     try {
+      const recoveryDrain = ChromaSync.pendingDeleteDrain;
+      if (recoveryDrain) await recoveryDrain;
       for (;;) {
         const generation = ChromaSync.collectionGeneration;
         const completed = await ChromaSync.sweepAllProjects(store, generation);
         if (ChromaSync.collectionGeneration === generation) {
+          if (ChromaSync.pendingDeleteDrainRequested) {
+            ChromaSync.pendingDeleteDrainRequested = false;
+            await ChromaSync.runPendingRowDeleteDrain(store);
+          }
           return completed;
         }
         logger.info('CHROMA_SYNC', 'Collection dropped during the backfill sweep; rebuilding every project');
@@ -1778,21 +1996,50 @@ export class ChromaSync {
     const incomplete: string[] = [];
     const abandoned: string[] = [];
 
+    // The worker starts this sweep right after it begins to listen; let the
+    // requests that are already waiting run before the synchronous query.
+    await new Promise(resolve => setImmediate(resolve));
+
+    // Enumerate the union of projects across all three indexed tables
+    // (#4069): a project with only summaries or session-joined prompts —
+    // or an empty-string project — never appeared in the old
+    // observations-only list, so its rows were never backfill candidates.
+    // Each table is walked one distinct project at a time through its project
+    // index, so the cost follows the project count, not the row count (#6246).
     const projects = store.db.prepare(`
-      SELECT DISTINCT project FROM (
-        SELECT project FROM observations WHERE project IS NOT NULL
-        UNION
-        SELECT project FROM session_summaries WHERE project IS NOT NULL
-        UNION
-        SELECT s.project FROM user_prompts up
-        JOIN sdk_sessions s ON up.session_db_id = s.id
-        WHERE s.project IS NOT NULL
+      WITH RECURSIVE
+        observation_projects(project) AS (
+          SELECT MIN(project) FROM observations
+          UNION ALL
+          SELECT (SELECT MIN(project) FROM observations WHERE project > p.project)
+          FROM observation_projects p WHERE p.project IS NOT NULL
+        ),
+        summary_projects(project) AS (
+          SELECT MIN(project) FROM session_summaries
+          UNION ALL
+          SELECT (SELECT MIN(project) FROM session_summaries WHERE project > p.project)
+          FROM summary_projects p WHERE p.project IS NOT NULL
+        ),
+        session_projects(project) AS (
+          SELECT MIN(project) FROM sdk_sessions
+          UNION ALL
+          SELECT (SELECT MIN(project) FROM sdk_sessions WHERE project > p.project)
+          FROM session_projects p WHERE p.project IS NOT NULL
+        )
+      SELECT project FROM observation_projects WHERE project IS NOT NULL
+      UNION
+      SELECT project FROM summary_projects WHERE project IS NOT NULL
+      UNION
+      SELECT p.project FROM session_projects p
+      WHERE p.project IS NOT NULL AND EXISTS (
+        SELECT 1 FROM sdk_sessions s JOIN user_prompts up ON up.session_db_id = s.id
+        WHERE s.project = p.project
       )
     `).all() as { project: string }[];
 
     logger.info('CHROMA_SYNC', `Backfill check for ${projects.length} projects`);
 
-    if (!ChromaSyncState.exists()) {
+    if (!ChromaSyncState.hasProjectState()) {
       logger.info('CHROMA_SYNC', 'Watermark cache missing — bootstrapping from Chroma (one-time)');
       for (const { project } of projects) {
         if (shutdownBegan()) {
@@ -1812,6 +2059,9 @@ export class ChromaSync {
       }
       logger.info('CHROMA_SYNC', 'Bootstrap complete — incremental backfills will use watermarks');
     }
+
+    ChromaSync.pendingDeleteDrainRequested = false;
+    await ChromaSync.runPendingRowDeleteDrain(store);
 
     const concurrency = ChromaSync.BACKFILL_CONCURRENCY_LIMIT;
     for (let i = 0; i < projects.length; i += concurrency) {
@@ -1909,16 +2159,12 @@ export class ChromaSync {
             totalAlreadyPatched++;
             return;
           }
-          const merged: Record<string, any> = {
-            ...current,
-            merged_into_project: mergedIntoProject
-          };
           staleIds.push(docId);
-          staleMetadatas.push(Object.fromEntries(
-            Object.entries(merged).filter(
-              ([, v]) => v !== null && v !== undefined && v !== ''
-            )
-          ));
+          // Chroma merges metadata keys. A live row sync can finish between
+          // this lookup and the update, so sending the old metadata snapshot
+          // would roll its title, filters and timestamps back. This operation
+          // owns only the merge target.
+          staleMetadatas.push({ merged_into_project: mergedIntoProject });
         });
         if (staleIds.length === 0) continue;
 

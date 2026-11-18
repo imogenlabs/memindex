@@ -36,20 +36,19 @@ function installFakes(options: {
   _internals.existsSync = (path) => fakeClis.has(String(path));
   _internals.realpathSync = ((path: string) => realPaths.get(path) ?? path) as typeof ORIGINALS.realpathSync;
 
-  _internals.execSync = ((command: string) => {
+  _internals.exec = (async (command: string) => {
     if (command === 'which -a claude' && whichOutput !== null) {
-      return whichOutput;
+      return { stdout: whichOutput, stderr: '' };
     }
     throw new Error(`not found: ${command}`);
-  }) as typeof ORIGINALS.execSync;
+  }) as typeof ORIGINALS.exec;
 
-  _internals.execFileSync = ((path: string, args: string[]) => {
-    // The source now invokes where.exe by its absolute System32 path, so a
-    // planted cwd copy can never be the binary that runs.
+  _internals.execFile = (async (path: string, args: string[]) => {
+    // Resolve the system locator by absolute path, never a planted cwd copy.
     if (path === 'where.exe' || path.endsWith('where.exe')) {
       const name = args[0] ?? '';
       if (options.whereOutputs && name in options.whereOutputs) {
-        return options.whereOutputs[name];
+        return { stdout: options.whereOutputs[name], stderr: '' };
       }
       throw new Error(`not found: where.exe ${name}`);
     }
@@ -70,9 +69,9 @@ function installFakes(options: {
       throw error;
     }
     if (cli.ranButFailed) {
-      const error = new Error('Command failed') as Error & { stderr: string; status: number };
+      const error = new Error('Command failed') as Error & { stderr: string; code: number };
       error.stderr = 'boom: exiting 17';
-      error.status = 17;
+      error.code = 17;
       throw error;
     }
     if (isCapabilityProbe && cli.capabilityTimeouts) {
@@ -87,13 +86,13 @@ function installFakes(options: {
       }
     }
     if (isCapabilityProbe && !cli.supportsDontAsk) {
-      const error = new Error('Command failed') as Error & { stderr: string; status: number };
+      const error = new Error('Command failed') as Error & { stderr: string; code: number };
       error.stderr = "error: option '--permission-mode <mode>' argument 'dontAsk' is invalid. Allowed choices are acceptEdits, bypassPermissions, default, plan.";
-      error.status = 1;
+      error.code = 1;
       throw error;
     }
-    return `${cli.version} (Claude Code)`;
-  }) as typeof ORIGINALS.execFileSync;
+    return { stdout: `${cli.version} (Claude Code)`, stderr: '' };
+  }) as typeof ORIGINALS.execFile;
 }
 
 beforeEach(() => {
@@ -111,41 +110,41 @@ afterEach(() => {
 });
 
 describe('findClaudeExecutable candidate selection', () => {
-  it('prefers the newest capable CLI over a stale binary earlier in PATH', () => {
+  it('prefers the newest capable CLI over a stale binary earlier in PATH', async () => {
     installFakes();
     whichOutput = '/opt/homebrew/bin/claude\n/home/tester/.local/bin/claude\n';
     fakeClis.set('/opt/homebrew/bin/claude', { version: '2.0.42', supportsDontAsk: false });
     fakeClis.set('/home/tester/.local/bin/claude', { version: '2.1.176', supportsDontAsk: true });
 
-    expect(findClaudeExecutable('SDK')).toBe('/home/tester/.local/bin/claude');
+    expect(await findClaudeExecutable('SDK')).toBe('/home/tester/.local/bin/claude');
   });
 
-  it('prefers the higher version when several candidates are capable', () => {
+  it('prefers the higher version when several candidates are capable', async () => {
     installFakes();
     whichOutput = '/a/claude\n/b/claude\n';
     fakeClis.set('/a/claude', { version: '2.1.100', supportsDontAsk: true });
     fakeClis.set('/b/claude', { version: '2.1.176', supportsDontAsk: true });
 
-    expect(findClaudeExecutable('SDK')).toBe('/b/claude');
+    expect(await findClaudeExecutable('SDK')).toBe('/b/claude');
   });
 
-  it('breaks version ties by PATH order', () => {
+  it('breaks version ties by PATH order', async () => {
     installFakes();
     whichOutput = '/a/claude\n/b/claude\n';
     fakeClis.set('/a/claude', { version: '2.1.176', supportsDontAsk: true });
     fakeClis.set('/b/claude', { version: '2.1.176', supportsDontAsk: true });
 
-    expect(findClaudeExecutable('SDK')).toBe('/a/claude');
+    expect(await findClaudeExecutable('SDK')).toBe('/a/claude');
   });
 
-  it('throws an actionable error naming every too-old candidate when none are capable', () => {
+  it('throws an actionable error naming every too-old candidate when none are capable', async () => {
     installFakes();
     whichOutput = '/opt/homebrew/bin/claude\n';
     fakeClis.set('/opt/homebrew/bin/claude', { version: '2.0.42', supportsDontAsk: false });
 
-    expect(() => findClaudeExecutable('SDK')).toThrow(/too old/);
+    await expect(findClaudeExecutable('SDK')).rejects.toThrow(/too old/);
     try {
-      findClaudeExecutable('SDK');
+      await findClaudeExecutable('SDK');
     } catch (error) {
       const message = (error as Error).message;
       expect(message).toContain('/opt/homebrew/bin/claude');
@@ -155,33 +154,33 @@ describe('findClaudeExecutable candidate selection', () => {
     }
   });
 
-  it('falls back to known install locations when PATH has no claude', () => {
+  it('falls back to known install locations when PATH has no claude', async () => {
     installFakes();
     whichOutput = null;
     fakeClis.set('/home/tester/.local/bin/claude', { version: '2.1.176', supportsDontAsk: true });
 
-    expect(findClaudeExecutable('SDK')).toBe('/home/tester/.local/bin/claude');
+    expect(await findClaudeExecutable('SDK')).toBe('/home/tester/.local/bin/claude');
   });
 
-  it('dedupes PATH repeats and symlink aliases to a single probe', () => {
+  it('dedupes PATH repeats and symlink aliases to a single probe', async () => {
     installFakes();
     whichOutput = '/a/claude\n/a/claude\n/alias/claude\n';
     realPaths.set('/alias/claude', '/a/claude');
     fakeClis.set('/a/claude', { version: '2.1.176', supportsDontAsk: true });
     fakeClis.set('/alias/claude', { version: '2.1.176', supportsDontAsk: true });
 
-    expect(findClaudeExecutable('SDK')).toBe('/a/claude');
+    expect(await findClaudeExecutable('SDK')).toBe('/a/claude');
     expect(probeCalls.filter((call) => call.args.includes('--permission-mode')).length).toBe(1);
   });
 
-  it('keeps the not-found error when nothing is installed', () => {
+  it('keeps the not-found error when nothing is installed', async () => {
     installFakes();
-    expect(() => findClaudeExecutable('SDK')).toThrow(/Claude executable not found/);
+    await expect(findClaudeExecutable('SDK')).rejects.toThrow(/Claude executable not found/);
   });
 });
 
 describe('findClaudeExecutable cold-start race', () => {
-  it('selects a current CLI whose first capability probe times out on a cold start', () => {
+  it('selects a current CLI whose first capability probe times out on a cold start', async () => {
     installFakes();
     whichOutput = '/home/tester/.local/bin/claude\n';
     fakeClis.set('/home/tester/.local/bin/claude', {
@@ -190,10 +189,10 @@ describe('findClaudeExecutable cold-start race', () => {
       capabilityTimeouts: 1,
     });
 
-    expect(findClaudeExecutable('SDK')).toBe('/home/tester/.local/bin/claude');
+    expect(await findClaudeExecutable('SDK')).toBe('/home/tester/.local/bin/claude');
   });
 
-  it('does not throw "too old" when a timing-out capability probe leaves no flag-rejection proof', () => {
+  it('does not throw "too old" when a timing-out capability probe leaves no flag-rejection proof', async () => {
     installFakes();
     whichOutput = '/home/tester/.local/bin/claude\n';
     fakeClis.set('/home/tester/.local/bin/claude', {
@@ -202,15 +201,15 @@ describe('findClaudeExecutable cold-start race', () => {
       capabilityTimeouts: 5,
     });
 
-    expect(findClaudeExecutable('SDK')).toBe('/home/tester/.local/bin/claude');
+    expect(await findClaudeExecutable('SDK')).toBe('/home/tester/.local/bin/claude');
   });
 
-  it('still rejects a genuinely old CLI that writes a flag-rejection error to stderr', () => {
+  it('still rejects a genuinely old CLI that writes a flag-rejection error to stderr', async () => {
     installFakes();
     whichOutput = '/opt/homebrew/bin/claude\n';
     fakeClis.set('/opt/homebrew/bin/claude', { version: '2.0.42', supportsDontAsk: false });
 
-    expect(() => findClaudeExecutable('SDK')).toThrow(/too old/);
+    await expect(findClaudeExecutable('SDK')).rejects.toThrow(/too old/);
   });
 });
 
@@ -229,17 +228,17 @@ describe('findClaudeExecutable broken candidates', () => {
     logger.warn = ORIGINAL_WARN;
   });
 
-  it('skips a broken candidate with a --version-check warning and picks the capable CLI', () => {
+  it('skips a broken candidate with a --version-check warning and picks the capable CLI', async () => {
     installFakes();
     whichOutput = '/broken/claude\n/good/claude\n';
     fakeClis.set('/broken/claude', { version: '0.0.0', supportsDontAsk: false, broken: true });
     fakeClis.set('/good/claude', { version: '2.1.176', supportsDontAsk: true });
 
-    expect(findClaudeExecutable('SDK')).toBe('/good/claude');
+    expect(await findClaudeExecutable('SDK')).toBe('/good/claude');
     expect(warnings.some((m) => m.includes('/broken/claude') && m.includes('failed --version check'))).toBe(true);
   });
 
-  it('warns with desktop-app guidance when the broken candidate is a desktop-app path', () => {
+  it('warns with desktop-app guidance when the broken candidate is a desktop-app path', async () => {
     installFakes({
       platform: 'win32',
       whereOutputs: {
@@ -249,24 +248,24 @@ describe('findClaudeExecutable broken candidates', () => {
     fakeClis.set('C:\\Users\\tester\\AppData\\Local\\AnthropicClaude\\claude.exe', { version: '0.0.0', supportsDontAsk: false, broken: true });
     fakeClis.set('C:\\good\\claude.exe', { version: '2.1.176', supportsDontAsk: true });
 
-    expect(findClaudeExecutable('SDK')).toBe('C:\\good\\claude.exe');
+    expect(await findClaudeExecutable('SDK')).toBe('C:\\good\\claude.exe');
     expect(warnings.some((m) => m.includes('desktop app') && m.includes('AnthropicClaude'))).toBe(true);
   });
 
-  it('falls through to not-found when the only candidate is broken and not present on disk', () => {
+  it('falls through to not-found when the only candidate is broken and not present on disk', async () => {
     installFakes();
     whichOutput = '/broken/claude\n';
 
-    expect(() => findClaudeExecutable('SDK')).toThrow(/Claude executable not found/);
+    await expect(findClaudeExecutable('SDK')).rejects.toThrow(/Claude executable not found/);
   });
 
-  it('reports a configured CLAUDE_CODE_PATH that exists but cannot be launched', () => {
+  it('reports a configured CLAUDE_CODE_PATH that exists but cannot be launched', async () => {
     installFakes({ settingsPath: '/custom/claude' });
     fakeClis.set('/custom/claude', { version: '0.0.0', supportsDontAsk: false, broken: true });
 
     let caught: unknown;
     try {
-      findClaudeExecutable('SDK');
+      await findClaudeExecutable('SDK');
     } catch (error) {
       caught = error;
     }
@@ -275,13 +274,13 @@ describe('findClaudeExecutable broken candidates', () => {
     expect((caught as Error).message).toMatch(/shebang|native-installer/);
   });
 
-  it('reports a configured CLAUDE_CODE_PATH that ran but failed its version probe without claiming it could not launch', () => {
+  it('reports a configured CLAUDE_CODE_PATH that ran but failed its version probe without claiming it could not launch', async () => {
     installFakes({ settingsPath: '/custom/claude' });
     fakeClis.set('/custom/claude', { version: '0.0.0', supportsDontAsk: false, ranButFailed: true });
 
     let caught: unknown;
     try {
-      findClaudeExecutable('SDK');
+      await findClaudeExecutable('SDK');
     } catch (error) {
       caught = error;
     }
@@ -290,114 +289,114 @@ describe('findClaudeExecutable broken candidates', () => {
     expect((caught as Error).message).not.toMatch(/could not be executed|shebang|native-installer/);
   });
 
-  it('reports a desktop-app CLAUDE_CODE_PATH with CLI install guidance', () => {
+  it('reports a desktop-app CLAUDE_CODE_PATH with CLI install guidance', async () => {
     const desktopPath = 'C:\\Users\\tester\\AppData\\Local\\AnthropicClaude\\claude.exe';
     installFakes({ settingsPath: desktopPath });
     fakeClis.set(desktopPath, { version: '0.0.0', supportsDontAsk: false, broken: true });
 
-    expect(() => findClaudeExecutable('SDK')).toThrow(/desktop app/);
+    await expect(findClaudeExecutable('SDK')).rejects.toThrow(/desktop app/);
   });
 });
 
 describe('findClaudeExecutable explicit CLAUDE_CODE_PATH', () => {
-  it('returns a capable configured path without scanning PATH', () => {
+  it('returns a capable configured path without scanning PATH', async () => {
     installFakes({ settingsPath: '/custom/claude' });
     fakeClis.set('/custom/claude', { version: '2.1.150', supportsDontAsk: true });
 
-    expect(findClaudeExecutable('SDK')).toBe('/custom/claude');
+    expect(await findClaudeExecutable('SDK')).toBe('/custom/claude');
     expect(probeCalls.every((call) => call.path === '/custom/claude')).toBe(true);
   });
 
-  it('fails loud when the configured path is too old instead of dying at spawn', () => {
+  it('fails loud when the configured path is too old instead of dying at spawn', async () => {
     installFakes({ settingsPath: '/custom/claude' });
     fakeClis.set('/custom/claude', { version: '2.0.42', supportsDontAsk: false });
 
-    expect(() => findClaudeExecutable('SDK')).toThrow(/too old/);
-    expect(() => findClaudeExecutable('SDK')).toThrow(/2\.0\.42/);
+    await expect(findClaudeExecutable('SDK')).rejects.toThrow(/too old/);
+    await expect(findClaudeExecutable('SDK')).rejects.toThrow(/2\.0\.42/);
   });
 
-  it('still reports a missing configured path', () => {
+  it('still reports a missing configured path', async () => {
     installFakes({ settingsPath: '/missing/claude' });
-    expect(() => findClaudeExecutable('SDK')).toThrow(/does not exist/);
+    await expect(findClaudeExecutable('SDK')).rejects.toThrow(/does not exist/);
   });
 
-  it('expands a leading ~ so a tilde path resolves instead of dying with ENOENT', () => {
+  it('expands a leading ~ so a tilde path resolves instead of dying with ENOENT', async () => {
     installFakes({ settingsPath: '~/.local/bin/claude' });
     fakeClis.set('/home/tester/.local/bin/claude', { version: '2.1.176', supportsDontAsk: true });
 
-    expect(findClaudeExecutable('SDK')).toBe('/home/tester/.local/bin/claude');
+    expect(await findClaudeExecutable('SDK')).toBe('/home/tester/.local/bin/claude');
     expect(probeCalls.every((call) => call.path === '/home/tester/.local/bin/claude')).toBe(true);
   });
 
-  it('labels a verbatim absolute path as un-expanded so a redacted ~ is not mistaken for a tilde setting', () => {
+  it('labels a verbatim absolute path as un-expanded so a redacted ~ is not mistaken for a tilde setting', async () => {
     installFakes({ settingsPath: '/home/tester/.local/bin/claude' });
     fakeClis.set('/home/tester/.local/bin/claude', { version: '0.0.0', supportsDontAsk: false, broken: true });
 
-    expect(() => findClaudeExecutable('SDK')).toThrow(/used verbatim, no tilde expansion/);
+    await expect(findClaudeExecutable('SDK')).rejects.toThrow(/used verbatim, no tilde expansion/);
   });
 
-  it('labels a tilde path as expanded in the error so the two forms are visible', () => {
+  it('labels a tilde path as expanded in the error so the two forms are visible', async () => {
     installFakes({ settingsPath: '~/.local/bin/claude' });
     fakeClis.set('/home/tester/.local/bin/claude', { version: '0.0.0', supportsDontAsk: false, broken: true });
 
-    expect(() => findClaudeExecutable('SDK')).toThrow(/tilde-expanded to "\/home\/tester\/\.local\/bin\/claude"/);
+    await expect(findClaudeExecutable('SDK')).rejects.toThrow(/tilde-expanded to "\/home\/tester\/\.local\/bin\/claude"/);
   });
 });
 
 describe('findClaudeExecutable caching', () => {
-  it('invalidates cached discovery when a configured path is added, changed or cleared', () => {
+  it('invalidates cached discovery when a configured path is added, changed or cleared', async () => {
     installFakes();
     whichOutput = '/auto/claude\n';
     for (const path of ['/auto/claude', '/custom/first', '/custom/second']) {
       fakeClis.set(path, { version: '2.1.176', supportsDontAsk: true });
     }
-    expect(findClaudeExecutable()).toBe('/auto/claude');
+    expect(await findClaudeExecutable()).toBe('/auto/claude');
     for (const [setting, expected] of [['/custom/first', '/custom/first'], ['/custom/second', '/custom/second'], ['', '/auto/claude']]) {
       _internals.loadSettings = () => ({ CLAUDE_CODE_PATH: setting }) as ReturnType<typeof ORIGINALS.loadSettings>;
-      expect(findClaudeExecutable()).toBe(expected);
+      expect(await findClaudeExecutable()).toBe(expected);
     }
   });
 
-  it('caches a successful resolution and skips re-probing', () => {
+  it('caches a successful resolution and skips re-probing', async () => {
     installFakes();
     whichOutput = '/a/claude\n';
     fakeClis.set('/a/claude', { version: '2.1.176', supportsDontAsk: true });
 
-    expect(findClaudeExecutable('SDK')).toBe('/a/claude');
+    expect(await findClaudeExecutable('SDK')).toBe('/a/claude');
     const probesAfterFirst = probeCalls.length;
-    expect(findClaudeExecutable('SDK')).toBe('/a/claude');
+    expect(await findClaudeExecutable('SDK')).toBe('/a/claude');
     expect(probeCalls.length).toBe(probesAfterFirst);
 
     resetClaudeExecutableCache();
-    findClaudeExecutable('SDK');
+    await findClaudeExecutable('SDK');
     expect(probeCalls.length).toBeGreaterThan(probesAfterFirst);
   });
 
-  it('never caches failure — a fixed CLI is picked up on the next call', () => {
+  it('never caches failure — a fixed CLI is picked up on the next call', async () => {
     installFakes();
     whichOutput = '/a/claude\n';
     fakeClis.set('/a/claude', { version: '2.0.42', supportsDontAsk: false });
-    expect(() => findClaudeExecutable('SDK')).toThrow(/too old/);
+    await expect(findClaudeExecutable('SDK')).rejects.toThrow(/too old/);
 
     fakeClis.set('/a/claude', { version: '2.1.176', supportsDontAsk: true });
-    expect(findClaudeExecutable('SDK')).toBe('/a/claude');
+    expect(await findClaudeExecutable('SDK')).toBe('/a/claude');
   });
 
-  it('re-resolves when the cached binary disappears', () => {
+  it('re-resolves when the cached binary disappears', async () => {
     installFakes();
     whichOutput = '/a/claude\n/b/claude\n';
     fakeClis.set('/a/claude', { version: '2.1.176', supportsDontAsk: true });
     fakeClis.set('/b/claude', { version: '2.1.100', supportsDontAsk: true });
 
-    expect(findClaudeExecutable('SDK')).toBe('/a/claude');
+    expect(await findClaudeExecutable('SDK')).toBe('/a/claude');
     fakeClis.delete('/a/claude');
     whichOutput = '/b/claude\n';
-    expect(findClaudeExecutable('SDK')).toBe('/b/claude');
+    expect(await findClaudeExecutable('SDK')).toBe('/b/claude');
   });
 });
 
 describe('findClaudeExecutable on Windows', () => {
-  it('probes where-discovered candidates and applies the same version preference', () => {
+  it('probes where-discovered candidates and applies the same version preference', async () => {
     installFakes({
       platform: 'win32',
       whereOutputs: {
@@ -408,10 +407,10 @@ describe('findClaudeExecutable on Windows', () => {
     fakeClis.set('C:\\old\\claude.cmd', { version: '2.0.42', supportsDontAsk: false });
     fakeClis.set('C:\\new\\claude.exe', { version: '2.1.176', supportsDontAsk: true });
 
-    expect(findClaudeExecutable('SDK')).toBe('C:\\new\\claude.exe');
+    expect(await findClaudeExecutable('SDK')).toBe('C:\\new\\claude.exe');
   });
 
-  it('prefers the native .exe over a same-version .cmd shim (avoids the SDK EINVAL)', () => {
+  it('prefers the native .exe over a same-version .cmd shim (avoids the SDK EINVAL)', async () => {
     installFakes({
       platform: 'win32',
       whereOutputs: {
@@ -422,10 +421,10 @@ describe('findClaudeExecutable on Windows', () => {
     fakeClis.set('C:\\install\\claude.cmd', { version: '2.1.176', supportsDontAsk: true });
     fakeClis.set('C:\\install\\claude.exe', { version: '2.1.176', supportsDontAsk: true });
 
-    expect(findClaudeExecutable('SDK')).toBe('C:\\install\\claude.exe');
+    expect(await findClaudeExecutable('SDK')).toBe('C:\\install\\claude.exe');
   });
 
-  it('never probes a where hit in the current directory, even at a higher version', () => {
+  it('never probes a where hit in the current directory, even at a higher version', async () => {
     // where.exe lists the current directory first, and hooks run in the
     // user's project: a planted claude.exe there must not be a candidate.
     const plantedClaude = join(process.cwd(), 'claude.exe');
@@ -438,7 +437,7 @@ describe('findClaudeExecutable on Windows', () => {
     fakeClis.set(plantedClaude, { version: '9.9.9', supportsDontAsk: true });
     fakeClis.set('C:\\install\\claude.exe', { version: '2.1.176', supportsDontAsk: true });
 
-    expect(findClaudeExecutable('SDK')).toBe('C:\\install\\claude.exe');
+    expect(await findClaudeExecutable('SDK')).toBe('C:\\install\\claude.exe');
     expect(probeCalls.some((call) => call.path === plantedClaude)).toBe(false);
   });
 });
@@ -446,7 +445,7 @@ describe('findClaudeExecutable on Windows', () => {
 describe('findClaudeExecutable code-page-garbled where output (#4694)', () => {
   const GARBLED_CLAUDE = 'C:\\Users\\\uFFFD\uFFFD\uFFFD\uFFFD\uFFFD\uFFFD\\.local\\bin\\claude.exe';
 
-  it('drops where hits that do not exist instead of probing them', () => {
+  it('drops where hits that do not exist instead of probing them', async () => {
     installFakes({
       platform: 'win32',
       whereOutputs: {
@@ -455,11 +454,11 @@ describe('findClaudeExecutable code-page-garbled where output (#4694)', () => {
     });
     fakeClis.set('C:\\real\\claude.exe', { version: '2.1.176', supportsDontAsk: true });
 
-    expect(findClaudeExecutable('SDK')).toBe('C:\\real\\claude.exe');
+    expect(await findClaudeExecutable('SDK')).toBe('C:\\real\\claude.exe');
     expect(probeCalls.some((call) => call.path === GARBLED_CLAUDE)).toBe(false);
   });
 
-  it('finds the native-installer CLI at ~/.local/bin/claude.exe when every where hit is garbled', () => {
+  it('finds the native-installer CLI at ~/.local/bin/claude.exe when every where hit is garbled', async () => {
     installFakes({
       platform: 'win32',
       whereOutputs: {
@@ -469,10 +468,10 @@ describe('findClaudeExecutable code-page-garbled where output (#4694)', () => {
     const homeCli = join(_internals.homedir(), '.local', 'bin', 'claude.exe');
     fakeClis.set(homeCli, { version: '2.1.283', supportsDontAsk: true });
 
-    expect(findClaudeExecutable('SDK')).toBe(homeCli);
+    expect(await findClaudeExecutable('SDK')).toBe(homeCli);
   });
 
-  it('still returns a where hit that exists on disk (#2222 discovery contract)', () => {
+  it('still returns a where hit that exists on disk (#2222 discovery contract)', async () => {
     installFakes({
       platform: 'win32',
       whereOutputs: {
@@ -481,7 +480,7 @@ describe('findClaudeExecutable code-page-garbled where output (#4694)', () => {
     });
     fakeClis.set('C:\\good\\claude.exe', { version: '2.1.176', supportsDontAsk: true });
 
-    expect(findClaudeExecutable('SDK')).toBe('C:\\good\\claude.exe');
+    expect(await findClaudeExecutable('SDK')).toBe('C:\\good\\claude.exe');
   });
 });
 
@@ -500,14 +499,14 @@ describe('findClaudeExecutable present-but-unspawnable detection', () => {
     logger.warn = ORIGINAL_WARN;
   });
 
-  it('throws ClaudeExecutableUnspawnableError when a broken candidate exists on disk', () => {
+  it('throws ClaudeExecutableUnspawnableError when a broken candidate exists on disk', async () => {
     installFakes();
     whichOutput = '/stale/claude\n';
     fakeClis.set('/stale/claude', { version: '0.0.0', supportsDontAsk: false, broken: true });
 
     let caught: unknown;
     try {
-      findClaudeExecutable('SDK');
+      await findClaudeExecutable('SDK');
     } catch (error) {
       caught = error;
     }
@@ -523,13 +522,13 @@ describe('findClaudeExecutable present-but-unspawnable detection', () => {
     expect(warnings.some((m) => m.includes('/stale/claude') && m.includes('failed --version check'))).toBe(true);
   });
 
-  it('throws ClaudeExecutableUnspawnableError when the configured CLAUDE_CODE_PATH exists but cannot be spawned', () => {
+  it('throws ClaudeExecutableUnspawnableError when the configured CLAUDE_CODE_PATH exists but cannot be spawned', async () => {
     installFakes({ settingsPath: '/pinned/claude' });
     fakeClis.set('/pinned/claude', { version: '0.0.0', supportsDontAsk: false, broken: true });
 
     let caught: unknown;
     try {
-      findClaudeExecutable('SDK');
+      await findClaudeExecutable('SDK');
     } catch (error) {
       caught = error;
     }
@@ -543,13 +542,13 @@ describe('findClaudeExecutable present-but-unspawnable detection', () => {
     }
   });
 
-  it('throws the generic not-found Error (NOT ClaudeExecutableUnspawnableError) when nothing exists on disk', () => {
+  it('throws the generic not-found Error (NOT ClaudeExecutableUnspawnableError) when nothing exists on disk', async () => {
     installFakes();
     whichOutput = '/missing/claude\n';
 
     let caught: unknown;
     try {
-      findClaudeExecutable('SDK');
+      await findClaudeExecutable('SDK');
     } catch (error) {
       caught = error;
     }
@@ -559,14 +558,14 @@ describe('findClaudeExecutable present-but-unspawnable detection', () => {
     expect((caught as Error).message).toContain('Claude executable not found');
   });
 
-  it('throws the generic not-found Error (NOT ClaudeExecutableUnspawnableError) when the only candidate ran but failed its version probe', () => {
+  it('throws the generic not-found Error (NOT ClaudeExecutableUnspawnableError) when the only candidate ran but failed its version probe', async () => {
     installFakes();
     whichOutput = '/wrong/claude\n';
     fakeClis.set('/wrong/claude', { version: '0.0.0', supportsDontAsk: false, ranButFailed: true });
 
     let caught: unknown;
     try {
-      findClaudeExecutable('SDK');
+      await findClaudeExecutable('SDK');
     } catch (error) {
       caught = error;
     }
@@ -578,7 +577,7 @@ describe('findClaudeExecutable present-but-unspawnable detection', () => {
 });
 
 describe('capability probe contract', () => {
-  it('passes the exact flags hardened options force on every spawn', () => {
+  it('passes the exact flags hardened options force on every spawn', async () => {
     expect([...CAPABILITY_PROBE_ARGS]).toEqual(['--permission-mode', 'dontAsk', '--version']);
   });
 });

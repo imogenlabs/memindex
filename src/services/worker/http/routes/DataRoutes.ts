@@ -33,6 +33,7 @@ import type { CloudSync } from '../../../sync/CloudSync.js';
 import { emitContextInvalidation } from '../../../../shared/context-invalidation.js';
 import { ChromaSync } from '../../../sync/ChromaSync.js';
 import { parseStringListField } from '../../../sync/string-list-field.js';
+import { scheduleChromaRowCleanup, type IndexedRowKind } from '../../../sync/chroma-row-cleanup.js';
 import type { SessionStore } from '../../../sqlite/SessionStore.js';
 import {
   jsonStringifyFields,
@@ -143,6 +144,7 @@ const SEARCH_INDEX_CATCH_UP_ATTEMPTS = 10;
 const SEARCH_INDEX_CATCH_UP_DELAY_MS = 60_000;
 
 export class DataRoutes extends BaseRouteHandler {
+  private chromaCleanupTail: Promise<void> = Promise.resolve();
   constructor(
     private paginationHelper: PaginationHelper,
     private dbManager: DatabaseManager,
@@ -425,10 +427,24 @@ export class DataRoutes extends BaseRouteHandler {
     return null;
   }
 
+  /**
+   * Rows are committed gone — drop their fragments from the vector index too
+   * (#4805). Backfill only walks SQLite rows, so nothing else would reclaim
+   * them. Best-effort and in the background: rows are cleaned one at a time so
+   * a large session delete doesn't flood chroma-mcp, and a Chroma failure is
+   * logged per row and never blocks or undoes the delete.
+   */
+  private scheduleChromaRowCleanup(rows: ReadonlyArray<{ kind: IndexedRowKind; id: string }>): void {
+    const chromaSync = this.dbManager.getChromaSync();
+    if (!chromaSync || rows.length === 0) return;
+    this.chromaCleanupTail = scheduleChromaRowCleanup(chromaSync, rows);
+  }
+
+  /** Production deletion surface: safety check and row delete for a single content row. */
   private deleteSyncedContent(
     req: Request,
     res: Response,
-    kind: ContentKind,
+    kind: IndexedRowKind,
     table: 'observations' | 'session_summaries' | 'user_prompts',
   ): void {
     let originLocalId: string;
@@ -457,6 +473,8 @@ export class DataRoutes extends BaseRouteHandler {
     }
 
     const entityRev = this.commitRowDelete(cloudSync, store, kind, table, originLocalId);
+
+    this.scheduleChromaRowCleanup([{ kind, id: originLocalId }]);
     emitContextInvalidation('all', `delete-${kind}`, 'removal');
 
     this.sseBroadcaster.broadcast({ type: 'item_deleted', itemType: kind, id: Number(originLocalId) });
@@ -584,25 +602,25 @@ export class DataRoutes extends BaseRouteHandler {
         return;
       }
 
-      type ChildRow = { kind: ContentKind; table: 'observations' | 'session_summaries' | 'user_prompts'; id: string };
+      type ChildRow = { kind: IndexedRowKind; table: 'observations' | 'session_summaries' | 'user_prompts'; id: string };
       const childRows: ChildRow[] = [];
 
       if (sessionRow.memory_session_id) {
         const observations = store.db.prepare(
           `SELECT CAST(id AS TEXT) AS id FROM observations WHERE memory_session_id = ? AND origin_device_id IS NULL`
         ).all(sessionRow.memory_session_id) as Array<{ id: string }>;
-        childRows.push(...observations.map(row => ({ kind: 'observation' as ContentKind, table: 'observations' as const, id: row.id })));
+        childRows.push(...observations.map(row => ({ kind: 'observation' as const, table: 'observations' as const, id: row.id })));
 
         const summaries = store.db.prepare(
           `SELECT CAST(id AS TEXT) AS id FROM session_summaries WHERE memory_session_id = ? AND origin_device_id IS NULL`
         ).all(sessionRow.memory_session_id) as Array<{ id: string }>;
-        childRows.push(...summaries.map(row => ({ kind: 'summary' as ContentKind, table: 'session_summaries' as const, id: row.id })));
+        childRows.push(...summaries.map(row => ({ kind: 'summary' as const, table: 'session_summaries' as const, id: row.id })));
       }
 
       const prompts = store.db.prepare(
         `SELECT CAST(id AS TEXT) AS id FROM user_prompts WHERE session_db_id = ? AND origin_device_id IS NULL`
       ).all(sessionRow.id) as Array<{ id: string }>;
-      childRows.push(...prompts.map(row => ({ kind: 'prompt' as ContentKind, table: 'user_prompts' as const, id: row.id })));
+      childRows.push(...prompts.map(row => ({ kind: 'prompt' as const, table: 'user_prompts' as const, id: row.id })));
 
       const cloudSync = this.dbManager.getCloudSync();
 
@@ -632,13 +650,14 @@ export class DataRoutes extends BaseRouteHandler {
       ).run(sessionRow.id, contentSessionId, platformSource).changes;
       store.db.prepare(`DELETE FROM committed_observation_tool_uses WHERE content_session_id = ? AND platform_source = ?`).run(contentSessionId, platformSource);
       store.db.prepare(`DELETE FROM sdk_sessions WHERE id = ?`).run(sessionRow.id);
-      return deletedCounts;
+      return { deletedCounts, childRows };
     }).immediate();
     if (!deleted) return;
     emitContextInvalidation('all', 'delete-session', 'removal');
+    this.scheduleChromaRowCleanup(deleted.childRows);
 
     this.sseBroadcaster.broadcast({ type: 'session_deleted', platformSource, contentSessionId });
-    res.json({ success: true, platformSource, contentSessionId, deletedCounts: deleted });
+    res.json({ success: true, platformSource, contentSessionId, deletedCounts: deleted.deletedCounts });
   });
 
   private handleGetProcessingStatus = this.wrapHandler(async (req: Request, res: Response): Promise<void> => {
@@ -722,6 +741,9 @@ export class DataRoutes extends BaseRouteHandler {
             concepts: parseStringListField(lists.concepts, 'concepts', id),
             files_read: safeParseJson(obs.files_read),
             files_modified: safeParseJson(obs.files_modified),
+            // Keep the merge target so target-scoped semantic search finds the row.
+            merged_into_project: typeof obs.merged_into_project === 'string' && obs.merged_into_project
+              ? obs.merged_into_project : null,
           };
 
           await chromaSync.syncObservation(

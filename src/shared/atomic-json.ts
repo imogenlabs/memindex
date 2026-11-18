@@ -145,7 +145,7 @@ export function writeFileAtomic(
 
   let fd: number | undefined;
   try {
-    fd = mode !== undefined ? openSync(tmpPath, 'w', mode) : openSync(tmpPath, 'w');
+    fd = mode !== undefined ? openSync(tmpPath, 'wx', mode) : openSync(tmpPath, 'wx');
 
     let written = 0;
     while (written < payload.length) {

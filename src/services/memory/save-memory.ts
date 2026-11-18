@@ -2,6 +2,7 @@ import { retainTextHeadTail } from '../../shared/text-truncation.js';
 import { logChromaWriteFailure } from '../worker/search/errors.js';
 import type { DatabaseManager } from '../worker/DatabaseManager.js';
 import { logger } from '../../utils/logger.js';
+import { replaceObservationFileIndex } from '../sqlite/observations/files.js';
 import { computeObservationContentHash } from '../sqlite/observations/store.js';
 import { computeTitleNormKey } from '../sqlite/dedup-store.js';
 import { DEFAULT_PLATFORM_SOURCE, normalizePlatformSource } from '../../shared/platform-source.js';
@@ -55,8 +56,8 @@ function persistMemory(dbManager: DatabaseManager, defaultProject: string, input
     subtitle: noteSubtitle(text), facts: [] as string[], narrative: text, concepts: [] as string[],
     files_read: [] as string[], files_modified: input.files ?? [], metadata: metadata ? JSON.stringify(metadata) : null,
   };
-  // A note with a source fingerprint is identified by it, so a repeated title must not fold two different sources into one note.
-  const result = store.storeObservation(sessionId, project, observation, 0, 0, undefined, undefined, { branch: input.branch ?? null, skipTitleDedup: sourceFingerprint !== undefined });
+  // Explicit saves can revise a repeated title while exact content replays still deduplicate.
+  const result = store.storeObservation(sessionId, project, observation, 0, 0, undefined, undefined, { branch: input.branch ?? null, skipTitleDedup: true });
   logger.info('HTTP', 'Manual observation saved', { id: result.id, project, title: observation.title });
   dbManager.getCloudSync()?.notify();
   if (!result.mergedIntoExisting) dbManager.getChromaSync()?.syncObservation(result.id, sessionId, project, observation, 0, result.createdAtEpoch, platformSource).catch(error => {
@@ -79,8 +80,8 @@ function rewriteInPlace(
   text: string,
 ) {
   const existing = { ...found, ...(dbManager.getConnection().query(
-    'SELECT memory_session_id, created_at_epoch, origin_device_id FROM observations WHERE id = ?',
-  ).get(found.id) as { memory_session_id: string; created_at_epoch: number; origin_device_id: string | null }) };
+    'SELECT memory_session_id, created_at_epoch, origin_device_id, files_read FROM observations WHERE id = ?',
+  ).get(found.id) as { memory_session_id: string; created_at_epoch: number; origin_device_id: string | null; files_read: string | null }) };
   if (existing.origin_device_id) {
     return { success: true, id: existing.id, title: existing.title, project, duplicate: true, foreign: true,
       message: `Memory #${existing.id} came from another device and was left as it is` };
@@ -97,11 +98,14 @@ function rewriteInPlace(
   const rev = (db.prepare('SELECT CAST(sync_rev AS TEXT) AS rev FROM observations WHERE id = ?').get(existing.id) as { rev: string }).rev;
   const kind = input.type ?? 'discovery';
   const files = input.files ?? [];
-  db.prepare(`UPDATE observations SET memory_session_id = ?, title = ?, subtitle = ?, narrative = ?, metadata = ?, type = ?, files_modified = ?, content_hash = ?, title_norm_key = ?, sync_rev = ?, synced_at = NULL
-    WHERE id = ? AND origin_device_id IS NULL`).run(
-    sessionId, title, subtitle, text, input.metadata ? JSON.stringify(input.metadata) : null, kind, JSON.stringify(files),
-    computeObservationContentHash(sessionId, title, text),
-    computeTitleNormKey(project, platform, title, false), incrementCanonicalDecimal(rev), existing.id);
+  db.transaction(() => {
+    db.prepare(`UPDATE observations SET memory_session_id = ?, title = ?, subtitle = ?, narrative = ?, metadata = ?, type = ?, files_modified = ?, content_hash = ?, title_norm_key = ?, sync_rev = ?, synced_at = NULL
+      WHERE id = ? AND origin_device_id IS NULL`).run(
+      sessionId, title, subtitle, text, input.metadata ? JSON.stringify(input.metadata) : null, kind, JSON.stringify(files),
+      computeObservationContentHash(sessionId, title, text),
+      computeTitleNormKey(project, platform, title, false), incrementCanonicalDecimal(rev), existing.id);
+    replaceObservationFileIndex(db, existing.id, existing.files_read, JSON.stringify(files));
+  }).immediate();
   emitContextInvalidation({ projects: [project] }, 'rewriteManualMemory', 'removal');
   logger.info('HTTP', 'Manual observation rewritten in place', { id: existing.id, project });
   dbManager.getCloudSync()?.notify();

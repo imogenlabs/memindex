@@ -32,7 +32,7 @@ interface ClassifiedClaudeSetupError {
 export interface WorkerDependencyPreflightOptions {
   settings: DependencyPreflightSettings;
   classifyClaudeError: (error: unknown) => ClassifiedClaudeSetupError;
-  findClaudeExecutable?: () => string;
+  findClaudeExecutable?: () => string | Promise<string>;
   env?: Record<string, string | undefined>;
   platform?: NodeJS.Platform;
   homedir?: () => string;
@@ -156,7 +156,7 @@ function resolveUvxCommand(options: WorkerDependencyPreflightOptions): string {
   return 'uvx.exe';
 }
 
-export function runWorkerDependencyPreflight(options: WorkerDependencyPreflightOptions): DependencyHealthSnapshot {
+export async function runWorkerDependencyPreflight(options: WorkerDependencyPreflightOptions): Promise<DependencyHealthSnapshot> {
   const provider = options.settings.MEMINDEX_PROVIDER || 'claude';
   const chromaEnabled = options.settings.MEMINDEX_CHROMA_ENABLED !== 'false'
     && !usesBuiltInVectorSearch(options.settings);
@@ -164,7 +164,7 @@ export function runWorkerDependencyPreflight(options: WorkerDependencyPreflightO
   if (provider === 'claude') {
     const findClaudeExecutable = options.findClaudeExecutable ?? (() => defaultFindClaudeExecutable('WORKER'));
     try {
-      findClaudeExecutable();
+      await findClaudeExecutable();
       clearDependencyStatus('claude_cli');
       clearClaudeCliSelfHealAttempts();
     } catch (error) {

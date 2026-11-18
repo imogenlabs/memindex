@@ -51,7 +51,7 @@ export async function runMemoryCommand(subcommand: string | undefined, args: str
 
       if (hasFlag(args, '--dry-run')) {
         try {
-          console.log(formatMemoryDryRunReport(dryRunMemorySource(source, { all })));
+          console.log(formatMemoryDryRunReport(await dryRunMemorySource(source, { all })));
           return 0;
         } catch (error) {
           console.error(error instanceof Error ? error.message : String(error));

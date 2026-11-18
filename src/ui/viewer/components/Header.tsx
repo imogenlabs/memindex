@@ -4,6 +4,7 @@ import { ThemePreference } from '../hooks/useTheme';
 import { GitHubStarsButton } from './GitHubStarsButton';
 import { ExportButton } from './ExportButton';
 import { PUBLIC_REPO_URL } from '../constants/links';
+import type { SyncPresentation } from '../utils/sync-presentation';
 
 interface HeaderProps {
   projects: string[];
@@ -11,6 +12,8 @@ interface HeaderProps {
   onFilterChange: (filter: string) => void;
   isProcessing: boolean;
   queueDepth: number;
+  isConnected?: boolean;
+  syncStatus?: SyncPresentation;
   themePreference: ThemePreference;
   onThemeChange: (theme: ThemePreference) => void;
   onContextPreviewToggle: () => void;
@@ -23,6 +26,8 @@ export function Header({
   onFilterChange,
   isProcessing,
   queueDepth,
+  isConnected = false,
+  syncStatus,
   themePreference,
   onThemeChange,
   onContextPreviewToggle,
@@ -58,6 +63,9 @@ export function Header({
         </h1>
       </div>
       <div className="status">
+        {syncStatus && <span data-sync-state={syncStatus.state} title={`${isConnected ? 'Feed connected.' : 'Feed disconnected.'} ${syncStatus.detail}`} style={{ fontSize: 12, color: syncStatus.tone === 'warning' ? 'var(--warning-color, #b86b15)' : 'var(--text-secondary)' }}>
+          {isConnected ? 'Feed connected' : 'Feed disconnected'} · {syncStatus.label}
+        </span>}
         <a
           href="https://memindex.ai"
           target="_blank"
@@ -72,6 +80,7 @@ export function Header({
         </a>
         {PUBLIC_REPO_URL && <GitHubStarsButton repoUrl={PUBLIC_REPO_URL} />}
         <select
+          aria-label="Filter memories by project"
           value={currentFilter}
           onChange={e => onFilterChange(e.target.value)}
         >

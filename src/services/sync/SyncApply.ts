@@ -165,9 +165,8 @@
 //   - Stub-session warts: a stub created from observations/summaries only
 //     keeps content_session_id = memory_session_id (their bodies carry no
 //     content id) until an op carrying the real association (prompt row op
-//     or set_prompt_session) arrives. Its content id is rewritten only when
-//     a content-keyed stub for that session exists to fold in; otherwise
-//     only prompt linking and parked-title claiming use the association.
+//     or set_prompt_session) arrives. An existing native content identity
+//     keeps its ownership, so that replica retains a synthetic content id.
 //     Prompts orphaned before a content-keyed stub could be created stay
 //     orphaned (their project was never stored locally). Stubs are created
 //     with status 'completed' and stay
@@ -181,7 +180,7 @@ import type { CurrentRow, StoredObservation, StoredSummary, StoredUserPrompt } f
 import { logger } from '../../utils/logger.js';
 import { logChromaWriteFailure } from '../worker/search/errors.js';
 import { DEFAULT_PLATFORM_SOURCE, normalizePlatformSource } from '../../shared/platform-source.js';
-import { parseFileList } from '../sqlite/observations/files.js';
+import { parseFileList, replaceObservationFileIndex } from '../sqlite/observations/files.js';
 import {
   assertCanonicalDecimal,
   compareCanonicalDecimals,
@@ -190,6 +189,38 @@ import {
 import { parseStringListField } from './string-list-field.js';
 import { getRedactionConfig, redactJsonStrings, redactSensitive, type RedactionConfig } from '../../utils/redaction.js';
 
+/** Text fields redacted as plain text; a marker sits inside the value. */
+const OBSERVATION_TEXT_FIELDS = ['text', 'title', 'subtitle', 'narrative'] as const;
+/**
+ * JSON-string columns redacted by walking parsed values. Text-level patterns
+ * must start and end inside string literals, so a multi-quote pattern (the PEM
+ * block) would swallow the members between its two fragments while leaving the
+ * document parseable; the walker redacts each string on its own instead.
+ */
+const OBSERVATION_JSON_FIELDS = ['facts', 'concepts', 'metadata'] as const;
+const SUMMARY_TEXT_FIELDS = ['request', 'investigated', 'learned', 'completed', 'next_steps', 'notes'] as const;
+const PROMPT_TEXT_FIELDS = ['prompt_text'] as const;
+const WORK_STATE_JSON_FIELDS = ['fields'] as const;
+
+const ALL_INBOUND_TEXT_FIELDS = [
+  ...OBSERVATION_TEXT_FIELDS,
+  ...SUMMARY_TEXT_FIELDS,
+  ...PROMPT_TEXT_FIELDS,
+  'custom_title',
+] as const;
+const ALL_INBOUND_JSON_FIELDS = [...OBSERVATION_JSON_FIELDS, ...WORK_STATE_JSON_FIELDS] as const;
+
+/**
+ * Apply this device's redaction policy to a body pulled from a peer.
+ *
+ * Capture redaction runs only where the content is captured: the origin
+ * writes `stripMemoryTags(JSON.stringify(...))`, whose `stripTags` finishes
+ * with `redactSensitive`. A peer running with `MEMINDEX_REDACT_ENABLED` off
+ * — the default — therefore ships raw values, and applying them here would
+ * store them raw even though this device opted in. `content_hash` is left as
+ * the origin sent it: it is the dedup identity of that content, not a checksum
+ * of the stored text.
+ */
 function redactInboundFields(
   body: Record<string, unknown>,
   textFields: readonly string[],
@@ -242,6 +273,32 @@ function redactJsonText(value: string, config: RedactionConfig): string {
   }
 }
 
+/**
+ * A quarantined op's body is stored verbatim for diagnosis; redact the same
+ * fields before it lands, or a failed apply would leave the credential in
+ * `sync_pull_quarantine.raw_body`.
+ */
+function redactQuarantineBody(rawBody: string, kind: string | null): string {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawBody);
+  } catch {
+    return rawBody;
+  }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return rawBody;
+  const config = getRedactionConfig();
+  if (!config.enabled) return rawBody;
+  const body = parsed as Record<string, unknown>;
+  const textFields: readonly string[] = kind === 'observation' ? OBSERVATION_TEXT_FIELDS
+    : kind === 'summary' ? SUMMARY_TEXT_FIELDS
+    : kind === 'prompt' ? PROMPT_TEXT_FIELDS
+    : ALL_INBOUND_TEXT_FIELDS;
+  const jsonFields: readonly string[] = kind === 'observation' ? OBSERVATION_JSON_FIELDS
+    : kind === 'work_state' ? WORK_STATE_JSON_FIELDS
+    : ALL_INBOUND_JSON_FIELDS;
+  const redacted = redactFields(body, config, textFields, jsonFields);
+  return redacted === body ? rawBody : JSON.stringify(redacted);
+}
 
 /**
  * A hub change this client could not decode. It keeps its seq so the page
@@ -629,14 +686,16 @@ export class SyncApply {
         }
         if (attempt.outcome === 'applied') {
           result.applied++;
-          // A tombstone deletes a row; a mutation can re-key or retitle rows.
-          if (op.kind === 'mutation' || op.deleted === true) removedOrRemapped = true;
+          // Later revisions replace previously cached content too. Only a
+          // first-revision insert is known to be additive.
+          if (op.kind === 'mutation' || op.deleted === true || op.rev !== '1') removedOrRemapped = true;
         } else {
           result.skippedStale++;
         }
       }
 
-      this.retrySetAside(chromaJobs, recovered);
+      // A recovered revision can replace content served while it was blocked.
+      if (this.retrySetAside(chromaJobs, recovered)) removedOrRemapped = true;
 
       // Cursor advance IN THE SAME TRANSACTION as the rows (crash-safe
       // exactly-once): a crash before COMMIT leaves both unmoved.
@@ -649,8 +708,8 @@ export class SyncApply {
 
     // Pulled rows change what SessionStart shows. 'all': a mutation (remap,
     // set-title) can move rows between projects, so no single project names it.
-    // 'removal' when a tombstone or mutation applied: the cached block may show
-    // what is now gone, so it must not be served until re-rendered.
+    // Tombstones, mutations, later revisions and recovered rows can replace
+    // cached content, so expire it before the next render.
     if (result.applied > 0 || recovered.length > 0) {
       emitContextInvalidation('all', 'SyncApply.applyOps', removedOrRemapped ? 'removal' : 'additive');
     }
@@ -725,40 +784,54 @@ export class SyncApply {
    * ledger makes a late retry safe (stale once a newer revision applied). A
    * retry that still fails stays set aside and never fails the batch.
    */
-  private retrySetAside(chromaJobs: ChromaJob[], recovered: Array<Record<string, unknown>>): void {
-    const rows = this.db.prepare(`
+  private retrySetAside(chromaJobs: ChromaJob[], recovered: Array<Record<string, unknown>>): boolean {
+    let applied = false;
+    const rowIds = this.db.query(
+      'SELECT id FROM sync_pull_quarantine WHERE retryable = 1 ORDER BY id'
+    ).all() as Array<{ id: number }>;
+    if (rowIds.length === 0) return false;
+    const readRow = this.db.prepare(`
       SELECT id, seq, kind, entity_id, origin_device_id, origin_local_id,
              entity_rev, operation_sha256, raw_body
-      FROM sync_pull_quarantine WHERE retryable = 1 ORDER BY id
-    `).all() as Array<{
+      FROM sync_pull_quarantine WHERE id = ? AND retryable = 1
+    `);
+    type RetryableRow = {
       id: number; seq: string; kind: SyncOp['kind']; entity_id: string; origin_device_id: string;
       origin_local_id: string; entity_rev: string; operation_sha256: string; raw_body: string;
-    }>;
-    for (const row of rows) {
-      const op: SyncOp = {
-        seq: row.seq,
-        kind: row.kind,
-        origin_device: row.origin_device_id,
-        origin_id: row.origin_local_id,
-        rev: row.entity_rev,
-        body: row.raw_body,
-        server_ts: 0, // read only by mutations, which are never retried
-        entity_id: row.entity_id,
-        entity_rev: row.entity_rev,
-        operation_sha256: row.operation_sha256,
-        deleted: false, // a tombstone cannot violate a constraint
-      };
-      let attempt: ReturnType<SyncApply['applyInSavepoint']>;
-      try {
-        attempt = this.applyInSavepoint(chromaJobs, () => this.applyCanonicalRowOp(op, chromaJobs));
-      } catch (error) {
-        if (!this.db.inTransaction) throw error; // the batch itself is gone
-        continue; // transient: the next batch retries it again
+    };
+    try {
+      for (const { id } of rowIds) {
+        const row = readRow.get(id) as RetryableRow | undefined;
+        if (!row) continue;
+        const op: SyncOp = {
+          seq: row.seq,
+          kind: row.kind,
+          origin_device: row.origin_device_id,
+          origin_id: row.origin_local_id,
+          rev: row.entity_rev,
+          body: row.raw_body,
+          server_ts: 0, // read only by mutations, which are never retried
+          entity_id: row.entity_id,
+          entity_rev: row.entity_rev,
+          operation_sha256: row.operation_sha256,
+          deleted: false, // a tombstone cannot violate a constraint
+        };
+        let attempt: ReturnType<SyncApply['applyInSavepoint']>;
+        try {
+          attempt = this.applyInSavepoint(chromaJobs, () => this.applyCanonicalRowOp(op, chromaJobs));
+        } catch (error) {
+          if (!this.db.inTransaction) throw error; // the batch itself is gone
+          continue; // transient: the next batch retries it again
+        }
+        if ('unapplicable' in attempt) continue;
+        this.db.prepare('DELETE FROM sync_pull_quarantine WHERE id = ?').run(row.id);
+        if (attempt.outcome === 'applied') applied = true;
+        recovered.push({ seq: row.seq, entityId: row.entity_id, outcome: attempt.outcome });
       }
-      if ('unapplicable' in attempt) continue;
-      this.db.prepare('DELETE FROM sync_pull_quarantine WHERE id = ?').run(row.id);
-      recovered.push({ seq: row.seq, entityId: row.entity_id, outcome: attempt.outcome });
+    } finally {
+      readRow.finalize();
     }
+    return applied;
   }
 
   /**
@@ -774,6 +847,7 @@ export class SyncApply {
     rawBody: string,
     retryable = false,
   ): Record<string, unknown> {
+    rawBody = redactQuarantineBody(rawBody, op?.kind ?? null);
     this.db.prepare(`
       INSERT OR IGNORE INTO sync_pull_quarantine
         (epoch, seq, kind, entity_id, origin_device_id, origin_local_id,
@@ -1005,28 +1079,36 @@ export class SyncApply {
       WHERE platform_source = ? AND content_session_id = ? AND memory_session_id IS NULL AND id != ?
         AND ${SyncApply.SYNC_STUB_PREDICATE}
     `).get(platform, contentSessionId, targetId) as { id: number; custom_title: string | null } | undefined;
-    if (!other) return;
-    // Every column that references sdk_sessions(id): the declared foreign keys,
-    // read from the schema so a new referencing table moves instead of
-    // cascading away, plus tool_uses.session_db_id, which has none on purpose.
-    const refs = this.db.prepare(`
-      SELECT m.name AS tbl, f."from" AS col FROM sqlite_master m
-      JOIN pragma_foreign_key_list(m.name) f
-      WHERE m.type = 'table' AND f."table" = 'sdk_sessions' AND f."to" = 'id'
-    `).all() as Array<{ tbl: string; col: string }>;
-    for (const { tbl, col } of [...refs, { tbl: 'tool_uses', col: 'session_db_id' }]) {
-      this.db.prepare(`UPDATE "${tbl}" SET "${col}" = ? WHERE "${col}" = ?`).run(targetId, other.id);
+    if (other) {
+      // Every column that references sdk_sessions(id): the declared foreign keys,
+      // read from the schema so a new referencing table moves instead of
+      // cascading away, plus tool_uses.session_db_id, which has none on purpose.
+      const refs = this.db.prepare(`
+        SELECT m.name AS tbl, f."from" AS col FROM sqlite_master m
+        JOIN pragma_foreign_key_list(m.name) f
+        WHERE m.type = 'table' AND f."table" = 'sdk_sessions' AND f."to" = 'id'
+      `).all() as Array<{ tbl: string; col: string }>;
+      for (const { tbl, col } of [...refs, { tbl: 'tool_uses', col: 'session_db_id' }]) {
+        this.db.prepare(`UPDATE "${tbl}" SET "${col}" = ? WHERE "${col}" = ?`).run(targetId, other.id);
+      }
+      // Delete first: the target cannot take the content id while the other row
+      // still holds it under the (platform_source, content_session_id) index.
+      this.db.prepare('DELETE FROM sdk_sessions WHERE id = ?').run(other.id);
+      this.db.prepare('UPDATE sdk_sessions SET custom_title = COALESCE(custom_title, ?) WHERE id = ?')
+        .run(other.custom_title, targetId);
     }
-    // Delete first: the target cannot take the content id while the other row
-    // still holds it under the (platform_source, content_session_id) index.
-    this.db.prepare('DELETE FROM sdk_sessions WHERE id = ?').run(other.id);
+    // Learning the association does not require a second stub. Keep a native
+    // content identity in place while correcting this replica's platform.
     this.db.prepare(`
       UPDATE sdk_sessions SET
-        custom_title = COALESCE(custom_title, ?),
-        platform_source = CASE WHEN content_session_id = memory_session_id THEN ? ELSE platform_source END,
-        content_session_id = CASE WHEN content_session_id = memory_session_id THEN ? ELSE content_session_id END
-      WHERE id = ?
-    `).run(other.custom_title, platform, contentSessionId, targetId);
+        platform_source = ?,
+        content_session_id = CASE WHEN NOT EXISTS (
+          SELECT 1 FROM sdk_sessions owner WHERE owner.platform_source = ?
+            AND owner.content_session_id = ? AND owner.id != ?
+        ) THEN ? ELSE content_session_id END
+      WHERE id = ? AND content_session_id = memory_session_id
+        AND ${SyncApply.SYNC_STUB_PREDICATE}
+    `).run(platform, platform, contentSessionId, targetId, contentSessionId, targetId);
   }
 
   /**
@@ -1040,7 +1122,8 @@ export class SyncApply {
     project: string,
     createdAtEpoch: number,
     contentSessionId?: string | null,
-    platformSource?: string | null
+    platformSource?: string | null,
+    association?: { op: SyncOp; chromaJobs: ChromaJob[] },
   ): number {
     const platform = normalizePlatformSource(platformSource ?? undefined);
     const existing = this.db.prepare(
@@ -1060,6 +1143,15 @@ export class SyncApply {
       // op or a set_prompt_session repair), not at stub creation.
       if (contentSessionId) {
         this.mergeContentSession(existing.id, platform, contentSessionId);
+        if (association && this.chromaSync && this.sessionPlatformSource(memorySessionId) !== existing.platform_source) {
+          const chroma = this.chromaSync;
+          const rows = this.db.query(`
+            SELECT 'observations' AS tbl, id FROM observations WHERE memory_session_id = ?1
+            UNION ALL SELECT 'session_summaries', id FROM session_summaries WHERE memory_session_id = ?1
+            UNION ALL SELECT 'user_prompts', id FROM user_prompts WHERE session_db_id = ?2
+          `).all(memorySessionId, existing.id) as Array<{ tbl: 'observations' | 'session_summaries' | 'user_prompts'; id: number }>;
+          association.chromaJobs.push(() => this.refreshRemappedVectors(chroma, association.op, rows.map(row => ({ table: row.tbl, id: row.id }))));
+        }
         this.claimParkedTitle(existing.id, SyncApply.parkedTitleContentKey(platform, contentSessionId));
       }
       return existing.id;
@@ -1082,6 +1174,7 @@ export class SyncApply {
   }
 
   private applyObservation(op: SyncOp, body: Record<string, unknown>, chromaJobs: ChromaJob[]): 'applied' | 'stale' {
+    body = redactInboundFields(body, OBSERVATION_TEXT_FIELDS, OBSERVATION_JSON_FIELDS);
     const memorySessionId = fieldString(op, body, 'memory_session_id');
     const project = fieldString(op, body, 'project');
     const type = fieldString(op, body, 'type');
@@ -1117,6 +1210,10 @@ export class SyncApply {
         createdAt, createdAtEpoch, op.rev, this.now(),
         existing.id
       );
+      // A revision replaces the row's file columns, so its index rows are
+      // replaced too — otherwise the previous revision's paths stay
+      // searchable and the new ones never resolve. Inside the batch tx.
+      replaceObservationFileIndex(this.db, existing.id, fieldString(op, body, 'files_read'), fieldString(op, body, 'files_modified'));
       this.forwardObservation(existing.id, op, body, chromaJobs, true);
       return 'applied';
     }
@@ -1152,6 +1249,9 @@ export class SyncApply {
       return 'stale';
     }
 
+    // Pulled observations bypass storeObservations, so their paths are
+    // indexed here; inside the batch tx, atomic with the row itself.
+    replaceObservationFileIndex(this.db, inserted.id, fieldString(op, body, 'files_read'), fieldString(op, body, 'files_modified'));
     this.forwardObservation(inserted.id, op, body, chromaJobs);
     return 'applied';
   }
@@ -1215,6 +1315,7 @@ export class SyncApply {
   }
 
   private applySummary(op: SyncOp, body: Record<string, unknown>, chromaJobs: ChromaJob[]): 'applied' | 'stale' {
+    body = redactInboundFields(body, SUMMARY_TEXT_FIELDS);
     const memorySessionId = fieldString(op, body, 'memory_session_id');
     const project = fieldString(op, body, 'project');
     const createdAtEpoch = fieldNumber(op, body, 'created_at_epoch');
@@ -1306,10 +1407,10 @@ export class SyncApply {
   private async refreshRemappedVectors(
     chroma: ChromaSyncLike,
     op: SyncOp,
-    rows: Array<{ table: 'observations' | 'session_summaries'; id: number }>,
+    rows: Array<{ table: 'observations' | 'session_summaries' | 'user_prompts'; id: number }>,
   ): Promise<void> {
     for (const { table, id } of rows) {
-      const kind = table === 'observations' ? 'observation' : 'summary';
+      const kind = table === 'observations' ? 'observation' : table === 'session_summaries' ? 'summary' : 'prompt';
       try {
         await this.enqueueChromaWrite(`${kind}:${id}`, () => {
           // Read the row when its turn comes; one deleted meanwhile has nothing to refresh.
@@ -1317,7 +1418,8 @@ export class SyncApply {
           if (!row) return Promise.resolve();
           return kind === 'observation'
             ? this.observationChromaWrite(chroma, id, op, row, true)()
-            : this.summaryChromaWrite(chroma, id, op, row, true)();
+            : kind === 'summary' ? this.summaryChromaWrite(chroma, id, op, row, true)()
+            : this.promptChromaWrite(chroma, id, row)();
         });
       } catch (error) {
         logChromaWriteFailure('SYNC_APPLY', 'Chroma refresh of a remapped row failed, continuing with the rest of the remap', { id, kind },
@@ -1327,7 +1429,7 @@ export class SyncApply {
   }
 
   /** Resolve the local sdk_sessions id for a remote prompt, or NULL (orphan). */
-  private resolvePromptSession(op: SyncOp, body: Record<string, unknown>, createdAtEpoch: number): number | null {
+  private resolvePromptSession(op: SyncOp, body: Record<string, unknown>, createdAtEpoch: number, chromaJobs: ChromaJob[]): number | null {
     const memorySessionId = fieldString(op, body, 'memory_session_id');
     if (memorySessionId) {
       return this.ensureSessionForMemoryId(
@@ -1335,7 +1437,8 @@ export class SyncApply {
         fieldString(op, body, 'project') ?? 'unknown',
         createdAtEpoch,
         fieldString(op, body, 'content_session_id'),
-        fieldString(op, body, 'platform_source')
+        fieldString(op, body, 'platform_source'),
+        { op, chromaJobs },
       );
     }
     // No memory id on the origin yet (prompt captured before registration).
@@ -1364,6 +1467,7 @@ export class SyncApply {
   }
 
   private applyPrompt(op: SyncOp, body: Record<string, unknown>, chromaJobs: ChromaJob[]): 'applied' | 'stale' {
+    body = redactInboundFields(body, PROMPT_TEXT_FIELDS);
     const contentSessionId = fieldString(op, body, 'content_session_id');
     const promptNumber = fieldNumber(op, body, 'prompt_number');
     const promptText = fieldString(op, body, 'prompt_text');
@@ -1376,7 +1480,7 @@ export class SyncApply {
     const existing = this.findByOrigin('user_prompts', op.origin_device, op.origin_id);
     if (existing) {
       if (compareCanonicalDecimals(op.rev, existing.sync_rev) <= 0) return 'stale';
-      const sessionDbId = this.resolvePromptSession(op, body, createdAtEpoch);
+      const sessionDbId = this.resolvePromptSession(op, body, createdAtEpoch, chromaJobs);
       if (sessionDbId === 0) return 'stale';
       this.db.prepare(`
         UPDATE user_prompts SET
@@ -1392,7 +1496,7 @@ export class SyncApply {
       return 'applied';
     }
 
-    const sessionDbId = this.resolvePromptSession(op, body, createdAtEpoch);
+    const sessionDbId = this.resolvePromptSession(op, body, createdAtEpoch, chromaJobs);
     if (sessionDbId === 0) return 'stale';
     const inserted = this.db.prepare(`
       INSERT INTO user_prompts
@@ -1410,29 +1514,26 @@ export class SyncApply {
   }
 
   private forwardPrompt(id: number, op: SyncOp, body: Record<string, unknown>, chromaJobs: ChromaJob[]): void {
-    const contentSessionId = fieldString(op, body, 'content_session_id')!;
-    const promptText = fieldString(op, body, 'prompt_text')!;
-    const promptNumber = fieldNumber(op, body, 'prompt_number')!;
-    const createdAtEpoch = fieldNumber(op, body, 'created_at_epoch')!;
     if (this.chromaSync) {
       const chroma = this.chromaSync;
-      chromaJobs.push(() => this.enqueueChromaWrite(`prompt:${id}`, () => chroma.syncUserPrompt(
-        id,
-        fieldString(op, body, 'memory_session_id') ?? contentSessionId,
-        fieldString(op, body, 'project') ?? 'unknown',
-        promptText,
-        promptNumber,
-        createdAtEpoch,
-        fieldString(op, body, 'platform_source') ?? undefined,
-        () => this.db.query(`
-          SELECT up.*, COALESCE(s.memory_session_id, up.content_session_id) AS memory_session_id,
-            COALESCE(s.project, 'unknown') AS project,
-            COALESCE(NULLIF(s.platform_source, ''), ?) AS platform_source
-          FROM user_prompts up LEFT JOIN sdk_sessions s ON up.session_db_id = s.id
-          WHERE up.id = ?
-        `).get(normalizePlatformSource(fieldString(op, body, 'platform_source') ?? undefined), id) as StoredUserPrompt | undefined
-      )));
+      chromaJobs.push(() => this.enqueueChromaWrite(`prompt:${id}`, this.promptChromaWrite(chroma, id, body)));
     }
+  }
+
+  private promptChromaWrite(chroma: ChromaSyncLike, id: number, body: Record<string, unknown>): () => Promise<void> {
+    const loadCurrent = () => this.db.query(`
+      SELECT up.*, COALESCE(s.memory_session_id, up.content_session_id) AS memory_session_id,
+        COALESCE(s.project, 'unknown') AS project,
+        COALESCE(NULLIF(s.platform_source, ''), ?) AS platform_source
+      FROM user_prompts up LEFT JOIN sdk_sessions s ON up.session_db_id = s.id
+      WHERE up.id = ?
+    `).get(normalizePlatformSource(typeof body.platform_source === 'string' ? body.platform_source : undefined), id) as StoredUserPrompt | undefined;
+    return async () => {
+      const row = loadCurrent();
+      if (!row) return;
+      await chroma.syncUserPrompt(id, row.memory_session_id, row.project, row.prompt_text,
+        row.prompt_number, row.created_at_epoch, row.platform_source, loadCurrent);
+    };
   }
 
   // -------------------------------------------------------------------------
@@ -1446,7 +1547,7 @@ export class SyncApply {
       case 'set_title':
         return this.applySetTitle(op, body);
       case 'set_prompt_session':
-        return this.applySetPromptSession(op, body);
+        return this.applySetPromptSession(op, body, chromaJobs);
       case 'remap_project':
         return this.applyRemapProject(op, body, chromaJobs);
       default:
@@ -1541,7 +1642,7 @@ export class SyncApply {
     return 'applied';
   }
 
-  private applySetPromptSession(op: SyncOp, body: Record<string, unknown>): 'applied' | 'stale' {
+  private applySetPromptSession(op: SyncOp, body: Record<string, unknown>, chromaJobs: ChromaJob[]): 'applied' | 'stale' {
     const target = body.target as Record<string, unknown> | undefined;
     const fields = body.fields as Record<string, unknown> | undefined;
     const targetDevice = target ? fieldString(op, target, 'origin_device_id') : null;
@@ -1576,7 +1677,8 @@ export class SyncApply {
       (fields && fieldString(op, fields, 'project')) ?? 'unknown',
       op.server_ts,
       fields ? fieldString(op, fields, 'content_session_id') : null,
-      fields ? fieldString(op, fields, 'platform_source') : null
+      fields ? fieldString(op, fields, 'platform_source') : null,
+      { op, chromaJobs },
     );
     if (sessionDbId === 0) return 'stale';
     // synced_at deliberately untouched: the repair travels through the log
@@ -1584,6 +1686,7 @@ export class SyncApply {
     this.db.prepare(
       'UPDATE user_prompts SET session_db_id = ?, sync_rev = ? WHERE id = ?'
     ).run(sessionDbId, op.rev, row.id);
+    this.forwardPrompt(row.id, op, fields!, chromaJobs);
     return 'applied';
   }
 

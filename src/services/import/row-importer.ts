@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { SessionStore } from '../sqlite/SessionStore.js';
 import { normalizePlatformSource } from '../../shared/platform-source.js';
 
-export const OBSERVATION_JSON_FIELDS = ['facts', 'concepts', 'files_read', 'files_modified'] as const;
+export const OBSERVATION_JSON_FIELDS = ['facts', 'concepts', 'files_read', 'files_modified', 'metadata'] as const;
 export const SUMMARY_JSON_FIELDS = ['files_read', 'files_edited'] as const;
 
 export const jsonStringifyFields = (fields: readonly string[]) =>
