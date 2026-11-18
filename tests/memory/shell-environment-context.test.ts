@@ -16,7 +16,7 @@ import { SearchRoutes } from '../../src/services/worker/http/routes/SearchRoutes
 
 const repo = join(import.meta.dir, '..', '..');
 const adapterPath = join(repo, 'src/cli/adapters/codex.ts');
-const workerEntry = process.env.CMEM_SHELL_HOOK_BUNDLE || join(repo, 'src/services/worker-service.ts');
+const workerEntry = process.env.MEMINDEX_SHELL_HOOK_BUNDLE || join(repo, 'src/services/worker-service.ts');
 const project = 'shell-environment-fixture';
 const title = 'Feedback timeout preference';
 const narrative = 'Saved context for inherited environment paths';
@@ -30,14 +30,14 @@ let lookups: Array<Record<string, unknown>>;
 let observationId: number;
 
 beforeEach(async () => {
-  root = mkdtempSync(join(tmpdir(), 'cmem-shell-env-'));
+  root = mkdtempSync(join(tmpdir(), 'memindex-shell-env-'));
   notes = join(root, 'owned notes');
   mkdirSync(notes);
   file = join(notes, 'feedback.md');
   writeFileSync(file, 'timeout preference\n');
   // A different, valid file makes accidental interpolation of literal operands visible.
-  mkdirSync(join(root, '$CMEM_NOTES_DIR'));
-  writeFileSync(join(root, '$CMEM_NOTES_DIR', 'feedback.md'), 'literal dollar path\n');
+  mkdirSync(join(root, '$MEMINDEX_TEST_NOTES_DIR'));
+  writeFileSync(join(root, '$MEMINDEX_TEST_NOTES_DIR', 'feedback.md'), 'literal dollar path\n');
   db = new Database(':memory:');
   const store = new SessionStore(db);
   const session = store.getOrCreateManualSession(project, 'codex');
@@ -61,8 +61,8 @@ beforeEach(async () => {
   const { port } = server.address() as { port: number };
   environment = {
     ...process.env,
-    CMEM_NOTES_DIR: notes,
-    CMEM_NOTE_PATTERN: 'timeout',
+    MEMINDEX_TEST_NOTES_DIR: notes,
+    MEMINDEX_TEST_NOTE_PATTERN: 'timeout',
     MEMINDEX_DATA_DIR: join(root, 'data'),
     CLAUDE_CONFIG_DIR: join(root, 'native-config'),
     MEMINDEX_WORKER_HOST: '127.0.0.1',
@@ -105,15 +105,15 @@ async function normalize(command: string | string[]) {
 // These are POSIX shell commands; Windows PowerShell has a different environment syntax.
 describe.skipIf(process.platform === 'win32')('inherited shell environment reaches memory context', () => {
   it('attributes the file read by a double-quoted environment path in the real Codex adapter', async () => {
-    const command = 'cat "${CMEM_NOTES_DIR}/feedback.md"';
+    const command = 'cat "${MEMINDEX_TEST_NOTES_DIR}/feedback.md"';
     expect(execFileSync('sh', ['-c', command], { cwd: root, env: environment, encoding: 'utf8' })).toBe('timeout preference\n');
     const normalized = await normalize(command);
     expect(normalized.toolInput.filePaths).toEqual([file]);
   });
 
   it.each([
-    ['cat "$CMEM_NOTES_DIR/feedback.md"', 'feedback'],
-    ['grep "$CMEM_NOTE_PATTERN" "${CMEM_NOTES_DIR}/feedback.md"', 'timeout'],
+    ['cat "$MEMINDEX_TEST_NOTES_DIR/feedback.md"', 'feedback'],
+    ['grep "$MEMINDEX_TEST_NOTE_PATTERN" "${MEMINDEX_TEST_NOTES_DIR}/feedback.md"', 'timeout'],
   ])('retrieves saved context for %s', async (command, query) => {
     expect(execFileSync('sh', ['-c', command], { cwd: root, env: environment, encoding: 'utf8' })).toBe('timeout preference\n');
     const output = await child([workerEntry, 'hook', 'codex', 'file-context'], JSON.stringify(rawInput(command)));
@@ -126,8 +126,8 @@ describe.skipIf(process.platform === 'win32')('inherited shell environment reach
   });
 
   it('keeps single quotes, escaped dollars and direct argv operands literal', async () => {
-    const literal = '$CMEM_NOTES_DIR/feedback.md';
-    for (const command of ["cat '$CMEM_NOTES_DIR/feedback.md'", 'cat \\$CMEM_NOTES_DIR/feedback.md']) {
+    const literal = '$MEMINDEX_TEST_NOTES_DIR/feedback.md';
+    for (const command of ["cat '$MEMINDEX_TEST_NOTES_DIR/feedback.md'", 'cat \\$MEMINDEX_TEST_NOTES_DIR/feedback.md']) {
       expect(execFileSync('sh', ['-c', command], { cwd: root, env: environment, encoding: 'utf8' })).toBe('literal dollar path\n');
       expect((await normalize(command)).toolInput.filePaths).toEqual([literal]);
     }

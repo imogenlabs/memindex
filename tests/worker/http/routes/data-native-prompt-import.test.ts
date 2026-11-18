@@ -31,7 +31,7 @@ async function serve(store: () => SessionStore, search = false) {
 
 it('preserves native receipts through the real export CLI, HTTP import and a restart', async () => {
   const source = new SessionStore(':memory:', { syncOpsEnabled: false });
-  const dir = mkdtempSync(join(tmpdir(), 'cmem-native-import-'));
+  const dir = mkdtempSync(join(tmpdir(), 'memindex-native-import-'));
   let destination = new SessionStore(join(dir, 'restored.sqlite'), { syncOpsEnabled: false });
   const sourceHttp = await serve(() => source, true);
   const destinationHttp = await serve(() => destination);

@@ -14,7 +14,7 @@ const harnessModule = new URL('../../src/integrations/harness-worker.ts', import
 async function requestContext(dataDir: string, overrides: Record<string, string> = {}) {
   getOrCreateWorkerSecret(dataDir);
   const env = { ...process.env, MEMINDEX_DATA_DIR: dataDir };
-  for (const key of ['MEMINDEX_WORKER_PORT', 'MEMINDEX_WORKER_HOST', 'MEMINDEX_API_TIMEOUT_MS', 'AGENT_MEM_WORKER_PORT', 'AGENT_MEM_WORKER_HOST', 'AGENT_MEM_API_TIMEOUT_MS', 'CLAUDE_MEM_WORKER_PORT', 'CLAUDE_MEM_WORKER_HOST', 'CLAUDE_MEM_API_TIMEOUT_MS']) delete env[key];
+  for (const key of ['MEMINDEX_WORKER_PORT', 'MEMINDEX_WORKER_HOST', 'MEMINDEX_API_TIMEOUT_MS', 'AGENT_MEM_WORKER_PORT', 'AGENT_MEM_WORKER_HOST', 'AGENT_MEM_API_TIMEOUT_MS']) delete env[key];
   Object.assign(env, overrides);
   const script = `
     const worker = await import(${JSON.stringify(workerModule)});

@@ -46,7 +46,7 @@ const cases = [
 
 for (const fixture of cases) {
   it(`applies capture filters to native Hermes ${fixture.name}: ${fixture.reason ?? 'allowed'} ${JSON.stringify(fixture.input)}`, async () => {
-    const cwd = mkdtempSync(join(tmpdir(), 'cmem-hermes-native-'));
+    const cwd = mkdtempSync(join(tmpdir(), 'memindex-hermes-native-'));
     const settings = spyOn(SettingsDefaultsManager, 'loadFromFile').mockImplementation(() => ({
       ...SettingsDefaultsManager.getAllDefaults(), MEMINDEX_MEDIA_CAPTURE_ENABLED: 'false',
       MEMINDEX_OBSERVE_BARE_PROMPTS: 'false', MEMINDEX_FOLDER_CLAUDEMD_ENABLED: 'false',

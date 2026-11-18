@@ -9,7 +9,7 @@ const workerService = join(import.meta.dir, '..', '..', 'src', 'services', 'work
 
 for (const flag of ['--branch', '--cwd']) {
   it(`rejects adopt ${flag} with an empty value`, () => {
-    const root = realpathSync(mkdtempSync(join(tmpdir(), 'cmem-adopt-empty-flag-')));
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'memindex-adopt-empty-flag-')));
     try {
       const run = Bun.spawnSync([process.execPath, workerService, 'adopt', '--dry-run', flag, ''], {
         env: { ...process.env, HOME: root, USERPROFILE: root, MEMINDEX_DATA_DIR: join(root, 'data'), CLAUDE_CONFIG_DIR: join(root, 'config'), MEMINDEX_TELEMETRY: '0' },

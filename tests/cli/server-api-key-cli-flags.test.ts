@@ -9,7 +9,7 @@ import { join } from 'path';
 const workerService = join(import.meta.dir, '..', '..', 'src', 'services', 'worker-service.ts');
 
 it('creates the key with --name= and --scope= values', () => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'cmem-api-key-flags-')));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'memindex-api-key-flags-')));
   try {
     const run = Bun.spawnSync([process.execPath, workerService, 'server', 'api-key', 'create', '--name=ci-bot', '--scope=memories:read'], {
       env: { ...process.env, HOME: root, USERPROFILE: root, MEMINDEX_DATA_DIR: join(root, 'data'), CLAUDE_CONFIG_DIR: join(root, 'config'), MEMINDEX_TELEMETRY: '0' },

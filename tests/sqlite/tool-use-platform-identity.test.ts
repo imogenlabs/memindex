@@ -61,7 +61,7 @@ it('links an observation only to the tool receipt from its platform', () => {
 });
 
 it('upgrades the legacy backup table without losing row IDs, receipt metadata, FTS, triggers or sequence history', () => {
-  const directory = mkdtempSync(join(tmpdir(), 'cmem-tool-platform-'));
+  const directory = mkdtempSync(join(tmpdir(), 'memindex-tool-platform-'));
   const file = join(directory, 'legacy.sqlite');
   let store = new SessionStore(file);
   try {

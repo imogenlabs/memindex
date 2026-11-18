@@ -72,8 +72,8 @@ describe('sync-plugin-manifests', () => {
       const marketplace = JSON.parse(
         readFileSync(join(fixtureRoot, marketplacePath), 'utf8'),
       );
-      const claudeMem = marketplace.plugins.find((plugin: any) => plugin.name === 'memindex');
-      expect(claudeMem?.version).toBe('9.9.9');
+      const memindexPlugin = marketplace.plugins.find((plugin: any) => plugin.name === 'memindex');
+      expect(memindexPlugin?.version).toBe('9.9.9');
       expect(otherPluginVersions(marketplace.plugins)).toEqual(otherVersionsBefore);
     } finally {
       removeTree(fixtureRoot, tmpdir());

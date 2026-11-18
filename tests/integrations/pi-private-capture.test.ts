@@ -13,7 +13,7 @@ import { SessionRoutes } from '../../src/services/worker/http/routes/SessionRout
 import { setIngestContext } from '../../src/services/worker/http/shared.js';
 
 async function capturePiResult(content: unknown, isError = false) {
-  const cwd = mkdtempSync(join(tmpdir(), 'cmem-pi-private-'));
+  const cwd = mkdtempSync(join(tmpdir(), 'memindex-pi-private-'));
   getOrCreateWorkerSecret(cwd);
   const store = new SessionStore(':memory:', { syncOpsEnabled: false });
   const dbManager = {
