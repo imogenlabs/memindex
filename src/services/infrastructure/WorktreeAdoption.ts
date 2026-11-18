@@ -97,7 +97,7 @@ function isPathInside(candidate: string, directory: string): boolean {
     try { return realpathSync(p); } catch { return path.resolve(p); }
   };
   const relative = path.relative(real(directory), real(candidate));
-  return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
+  return relative === '' || (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
 }
 
 /**
@@ -491,7 +491,8 @@ export async function adoptMergedWorktrees(opts: {
 
     let orphanProjects: string[] = [];
     if (!opts.onlyBranch) {
-      const submoduleCheckouts = await listSubmodulePaths(mainRepo);
+      // A bare repository has no index to list submodules from.
+      const submoduleCheckouts = mainRepoIsBare ? [] : await listSubmodulePaths(mainRepo);
       if (allWorktrees === null || submoduleCheckouts === null) {
         const error = `orphan sweep skipped: could not list ${allWorktrees === null ? 'worktrees' : 'submodules'}`;
         logger.warn('SYSTEM', 'Worktree adoption orphan sweep skipped', { repoPath: mainRepo, error });
