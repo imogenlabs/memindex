@@ -111,13 +111,13 @@ describe('recent context after worktree adoption', () => {
   it('does not promote a partially adopted source or an unrelated project', async () => {
     session('local', 'app', 1);
     session('unrelated', 'elsewhere', 4);
-    session('partial', 'app/unfinished', 3);
-    store.db.run('UPDATE observations SET merged_into_project = ? WHERE project = ?', ['app', 'app/unfinished']);
-    expect(store.getProjectReadKeys(['app'])).not.toContain('app/unfinished');
+    session('partial', 'partial-history', 3);
+    store.db.run('UPDATE observations SET merged_into_project = ? WHERE project = ?', ['app', 'partial-history']);
+    expect(store.getProjectReadKeys(['app'])).not.toContain('partial-history');
     const text = await recent('app');
     expect(text).toContain('SUMMARY_local');
     expect(text).not.toContain('SUMMARY_partial');
     expect(text).not.toContain('SUMMARY_unrelated');
-    expect(await recent('app/unfinished')).toContain('SUMMARY_partial');
+    expect(await recent('partial-history')).toContain('SUMMARY_partial');
   });
 });
