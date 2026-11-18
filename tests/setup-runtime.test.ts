@@ -1,3 +1,4 @@
+import { removeTree } from '../src/shared/safe-remove.js';
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
 import { copyFileSync, mkdirSync, mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync, chmodSync, readdirSync } from 'fs';
 import { spawnSync } from 'child_process';
@@ -49,7 +50,7 @@ describe('setup-runtime install marker', () => {
 
   afterEach(() => {
     try {
-      rmSync(tempDir, { recursive: true, force: true });
+      removeTree(tempDir, tmpdir());
     } catch {
     }
   });
@@ -212,7 +213,7 @@ describe('installPluginDependencies passes the bun path as an argument, not thro
       expect(recorded).toEqual(['install', '--frozen-lockfile', '--ignore-scripts']);
       expect(existsSync(marker)).toBe(false);
     } finally {
-      rmSync(base, { recursive: true, force: true });
+      removeTree(base, tmpdir());
       rmSync(marker, { force: true });
       rmSync(argsFile, { force: true });
     }
@@ -257,7 +258,7 @@ describe('tree-sitter CLI provisioning (#2910)', () => {
   afterEach(() => {
     if (previousDataDir === undefined) delete process.env.MEMINDEX_DATA_DIR;
     else process.env.MEMINDEX_DATA_DIR = previousDataDir;
-    rmSync(tempDir, { recursive: true, force: true });
+    removeTree(tempDir, tmpdir());
   });
 
   function writeCliPackage(installScript?: string): string {
@@ -297,7 +298,7 @@ describe('tree-sitter CLI provisioning (#2910)', () => {
   it('runs the package install script when the executable is missing', async () => {
     const cliDir = writeCliPackage(materializingInstallScript());
 
-    await expect(ensureTreeSitterCliBinary(tempDir, TREE_SITTER_INSTALL_TIMEOUT_MS, pinRepoBinary)).resolves.toBeUndefined();
+    await expect(ensureTreeSitterCliBinary(tempDir, TREE_SITTER_INSTALL_TIMEOUT_MS, pinRepoBinary)).resolves.toBe('release');
     expect(existsSync(treeSitterCliBinaryPath(tempDir))).toBe(true);
     expect(readdirSync(cliDir).filter(entry => entry.startsWith('.provision-'))).toEqual([]);
   });
@@ -359,7 +360,7 @@ echo 'tree-sitter 0.26.9'
     chmodSync(binaryPath, 0o755);
 
     const startedAt = Date.now();
-    await expect(ensureTreeSitterCliBinary(tempDir, TREE_SITTER_INSTALL_TIMEOUT_MS)).resolves.toBeUndefined();
+    await expect(ensureTreeSitterCliBinary(tempDir, TREE_SITTER_INSTALL_TIMEOUT_MS)).resolves.toBe('already-usable');
     expect(Date.now() - startedAt).toBeLessThan(2000);
   });
 

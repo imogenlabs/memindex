@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 import { spawnSync } from "node:child_process";
-import { existsSync, statSync } from "node:fs";
+import { accessSync, constants, existsSync, statSync } from "node:fs";
 import { delimiter, dirname, isAbsolute, join } from "node:path";
 import { treeSitterBinaryName } from "./tree-sitter-bin-name.js";
 
@@ -52,4 +52,9 @@ export function isTreeSitterCliAvailable(
     .filter(directory => directory !== '')
     .map(directory => join(directory, resolvedBinPath))
     .some(candidate => existsSync(candidate) && binaryRuns(candidate));
+}
+
+export function isExecutableFile(filePath: string): boolean {
+  if (process.platform === "win32") return true;
+  try { accessSync(filePath, constants.X_OK); return true; } catch { return false; }
 }
