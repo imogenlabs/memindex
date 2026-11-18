@@ -6,6 +6,7 @@ import { emitRemapProject, hasSyncLane } from '../sync/remap-outbox.js';
 import { resolveDbPath } from '../../shared/paths.js';
 import { SettingsDefaultsManager } from '../../shared/SettingsDefaultsManager.js';
 import { workerHttpRequest } from '../../shared/worker-utils.js';
+import { isConnectionRefusedError } from '../../shared/connection-errors.js';
 import { openConfiguredSqliteDatabase } from '../sqlite/connection.js';
 
 export interface ProjectMergeResult {
@@ -137,7 +138,10 @@ export async function runProjectMergeCommand(
       timeoutMs: WORKER_MERGE_TIMEOUT_MS,
     });
   } catch (error: unknown) {
-    logger.info('SYSTEM', 'No worker answered; running the project merge in this process', {
+    // A timeout or reset can follow an accepted POST. The worker still owns
+    // that merge; only a refused connection proves no request reached it.
+    if (!isConnectionRefusedError(error)) throw error;
+    logger.info('SYSTEM', 'Worker connection refused; running the project merge in this process', {
       error: error instanceof Error ? error.message : String(error),
     });
   }
