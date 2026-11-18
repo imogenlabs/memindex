@@ -968,10 +968,11 @@ export class SessionStore {
       { table: 'session_summaries', kind: 'summary' },
       { table: 'user_prompts', kind: 'prompt' },
     ] as const;
+    // bun:sqlite returns null when no table matches.
     const exclusionTableExisted = this.db.prepare(`
       SELECT 1 AS present FROM sqlite_master
       WHERE type = 'table' AND name = 'sync_launch_exclusions'
-    `).get() !== undefined;
+    `).get() != null;
     this.db.run(`
       CREATE TABLE IF NOT EXISTS sync_launch_exclusions (
         kind TEXT NOT NULL CHECK (kind IN ('observation', 'summary', 'prompt')),
