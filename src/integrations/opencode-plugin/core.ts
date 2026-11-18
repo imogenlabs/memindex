@@ -187,6 +187,7 @@ async function latestAssistantText(
 export interface MemIndexCore {
   captureTool(input: {
     tool: string;
+    nativeToolName?: string;
     sessionID: string;
     args?: Record<string, unknown>;
     output: string;
@@ -243,7 +244,7 @@ export function createCore(ctx: CoreContext): MemIndexCore {
   }
 
   return {
-    async captureTool({ tool, sessionID, args, output }) {
+    async captureTool({ tool, nativeToolName, sessionID, args, output }) {
       const contentSessionId = resolveContentSessionId(sessionID);
       let toolInput: Record<string, unknown> = args || {};
       if (tool === "apply_patch" && typeof toolInput.patchText === "string") {
@@ -253,6 +254,7 @@ export function createCore(ctx: CoreContext): MemIndexCore {
       await workerPost("/api/sessions/observations", {
         contentSessionId,
         tool_name: CAPTURE_TOOL_NAMES.get(tool) ?? tool,
+        ...(nativeToolName ? { native_tool_name: nativeToolName } : {}),
         tool_input: toolInput,
         tool_response: truncate(output || ""),
         cwd: ctx.directory,
