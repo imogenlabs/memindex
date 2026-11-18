@@ -51,6 +51,8 @@ export interface ActiveSession {
   pendingAgentType?: string | null;
   abortReason?: 'idle' | 'shutdown' | 'overflow' | 'restart-guard' | 'quota' | 'provider_switch' | string | null;
   pausedReason?: string | null;
+  /** Change providers after the current request completes, before claiming another message. */
+  providerSwitchPending?: boolean;
   authPausedCredential?: string;
   authPausedAt?: number;
   respawnTimer?: ReturnType<typeof setTimeout>;

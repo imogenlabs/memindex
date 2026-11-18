@@ -14,6 +14,8 @@ export type NormalizedAbortReason =
   | typeof DEADLINE_EXCEEDED_CODE
   | 'none';
 
+export const PROVIDER_SWITCH_BOUNDARY_ABORT_REASON = 'provider_switch:boundary';
+
 export function abortCategoryOf(reason: string | null | undefined): string {
   return (reason ?? '').split(':')[0];
 }

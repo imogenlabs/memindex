@@ -273,7 +273,8 @@ export class SessionRoutes extends BaseRouteHandler {
       return;
     }
 
-    if (session.currentProvider && session.currentProvider !== selectedProvider && isSessionParkedForSlot(sessionDbId)) {
+    const providerChanged = Boolean(session.currentProvider && session.currentProvider !== selectedProvider);
+    if (providerChanged && isSessionParkedForSlot(sessionDbId)) {
       if (!session) return;
       logger.info('SESSION', 'Provider changed while generator parked waiting for a slot; aborting the wait to switch now', {
         sessionId: sessionDbId,
@@ -293,14 +294,16 @@ export class SessionRoutes extends BaseRouteHandler {
       return;
     }
 
-    if (session.currentProvider && session.currentProvider !== selectedProvider) {
-      logger.info('SESSION', `Provider changed, will switch after current generator finishes`, {
+    const switchNeeded = providerChanged && (selection.fallbackFrom ?? null) !== session.currentProvider;
+    if (switchNeeded && !session.providerSwitchPending) {
+      logger.info('SESSION', 'Provider changed, will switch at the next message boundary', {
         sessionId: sessionDbId,
         currentProvider: session.currentProvider,
         selectedProvider,
         historyLength: session.conversationHistory.length
       });
     }
+    session.providerSwitchPending = switchNeeded;
   }
 
   private async admitAndStartGenerator(

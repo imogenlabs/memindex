@@ -8,6 +8,7 @@ import { getSupervisor } from '../../supervisor/index.js';
 import { telemetryBuffer } from '../telemetry/buffer.js';
 import { claudeCredentialFingerprint } from '../../shared/claude-credential-fingerprint.js';
 import { MAX_LLM_TIMEOUT_MS, resolveLlmTimeoutMs } from './retry.js';
+import { PROVIDER_SWITCH_BOUNDARY_ABORT_REASON } from './session/abort-reason.js';
 import type { ToolUseDisposition } from '../sqlite/tool-uses.js';
 
 // A sign-in pause is retried on this schedule even when the credential change cannot be seen.
@@ -798,6 +799,15 @@ export class SessionManager {
         session.abortController.abort();
       }
     })) {
+      if (session.providerSwitchPending) {
+        logger.info('SESSION', 'Ending generator at a message boundary to switch providers', {
+          sessionDbId,
+          currentProvider: session.currentProvider,
+        });
+        session.abortReason = PROVIDER_SWITCH_BOUNDARY_ABORT_REASON;
+        session.abortController.abort();
+        return;
+      }
       session.claimedMessageIds.push(message._persistentId);
       if (!this.claimForSend(sessionDbId, session, message)) {
         session.abortReason = 'transport:disposition_write_failed';
