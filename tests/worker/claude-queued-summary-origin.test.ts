@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 
 const FIXTURE_HANG_GUARD_MS = 45_000;
 
-for (const kind of ['next-prompt', 'older-observation', 'spooled-stop', 'legacy-queue', 'control', 'summary-stall', 'cursor-prompt']) {
+for (const kind of ['next-prompt', 'older-observation', 'spooled-stop', 'legacy-queue', 'control', 'summary-stall', 'cursor-prompt', 'content-rejected']) {
   it(`SDK queued-summary origin preserves ${kind}`, async () => {
     const dataDir = mkdtempSync(join(tmpdir(), 'queued-summary-origin-'));
     let child: ReturnType<typeof Bun.spawn> | undefined;
