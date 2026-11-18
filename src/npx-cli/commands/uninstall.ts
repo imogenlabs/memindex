@@ -1,6 +1,6 @@
 import * as p from '@clack/prompts';
 import { styleText } from 'node:util';
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'fs';
+import { existsSync, readFileSync, readdirSync } from 'fs';
 import { homedir } from 'os';
 import { dirname, join, posix } from 'path';
 import {
@@ -12,6 +12,7 @@ import {
   pluginsDirectory,
   writeJsonFileAtomic,
 } from '../utils/paths.js';
+import { writeFileAtomic } from '../../shared/atomic-json.js';
 import { readJsonSafe } from '../../utils/json-utils.js';
 import { SettingsDefaultsManager } from '../../shared/SettingsDefaultsManager.js';
 import { USER_SETTINGS_PATH, resolveDataDir } from '../../shared/paths.js';
@@ -86,8 +87,7 @@ function removeFromInstalledPlugins(): void {
   }
 }
 
-function stripLegacyMemIndexAlias(): void {
-  const home = homedir();
+export function stripLegacyMemIndexAlias(home: string = homedir()): void {
   const candidateFiles = [
     join(home, '.bashrc'),
     join(home, '.zshrc'),
@@ -109,7 +109,9 @@ function stripLegacyMemIndexAlias(): void {
     const filtered = lines.filter((line) => !aliasLineRegex.test(line));
     if (filtered.length === lines.length) continue; 
     try {
-      writeFileSync(filePath, filtered.join('\n'));
+      // The user's own shell rc: a crash mid-write must leave the previous
+      // contents, never a truncated file, so write through the shared helper.
+      writeFileAtomic(filePath, filtered.join('\n'));
       console.error(`Removed legacy memindex alias from ${filePath}`);
     } catch (error: unknown) {
       console.warn(`[uninstall] Could not rewrite ${filePath}:`, error instanceof Error ? error.message : String(error));
