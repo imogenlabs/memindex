@@ -67,6 +67,7 @@ export function createV1Hooks(ctx: OpenCodePluginContextV1) {
     ): Promise<void> => {
       await core.captureTool({
         tool: input.tool,
+        toolUseId: input.callID,
         sessionID: input.sessionID,
         args: input.args,
         output: output.output || "",

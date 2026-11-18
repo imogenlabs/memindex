@@ -218,7 +218,8 @@ export async function setupV2(
           event.status === "error"
             ? errorMessage(event.error ?? "")
             : extractResultText(result);
-        await core.captureTool({ tool, sessionID, args, output, failed: event.status === "error",
+        await core.captureTool({ tool, sessionID, args, output,
+          ...(typeof event.id === "string" ? { toolUseId: event.id } : {}), failed: event.status === "error",
           ...(tool !== event.tool ? { nativeToolName: event.tool } : {}),
         });
       }),
