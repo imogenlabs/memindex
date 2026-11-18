@@ -7,6 +7,7 @@ import { captureCliEvent } from './telemetry/cli-telemetry.js';
 import { SettingsDefaultsManager } from '../shared/SettingsDefaultsManager.js';
 import {
   cleanStalePidFile,
+  getLastWorkerDaemonLaunchError,
   getPlatformTimeout,
   probeWorkerBootFailure,
   readPidFile,
@@ -69,23 +70,38 @@ function clearWorkerSpawnAttempted(): void {
   }
 }
 
+type WorkerBootFailureCategory = 'boot_crash' | 'unreachable_after_boot' | 'port_unbindable' | 'launch_failed';
+
+const DEAD_AFTER_BOOT_TEXT = {
+  headline: (port: number) => `worker is dead and unreachable on port ${port} after boot — issue #3557`,
+  failureLabel: 'boot failure (reproduced)',
+};
+const BOOT_FAILURE_DIAGNOSTIC_TEXT: Record<WorkerBootFailureCategory, { headline: (port: number) => string; failureLabel: string }> = {
+  boot_crash: DEAD_AFTER_BOOT_TEXT,
+  unreachable_after_boot: DEAD_AFTER_BOOT_TEXT,
+  port_unbindable: {
+    headline: (port) => `worker port ${port} cannot be bound, so no worker was spawned`,
+    failureLabel: 'bind failure',
+  },
+  launch_failed: {
+    headline: (port) => `the worker daemon for port ${port} could not be launched`,
+    failureLabel: 'launch failure',
+  },
+};
+
 async function recordWorkerBootFailure(
   port: number,
   spawnedPid: number | undefined,
   bootFailure: string | undefined,
-  category: 'boot_crash' | 'unreachable_after_boot' | 'port_unbindable' = bootFailure ? 'boot_crash' : 'unreachable_after_boot',
+  category: WorkerBootFailureCategory = bootFailure ? 'boot_crash' : 'unreachable_after_boot',
 ): Promise<void> {
-  const unbindable = category === 'port_unbindable';
+  const { headline, failureLabel } = BOOT_FAILURE_DIAGNOSTIC_TEXT[category];
   const diagnostic = [
-    unbindable
-      ? `[worker-spawner] worker port ${port} cannot be bound, so no worker was spawned`
-      : `[worker-spawner] worker is dead and unreachable on port ${port} after boot — issue #3557`,
+    `[worker-spawner] ${headline(port)}`,
     `  spawned pid: ${spawnedPid ?? 'n/a'}`,
     `  platform: ${process.platform}`,
     `  timestamp: ${new Date().toISOString()}`,
-    ...(bootFailure
-      ? [unbindable ? '  bind failure:' : '  boot failure (reproduced):', ...bootFailure.split('\n').map((line) => `    ${line}`)]
-      : []),
+    ...(bootFailure ? [`  ${failureLabel}:`, ...bootFailure.split('\n').map((line) => `    ${line}`)] : []),
   ].join('\n');
 
   try {
@@ -253,7 +269,9 @@ export async function ensureWorkerStarted(
       spawnedPid = spawnDaemon(workerScriptPath, port);
       if (spawnedPid === undefined) {
         logger.error('SYSTEM', 'Failed to spawn worker daemon');
-        markWorkerBootCrashed('The worker daemon could not be launched (see the memindex log for the spawn error).');
+        lastWorkerBootFailure = getLastWorkerDaemonLaunchError();
+        markWorkerBootCrashed(lastWorkerBootFailure ?? 'The worker daemon could not be launched (see the memindex log for the spawn error).');
+        await recordWorkerBootFailure(port, undefined, lastWorkerBootFailure, 'launch_failed');
         return 'dead';
       }
     } else {
