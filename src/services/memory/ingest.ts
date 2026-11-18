@@ -117,6 +117,7 @@ export function parseMemoryFrontmatter(raw: string): { frontmatter: MemoryFrontm
   if (close === -1) return { frontmatter: {}, body: raw };
 
   const fm: MemoryFrontmatter = {};
+  let topLevelType: string | undefined;
   let inMetadata = false;
   for (let i = 1; i < close; i++) {
     const line = lines[i];
@@ -131,6 +132,7 @@ export function parseMemoryFrontmatter(raw: string): { frontmatter: MemoryFrontm
       inMetadata = key === 'metadata';
       if (key === 'name') fm.name = unquote(value);
       else if (key === 'description') fm.description = unquote(value);
+      else if (key === 'type') topLevelType = unquote(value);
       continue;
     }
     if (inMetadata) {
@@ -140,6 +142,9 @@ export function parseMemoryFrontmatter(raw: string): { frontmatter: MemoryFrontm
     }
   }
 
+  // Notes written outside Claude Code's Write/Edit stamper keep their type at the root.
+  // Preserve the existing stamped value when a file contains both spellings.
+  if (fm.type === undefined && topLevelType !== undefined) fm.type = topLevelType;
   const body = lines.slice(close + 1).join('\n').replace(/^\n+/, '');
   return { frontmatter: fm, body };
 }
