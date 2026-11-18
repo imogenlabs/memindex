@@ -111,7 +111,7 @@ describe('GeneratorExitHandler releases orphaned claims on a preserved pause', (
     await iterator.return(undefined);
   });
 
-  it('released work expires by its original buffered age, and cannot be re-enqueued for a replay', async () => {
+  it('released work keeps its original age and cannot be re-enqueued for a replay', async () => {
     // The release must leave dedup intact: an expired, released fragment must
     // not re-enter the buffer under its old toolUseId and cause later
     // inference spend.
@@ -124,11 +124,11 @@ describe('GeneratorExitHandler releases orphaned claims on a preserved pause', (
       toolUseId: 'tool-expire',
     });
     const list = (manager.getMessageBuffer() as unknown as {
-      buffers: Map<number, Array<{ claimed: boolean; bufferedAt: number }>>;
+      buffers: Map<number, Array<{ claimed: boolean; enqueuedAt: number }>>;
     }).buffers.get(60)!;
-    // While claimed, the item is exempt from expiry (a live send owns it).
+    // MemIndex retains work until confirmation or explicit disposal.
     list[0].claimed = true;
-    list[0].bufferedAt = Date.now() - 6 * 60 * 1000; // past the 5-minute window
+    list[0].enqueuedAt = Date.now() - 6 * 60 * 1000; // older than upstream's expiry window
     expect(manager.getMessageBuffer().getPendingCount(60)).toBe(1);
 
     // Release through the real pause path (the contract's claim-release site).
@@ -137,8 +137,10 @@ describe('GeneratorExitHandler releases orphaned claims on a preserved pause', (
       sessionManager: manager,
       finalizeSession: async () => {},
     } as never);
-    // The release does not reset the age: the stored fragment expires now.
-    expect(manager.getMessageBuffer().getPendingCount(60)).toBe(0);
+    // The release preserves the age and makes it available to the next run.
+    expect(list[0].claimed).toBe(false);
+    expect(list[0].enqueuedAt).toBeLessThan(Date.now() - 5 * 60 * 1000);
+    expect(manager.getMessageBuffer().getPendingCount(60)).toBe(1);
     // The dedup set survives the release, so the same input cannot enqueue
     // again for a replay: the buffer rejects it outright.
     const reenqueued = manager.getMessageBuffer().enqueue(60, {
@@ -150,6 +152,6 @@ describe('GeneratorExitHandler releases orphaned claims on a preserved pause', (
       toolUseId: 'tool-expire',
     });
     expect(reenqueued).toBe(0);
-    expect(manager.getMessageBuffer().getPendingCount(60)).toBe(0);
+    expect(manager.getMessageBuffer().getPendingCount(60)).toBe(1);
   });
 });
