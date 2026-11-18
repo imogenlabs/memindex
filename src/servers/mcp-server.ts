@@ -14,6 +14,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import {
   CallToolRequestSchema,
   ListToolsRequestSchema,
+  RootsListChangedNotificationSchema,
 } from '@modelcontextprotocol/sdk/types.js';
 import { getWorkerPort, workerHttpRequest, resolveWorkerScriptPath } from '../shared/worker-utils.js';
 import { ensureWorkerStarted } from '../services/worker-spawner.js';
@@ -54,18 +55,20 @@ import { postCorpusRequestOverSse } from './corpus-worker-stream.js';
 import { withWorkerRestartOnRefusedConnection } from './worker-restart.js';
 import { progressiveSearchToolError } from '../shared/progressive-search.js';
 import { formatMcpPayload, formatWorkerMcpResponse, mcpTextResult, workerFailureText, serverFailureText, type McpTextPurpose } from './mcp-text-format.js';
+import { createStdioCwdResolver, getMcpProjectCwd, withMcpProjectCwd } from './mcp-project-cwd.js';
 import { grokStartupInstructions } from './grok-startup-context.js';
 import { currentBranch } from '../shared/git-branch.js';
 import { branchMemoryEnabled, sendBranchToHosting } from '../shared/event-branch.js';
 
 function workspaceDir(): string {
-  return process.env.CLAUDE_PROJECT_DIR?.trim() || process.cwd();
+  return getMcpProjectCwd() ?? (process.env.CLAUDE_PROJECT_DIR?.trim() || process.cwd());
 }
 
-let workspaceCheckout: ProjectContext | null = null;
+let workspaceCheckout: { cwd: string; context: ProjectContext } | null = null;
 function currentCheckout(): ProjectContext {
-  workspaceCheckout ??= getProjectContext(process.cwd());
-  return workspaceCheckout;
+  const cwd = workspaceDir();
+  if (workspaceCheckout?.cwd !== cwd) workspaceCheckout = { cwd, context: getProjectContext(cwd) };
+  return workspaceCheckout.context;
 }
 
 // Never fall back to the current folder: it may be a cloned repository with its own worker-service.cjs.
@@ -78,6 +81,7 @@ const mcpServerDir = (() => {
     return null;
   }
 })();
+const MCP_PLUGIN_ROOT = mcpServerDir ? resolve(mcpServerDir, '..') : '';
 const WORKER_SCRIPT_PATH = resolveWorkerScriptPath() ?? (mcpServerDir ? resolve(mcpServerDir, 'worker-service.cjs') : '');
 
 function errorIfWorkerScriptMissing(): void {
@@ -541,7 +545,15 @@ async function handleUnpinMemory(args: any) {
 
 const READ_ONLY_TOOL_ANNOTATIONS = { readOnlyHint: true } as const;
 
-const tools = [
+interface McpToolDefinition {
+  name: string;
+  description: string;
+  inputSchema: any;
+  annotations?: any;
+  handler: (args: any) => any;
+}
+
+const tools: McpToolDefinition[] = [
   {
     name: 'mem_search',
     description: 'Optional worker-mode search. Prefer search → timeline → get_observations for research, choosing relevant records at each layer. Guided mode returns index, context, then selected details through continuations; follow its next-call instructions with IDs from the preceding result. Auto mode selects by title-word overlap without reasoning about relevance; use only for quick checks such as duplicate notes. Off-topic or conflicting evidence needs layered search. Server runtime uses observation_search → observation_context on the configured server project.',
@@ -788,7 +800,7 @@ Optional mem_search guided mode provides the same disclosure order with continua
         return mcpTextResult(`A to-do item's "status" must be one of ${TODO_STATUSES.map(s => `"${s}"`).join(', ')}; got ${JSON.stringify(status)}.`, true);
       }
       return callWorker('/api/work-state/entries', {
-        body: { cwd: process.cwd(), list: args?.list, fields: args?.fields },
+        body: { cwd: workspaceDir(), list: args?.list, fields: args?.fields },
         text: true,
       });
     },
@@ -806,7 +818,7 @@ Optional mem_search guided mode provides the same disclosure order with continua
     },
     annotations: READ_ONLY_TOOL_ANNOTATIONS,
     handler: async (args: any) => callWorker('/api/work-state', {
-      query: { cwd: process.cwd(), list: args?.list, includeClosed: args?.includeClosed },
+      query: { cwd: workspaceDir(), list: args?.list, includeClosed: args?.includeClosed },
       text: true,
     }),
   },
@@ -947,7 +959,7 @@ Optional mem_search guided mode provides the same disclosure order with continua
     annotations: READ_ONLY_TOOL_ANNOTATIONS,
     handler: async (args: any) => {
       if (!isTreeSitterCliAvailable()) return treeSitterUnavailableResult('smart_search');
-      const rootDir = await resolveWithinWorkspace(args.path || process.cwd());
+      const rootDir = await resolveWithinWorkspace(args.path || workspaceDir(), workspaceDir());
       const result = await searchCodebase(rootDir, args.query, {
         maxResults: args.max_results || 20,
         filePattern: args.file_pattern
@@ -978,7 +990,7 @@ Optional mem_search guided mode provides the same disclosure order with continua
     annotations: READ_ONLY_TOOL_ANNOTATIONS,
     handler: async (args: any) => {
       if (!isTreeSitterCliAvailable()) return treeSitterUnavailableResult('smart_unfold');
-      const filePath = await resolveWithinWorkspace(args.file_path);
+      const filePath = await resolveWithinWorkspace(args.file_path, workspaceDir());
       const content = await readSourceFile(filePath);
       const unfolded = unfoldSymbol(content, filePath, args.symbol_name);
       if (unfolded) {
@@ -1020,7 +1032,7 @@ Optional mem_search guided mode provides the same disclosure order with continua
     annotations: READ_ONLY_TOOL_ANNOTATIONS,
     handler: async (args: any) => {
       if (!isTreeSitterCliAvailable()) return treeSitterUnavailableResult('smart_outline');
-      const filePath = await resolveWithinWorkspace(args.file_path);
+      const filePath = await resolveWithinWorkspace(args.file_path, workspaceDir());
       const content = await readSourceFile(filePath);
       const parsed = parseFile(content, filePath);
       if (parsed.symbols.length > 0) {
@@ -1150,6 +1162,9 @@ function workStateEnabled(): boolean {
 }
 
 function registerToolHandlers(server: Server): void {
+  const stdioCwd = createStdioCwdResolver({ peer: server, pluginRoot: MCP_PLUGIN_ROOT });
+  if (stdioCwd) server.setNotificationHandler(RootsListChangedNotificationSchema, async () => stdioCwd.markRootsStale());
+
   server.setRequestHandler(ListToolsRequestSchema, async () => {
     const advertisedTools = withoutDisabledWorkStateTools(
       getAdvertisedMcpToolsForRuntime(tools, selectRuntime()),
@@ -1186,7 +1201,8 @@ function registerToolHandlers(server: Server): void {
     }
 
     try {
-      return await tool.handler(args);
+      const cwd = await stdioCwd.resolve();
+      return await withMcpProjectCwd(cwd, () => tool.handler(args));
     } catch (error: unknown) {
       logger.error('SYSTEM', 'Tool execution failed', { tool: request.params.name }, error instanceof Error ? error : new Error(String(error)));
       return {
