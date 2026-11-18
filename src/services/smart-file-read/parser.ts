@@ -130,8 +130,8 @@ const QUERIES: Record<string, string> = {
 
   python: `
 (decorated_definition definition: (_) @decorated_inner) @decorated_outer
-(function_definition name: (identifier) @name) @func
-(class_definition name: (identifier) @name) @cls
+(function_definition name: (identifier) @name type_parameters: (_)? @sig_end parameters: (_) @sig_end return_type: (_)? @sig_end) @func
+(class_definition name: (identifier) @name type_parameters: (_)? @sig_end superclasses: (_)? @sig_end) @cls
 (function_definition body: (block . (expression_statement (string) @python_docstring))) @python_doc_owner
 (class_definition body: (block . (expression_statement (string) @python_docstring))) @python_doc_owner
 (import_statement) @imp
@@ -162,10 +162,10 @@ const QUERIES: Record<string, string> = {
   // Only the Ruby calls that load code are imports, and only without a
   // receiver: `YAML.load(text)` and `items.each do … end` are not.
   ruby: `
-(method name: (identifier) @name) @func
-(singleton_method object: (_) @receiver name: (identifier) @name) @method
+(method name: (identifier) @name parameters: (_)? @sig_end) @func
+(singleton_method object: (_) @receiver name: (identifier) @name parameters: (_)? @sig_end) @method
 (singleton_class value: (self)) @singleton_scope
-(class name: [(constant) (scope_resolution)] @name) @cls
+(class name: [(constant) (scope_resolution)] @name superclass: (_)? @sig_end) @cls
 (module name: [(constant) (scope_resolution)] @name) @cls
 ((call !receiver method: (identifier) @name) @imp (#match? @name "^(require|require_relative|load|autoload)$"))
 `,
@@ -240,10 +240,10 @@ const QUERIES: Record<string, string> = {
   lua: `
 (assignment_statement
   (variable_list . name: [(identifier) (dot_index_expression) (bracket_index_expression)] @name .)
-  (expression_list . value: (function_definition) @signature_value .)) @const_func
-(function_declaration name: (identifier) @name) @func
-(function_declaration name: (dot_index_expression) @name) @func
-(function_declaration name: (method_index_expression) @name) @func
+  (expression_list . value: (function_definition parameters: (_) @sig_end) @signature_value .)) @const_func
+(function_declaration name: (identifier) @name parameters: (_) @sig_end) @func
+(function_declaration name: (dot_index_expression) @name parameters: (_) @sig_end) @func
+(function_declaration name: (method_index_expression) @name parameters: (_) @sig_end) @func
 `,
 
   scala: `
@@ -595,6 +595,8 @@ const KIND_MAP: Record<string, CodeSymbol["kind"]> = {
 
 const CONTAINER_KINDS = new Set(["class", "struct", "impl", "trait", "interface", "namespace"]);
 
+const SIGNATURE_END_LANGUAGES = new Set(["python", "ruby", "lua"]);
+
 const LANGUAGE_CONTAINER_KINDS: Partial<Record<string, ReadonlySet<CodeSymbol["kind"]>>> = {
   php: new Set(["enum"]),
   haskell: new Set(["function"]),
@@ -921,6 +923,16 @@ function buildSymbols(matches: RawMatch[], lines: string[], language: string): {
       signature = "---frontmatter---";
     } else if (language === "markdown" && kind === "reference") {
       signature = lines[startRow]?.trim() || name;
+    } else if (SIGNATURE_END_LANGUAGES.has(language)) {
+      // Parameters, return types and superclasses end these unbraced headers.
+      const end = match.captures
+        .filter(c => c.tag === "sig_end")
+        .reduce<RawCapture | undefined>((last, c) => !last || c.endRow > last.endRow
+          || (c.endRow === last.endRow && c.endCol > last.endCol) ? c : last, undefined)
+        ?? nameCapture ?? kindCapture;
+      signature = formatSignature(normalizeSignatureWhitespace(captureLines(lines, {
+        ...kindCapture, endRow: end.endRow, endCol: end.endCol,
+      }).join("\n")), 200);
     } else {
       let exportPrefix = "";
       if (kind !== "method") {
