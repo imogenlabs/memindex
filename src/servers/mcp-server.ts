@@ -55,7 +55,7 @@ import { parseProjectList, projectsQueryValues } from '../shared/project-list.js
 import { postCorpusRequestOverSse } from './corpus-worker-stream.js';
 import { withWorkerRestartOnRefusedConnection } from './worker-restart.js';
 import { progressiveSearchToolError } from '../shared/progressive-search.js';
-import { formatMcpPayload, formatWorkerMcpResponse, mcpTextResult, workerFailureText, serverFailureText, type McpTextPurpose } from './mcp-text-format.js';
+import { formatMcpPayload, formatWorkerMcpResponse, formatWorkStateMcpResponse, mcpTextResult, workerFailureText, serverFailureText, type McpTextPurpose } from './mcp-text-format.js';
 import { createStdioCwdResolver, getMcpProjectCwd, withMcpProjectCwd } from './mcp-project-cwd.js';
 import { grokStartupInstructions } from './grok-startup-context.js';
 import { currentBranch } from '../shared/git-branch.js';
@@ -163,7 +163,8 @@ async function requestWorker(endpoint: string, opts: WorkerCallOptions): Promise
   logger.debug('SYSTEM', '← Worker API success', undefined, { endpoint });
 
   if (opts.text) {
-    return mcpTextResult(await response.text());
+    const text = await response.text();
+    return endpoint === '/api/work-state' ? formatWorkStateMcpResponse(text) : mcpTextResult(text);
   }
   return formatWorkerMcpResponse(workerResultPurpose(endpoint, Boolean(opts.body)), await response.json());
 }

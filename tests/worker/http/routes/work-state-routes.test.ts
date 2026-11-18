@@ -1,5 +1,6 @@
+import { createCorsMiddleware } from '../../../../src/services/worker/http/middleware.js';
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import type { Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -35,6 +36,7 @@ beforeEach(async () => {
 
   const app = express();
   app.use(express.json());
+  app.use(createCorsMiddleware());
   new WorkStateRoutes({ getSessionStore: () => store } as any).setupRoutes(app);
   ModeManager.getInstance().loadMode('code');
   new SearchRoutes({ getSessionStore: () => store } as any).setupRoutes(app);
@@ -78,6 +80,79 @@ function write(body: Record<string, unknown>): Promise<Response> {
 function read(query: Record<string, string>): Promise<Response> {
   return fetch(`http://127.0.0.1:${port}/api/work-state?${new URLSearchParams(query)}`);
 }
+
+describe('complete work-state export', () => {
+  it.skipIf(process.platform === 'win32')('keeps whitespace checkout identities distinct for writes, reads and exports', async () => {
+    const exactPath = join(checkout, 'topic ');
+    const plainPath = join(checkout, 'topic');
+    mkdirSync(exactPath);
+    mkdirSync(plainPath);
+    const exact = getProjectContext(exactPath);
+    const plain = getProjectContext(plainPath);
+    expect(exact.primary).not.toBe(plain.primary);
+    store.appendWorkStateEntry({ project: exact.primary, listName: 'release', fields: { task: 'exact-checkout', status: 'todo' } });
+    store.appendWorkStateEntry({ project: plain.primary, listName: 'release', fields: { task: 'plain-checkout', status: 'todo' } });
+
+    const saved = await write({ cwd: exactPath, list: 'release', fields: { task: 'written-exact', status: 'todo' } });
+    expect(saved.status).toBe(200);
+    expect(store.getWorkStateEntries([exact.primary]).map(entry => entry.fields.task)).toEqual(['exact-checkout', 'written-exact']);
+    expect(store.getWorkStateEntries([plain.primary]).map(entry => entry.fields.task)).toEqual(['plain-checkout']);
+    const text = await (await read({ cwd: exactPath })).text();
+    expect(text).toContain('exact-checkout');
+    expect(text).toContain('written-exact');
+    expect(text).not.toContain('plain-checkout');
+    const response = await fetch(`http://127.0.0.1:${port}/api/work-state/export?${new URLSearchParams({ cwd: exactPath })}`);
+    expect(response.status).toBe(200);
+    const exported = await response.json();
+    expect(exported.project).toBe(exact.primary);
+    expect(exported.entries.map((entry: any) => entry.fields.task)).toEqual(['exact-checkout', 'written-exact']);
+  });
+
+  it('exports every ordered patch and closure beyond the MCP text limit without widening the project or list', async () => {
+    for (let index = 0; index < 80; index++) {
+      store.appendWorkStateEntry({ project, listName: 'pagination-demo', fields: { task: `task-${index}`, status: 'todo', note: '內容'.repeat(200) } });
+    }
+    store.appendWorkStateEntry({ project, listName: 'pagination-demo', fields: { task: 'task-0', status: 'done' } });
+    store.appendWorkStateEntry({ project, listName: 'pagination-demo', fields: { task: 'task-1', status: 'dropped' } });
+    store.appendWorkStateEntry({ project, listName: 'other-list', fields: { task: 'not selected' } });
+    store.appendWorkStateEntry({ project: 'unrelated-project', listName: 'pagination-demo', fields: { task: 'private' } });
+
+    const response = await fetch(`http://127.0.0.1:${port}/api/work-state/export?${new URLSearchParams({ cwd: checkout, list: 'pagination-demo' })}`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toContain('application/json');
+    const text = await response.text();
+    expect(Buffer.byteLength(text)).toBeGreaterThan(32 * 1024);
+    const exported = JSON.parse(text);
+    expect(exported.version).toBe(1);
+    expect(exported.entries).toEqual(store.getWorkStateEntries(getProjectContext(checkout).allProjects, 'pagination-demo'));
+    expect(exported.entries).toHaveLength(82);
+    expect(exported.entries.slice(-2).map((entry: any) => entry.fields.status)).toEqual(['done', 'dropped']);
+    expect(text).not.toContain('unrelated-project');
+    expect(text).not.toContain('not selected');
+  });
+
+  it('exports an empty history without inventing records', async () => {
+    const response = await fetch(`http://127.0.0.1:${port}/api/work-state/export?${new URLSearchParams({ cwd: checkout })}`);
+    expect(response.status).toBe(200);
+    expect((await response.json()).entries).toEqual([]);
+  });
+
+  it('keeps complete JSON for the equivalent paths accepted by Express', async () => {
+    store.appendWorkStateEntry({ project, listName: 'release', fields: { task: 'publish', status: 'done' } });
+    for (const path of ['/api/work-state/export/', '/API/work-state/export']) {
+      const response = await fetch(`http://127.0.0.1:${port}${path}?${new URLSearchParams({ cwd: checkout })}`);
+      expect(response.status).toBe(200);
+      expect(response.headers.get('content-type')).toContain('application/json');
+      expect((await response.json()).entries[0].fields.status).toBe('done');
+    }
+  });
+
+  it('keeps the read route validation and browser-origin protection', async () => {
+    const endpoint = `http://127.0.0.1:${port}/api/work-state/export`;
+    expect((await fetch(endpoint)).status).toBe(400);
+    expect((await fetch(`${endpoint}?${new URLSearchParams({ cwd: checkout })}`, { headers: { Origin: 'https://example.com' } })).status).toBe(403);
+  });
+});
 
 describe('WorkStateRoutes', () => {
   it('reads open work state from a project adopted into the checkout', async () => {
