@@ -377,9 +377,22 @@ export class SessionSearch {
       const ranked = distinct.map(token => {
         const words = token.match(/[\p{L}\p{N}]+/gu) ?? [];
         return { token, rows: words.length ? Math.min(...words.map(word => frequency.rows(word))) : 0 };
-      }).filter(item => item.rows < commonLimit);
-      if (ranked.length > cap) ranked.sort((a, b) => a.rows - b.rows);
-      picked = ranked.slice(0, cap).map(item => item.token);
+      });
+      const kept = ranked.filter(item => item.rows < commonLimit);
+      if (kept.length > cap) kept.sort((a, b) => a.rows - b.rows);
+      const selected = kept.slice(0, cap);
+      picked = selected.map(item => item.token);
+      if (!selected.some(item => item.rows > 0)) {
+        // Preserve zero-frequency Unicode terms: estimates need not match unicode61 folding.
+        let documents = 0;
+        for (const { token, rows } of ranked.filter(item => item.rows >= commonLimit).sort((a, b) => a.rows - b.rows)) {
+          if (picked.length === cap) break;
+          const candidates = /[^\x00-\x7F]/.test(token) ? frequency.total : rows;
+          if (documents + candidates > 1024) continue;
+          picked.push(token);
+          documents += candidates;
+        }
+      }
     } else {
       const commonLimit = Math.max(frequency.total * 0.02, 2);
       const words = new Set((query.match(/[\p{L}\p{N}]+/gu) ?? [])
