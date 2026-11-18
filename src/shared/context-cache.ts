@@ -76,7 +76,7 @@ export function contextCacheKeys(
   facts?: string | null,
 ): ContextCacheKeys {
   return {
-    projects: projects.map(project => project.trim()).filter(Boolean),
+    projects: projects.filter(project => project.trim().length > 0),
     platformSource: platformSource || ALL_PLATFORM_SOURCES_CACHE_KEY,
     colors,
     ...(colors && cwd ? { cwd } : {}),

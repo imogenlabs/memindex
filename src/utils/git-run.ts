@@ -17,7 +17,8 @@ export function isGitTimeout(result: GitCommandResult): boolean {
 export function gitRun(
   cwd: string,
   args: string[],
-  timeoutMs: number = DEFAULT_GIT_TIMEOUT_MS
+  timeoutMs: number = DEFAULT_GIT_TIMEOUT_MS,
+  preservePathOutput: boolean = false
 ): Promise<GitCommandResult> {
   const command = `git -C ${cwd} ${args.join(' ')}`;
   const startTime = Date.now();
@@ -68,7 +69,7 @@ export function gitRun(
         finish({ status, stdout: '', error: undefined });
         return;
       }
-      finish({ status, stdout: stdout.trim(), error: undefined });
+      finish({ status, stdout: preservePathOutput ? stdout.replace(/\n$/, '') : stdout.trim(), error: undefined });
     });
   }).catch((error: unknown) => ({
     status: null,
@@ -80,7 +81,8 @@ export function gitRun(
 export function gitRunSync(
   cwd: string,
   args: string[],
-  timeoutMs: number = DEFAULT_GIT_TIMEOUT_MS
+  timeoutMs: number = DEFAULT_GIT_TIMEOUT_MS,
+  preservePathOutput: boolean = false
 ): GitCommandResult {
   const result = spawnSync('git', ['-C', cwd, ...args], {
     encoding: 'utf8',
@@ -94,5 +96,5 @@ export function gitRunSync(
   if (result.status !== 0) {
     return { status: result.status, stdout: '', error: undefined };
   }
-  return { status: 0, stdout: (result.stdout ?? '').trim(), error: undefined };
+  return { status: 0, stdout: preservePathOutput ? (result.stdout ?? '').replace(/\n$/, '') : (result.stdout ?? '').trim(), error: undefined };
 }

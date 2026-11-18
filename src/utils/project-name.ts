@@ -13,8 +13,8 @@ const CLAUDE_PROJECT_DIR_ENV = 'CLAUDE_PROJECT_DIR';
 const UNKNOWN_PROJECT_NAME = 'unknown-project';
 
 export function resolveHookProjectPath(cwd: string | null | undefined): string | null {
-  const claudeProjectDir = process.env[CLAUDE_PROJECT_DIR_ENV]?.trim();
-  if (claudeProjectDir) {
+  const claudeProjectDir = process.env[CLAUDE_PROJECT_DIR_ENV];
+  if (claudeProjectDir?.trim()) {
     return claudeProjectDir;
   }
   if (!cwd || cwd.trim() === '') {
@@ -24,7 +24,7 @@ export function resolveHookProjectPath(cwd: string | null | undefined): string |
 }
 
 function findGitRepoRoot(dir: string): string | null {
-  return repoRootFromGit(dir, gitRunSync(dir, ['rev-parse', '--show-toplevel']));
+  return repoRootFromGit(dir, gitRunSync(dir, ['rev-parse', '--show-toplevel'], undefined, true));
 }
 
 const GIT_ROOT_CACHE_TTL_MS = 30_000;
@@ -37,7 +37,7 @@ async function findGitRepoRootAsync(dir: string): Promise<string | null> {
   if (cached && now - cached.at < GIT_ROOT_CACHE_TTL_MS) return (await cached.answer).root;
 
   if (gitRootCache.size >= GIT_ROOT_CACHE_MAX_ENTRIES) gitRootCache.clear();
-  const answer = gitRun(dir, ['rev-parse', '--show-toplevel']).then(result => ({
+  const answer = gitRun(dir, ['rev-parse', '--show-toplevel'], undefined, true).then(result => ({
     root: repoRootFromGit(dir, result),
     kept: !isGitTimeout(result),
   }));

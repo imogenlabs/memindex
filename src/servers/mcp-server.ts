@@ -51,6 +51,7 @@ const TODO_STATUSES = ['todo', 'doing', 'done', 'dropped'];
 import { isWorkStateEnabled } from '../shared/work-state-setting.js';
 import { getProjectContext, type ProjectContext } from '../utils/project-name.js';
 import { withCheckoutProjects } from './checkout-search-scope.js';
+import { parseProjectList, projectsQueryValues } from '../shared/project-list.js';
 import { postCorpusRequestOverSse } from './corpus-worker-stream.js';
 import { withWorkerRestartOnRefusedConnection } from './worker-restart.js';
 import { progressiveSearchToolError } from '../shared/progressive-search.js';
@@ -61,7 +62,8 @@ import { currentBranch } from '../shared/git-branch.js';
 import { branchMemoryEnabled, sendBranchToHosting } from '../shared/event-branch.js';
 
 function workspaceDir(): string {
-  return getMcpProjectCwd() ?? (process.env.CLAUDE_PROJECT_DIR?.trim() || process.cwd());
+  const declared = process.env.CLAUDE_PROJECT_DIR;
+  return getMcpProjectCwd() ?? (declared?.trim() ? declared : process.cwd());
 }
 
 let workspaceCheckout: { cwd: string; context: ProjectContext } | null = null;
@@ -145,7 +147,9 @@ async function requestWorker(endpoint: string, opts: WorkerCallOptions): Promise
     const searchParams = new URLSearchParams();
     for (const [key, value] of Object.entries(opts.query ?? {})) {
       if (value !== undefined && value !== null) {
-        searchParams.append(key, String(value));
+        for (const entry of Array.isArray(value) ? value : [value]) {
+          searchParams.append(key, String(entry));
+        }
       }
     }
     response = await workerHttpRequest(`${endpoint}?${searchParams}`);
@@ -387,19 +391,11 @@ interface SessionStartContextArgs {
 }
 
 function normalizeProjectsArg(args: SessionStartContextArgs): string[] {
-  if (Array.isArray(args.projects)) {
-    return args.projects
-      .map(project => typeof project === 'string' ? project.trim() : '')
-      .filter(Boolean);
-  }
-  if (typeof args.projects === 'string') {
-    return args.projects
-      .split(',')
-      .map(project => project.trim())
-      .filter(Boolean);
+  if (args.projects !== undefined) {
+    return parseProjectList(args.projects);
   }
   if (typeof args.project === 'string' && args.project.trim().length > 0) {
-    return [args.project.trim()];
+    return [args.project];
   }
   return [];
 }
@@ -420,7 +416,7 @@ async function handleSessionStartContext(
 
   return callWorker('/api/context/inject', {
     query: {
-      projects: projects.join(','),
+      projects: projectsQueryValues(projects),
       ...(args.platformSource !== undefined ? { platformSource: normalizeMcpPlatformSource(args.platformSource) } : {}),
       ...(args.full !== undefined ? { full: args.full } : {}),
       ...(args.colors !== undefined ? { colors: args.colors } : {}),

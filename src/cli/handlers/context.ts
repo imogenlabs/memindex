@@ -1,3 +1,4 @@
+import { projectsQueryString } from '../../shared/project-list.js';
 import { authenticatedViewerUrl, verifiedViewerLink } from '../../shared/worker-auth.js';
 import { workerRestartUrl } from '../../shared/observer-health.js';
 import type { EventHandler, NormalizedHookInput, HookResult } from '../types.js';
@@ -138,7 +139,7 @@ export const contextHandler: EventHandler = {
     const runtime = resolveRuntimeContext();
     const serverRuntime = runtime.runtime === 'server' ? runtime : null;
     const scopeProjects = await resolveSessionStartProjects(settings, context.allProjects, runtime.runtime);
-    const projectsParam = scopeProjects.join(',');
+    const projectsQuery = projectsQueryString(scopeProjects);
     const normalizedPlatformSource = input.platform
       ? normalizePlatformSource(input.platform)
       : undefined;
@@ -147,7 +148,7 @@ export const contextHandler: EventHandler = {
       : '';
     const showLastMessage = settings.MEMINDEX_CONTEXT_SHOW_LAST_MESSAGE === 'true';
     const sessionParam = showLastMessage && input.sessionId ? `&sessionId=${encodeURIComponent(input.sessionId)}` : '';
-    const apiPath = `/api/context/inject?projects=${encodeURIComponent(projectsParam)}${platformSourceParam}&cwd=${encodeURIComponent(cwd)}${sourceParam}${sessionParam}`;
+    const apiPath = `/api/context/inject?${projectsQuery}${platformSourceParam}&cwd=${encodeURIComponent(cwd)}${sourceParam}${sessionParam}`;
     const colorApiPath = input.platform === 'claude-code' ? `${apiPath}&colors=true` : apiPath;
 
     const serverRender = serverRuntime
