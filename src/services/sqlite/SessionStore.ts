@@ -32,6 +32,8 @@ import {
   linkToolUsesToObservation as linkToolUsesToObservationRows,
   getToolUsesByIds as getToolUsesByIdsRows,
   queryToolUses as queryToolUsesRows,
+  queryToolUseIndex as queryToolUseIndexRows,
+  type ToolUseIndexRow,
   countToolUses as countToolUsesRows,
   type ToolUseRow,
   type ToolUseDisposition,
@@ -2874,6 +2876,10 @@ export class SessionStore {
     options: { limit?: number; project?: string; platformSource?: string; contentSessionId?: string } = {}
   ): ToolUseRow[] {
     return getToolUsesByIdsRows(this.db, ids, options);
+  }
+
+  queryToolUseIndex(filters: ToolUseQueryFilters = {}): ToolUseIndexRow[] {
+    return queryToolUseIndexRows(this.db, filters);
   }
 
   queryToolUses(filters: ToolUseQueryFilters = {}): ToolUseRow[] {
