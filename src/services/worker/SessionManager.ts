@@ -8,6 +8,7 @@ import { getSupervisor } from '../../supervisor/index.js';
 import { telemetryBuffer } from '../telemetry/buffer.js';
 import { claudeCredentialFingerprint } from '../../shared/claude-credential-fingerprint.js';
 import { MAX_LLM_TIMEOUT_MS, resolveLlmTimeoutMs } from './retry.js';
+import { isSimpleTierMessage } from './session/tier-routing.js';
 import { PROVIDER_SWITCH_BOUNDARY_ABORT_REASON } from './session/abort-reason.js';
 import type { ToolUseDisposition } from '../sqlite/tool-uses.js';
 
@@ -799,8 +800,11 @@ export class SessionManager {
         session.abortController.abort();
       }
     })) {
-      if (session.providerSwitchPending) {
-        logger.info('SESSION', 'Ending generator at a message boundary to switch providers', {
+      const leavesSimpleTier = this.leavesSimpleTier(session, message);
+      if (session.providerSwitchPending || leavesSimpleTier) {
+        logger.info('SESSION', leavesSimpleTier
+          ? 'Ending the simple-tier run at a message boundary for a message it should not serve'
+          : 'Ending generator at a message boundary to switch providers', {
           sessionDbId,
           currentProvider: session.currentProvider,
         });
@@ -827,11 +831,16 @@ export class SessionManager {
     }
   }
 
+  private leavesSimpleTier(session: ActiveSession, message: PendingMessageWithId): boolean {
+    return Boolean(session.simpleTierRun) && session.currentProvider === 'claude'
+      && !isSimpleTierMessage(message.type, message.tool_name);
+  }
+
   claimNextObservation(sessionDbId: number, accepts: (message: PendingMessageWithId) => boolean): PendingMessageWithId | null {
     const session = this.sessions.get(sessionDbId);
     if (!session || session.abortController.signal.aborted) return null;
     const message = this.buffer.claimNextMatching(sessionDbId,
-      candidate => candidate.type === 'observation' && accepts(candidate));
+      candidate => candidate.type === 'observation' && !this.leavesSimpleTier(session, candidate) && accepts(candidate));
     if (message) {
       session.claimedMessageIds.push(message._persistentId);
       if (!this.claimForSend(sessionDbId, session, message)) return null;
