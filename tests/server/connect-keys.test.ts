@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import pg from 'pg';
+import http from 'node:http';
 import { createHash } from 'node:crypto';
 import { Server } from '../../src/services/server/Server.js';
 import { ServerV1PostgresRoutes } from '../../src/server/routes/v1/ServerV1PostgresRoutes.js';
@@ -223,5 +224,36 @@ describe('POST /v1/keys + GET /v1/connect', () => {
     const body = await r.json() as { connectCommand: string; mcpUrl: string };
     expect(body.mcpUrl).toContain('/v1/mcp');
     expect(body.connectCommand).toContain('<YOUR_API_KEY>');
+  });
+  it('refuses a Host header it cannot advertise', async () => {
+    // With MEMINDEX_PUBLIC_URL set the Host header is never used, so clear it for this case.
+    const savedPublicUrl = process.env.MEMINDEX_PUBLIC_URL;
+    delete process.env.MEMINDEX_PUBLIC_URL;
+    try {
+      const before = (await client.query('SELECT COUNT(*)::int AS count FROM api_keys')).rows;
+      for (const [method, path, key] of [['GET', '/v1/connect', readKey], ['POST', '/v1/keys', writeKey]]) {
+        const response = await new Promise<{ status: number; body: string }>((resolve, reject) => {
+          const req = http.request({
+            host: '127.0.0.1',
+            port,
+            path, method,
+            headers: { Authorization: `Bearer ${key}`, Host: 'evil.example with-space', 'Content-Type': 'application/json' },
+          }, (res) => {
+            let body = '';
+            res.setEncoding('utf8');
+            res.on('data', (chunk) => { body += chunk; });
+            res.on('end', () => resolve({ status: res.statusCode ?? 0, body }));
+          });
+          req.on('error', reject);
+          req.end(method === 'POST' ? '{}' : undefined);
+        });
+        expect(response.status).toBe(400);
+        expect((JSON.parse(response.body) as { error: string }).error).toBe('InvalidHost');
+      }
+      expect((await client.query('SELECT COUNT(*)::int AS count FROM api_keys')).rows).toEqual(before);
+    } finally {
+      if (savedPublicUrl === undefined) delete process.env.MEMINDEX_PUBLIC_URL;
+      else process.env.MEMINDEX_PUBLIC_URL = savedPublicUrl;
+    }
   });
 });

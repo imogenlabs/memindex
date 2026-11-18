@@ -17,6 +17,7 @@ import { PostgresAuthRepository } from '../../../storage/postgres/auth.js';
 import { PostgresObservationRepository, PostgresObservationSourcesRepository, type PostgresObservation } from '../../../storage/postgres/observations.js';
 import { PostgresProjectsRepository } from '../../../storage/postgres/projects.js';
 import { logger } from '../../../utils/logger.js';
+import { isValidAdvertisedHost } from '../../middleware/request-auth-helpers.js';
 import { requirePostgresPermission } from '../../middleware/postgres-auth.js';
 import { PERMISSIONS, WRITE_SCOPE, type PermissionAction } from '../../auth/permissions.js';
 import { PostgresDataDeletionRepository } from '../../../storage/postgres/data-deletion.js';
@@ -60,10 +61,13 @@ declare const __DEFAULT_PACKAGE_VERSION__: string;
 const MCP_SERVER_VERSION =
   typeof __DEFAULT_PACKAGE_VERSION__ !== 'undefined' ? __DEFAULT_PACKAGE_VERSION__ : '0.0.0-dev';
 
-export function mcpConnectUrl(req: Request): string {
-  const base = (process.env.MEMINDEX_PUBLIC_URL ?? `${req.protocol}://${req.get('host') ?? 'localhost'}`)
-    .replace(/\/+$/, '');
-  return `${base}/v1/mcp`;
+export function mcpConnectUrl(req: Pick<Request, 'protocol' | 'get'>): string | null {
+  const configured = (process.env.MEMINDEX_PUBLIC_URL ?? '').trim();
+  if (configured) return `${configured.replace(/\/+$/, '')}/v1/mcp`;
+  const hostHeader = req.get('host');
+  const host = hostHeader === undefined ? 'localhost' : hostHeader.trim();
+  if (!isValidAdvertisedHost(host)) return null;
+  return `${req.protocol}://${host}/v1/mcp`;
 }
 /** Where an OAuth client learns how to sign in; null (no challenge) when the server has no public address. */
 export function mcpResourceMetadataUrl(env: NodeJS.ProcessEnv = process.env): string | null {
@@ -233,6 +237,14 @@ export class ServerV1PostgresRoutes implements RouteHandler {
           res.status(403).json({ error: 'Forbidden', message: 'A key must belong to a team member; sign in with your API key' });
           return;
         }
+        const mcpUrl = mcpConnectUrl(req);
+        if (mcpUrl === null) {
+          res.status(400).json({
+            error: 'InvalidHost',
+            message: 'The Host header is not a usable hostname. Set MEMINDEX_PUBLIC_URL or send a valid Host header.',
+          });
+          return;
+        }
         const raw = `mi_${randomBytes(24).toString('hex')}`;
         const keyHash = createHash('sha256').update(raw).digest('hex');
         const expiresAt = body.expiresInDays
@@ -259,7 +271,6 @@ export class ServerV1PostgresRoutes implements RouteHandler {
           scopes: key.scopes, expiresAt: expiresAt?.toISOString() ?? null, member: actorId,
         });
         void body.label;
-        const mcpUrl = mcpConnectUrl(req);
         res.status(201).json({
           id: key.id,
           apiKey: raw,
@@ -275,6 +286,13 @@ export class ServerV1PostgresRoutes implements RouteHandler {
       const teamId = this.requireTeamId(req, res);
       if (!teamId) return;
       const mcpUrl = mcpConnectUrl(req);
+      if (mcpUrl === null) {
+        res.status(400).json({
+          error: 'InvalidHost',
+          message: 'The Host header is not a usable hostname. Set MEMINDEX_PUBLIC_URL or send a valid Host header.',
+        });
+        return;
+      }
       res.status(200).json({
         mcpUrl,
         connectCommand: mcpConnectCommand(mcpUrl, '<YOUR_API_KEY>'),

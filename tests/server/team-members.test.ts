@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, spyOn } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
+import http from 'node:http';
 import { ServerService } from '../../src/server/runtime/ServerService.js';
 import {
   DisabledServerGenerationWorkerManager,
@@ -149,6 +150,37 @@ describe('team members', () => {
     expect(await auditRows(team.id, 'api_key.created')).toEqual([
       expect.objectContaining({ actor_id: email, resource_id: accepted.json.keyId }),
     ]);
+  });
+
+  it('an unusable Host cannot consume an invite or mint its key', async () => {
+    const savedPublicUrl = process.env.MEMINDEX_PUBLIC_URL;
+    delete process.env.MEMINDEX_PUBLIC_URL;
+    try {
+      const team = await newTeam();
+      const email = `host-${randomUUID()}@example.com`;
+      const invited = await call('POST', '/v1/members/invites', team.ownerKey, { email });
+      expect(invited.status).toBe(201);
+      const before = (await dbPool.query('SELECT COUNT(*)::int AS count FROM api_keys')).rows;
+      const response = await new Promise<{ status: number; body: string }>((resolve, reject) => {
+        const req = http.request(`${base}/v1/invites/accept`, {
+          method: 'POST', headers: { Host: 'evil.example with-space', 'Content-Type': 'application/json' },
+        }, res => {
+          let body = '';
+          res.setEncoding('utf8');
+          res.on('data', chunk => { body += chunk; });
+          res.on('end', () => resolve({ status: res.statusCode ?? 0, body }));
+        });
+        req.on('error', reject);
+        req.end(JSON.stringify({ token: invited.json.token }));
+      });
+      expect(response.status).toBe(400);
+      expect(JSON.parse(response.body).error).toBe('InvalidHost');
+      expect((await dbPool.query('SELECT COUNT(*)::int AS count FROM api_keys')).rows).toEqual(before);
+      expect((await call('POST', '/v1/invites/accept', null, { token: invited.json.token })).status).toBe(201);
+    } finally {
+      if (savedPublicUrl === undefined) delete process.env.MEMINDEX_PUBLIC_URL;
+      else process.env.MEMINDEX_PUBLIC_URL = savedPublicUrl;
+    }
   });
 
   it('inviting someone who is already a member is refused', async () => {

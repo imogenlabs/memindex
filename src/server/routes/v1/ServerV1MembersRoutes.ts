@@ -175,6 +175,14 @@ export class ServerV1MembersRoutes implements RouteHandler {
         });
         return;
       }
+      const mcpUrl = mcpConnectUrl(req);
+      if (mcpUrl === null) {
+        res.status(400).json({
+          error: 'InvalidHost',
+          message: 'The Host header is not a usable hostname. Set MEMINDEX_PUBLIC_URL or send a valid Host header.',
+        });
+        return;
+      }
       const result = await this.members.acceptInvite(body.token, role => roleAllows(role, 'member.manage'));
       if (result.kind === 'invalid') {
         res.status(404).json({ error: 'NotFound', message: 'This invite is not valid. It may have expired or already been used.' });
@@ -191,7 +199,6 @@ export class ServerV1MembersRoutes implements RouteHandler {
         res.status(409).json({ error: 'Conflict', message: 'You are already a member of this team' });
         return;
       }
-      const mcpUrl = mcpConnectUrl(req);
       res.status(201).json({
         member: serializeMember(result.member),
         keyId: result.apiKeyId,

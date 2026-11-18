@@ -286,7 +286,7 @@ The Postgres server reads an optional top-level `branch` (string, the git branch
 - **Behavior:**
   1. The route builds the MCP URL. The base is `MEMINDEX_PUBLIC_URL`, or the request protocol and host. It appends `/v1/mcp`.
   2. It builds the command with the placeholder `<YOUR_API_KEY>`. The route never makes a key.
-- **Output:** `mcpUrl`, `connectCommand`, `hint`.
+- **Output:** `mcpUrl`, `connectCommand`, `hint`. An unusable Host returns 400 `InvalidHost` unless `MEMINDEX_PUBLIC_URL` supplies the address.
 - **Errors:**
 
 | Condition | Result |
@@ -1130,6 +1130,7 @@ All routes in this section take the team from the key. No route reads a team id 
 
 | Condition | Result |
 |-----------|--------|
+| Host is present but unusable and `MEMINDEX_PUBLIC_URL` is unset. | 400. `InvalidHost`; the invite is not consumed. |
 | Token invalid, expired, used or revoked. | 404. `NotFound`, `This invite is not valid. It may have expired or already been used.` Every cause gives the same answer. |
 | The person is already a member. | 409. `Conflict`, `You are already a member of this team`. |
 | Body fails the schema. | 400. `ValidationError`. |
@@ -1182,6 +1183,7 @@ All routes in this section take the team from the key. No route reads a team id 
 
 | Condition | Result |
 |-----------|--------|
+| Host is present but unusable and `MEMINDEX_PUBLIC_URL` is unset. | 400. `InvalidHost`; no key is created. |
 | The key has no member. | 403. `Forbidden`, `A key must belong to a team member; sign in with your API key`. |
 | The member left the team. | 403. `Your role does not allow this action`. |
 | Body fails the schema. | 400. `ValidationError`. |
