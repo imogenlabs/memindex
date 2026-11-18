@@ -179,6 +179,7 @@ import { emitContextInvalidation } from '../../shared/context-invalidation.js';
 import type { Database } from 'bun:sqlite';
 import type { CurrentRow, StoredObservation, StoredSummary, StoredUserPrompt } from './ChromaSync.js';
 import { logger } from '../../utils/logger.js';
+import { logChromaWriteFailure } from '../worker/search/errors.js';
 import { DEFAULT_PLATFORM_SOURCE, normalizePlatformSource } from '../../shared/platform-source.js';
 import { parseFileList } from '../sqlite/observations/files.js';
 import {
@@ -188,7 +189,6 @@ import {
 } from './CanonicalContent.js';
 import { parseStringListField } from './string-list-field.js';
 import { getRedactionConfig, redactJsonStrings, redactSensitive, type RedactionConfig } from '../../utils/redaction.js';
-import { logChromaWriteFailure } from '../worker/search/errors.js';
 
 function redactInboundFields(
   body: Record<string, unknown>,
@@ -241,7 +241,6 @@ function redactJsonText(value: string, config: RedactionConfig): string {
     return redactSensitive(value, config).redacted;
   }
 }
-
 
 
 /**
@@ -671,7 +670,7 @@ export class SyncApply {
       job().then(() => {
         logger.debug('SYNC_APPLY', 'Applied row forwarded to Chroma');
       }).catch((error) => {
-        logger.error('SYNC_APPLY', 'Chroma forward of applied row failed, continuing without vector search', {},
+        logChromaWriteFailure('SYNC_APPLY', 'Chroma forward of applied row failed, continuing without vector search', {},
           error instanceof Error ? error : new Error(String(error)));
       });
     }

@@ -48,6 +48,9 @@ import { cooldownAppliesToCurrentAccount } from '../../shared/quota-cooldown.js'
 import { readSyncHealth, renderSyncHealthWarning } from '../../shared/sync-health.js';
 import { resolveRuntimeContext, type ServerRuntimeContext } from '../hooks/runtime-selector.js';
 import { fetchServerContextRows, type ServerContextRows } from './ServerContextRows.js';
+import { ModeManager } from '../domain/ModeManager.js';
+import { getContextReadWorker } from './ContextReadWorkerClient.js';
+import type { ContextReadOptions, ContextReadResult } from './ContextReadProtocol.js';
 import { formatHeaderDateTime } from '../../shared/timeline-formatting.js';
 import {
   CONTEXT_HEADER_TIME_PLACEHOLDER,
@@ -359,8 +362,8 @@ interface ContextScope {
   platformSource: string | undefined;
 }
 
-async function resolveContextScope(input: ContextInput | undefined): Promise<ContextScope> {
-  const config = loadContextConfig();
+async function resolveContextScope(input: ContextInput | undefined, configSnapshot?: ContextConfig): Promise<ContextScope> {
+  const config = configSnapshot ? { ...configSnapshot } : loadContextConfig();
   if (input?.includePriorMessage === false) config.showLastMessage = false;
   const cwd = input?.cwd ?? process.cwd();
   const projects = input?.projects?.length ? input.projects : (await getProjectContextAsync(cwd)).allProjects;
@@ -472,14 +475,24 @@ export async function generateServerSessionStartContext(
 
 export async function generateContextWithStats(
   input?: ContextInput,
-  forHuman: boolean = false
-): Promise<{ text: string; stats: ContextInjectStats | null }> {
+  forHuman: boolean = false,
+  options: ContextReadOptions = {},
+): Promise<ContextReadResult> {
   const runtime = resolveRuntimeContext();
   if (runtime.runtime === 'server') {
     return generateServerContextWithStats(runtime, input, forHuman);
   }
 
-  const scope = await resolveContextScope(input);
+  if (options.execution === 'worker') {
+    return (options.reader ?? getContextReadWorker()).render({
+      context: input,
+      forHuman,
+      mode: ModeManager.getInstance().getActiveMode(),
+      config: options.config ?? loadContextConfig(),
+    });
+  }
+
+  const scope = await resolveContextScope(input, options.config);
   const rawDb = initializeDatabase();
   if (!rawDb) {
     return { text: healthWarningForContext(input, forHuman), stats: null };
@@ -508,7 +521,7 @@ export async function generateContextWithStats(
     }
     const observations = mergeByShare(projectNotes.slice(0, projectTotal), globalNotes).slice(0, total);
     const summaries = querySummariesMulti(db, queryProjects, scope.config, scope.platformSource);
-    return renderContextFromRows({ observations, summaries, panel }, input, forHuman, scope);
+    return { ...renderContextFromRows({ observations, summaries, panel }, input, forHuman, scope), readKeys: queryProjects };
   } finally {
     rawDb.close();
   }
@@ -516,7 +529,8 @@ export async function generateContextWithStats(
 
 export async function generateContext(
   input?: ContextInput,
-  forHuman: boolean = false
+  forHuman: boolean = false,
+  options: ContextReadOptions = {},
 ): Promise<string> {
-  return (await generateContextWithStats(input, forHuman)).text;
+  return (await generateContextWithStats(input, forHuman, options)).text;
 }

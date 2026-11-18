@@ -1,3 +1,4 @@
+import { logChromaWriteFailure } from '../../search/errors.js';
 import express, { Request, Response } from 'express';
 import { BaseRouteHandler } from '../BaseRouteHandler.js';
 import { DatabaseManager } from '../../DatabaseManager.js';
@@ -66,7 +67,7 @@ export class MemoryIngestRoutes extends BaseRouteHandler {
           chromaSync
             .syncObservation(result.id, memorySessionId, obs.project, observation, 0, result.createdAtEpoch)
             .catch((err: unknown) => {
-              logger.error('CHROMA', 'memory-ingest Chroma sync failed', { id: result.id }, err as Error);
+              logChromaWriteFailure('CHROMA', 'memory-ingest Chroma sync failed', { id: result.id }, err);
             });
         }
 

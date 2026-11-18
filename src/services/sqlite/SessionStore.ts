@@ -45,6 +45,7 @@ import {
   createWorkStateSchema,
   appendWorkStateEntry as appendWorkStateEntryRow,
   getWorkStateEntries as getWorkStateEntriesRows,
+  scopeWorkStateEntries,
   type WorkStateEntry,
   type WorkStateFields,
 } from './work-state.js';
@@ -2905,13 +2906,10 @@ export class SessionStore {
   }
 
   getWorkStateEntries(projects: string[], listName?: string): WorkStateEntry[] {
-    const entries = getWorkStateEntriesRows(this.db, this.getProjectReadKeys(projects), listName);
-    const foldKey = (key: string) => key.replace(/[A-Z]/g, character => character.toLowerCase());
-    const aliases = new Set(projects.map(foldKey));
-    const primary = projects.at(-1);
-    return entries.map(entry => primary && aliases.has(foldKey(entry.project))
-      ? { ...entry, scope_project: primary }
-      : entry);
+    return scopeWorkStateEntries(
+      getWorkStateEntriesRows(this.db, this.getProjectReadKeys(projects), listName),
+      projects,
+    );
   }
 
   countToolUses(filters: ToolUseQueryFilters = {}): Array<{ tool_name: string; uses: number }> {
@@ -2980,10 +2978,10 @@ export class SessionStore {
       const fileArrayJson = (column: string): string =>
         `CASE WHEN json_valid(${column}) THEN CASE WHEN json_type(${column}) = 'array' THEN ${column} ELSE '[]' END ELSE '[]' END`;
       const fileConditions = filesList.map(() => {
-        return `(EXISTS (SELECT 1 FROM json_each(${fileArrayJson('o.files_read')}) WHERE type = 'text' AND value LIKE ? ESCAPE '\\') OR EXISTS (SELECT 1 FROM json_each(${fileArrayJson('o.files_modified')}) WHERE type = 'text' AND value LIKE ? ESCAPE '\\'))`;
+        return `(EXISTS (SELECT 1 FROM json_each(${fileArrayJson('o.files_read')}) WHERE type = 'text' AND replace(value, '\\', '/') LIKE ? ESCAPE '\\') OR EXISTS (SELECT 1 FROM json_each(${fileArrayJson('o.files_modified')}) WHERE type = 'text' AND replace(value, '\\', '/') LIKE ? ESCAPE '\\'))`;
       });
       filesList.forEach(file => {
-        const literal = file.replace(/[\\%_]/g, '\\$&');
+        const literal = file.replace(/\\/g, '/').replace(/[\\%_]/g, '\\$&');
         params.push(`%${literal}%`, `%${literal}%`);
       });
       additionalConditions.push(`(${fileConditions.join(' OR ')})`);

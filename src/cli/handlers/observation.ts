@@ -21,6 +21,7 @@ function spoolObservation(input: NormalizedHookInput, platformSource: string): H
     contentSessionId: input.sessionId,
     platformSource,
     toolName: input.toolName!,
+    nativeToolName: input.nativeToolName,
     toolInput: input.toolInput,
     toolResponse: input.toolResponse,
     cwd: input.cwd,
@@ -71,7 +72,7 @@ export const observationHandler: EventHandler = {
 
     const runtime = resolveRuntimeContext();
     if (runtime.runtime === 'server') {
-      if (isToolSkipped(toolName, loadFromFileOnce().MEMINDEX_SKIP_TOOLS)) {
+      if (isToolSkipped(toolName, loadFromFileOnce().MEMINDEX_SKIP_TOOLS, input.nativeToolName)) {
         logger.debug('HOOK', 'Server runtime: tool excluded by MEMINDEX_SKIP_TOOLS', { toolName });
         return { continue: true, suppressOutput: true, exitCode: HOOK_EXIT_CODES.SUCCESS };
       }

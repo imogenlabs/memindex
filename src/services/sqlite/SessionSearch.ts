@@ -26,7 +26,10 @@ import { projectScopeSql, scopedProjects } from './project-read-keys.js';
 import { pageMatchingRows } from './stream-rows.js';
 
 const UNSEGMENTED_SCRIPT_RANGES =
-  '\\u0E00-\\u0EFF\\u1000-\\u109F\\u1780-\\u17FF\\u3040-\\u30FF\\u3100-\\u318F\\u3400-\\u4DBF\\u4E00-\\u9FFF\\uAC00-\\uD7AF\\uF900-\\uFAFF';
+  '\\p{Script=Han}\\u31F0-\\u31FF\\uFF66-\\uFF9F\\u0E00-\\u0EFF\\u1000-\\u109F\\u1780-\\u17FF\\u3040-\\u30FF\\u3100-\\u318F\\u3400-\\u4DBF\\u4E00-\\u9FFF\\uAC00-\\uD7AF\\uF900-\\uFAFF';
+
+// Match the persistent indexes' existing default, including remove_diacritics=1.
+const MEMORY_FTS_TOKENIZER = 'unicode61';
 
 type AnyTermFtsTable = 'observations_fts' | 'session_summaries_fts';
 interface DocFrequency {
@@ -84,7 +87,14 @@ export const SESSION_SUMMARIES_FTS_TRIGGERS_SQL = `
 export class SessionSearch {
   private db: Database;
 
-  constructor(dbPathOrDb: string | Database = DB_PATH) {
+  /**
+   * `readOnly`: the caller opened `db` read-only and owns its pragmas (the
+   * context read worker). Skip the connection pragmas, which include a
+   * journal-mode switch, and the FTS table/trigger repair: both write, and the
+   * writer connection owns them. Temp-schema tables (the FTS5 probe and the
+   * fts5vocab term-frequency tables) still work on a read-only open.
+   */
+  constructor(dbPathOrDb: string | Database = DB_PATH, options: { readOnly?: boolean } = {}) {
     if (dbPathOrDb instanceof Database) {
       this.db = dbPathOrDb;
     } else {
@@ -94,11 +104,11 @@ export class SessionSearch {
 
     assertSchemaWriterCompatible(this.db, LATEST_SCHEMA_VERSION);
 
-    applySqliteConnectionPragmas(this.db);
+    if (!options.readOnly) applySqliteConnectionPragmas(this.db);
 
     this._fts5Available = this.isFts5Available();
 
-    this.ensureFTSTables();
+    if (!options.readOnly) this.ensureFTSTables();
   }
 
   private _fts5Available: boolean;
@@ -196,7 +206,8 @@ export class SessionSearch {
           facts,
           concepts,
           content='observations',
-          content_rowid='id'
+          content_rowid='id',
+          tokenize='${MEMORY_FTS_TOKENIZER}'
         );
       `);
 
@@ -219,7 +230,8 @@ export class SessionSearch {
           next_steps,
           notes,
           content='session_summaries',
-          content_rowid='id'
+          content_rowid='id',
+          tokenize='${MEMORY_FTS_TOKENIZER}'
         );
       `);
 
@@ -267,11 +279,11 @@ export class SessionSearch {
 
     if (filters.dateRange) {
       const { start, end } = filters.dateRange;
-      if (start) {
+      if (start != null && start !== '') {
         conditions.push(`${tableAlias}.created_at_epoch >= ?`);
         params.push(resolveDateBound(start, 'start'));
       }
-      if (end) {
+      if (end != null && end !== '') {
         conditions.push(`${tableAlias}.created_at_epoch <= ?`);
         params.push(resolveDateBound(end, 'end'));
       }
@@ -298,14 +310,15 @@ export class SessionSearch {
       const changedFilesColumn = tableAlias === 's' ? 'files_edited' : 'files_modified';
       const fileConditions = files.map(() => {
         return `(
-          EXISTS (SELECT 1 FROM json_each(${SessionSearch.fileArrayJson(`${tableAlias}.files_read`)}) WHERE type = 'text' AND value LIKE ? ESCAPE '\\')
-          OR EXISTS (SELECT 1 FROM json_each(${SessionSearch.fileArrayJson(`${tableAlias}.${changedFilesColumn}`)}) WHERE type = 'text' AND value LIKE ? ESCAPE '\\')
+          EXISTS (SELECT 1 FROM json_each(${SessionSearch.fileArrayJson(`${tableAlias}.files_read`)}) WHERE type = 'text' AND replace(value, '\\', '/') LIKE ? ESCAPE '\\')
+          OR EXISTS (SELECT 1 FROM json_each(${SessionSearch.fileArrayJson(`${tableAlias}.${changedFilesColumn}`)}) WHERE type = 'text' AND replace(value, '\\', '/') LIKE ? ESCAPE '\\')
         )`;
       });
       if (fileConditions.length > 0) {
         conditions.push(`(${fileConditions.join(' OR ')})`);
         files.forEach(file => {
-          const literal = file.replace(/[\\%_]/g, '\\$&');
+          // Compare equivalent separators before escaping literal LIKE characters.
+          const literal = file.replace(/\\/g, '/').replace(/[\\%_]/g, '\\$&');
           params.push(`%${literal}%`, `%${literal}%`);
         });
       }
@@ -314,10 +327,10 @@ export class SessionSearch {
     return conditions.length > 0 ? conditions.join(' AND ') : '';
   }
 
-  private static readonly UNSEGMENTED_SCRIPT = new RegExp(`[${UNSEGMENTED_SCRIPT_RANGES}]`);
+  private static readonly UNSEGMENTED_SCRIPT = new RegExp(`[${UNSEGMENTED_SCRIPT_RANGES}]`, 'u');
 
   private static readonly UNSEGMENTED_RUN =
-    new RegExp(`[${UNSEGMENTED_SCRIPT_RANGES}]+|[^\\s${UNSEGMENTED_SCRIPT_RANGES}]+`, 'g');
+    new RegExp(`[${UNSEGMENTED_SCRIPT_RANGES}]+|[^\\s${UNSEGMENTED_SCRIPT_RANGES}]+`, 'gu');
 
   static readonly MAX_SUBSTRING_TERMS = 500;
 
@@ -376,20 +389,35 @@ export class SessionSearch {
       const commonLimit = Math.max(frequency.total * 0.30, 2);
       const ranked = distinct.map(token => {
         const words = token.match(/[\p{L}\p{N}]+/gu) ?? [];
-        return { token, rows: words.length ? Math.min(...words.map(word => frequency.rows(word))) : 0 };
-      }).filter(item => item.rows < commonLimit);
-      if (ranked.length > cap) ranked.sort((a, b) => a.rows - b.rows);
-      picked = ranked.slice(0, cap).map(item => item.token);
+        return { token, rows: words.length ? Math.min(...words.map(word => frequency.rows(word.toLowerCase().normalize('NFD').replace(/\p{Mn}/gu, '')))) : 0 };
+      });
+      const kept = ranked.filter(item => item.rows < commonLimit);
+      if (kept.length > cap) kept.sort((a, b) => a.rows - b.rows);
+      const selected = kept.slice(0, cap);
+      picked = selected.map(item => item.token);
+      if (!selected.some(item => item.rows > 0)) {
+        // Preserve zero-frequency Unicode terms: estimates need not match unicode61 folding.
+        let documents = 0;
+        for (const { token, rows } of ranked.filter(item => item.rows >= commonLimit).sort((a, b) => a.rows - b.rows)) {
+          if (picked.length === cap) break;
+          const candidates = /[^\x00-\x7F]/.test(token) ? frequency.total : rows;
+          if (documents + candidates > 1024) continue;
+          picked.push(token);
+          documents += candidates;
+        }
+      }
     } else {
       const commonLimit = Math.max(frequency.total * 0.02, 2);
-      const words = new Set((query.match(/[\p{L}\p{N}]+/gu) ?? [])
-        .filter(word => [...word].length >= 3).map(word => word.toLowerCase()));
-      picked = [];
-      for (const word of words) {
-        const rows = frequency.rows(word);
-        if (rows > 0 && rows < commonLimit) {
-          picked.push(word);
-          if (picked.length === 40) break;
+      const indexedWords = this.indexedQueryWords(query);
+      picked = indexedWords === null ? distinct.slice(0, 40) : [];
+      if (indexedWords !== null) {
+        const words = new Set(indexedWords.filter(word => [...word].length >= 3));
+        for (const word of words) {
+          const rows = frequency.rows(word);
+          if (rows > 0 && rows < commonLimit) {
+            picked.push(word);
+            if (picked.length === 40) break;
+          }
         }
       }
     }
@@ -420,8 +448,7 @@ export class SessionSearch {
       const counts = new Map<string, number>();
       return {
         total,
-        rows: word => {
-          const term = word.toLowerCase().normalize('NFD').replace(/\p{Mn}/gu, '');
+        rows: term => {
           let count = counts.get(term);
           if (count === undefined) {
             count = (lookup.get(term) as { doc: number } | null)?.doc ?? 0;
@@ -436,6 +463,45 @@ export class SessionSearch {
       return null;
     }
   }
+
+  private queryWordReader: { clear: Statement; insert: Statement; read: Statement } | null | undefined;
+
+  /**
+   * Read the words SQLite actually indexes, in their original order. NFD accent stripping is not unicode61:
+   * it keeps non-Latin accents, folds final sigma, and preserves compound Latin accents in its default mode.
+   * The one-document contentless index lives only in this connection's temp schema, including on read-only
+   * database opens. Clear it after every query so neither indexed query words nor content accumulate.
+   */
+  private indexedQueryWords(query: string): string[] | null {
+    try {
+      if (this.queryWordReader === undefined) {
+        this.db.run(`CREATE VIRTUAL TABLE IF NOT EXISTS temp._any_term_words
+          USING fts5(text, content='', tokenize='${MEMORY_FTS_TOKENIZER}')`);
+        this.db.run(`CREATE VIRTUAL TABLE IF NOT EXISTS temp._any_term_words_vocab
+          USING fts5vocab(temp, '_any_term_words', 'instance')`);
+        this.queryWordReader = {
+          clear: this.db.prepare("INSERT INTO temp._any_term_words(_any_term_words) VALUES ('delete-all')"),
+          insert: this.db.prepare('INSERT INTO temp._any_term_words(rowid, text) VALUES (1, ?)'),
+          read: this.db.prepare('SELECT term FROM temp._any_term_words_vocab ORDER BY offset'),
+        };
+      }
+      const reader = this.queryWordReader;
+      if (!reader) return null;
+      // A failed read or cleanup must also undo the insertion. Contentless FTS inserts at the same rowid
+      // do not remove its old indexed words, so leaving any behind would pollute another reader's query.
+      return this.db.transaction(() => {
+        reader.insert.run(query);
+        const words = (reader.read.all() as { term: string }[]).map(row => row.term);
+        reader.clear.run();
+        return words;
+      })();
+    } catch (error) {
+      this.queryWordReader = null;
+      logger.debug('DB', 'FTS5 query tokenizer unavailable; any-term queries are capped without frequencies', {}, error instanceof Error ? error : undefined);
+      return null;
+    }
+  }
+
 
   private buildOrderClause(orderBy: SearchOptions['orderBy'] = 'relevance', hasFTS: boolean = true, ftsTable: string = 'observations_fts'): string {
     switch (orderBy) {
@@ -730,8 +796,10 @@ export class SessionSearch {
     const firstRelativeSegment = /^[A-Za-z]:$/.test(segments[0] ?? '') ? 1 : 0;
     for (let start = firstRelativeSegment; start < segments.length; start += 1) {
       const trailing = segments.slice(start);
-      patterns.push(`${escape(trailing.join('/') + '/')}%`);
-      patterns.push(`${escape(trailing.join('\\') + '\\')}%`);
+      for (const separator of ['/', '\\']) {
+        const prefix = trailing.join(separator) + separator;
+        patterns.push(`${escape(prefix)}%`, `${escape('.' + separator + prefix)}%`);
+      }
     }
     return patterns;
   }
@@ -805,11 +873,11 @@ export class SessionSearch {
 
     if (sessionFilters.dateRange) {
       const { start, end } = sessionFilters.dateRange;
-      if (start) {
+      if (start != null && start !== '') {
         baseConditions.push('s.created_at_epoch >= ?');
         sessionParams.push(resolveDateBound(start, 'start'));
       }
-      if (end) {
+      if (end != null && end !== '') {
         baseConditions.push('s.created_at_epoch <= ?');
         sessionParams.push(resolveDateBound(end, 'end'));
       }
@@ -884,11 +952,11 @@ export class SessionSearch {
 
     if (filters.dateRange) {
       const { start, end } = filters.dateRange;
-      if (start) {
+      if (start != null && start !== '') {
         baseConditions.push('up.created_at_epoch >= ?');
         params.push(resolveDateBound(start, 'start'));
       }
-      if (end) {
+      if (end != null && end !== '') {
         baseConditions.push('up.created_at_epoch <= ?');
         params.push(resolveDateBound(end, 'end'));
       }

@@ -195,10 +195,10 @@ const STOP_WORDS = new Set("a an and are as at be been by can did do for from ha
 // spaces. Their shared first five characters are not an English word stem.
 const UNSEGMENTED_SCRIPT = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\p{Script=Lao}\p{Script=Myanmar}\p{Script=Khmer}\p{Script=Bopomofo}]/u;
 function terms(query: string): string[] {
-  return [...new Set(query.toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}\p{M}]*/gu) ?? [])].filter(word => !STOP_WORDS.has(word));
+  return [...new Set(query.normalize('NFC').toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}\p{M}]*/gu) ?? [])].filter(word => !STOP_WORDS.has(word));
 }
 function relevance(row: MemoryIndexRow, words: string[]): number {
-  const title = row.title.toLowerCase();
+  const title = row.title.normalize('NFC').toLowerCase();
   const tokens = title.match(/[\p{L}\p{N}][\p{L}\p{N}\p{M}]*/gu) ?? [];
   return words.reduce((score, word) => {
     const matches = UNSEGMENTED_SCRIPT.test(word)
@@ -207,6 +207,11 @@ function relevance(row: MemoryIndexRow, words: string[]): number {
     return score + (matches ? 1 : 0);
   }, 0);
 }
+export function isMemoryDetailCandidate(row: MemoryIndexRow, query: string): boolean {
+  const candidate = indexRows([row], 1)[0];
+  return candidate !== undefined && candidate.kind !== 'prompt' && relevance(candidate, terms(query)) > 0;
+}
+
 function ranked(rows: MemoryIndexRow[], query: string, maximum: number): MemoryIndexRow[] {
   const words = terms(query);
   return rows.map((row, position) => ({ row, position, score: relevance(row, words) }))
@@ -467,8 +472,15 @@ export function progressiveSearchToolResult(result: ProgressiveSearchResult) {
   const content: [{ type: "text"; text: string }] = [{ type: "text", text: renderProgressiveSearchResult(result) }];
   return { content };
 }
+function isWorkerRequestTimeout(error: unknown): error is Error & { timeoutMs: number } {
+  return error instanceof Error && error.name === 'WorkerRequestTimeoutError'
+    && Number.isFinite((error as { timeoutMs?: unknown }).timeoutMs);
+}
+
 export function progressiveSearchToolError(error: unknown) {
-  const message = error instanceof ProgressiveSearchError ? error.message : "Memory retrieval failed. Retry the query.";
+  const message = error instanceof ProgressiveSearchError ? error.message
+    : isWorkerRequestTimeout(error) ? `The local worker did not answer within ${error.timeoutMs}ms.`
+    : "Memory retrieval failed. Retry the query.";
   const text = `Memory search could not continue.\n${message}\nNext: restart mem_search with a query and mode="guided"; follow index → context → selected details.`;
   return { content: [{ type: "text" as const, text }], isError: true as const };
 }

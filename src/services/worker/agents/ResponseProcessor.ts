@@ -1,6 +1,7 @@
 
 import { logger } from '../../../utils/logger.js';
 import { hasStorableTitle } from '../../sqlite/observations/store.js';
+import { hasSummaryProgress } from './summary-content.js';
 import { parseAgentXml, type ParsedObservation, type ParsedSummary } from '../../../sdk/parser.js';
 import {
   classifyObserverOutput,
@@ -29,6 +30,7 @@ import type { SessionManager } from '../SessionManager.js';
 import type { WorkerRef, StorageResult } from './types.js';
 import { broadcastObservation, broadcastSummary } from './ObservationBroadcaster.js';
 import { telemetryBuffer } from '../../telemetry/buffer.js';
+import { logChromaWriteFailure } from '../search/errors.js';
 
 type ObservationFileEvidenceMessage = Pick<PendingMessage, 'type' | 'tool_name' | 'tool_input' | 'tool_response'>;
 
@@ -426,6 +428,23 @@ export function hasUnfinishedObservationBlock(text: string): boolean {
   return /<observation>/i.test(outsideWholeBlocks);
 }
 
+/** End an answered turn without a memory row, preserving its source evidence. */
+async function confirmWithoutStorage(
+  session: ActiveSession,
+  sessionManager: SessionManager,
+  worker: WorkerRef | undefined,
+  outcome: 'skipped' | 'discarded',
+): Promise<void> {
+  session.lastSummaryStored = false;
+  session.pendingAgentId = null;
+  session.pendingAgentType = null;
+  // MemIndex records durable tool dispositions and clears only the claimed
+  // batch here. A disposition failure never buys another inference request.
+  await sessionManager.confirmClaimedMessages(session.sessionDbId, outcome);
+  session.earliestPendingTimestamp = null;
+  worker?.broadcastProcessingStatus?.();
+}
+
 export async function processAgentResponse(
   text: string,
   session: ActiveSession,
@@ -650,6 +669,18 @@ export async function processAgentResponse(
   clearRejectedOutput(session);
   clearDebtForAnsweredWork(session);
 
+  // This reply answered the request. Rejecting its storage must not enter
+  // invalid-XML recovery or wait for a memory identity and spend again.
+  if (parsed.summary && !parsed.summary.skipped && !hasSummaryProgress(text)) {
+    logger.warn('PARSER', 'Summary has no progress content; not storing or retrying the answered batch', {
+      sessionId: session.sessionDbId,
+      reason: 'missing_progress_content',
+      ...(finishReason ? { finishReason, truncated: isOutputCapFinishReason(finishReason) } : {}),
+    });
+    await confirmWithoutStorage(session, sessionManager, worker, 'discarded');
+    return null;
+  }
+
   if (!session.memorySessionId) {
     if (parsed.summary?.skipped) {
       session.lastSummaryStored = false;
@@ -658,9 +689,7 @@ export async function processAgentResponse(
       if (toolUseIds.length) dbManager.getSessionStore().markCommittedToolUses({
         platformSource: session.platformSource, contentSessionId: session.contentSessionId, toolUseIds,
       });
-      await sessionManager.confirmClaimedMessages(session.sessionDbId, 'skipped');
-      session.earliestPendingTimestamp = null;
-      worker?.broadcastProcessingStatus?.();
+      await confirmWithoutStorage(session, sessionManager, worker, 'skipped');
       return null;
     }
     logger.warn('SDK', 'memorySessionId not yet captured; deferring storage until next round', {
@@ -978,7 +1007,7 @@ async function syncAndBroadcastObservations(
         title: obs.title || '(untitled)'
       });
     }).catch((error) => {
-      logger.error('CHROMA', `${agentName} chroma sync failed, continuing without vector search`, {
+      logChromaWriteFailure('CHROMA', `${agentName} chroma sync failed, continuing without vector search`, {
         obsId,
         type: obs.type,
         title: obs.title || '(untitled)'
@@ -1067,7 +1096,7 @@ async function syncAndBroadcastSummary(
       request: summaryForStore.request || '(no request)'
     });
   }).catch((error) => {
-    logger.error('CHROMA', `${agentName} chroma sync failed, continuing without vector search`, {
+    logChromaWriteFailure('CHROMA', `${agentName} chroma sync failed, continuing without vector search`, {
       summaryId: result.summaryId,
       request: summaryForStore.request || '(no request)'
     }, error);

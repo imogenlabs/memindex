@@ -2,13 +2,13 @@ import { parseProjectList } from '../../../../shared/project-list.js';
 import { LISTING_OFFSET_CAP_MESSAGE, MAX_LISTING_OFFSET, capListingPage } from '../../../../shared/listing-offset-cap.js';
 import type { StoredSummary, StoredUserPrompt } from '../../../sync/ChromaSync.js';
 import { ChromaSyncState } from '../../../sync/ChromaSyncState.js';
-import { logChromaWriteFailure } from '../../search/errors.js';
 
 import express, { Request, Response } from 'express';
 import { z } from 'zod';
 import path from 'path';
 import { readFileSync, statSync, existsSync } from 'fs';
 import { logger } from '../../../../utils/logger.js';
+import { logChromaWriteFailure } from '../../search/errors.js';
 import { getPackageRoot, paths } from '../../../../shared/paths.js';
 import { getWorkerPort } from '../../../../shared/worker-utils.js';
 import { PaginationHelper } from '../../PaginationHelper.js';
@@ -222,8 +222,7 @@ export class DataRoutes extends BaseRouteHandler {
       return;
     }
 
-    const listedProjects = parseProjectList(req.query.projects);
-    const projects = listedProjects.length > 0 ? listedProjects : undefined;
+    const projects = req.query.projects === undefined ? undefined : parseProjectList(req.query.projects);
     const parsedLimit = req.query.limit ? parseInt(req.query.limit as string, 10) : undefined;
     const limit = Number.isFinite(parsedLimit) && parsedLimit! > 0 ? parsedLimit : undefined;
     const platformSource = this.getOptionalPlatformSourceFromRequest(req);
@@ -274,7 +273,7 @@ export class DataRoutes extends BaseRouteHandler {
     }
 
     const rows = store.queryToolUseIndex({
-      project: asString(req.query.project),
+      project: BaseRouteHandler.firstString(req.query.project),
       contentSessionId: asString(req.query.session ?? req.query.contentSessionId),
       memorySessionId: asString(req.query.memorySessionId),
       toolName: toolName ? toolName.split(',').map(part => part.trim()).filter(Boolean) : undefined,
@@ -517,7 +516,7 @@ export class DataRoutes extends BaseRouteHandler {
 
   private handleGetSessions = this.wrapHandler((req: Request, res: Response): void => {
     const store = this.dbManager.getSessionStore();
-    const project = BaseRouteHandler.firstString(req.query.project)?.trim() || undefined;
+    const project = BaseRouteHandler.firstString(req.query.project);
     const requestedLimit = Number(BaseRouteHandler.firstString(req.query.limit));
     const requestedOffset = Number(BaseRouteHandler.firstString(req.query.offset));
     if (Number.isFinite(requestedOffset) && requestedOffset > MAX_LISTING_OFFSET) {
@@ -726,7 +725,7 @@ export class DataRoutes extends BaseRouteHandler {
             obs.created_at_epoch,
             platformSource
           ).catch(err => {
-            logger.error('CHROMA', 'Import ChromaDB sync failed', { id }, err as Error);
+            logChromaWriteFailure('CHROMA', 'Import ChromaDB sync failed', { id }, err);
           });
         };
 

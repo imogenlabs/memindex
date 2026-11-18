@@ -1,4 +1,5 @@
 import { retainTextHeadTail } from '../../shared/text-truncation.js';
+import { logChromaWriteFailure } from '../worker/search/errors.js';
 import type { DatabaseManager } from '../worker/DatabaseManager.js';
 import '../sqlite/manual-session.js';
 import { logger } from '../../utils/logger.js';
@@ -60,7 +61,7 @@ function persistMemory(dbManager: DatabaseManager, defaultProject: string, input
   logger.info('HTTP', 'Manual observation saved', { id: result.id, project, title: observation.title });
   dbManager.getCloudSync()?.notify();
   if (!result.mergedIntoExisting) dbManager.getChromaSync()?.syncObservation(result.id, sessionId, project, observation, 0, result.createdAtEpoch, platformSource).catch(error => {
-      logger.error('CHROMA', 'Manual memory sync failed', { id: result.id }, error as Error);
+      logChromaWriteFailure('CHROMA', 'Manual memory sync failed', { id: result.id }, error);
     });
   return { success: true, id: result.id, title: observation.title, project,
     message: result.mergedIntoExisting ? `Memory matches existing observation #${result.id} (counted as a repeat)` : `Memory saved as observation #${result.id}` };
@@ -110,7 +111,7 @@ function rewriteInPlace(
     files_read: [] as string[], files_modified: files,
   };
   dbManager.getChromaSync()?.syncObservation(existing.id, sessionId, project, observation, 0, existing.created_at_epoch, platform, true).catch(error => {
-    logger.error('CHROMA', 'Manual memory re-sync failed', { id: existing.id }, error as Error);
+    logChromaWriteFailure('CHROMA', 'Manual memory re-sync failed', { id: existing.id }, error as Error);
   });
   return { success: true, id: existing.id, title, project, updated: true, message: `Memory #${existing.id} rewritten` };
 }

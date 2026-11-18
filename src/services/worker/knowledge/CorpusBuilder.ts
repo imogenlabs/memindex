@@ -3,6 +3,7 @@ import { logger } from '../../../utils/logger.js';
 import type { ObservationSearchResult } from '../../sqlite/types.js';
 import type { SessionStore } from '../../sqlite/SessionStore.js';
 import type { SearchOrchestrator } from '../search/SearchOrchestrator.js';
+import { parseStringListField } from '../../sync/string-list-field.js';
 import { CorpusRenderer } from './CorpusRenderer.js';
 import { CorpusStore } from './CorpusStore.js';
 import type { CorpusFile, CorpusFilter, CorpusObservation, CorpusStats } from './types.js';
@@ -42,7 +43,7 @@ export class CorpusBuilder {
   ): Promise<CorpusFile> {
     logger.debug('WORKER', `Building corpus "${name}" with filter`, { filter });
 
-    const searchArgs: Record<string, unknown> = { searchType: 'observations' };
+    const searchArgs: Record<string, unknown> = { searchType: 'observations', limit: filter.limit ?? 500 };
     if (filter.project) searchArgs.project = filter.project;
     if (filter.types && filter.types.length > 0) searchArgs.obs_type = filter.types.join(',');
     if (filter.concepts && filter.concepts.length > 0) searchArgs.concepts = filter.concepts;
@@ -50,7 +51,6 @@ export class CorpusBuilder {
     if (filter.query) searchArgs.query = filter.query;
     if (filter.date_start) searchArgs.dateStart = filter.date_start;
     if (filter.date_end) searchArgs.dateEnd = filter.date_end;
-    if (filter.limit) searchArgs.limit = filter.limit;
     searchArgs.ignoreDefaultRecencyWindow = true;
 
     const searchResult = await this.searchOrchestrator.search(searchArgs);
@@ -113,8 +113,8 @@ export class CorpusBuilder {
       title: row.title || '',
       subtitle: row.subtitle || null,
       narrative: row.narrative || null,
-      facts: safeParseJsonArray(row.facts),
-      concepts: safeParseJsonArray(row.concepts),
+      facts: parseStringListField(row.facts, 'facts', row.id),
+      concepts: parseStringListField(row.concepts, 'concepts', row.id),
       files_read: safeParseJsonArray(row.files_read),
       files_modified: safeParseJsonArray(row.files_modified),
       project: row.project,

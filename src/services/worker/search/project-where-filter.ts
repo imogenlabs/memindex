@@ -7,7 +7,8 @@ export function projectReadKeysFor(
   project: unknown,
   projects: unknown
 ): string[] {
-  const requested = scopedProjects({ projects: [...(typeof project === 'string' ? [project] : []), ...parseProjectList(projects)] });
+  const listed = parseProjectList(projects);
+  const requested = scopedProjects({ projects: [...(typeof project === 'string' ? [project] : []), ...listed] });
   return requested.length > 0 ? sessionStore.getProjectReadKeys(requested) : [];
 }
 

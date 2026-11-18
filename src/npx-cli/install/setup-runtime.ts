@@ -12,7 +12,7 @@ import { readJsonFileWithBom } from '../../shared/atomic-json.js';
 import { withLegacySettingKeys } from '../../shared/env-compat.js';
 import { settingsTarget } from '../../shared/settings-document.js';
 import { getUvxBinDirs } from '../../shared/uvx-bin-dirs.js';
-import { ensureTreeSitterCliBinary } from '../../services/smart-file-read/tree-sitter-cli-provision.js';
+import { ensureTreeSitterCliBinary, type TreeSitterReleaseAssetDownload } from '../../services/smart-file-read/tree-sitter-cli-provision.js';
 import { usesBuiltInVectorSearch } from '../../services/sync/native-vector/backend.js';
 import { trimOnnxruntimeBinaries } from './trim-onnxruntime.js';
 
@@ -465,9 +465,10 @@ export async function provisionTreeSitterCli(
   severity: ErrorSeverity.ABORT | ErrorSeverity.WARN_CONTINUE,
   summary: InstallSummary,
   installTimeoutMs: number = INSTALL_TIMEOUT_MS,
+  downloadReleaseAsset?: TreeSitterReleaseAssetDownload,
 ): Promise<boolean> {
   try {
-    await ensureTreeSitterCliBinary(targetDir, installTimeoutMs);
+    await ensureTreeSitterCliBinary(targetDir, installTimeoutMs, undefined, undefined, downloadReleaseAsset);
     return true;
   } catch (error) {
     const err = error instanceof Error ? error : new Error(String(error));

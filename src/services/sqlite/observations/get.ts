@@ -15,9 +15,15 @@ export function getObservationsByFilePath(
     ? Math.min(rawLimit as number, 100)
     : 15;
 
-  const candidatePaths = Array.from(
-    new Set((Array.isArray(filePath) ? filePath : [filePath]).filter(p => typeof p === 'string' && p.length > 0))
-  );
+  const paths = (Array.isArray(filePath) ? filePath : [filePath])
+    .filter(p => typeof p === 'string' && p.length > 0);
+  const literalBackslashes = paths.some(p => p.startsWith('/') && !p.startsWith('//') && p.includes('\\'));
+  const candidatePaths = Array.from(new Set(paths.flatMap(p => {
+    const forward = (literalBackslashes ? p : p.replaceAll('\\', '/')).replace(/^(\.\/)+/, '');
+    const forms = [p, forward];
+    if (forward && !/^(\/|[A-Za-z]:|~\/)/.test(forward)) forms.push(`./${forward}`);
+    return literalBackslashes ? forms : forms.flatMap(form => [form, form.replaceAll('/', '\\')]);
+  })));
   if (candidatePaths.length === 0) {
     logger.debug('DB', 'Skipping observation file lookup with no candidate paths');
     return [];

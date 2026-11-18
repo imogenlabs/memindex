@@ -1,3 +1,4 @@
+import { logChromaWriteFailure } from '../../search/errors.js';
 
 import express, { Request, Response } from 'express';
 import { z } from 'zod';
@@ -478,6 +479,7 @@ export class SessionRoutes extends BaseRouteHandler {
   private static readonly observationsByClaudeIdSchema = z.object({
     contentSessionId: z.string().min(1),
     tool_name: z.string().min(1),
+    native_tool_name: z.string().min(1).optional(),
     tool_input: z.unknown().optional(),
     tool_response: z.unknown().optional(),
     cwd: z.string().optional(),
@@ -513,6 +515,7 @@ export class SessionRoutes extends BaseRouteHandler {
     const {
       contentSessionId,
       tool_name,
+      native_tool_name,
       tool_input,
       tool_response,
       cwd,
@@ -530,6 +533,7 @@ export class SessionRoutes extends BaseRouteHandler {
     const result = await ingestObservation({
       contentSessionId,
       toolName: tool_name,
+      nativeToolName: native_tool_name,
       toolInput: tool_input,
       toolResponse: tool_response,
       cwd,
@@ -812,7 +816,7 @@ export class SessionRoutes extends BaseRouteHandler {
             prompt: truncatedPrompt
           });
         }).catch((error) => {
-          logger.error('CHROMA', 'User prompt sync failed, continuing without vector search', {
+          logChromaWriteFailure('CHROMA', 'User prompt sync failed, continuing without vector search', {
             promptId: savedUserPrompt.id,
             prompt: promptText.length > 60 ? promptText.substring(0, 60) + '...' : promptText
           }, error);

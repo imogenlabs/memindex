@@ -15,6 +15,7 @@ export interface SpooledObservationPayload {
   contentSessionId: string;
   platformSource: string;
   toolName: string;
+  nativeToolName?: string;
   toolInput: unknown;
   toolResponse: unknown;
   cwd?: string;

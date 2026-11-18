@@ -170,6 +170,8 @@ The route rejects a changed value with an error in these cases:
 | `MEMINDEX_TOOL_USES_RETENTION_DAYS` | number | No | `0` | `0` keeps `tool_uses` rows forever. A positive integer deletes `tool_uses` rows older than that many days when the worker starts. Only rows linked to an existing observation are deleted. An invalid value keeps rows forever. |
 
 **Behavior of `MEMINDEX_MODE`**: the mode `code` has these observation types: `bugfix`, `feature`, `refactor`, `change`, `discovery`, `decision`, `security_alert`, `security_note`, `sensitive`. It has these concepts: `how-it-works`, `why-it-exists`, `what-changed`, `problem-solution`, `gotcha`, `pattern`, `trade-off`.
+Custom modes load from `~/.memindex/modes/`. User files cannot shadow bundled mode IDs; customize bundled `code` with a `code--<name>` override. `MEMINDEX_MODES_DIR` is an explicit development override. After inheritance, every mode must provide valid types, concepts and complete prompts. Invalid content is rejected with its path and invalid keys. Missing modes fall back to validated bundled `code`.
+
 **Behavior of `MEMINDEX_SKILLS_DISABLED`**: set `"MEMINDEX_SKILLS_DISABLED": "weekly-digests,timeline-report"` in the settings file, then run `npx memindex repair` to apply the choice to an existing installation. Install and update apply the saved list too. To restore a skill, remove its name from the list and run repair again. An empty list installs every bundled skill. User-created skills with other names stay untouched; if a disabled skill was edited locally, move that copy before running repair. This setting does not turn off hooks or memory capture. Restart your agent session to refresh its skill list.
 **Side effects**: the retention purge deletes rows from the database file.
 

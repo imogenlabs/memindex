@@ -110,6 +110,8 @@ describe('buildObservationPrompt', () => {
     }, summaryMode);
 
     expect(prompt).toContain('reply with exactly <skip_summary reason="nothing durable" /> instead of an empty response or prose');
+    expect(prompt).toContain('Include known progress in at least one of <investigated>, <learned>, <completed>, or <notes>');
+    expect(prompt).toContain('Neither <request> nor <next_steps>, alone or together, counts as progress');
   });
 });
 

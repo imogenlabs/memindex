@@ -147,7 +147,10 @@ async function requestWorker(endpoint: string, opts: WorkerCallOptions): Promise
     const searchParams = new URLSearchParams();
     for (const [key, value] of Object.entries(opts.query ?? {})) {
       if (value !== undefined && value !== null) {
-        for (const entry of Array.isArray(value) ? value : [value]) {
+        const values = key === 'projects' && Array.isArray(value)
+          ? projectsQueryValues(value)
+          : Array.isArray(value) ? value : [value];
+        for (const entry of values) {
           searchParams.append(key, String(entry));
         }
       }
@@ -392,13 +395,8 @@ interface SessionStartContextArgs {
 }
 
 function normalizeProjectsArg(args: SessionStartContextArgs): string[] {
-  if (args.projects !== undefined) {
-    return parseProjectList(args.projects);
-  }
-  if (typeof args.project === 'string' && args.project.trim().length > 0) {
-    return [args.project];
-  }
-  return [];
+  if (args.projects !== undefined) return parseProjectList(args.projects);
+  return parseProjectList(args.project === undefined ? undefined : [args.project]);
 }
 
 async function handleSessionStartContext(
@@ -417,7 +415,7 @@ async function handleSessionStartContext(
 
   return callWorker('/api/context/inject', {
     query: {
-      projects: projectsQueryValues(projects),
+      projects,
       ...(args.platformSource !== undefined ? { platformSource: normalizeMcpPlatformSource(args.platformSource) } : {}),
       ...(args.full !== undefined ? { full: args.full } : {}),
       ...(args.colors !== undefined ? { colors: args.colors } : {}),
@@ -587,6 +585,7 @@ const tools: McpToolDefinition[] = [
           ...(result.isError ? { isError: true } : {}),
         };
       } catch (error) {
+        logger.warn('SYSTEM', 'dumb_search failed', undefined, error instanceof Error ? error : new Error(String(error)));
         return progressiveSearchToolError(error);
       }
     },
@@ -1055,7 +1054,7 @@ Optional mem_search guided mode provides the same disclosure order with continua
         name: { type: 'string', description: 'Corpus name (used as filename)' },
         description: { type: 'string', description: 'What this corpus is about' },
         project: { type: 'string', description: 'Filter by project' },
-        types: { type: 'string', description: 'Comma-separated observation types: decision,bugfix,feature,refactor,discovery,change' },
+        types: { type: 'string', description: 'Comma-separated observation type IDs, such as decision, bugfix, or types from other modes' },
         concepts: { type: 'string', description: 'Comma-separated concepts to filter by' },
         files: { type: 'string', description: 'Comma-separated file paths to filter by' },
         query: { type: 'string', description: 'Semantic search query' },

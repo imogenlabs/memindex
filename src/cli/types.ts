@@ -4,6 +4,7 @@ export interface NormalizedHookInput {
   platform?: string;   
   prompt?: string;
   toolName?: string;
+  nativeToolName?: string;
   toolInput?: unknown;
   toolResponse?: unknown;
   toolUseId?: string;

@@ -16,6 +16,7 @@ export class ChromaCorruptCollectionError extends AppError {
     this.name = 'ChromaCorruptCollectionError';
   }
 }
+
 /**
  * Log a failed live Chroma write. A ChromaCorruptCollectionError only tells
  * the caller to stop writing: ChromaSync already logged the drop at error

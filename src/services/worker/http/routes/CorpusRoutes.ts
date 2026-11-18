@@ -10,9 +10,6 @@ import type { CorpusFilter } from '../../knowledge/types.js';
 import { resolveDateBound } from '../../../../shared/date-bounds.js';
 import { logger } from '../../../../utils/logger.js';
 
-const ALLOWED_CORPUS_TYPES = ['decision', 'bugfix', 'feature', 'refactor', 'discovery', 'change', 'security_alert', 'security_note', 'sensitive'] as const;
-const ALLOWED_CORPUS_TYPE_SET = new Set<string>(ALLOWED_CORPUS_TYPES);
-
 const stringArrayLike = z.preprocess((value) => {
   if (value === undefined || value === null || value === '') return undefined;
   if (Array.isArray(value)) return value;
@@ -40,10 +37,9 @@ const buildCorpusSchema = z.object({
   name: z.string().min(1).regex(CORPUS_NAME_PATTERN, CORPUS_NAME_ERROR),
   description: z.string().optional(),
   project: z.string().optional(),
-  types: stringArrayLike.refine(
-    (arr) => arr === undefined || arr.every((t) => ALLOWED_CORPUS_TYPE_SET.has(t)),
-    { message: `types must contain only ${ALLOWED_CORPUS_TYPES.join(', ')}` }
-  ),
+  // Saved observations retain the type IDs of the mode that wrote them, even
+  // after the active mode changes. Match search's string filters, not a coding-only enum.
+  types: stringArrayLike,
   concepts: stringArrayLike,
   files: stringArrayLike,
   query: z.string().optional(),
@@ -64,6 +60,8 @@ interface CorpusOutcome {
 }
 
 const DEFAULT_CORPUS_SSE_HEARTBEAT_INTERVAL_MS = 10_000;
+const activeCorpusOperations = new Set<string>();
+const corpusOperationKey = (name: string): string => name.trim().toLowerCase();
 
 export interface CorpusRoutesOptions {
   sseHeartbeatIntervalMs?: number;
@@ -119,6 +117,29 @@ export class CorpusRoutes extends BaseRouteHandler {
   }
 
   private async runLongCorpusWork(
+    req: Request,
+    res: Response,
+    name: string,
+    work: (abortController: AbortController) => Promise<CorpusOutcome>
+  ): Promise<void> {
+    if (this.rejectBusyCorpus(res, name)) return;
+    const key = corpusOperationKey(name);
+    activeCorpusOperations.add(key);
+    try {
+      await this.runAdmittedCorpusWork(req, res, work);
+    } finally {
+      // Disconnecting the client does not mean the underlying write has settled.
+      activeCorpusOperations.delete(key);
+    }
+  }
+
+  private rejectBusyCorpus(res: Response, name: string): boolean {
+    if (!activeCorpusOperations.has(corpusOperationKey(name))) return false;
+    res.status(409).json({ error: `Corpus "${name}" already has an operation in progress`, code: 'CORPUS_BUSY' });
+    return true;
+  }
+
+  private async runAdmittedCorpusWork(
     req: Request,
     res: Response,
     work: (abortController: AbortController) => Promise<CorpusOutcome>
@@ -197,7 +218,7 @@ export class CorpusRoutes extends BaseRouteHandler {
     const dateEnd = body.date_end ?? body.dateEnd;
     if (dateStart) resolveDateBound(dateStart, 'start');
     if (dateEnd) resolveDateBound(dateEnd, 'end');
-    return this.runLongCorpusWork(req, res, () => this.buildCorpus(body, dateStart, dateEnd));
+    return this.runLongCorpusWork(req, res, body.name, () => this.buildCorpus(body, dateStart, dateEnd));
   });
 
   private async buildCorpus(
@@ -209,7 +230,7 @@ export class CorpusRoutes extends BaseRouteHandler {
 
     const filter: CorpusFilter = {};
     if (project) filter.project = project;
-    if (types && types.length > 0) filter.types = types as CorpusFilter['types'];
+    if (types && types.length > 0) filter.types = types;
     if (concepts && concepts.length > 0) filter.concepts = concepts;
     if (files && files.length > 0) filter.files = files;
     if (query) filter.query = query;
@@ -246,6 +267,7 @@ export class CorpusRoutes extends BaseRouteHandler {
 
   private handleDeleteCorpus = this.wrapHandler((req: Request, res: Response): void => {
     const name = this.toStringParam(req.params.name);
+    if (this.rejectBusyCorpus(res, name)) return;
     const existed = this.corpusStore.delete(name);
 
     if (!existed) {
@@ -256,7 +278,7 @@ export class CorpusRoutes extends BaseRouteHandler {
     res.json({ success: true });
   });
 
-  private handleRebuildCorpus = this.wrapHandler((req: Request, res: Response) => this.runLongCorpusWork(req, res, async () => {
+  private handleRebuildCorpus = this.wrapHandler((req: Request, res: Response) => this.runLongCorpusWork(req, res, this.toStringParam(req.params.name), async () => {
     const name = this.toStringParam(req.params.name);
     const previousCorpus = this.corpusStore.read(name);
 
@@ -290,7 +312,7 @@ export class CorpusRoutes extends BaseRouteHandler {
     return previousCount >= 4 && newCount <= previousCount / 2;
   }
 
-  private handlePrimeCorpus = this.wrapHandler((req: Request, res: Response) => this.runLongCorpusWork(req, res, async (abortController) => {
+  private handlePrimeCorpus = this.wrapHandler((req: Request, res: Response) => this.runLongCorpusWork(req, res, this.toStringParam(req.params.name), async (abortController) => {
     const name = this.toStringParam(req.params.name);
     const corpus = this.corpusStore.read(name);
 
@@ -300,7 +322,7 @@ export class CorpusRoutes extends BaseRouteHandler {
     return { status: 200, body: { session_id: sessionId, name: corpus.name } };
   }));
 
-  private handleQueryCorpus = this.wrapHandler((req: Request, res: Response) => this.runLongCorpusWork(req, res, async (abortController) => {
+  private handleQueryCorpus = this.wrapHandler((req: Request, res: Response) => this.runLongCorpusWork(req, res, this.toStringParam(req.params.name), async (abortController) => {
     const name = this.toStringParam(req.params.name);
     const corpus = this.corpusStore.read(name);
 
@@ -311,7 +333,7 @@ export class CorpusRoutes extends BaseRouteHandler {
     return { status: 200, body: { answer: result.answer, session_id: result.session_id } };
   }));
 
-  private handleReprimeCorpus = this.wrapHandler((req: Request, res: Response) => this.runLongCorpusWork(req, res, async (abortController) => {
+  private handleReprimeCorpus = this.wrapHandler((req: Request, res: Response) => this.runLongCorpusWork(req, res, this.toStringParam(req.params.name), async (abortController) => {
     const name = this.toStringParam(req.params.name);
     const corpus = this.corpusStore.read(name);
 
