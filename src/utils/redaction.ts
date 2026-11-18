@@ -43,6 +43,35 @@ function keyedLookbehind(key: string): string {
   return `(?<=${key}${OPTIONAL_QUOTE}${BOUNDED_SPACE}[=:]${BOUNDED_SPACE}${OPTIONAL_QUOTE})`;
 }
 
+// generic_token takes any `*_TOKEN` / `*_SECRET` / `*_API_KEY` key in every
+// keyed style. The bare names (`token`, `secret`, `api_key`), the same keys
+// GENERIC_TOKEN_KEY pairs in structured payloads, are also ordinary
+// identifiers in source code (`const token = getToken();`, `token: TokenType;`),
+// so in text they count only in config-shaped positions:
+// - a quoted key with a quoted value (`"secret": "…"`, JSON-escaped too);
+// - an env/shell or query assignment with no spaces around `=`, at the start
+//   or after whitespace, `?` or `&` (`api_key=…`, `export secret=…`,
+//   `?token=…`), whose value is not a call (`token=getAuthToken()`);
+// - a CLI flag (`--token=…`, `--api-key …`);
+// - a yaml line (`token: …` at a line start, raw or JSON-escaped `\n`) whose
+//   value runs to the end of the line, which a typed field (`token: T;`) doesn't.
+// The worker scans tool output as `JSON.stringify(response)`, so a JSON
+// string's own quotes count as the start and end of its text, and escaped
+// whitespace (`\n`, `\t`) as whitespace.
+const BARE_TOKEN_KEY = String.raw`(?:token|secret|api_key)`;
+const ESCAPED_QUOTE = String.raw`\\{0,3}["']`;
+const STRING_EDGE = String.raw`(?<!\\)"`;
+const ASSIGNMENT_START = String.raw`(?:^|[\s?&]|\\[nrt]|${STRING_EDGE})`;
+const LINE_START = String.raw`(?:^|\n|\\n|${STRING_EDGE})[ \t]{0,8}(?:-[ \t]{1,8})?`;
+const LINE_END = String.raw`(?:${ESCAPED_QUOTE})?[ \t]{0,8}(?:$|\r?\n|\\{1,3}[rn]|#|${STRING_EDGE})`;
+const GENERIC_TOKEN_REGEX = new RegExp([
+  `${keyedLookbehind(String.raw`\b\w*_${BARE_TOKEN_KEY}`)}${GENERIC_VALUE}`,
+  `(?<=${ESCAPED_QUOTE}${BARE_TOKEN_KEY}${ESCAPED_QUOTE}${BOUNDED_SPACE}:${BOUNDED_SPACE}${ESCAPED_QUOTE})${GENERIC_VALUE}`,
+  `(?<=${ASSIGNMENT_START}${BARE_TOKEN_KEY}=${OPTIONAL_QUOTE})${GENERIC_VALUE}(?!\\(|${GENERIC_VALUE_CLASS})`,
+  String.raw`(?<=--(?:token|secret|api[-_]key)(?:=|[ \t]{1,8})${OPTIONAL_QUOTE})${GENERIC_VALUE}`,
+  `(?<=${LINE_START}${BARE_TOKEN_KEY}:[ \\t]{1,8}${OPTIONAL_QUOTE})${GENERIC_VALUE}(?=${LINE_END})`,
+].join('|'), 'gi');
+
 export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   { name: 'cookie', regex: /(?<=(?:^|[\r\n])[ \t]*(?:[<>][ \t]*)?(?:set-)?cookie[ \t]*:[ \t]*)(?![ \t])[^\r\n<]{4,}|(?<='(?:set-)?cookie[ \t]*:[ \t]*)(?![ \t])[^'\r\n<]{4,}|(?<="(?:set-)?cookie[ \t]*:[ \t]*)(?![ \t])(?:\\.|[^"\\\r\n<]){4,}|(?<=\b(?:set-)?cookie\\{0,2}["']?\s*:\s*\\{0,2}["']?)(?![ \t])[^\\\r\n"'`<]{4,}/gi },
   { name: 'aws_access_key',  regex: /AKIA[0-9A-Z]{16}/g },
@@ -94,13 +123,13 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   { name: 'aws_session_token', regex: new RegExp(`${keyedLookbehind(String.raw`\b(?:aws_(?:session|security)_token|SessionToken)`)}[A-Za-z0-9/+=]{100,}`, 'gi') },
   { name: 'memindex_worker_secret', regex: /(?<=\bworker-secret=|\bX-Memindex-Secret\s*:\s*)[a-f0-9]{64}(?![a-f0-9])/gi },
   { name: 'memindex_key',  regex: new RegExp('\\bmi_[A-Za-z0-9_-]{32,}', 'g') },
-  { name: 'generic_password', regex: genericBuiltinRegex(String.raw`(?<=\b\w*_?(?:password|passwd|pwd)\\{0,2}["']?\s*[=:]\s*\\{0,2}["']?)`) },
-  { name: 'generic_token',    regex: genericBuiltinRegex(String.raw`(?<=\b\w*_(?:token|secret|api_key)\\{0,2}["']?\s*[=:]\s*\\{0,2}["']?)`) },
+  { name: 'generic_password', regex: genericBuiltinRegex(keyedLookbehind(String.raw`\b(?:\w*_?(?:password|passwd)|\w+_pwd)`)) },
+  { name: 'generic_token', regex: GENERIC_TOKEN_REGEX },
   { name: 'bearer_token',     regex: genericBuiltinRegex(String.raw`(?<=\bAuthorization\s*:\s*Bearer\s*)`) },
   { name: 'basic_auth',         regex: new RegExp(String.raw`(?<=\bAuthorization\s*:\s*Basic\s+)[A-Za-z0-9+/_-]{8,}={0,2}`, 'gi') },
   { name: 'cli_flag_secret',    regex: new RegExp(String.raw`(?<=(?:^|\s)--(?:auth[-_]?token|access[-_]?token|api[-_]?key|client[-_]?secret|token|password|passwd|secret)(?:=|\s+)["']?)[^\s"'<>$%]{8,}`, 'gi') },
   { name: 'url_password',       regex: /\b[A-Za-z][A-Za-z0-9+.-]{1,20}:\/\/[^\s\/:@'"<>]{1,128}:[^\s\/@'"<>]{1,256}(?=@)/g },
-  { name: 'bare_secret',        regex: genericBuiltinRegex(String.raw`(?<=\b(?:token|secret|api[_-]?key|apikey)\\{0,2}["']?\s*[=:]\s*\\{0,2}["']?)`) },
+  { name: 'bare_secret', regex: new RegExp(GENERIC_TOKEN_REGEX.source.replaceAll(BARE_TOKEN_KEY, '(?:api-key|apikey)'), 'gi') },
 ].map(matchAfterEscapedWhitespace);
 
 const MAX_INPUT_CHARS = 1024 * 1024;

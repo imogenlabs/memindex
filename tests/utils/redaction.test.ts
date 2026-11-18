@@ -336,10 +336,26 @@ describe('redactSensitive generic built-in patterns', () => {
     ['json style',   '{"client_secret": "GOCSPXabc12345"}',   'GOCSPXabc12345'],
     ['shell export', 'export AUTH_TOKEN=abc12345defghi',      'abc12345defghi'],
     ['yaml value',   'MY_API_KEY: uvwxyz123456',              'uvwxyz123456'],
+    // Bare key names, which redactJsonStrings already pairs as structured
+    // keys, but only in config-shaped positions (see the code lookalikes below).
+    ['bare api_key',           'api_key=uvwxyz123456',                        'uvwxyz123456'],
+    ['bare export secret',     'export secret=uvwxyz123456',                  'uvwxyz123456'],
+    ['bare query token',       'curl https://x.test/api?token=abc12345defghi', 'abc12345defghi'],
+    ['bare json secret',       '{"secret": "GOCSPXabc12345"}',                'GOCSPXabc12345'],
+    ['bare escaped json token', String.raw`{\"token\": \"abc12345defghi\"}`,  'abc12345defghi'],
+    ['bare yaml token',        'token: abc12345defghi',                       'abc12345defghi'],
+    ['bare nested yaml token', 'auth:\n  token: abc12345defghi\n  user: me',  'abc12345defghi'],
+    ['bare escaped yaml token', String.raw`auth:\n  token: abc12345defghi\n`, 'abc12345defghi'],
+    ['bare --token= flag',     'cli login --token=abc12345defghi',            'abc12345defghi'],
+    ['bare --api-key flag',    'cli login --api-key abc12345defghi',          'abc12345defghi'],
   ])('generic_token redacts a %s', (_style, input, secret) => {
-    const result = redactSensitive(input, cfg);
-    expect(result.counts.generic_token).toBe(1);
-    expect(result.redacted).not.toContain(secret);
+    // The worker scans tool output as JSON.stringify(response), so each
+    // position must also hold as the start of a stringified value.
+    for (const text of [input, JSON.stringify({ stdout: input })]) {
+      const result = redactSensitive(text, cfg);
+      expect(result.counts.generic_token).toBe(1);
+      expect(result.redacted).not.toContain(secret);
+    }
   });
 
   it.each([
@@ -356,11 +372,28 @@ describe('redactSensitive generic built-in patterns', () => {
       'password=12345678',
       'password=abc',
       'max_tokens=4096',
+      'tokens=abcdefghij',        // `tokens`, not `token`
+      'csrftoken=abcdefghij',     // no `_` before `token`, as for structured keys
+      'nosecret=abcdefghij',
+      // Source code that names a bare token/secret: only config-shaped
+      // positions (quoted JSON keys, env assignments, flags, yaml lines)
+      // count for the bare key names.
+      'const token = getToken();',
+      'token: TokenType;',
+      'interface Auth {\n  token: TokenType;\n  secret: SecretValue;\n}',
+      'secret = process.env.SECRET',
+      'let token = req.headers.authorization',
+      'the next token: undefined',
+      'headers = {"token": api_token_value}',
+      'if (x) token=getAuthToken()',
+      'PWD=/Users/x/project',
+      'OLDPWD=/tmp/a',
+      'declare -x PWD="/home/someone/projects/app"',
       'max_password_length=32',
       'Bearer 12345678',
       'AUTH_TOKEN=short',
     ];
-    for (const input of inputs) {
+    for (const input of inputs.flatMap(raw => [raw, JSON.stringify({ stdout: raw })])) {
       const result = redactSensitive(input, cfg);
       expect(result.redacted).toBe(input);
       expect(Object.keys(result.counts)).toHaveLength(0);
