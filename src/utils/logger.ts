@@ -1,5 +1,5 @@
 
-import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync } from 'fs';
+import { closeSync, chmodSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, statSync, writeSync } from 'fs';
 import { join } from 'path';
 import { paths } from '../shared/paths.js';
 import { emitDiagnostic } from '../shared/hook-io.js';
@@ -78,6 +78,7 @@ class Logger {
   private logFilePath: string | null = null;
   private logFileInitialized: boolean = false;
   private logFileDate: string | null = null;
+  private logFd: number | null = null;
 
   constructor() {
     this.useColor = process.stdout.isTTY ?? false;
@@ -87,6 +88,7 @@ class Logger {
     const date = new Date().toISOString().split('T')[0];
     if (this.logFileInitialized && this.logFileDate === date) return;
     const firstAttemptToday = this.logFileDate !== date;
+    this.closeLogFd();
     this.logFileInitialized = false;
     this.logFileDate = date;
 
@@ -99,7 +101,7 @@ class Logger {
       chmodSync(logsDir, 0o700);
 
       this.logFilePath = join(logsDir, `memindex-${date}.log`);
-      appendFileSync(this.logFilePath, '', { mode: 0o600 });
+      this.logFd = openSync(this.logFilePath, 'a', 0o600);
       chmodSync(this.logFilePath, 0o600);
       this.logFileInitialized = true;
     } catch (error: unknown) {
@@ -107,6 +109,56 @@ class Logger {
         console.error('[LOGGER] Failed to initialize log file:', error instanceof Error ? error.message : String(error));
       }
       this.logFilePath = null;
+    }
+  }
+
+  private closeLogFd(): void {
+    if (this.logFd === null) return;
+    try {
+      closeSync(this.logFd);
+    } catch {
+      // Already closed or invalid: nothing left to release.
+    }
+    this.logFd = null;
+  }
+
+  /**
+   * Appends through one file descriptor kept open for the whole day.
+   * On-access antivirus can scan a file each time it is opened: Microsoft
+   * Defender on macOS runs as an Endpoint Security client, and ES can hold an
+   * open (AUTH_OPEN) but has no auth event for write or stat. Re-opening the
+   * day log per line (appendFileSync) was measured at up to 2 s per open
+   * under load; this runs on the worker's event loop, and in that state
+   * /api/health went silent and the worker was reclaimed as wedged. Opening
+   * once a day avoids the per-line open. The stat of the path detects an
+   * external rename, delete or replace, and the next line re-opens the file.
+   */
+  private appendLine(path: string, text: string): void {
+    if (this.logFd !== null) {
+      let current = false;
+      try {
+        const open = fstatSync(this.logFd);
+        const onDisk = statSync(path);
+        current = open.ino === onDisk.ino && open.dev === onDisk.dev;
+      } catch {
+        // Path gone or descriptor invalid: re-open below.
+      }
+      if (!current) this.closeLogFd();
+    }
+    if (this.logFd === null) {
+      this.logFd = openSync(path, 'a', 0o600);
+    }
+    try {
+      // writeSync may accept only part of the buffer; appendFileSync looped for us.
+      let bytes = Buffer.from(text, 'utf8');
+      while (bytes.length > 0) {
+        const written = writeSync(this.logFd, bytes);
+        if (written <= 0) throw new Error('log write accepted 0 bytes');
+        bytes = bytes.subarray(written);
+      }
+    } catch (error) {
+      this.closeLogFd();
+      throw error;
     }
   }
 
@@ -317,7 +369,7 @@ class Logger {
 
     if (this.logFilePath) {
       try {
-        appendFileSync(this.logFilePath, logLine + '\n', { encoding: 'utf8', mode: 0o600 });
+        this.appendLine(this.logFilePath, logLine + '\n');
       } catch (error: unknown) {
         const err = error instanceof Error ? error : new Error(String(error));
         emitDiagnostic(`[LOGGER] Failed to write to log file: ${err.message}\n${err.stack ?? ''}\n`);
