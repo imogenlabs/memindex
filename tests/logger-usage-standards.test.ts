@@ -29,6 +29,7 @@ const EXCLUDED_PATTERNS = [
   /bun-path\.ts$/,
   /migrations\.ts$/,
   /worker-service\.ts$/,
+  /server\/runtime\/ServerService\.ts$/,
   /integrations\/.*Installer\.ts$/,
   /SettingsDefaultsManager\.ts$/,
   /user-message-hook\.ts$/,

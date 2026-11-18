@@ -1,4 +1,5 @@
 
+import type { ObservationQueueHealth } from '../../server/queue/queue-health-types.js';
 import express, { Request, Response, Application, RequestHandler } from 'express';
 import http from 'http';
 import * as fs from 'fs';
@@ -127,6 +128,10 @@ export interface ServerOptions {
   getDependencyHealth?: () => DependencyHealthSnapshot;
   getMeaningSearchStatus?: () => MeaningSearchStatus;
   getChromaCrashState?: () => ChromaCrashState | undefined;
+  /** Hosted server only: the note queue's state. A dead queue makes /api/health answer 503. */
+  getQueueHealth?: () => ObservationQueueHealth | null | Promise<ObservationQueueHealth | null>;
+  /** Mounted before the CORS guard, for routes that answer cross-origin or same-origin browser forms themselves. */
+  earlyRoutes?: RouteHandler[];
   preBodyParserRoutes?: RouteHandler[];
   securityHeaders?: boolean;
   remoteReadOnly?: RemoteReadOnlyOptions;
@@ -181,6 +186,7 @@ export class Server {
     }
     this.setupRemoteReadOnlyGuard();
     this.setupSecurityHeaders();
+    this.options.earlyRoutes?.forEach(handler => handler.setupRoutes(this.app));
     this.setupCors();
     this.setupPreBodyParserRoutes();
     this.setupMiddleware();
@@ -412,8 +418,10 @@ export class Server {
       const dependencyHealth = detailed
         ? (this.options.getDependencyHealth ? this.options.getDependencyHealth() : snapshotDependencyHealth())
         : undefined;
-      res.status(200).json({
-        status: 'ok',
+      const queueHealth = this.options.getQueueHealth ? await this.options.getQueueHealth() : null;
+      const queueDegraded = queueHealth?.engine === 'bullmq' && queueHealth.redis.status === 'error';
+      res.status(queueDegraded ? 503 : 200).json({
+        status: queueDegraded ? 'degraded' : 'ok',
         ...(this.options.runtime ? { runtime: this.options.runtime } : {}),
         version: BUILT_IN_VERSION,
         ...(detailed ? { workerPath: this.options.workerPath } : {}),
@@ -428,6 +436,7 @@ export class Server {
         initialized: this.options.getInitializationComplete(),
         ...(this.options.isStandby?.() ? { standby: true } : {}),
         mcpReady: this.options.getMcpReady(),
+        ...(queueHealth ? { queue: queueHealth } : {}),
         ...(this.workerSecret !== null && isWorkerChallenge(req.query[WORKER_CHALLENGE_PARAM])
           ? { proof: workerIdentityProof(this.workerSecret, req.query[WORKER_CHALLENGE_PARAM]) }
           : {}),

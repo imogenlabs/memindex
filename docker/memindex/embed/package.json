@@ -1,0 +1,8 @@
+{
+  "name": "memindex-embedder",
+  "private": true,
+  "description": "Search by meaning for the hosted server: the text-to-vector library and model, installed only in the server image.",
+  "dependencies": {
+    "@huggingface/transformers": "3.8.1"
+  }
+}
