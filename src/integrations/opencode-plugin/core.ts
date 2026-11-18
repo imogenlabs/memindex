@@ -42,6 +42,29 @@ function resolveWorkerBaseUrl(): string {
 const WORKER_BASE_URL = resolveWorkerBaseUrl();
 const MAX_TOOL_RESPONSE_LENGTH = 1000;
 
+// SessionStart context is source-scoped by default: the worker filters
+// observations to the platform that recorded them, so a session started by one
+// harness only sees that harness's memory. The Claude Code hook path honors
+// MEMINDEX_SESSION_START_INCLUDE_ALL_SOURCES to opt out of that (#4251).
+// The OpenCode plugin must honor the same switch, or a user who moves between
+// harnesses sees their earlier memories disappear, and the setting silently
+// does nothing for OpenCode.
+//
+// Read per request, not at module load: the worker URL is frozen at import,
+// but this decides which memories a session can see, and the file is the
+// user's own switch. A settings change should not need an OpenCode restart.
+function includeAllSources(): boolean {
+  const settingsPath = join(
+    SettingsDefaultsManager.get("MEMINDEX_DATA_DIR"),
+    "settings.json",
+  );
+  // readOnly: the plugin only reads the switch. loadFromFile would otherwise
+  // rewrite the settings file to migrate defaults, and the plugin must not
+  // mutate user settings as a side effect of rendering context.
+  const settings = SettingsDefaultsManager.loadFromFile(settingsPath, true, { readOnly: true });
+  return settings.MEMINDEX_SESSION_START_INCLUDE_ALL_SOURCES === "true";
+}
+
 const PLATFORM_SOURCE = "opencode";
 
 const CAPTURE_TOOL_NAMES = new Map([
@@ -229,9 +252,10 @@ export function createCore(ctx: CoreContext): MemIndexCore {
       if (oldestKey === undefined) break;
       contextByOpenCodeSessionId.delete(oldestKey);
     }
+    const platformSourceParam = includeAllSources() ? "" : `&platformSource=${PLATFORM_SOURCE}`;
     const entry: CachedMemoryContext = {
       request: workerGetText(
-        `/api/context/inject?cwd=${encodeURIComponent(cwd)}&platformSource=${PLATFORM_SOURCE}`,
+        `/api/context/inject?cwd=${encodeURIComponent(cwd)}${platformSourceParam}`,
       ),
     };
     contextByOpenCodeSessionId.set(openCodeSessionId, entry);
