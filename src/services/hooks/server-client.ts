@@ -169,6 +169,8 @@ export interface ServerContextObservationsRequest {
   platformSource?: string | null;
   folderProjects?: string[];
   excludeSubagents?: boolean;
+  observationTypes?: string[];
+  observationConcepts?: string[];
   branch?: string | null;
 }
 
@@ -280,6 +282,8 @@ export class ServerClient {
       payload.folderProjects = input.folderProjects;
     }
     if (input.excludeSubagents !== undefined) payload.excludeSubagents = input.excludeSubagents;
+    if (input.observationTypes !== undefined) payload.observationTypes = input.observationTypes;
+    if (input.observationConcepts !== undefined) payload.observationConcepts = input.observationConcepts;
     if (input.branch) payload.branch = input.branch;
     return this.request<ServerContextObservationsResponse>('POST', '/v1/context', payload, options);
   }

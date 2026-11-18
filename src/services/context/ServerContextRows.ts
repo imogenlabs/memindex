@@ -43,6 +43,8 @@ export async function fetchServerContextRows(
         : {}),
       folderProjects,
       excludeSubagents: config.mainAgentOnly,
+      observationTypes: Array.from(config.observationTypes),
+      observationConcepts: Array.from(config.observationConcepts),
       ...(platformSource ? { platformSource } : {}),
       ...(branch ? { branch } : {}),
     }, timeoutMs === undefined ? {} : { timeoutMs });
