@@ -130,6 +130,7 @@ function extractLastTurnBackward(
   let turnId: string | undefined;
   let sawAssistant = false;
   let bytesPastText = 0;
+  const kimiStep: KimiAssistantStep = { parts: [] };
   const modelBudget = Math.max(0, tailOptions?.modelSearchBudgetBytes ?? TRANSCRIPT_MODEL_SEARCH_BUDGET_BYTES);
 
   const result = scanTranscriptBackward(
@@ -149,7 +150,7 @@ function extractLastTurnBackward(
         model = extractLastAssistantModelFromJsonl(chunkText);
       }
       if (text === undefined) {
-        const hit = findLastMessageInJsonl(chunkText, role, stripSystemReminders);
+        const hit = findLastMessageInChunk(chunkText, role, stripSystemReminders, kimiStep, isFirstChunkOfFile);
         if (hit.kind === 'text') {
           text = hit.text;
         } else if (hit.kind !== 'none' && fallbackText === null) {
@@ -235,6 +236,49 @@ function kimiWireText(line: any, role: 'user' | 'assistant'): string {
   return '';
 }
 
+interface KimiAssistantStep {
+  uuid?: string;
+  parts: string[];
+}
+
+/** Kimi records each content block separately, but stepUuid identifies one
+ * assistant message. Keep collecting across disk chunks until its step.begin.
+ * Numeric turn/step counters can repeat after a session resumes.
+ */
+function* coalesceKimiAssistantSteps(
+  content: string,
+  state: KimiAssistantStep,
+  isFirstChunkOfFile: boolean,
+): Generator<any> {
+  const completeStep = () => {
+    const text = state.parts.reverse().join('');
+    state.uuid = undefined;
+    state.parts = [];
+    return { type: 'assistant', message: { content: text } };
+  };
+
+  for (const line of parseJsonlLinesBackward(content)) {
+    const event = line?.type === 'context.append_loop_event' ? line.event : undefined;
+    const isTextPart = event?.type === 'content.part' && event.part?.type === 'text'
+      && typeof event.part.text === 'string';
+    if (state.uuid !== undefined) {
+      if (isTextPart && event.stepUuid === state.uuid) {
+        state.parts.push(event.part.text);
+      } else if (event?.type === 'step.begin' && event.uuid === state.uuid) {
+        yield completeStep();
+      }
+      continue;
+    }
+    if (isTextPart && typeof event.stepUuid === 'string') {
+      state.uuid = event.stepUuid;
+      state.parts.push(event.part.text);
+      continue;
+    }
+    yield line;
+  }
+  if (isFirstChunkOfFile && state.uuid !== undefined) yield completeStep();
+}
+
 function synthesizeToolDescription(msgContent: any[]): string {
   const toolUses = msgContent.filter((c: any) => c?.type === 'tool_use');
   if (toolUses.length === 0) return '';
@@ -282,11 +326,24 @@ export function findLastMessageInJsonl(
   role: 'user' | 'assistant',
   stripSystemReminders: boolean
 ): LastMessageHit {
+  return findLastMessageInChunk(content, role, stripSystemReminders, { parts: [] }, true);
+}
+
+function findLastMessageInChunk(
+  content: string,
+  role: 'user' | 'assistant',
+  stripSystemReminders: boolean,
+  kimiStep: KimiAssistantStep,
+  isFirstChunkOfFile: boolean,
+): LastMessageHit {
   let foundMatchingRole = false;
   let lastEmptyText: string | null = null;
   let lastEmptyKind: 'synthesized' | 'blank' = 'blank';
 
-  for (const line of parseJsonlLinesBackward(content)) {
+  const messages = role === 'assistant'
+    ? coalesceKimiAssistantSteps(content, kimiStep, isFirstChunkOfFile)
+    : parseJsonlLinesBackward(content);
+  for (const line of messages) {
     const kimiRole = kimiWireRole(line);
     const antigravityRole = typeof line.type === 'string'
       ? ANTIGRAVITY_TYPE_TO_ROLE[line.type]
