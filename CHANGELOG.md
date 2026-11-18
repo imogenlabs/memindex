@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+## [1.7.4] — Hundreds of reliability fixes, and private text and secrets kept out of more places
+
+### Fixed
+
+- More than 300 reliability fixes across capture, the worker, search, cloud sync, the viewer and every agent integration. Among them: deleting a memory also removes it from search by meaning, even when the vector store was down at the time; the database connection closes cleanly when startup fails; a damaged spool entry no longer blocks the ones after it; long memory feeds in the viewer stay fast by drawing only the cards on screen; and Postgres connections honour every `sslmode`.
+
+- Restored OpenCode tool identities, Qoder capture, Windows setup hooks, merged-project file recall, legacy imported-note updates, and durable sync recovery checkpoints. Fixed Codex timeout cleanup, fork context typing, transcript replacement detection, and macOS temporary-directory handling.
+
+### Security
+
+- The installer only downloads over HTTPS, no longer looks in the current folder when finding programs to run, and creates temporary files under random names that cannot be swapped in beforehand.
+
+- Text inside `<private>` tags is now removed from notes saved through the local memory API, from the previous reply shown at session start, and from Pi output before it is shortened, so no half-tag is left behind. Secret filtering now also catches URL passwords (including ones that start with `$` or `{`; a variable such as `${DB_PASS}` is left readable), Perplexity, NVIDIA NIM, Runcrate, Slack app-level and refresh, and GitHub user-to-server tokens, AWS session tokens and lowercase secret keys, PGP and encrypted private keys, bearer tokens in header objects, and values under plain `token`, `secret` and `api_key` keys. Cloud sync applies your redaction to session titles and to changes it sets aside.
+
 ## [1.7.3] — Search by meaning loads after an update, and Codex trust works on Windows
 
 ### Fixed

@@ -1,1 +1,0 @@
-Restored OpenCode tool identities, Qoder capture, Windows setup hooks, merged-project file recall, legacy imported-note updates, and durable sync recovery checkpoints. Fixed Codex timeout cleanup, fork context typing, transcript replacement detection, and macOS temporary-directory handling.
