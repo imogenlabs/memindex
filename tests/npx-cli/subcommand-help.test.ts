@@ -26,13 +26,23 @@ afterAll(() => {
 
 function runCli(args: string[]) {
   const home = mkdtempSync(join(packageRoot, 'home-'));
+  const env = {
+    ...process.env, HOME: home, USERPROFILE: home,
+    APPDATA: join(home, 'AppData', 'Roaming'), CLAUDE_CONFIG_DIR: join(home, '.claude'),
+    MEMINDEX_DATA_DIR: join(home, '.memindex'), MEMINDEX_WORKER_PORT: '1',
+    BUN_RUNTIME_TRANSPILER_CACHE_PATH: '0',
+  };
+  delete env.MEMINDEX_WORKER_SCRIPT_PATH;
+  delete env.CLAUDE_PLUGIN_ROOT;
+  delete env.KIMI_CODE_HOME;
+  delete env.PI_CODING_AGENT_DIR;
   try {
     const result = spawnSync(process.execPath, [cliEntry, ...args], {
       encoding: 'utf-8',
       timeout: 30_000,
       stdin: 'ignore',
       cwd: home,
-      env: { ...process.env, HOME: home, USERPROFILE: home, MEMINDEX_DATA_DIR: join(home, '.memindex') },
+      env,
     });
     return { ...result, homeEntries: readdirSync(home).filter((entry) => entry !== '.bun' && entry !== 'Library') };
   } finally {
@@ -66,6 +76,31 @@ describe('npx CLI subcommand --help', () => {
         expect(r.stdout).not.toContain('Stopped running worker');
         expect(r.stdout).not.toContain('Uninstall');
         expect(r.stdout).not.toContain('Cache root:');
+        expect(r.homeEntries).toEqual([]);
+      });
+    }
+  }
+
+  // The flag can also follow a verb, e.g. `kimi uninstall --help`.
+  for (const command of [
+    ['memory', 'ingest'],
+    ['telemetry', 'disable'],
+    ['kimi', 'uninstall'],
+    ['devin', 'uninstall'],
+    ['antigravity-cli', 'uninstall'],
+    ['pi', 'uninstall'],
+    ['project', 'merge', 'a', 'b'],
+    ['backup', 'run'],
+    ['restore', 'snap.db'],
+    ['server', 'start'],
+    ['worker', 'start'],
+    ['transcript', 'watch'],
+  ]) {
+    for (const flag of ['--help', '-h']) {
+      it(`${command.join(' ')} ${flag} prints help and does not run the command`, () => {
+        const r = runCli([...command, flag]);
+        expect(r.status).toBe(0);
+        expect(r.stdout).toContain('Install Commands');
         expect(r.homeEntries).toEqual([]);
       });
     }
