@@ -1,4 +1,5 @@
-import { execSync, execFileSync } from 'child_process';
+import { exec, execFile } from 'child_process';
+import { promisify } from 'util';
 import { existsSync, realpathSync } from 'fs';
 import { homedir } from 'os';
 import { join } from 'path';
@@ -21,14 +22,16 @@ interface CachedResolution {
 }
 
 let cachedResolution: CachedResolution | null = null;
+const pendingResolutions = new Map<string, Promise<string>>();
 
 export function resetClaudeExecutableCache(): void {
   cachedResolution = null;
+  pendingResolutions.clear();
 }
 
 export const _internals = {
-  execSync,
-  execFileSync,
+  exec: promisify(exec),
+  execFile: promisify(execFile),
   existsSync,
   realpathSync,
   homedir,
@@ -71,43 +74,42 @@ type ProbeResult =
   | { kind: 'incompatible'; version: string; detail: string }
   | { kind: 'broken'; detail: string; launchFailed: boolean };
 
-function runProbe(candidate: string, args: readonly string[]): { stdout: string } | { error: string; flagRejection: boolean; launchFailed: boolean } {
+async function runProbe(candidate: string, args: readonly string[]): Promise<{ stdout: string } | { error: string; flagRejection: boolean; launchFailed: boolean }> {
   try {
-    const stdout = _internals.execFileSync(candidate, [...args], {
+    const { stdout } = await _internals.execFile(candidate, [...args], {
       encoding: 'utf8',
       timeout: VERSION_CHECK_TIMEOUT_MS,
       windowsHide: true,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    }).trim();
-    return { stdout };
+    });
+    return { stdout: stdout.trim() };
   } catch (error) {
-    const err = error as { stderr?: unknown; status?: unknown; signal?: unknown; killed?: unknown };
+    const err = error as { stderr?: unknown; code?: unknown; signal?: unknown; killed?: unknown };
     const stderrText = String(err.stderr ?? '').trim();
     const firstLine = (stderrText || (error instanceof Error ? error.message : String(error)))
       .split('\n')[0]
       .trim();
-    const status = err.status;
+    const status = err.code;
     const killed = err.killed === true;
     const signalled = err.signal != null;
     const flagRejection = stderrText.length > 0 && !killed && !signalled && typeof status === 'number' && status !== 0;
-    const launchFailed = err.status == null && err.signal == null && !err.killed;
+    const launchFailed = typeof status !== 'number' && err.signal == null && !err.killed;
     logger.debug('SDK', `Probe of "${candidate}" failed: ${firstLine || 'probe failed'}`, { args: [...args], flagRejection, launchFailed }, error);
     return { error: firstLine || 'probe failed', flagRejection, launchFailed };
   }
 }
 
-function probeCandidate(candidate: string): ProbeResult {
-  const capability = runProbe(candidate, CAPABILITY_PROBE_ARGS);
+async function probeCandidate(candidate: string): Promise<ProbeResult> {
+  const capability = await runProbe(candidate, CAPABILITY_PROBE_ARGS);
   if ('stdout' in capability && capability.stdout) {
     return { kind: 'capable', version: capability.stdout };
   }
 
-  const plain = runProbe(candidate, ['--version']);
+  const plain = await runProbe(candidate, ['--version']);
   if ('stdout' in plain && plain.stdout) {
     if ('flagRejection' in capability && capability.flagRejection) {
       return { kind: 'incompatible', version: plain.stdout, detail: capability.error };
     }
-    const warm = runProbe(candidate, CAPABILITY_PROBE_ARGS);
+    const warm = await runProbe(candidate, CAPABILITY_PROBE_ARGS);
     if ('stdout' in warm && warm.stdout) {
       return { kind: 'capable', version: warm.stdout };
     }
@@ -132,16 +134,15 @@ function compareVersionKeysDesc(a: [number, number, number], b: [number, number,
   return b[0] - a[0] || b[1] - a[1] || b[2] - a[2];
 }
 
-function discoverCandidates(): string[] {
+async function discoverCandidates(): Promise<string[]> {
   const candidates: string[] = [];
 
   if (_internals.platform() === 'win32') {
     for (const name of ['claude', 'claude.cmd']) {
       try {
-        const output = _internals.execFileSync('where.exe', [name], {
+        const { stdout: output } = await _internals.execFile('where.exe', [name], {
           encoding: 'utf8',
           windowsHide: true,
-          stdio: ['ignore', 'pipe', 'ignore'],
         });
         candidates.push(
           ...output.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).filter((line) => _internals.existsSync(line)),
@@ -159,10 +160,9 @@ function discoverCandidates(): string[] {
     }
   } else {
     try {
-      const output = _internals.execSync('which -a claude', {
+      const { stdout: output } = await _internals.exec('which -a claude', {
         encoding: 'utf8',
         windowsHide: true,
-        stdio: ['ignore', 'pipe', 'ignore'],
       });
       candidates.push(...output.split('\n').map((line) => line.trim()).filter(Boolean));
     } catch {
@@ -214,7 +214,7 @@ function updateInstructions(): string {
   );
 }
 
-export function findClaudeExecutable(logComponent: Component = 'SDK'): string {
+export async function findClaudeExecutable(logComponent: Component = 'SDK'): Promise<string> {
   const settings = _internals.loadSettings();
   const configuredPathSetting = settings.CLAUDE_CODE_PATH || '';
   if (cachedResolution && cachedResolution.configuredPath === configuredPathSetting
@@ -223,16 +223,28 @@ export function findClaudeExecutable(logComponent: Component = 'SDK'): string {
   }
   cachedResolution = null;
 
-  if (settings.CLAUDE_CODE_PATH) {
-    const configuredPath = expandTilde(settings.CLAUDE_CODE_PATH, _internals.homedir());
-    const describedPath = describeConfiguredPath(settings.CLAUDE_CODE_PATH, configuredPath);
+  const pending = pendingResolutions.get(configuredPathSetting);
+  if (pending) return pending;
+  const resolution = resolveClaudeExecutable(configuredPathSetting, logComponent);
+  pendingResolutions.set(configuredPathSetting, resolution);
+  try {
+    return await resolution;
+  } finally {
+    if (pendingResolutions.get(configuredPathSetting) === resolution) pendingResolutions.delete(configuredPathSetting);
+  }
+}
+
+async function resolveClaudeExecutable(configuredPathSetting: string, logComponent: Component): Promise<string> {
+  if (configuredPathSetting) {
+    const configuredPath = expandTilde(configuredPathSetting, _internals.homedir());
+    const describedPath = describeConfiguredPath(configuredPathSetting, configuredPath);
     if (!_internals.existsSync(configuredPath)) {
       throw new Error(
         `CLAUDE_CODE_PATH is set to ${describedPath} but the file does not exist.`
       );
     }
 
-    const probe = probeCandidate(configuredPath);
+    const probe = await probeCandidate(configuredPath);
     if (probe.kind === 'capable') {
       logger.info(logComponent, `Using configured CLAUDE_CODE_PATH: ${configuredPath} (${probe.version})`);
       cachedResolution = {
@@ -277,10 +289,10 @@ export function findClaudeExecutable(logComponent: Component = 'SDK'): string {
   const incompatible: Array<{ path: string; version: string; detail: string }> = [];
   const presentButUnspawnable: Array<{ path: string; detail: string }> = [];
 
-  const candidates = discoverCandidates();
+  const candidates = await discoverCandidates();
   for (let order = 0; order < candidates.length; order++) {
     const candidate = candidates[order];
-    const probe = probeCandidate(candidate);
+    const probe = await probeCandidate(candidate);
 
     if (probe.kind === 'capable') {
       capable.push({ path: candidate, version: probe.version, key: parseVersionKey(probe.version), order });

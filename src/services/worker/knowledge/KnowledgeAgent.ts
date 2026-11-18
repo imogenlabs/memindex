@@ -78,7 +78,7 @@ export class KnowledgeAgent {
       return sessionId;
     }
 
-    const claudePath = findClaudeExecutable('WORKER');
+    const claudePath = await findClaudeExecutable('WORKER');
     const isolatedEnv = sanitizeEnv(await buildIsolatedEnvWithFreshOAuth());
 
     const queryResult = query({
@@ -198,7 +198,7 @@ export class KnowledgeAgent {
   }
 
   private async executeQuery(corpus: CorpusFile, question: string, callOptions: KnowledgeAgentCallOptions): Promise<QueryResult> {
-    const claudePath = findClaudeExecutable('WORKER');
+    const claudePath = await findClaudeExecutable('WORKER');
     const isolatedEnv = sanitizeEnv(await buildIsolatedEnvWithFreshOAuth());
 
     const queryResult = query({

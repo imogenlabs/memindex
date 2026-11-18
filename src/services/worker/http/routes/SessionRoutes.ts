@@ -214,7 +214,7 @@ export class SessionRoutes extends BaseRouteHandler {
           }
 
           try {
-            const resolvedPath = findClaudeExecutable('SDK');
+            const resolvedPath = await findClaudeExecutable('SDK');
             if (claudeStatus.executablePath === resolvedPath
               && claudeStatus.executableFingerprint === executableFingerprint(resolvedPath)) {
               recordClaudeCliSetupRequired(claudeStatus.message, resolvedPath);

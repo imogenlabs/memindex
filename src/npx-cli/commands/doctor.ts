@@ -419,7 +419,7 @@ export async function runDoctorCommand(): Promise<number> {
   });
   checks.push(...chromaChecks);
 
-  checks.push(judgeNoteWriter(gatherNoteWriterFacts()));
+  checks.push(judgeNoteWriter(await gatherNoteWriterFacts()));
   checks.push(judgeWorkerDependencies({
     bunVersion,
     uvVersion,

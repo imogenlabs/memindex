@@ -259,7 +259,7 @@ export class ClaudeProvider {
 
     let claudePath: string;
     try {
-      claudePath = findClaudeExecutable('SDK');
+      claudePath = await findClaudeExecutable('SDK');
       clearDependencyStatus('claude_cli');
       clearClaudeCliSelfHealAttempts();
     } catch (error) {

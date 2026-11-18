@@ -117,10 +117,10 @@ export function judgeNoteWriter(facts: NoteWriterFacts): CheckResult {
   return { name: NAME, status: 'ok', required: false, detail: `${using}${note ? ` (${note})` : ''}` };
 }
 
-function claudeCliProblem(): string | undefined {
+async function claudeCliProblem(): Promise<string | undefined> {
   if (!existsSync(USER_SETTINGS_PATH)) return undefined;
   try {
-    findClaudeExecutable('SDK');
+    await findClaudeExecutable('SDK');
     return undefined;
   } catch {
     return 'the Claude Code command was not found or cannot be launched. Install it, update it with `claude update`, or set CLAUDE_CODE_PATH';
@@ -144,7 +144,7 @@ function onPath(command: string): boolean {
   }
 }
 
-export function gatherNoteWriterFacts(): NoteWriterFacts {
+export async function gatherNoteWriterFacts(): Promise<NoteWriterFacts> {
   const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH, true, { readOnly: true });
   const configured = String(settings.MEMINDEX_PROVIDER || 'claude').trim();
 
@@ -156,7 +156,7 @@ export function gatherNoteWriterFacts(): NoteWriterFacts {
   const codexPath = settings.MEMINDEX_CODEX_PATH?.trim() || 'codex';
   const claudeCredentials = hasClaudeCredentials();
   const stale = readStaleMarker();
-  const cliProblem = configured !== 'codex' && claudeCredentials ? claudeCliProblem() : undefined;
+  const cliProblem = configured !== 'codex' && claudeCredentials ? await claudeCliProblem() : undefined;
   const health = readObserverHealth();
 
   return {
