@@ -7,8 +7,9 @@ TAG="${TAG:-memindex:basic}"
 
 cd "$REPO_ROOT"
 
-echo "[build] npm run build"
-npm run build
+# The image runs only the hosted server; the rest of plugin/ is copied as committed.
+echo "[build] npm run build:server"
+npm run build:server
 
 echo "[build] docker build -t $TAG"
 docker build \
