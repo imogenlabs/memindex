@@ -123,8 +123,8 @@ assert_local_dev_rejected_in_docker() {
   echo "[e2e] local-dev auth correctly rejected"
 }
 
-echo "[e2e] building plugin bundles"
-npm run build
+echo "[e2e] building the server bundle"
+npm run build:server
 
 echo "[e2e] starting Docker stack project=$PROJECT_NAME run=$RUN_ID"
 "${COMPOSE[@]}" up --build -d postgres valkey memindex-server memindex-worker
