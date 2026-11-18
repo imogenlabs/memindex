@@ -83,7 +83,7 @@ export function detectWorktree(cwd: string): WorktreeInfo {
   // and the `main` worktrees of two different repositories shared one project.
   // Git writes `commondir` into every linked worktree's gitdir, which tells a
   // worktree apart from a gitdir that merely sits in a folder named `worktrees`.
-  const bareWorktreeMatch = gitdirPath.match(/^(.+)[/\\]worktrees[/\\]([^/\\]+)$/);
+  const bareWorktreeMatch = gitdirPath.match(/^(.+)[/\\]worktrees[/\\]([^/\\]+)$/s);
   if (bareWorktreeMatch && existsSync(path.join(gitdirPath, 'commondir'))) {
     const parentRepoPath = bareWorktreeMatch[1];
     const parentProjectName = bareRepositoryProjectName(parentRepoPath);

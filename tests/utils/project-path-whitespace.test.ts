@@ -57,6 +57,16 @@ filesystemDescribe('project identity preserves whitespace in Git paths', () => {
     });
   }
 
+  it('retains a bare repository parent containing a newline', () => {
+    const seed = init('bare-seed');
+    const bare = join(root, 'bare\nparent.git');
+    git(root, 'clone', '-q', '--bare', seed, bare);
+    const checkout = join(root, 'bare-checkouts', 'topic');
+    git(bare, 'worktree', 'add', '-q', '-b', 'topic', checkout);
+    expect(detectWorktree(checkout).parentRepoPath).toBe(bare);
+    expect(getPathModeProjectContext(checkout).primary).toBe('bare\nparent/topic');
+  });
+
   it('retains a submodule parent containing a newline', () => {
     const repo = init('super\nparent');
     const origin = init('submodule-source');
