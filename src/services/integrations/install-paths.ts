@@ -1,8 +1,8 @@
 import path from 'path';
-import { homedir } from 'os';
 import { existsSync } from 'fs';
 import { MARKETPLACE_ROOT, devSourceFromCwdEnabled } from '../../shared/paths.js';
 import { lookupWindowsCommand } from '../../shared/spawn.js';
+import { bunCommonPaths, isExecutableFile } from '../../npx-cli/install/tool-path.js';
 
 export const PLUGIN_NOT_INSTALLED_HINT = 'MemIndex is not installed yet. Run: npx memindex install';
 
@@ -66,18 +66,10 @@ export function getBunAbsolutePath(): string {
     : null;
   const candidates = [
     ...(pathResolvedBun?.toLowerCase().endsWith('.exe') ? [pathResolvedBun] : []),
-    path.join(homedir(), '.bun', 'bin', 'bun'),
-    '/usr/local/bin/bun',
-    '/usr/bin/bun',
-    ...(process.platform === 'win32'
-      ? [
-          path.join(homedir(), '.bun', 'bin', 'bun.exe'),
-          path.join(process.env.LOCALAPPDATA || '', 'bun', 'bun.exe'),
-        ]
-      : []),
+    ...bunCommonPaths(),
   ];
 
-  return firstExisting(candidates) ?? 'bun';
+  return candidates.find(isExecutableFile) ?? 'bun';
 }
 
 export function getNodeAbsolutePath(): string {
