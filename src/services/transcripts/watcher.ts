@@ -220,10 +220,11 @@ class FileTailer {
     this.requestRead();
   }
 
-  /** True when the file ends past the bytes already read. A missing file does not. */
+  /** Poll for appends, truncation and replacement when filesystem events are lost. */
   async hasBytesPastReadOffset(): Promise<boolean> {
     try {
-      return (await statAsync(this.filePath)).size > this.tailState.readOffset;
+      const stat = await statAsync(this.filePath);
+      return stat.size !== this.tailState.readOffset || fileIdentityOf(stat) !== this.fileIdentity;
     } catch {
       return false;
     }
