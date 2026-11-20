@@ -1021,6 +1021,8 @@ export class ServerV1PostgresRoutes implements RouteHandler {
         platformSource: z.string().min(1).nullable().optional(),
         folderProjects: z.array(z.string().min(1)).min(1).max(20).optional(),
         excludeSubagents: z.boolean().optional(),
+        observationTypes: z.array(z.string().min(1)).optional(),
+        observationConcepts: z.array(z.string().min(1)).optional(),
         branch: z.unknown().optional(),
       }).refine(body => body.summaryLimit === undefined || (
         body.query === undefined
@@ -1059,6 +1061,8 @@ export class ServerV1PostgresRoutes implements RouteHandler {
             platformSource,
             folderProjects: body.folderProjects ?? null,
             excludeSubagents: body.excludeSubagents === true,
+            observationTypes: body.observationTypes,
+            concepts: body.observationConcepts,
           };
           if (body.summaryLimit === undefined) {
             results = await repo.search({ ...searchInput, limit: widened(limit) });

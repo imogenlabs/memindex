@@ -186,6 +186,9 @@ export class PostgresObservationRepository {
   }
 
   async countBranches(input: ObservationSearchInput & { branch?: string | null }): Promise<{ onBranch: number; onProject: number }> {
+    const values: unknown[] = [input.projectId, input.teamId, normalizePlatformSourceOrNull(input.platformSource),
+      input.folderProjects?.length ? input.folderProjects : null, input.excludeSubagents === true, input.branch ?? null];
+    const modeFilters = observationModeFilters(input, values);
     const result = await this.client.query<{ on_project: string; on_branch: string }>(
       `
         SELECT
@@ -199,6 +202,7 @@ export class PostgresObservationRepository {
         WHERE ($1::text IS NULL OR observations.project_id = $1)
           AND observations.team_id = $2
           AND observations.kind <> 'summary'
+          ${modeFilters}
           AND (
             $4::text[] IS NULL
             OR lower((observations.metadata->>'project') COLLATE "C") = ANY(
@@ -240,14 +244,7 @@ export class PostgresObservationRepository {
             )
           )
       `,
-      [
-        input.projectId,
-        input.teamId,
-        normalizePlatformSourceOrNull(input.platformSource),
-        input.folderProjects && input.folderProjects.length > 0 ? input.folderProjects : null,
-        input.excludeSubagents === true,
-        input.branch ?? null,
-      ]
+      values
     );
     const row = result.rows[0];
     return { onBranch: Number(row?.on_branch ?? 0), onProject: Number(row?.on_project ?? 0) };
@@ -273,6 +270,7 @@ export class PostgresObservationRepository {
   private async searchByWords(input: ObservationSearchInput, query: string | null): Promise<PostgresObservation[]> {
     const values = this.filterValues(input);
     values[2] = query;
+    const modeFilters = observationModeFilters(input, values);
     const result = await this.client.query<ObservationRow>(
       `
         SELECT observations.*,
@@ -286,6 +284,7 @@ export class PostgresObservationRepository {
         WHERE ($1::text IS NULL OR observations.project_id = $1)
           AND observations.team_id = $2
           AND ($8::boolean IS NULL OR (observations.kind = 'summary') = $8)
+          ${modeFilters}
           AND ($3::text IS NULL OR observations.content_search @@ websearch_to_tsquery('english', $3))
           AND ($9::timestamptz IS NULL OR observations.created_at >= $9::timestamptz)
           AND ($10::timestamptz IS NULL OR CASE WHEN $11::boolean
@@ -348,6 +347,7 @@ export class PostgresObservationRepository {
   private async searchByMeaning(input: ObservationSearchInput, queryEmbedding: number[]): Promise<PostgresObservation[]> {
     const values = this.filterValues(input);
     values.push(toVectorLiteral(queryEmbedding), 1 - MEANING_SEARCH_MIN_SIMILARITY);
+    const modeFilters = observationModeFilters(input, values);
     const result = await this.client.query<ObservationRow>(
       `
         SELECT observations.*,
@@ -363,6 +363,7 @@ export class PostgresObservationRepository {
         WHERE ($1::text IS NULL OR observations.project_id = $1)
           AND observations.team_id = $2
           AND ($8::boolean IS NULL OR (observations.kind = 'summary') = $8)
+          ${modeFilters}
           AND ($9::timestamptz IS NULL OR observations.created_at >= $9::timestamptz)
           AND ($10::timestamptz IS NULL OR CASE WHEN $11::boolean
             THEN observations.created_at < $10::timestamptz
@@ -422,6 +423,20 @@ export class PostgresObservationRepository {
   }
 }
 
+function observationModeFilters(input: ObservationSearchInput, values: unknown[]): string {
+  const clauses: string[] = [];
+  if (input.observationTypes != null) {
+    values.push(input.observationTypes);
+    clauses.push(`observations.kind = ANY($${values.length}::text[])`);
+  }
+  if (input.concepts != null) {
+    values.push(input.concepts);
+    clauses.push(`(jsonb_typeof(observations.metadata->'concepts') = 'array'
+      AND observations.metadata->'concepts' ?| $${values.length}::text[])`);
+  }
+  return clauses.length ? `AND (observations.kind = 'summary' OR (${clauses.join(' AND ')}))` : '';
+}
+
 export interface ObservationSearchInput {
   /** Null searches every project in teamId; callers must apply credential project limits first. */
   projectId: string | null;
@@ -429,6 +444,8 @@ export interface ObservationSearchInput {
   query?: string | null;
   limit?: number;
   platformSource?: string | null;
+  observationTypes?: string[] | null;
+  concepts?: string[] | null;
   folderProjects?: string[] | null;
   excludeSubagents?: boolean;
   summary?: boolean;
