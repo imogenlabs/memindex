@@ -218,7 +218,10 @@ export class ServerService {
       authMode: compatAuthMode,
     }));
 
-    server.registerRoutes(new ServerViewerRoutes());
+    server.registerRoutes(new ServerViewerRoutes({
+      pool: this.graph.postgres.pool,
+      authMode: this.graph.authMode === 'disabled' ? 'api-key' : this.graph.authMode,
+    }));
 
     server.finalizeRoutes();
 
