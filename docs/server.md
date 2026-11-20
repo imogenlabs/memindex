@@ -157,7 +157,7 @@ All settings are environment variables of the server process.
 | `MEMINDEX_POSTGRES_STATEMENT_TIMEOUT_MS` | 30000 |
 | `MEMINDEX_POSTGRES_SSL` | unset |
 
-A value that is not a positive number gives the default. `MEMINDEX_POSTGRES_SSL=require` turns TLS on without checking the server certificate. `disable` turns TLS off. `PGSSLMODE` has the same effect. `?sslmode=require` in the URL also turns TLS on. TLS is off in all other cases.
+A value that is not a positive number gives the default. For TLS, `disable` turns encryption off; `allow`, `prefer`, and `require` encrypt without checking the server certificate; `verify-ca` and `verify-full` require a trusted certificate. The driver uses TLS directly for `allow` and `prefer`, without a plaintext fallback. `MEMINDEX_POSTGRES_SSL` takes precedence over the URL's `sslmode`, which takes precedence over `PGSSLMODE`. With no mode set, TLS is off. Unknown modes produce a warning.
 
 ### 6.3 Queue
 

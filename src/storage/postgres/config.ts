@@ -54,23 +54,30 @@ function parsePositiveInt(value: string | undefined, fallback: number): number {
 }
 
 function parseSsl(connectionString: string, env: NodeJS.ProcessEnv): boolean | { rejectUnauthorized: boolean } {
-  if (env.MEMINDEX_POSTGRES_SSL === 'disable' || env.PGSSLMODE === 'disable') {
-    return false;
-  }
-  if (env.MEMINDEX_POSTGRES_SSL === 'require' || env.PGSSLMODE === 'require') {
-    return { rejectUnauthorized: false };
-  }
-
+  if (env.MEMINDEX_POSTGRES_SSL) return sslForMode(env.MEMINDEX_POSTGRES_SSL.trim().toLowerCase());
+  let urlMode: string | null;
   try {
-    const url = new URL(connectionString);
-    if (url.searchParams.get('sslmode') === 'require') {
-      return { rejectUnauthorized: false };
-    }
+    urlMode = new URL(connectionString).searchParams.get('sslmode');
   } catch (error) {
     const err = error instanceof Error ? error : new Error(String(error));
     logger.warn('DB', 'Failed to parse Postgres connection string for sslmode, defaulting SSL off', {}, err);
     return false;
   }
 
-  return false;
+  const mode = (urlMode ?? env.PGSSLMODE)?.trim().toLowerCase();
+  return mode ? sslForMode(mode) : false;
+}
+
+function sslForMode(mode: string): PostgresConfig['ssl'] {
+  switch (mode) {
+    case 'disable': return false;
+    case 'allow':
+    case 'prefer':
+    case 'require': return { rejectUnauthorized: false };
+    case 'verify-ca':
+    case 'verify-full': return { rejectUnauthorized: true };
+    default:
+      logger.warn('DB', `Unrecognized Postgres sslmode "${mode}"; valid modes are disable, allow, prefer, require, verify-ca, verify-full`);
+      return false;
+  }
 }
