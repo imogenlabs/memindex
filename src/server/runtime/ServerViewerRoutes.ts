@@ -7,6 +7,7 @@ import type { PostgresPool } from '../../storage/postgres/pool.js';
 import { requirePostgresPermission } from '../middleware/postgres-auth.js';
 import { getPackageRoot } from '../../shared/paths.js';
 import { logger } from '../../utils/logger.js';
+import { capListingPage, LISTING_OFFSET_CAP_MESSAGE, MAX_LISTING_OFFSET } from '../../shared/listing-offset-cap.js';
 
 const VIEWER_HTML_CANDIDATE_PATHS: readonly string[] = (() => {
   const packageRoot = getPackageRoot();
@@ -135,18 +136,18 @@ export class ServerViewerRoutes implements RouteHandler {
     app.get('/api/observations', read, this.handle(async (req, res, scope) => {
       const page = parsePage(req, res, FEED_PAGE_SIZE);
       if (!page) return;
-      res.json(toPage(await queryFeed(pool, scope, req, page, false), page.limit, toViewerObservation));
+      res.json(toFeedPage(await queryFeed(pool, scope, req, page, false), page, toViewerObservation));
     }));
     app.get('/api/summaries', read, this.handle(async (req, res, scope) => {
       const page = parsePage(req, res, FEED_PAGE_SIZE);
       if (!page) return;
-      res.json(toPage(await queryFeed(pool, scope, req, page, true), page.limit, toViewerSummary));
+      res.json(toFeedPage(await queryFeed(pool, scope, req, page, true), page, toViewerSummary));
     }));
     app.get('/api/sessions', read, this.handle(async (req, res, scope) => {
       const page = parsePage(req, res, SESSION_PAGE_SIZE);
       if (!page) return;
-      const { items, hasMore } = toPage(await querySessions(pool, scope, req, page), page.limit, toViewerSession);
-      res.json({ sessions: items, hasMore });
+      const { items, ...paging } = toFeedPage(await querySessions(pool, scope, req, page), page, toViewerSession);
+      res.json({ sessions: items, ...paging });
     }));
     app.get('/api/processing-status', read, this.handle(async (_req, res, scope) => {
       res.json(await fetchProcessingStatus(pool, scope));
@@ -189,7 +190,15 @@ function parsePage(req: Request, res: Response, defaultLimit: number): Page | nu
     res.status(400).json({ error: 'BadRequest', message: `limit must be an integer from 1 to ${MAX_PAGE_SIZE}` });
     return null;
   }
-  return { limit, offset: parseNonNegativeInt(req.query.offset) ?? 0 };
+  const offset = req.query.offset === undefined ? 0 : parseNonNegativeInt(req.query.offset);
+  if (offset === null || offset > MAX_LISTING_OFFSET) {
+    res.status(400).json({
+      error: 'BadRequest',
+      message: offset === null ? 'offset must be a non-negative integer' : LISTING_OFFSET_CAP_MESSAGE,
+    });
+    return null;
+  }
+  return { limit, offset };
 }
 
 function parseNonNegativeInt(value: unknown): number | null {
@@ -205,6 +214,10 @@ function queryString(req: Request, name: string): string | null {
 
 function toPage<Row, Item>(rows: Row[], limit: number, map: (row: Row) => Item) {
   return { items: rows.slice(0, limit).map(map), hasMore: rows.length > limit };
+}
+
+function toFeedPage<Row, Item>(rows: Row[], page: Page, map: (row: Row) => Item) {
+  return capListingPage(toPage(rows, page.limit, map), page.offset, page.limit);
 }
 
 function scopeClause(scope: ViewerScope, params: SqlParams, alias: string): string {
