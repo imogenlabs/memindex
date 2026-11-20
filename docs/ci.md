@@ -11,7 +11,7 @@
 
 ## 1. Purpose and scope
 
-This document lists the jobs that `.github/workflows/ci.yml` runs and the rule for the test-count floors. It does not describe the release workflow.
+This document lists the jobs that `.github/workflows/ci.yml` runs and the rule for the test-count floors. It does not describe the release workflow. The separate [daily upstream watch](upstream-watch.md) checks upstream fixes and records findings in GitHub issues.
 
 ## 2. Terms used in this document
 

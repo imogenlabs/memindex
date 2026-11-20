@@ -1,0 +1,114 @@
+# Daily upstream watch
+
+The upstream watch checks new fixes, security fixes, and performance changes
+against MemIndex and opens GitHub issues for changes that may still apply.
+Features appear in the report without opening issues.
+
+The comparison includes the local worker and the server in this repository,
+including `src/server` and `src/storage/postgres`. The server no longer has a
+separate source repository to check.
+
+## Schedule and setup
+
+`.github/workflows/upstream-watch.yml` is scheduled daily at 11:43 UTC on a
+self-hosted Linux runner and can also be started from the Actions page. It
+fetches upstream itself and compares it with this repository's `origin/main`.
+
+The workflow uses the repository's `GITHUB_TOKEN` to read and write issues. It
+needs `contents: read` and `issues: write`; no separate issue-tracker secret is
+required. Set the optional `UPSTREAM_WATCH_NOTIFY` repository variable to a
+GitHub login to mention that person when an applicable security fix is
+reported. The workflow passes this value to the script as `WATCH_NOTIFY`.
+
+Scheduled workflows run from the default branch. The daily watch starts after
+the workflow is merged there and GitHub Actions is enabled. Check its run
+history to confirm the first scheduled run completed.
+
+## What the report means
+
+Each report lists the commit, title, kind, result, and changed paths. Fixes are
+grouped by area when published. Security fixes get their own issue with the
+`security` and `priority: high` labels and a one-line alert.
+
+| Result | Meaning |
+|---|---|
+| applies | A matching subsystem exists, or a runtime change remains uncertain. Review and port it if needed. |
+| already present | Every complete changed file, after name translation, equals the compared source and Git file mode. Deletions remain open for review because a missing path could have moved. |
+| does not apply | No matching path or directory exists, and the commit changes no runtime paths. |
+
+The watch translates upstream package and environment-variable names before
+comparing source. Its static evidence is a review aid, not proof of equivalent
+behavior. Changes under `src`, `plugin`, `integrations`, `scripts`, or `.github`
+remain `applies` when their counterpart is uncertain, including when no file of
+the same name exists. This favors extra review over silently missing a fix.
+
+The scan writes these files to the selected output directory:
+
+| File | Contents |
+|---|---|
+| `report.md` | The report as a Markdown table. |
+| `report.json` | The same findings in machine-readable form. |
+| `next-state.json` | The proposed checkpoint after delivery. |
+
+The `state` command writes `state.json`, which `scan --state` uses as its
+baseline. Operational errors write `failure.md` when an output directory was
+provided. Successful publication writes `delivered.json` after saving the
+checkpoint. The workflow retains scan reports as artifacts for 90 days and
+adds the Markdown report to the run summary.
+
+## Checkpoints and failures
+
+A dedicated GitHub issue stores the last checked upstream commit. The first
+scheduled run starts at `v13.37.0`. Later runs check every commit after the
+checkpoint through the fetched upstream head, including commits that are only
+listed as features.
+
+The publisher updates the checkpoint only after every applicable finding has
+been delivered. Commit markers make issue updates safe to retry after partial
+delivery. Workflow concurrency prevents two runs from updating the checkpoint
+at once.
+
+A security finding makes the scan exit with status `2` after writing its
+report. Daily runs still publish the finding and then fail visibly. A scan or
+publishing error exits with status `1`, also fails the run, and
+is reported in a GitHub issue when the token still permits issue writes. If the
+token itself is broken, the failed Actions run and its logs are the failure
+signal; no script can post an issue with rejected credentials.
+
+Do not edit the checkpoint to get past a failed run. Fix the reported cause and
+rerun the job. The saved checkpoint prevents an undelivered window from being
+skipped.
+
+## Replay a window
+
+Use a complete upstream clone and a MemIndex checkout with an up-to-date
+`origin/main`. A scan reads both repositories and writes only the output
+directory; it does not publish issues or change the saved checkpoint.
+
+```sh
+node scripts/upstream-watch.cjs scan \
+  --upstream /path/to/upstream \
+  --target /path/to/memindex \
+  --target-ref origin/main \
+  --from v13.37.0 \
+  --to HEAD \
+  --paths src/server,src/storage/postgres \
+  --out /tmp/upstream-watch-report
+```
+
+Omit `--paths` for the full comparison used by the daily job. Review
+`report.md` even when the command exits nonzero: applicable security fixes
+deliberately return a failure status. A missing clone, invalid revision, or
+unreadable source must also return a clear failure instead of an empty success.
+
+For a manual workflow replay, provide `from`, `paths`, or both. These runs
+retain reports without publishing findings or advancing the daily checkpoint.
+If only `paths` is supplied, the baseline is `v13.37.0`. A manual run with both
+inputs empty performs the normal daily scan and publication.
+
+## Jira
+
+This watch publishes to GitHub issues. It does not create or update Jira
+stories. A Jira adapter would need a Jira URL, account, API-token secret, and
+configured routing from report areas to stories. No Jira credentials are
+included or assumed.
