@@ -191,8 +191,61 @@ export function waitForHealth(port: number, timeoutMs: number = 30000): Promise<
   return pollEndpointUntilOk(port, '/api/health', timeoutMs, 'Service not ready yet, will retry');
 }
 
-export function waitForReadiness(port: number, timeoutMs: number = 30000): Promise<boolean> {
-  return pollEndpointUntilOk(port, '/api/readiness', timeoutMs, 'Worker not ready yet, will retry');
+export interface ReadinessWaitOptions {
+  waitWhileInitializing?: boolean;
+  onProgress?: (message: string) => void;
+  isWorkerAlive?: () => boolean;
+  pollIntervalMs?: number;
+}
+
+export class WorkerInitializationError extends Error {}
+
+export async function waitForReadiness(
+  port: number,
+  timeoutMs: number = 30000,
+  options: ReadinessWaitOptions = {},
+): Promise<boolean> {
+  // Hook callers keep their bounded wait. Interactive lifecycle commands can
+  // wait through a large snapshot or migration without calling it a failure.
+  if (!options.waitWhileInitializing) {
+    return pollEndpointUntilOk(port, '/api/readiness', timeoutMs, 'Worker not ready yet, will retry');
+  }
+  let deadline = Date.now() + timeoutMs;
+  let progressShown = false;
+  const showProgress = () => {
+    if (progressShown) return;
+    progressShown = true;
+    (options.onProgress ?? console.error)('Preparing your memory...');
+  };
+  while (Date.now() < deadline || options.isWorkerAlive?.()) {
+    try {
+      // Synchronous database work can temporarily block even the health route.
+      const probeBudget = options.isWorkerAlive?.()
+        ? HEALTH_PROBE_TIMEOUT_MS
+        : Math.min(HEALTH_PROBE_TIMEOUT_MS, Math.max(1, deadline - Date.now()));
+      const result = await httpRequestToWorker(port, '/api/readiness', 'GET', probeBudget);
+      if (result.ok) return true;
+      let state: { status?: string; message?: string; reason?: string } = {};
+      try { state = JSON.parse(result.body); } catch { }
+      if (state?.status === 'failed') {
+        throw new WorkerInitializationError(state.message || state.reason || 'The worker failed to start.');
+      }
+      if (result.statusCode === 503 && state?.status === 'initializing') {
+        deadline = Date.now() + timeoutMs;
+        showProgress();
+      }
+    } catch (error) {
+      if (error instanceof WorkerInitializationError) throw error;
+      logger.debug('SYSTEM', 'Worker not ready yet, will retry', {}, error as Error);
+    }
+    if (options.isWorkerAlive?.()) {
+      deadline = Date.now() + timeoutMs;
+      showProgress();
+    }
+    const delay = Math.min(options.pollIntervalMs ?? 500, deadline - Date.now());
+    if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));
+  }
+  return false;
 }
 
 export async function waitForPortFree(port: number, timeoutMs: number = 10000): Promise<boolean> {

@@ -1272,8 +1272,8 @@ export class WorkerService implements WorkerRef {
   }
 }
 
-export async function ensureWorkerStarted(port: number): Promise<WorkerStartResult> {
-  return ensureWorkerStartedShared(port, resolveWorkerScriptPath() ?? __filename);
+export async function ensureWorkerStarted(port: number, waitWhileInitializing = false): Promise<WorkerStartResult> {
+  return ensureWorkerStartedShared(port, resolveWorkerScriptPath() ?? __filename, { waitWhileInitializing });
 }
 
 export type ParsedWorkerCommand = {
@@ -1482,7 +1482,7 @@ async function main() {
       if (resolveRuntimeContext().runtime === 'server') {
         exitWithStatus('ready');
       }
-      const result = await ensureWorkerStarted(port);
+      const result = await ensureWorkerStarted(port, process.argv.includes('--wait-for-ready'));
       if (result === 'dead') {
         const bootFailure = getLastWorkerBootFailure();
         exitWithStatus(

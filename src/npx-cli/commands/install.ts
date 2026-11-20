@@ -53,7 +53,6 @@ function getSetting<K extends keyof SettingsDefaults>(key: K): SettingsDefaults[
   return SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH)[key];
 }
 
-const NON_INTERACTIVE_READY_WAIT_MS = 45_000;
 const isInteractive = process.stdin.isTTY === true && !wantsNoPrompts(process.argv);
 
 const TREE_SITTER_INSTALL_BUDGET_MS = 2 * 60 * 1000;
@@ -1546,7 +1545,7 @@ export async function startInstalledWorker(
   const script = (deps.resolveScript ?? resolveWorkerScript)();
   if (!script) throw new Error('Worker not installed. Run npx memindex install.');
   await requireWorkerStopped(port, 'provider-cutover', summary, deps);
-  return (deps.startWorker ?? ensureWorkerStarted)(port, script.scriptPath);
+  return (deps.startWorker ?? ensureWorkerStarted)(port, script.scriptPath, { waitWhileInitializing: true });
 }
 
 function holdsKey(value: unknown): boolean {
@@ -2005,44 +2004,10 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
   const workerUrlHost = formatHostForUrl(workerHost);
   const workerPort = getSetting('MEMINDEX_WORKER_PORT');
 
-  let actualPort: number | string = workerPort;
-  let workerReady = false;
+  const actualPort = workerPort;
+  const finalWorkerState = workerStartResult as WorkerStartResult;
+  const workerReady = finalWorkerState === 'ready';
   if (!autoStartSkipped) {
-    const healthSpinner = isInteractive ? p.spinner() : null;
-    healthSpinner?.start(`Verifying worker on port ${workerPort}…`);
-    const healthDeadline = Date.now() + (isInteractive ? 0 : NON_INTERACTIVE_READY_WAIT_MS);
-    try {
-      for (;;) {
-        try {
-          const healthResponse = await fetch(`http://${workerUrlHost}:${workerPort}/api/health`, {
-            signal: AbortSignal.timeout(3000),
-          });
-          if (healthResponse.ok) {
-            workerReady = true;
-            try {
-              const body = await healthResponse.json() as { port?: number | string };
-              if (body && (typeof body.port === 'number' || typeof body.port === 'string')) {
-                actualPort = body.port;
-              }
-            } catch {
-            }
-            break;
-          }
-        } catch (error: unknown) {
-          if (Date.now() >= healthDeadline) throw error;
-        }
-        if (Date.now() >= healthDeadline) break;
-        await new Promise((resolve) => setTimeout(resolve, 1000));
-      }
-      healthSpinner?.stop(
-        workerReady
-          ? `Worker ready at http://localhost:${actualPort}`
-          : `Worker reachable but not ready on port ${workerPort}`,
-      );
-    } catch {
-      healthSpinner?.stop(`Worker not yet responding on port ${workerPort} (still starting)`);
-    }
-
     // Cloud-sync settings were present when the worker booted, so
     // one cheap read of /api/sync/status confirms sync is really configured.
     // Purely informational and fail-soft — a warming worker legitimately
@@ -2067,20 +2032,19 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
     }
   }
 
-  const finalWorkerState = workerStartResult as WorkerStartResult;
-  const workerAlive = finalWorkerState !== 'dead' || workerReady;
+  const workerAlive = finalWorkerState !== 'dead';
   const runtimeLabel = selectedRuntime === 'server' ? 'Server' : 'Worker';
   const runtimeStartCommand = selectedRuntime === 'server' ? 'npx memindex server start' : 'npx memindex start';
   if (selectedRuntime === 'worker') getOrCreateWorkerSecret();
   const workerBaseUrl = `http://${workerUrlHost}:${actualPort}`;
   const workerHeadline = autoStartSkipped
     ? `${styleText('yellow', '!')} ${runtimeLabel} autostart skipped — start it manually with ${styleText('bold', runtimeStartCommand)}`
-    : workerReady || finalWorkerState === 'ready'
+    : workerReady
       ? `${styleText('green', '✓')} ${runtimeLabel} running`
-      : `${styleText('yellow', '⏳')} ${runtimeLabel} starting — give it ~30s, then refresh`;
+      : `${styleText('yellow', '⏳')} ${runtimeLabel} starting — preparing your memory`;
   const nextStepsHeadline = autoStartSkipped || workerAlive
     ? workerHeadline
-    : `${styleText('yellow', '!')} Worker not yet ready on port ${styleText('cyan', String(workerPort))} -- still starting up; check ${styleText('bold', 'memindex status')} later, or start manually: ${styleText('bold', 'npx memindex start')}`;
+    : `${styleText('yellow', '!')} Worker did not start. Run ${styleText('bold', 'npx memindex doctor')} to see why.`;
   const openViewerCommand = styleText('bold', 'npx memindex viewer');
   const firstSuccessOpener = autoStartSkipped
     ? `once the worker is running, run ${openViewerCommand}`
@@ -2114,7 +2078,7 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
     console.log('\n  Next Steps');
     nextSteps.forEach(l => console.log(`  ${l}`));
     console.log(`\n  View memory: ${workerBaseUrl}  (open it signed in: npx memindex viewer)\n`);
-    const workerMissing = !autoStartSkipped && !workerReady;
+    const workerMissing = !autoStartSkipped && !workerAlive;
     if (workerMissing) {
       for (const line of workerNotReadyMessage(runtimeStartCommand)) console.error(`  ${line}`);
       process.exitCode = 1;
