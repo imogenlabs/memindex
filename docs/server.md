@@ -157,7 +157,7 @@ All settings are environment variables of the server process.
 | `MEMINDEX_POSTGRES_STATEMENT_TIMEOUT_MS` | 30000 |
 | `MEMINDEX_POSTGRES_SSL` | unset |
 
-A value that is not a positive number gives the default. For TLS, `disable` turns encryption off; `allow`, `prefer`, and `require` encrypt without checking the server certificate; `verify-ca` and `verify-full` require a trusted certificate. The driver uses TLS directly for `allow` and `prefer`, without a plaintext fallback. `MEMINDEX_POSTGRES_SSL` takes precedence over the URL's `sslmode`, which takes precedence over `PGSSLMODE`. With no mode set, TLS is off. Unknown modes produce a warning.
+A value that is not a positive number gives the default. For TLS, `disable` turns encryption off; `allow`, `prefer`, and `require` encrypt without checking the server certificate; `verify-ca` and `verify-full` require a trusted certificate. The driver uses TLS directly for `allow` and `prefer`, without a plaintext fallback. `MEMINDEX_POSTGRES_SSL` takes precedence over the URL's `sslmode`, which takes precedence over `PGSSLMODE`. The selected policy is also normalized in the URL so the driver cannot replace it when reading certificate options; certificate paths are preserved. `verify-ca` checks the hostname too, like `verify-full`. With no mode or other URL TLS options set, TLS stays off and the URL is unchanged. Unknown modes produce a warning and leave URL TLS options to the driver.
 
 ### 6.3 Queue
 

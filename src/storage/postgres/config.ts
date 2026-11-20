@@ -33,9 +33,10 @@ export function parsePostgresConfig(options: ParsePostgresConfigOptions = {}): P
     return null;
   }
 
-  const ssl = parseSsl(connectionString, env);
+  const sslMode = parseSslMode(connectionString, env);
+  const ssl = sslMode ? sslForMode(sslMode) : false;
   return {
-    connectionString: env.MEMINDEX_POSTGRES_SSL && isRecognizedSslMode(env.MEMINDEX_POSTGRES_SSL)
+    connectionString: sslMode && isRecognizedSslMode(sslMode)
       ? connectionStringWithSslOverride(connectionString, ssl)
       : connectionString,
     max: parsePositiveInt(env.MEMINDEX_POSTGRES_POOL_MAX, DEFAULT_POOL_MAX),
@@ -78,19 +79,26 @@ function parsePositiveInt(value: string | undefined, fallback: number): number {
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback;
 }
 
-function parseSsl(connectionString: string, env: NodeJS.ProcessEnv): boolean | { rejectUnauthorized: boolean } {
-  if (env.MEMINDEX_POSTGRES_SSL) return sslForMode(env.MEMINDEX_POSTGRES_SSL.trim().toLowerCase());
+function parseSslMode(connectionString: string, env: NodeJS.ProcessEnv): string | undefined {
+  if (env.MEMINDEX_POSTGRES_SSL) return env.MEMINDEX_POSTGRES_SSL.trim().toLowerCase();
+  if (connectionString.startsWith('/')) return env.PGSSLMODE?.trim().toLowerCase();
   let urlMode: string | null;
   try {
-    urlMode = new URL(connectionString).searchParams.get('sslmode');
+    let url: URL;
+    try {
+      url = new URL(connectionString, 'postgres://base');
+    } catch {
+      // Match pg's support for a user with an empty (socket) authority.
+      url = new URL(connectionString.replace('@/', '@___DUMMY___/'), 'postgres://base');
+    }
+    urlMode = url.searchParams.get('sslmode');
   } catch (error) {
     const err = error instanceof Error ? error : new Error(String(error));
     logger.warn('DB', 'Failed to parse Postgres connection string for sslmode, defaulting SSL off', {}, err);
-    return false;
+    return undefined;
   }
 
-  const mode = (urlMode ?? env.PGSSLMODE)?.trim().toLowerCase();
-  return mode ? sslForMode(mode) : false;
+  return (urlMode ?? env.PGSSLMODE)?.trim().toLowerCase();
 }
 
 function sslForMode(mode: string): PostgresConfig['ssl'] {
