@@ -3,12 +3,15 @@ import { z } from 'zod';
 import type { RouteHandler } from '../../services/server/Server.js';
 import type { PostgresPool } from '../../storage/postgres/pool.js';
 import { PostgresServerSessionsRepository } from '../../storage/postgres/server-sessions.js';
+import { PostgresAgentEventsRepository } from '../../storage/postgres/agent-events.js';
+import { deterministicKey } from '../../storage/postgres/utils.js';
 import { logger } from '../../utils/logger.js';
 import { requirePostgresPermission } from '../middleware/postgres-auth.js';
 import { serverUsageGuards } from '../middleware/usage-guards.js';
 import { EndSessionService } from '../services/EndSessionService.js';
 import { resolveServerSession } from './SessionsObservationsAdapter.js';
 import { DEFAULT_PLATFORM_SOURCE, normalizePlatformSource } from '../../shared/platform-source.js';
+import { stripMemoryTags } from '../../utils/tag-stripping.js';
 
 const summarizeSchema = z.object({
   contentSessionId: z.string().min(1),
@@ -91,6 +94,25 @@ export class SessionsSummarizeAdapter implements RouteHandler {
       agentId: null,
       agentType: null,
     });
+
+    // Preserve the final answer as summary evidence before queuing the end.
+    // Replayed stops reuse this event and never enqueue a separate generation.
+    const lastAssistantMessage = stripMemoryTags(data.last_assistant_message ?? '');
+    if (lastAssistantMessage.trim()) {
+      await new PostgresAgentEventsRepository(this.options.pool).create({
+        projectId,
+        teamId,
+        serverSessionId: session.id,
+        contentSessionId: data.contentSessionId,
+        sourceAdapter: 'claude-code-compat',
+        sourceEventId: `summary-answer:${deterministicKey([session.id, lastAssistantMessage])}`,
+        eventType: 'assistant_message',
+        platformSource,
+        payload: { last_assistant_message: lastAssistantMessage, platformSource },
+        metadata: { compat: 'sessions/summarize' },
+        occurredAt: new Date(),
+      });
+    }
 
     const result = await this.options.endSession.end({
       sessionId: session.id,
