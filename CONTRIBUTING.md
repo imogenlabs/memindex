@@ -90,11 +90,13 @@ bun test tests
 ```
 
 Run Bun tests from the repository root so `bunfig.toml` loads
-`tests/preload.ts` before application modules. The preload gives each run a
-temporary Claude config directory and clears inherited `CLAUDE_PLUGIN_ROOT`
-and `PLUGIN_ROOT` overrides. Installer fixtures can set their own roots after
-that; tests of installed-folder resolution should pass an owned config directory
-to a child process before importing modules that cache paths.
+`tests/preload.ts` before application modules. The preload isolates memory data
+and guards filesystem operations while preserving discovery environment variables.
+Installer suites that use fallback plugin discovery call `isolateInstallerDiscovery`
+from `tests/installer-discovery-fixture.ts` to scope a temporary Claude config,
+plugin-root overrides, and cached marketplace paths to their suite. Tests of
+installed-folder resolution should pass an owned config directory to a child
+process before importing modules that cache paths.
 
 ## Repository map
 

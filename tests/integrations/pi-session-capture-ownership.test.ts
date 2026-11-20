@@ -1,4 +1,5 @@
 import { answeringWorkerChallenge } from '../helpers/worker-identity.js';
+import { forgetVerifiedWorker } from '../../src/shared/worker-auth.js';
 import { afterEach, beforeEach, expect, it } from 'bun:test';
 import extension, { type PiExtensionAPI } from '../../src/integrations/pi-extension/index.js';
 
@@ -23,7 +24,10 @@ beforeEach(() => {
   }) as typeof fetch;
   extension({ on: (name, handler) => handlers.set(name, handler), registerTool: () => {} } as PiExtensionAPI);
 });
-afterEach(() => { globalThis.fetch = originalFetch; });
+afterEach(() => {
+  globalThis.fetch = originalFetch;
+  forgetVerifiedWorker();
+});
 
 async function begin(id: string) {
   const user = { role: 'user', content: 'Inspect ' + id, timestamp: 100 };

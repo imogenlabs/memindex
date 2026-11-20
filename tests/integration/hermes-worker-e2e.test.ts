@@ -8,6 +8,9 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { getProjectContext } from '../../src/utils/project-name.js';
+import { isolateInstallerDiscovery } from '../installer-discovery-fixture.js';
+
+isolateInstallerDiscovery();
 
 const REPO = join(import.meta.dir, '..', '..');
 const WORKER_SERVICE = join(REPO, 'src', 'services', 'worker-service.ts');

@@ -8,9 +8,11 @@ import { removeTree } from '../../src/shared/safe-remove.js';
 const repo = join(import.meta.dir, '../..');
 const installerTests = [
   'tests/hermes-installer.test.ts',
+  'tests/omp-hook.test.ts',
   'tests/integration/copilot-cli-hooks-installer.test.ts',
   'tests/integration/grok-hooks-installer.test.ts',
   'tests/integration/harness-installers.test.ts',
+  'tests/integration/hermes-worker-e2e.test.ts',
   'tests/integration/hook-bundle-upgrade.test.ts',
   'tests/integration/installer-bom-configs.test.ts',
   'tests/integration/installer-bun-paths.test.ts',
@@ -27,6 +29,49 @@ const installerTests = [
 ];
 
 describe('installer test isolation', () => {
+  it.each([false, true])('preserves the discovery environment for ordinary suites (configured: %s)', configured => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'memindex-discovery-env-')));
+    try {
+      const keys = ['CLAUDE_CONFIG_DIR', 'CLAUDE_PLUGIN_ROOT', 'PLUGIN_ROOT'];
+      const env = { ...process.env };
+      for (const key of keys) {
+        if (configured) env[key] = join(root, key);
+        else delete env[key];
+      }
+      const probe = join(root, 'ordinary.test.ts');
+      writeFileSync(probe, `
+        import { describe, expect, test } from 'bun:test';
+        import { isolateInstallerDiscovery } from ${JSON.stringify(join(repo, 'tests/installer-discovery-fixture.ts'))};
+        import * as paths from ${JSON.stringify(join(repo, 'src/shared/paths.ts'))};
+        const originalPaths = { ...paths };
+        describe('scoped installer discovery', () => {
+          isolateInstallerDiscovery();
+          test('owns its discovery folders', () => {
+            expect(process.env.CLAUDE_CONFIG_DIR).toBe(paths.CLAUDE_CONFIG_DIR);
+            expect(process.env.CLAUDE_CONFIG_DIR).not.toBe(originalPaths.CLAUDE_CONFIG_DIR);
+            expect(paths.MARKETPLACE_ROOT).toStartWith(process.env.CLAUDE_CONFIG_DIR);
+            expect(process.env.CLAUDE_PLUGIN_ROOT).toBeUndefined();
+            expect(process.env.PLUGIN_ROOT).toBeUndefined();
+          });
+        });
+        test('keeps the inherited discovery environment', () => {
+          const expected = ${JSON.stringify(keys.map(key => [key, env[key] ?? null]))};
+          for (const [key, value] of expected) expect(process.env[key] ?? null).toBe(value);
+          expect(paths.CLAUDE_CONFIG_DIR).toBe(originalPaths.CLAUDE_CONFIG_DIR);
+          expect(paths.MARKETPLACE_ROOT).toBe(originalPaths.MARKETPLACE_ROOT);
+        });
+      `);
+      const child = spawnSync(process.execPath, ['test', probe], {
+        cwd: repo, env, encoding: 'utf8', timeout: 10_000,
+      });
+      expect(child.error).toBeUndefined();
+      expect(child.status, child.stdout + child.stderr).toBe(0);
+      expect(child.stderr).toContain('0 fail');
+    } finally {
+      removeTree(root, tmpdir());
+    }
+  });
+
   it.each(['home', 'configured'] as const)('ignores an installed plugin in the parent %s folder', location => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'memindex-installer-isolation-')));
     try {
@@ -76,14 +121,15 @@ describe('installer test isolation', () => {
       };
       if (location === 'home') delete env.CLAUDE_CONFIG_DIR;
       else env.CLAUDE_CONFIG_DIR = claude;
+      // Cover Hermes' 150s setup, 150s test, and 30s shutdown plus the other fixtures.
       const child = spawnSync(process.execPath, [
         'test', '--preload', guard, ...installerTests, '--timeout', '30000',
-      ], { cwd: repo, env, encoding: 'utf8', timeout: 25_000 });
+      ], { cwd: repo, env, encoding: 'utf8', timeout: 360_000 });
       expect(child.error).toBeUndefined();
       expect(child.status, child.stdout + child.stderr).toBe(0);
       expect(child.stderr).toContain('0 fail');
     } finally {
       removeTree(root, tmpdir());
     }
-  });
+  }, 370_000);
 });

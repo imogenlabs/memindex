@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { homedir, tmpdir } from 'os';
 import { join } from 'path';
 import { removeTree } from '../src/shared/safe-remove.js';
+import { isolateInstallerDiscovery } from './installer-discovery-fixture.js';
 import {
   findHermesPluginSource,
   hermesHome,
@@ -17,6 +18,8 @@ import {
   restoreMemoryProvider,
   selectMemoryProvider,
 } from '../src/services/integrations/hermes-config-yaml.js';
+
+isolateInstallerDiscovery();
 
 const parseYaml = (text: string) => (Bun as unknown as { YAML: { parse(text: string): any } }).YAML.parse(text);
 

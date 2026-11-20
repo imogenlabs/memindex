@@ -186,6 +186,7 @@ afterAll(() => {
   mock.module('../../src/utils/project-filter.js', () => realProjectFilterSnapshot);
   mock.module('../../src/services/smart-file-read/tree-sitter-bin-path.js', () => realTreeSitterBinPathSnapshot);
   mock.module('../../src/services/smart-file-read/workspace-path.js', () => realWorkspacePathSnapshot);
+  realWorkerUtilsSnapshot.clearPortCache();
 });
 
 describe('fileContextHandler — #2094 (no Read mutation)', () => {
