@@ -112,14 +112,86 @@ describe('ServerV1PostgresRoutes Phase 6 session endpoints', () => {
     mock.restore();
   });
 
-  function authedFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  function authedFetch(path: string, init: RequestInit = {}, key = apiKeyRaw): Promise<Response> {
     return fetch(`http://127.0.0.1:${port}${path}`, {
       ...init,
       headers: {
         ...(init.headers ?? {}),
-        Authorization: `Bearer ${apiKeyRaw}`,
+        Authorization: `Bearer ${key}`,
         'Content-Type': 'application/json',
       },
+    });
+  }
+
+  async function captureKey(scopes: string[]): Promise<string> {
+    const key = newApiKey();
+    await storage.auth.createApiKey({ keyHash: key.hash, teamId, projectId, actorId: 'test', scopes });
+    return key.raw;
+  }
+
+  it('returns identifiers without stored session metadata to a write-only caller', async () => {
+    const session = await storage.sessions.create({ projectId, teamId, externalSessionId: 'private-session',
+      platformSource: 'cursor', metadata: { prompt: 'Saved private planning details' } });
+    const key = await captureKey(['memories:write']);
+    expect((await authedFetch(`/v1/sessions/${session.id}`, {}, key)).status).toBe(403);
+    const replay = await authedFetch('/v1/sessions/start', { method: 'POST', body: JSON.stringify({
+      projectId, externalSessionId: 'private-session', platformSource: 'cursor',
+    }) }, key);
+    expect(replay.status).toBe(200);
+    expect((await replay.json()).session).toMatchObject({ id: session.id, projectId, teamId, platformSource: 'cursor' });
+    // A replay and both initial/repeated end calls must not grant recall permission.
+    const replayAgain = await authedFetch('/v1/sessions/start', { method: 'POST', body: JSON.stringify({
+      projectId, externalSessionId: 'private-session', platformSource: 'cursor',
+    }) }, key);
+    expect((await replayAgain.json()).session.metadata).toBeUndefined();
+    for (let n = 0; n < 2; n++) {
+      const ended = await authedFetch(`/v1/sessions/${session.id}/end`, { method: 'POST' }, key);
+      expect(ended.status).toBe(200);
+      const receipt = (await ended.json()).session;
+      expect(receipt.id).toBe(session.id);
+      expect(receipt.endedAtEpoch).not.toBeNull();
+      expect(receipt.metadata).toBeUndefined();
+    }
+    const owner = await authedFetch(`/v1/sessions/${session.id}`);
+    expect((await owner.json()).session.metadata).toEqual(session.metadata);
+  });
+
+  for (const batch of [false, true]) for (const wait of [false, true]) {
+    it(`keeps stored content out of write-only ${batch ? 'batch' : 'single'} event receipts with wait=${wait}`, async () => {
+      const body = { projectId, sourceType: 'api', eventType: 'tool_use', platformSource: 'cursor',
+        payload: { result: 'saved event content' }, occurredAtEpoch: 1700000000000 };
+      const original = await storage.agentEvents.create({ projectId, teamId, sourceAdapter: 'api', eventType: 'tool_use',
+        platformSource: 'cursor', payload: body.payload, occurredAt: new Date(body.occurredAtEpoch),
+        metadata: { note: 'Saved metadata from another writer' } });
+      const key = await captureKey(['memories:write']);
+      const response = await authedFetch(`/v1/events${batch ? '/batch' : ''}${wait ? '?generate=false&wait=true' : ''}`, {
+        method: 'POST', body: JSON.stringify(batch ? [body] : body),
+      }, key);
+      expect(response.status).toBe(201);
+      const result = await response.json();
+      const receipt = batch ? result.events[0] : result;
+      expect(receipt.event.id).toBe(original.id);
+      expect(receipt.event.payload).toBeUndefined();
+      expect(receipt.event.metadata).toBeUndefined();
+      expect(receipt.event).toMatchObject({ projectId, teamId, platformSource: 'cursor' });
+      const owner = await authedFetch(`/v1/events/${original.id}`);
+      expect((await owner.json()).event.metadata).toEqual(original.metadata);
+    });
+  }
+
+  for (const scopes of [['memories:read', 'memories:write'], ['*']]) {
+    it(`keeps full capture receipts for ${scopes.join(',')}`, async () => {
+      const key = await captureKey(scopes);
+      const started = await authedFetch('/v1/sessions/start', { method: 'POST', body: JSON.stringify({
+        projectId, externalSessionId: 'full-receipt', metadata: { prompt: 'Readable planning' },
+      }) }, key);
+      const session = (await started.json()).session;
+      expect(session.metadata).toEqual({ prompt: 'Readable planning' });
+      const event = await authedFetch('/v1/events?generate=false', { method: 'POST', body: JSON.stringify({
+        projectId, serverSessionId: session.id, sourceType: 'api', eventType: 'tool_use',
+        occurredAtEpoch: Date.now(), payload: { output: 'Readable event' },
+      }) }, key);
+      expect((await event.json()).event.payload).toEqual({ output: 'Readable event' });
     });
   }
 

@@ -32,7 +32,7 @@ import { meterRequests } from '../../middleware/usage-metering.js';
 import { PostgresUsageRepository } from '../../../storage/postgres/usage.js';
 import type { GenerationLedger, GenerationStatus } from '../../generation/ledger.js';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { PostgresServerSessionsRepository } from '../../../storage/postgres/server-sessions.js';
+import { PostgresServerSessionsRepository, type PostgresServerSession } from '../../../storage/postgres/server-sessions.js';
 import { IngestEventsService, type EnqueueOutcome } from '../../services/IngestEventsService.js';
 import { EndSessionService } from '../../services/EndSessionService.js';
 import { ReindexObservationService } from '../../services/ReindexObservationService.js';
@@ -366,7 +366,7 @@ export class ServerV1PostgresRoutes implements RouteHandler {
           waitTimedOut = result.timedOut;
         }
         res.status(201).json({
-          event: serializeEvent(event),
+          event: serializeEvent(event, canReadMemories(req)),
           generationJob: resolved ? serializeJobStatusResponse(resolved, enqueueState) : null,
           ...(waitTimedOut ? { waitTimedOut: true } : {}),
         });
@@ -374,7 +374,7 @@ export class ServerV1PostgresRoutes implements RouteHandler {
       }
 
       res.status(201).json({
-        event: serializeEvent(event),
+        event: serializeEvent(event, canReadMemories(req)),
         ...(outbox
           ? { generationJob: serializeGenerationJob(outbox, enqueueState) }
           : {}),
@@ -459,7 +459,7 @@ export class ServerV1PostgresRoutes implements RouteHandler {
         const anyTimedOut = resolved.some(r => r.timedOut);
         res.status(201).json({
           events: resolved.map(({ event, outbox, timedOut }, index) => ({
-            event: serializeEvent(event),
+            event: serializeEvent(event, canReadMemories(req)),
             generationJob: outbox
               ? serializeJobStatusResponse(outbox, enqueueResults[index]!)
               : null,
@@ -472,7 +472,7 @@ export class ServerV1PostgresRoutes implements RouteHandler {
 
       res.status(201).json({
         events: inserted.map(({ event, outbox }, index) => ({
-          event: serializeEvent(event),
+          event: serializeEvent(event, canReadMemories(req)),
           ...(outbox
             ? { generationJob: serializeGenerationJob(outbox, enqueueResults[index]!) }
             : {}),
@@ -783,7 +783,7 @@ export class ServerV1PostgresRoutes implements RouteHandler {
               allowProjectRouting: !routeByName && !req.authContext?.projectId,
             });
             if (existing) {
-              res.status(200).json({ session: serializeSession(existing) });
+              res.status(200).json({ session: serializeSessionWriteReceipt(req, existing) });
               return;
             }
           }
@@ -812,14 +812,14 @@ export class ServerV1PostgresRoutes implements RouteHandler {
                 platformSource,
               });
               if (racedRow) {
-                res.status(200).json({ session: serializeSession(racedRow) });
+                res.status(200).json({ session: serializeSessionWriteReceipt(req, racedRow) });
                 return;
               }
             }
             throw error;
           }
           await this.auditWrite(req, 'session.write', session.id, session.projectId);
-          res.status(201).json({ session: serializeSession(session) });
+          res.status(201).json({ session: serializeSessionWriteReceipt(req, session) });
         } catch (error) {
           this.handleDbError(error, res, 'session.write');
         }
@@ -887,7 +887,7 @@ export class ServerV1PostgresRoutes implements RouteHandler {
       await this.auditWrite(req, 'session.end', endedSession.id, endedSession.projectId);
 
       res.status(200).json({
-        session: serializeSession(endedSession),
+        session: serializeSessionWriteReceipt(req, endedSession),
         ...(summaryOutbox
           ? { generationJob: serializeGenerationJob(summaryOutbox, enqueueState) }
           : {}),
@@ -2114,7 +2114,22 @@ function serializeSession(session: {
   };
 }
 
-function serializeEvent(event: PostgresAgentEvent): Record<string, unknown> {
+function canReadMemories(req: Request): boolean {
+  const scopes = req.authContext?.scopes ?? [];
+  return req.authContext?.mode === 'local-dev' || scopes.includes('memories:read') || scopes.includes('*');
+}
+
+function serializeSessionWriteReceipt(req: Request, session: PostgresServerSession): Record<string, unknown> {
+  if (canReadMemories(req)) return serializeSession(session);
+  return {
+    id: session.id, projectId: session.projectId, teamId: session.teamId,
+    externalSessionId: session.externalSessionId, contentSessionId: session.contentSessionId,
+    platformSource: session.platformSource, generationStatus: session.generationStatus,
+    endedAtEpoch: session.endedAtEpoch,
+  };
+}
+
+function serializeEvent(event: PostgresAgentEvent, includeContent = true): Record<string, unknown> {
   return {
     id: event.id,
     projectId: event.projectId,
@@ -2124,8 +2139,7 @@ function serializeEvent(event: PostgresAgentEvent): Record<string, unknown> {
     sourceEventId: event.sourceEventId,
     eventType: event.eventType,
     platformSource: event.platformSource,
-    payload: event.payload,
-    metadata: event.metadata,
+    ...(includeContent ? { payload: event.payload, metadata: event.metadata } : {}),
     occurredAtEpoch: event.occurredAtEpoch,
     receivedAtEpoch: event.receivedAtEpoch,
     createdAtEpoch: event.createdAtEpoch,
