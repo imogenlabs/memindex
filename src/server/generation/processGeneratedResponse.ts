@@ -19,7 +19,7 @@ import {
   type PostgresPoolClient,
 } from '../../storage/postgres/pool.js';
 import { normalizeBranch } from '../../shared/branch-name.js';
-import { stripTags } from '../../utils/tag-stripping.js';
+import { stripMemoryTagsFromJsonStrings, stripTags } from '../../utils/tag-stripping.js';
 import type { GenerationLedger, NotesWritten } from './ledger.js';
 
 export type ProcessGeneratedResponseOutcome =
@@ -234,6 +234,11 @@ async function persistGeneratedObservations(
   skipReason: string | null = null,
 ): Promise<ProcessGeneratedResponseOutcome> {
   const { job } = input;
+
+  rendered = rendered.map(observation => ({
+    ...observation,
+    metadata: stripMemoryTagsFromJsonStrings(observation.metadata),
+  }));
 
   return withPostgresTransaction(input.pool, async (client) => {
     const obsRepo = new PostgresObservationRepository(client);
