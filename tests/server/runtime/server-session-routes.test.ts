@@ -129,6 +129,29 @@ describe('ServerV1PostgresRoutes Phase 6 session endpoints', () => {
     return key.raw;
   }
 
+  for (const batch of [false, true]) {
+    it(`preserves native receipt identity and metadata for ${batch ? 'batch' : 'single'} events`, async () => {
+      const body = { projectId, sourceType: 'api', sourceEventId: 'native-receipt', eventType: 'tool_use',
+        payload: { version: 1 }, metadata: { nested: { native: true } }, occurredAtEpoch: Date.now() };
+      const path = `/v1/events${batch ? '/batch' : ''}?generate=false`;
+      const post = (event: Record<string, unknown>) => authedFetch(path, { method: 'POST', body: JSON.stringify(batch ? [event] : event) });
+      const first = await post(body);
+      expect(first.status).toBe(201);
+      const firstJson = await first.json();
+      const original = batch ? firstJson.events[0].event : firstJson.event;
+      expect(original.sourceEventId).toBe('native-receipt');
+      expect(original.metadata).toEqual(body.metadata);
+      const replay = await post({ ...body, payload: { version: 2 }, occurredAtEpoch: body.occurredAtEpoch + 1 });
+      const replayJson = await replay.json();
+      const receipt = batch ? replayJson.events[0].event : replayJson.event;
+      expect(receipt.id).toBe(original.id);
+      expect(receipt.payload).toEqual(body.payload);
+      for (const invalid of [{ sourceEventId: 42 }, { sourceEventId: '' }, { metadata: [] }]) {
+        expect((await post({ ...body, ...invalid })).status).toBe(400);
+      }
+    });
+  }
+
   it('returns identifiers without stored session metadata to a write-only caller', async () => {
     const session = await storage.sessions.create({ projectId, teamId, externalSessionId: 'private-session',
       platformSource: 'cursor', metadata: { prompt: 'Saved private planning details' } });

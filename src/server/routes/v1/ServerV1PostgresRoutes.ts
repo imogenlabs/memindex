@@ -57,6 +57,10 @@ const MEMORY_EARLIEST_EPOCH_MS = Date.UTC(2000, 0, 1);
 const MEMORY_FUTURE_SLACK_MS = 24 * 60 * 60 * 1000;
 
 const SOURCE_ADAPTER_DEFAULT = 'api';
+const PostgresCreateAgentEventSchema = CreateAgentEventSchema.extend({
+  sourceEventId: z.string().min(1).nullable().optional(),
+  metadata: z.record(z.string(), z.unknown()).optional(),
+});
 
 declare const __DEFAULT_PACKAGE_VERSION__: string;
 const MCP_SERVER_VERSION =
@@ -313,7 +317,7 @@ export class ServerV1PostgresRoutes implements RouteHandler {
       const generate = parsedQuery.data.generate !== 'false';
       const wait = parsedQuery.data.wait === 'true';
 
-      const result = CreateAgentEventSchema.safeParse(req.body);
+      const result = PostgresCreateAgentEventSchema.safeParse(req.body);
       if (!result.success) {
         res.status(400).json({ error: 'ValidationError', issues: result.error.issues });
         return;
@@ -390,7 +394,7 @@ export class ServerV1PostgresRoutes implements RouteHandler {
       const generate = parsedQuery.data.generate !== 'false';
       const wait = parsedQuery.data.wait === 'true';
 
-      const batchSchema = z.array(CreateAgentEventSchema).min(1).max(500);
+      const batchSchema = z.array(PostgresCreateAgentEventSchema).min(1).max(500);
       const result = batchSchema.safeParse(req.body);
       if (!result.success) {
         res.status(400).json({ error: 'ValidationError', issues: result.error.issues });
@@ -1394,7 +1398,7 @@ export class ServerV1PostgresRoutes implements RouteHandler {
     return null;
   }
 
-  private toAgentEventInput(body: z.infer<typeof CreateAgentEventSchema>, teamId: string, rawBranch?: unknown): CreatePostgresAgentEventInput {
+  private toAgentEventInput(body: z.infer<typeof PostgresCreateAgentEventSchema>, teamId: string, rawBranch?: unknown): CreatePostgresAgentEventInput {
     const sourceAdapter = body.sourceType ?? SOURCE_ADAPTER_DEFAULT;
     const occurredAtEpoch = typeof body.occurredAtEpoch === 'number' ? body.occurredAtEpoch : Date.now();
     return {
@@ -1403,17 +1407,12 @@ export class ServerV1PostgresRoutes implements RouteHandler {
       serverSessionId: body.serverSessionId ?? null,
       contentSessionId: body.contentSessionId ?? null,
       sourceAdapter,
-      sourceEventId: typeof (body as Record<string, unknown>).sourceEventId === 'string'
-        ? ((body as Record<string, unknown>).sourceEventId as string)
-        : null,
+      sourceEventId: body.sourceEventId ?? null,
       eventType: body.eventType,
       platformSource: normalizePlatformSourceOrNull(body.platformSource),
       payload: (body.payload ?? {}) as object,
       metadata: {
-        ...(typeof (body as Record<string, unknown>).metadata === 'object'
-          && (body as Record<string, unknown>).metadata !== null
-          ? ((body as Record<string, unknown>).metadata as Record<string, unknown>)
-          : {}),
+        ...(body.metadata ?? {}),
         ...(normalizeBranch(rawBranch) ? { branch: normalizeBranch(rawBranch) } : {}),
       },
       occurredAt: new Date(occurredAtEpoch),
