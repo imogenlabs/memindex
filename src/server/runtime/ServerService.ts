@@ -27,6 +27,7 @@ import { SessionsObservationsAdapter } from '../compat/SessionsObservationsAdapt
 import { SessionsSummarizeAdapter } from '../compat/SessionsSummarizeAdapter.js';
 import { ActiveServerQueueManager } from './ActiveServerQueueManager.js';
 import { ServerViewerRoutes } from './ServerViewerRoutes.js';
+import { BUN_NO_AUTO_INSTALL_FLAG } from '../../shared/bun-auto-install.js';
 import type { ServerServiceGraph, ServerQueueLaneMetric } from './types.js';
 import { combineGenerationLedgers } from '../generation/ledger.js';
 import { combineSeatLimits, type RunningExtension, type ServerExtension, type ServerExtensionContext } from '../extensions.js';
@@ -850,7 +851,7 @@ function getServerPort(): number {
 function spawnServerDaemon(port: number): number | undefined {
   const scriptPath = typeof __filename !== 'undefined' ? __filename : fileURLToPath(import.meta.url);
   mkdirSync(paths.dataDir(), { recursive: true });
-  const child = spawn(process.execPath, [scriptPath, '--daemon'], {
+  const child = spawn(process.execPath, [BUN_NO_AUTO_INSTALL_FLAG, scriptPath, '--daemon'], {
     detached: true,
     stdio: 'ignore',
     windowsHide: true,

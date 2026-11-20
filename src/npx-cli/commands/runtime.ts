@@ -10,6 +10,7 @@ import { verifiedWorkerAuth } from '../../shared/worker-auth.js';
 import { isConnectionRefusedError } from '../../shared/connection-errors.js';
 import { expandHome } from '../../shared/expand-home.js';
 import { defaultExportFileName } from '../../services/import/export-file-name.js';
+import { BUN_NO_AUTO_INSTALL_FLAG } from '../../shared/bun-auto-install.js';
 
 function pluginRootOrExit(): string {
   const resolved = resolvePluginRoot();
@@ -41,7 +42,7 @@ function packagePluginScriptPath(scriptName: string): string {
 }
 
 function spawnPlugin(bunPath: string, args: string[], cwd: string, startFailureLabel = 'Bun'): void {
-  const child = spawnHidden(bunPath, args, {
+  const child = spawnHidden(bunPath, [BUN_NO_AUTO_INSTALL_FLAG, ...args], {
     stdio: 'inherit',
     cwd,
     env: sanitizeEnv(process.env),
@@ -188,7 +189,7 @@ function spawnWorkerCommand(command: WorkerCommand, json: boolean): void {
     process.exit(1);
   }
 
-  const child = spawnHidden(bunPath, [workerScript, command], {
+  const child = spawnHidden(bunPath, [BUN_NO_AUTO_INSTALL_FLAG, workerScript, command], {
     stdio: ['inherit', 'pipe', 'inherit'],
     cwd: pluginRoot,
     env: sanitizeEnv(process.env),
@@ -294,7 +295,7 @@ export function runHookCommand(extraArgs: string[] = []): void {
   }
 
   const bunPath = resolveBunOrExit();
-  const child = spawnHidden(bunPath, [workerScript, 'hook', ...extraArgs], {
+  const child = spawnHidden(bunPath, [BUN_NO_AUTO_INSTALL_FLAG, workerScript, 'hook', ...extraArgs], {
     stdio: 'inherit',
     cwd: process.cwd(),
     env: sanitizeEnv(process.env),
