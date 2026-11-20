@@ -6,6 +6,7 @@ import { withOpenRouterExtraBody } from '../../../shared/openrouter-extra-body.j
 import { logger } from '../../../utils/logger.js';
 import {
   ServerClassifiedProviderError,
+  SERVER_MAX_PAID_SENDS_PER_JOB,
   classifyHttpProviderError,
 } from './shared/error-classification.js';
 import { buildServerGenerationPrompt } from './shared/prompt-builder.js';
@@ -104,7 +105,8 @@ export class OpenRouterObservationProvider implements ServerGenerationProvider {
     let data = await this.postAndRead(body, signal);
     let rawText = assistantText(data.choices?.[0]?.message?.content, '').trim();
     const firstFinishReason = data.choices?.[0]?.finish_reason;
-    if (!rawText && /^(length|max_tokens)$/i.test(firstFinishReason ?? '') && !disablesReasoning(body)) {
+    if (!rawText && /^(length|max_tokens)$/i.test(firstFinishReason ?? '') && !disablesReasoning(body)
+      && context.job.attempts < SERVER_MAX_PAID_SENDS_PER_JOB) {
       logger.warn('SDK', 'OpenRouter reply exhausted its output budget; retrying once with reasoning disabled', {
         provider: 'openrouter', model: this.model,
       });
