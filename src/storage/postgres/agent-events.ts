@@ -96,7 +96,7 @@ export class PostgresAgentEventsRepository {
         input.eventType,
         platformSource,
         JSON.stringify(redactJsonStrings(stripMemoryTagsFromJsonStrings(input.payload ?? {}))),
-        JSON.stringify(stripMemoryTagsFromJsonStrings(input.metadata ?? {})),
+        JSON.stringify(redactJsonStrings(stripMemoryTagsFromJsonStrings(input.metadata ?? {}))),
         new Date(input.occurredAt)
       ]
     );

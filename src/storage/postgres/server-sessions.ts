@@ -3,6 +3,7 @@ import { assertProjectOwnership, deterministicKey, newId, queryOne, toDate, toEp
 import type { PostgresAgentEvent } from './agent-events.js';
 import { normalizePlatformSourceOrNull } from '../../shared/platform-source.js';
 import { stripMemoryTagsFromJsonStrings } from '../../utils/tag-stripping.js';
+import { redactJsonStrings } from '../../utils/redaction.js';
 
 export interface PostgresServerSession {
   id: string;
@@ -94,7 +95,7 @@ export class PostgresServerSessionsRepository {
         input.agentType ?? null,
         platformSource,
         input.generationStatus ?? 'idle',
-        JSON.stringify(stripMemoryTagsFromJsonStrings(input.metadata ?? {}))
+        JSON.stringify(redactJsonStrings(stripMemoryTagsFromJsonStrings(input.metadata ?? {})))
       ]
     );
     return mapServerSessionRow(row!);
