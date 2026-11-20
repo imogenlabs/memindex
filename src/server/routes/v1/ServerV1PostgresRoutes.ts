@@ -29,8 +29,7 @@ import type { ActiveServerQueueManager } from '../../runtime/ActiveServerQueueMa
 import type { ServerQueueManager } from '../../runtime/types.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { createRecallMcpServer, type RecallBackend } from '../../mcp/recall-mcp-server.js';
-import { requireRateLimit, requireMonthlyQuota } from '../../middleware/rate-limit.js';
-import { meterRequests } from '../../middleware/usage-metering.js';
+import { serverUsageGuards } from '../../middleware/usage-guards.js';
 import { PostgresUsageRepository } from '../../../storage/postgres/usage.js';
 import type { GenerationLedger, GenerationStatus } from '../../generation/ledger.js';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -154,16 +153,7 @@ async function waitForTerminalJob(
 }
 
 function buildRequestGuards(pool: PostgresPool): { guards: RequestHandler[]; writeGuards: RequestHandler[] } {
-  const guards: RequestHandler[] = [];
-  const ratePerMin = Number(process.env.MEMINDEX_RATE_LIMIT_PER_MIN ?? '0');
-  if (ratePerMin > 0) guards.push(requireRateLimit(pool, { windowSec: 60, max: ratePerMin }));
-  const monthlyCap = Number(process.env.MEMINDEX_MONTHLY_REQUEST_CAP ?? '0');
-  if (monthlyCap > 0) guards.push(requireMonthlyQuota(pool, { kind: 'request', cap: monthlyCap }));
-  if (process.env.MEMINDEX_USAGE_METERING === '1') guards.push(meterRequests(pool));
-  const writeGuards: RequestHandler[] = [...guards];
-  const tokenCap = Number(process.env.MEMINDEX_MONTHLY_TOKEN_CAP ?? '0');
-  if (tokenCap > 0) writeGuards.push(requireMonthlyQuota(pool, { kind: 'tokens', cap: tokenCap }));
-  return { guards, writeGuards };
+  return { guards: serverUsageGuards(pool), writeGuards: serverUsageGuards(pool, { write: true }) };
 }
 
 export function permissionChain(options: {

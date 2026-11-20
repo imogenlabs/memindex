@@ -5,6 +5,7 @@ import type { PostgresPool } from '../../storage/postgres/pool.js';
 import { PostgresServerSessionsRepository } from '../../storage/postgres/server-sessions.js';
 import { logger } from '../../utils/logger.js';
 import { requirePostgresPermission } from '../middleware/postgres-auth.js';
+import { serverUsageGuards } from '../middleware/usage-guards.js';
 import { EndSessionService } from '../services/EndSessionService.js';
 import { resolveServerSession } from './SessionsObservationsAdapter.js';
 import { DEFAULT_PLATFORM_SOURCE, normalizePlatformSource } from '../../shared/platform-source.js';
@@ -27,10 +28,10 @@ export class SessionsSummarizeAdapter implements RouteHandler {
   constructor(private readonly options: SessionsSummarizeAdapterOptions) {}
 
   setupRoutes(app: Application): void {
-    const writeAuth = requirePostgresPermission(this.options.pool, 'memory.write', {
+    const writeAuth = [requirePostgresPermission(this.options.pool, 'memory.write', {
       authMode: this.options.authMode,
       allowLocalDevBypass: this.options.allowLocalDevBypass,
-    });
+    }), ...serverUsageGuards(this.options.pool, { write: true })];
 
     app.post('/api/sessions/summarize', writeAuth, this.asyncHandler(async (req, res) => {
       const parsed = summarizeSchema.safeParse(req.body);
