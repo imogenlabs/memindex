@@ -930,6 +930,8 @@ export class ServerV1PostgresRoutes implements RouteHandler {
           content: body.content,
           metadata: {
             ...(body.metadata ?? {}),
+            ...(normalizePlatformSourceOrNull(body.platformSource)
+              ? { platformSource: normalizePlatformSourceOrNull(body.platformSource) } : {}),
             ...(sessionLink?.project ? { project: sessionLink.project } : {}),
             ...(normalizeBranch(body.branch) ? { branch: normalizeBranch(body.branch) } : {}),
           },

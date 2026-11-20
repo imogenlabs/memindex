@@ -129,6 +129,27 @@ describe('ServerV1PostgresRoutes Phase 6 session endpoints', () => {
     return key.raw;
   }
 
+  it('retains normalized platform scope on unlinked manual memories in every search path', async () => {
+    const response = await authedFetch('/v1/memories', { method: 'POST', body: JSON.stringify({
+      projectId, content: 'manualplatformfixture credential repair', platformSource: 'Cursor CLI',
+      metadata: { branch: 'main' },
+    }) });
+    expect(response.status).toBe(201);
+    const memory = (await response.json()).memory;
+    expect(memory.metadata.platformSource).toBe('cursor');
+    const session = await storage.sessions.create({ projectId, teamId, platformSource: 'codex' });
+    const linked = await storage.observations.create({ projectId, teamId, serverSessionId: session.id,
+      content: 'manualplatformfixture linked credential repair', metadata: { platformSource: 'cursor' } });
+    const scope = { projectId, teamId, platformSource: 'cursor' };
+    expect((await storage.observations.search({ ...scope, query: 'manualplatformfixture', queryEmbedding: null })).map(row => row.id)).toEqual([memory.id]);
+    expect(await storage.observations.countBranches({ ...scope, branch: 'main' })).toEqual({ onProject: 1, onBranch: 1 });
+    const vector = Array.from({ length: 384 }, (_, i) => i === 0 ? 1 : 0);
+    await pool.query(`INSERT INTO observation_embeddings (observation_id, model, content_hash, embedding)
+      SELECT id, 'fixture', md5(content), $1::public.vector FROM observations WHERE id = ANY($2::text[])`,
+      [JSON.stringify(vector), [memory.id, linked.id]]);
+    expect((await storage.observations.search({ ...scope, query: 'unknownword', queryEmbedding: vector })).map(row => row.id)).toEqual([memory.id]);
+  });
+
   for (const batch of [false, true]) {
     it(`preserves native receipt identity and metadata for ${batch ? 'batch' : 'single'} events`, async () => {
       const body = { projectId, sourceType: 'api', sourceEventId: 'native-receipt', eventType: 'tool_use',

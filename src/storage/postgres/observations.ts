@@ -221,6 +221,7 @@ export class PostgresObservationRepository {
           AND (
             $3::text IS NULL
             OR server_sessions.platform_source = $3
+            OR (observations.server_session_id IS NULL AND observations.metadata->>'platformSource' = $3)
             OR (
               observations.server_session_id IS NULL
               AND EXISTS (
@@ -311,6 +312,7 @@ export class PostgresObservationRepository {
           AND (
             $5::text IS NULL
             OR server_sessions.platform_source = $5
+            OR (observations.server_session_id IS NULL AND observations.metadata->>'platformSource' = $5)
             OR (
               observations.server_session_id IS NULL
               AND EXISTS (
@@ -385,6 +387,7 @@ export class PostgresObservationRepository {
           AND (
             $5::text IS NULL
             OR server_sessions.platform_source = $5
+            OR (observations.server_session_id IS NULL AND observations.metadata->>'platformSource' = $5)
             OR (
               observations.server_session_id IS NULL
               AND EXISTS (

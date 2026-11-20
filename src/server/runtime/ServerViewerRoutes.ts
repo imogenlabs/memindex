@@ -48,7 +48,8 @@ const OBSERVATION_PROJECT_LABEL =
 const SESSION_PROJECT_LABEL = "COALESCE(NULLIF(s.metadata->>'project', ''), p.name)";
 const PLATFORM_SOURCE = "COALESCE(NULLIF(s.platform_source, ''), 'claude')";
 // Events can generate memories without opening a session. Derive their
-// platform only from an event belonging to the same project and team.
+// platform only from an event belonging to the same project and team. Manual
+// memories without either link retain their explicitly supplied platform.
 const OBSERVATION_PLATFORM_SOURCE = `COALESCE(NULLIF(s.platform_source, ''), (
   SELECT e.platform_source FROM observation_sources source
   JOIN agent_events e ON e.id = source.agent_event_id
@@ -56,7 +57,7 @@ const OBSERVATION_PLATFORM_SOURCE = `COALESCE(NULLIF(s.platform_source, ''), (
     AND e.project_id = o.project_id AND e.team_id = o.team_id
     AND NULLIF(e.platform_source, '') IS NOT NULL
   ORDER BY source.created_at, source.id LIMIT 1
-), 'claude')`;
+), CASE WHEN o.server_session_id IS NULL THEN NULLIF(o.metadata->>'platformSource', '') END, 'claude')`;
 
 export interface ServerViewerRoutesOptions {
   pool?: PostgresPool;
