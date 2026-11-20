@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { CorpusObservation } from './types.js';
+import { logger } from '../../../utils/logger.js';
 
 const STOP_WORDS = new Set([
   'the', 'a', 'an', 'and', 'or', 'of', 'to', 'in', 'on', 'for', 'with', 'is', 'are', 'was', 'were',
@@ -70,6 +71,12 @@ export function selectCorpusObservations(observations: CorpusObservation[], ques
   const terms = [...new Set(words(question).filter(term => wordLength(term) >= 2 && !STOP_WORDS.has(term)))];
   const scored = observations.map(observation => ({ observation, score: scoreObservation(observation, terms) }));
   const matching = scored.filter(entry => entry.score > 0);
+  logger.debug('WORKER', 'Selected corpus evidence', {
+    totalObservations: observations.length,
+    matchingObservations: matching.length,
+    termCount: terms.length,
+    usedFullCorpus: matching.length === 0,
+  });
   return (matching.length > 0 ? matching : scored).sort((a, b) =>
     b.score - a.score
     || b.observation.created_at_epoch - a.observation.created_at_epoch
