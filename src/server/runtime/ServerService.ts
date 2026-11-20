@@ -255,11 +255,20 @@ export class ServerService {
       return;
     }
     this.stopping = true;
+    const failures: unknown[] = [];
+    const cleanup = async (close: () => Promise<void> | undefined): Promise<void> => {
+      try {
+        await close();
+      } catch (error) {
+        failures.push(error);
+      }
+    };
     try {
-      await this.embeddingLoop?.stop();
+      await cleanup(() => this.embeddingLoop?.stop());
       this.embeddingLoop = null;
-      await this.stopExtensions();
-      if (this.server) {
+      await cleanup(() => this.stopExtensions());
+      await cleanup(async () => {
+        if (!this.server) return;
         try {
           await this.server.close();
         } catch (error: unknown) {
@@ -268,14 +277,21 @@ export class ServerService {
             throw error;
           }
           logger.warn('SYSTEM', 'Server was already stopped when close was requested', {}, err);
+        } finally {
+          this.server = null;
         }
-        this.server = null;
+      });
+      // All database owners must settle before storage closes, even when one
+      // throws synchronously or rejects while another is still draining.
+      const boundaries = await Promise.allSettled([
+        () => this.graph.queueManager.close(),
+        () => this.graph.generationWorkerManager.close(),
+      ].map(close => Promise.resolve().then(close)));
+      for (const result of boundaries) {
+        if (result.status === 'rejected') failures.push(result.reason);
       }
-      await Promise.all([
-        this.graph.queueManager.close(),
-        this.graph.generationWorkerManager.close(),
-      ]);
-      await this.graph.postgres.pool.end();
+      await cleanup(() => this.graph.postgres.pool.end());
+      if (failures.length > 0) throw failures[0];
     } finally {
       if (this.persistRuntimeState) {
         removeServerState();
