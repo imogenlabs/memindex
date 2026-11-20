@@ -280,6 +280,10 @@ async function buildHooks() {
       type: 'module',
       dependencies: {
         'zod': '^4.6.6',
+        // Auth stays external in the worker bundles and must be available
+        // from the installed plugin when its local sign-in routes are used.
+        'better-auth': packageJson.dependencies['better-auth'],
+        '@better-auth/api-key': packageJson.dependencies['@better-auth/api-key'],
         'tree-sitter-cli': '0.27.1',
         'tree-sitter-c': '^0.24.1',
         'tree-sitter-cpp': '^0.23.4',
@@ -366,6 +370,7 @@ async function buildHooks() {
         'better-auth',
         'better-auth/node',
         'better-auth/plugins',
+        'better-auth/db/migration',
         '@better-auth/api-key',
       ],
       define: {
@@ -401,7 +406,7 @@ async function buildHooks() {
       external: [
         'bun:sqlite', 'bun:ffi', 'cohere-ai', 'ollama',
         '@chroma-core/default-embed', 'onnxruntime-node',
-        'better-auth', 'better-auth/node', 'better-auth/plugins', '@better-auth/api-key',
+        'better-auth', 'better-auth/node', 'better-auth/plugins', 'better-auth/db/migration', '@better-auth/api-key',
       ],
       define: {
         '__DEFAULT_PACKAGE_VERSION__': JSON.stringify(version),
@@ -488,6 +493,7 @@ async function buildHooks() {
           'better-auth',
           'better-auth/node',
           'better-auth/plugins',
+          'better-auth/db/migration',
           '@better-auth/api-key',
         ],
         define: {

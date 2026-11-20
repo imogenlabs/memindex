@@ -1,0 +1,1 @@
+Plugin installations include the packages needed by local sign-in routes, and those routes prepare missing authentication tables before first use. Concurrent first requests share initialization, and a failed attempt can be retried without losing existing users.
