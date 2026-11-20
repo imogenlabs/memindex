@@ -1,20 +1,43 @@
 import { describe, expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { removeTree } from '../../src/shared/safe-remove.js';
 
 const repo = join(import.meta.dir, '../..');
+const installerTests = [
+  'tests/hermes-installer.test.ts',
+  'tests/integration/copilot-cli-hooks-installer.test.ts',
+  'tests/integration/grok-hooks-installer.test.ts',
+  'tests/integration/harness-installers.test.ts',
+  'tests/integration/hook-bundle-upgrade.test.ts',
+  'tests/integration/installer-bom-configs.test.ts',
+  'tests/integration/installer-bun-paths.test.ts',
+  'tests/integration/kimi-hooks-installer.test.ts',
+  'tests/integration/muse-hooks-installer.test.ts',
+  'tests/integration/opencode-installer.test.ts',
+  'tests/integrations/cursor-hooks-preserve-user-hooks.test.ts',
+  'tests/integrations/hermes-config-atomic-writes.test.ts',
+  'tests/integrations/install-relative-plugin-root.test.ts',
+  'tests/integrations/omp-profile-install.test.ts',
+  'tests/integrations/openclaw-config-paths.test.ts',
+  'tests/integrations/warp-mcp-config.test.ts',
+  'tests/integrations/windsurf-config-atomic-writes.test.ts',
+];
 
 describe('installer test isolation', () => {
   it.each(['home', 'configured'] as const)('ignores an installed plugin in the parent %s folder', location => {
-    const root = mkdtempSync(join(tmpdir(), 'memindex-installer-isolation-'));
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'memindex-installer-isolation-')));
     try {
-      const claude = join(root, location === 'home' ? '.claude' : 'custom-claude');
+      const home = join(root, 'home');
+      const claude = location === 'home' ? join(home, '.claude') : join(root, 'custom-claude');
       const marketplace = join(claude, 'plugins', 'marketplaces', 'memindex');
       const provider = join(marketplace, 'integrations', 'hermes', 'memindex');
       const plugin = join(claude, 'plugins', 'cache', 'memindex', 'memindex', '1.7.3');
+      const temporary = join(root, 'tmp');
+      mkdirSync(home);
+      mkdirSync(temporary);
       mkdirSync(provider, { recursive: true });
       mkdirSync(join(plugin, 'scripts'), { recursive: true });
       for (const name of ['__init__.py', 'client.py', 'plugin.yaml', 'README.md']) {
@@ -46,14 +69,15 @@ describe('installer test isolation', () => {
         }
         afterAll(() => expect(reads).toEqual([]));
       `);
-      const env = {
-        ...process.env, HOME: root, USERPROFILE: root, MEMINDEX_DATA_DIR: join(root, 'data'),
+      const env: NodeJS.ProcessEnv = {
+        ...process.env, HOME: home, USERPROFILE: home,
+        TMPDIR: temporary, TEMP: temporary, TMP: temporary, MEMINDEX_DATA_DIR: join(root, 'data'),
         CLAUDE_PLUGIN_ROOT: plugin, PLUGIN_ROOT: plugin,
       };
       if (location === 'home') delete env.CLAUDE_CONFIG_DIR;
       else env.CLAUDE_CONFIG_DIR = claude;
       const child = spawnSync(process.execPath, [
-        'test', '--preload', guard, 'tests/hermes-installer.test.ts', '--timeout', '30000',
+        'test', '--preload', guard, ...installerTests, '--timeout', '30000',
       ], { cwd: repo, env, encoding: 'utf8', timeout: 25_000 });
       expect(child.error).toBeUndefined();
       expect(child.status, child.stdout + child.stderr).toBe(0);
