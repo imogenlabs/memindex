@@ -14,7 +14,7 @@ function repo(root: string) {
   git(root, 'config', 'user.name', 'Fixture');
   git(root, 'config', 'user.email', 'fixture@example.invalid');
 }
-function commit(root: string, file: string, text: string, title: string) {
+function commit(root: string, file: string, text: string | Uint8Array, title: string) {
   mkdirSync(dirname(join(root, file)), { recursive: true });
   writeFileSync(join(root, file), text);
   git(root, 'add', file);
@@ -126,6 +126,22 @@ describe('upstream watch scan', () => {
     expect(report(f).rows[0].paths).toContain('src/server/auth.ts');
   });
 
+  it('keeps new runtime locations open instead of assuming unknown directories are irrelevant', () => {
+    const f = fixture();
+    commit(f.upstream, 'config/guard.cjs', 'const safe = true;\n', 'fix: guard startup configuration');
+    expect(run(f).status).toBe(0);
+    expect(report(f).rows[0].status).toBe('applies');
+  });
+
+  it('does not mistake different binary bytes for identical decoded text', () => {
+    const f = fixture();
+    commit(f.target, 'src/server/encoded.bin', new Uint8Array([254]), 'Encoded fixture');
+    git(f.target, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+    commit(f.upstream, 'src/server/encoded.bin', new Uint8Array([255]), 'fix: preserve encoded bytes');
+    expect(run(f).status).toBe(0);
+    expect(report(f).rows[0].status).toBe('applies');
+  });
+
   it('fails visibly for broken repositories, missing baselines, and reversed windows', () => {
     const f = fixture();
     const to = commit(f.upstream, 'src/server/auth.ts', 'const safe = true;\n', 'fix: inputs');
@@ -219,6 +235,24 @@ describe('upstream watch delivery', () => {
         expect(String(error)).not.toContain('broken-token');
         expect(String(error)).not.toContain('sensitive response');
       }
+    } finally { server.stop(true); }
+  });
+
+  it('paces issue writes and sends JSON requests to the API', async () => {
+    const { apiRequest } = require('../../scripts/upstream-watch.cjs');
+    const received: { time: number; type: string | null; title: string }[] = [];
+    const server = Bun.serve({ port: 0, async fetch(request) {
+      const body = await request.json() as { title: string };
+      received.push({ time: Date.now(), type: request.headers.get('content-type'), title: body.title });
+      return Response.json({ number: received.length });
+    } });
+    try {
+      const request = apiRequest('owner/repo', 'fixture-token', `http://127.0.0.1:${server.port}`);
+      await request('POST', '/issues', { title: 'First finding' });
+      await request('POST', '/issues', { title: 'Second finding' });
+      expect(received[1].time - received[0].time).toBeGreaterThanOrEqual(1000);
+      expect(received.map(item => item.type)).toEqual(['application/json', 'application/json']);
+      expect(received.map(item => item.title)).toEqual(['First finding', 'Second finding']);
     } finally { server.stop(true); }
   });
 

@@ -30,6 +30,11 @@ Each report lists the commit, title, kind, result, and changed paths. Fixes are
 grouped by area when published. Security fixes get their own issue with the
 `security` and `priority: high` labels and a one-line alert.
 
+Kinds use conventional commit prefixes. Explicit `feat:` commits stay
+report-only, even when they mention security. Security terms in other commit
+messages and diffs raise findings for prompt review; untyped changes are
+treated as fixes so they cannot disappear through a title filter.
+
 | Result | Meaning |
 |---|---|
 | applies | A matching subsystem exists, or a runtime change remains uncertain. Review and port it if needed. |
@@ -38,9 +43,11 @@ grouped by area when published. Security fixes get their own issue with the
 
 The watch translates upstream package and environment-variable names before
 comparing source. Its static evidence is a review aid, not proof of equivalent
-behavior. Changes under `src`, `plugin`, `integrations`, `scripts`, or `.github`
-remain `applies` when their counterpart is uncertain, including when no file of
-the same name exists. This favors extra review over silently missing a fix.
+behavior. Unfamiliar source and configuration directories remain `applies` when
+their counterpart is uncertain, including when no file of the same name exists.
+Only unmatched paths under `docs`, `tests`, or `fixtures`, and unmatched root
+text documents, can be dismissed by path alone. Different binary blobs remain
+open for review. This favors extra review over silently missing a fix.
 
 The scan writes these files to the selected output directory:
 
@@ -67,6 +74,11 @@ The publisher updates the checkpoint only after every applicable finding has
 been delivered. Commit markers make issue updates safe to retry after partial
 delivery. Workflow concurrency prevents two runs from updating the checkpoint
 at once.
+
+The API client spaces issue writes at least one second apart, following
+[GitHub's guidance](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api#pause-between-mutative-requests).
+An initial history scan can open many security issues and take several minutes
+to publish. An API rejection stops delivery and preserves the checkpoint.
 
 A security finding makes the scan exit with status `2` after writing its
 report. Daily runs still publish the finding and then fail visibly. A scan or

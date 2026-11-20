@@ -85,13 +85,15 @@ function scan(options) {
       if (!targetFiles.has(mapped)) { exact = false; continue; }
       const targetEntry = git(target, 'ls-tree', targetSha, '--', mapped).trim();
       if (afterEntry.split(' ')[0] !== targetEntry.split(' ')[0]) exact = false;
+      if (afterEntry.split(/\s+/)[2] === targetEntry.split(/\s+/)[2]) continue;
       const source = normalize(git(upstream, 'show', `${commit}:${file}`));
       const current = git(target, 'show', `${targetSha}:${mapped}`);
-      if (source !== current) exact = false;
+      // Different binary blobs must not compare equal through lossy UTF-8 decoding.
+      if (/[\0\uFFFD]/.test(source + current) || source !== current) exact = false;
     }
     // New source files may implement an existing concept under a different name.
     // Never dismiss missing runtime counterparts based on their spelling alone.
-    const runtime = changed.some(file => /^(src|plugin|integrations|scripts|\.github)\//.test(file));
+    const runtime = changed.some(file => !/^(docs|tests|fixtures)\//.test(file) && !/^[^/]+\.(md|mdx|rst|txt)$/i.test(file));
     const status = exact ? 'already present' : counterpart || runtime ? 'applies' : 'does not apply';
     return { commit, title: message.split('\n')[0], kind: kindOf(message, diff), status,
       reason: exact ? 'all translated changed files match main' : status === 'applies' ? 'matching subsystem or uncertain runtime change; review required' : 'no matching non-runtime paths on main',
@@ -107,11 +109,18 @@ function scan(options) {
 function apiRequest(repository, token, base = 'https://api.github.com') {
   if (!/^[\w.-]+\/[\w.-]+$/.test(repository || '')) throw new Error('--repo must be owner/repository');
   if (!token) throw new Error('GH_TOKEN is required for GitHub delivery');
+  let lastMutation = 0;
   return async (method, route, body) => {
+    const mutates = ['POST', 'PATCH', 'PUT', 'DELETE'].includes(method);
+    if (mutates && lastMutation) {
+      const pause = Math.max(0, lastMutation + 1000 - Date.now());
+      await new Promise(resolve => setTimeout(resolve, pause));
+    }
     const response = await fetch(`${base}/repos/${repository}${route}`, {
-      method, headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' },
+      method, headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json', 'X-GitHub-Api-Version': '2022-11-28' },
       ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(30000),
     });
+    if (mutates) lastMutation = Date.now();
     if (!response.ok) {
       // Do not print response bodies, which may echo credential-bearing input.
       const error = new Error(`GitHub ${method} ${route.split('?')[0]} failed: HTTP ${response.status}`);
