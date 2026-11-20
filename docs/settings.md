@@ -188,7 +188,7 @@ The worker also sweeps its plugin cache five minutes after startup and once a da
 
 ### 7.1 Provider choice and tiers
 
-Knowledge agents use `MEMINDEX_PROVIDER` for priming and answering questions, with the same model and credentials as the note writer. Claude keeps its resumable conversation. Other providers receive the observations matching each question, ranked by relevance; when nothing matches, they receive the full corpus. Matching preserves Unicode letters and vowel marks and recognizes canonically equivalent spellings without changing the saved text. Up to ten recent questions and answers are saved with the corpus so follow-ups survive worker restarts. Repriming clears this history. A missing configuration, provider failure or empty reply returns an error without switching to Claude.
+Knowledge agents use `MEMINDEX_PROVIDER` for priming and answering questions, with the same model and credentials as the note writer. Claude keeps its resumable conversation. Other providers receive the observations matching each question, ranked by relevance; when nothing matches, they receive the full corpus. Matching preserves Unicode letters and vowel marks and recognizes canonically equivalent spellings without changing the saved text. Chinese and Japanese terms of at least two letters also match within unspaced text, with exact words ranked higher. Up to ten recent questions and answers are saved with the corpus so follow-ups survive worker restarts. Repriming clears this history. A missing configuration, provider failure or empty reply returns an error without switching to Claude.
 
 | Name | Type | Required | Default | Constraints |
 |---|---|---|---|---|

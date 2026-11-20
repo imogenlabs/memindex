@@ -20,6 +20,10 @@ function words(text: string): string[] {
 // Canonical composition can shorten words, including Hangul syllables.
 const wordLength = (word: string): number => word.normalize('NFD').length;
 
+// Han and kana can form words without spaces. Marks stay attached but do not
+// count as letters; script extensions include the kana prolonged sound mark.
+const HAN_OR_KANA_TERM = /^(?:(?=\p{L})[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}]\p{M}*){2,}$/u;
+
 const FIELD_WEIGHTS: Array<{ text: (observation: CorpusObservation) => string; weight: number }> = [
   { text: observation => observation.title, weight: 4 },
   { text: observation => observation.concepts.join(' '), weight: 3 },
@@ -49,9 +53,10 @@ function scoreObservation(observation: CorpusObservation, terms: string[]): numb
       score += exact;
       continue;
     }
-    if (wordLength(term) < 3) continue;
+    const allowSubstring = HAN_OR_KANA_TERM.test(term);
+    if (!allowSubstring && wordLength(term) < 3) continue;
     for (const [token, weight] of weights) {
-      if (token.startsWith(term)) {
+      if (allowSubstring ? token.includes(term) : token.startsWith(term)) {
         score += weight * 0.5;
         break;
       }
