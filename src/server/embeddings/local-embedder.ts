@@ -14,8 +14,11 @@ export const EMBEDDING_MODEL_ID = 'all-MiniLM-L6-v2:q8';
 
 export type TextEmbedder = (texts: string[]) => Promise<number[][]>;
 
+// Search should fall back to word matching while the local model loads.
+const EMBEDDER_READY_WAIT_MS = 2_000;
+
 let loading: Promise<TextEmbedder | null> | null = null;
-let override: TextEmbedder | null | undefined;
+let override: TextEmbedder | Promise<TextEmbedder | null> | null | undefined;
 
 async function load(): Promise<TextEmbedder | null> {
   const dir = process.env.MEMINDEX_EMBEDDER_DIR;
@@ -49,9 +52,19 @@ export function getTextEmbedder(): Promise<TextEmbedder | null> {
 }
 
 /** The query's vector, or null when search by meaning is not available. Never throws. */
-export async function embedQueryIfAvailable(query: string): Promise<number[] | null> {
+export async function embedQueryIfAvailable(
+  query: string,
+  options: { waitForModelMs?: number } = {},
+): Promise<number[] | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const embed = await getTextEmbedder();
+    const embed = await Promise.race([
+      getTextEmbedder(),
+      new Promise<null>(resolve => {
+        timer = setTimeout(() => resolve(null), options.waitForModelMs ?? EMBEDDER_READY_WAIT_MS);
+      }),
+    ]);
+    clearTimeout(timer);
     if (!embed) return null;
     const [vector] = await embed([query]);
     return vector ?? null;
@@ -59,9 +72,11 @@ export async function embedQueryIfAvailable(query: string): Promise<number[] | n
     logger.warn('SYSTEM', 'Could not embed a search query; using word search only', {},
       error instanceof Error ? error : new Error(String(error)));
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
-export function setTextEmbedderForTesting(embedder: TextEmbedder | null | undefined): void {
+export function setTextEmbedderForTesting(embedder: TextEmbedder | Promise<TextEmbedder | null> | null | undefined): void {
   override = embedder;
 }
