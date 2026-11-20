@@ -768,7 +768,7 @@ describe('OpenRouterObservationProvider', () => {
     expect(body.reasoning).toEqual({ effort: 'low' });
   });
 
-  it('sends no default reasoning field with a configured model', async () => {
+  it('disables default reasoning with a configured model on official OpenRouter', async () => {
     const capturing = new CapturingFetch(
       jsonResponse(200, { choices: [{ message: { content: 'ok' } }] }),
     );
@@ -776,6 +776,19 @@ describe('OpenRouterObservationProvider', () => {
     await provider.generate(makeContext());
     const body = JSON.parse(String(capturing.lastInit?.body)) as Record<string, unknown>;
     expect(body.model).toBe('z-ai/glm-5.3-flash');
+    expect(body.reasoning).toEqual({ enabled: false });
+  });
+
+  it('omits default reasoning fields for a custom compatible gateway', async () => {
+    const capturing = new CapturingFetch(
+      jsonResponse(200, { choices: [{ message: { content: 'ok' } }] }),
+    );
+    const provider = new OpenRouterObservationProvider({
+      apiKey: 'fake', model: 'custom-model', baseUrl: 'https://gateway.example/v1', fetchImpl: capturing.fetch,
+    });
+    await provider.generate(makeContext());
+    const body = JSON.parse(String(capturing.lastInit?.body)) as Record<string, unknown>;
+    expect(body.model).toBe('custom-model');
     expect('reasoning' in body).toBe(false);
   });
 
