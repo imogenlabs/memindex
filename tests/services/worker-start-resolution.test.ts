@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
-import { join } from 'path';
+import { join, relative } from 'path';
 import { ensureWorkerStarted } from '../../src/services/worker-service.js';
 import * as spawner from '../../src/services/worker-spawner.js';
 import * as workerUtils from '../../src/shared/worker-utils.js';
@@ -57,5 +57,17 @@ describe('worker-service start script resolution (#6228)', () => {
     expect(await ensureWorkerStarted(39002)).toBe('ready');
     expect(start).toHaveBeenCalledTimes(1);
     expect(start).toHaveBeenCalledWith(39002, join(import.meta.dir, '../../src/services/worker-service.ts'));
+  });
+
+  it('resolves a relative script override before the daemon changes its working directory', async () => {
+    const script = join(root, 'worker scripts', 'worker-service.cjs');
+    mkdirSync(join(root, 'worker scripts'));
+    writeFileSync(script, '// fake worker, never executed\n');
+    process.env.MEMINDEX_WORKER_SCRIPT_PATH = relative(process.cwd(), script);
+    const start = spyOn(spawner, 'ensureWorkerStarted').mockResolvedValue('ready');
+
+    expect(await ensureWorkerStarted(39003)).toBe('ready');
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(start).toHaveBeenCalledWith(39003, script);
   });
 });

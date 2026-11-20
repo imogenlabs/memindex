@@ -977,20 +977,14 @@ export default function memIndexPlugin(api: OpenClawPluginApi): void {
     },
   });
 
-  function summarizeSearchResults(items: unknown[], limit = 5): string {
-    if (!Array.isArray(items) || items.length === 0) {
-      return "No results found.";
-    }
-
-    return items
-      .slice(0, limit)
-      .map((item, index) => {
-        const row = item as Record<string, unknown>;
-        const title = String(row.title || row.subtitle || row.text || "Untitled");
-        const project = row.project ? ` [${String(row.project)}]` : "";
-        return `${index + 1}. ${title}${project}`;
-      })
-      .join("\n");
+  function workerResultText(data: Record<string, unknown>): string {
+    const content = Array.isArray(data.content) ? data.content : [];
+    const text = content
+      .filter((block): block is { type: "text"; text: string } => block?.type === "text" && typeof block.text === "string")
+      .map((block) => block.text)
+      .join("\n")
+      .trim();
+    return text || "No results found.";
   }
 
   function parseLimit(arg: string | undefined, fallback = 10): number {
@@ -1058,10 +1052,9 @@ export default function memIndexPlugin(api: OpenClawPluginApi): void {
         return "MemIndex search failed (worker unavailable or invalid response).";
       }
 
-      const items = Array.isArray(data.items) ? data.items : [];
       return [
         `MemIndex Search: \"${query}\"`,
-        summarizeSearchResults(items, limit),
+        workerResultText(data),
       ].join("\n");
     },
   });
@@ -1092,15 +1085,10 @@ export default function memIndexPlugin(api: OpenClawPluginApi): void {
         return "MemIndex recent context failed (worker unavailable or invalid response).";
       }
 
-      const summaries = Array.isArray(data.session_summaries) ? data.session_summaries : [];
-      const observations = Array.isArray(data.recent_observations) ? data.recent_observations : [];
-
       return [
         "MemIndex Recent Context",
         `Project: ${project || "(auto)"}`,
-        `Session summaries: ${summaries.length}`,
-        `Recent observations: ${observations.length}`,
-        summarizeSearchResults(observations, Math.min(5, observations.length || 5)),
+        workerResultText(data),
       ].join("\n");
     },
   });
@@ -1144,13 +1132,9 @@ export default function memIndexPlugin(api: OpenClawPluginApi): void {
         return "MemIndex timeline lookup failed (worker unavailable or invalid response).";
       }
 
-      const timeline = Array.isArray(data.timeline) ? data.timeline : [];
-      const anchor = data.anchor ? String(data.anchor) : "(none)";
-
       return [
         `MemIndex Timeline: \"${query}\"`,
-        `Anchor: ${anchor}`,
-        summarizeSearchResults(timeline, 8),
+        workerResultText(data),
       ].join("\n");
     },
   });

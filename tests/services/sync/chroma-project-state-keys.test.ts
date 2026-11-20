@@ -95,7 +95,7 @@ describe('ChromaSyncState project keys', () => {
 
 // #5664 — failed post-delete cleanups live in the same checkpoint as the
 // watermarks: the retry record has to survive the worker that gave up on it,
-// and its one array-valued entry must not disturb the project map around it.
+// and checkpoint metadata must not disturb the project map around it.
 describe('ChromaSyncState pending row-delete retry records', () => {
   const PENDING_KEY = '__pending_row_deletes__';
   let dataDir: string;
@@ -175,6 +175,73 @@ describe('ChromaSyncState pending row-delete retry records', () => {
     assert.equal(ChromaSyncState.exists(), true);
     // A file saying nothing about indexed rows still needs the one-time
     // bootstrap that trusts what Chroma already holds.
+    assert.equal(ChromaSyncState.hasProjectState(), false);
+  });
+
+  it('persists retry records alongside a project named like the legacy retry key', () => {
+    ChromaSyncState.replace(PENDING_KEY, { observations: 9, summaries: 2, prompts: 1 });
+    ChromaSyncState.markPendingRowDeletes([{ docType: 'observation', sqliteId: 12 }]);
+    ChromaSyncState.resetCacheForTests();
+
+    assert.deepEqual(ChromaSyncState.getPendingRowDeletes(), [{ docType: 'observation', sqliteId: 12 }]);
+    assert.deepEqual(ChromaSyncState.get(PENDING_KEY), { observations: 9, summaries: 2, prompts: 1 });
+    ChromaSyncState.clearPendingRowDeletes([{ docType: 'observation', sqliteId: 12 }]);
+    ChromaSyncState.resetCacheForTests();
+    assert.deepEqual(ChromaSyncState.getPendingRowDeletes(), []);
+    assert.equal(ChromaSyncState.get(PENDING_KEY).observations, 9);
+  });
+
+  for (const project of ['\u0000pending_row_deletes', 'schemaVersion', 'projects', 'pendingRowDeletes']) {
+    it(`keeps explicit project label ${JSON.stringify(project)} alongside pending retries`, () => {
+      ChromaSyncState.replace(project, { observations: 9, summaries: 2, prompts: 1 });
+      ChromaSyncState.markPendingRowDeletes([{ docType: 'observation', sqliteId: 12 }]);
+      ChromaSyncState.resetCacheForTests();
+
+      assert.deepEqual(ChromaSyncState.get(project), { observations: 9, summaries: 2, prompts: 1 });
+      assert.deepEqual(ChromaSyncState.getPendingRowDeletes(), [{ docType: 'observation', sqliteId: 12 }]);
+      ChromaSyncState.clearPendingRowDeletes([{ docType: 'observation', sqliteId: 12 }]);
+      ChromaSyncState.resetCacheForTests();
+
+      assert.deepEqual(ChromaSyncState.get(project), { observations: 9, summaries: 2, prompts: 1 });
+      assert.deepEqual(ChromaSyncState.getPendingRowDeletes(), []);
+    });
+  }
+
+  it('moves legacy retry records outside the project namespace on the next write', () => {
+    const path = join(dataDir, 'chroma-sync-state.json');
+    writeFileSync(path, JSON.stringify({
+      [PENDING_KEY]: [{ docType: 'observation', sqliteId: 12 }],
+    }));
+    ChromaSyncState.resetCacheForTests();
+
+    assert.equal(ChromaSyncState.hasProjectState(), false);
+    ChromaSyncState.replace(PENDING_KEY, { observations: 9, summaries: 0, prompts: 0 });
+    ChromaSyncState.resetCacheForTests();
+
+    assert.deepEqual(ChromaSyncState.getPendingRowDeletes(), [{ docType: 'observation', sqliteId: 12 }]);
+    assert.equal(ChromaSyncState.get(PENDING_KEY).observations, 9);
+    const written = JSON.parse(readFileSync(path, 'utf8'));
+    assert.equal(written.schemaVersion, 1);
+    assert.deepEqual(written.pendingRowDeletes, [{ docType: 'observation', sqliteId: 12 }]);
+    assert.deepEqual(written.projects[PENDING_KEY], { observations: 9, summaries: 0, prompts: 0 });
+  });
+
+  it('loads envelope retry records without treating metadata as project state', () => {
+    writeFileSync(join(dataDir, 'chroma-sync-state.json'), JSON.stringify({
+      schemaVersion: 1,
+      projects: {},
+      pendingRowDeletes: [
+        { docType: 'observation', sqliteId: 12 },
+        { docType: 'observation', sqliteId: 12 },
+        { docType: 'session_summary', sqliteId: 3 },
+      ],
+    }));
+    ChromaSyncState.resetCacheForTests();
+
+    assert.deepEqual(ChromaSyncState.getPendingRowDeletes(), [
+      { docType: 'observation', sqliteId: 12 },
+      { docType: 'session_summary', sqliteId: 3 },
+    ]);
     assert.equal(ChromaSyncState.hasProjectState(), false);
   });
 

@@ -30,7 +30,7 @@ describe('SettingsDefaultsManager', () => {
     settingsPath = join(tempDir, 'settings.json');
 
     savedDefaultKeyEnv = {};
-    for (const key of Object.keys(SettingsDefaultsManager.getAllDefaults())) {
+    for (const key of [...Object.keys(SettingsDefaultsManager.getAllDefaults()), 'ANTHROPIC_BASE_URL']) {
       savedDefaultKeyEnv[key] = process.env[key];
       delete process.env[key];
     }
@@ -124,6 +124,33 @@ describe('SettingsDefaultsManager', () => {
           if (saved !== undefined) process.env.MEMINDEX_ENV_FILE = saved;
           rmSync(envPath, { force: true });
         }
+      });
+
+      it('keeps the pinned model when the process environment points at a gateway', () => {
+        const raw = JSON.stringify({ MEMINDEX_MODEL: 'claude-haiku-4-5-20251001' });
+        writeFileSync(settingsPath, raw);
+        const saved = process.env.ANTHROPIC_BASE_URL;
+        process.env.ANTHROPIC_BASE_URL = 'https://gateway.example.test/anthropic';
+        try {
+          const { value, warnings } = captureWarnings(() => SettingsDefaultsManager.loadFromFile(settingsPath));
+
+          expect(value.MEMINDEX_MODEL).toBe('claude-haiku-4-5-20251001');
+          expect(readFileSync(settingsPath, 'utf-8')).toBe(raw);
+          expect(migrationWarnings(warnings)).toEqual([]);
+        } finally {
+          if (saved === undefined) delete process.env.ANTHROPIC_BASE_URL;
+          else process.env.ANTHROPIC_BASE_URL = saved;
+        }
+      });
+
+      it('still migrates a pinned model with an empty process gateway URL', () => {
+        writeFileSync(settingsPath, JSON.stringify({ MEMINDEX_MODEL: 'claude-haiku-4-5-20251001' }));
+        process.env.ANTHROPIC_BASE_URL = '';
+
+        const { value } = captureWarnings(() => SettingsDefaultsManager.loadFromFile(settingsPath));
+
+        expect(value.MEMINDEX_MODEL).toBe('haiku');
+        expect(JSON.parse(readFileSync(settingsPath, 'utf-8')).MEMINDEX_MODEL).toBe('haiku');
       });
 
       it('still moves an install whose .env has an empty ANTHROPIC_BASE_URL', () => {

@@ -2,7 +2,7 @@ import { readFileSync } from 'fs';
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { OpenAICompatProvider } from '../../src/services/worker/OpenAICompatProvider.js';
 import { OpenRouterProvider } from '../../src/services/worker/OpenRouterProvider.js';
-import { resetReasoningEndpointMemoryForTests } from '../../src/services/worker/gateway-compat.js';
+import { isReasoningFieldRefusal, resetReasoningEndpointMemoryForTests } from '../../src/services/worker/gateway-compat.js';
 import { readObserverHealth, recordObserverSuccess } from '../../src/shared/observer-health.js';
 import { resolveOpenAICompatPreset } from '../../src/shared/openai-compat-presets.js';
 import { logger } from '../../src/utils/logger.js';
@@ -76,6 +76,29 @@ describe('reasoning is off by default', () => {
 });
 
 describe('a gateway that rejects the reasoning setting', () => {
+  it('recognizes a reasoning field that cannot be represented', () => {
+    expect(isReasoningFieldRefusal(400, 'reasoning: cannot be represented by openai-responses; use scoped provider_options when the destination has an equivalent option')).toBe(true);
+  });
+
+  it('retries without reasoning when the gateway cannot represent the field', async () => {
+    const fetchSpy = spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(reply({ error: { message: 'reasoning: cannot be represented by openai-responses; use scoped provider_options when the destination has an equivalent option' } }, 400))
+      .mockResolvedValueOnce(reply(fixture('finished-after-retry.json')))
+      .mockResolvedValueOnce(reply(fixture('finished-after-retry.json')));
+    spies.push(fetchSpy);
+
+    const result = await openRouter();
+    expect(result.content).toContain('<observation>');
+    const [first, second] = sentBodies(fetchSpy);
+    expect(first.reasoning).toEqual({ enabled: false });
+    expect('reasoning' in second).toBe(false);
+    expect(second.messages).toEqual(first.messages);
+
+    await openRouter();
+    expect('reasoning' in sentBodies(fetchSpy)[2]).toBe(false);
+    expect(fetchSpy).toHaveBeenCalledTimes(3);
+  });
+
   it.each([
     ['openai-unsupported-reasoning-effort.json'],
     ['gateway-unknown-thinking-field.json'],
