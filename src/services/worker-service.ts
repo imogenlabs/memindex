@@ -1273,7 +1273,12 @@ export class WorkerService implements WorkerRef {
 }
 
 export async function ensureWorkerStarted(port: number, waitWhileInitializing = false): Promise<WorkerStartResult> {
-  return ensureWorkerStartedShared(port, resolveWorkerScriptPath() ?? __filename, { waitWhileInitializing });
+  const script = resolveWorkerScriptPath() ?? __filename;
+  if (!waitWhileInitializing) return ensureWorkerStartedShared(port, script);
+  return ensureWorkerStartedShared(port, script, {
+    waitWhileInitializing: true,
+    onProgress: message => console.error(message),
+  });
 }
 
 export type ParsedWorkerCommand = {

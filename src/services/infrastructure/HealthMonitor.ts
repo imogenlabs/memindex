@@ -215,7 +215,9 @@ export async function waitForReadiness(
   const showProgress = () => {
     if (progressShown) return;
     progressShown = true;
-    (options.onProgress ?? console.error)('Preparing your memory...');
+    const message = 'Preparing your memory...';
+    logger.info('SYSTEM', message);
+    options.onProgress?.(message);
   };
   while (Date.now() < deadline || options.isWorkerAlive?.()) {
     try {

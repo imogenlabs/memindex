@@ -1545,7 +1545,10 @@ export async function startInstalledWorker(
   const script = (deps.resolveScript ?? resolveWorkerScript)();
   if (!script) throw new Error('Worker not installed. Run npx memindex install.');
   await requireWorkerStopped(port, 'provider-cutover', summary, deps);
-  return (deps.startWorker ?? ensureWorkerStarted)(port, script.scriptPath, { waitWhileInitializing: true });
+  return (deps.startWorker ?? ensureWorkerStarted)(port, script.scriptPath, {
+    waitWhileInitializing: true,
+    onProgress: message => console.error(message),
+  });
 }
 
 function holdsKey(value: unknown): boolean {
