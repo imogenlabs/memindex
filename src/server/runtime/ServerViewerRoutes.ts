@@ -246,7 +246,7 @@ async function fetchProjectCatalog(pool: PostgresPool, scope: ViewerScope) {
     GROUP BY platform_source, project ORDER BY last_seen DESC`, params.values,
   );
   const projects: string[] = [];
-  const projectsBySource: Record<string, string[]> = {};
+  const projectsBySource: Record<string, string[]> = Object.create(null);
   for (const row of result.rows) {
     if (!projects.includes(row.project)) projects.push(row.project);
     (projectsBySource[row.platform_source] ??= []).push(row.project);
