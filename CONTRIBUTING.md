@@ -89,6 +89,13 @@ npm run build
 bun test tests
 ```
 
+Run Bun tests from the repository root so `bunfig.toml` loads
+`tests/preload.ts` before application modules. The preload gives each run a
+temporary Claude config directory and clears inherited `CLAUDE_PLUGIN_ROOT`
+and `PLUGIN_ROOT` overrides. Installer fixtures can set their own roots after
+that; tests of installed-folder resolution should pass an owned config directory
+to a child process before importing modules that cache paths.
+
 ## Repository map
 
 Every tracked top-level folder and each package under `integrations/` is listed

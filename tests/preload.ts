@@ -15,6 +15,9 @@ const realDataDirExistedAtStart = existsSync(realDataDir);
 const runRoot = mkdtempSync(join(tmpdir(), 'memindex-test-run-'));
 if (!process.env.MEMINDEX_DATA_DIR) process.env.MEMINDEX_DATA_DIR = runRoot;
 process.env.MEMINDEX_TEST_FORBIDDEN_DATA_DIR = realDataDir;
+process.env.CLAUDE_CONFIG_DIR = join(runRoot, 'claude');
+delete process.env.CLAUDE_PLUGIN_ROOT;
+delete process.env.PLUGIN_ROOT;
 
 const hasPlainOptions = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);

@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'fs';
 import { homedir, tmpdir } from 'os';
 import { join } from 'path';
+import { removeTree } from '../src/shared/safe-remove.js';
 import {
   findHermesPluginSource,
   hermesHome,
@@ -59,7 +60,7 @@ afterEach(() => {
     if (value === undefined) delete process.env[key];
     else process.env[key] = value;
   }
-  rmSync(home, { recursive: true, force: true });
+  removeTree(home, tmpdir());
 });
 
 const configPath = () => join(home, 'config.yaml');
@@ -106,7 +107,7 @@ describe('Hermes installer', () => {
     expect(parsed.mcp_servers['other-tool']).toEqual({ command: 'node', args: ['/opt/other/server.js'], enabled: true });
     expect(parsed.mcp_servers.memindex.command).toBe(process.execPath);
     expect(parsed.mcp_servers.memindex.args).toHaveLength(1);
-    expect(parsed.mcp_servers.memindex.args[0]).toEndWith(join('plugin', 'scripts', 'mcp-server.cjs'));
+    expect(parsed.mcp_servers.memindex.args[0]).toBe(join(process.cwd(), 'plugin', 'scripts', 'mcp-server.cjs'));
     expect(existsSync(parsed.mcp_servers.memindex.args[0])).toBe(true);
     expect(parsed.mcp_servers.memindex.enabled).toBe(true);
     expect(parsed.plugins).toEqual({ enabled: ['herdr-agent-state'] });
