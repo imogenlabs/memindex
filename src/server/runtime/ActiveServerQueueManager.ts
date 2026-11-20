@@ -1,5 +1,5 @@
 import type { Processor } from 'bullmq';
-import { ServerJobQueue } from '../jobs/ServerJobQueue.js';
+import { ServerJobQueue, type ServerJobCounts } from '../jobs/ServerJobQueue.js';
 import {
   SERVER_JOB_QUEUE_NAMES,
   type ServerGenerationJobKind,
@@ -14,6 +14,9 @@ import type {
 } from './types.js';
 
 const QUEUE_KINDS: ServerGenerationJobKind[] = ['event', 'summary', 'reindex'];
+
+// Diagnostics must finish while Redis reconnects; all lanes share this window.
+const LANE_METRIC_TIMEOUT_MS = 1_000;
 
 export const MAX_SERVER_GENERATION_CONCURRENCY_PER_LANE = 64;
 
@@ -41,11 +44,13 @@ export class ActiveServerQueueManager implements ServerQueueManager {
   readonly kind = 'queue-manager' as const;
 
   private readonly queues: Map<ServerGenerationJobKind, ServerJobQueue<ServerGenerationJobPayload>>;
+  private readonly laneReads = new Map<ServerGenerationJobKind, Promise<ServerJobCounts>>();
   private closed = false;
 
   constructor(
     private readonly config: RedisQueueConfig,
     queues?: Map<ServerGenerationJobKind, ServerJobQueue<ServerGenerationJobPayload>>,
+    private readonly laneMetricTimeoutMs = LANE_METRIC_TIMEOUT_MS,
   ) {
     if (config.engine !== 'bullmq') {
       throw new Error(
@@ -88,13 +93,12 @@ export class ActiveServerQueueManager implements ServerQueueManager {
   }
 
   async getLaneMetrics(): Promise<ServerQueueLaneMetric[]> {
-    const out: ServerQueueLaneMetric[] = [];
-    for (const kind of QUEUE_KINDS) {
+    const out = await Promise.all(QUEUE_KINDS.map(async (kind): Promise<ServerQueueLaneMetric | null> => {
       const queue = this.queues.get(kind);
-      if (!queue) continue;
+      if (!queue) return null;
       const lifecycle = queue.getLifecycleCounters();
       try {
-        out.push(await this.readLaneMetric(kind, queue, lifecycle.stalled));
+        return await this.readLaneMetric(kind, queue, lifecycle.stalled);
       } catch (error) {
         const err = error instanceof Error ? error : new Error(String(error));
         logger.warn(
@@ -103,7 +107,7 @@ export class ActiveServerQueueManager implements ServerQueueManager {
           { kind, name: SERVER_JOB_QUEUE_NAMES[kind] },
           err,
         );
-        out.push({
+        return {
           kind,
           name: SERVER_JOB_QUEUE_NAMES[kind],
           waiting: 0,
@@ -114,10 +118,10 @@ export class ActiveServerQueueManager implements ServerQueueManager {
           stalled: lifecycle.stalled,
           unavailable: true,
           unavailableReason: err.message,
-        });
+        };
       }
-    }
-    return out;
+    }));
+    return out.filter((metric): metric is ServerQueueLaneMetric => metric !== null);
   }
 
   private async readLaneMetric(
@@ -125,7 +129,7 @@ export class ActiveServerQueueManager implements ServerQueueManager {
     queue: ServerJobQueue<ServerGenerationJobPayload>,
     stalled: number,
   ): Promise<ServerQueueLaneMetric> {
-    const counts = await queue.getCounts();
+    const counts = await this.readCountsWithinDeadline(kind, queue);
     return {
       kind,
       name: SERVER_JOB_QUEUE_NAMES[kind],
@@ -137,6 +141,34 @@ export class ActiveServerQueueManager implements ServerQueueManager {
       stalled,
       unavailable: false,
     };
+  }
+
+  private readCountsWithinDeadline(
+    kind: ServerGenerationJobKind,
+    queue: ServerJobQueue<ServerGenerationJobPayload>,
+  ): Promise<ServerJobCounts> {
+    const existing = this.laneReads.get(kind);
+    if (existing) return existing;
+
+    const pending = queue.getCounts();
+    const bounded = new Promise<ServerJobCounts>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        reject(new Error(`Queue ${kind} metrics timed out after ${this.laneMetricTimeoutMs}ms`));
+      }, this.laneMetricTimeoutMs);
+      // Keep a timed-out read shared until Redis settles, so repeated polls
+      // accumulate neither Redis commands nor callbacks on a stuck read.
+      void pending.then(counts => {
+        clearTimeout(timer);
+        this.laneReads.delete(kind);
+        resolve(counts);
+      }, error => {
+        clearTimeout(timer);
+        this.laneReads.delete(kind);
+        reject(error);
+      });
+    });
+    this.laneReads.set(kind, bounded);
+    return bounded;
   }
 
   async close(): Promise<void> {
