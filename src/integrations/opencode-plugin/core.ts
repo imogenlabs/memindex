@@ -232,10 +232,17 @@ export interface MemIndexCore {
 }
 
 export function createCore(ctx: CoreContext): MemIndexCore {
-  const contextKeyFor = (sessionID: string): string => JSON.stringify([ctx.directory, sessionID]);
+  const contextKeyFor = (sessionID: string, allSources: boolean): string => JSON.stringify([ctx.directory, sessionID, allSources]);
+
+  function forgetMemoryContext(sessionID: string): void {
+    for (const allSources of [false, true]) {
+      contextByOpenCodeSessionId.delete(contextKeyFor(sessionID, allSources));
+    }
+  }
 
   function memoryContextFor(openCodeSessionId: string, cwd: string): Promise<string | null> {
-    const key = contextKeyFor(openCodeSessionId);
+    const allSources = includeAllSources();
+    const key = contextKeyFor(openCodeSessionId, allSources);
     const cached = contextByOpenCodeSessionId.get(key);
     if (cached && (cached.failedAt === undefined || Date.now() - cached.failedAt < FAILED_CONTEXT_RETRY_MS)) {
       return cached.request;
@@ -247,7 +254,7 @@ export function createCore(ctx: CoreContext): MemIndexCore {
       if (oldestKey === undefined) break;
       contextByOpenCodeSessionId.delete(oldestKey);
     }
-    const platformSourceParam = includeAllSources() ? "" : `&platformSource=${PLATFORM_SOURCE}`;
+    const platformSourceParam = allSources ? "" : `&platformSource=${PLATFORM_SOURCE}`;
     const entry: CachedMemoryContext = {
       request: workerGetText(
         `/api/context/inject?cwd=${encodeURIComponent(cwd)}${platformSourceParam}`,
@@ -313,13 +320,9 @@ export function createCore(ctx: CoreContext): MemIndexCore {
 
     captureSummary,
 
-    forgetMemoryContext(sessionID) {
-      contextByOpenCodeSessionId.delete(contextKeyFor(sessionID));
-    },
+    forgetMemoryContext,
 
-    forgetSession(sessionID) {
-      contextByOpenCodeSessionId.delete(contextKeyFor(sessionID));
-    },
+    forgetSession: forgetMemoryContext,
 
     memoryContext(sessionID) {
       return memoryContextFor(sessionID, ctx.directory);
