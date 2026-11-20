@@ -1,6 +1,8 @@
 import type { Application, Request, RequestHandler, Response } from 'express';
 import { z, type ZodTypeAny } from 'zod';
 import type { RouteHandler } from '../../../services/server/Server.js';
+import { AppError } from '../../../services/server/ErrorHandler.js';
+import { LISTING_OFFSET_CAP_MESSAGE, MAX_LISTING_OFFSET } from '../../../shared/listing-offset-cap.js';
 import { CreateAgentEventSchema } from '../../../core/schemas/agent-event.js';
 import { withPostgresTransaction, type PostgresPool } from '../../../storage/postgres/pool.js';
 import {
@@ -1940,7 +1942,7 @@ interface JobListRow {
 
 const SOURCE_TYPE_VALUES = new Set(['agent_event', 'session_summary', 'observation_reindex']);
 
-function parseGenericJobListingQuery(req: Request): {
+export function parseGenericJobListingQuery(req: Request): {
   status: string | null;
   sourceType: string | null;
   limit: number;
@@ -1952,7 +1954,7 @@ function parseGenericJobListingQuery(req: Request): {
   const sourceTypeRaw = typeof req.query.source_type === 'string' ? req.query.source_type.trim() : '';
   const sourceType = sourceTypeRaw && SOURCE_TYPE_VALUES.has(sourceTypeRaw) ? sourceTypeRaw : null;
   const limit = clampInt(req.query.limit, JOB_LIST_DEFAULT_LIMIT, 1, JOB_LIST_MAX_LIMIT);
-  const offset = clampInt(req.query.offset, 0, 0, Number.MAX_SAFE_INTEGER);
+  const offset = parseJobListOffset(req.query.offset);
   const sinceRaw = typeof req.query.since === 'string' ? req.query.since.trim() : '';
   let since: Date | null = null;
   if (sinceRaw) {
@@ -1975,7 +1977,7 @@ const JOB_LIST_STATUS_VALUES = new Set(['queued', 'processing', 'completed', 'fa
 const JOB_LIST_DEFAULT_LIMIT = 50;
 const JOB_LIST_MAX_LIMIT = 200;
 
-function parseJobListingQuery(req: Request): {
+export function parseJobListingQuery(req: Request): {
   status: string | null;
   limit: number;
   offset: number;
@@ -1983,8 +1985,18 @@ function parseJobListingQuery(req: Request): {
   const statusRaw = typeof req.query.status === 'string' ? req.query.status.trim() : '';
   const status = statusRaw && JOB_LIST_STATUS_VALUES.has(statusRaw) ? statusRaw : null;
   const limit = clampInt(req.query.limit, JOB_LIST_DEFAULT_LIMIT, 1, JOB_LIST_MAX_LIMIT);
-  const offset = clampInt(req.query.offset, 0, 0, Number.MAX_SAFE_INTEGER);
+  const offset = parseJobListOffset(req.query.offset);
   return { status, limit, offset };
+}
+
+function parseJobListOffset(value: unknown): number {
+  if (value === undefined) return 0;
+  if (typeof value !== 'string' || !/^\d+$/.test(value) || !Number.isSafeInteger(Number(value))) {
+    throw new AppError('offset must be a non-negative integer', 400, 'INVALID_PAGINATION');
+  }
+  const offset = Number(value);
+  if (offset > MAX_LISTING_OFFSET) throw new AppError(LISTING_OFFSET_CAP_MESSAGE, 400, 'INVALID_PAGINATION');
+  return offset;
 }
 
 function clampInt(value: unknown, fallback: number, min: number, max: number): number {
