@@ -151,7 +151,7 @@ export class OpenRouterObservationProvider implements ServerGenerationProvider {
       });
     }
 
-    const tokensUsed = typeof data.usage?.total_tokens === 'number' ? data.usage.total_tokens : undefined;
+    const tokensUsed = tokenTotal(data.usage);
     const usage = readUsage(data);
 
     return {
@@ -185,6 +185,14 @@ export class OpenRouterObservationProvider implements ServerGenerationProvider {
 
 const count = (value: unknown): number | undefined =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined;
+
+function tokenTotal(usage: OpenRouterUsage | undefined): number | undefined {
+  const total = count(usage?.total_tokens);
+  if (total !== undefined) return total;
+  const prompt = count(usage?.prompt_tokens);
+  const completion = count(usage?.completion_tokens);
+  return prompt === undefined && completion === undefined ? undefined : (prompt ?? 0) + (completion ?? 0);
+}
 
 function readUsage(data: OpenRouterResponse): ServerGenerationUsage | undefined {
   const u = data.usage;
