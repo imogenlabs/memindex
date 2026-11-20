@@ -372,12 +372,15 @@ function toViewerObservation(row: FeedRow) {
 
 function toViewerSummary(row: FeedRow) {
   const meta = metadataOf(row);
+  const hasStructuredContent = ['request', 'investigated', 'learned', 'completed', 'next_steps', 'notes']
+    .some(field => stringOrNull(meta[field]) !== null);
   return {
     id: row.id, session_id: row.server_session_id ?? '', content_session_id: row.content_session_id ?? '',
     project: row.project, platform_source: row.platform_source,
     request: stringOrNull(meta.request) ?? undefined, investigated: stringOrNull(meta.investigated) ?? undefined,
     learned: stringOrNull(meta.learned) ?? undefined, completed: stringOrNull(meta.completed) ?? undefined,
-    next_steps: stringOrNull(meta.next_steps) ?? undefined, notes: stringOrNull(meta.notes),
+    next_steps: stringOrNull(meta.next_steps) ?? undefined,
+    notes: stringOrNull(meta.notes) ?? (hasStructuredContent ? null : stringOrNull(row.content)),
     created_at_epoch: new Date(row.created_at).getTime(),
   };
 }
