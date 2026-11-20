@@ -1,5 +1,6 @@
 import type { Application, Request, RequestHandler, Response } from 'express';
 import { z, type ZodTypeAny } from 'zod';
+import { setTimeout as delay } from 'node:timers/promises';
 import type { RouteHandler } from '../../../services/server/Server.js';
 import { AppError } from '../../../services/server/ErrorHandler.js';
 import { LISTING_OFFSET_CAP_MESSAGE, MAX_LISTING_OFFSET } from '../../../shared/listing-offset-cap.js';
@@ -126,16 +127,22 @@ const TERMINAL_JOB_STATUSES: readonly PostgresObservationGenerationJob['status']
 async function waitForTerminalJob(
   jobRepo: PostgresObservationGenerationJobRepository,
   job: PostgresObservationGenerationJob,
-  timeoutMs: number = WAIT_TIMEOUT_MS,
-  intervalMs: number = WAIT_POLL_INTERVAL_MS,
+  options: { timeoutMs?: number; signal?: AbortSignal } = {},
 ): Promise<{ job: PostgresObservationGenerationJob; timedOut: boolean }> {
   if (TERMINAL_JOB_STATUSES.includes(job.status)) {
     return { job, timedOut: false };
   }
-  const deadline = Date.now() + timeoutMs;
+  const deadline = Date.now() + (options.timeoutMs ?? WAIT_TIMEOUT_MS);
+  const { signal } = options;
   let current = job;
-  while (Date.now() < deadline) {
-    await new Promise(resolve => setTimeout(resolve, intervalMs));
+  while (Date.now() < deadline && !signal?.aborted) {
+    try {
+      await delay(WAIT_POLL_INTERVAL_MS, undefined, { signal });
+    } catch (error) {
+      if (signal?.aborted) break;
+      throw error;
+    }
+    if (signal?.aborted) break;
     const refreshed = await jobRepo.getByIdForScope({
       id: job.id,
       projectId: job.projectId,
@@ -149,7 +156,23 @@ async function waitForTerminalJob(
       return { job: refreshed, timedOut: false };
     }
   }
-  return { job: current, timedOut: true };
+  return { job: current, timedOut: !signal?.aborted };
+}
+
+function responseWaitSignal(res: Response): { signal: AbortSignal; dispose: () => void } {
+  const controller = new AbortController();
+  const socket = res.socket;
+  const onClose = () => controller.abort();
+  res.once('close', onClose);
+  socket?.once('close', onClose);
+  if (res.destroyed || res.writableEnded || socket?.destroyed) onClose();
+  return {
+    signal: controller.signal,
+    dispose: () => {
+      res.off('close', onClose);
+      socket?.off('close', onClose);
+    },
+  };
 }
 
 function buildRequestGuards(pool: PostgresPool): { guards: RequestHandler[]; writeGuards: RequestHandler[] } {
@@ -353,19 +376,25 @@ export class ServerV1PostgresRoutes implements RouteHandler {
       });
 
       if (wait) {
-        let resolved = outbox;
-        let waitTimedOut = false;
-        if (outbox) {
-          const jobRepo = new PostgresObservationGenerationJobRepository(this.options.pool);
-          const result = await waitForTerminalJob(jobRepo, outbox);
-          resolved = result.job;
-          waitTimedOut = result.timedOut;
+        const waiting = responseWaitSignal(res);
+        try {
+          let resolved = outbox;
+          let waitTimedOut = false;
+          if (outbox) {
+            const jobRepo = new PostgresObservationGenerationJobRepository(this.options.pool);
+            const result = await waitForTerminalJob(jobRepo, outbox, { signal: waiting.signal });
+            resolved = result.job;
+            waitTimedOut = result.timedOut;
+          }
+          if (waiting.signal.aborted) return;
+          res.status(201).json({
+            event: serializeEvent(event, canReadMemories(req)),
+            generationJob: resolved ? serializeJobStatusResponse(resolved, enqueueState) : null,
+            ...(waitTimedOut ? { waitTimedOut: true } : {}),
+          });
+        } finally {
+          waiting.dispose();
         }
-        res.status(201).json({
-          event: serializeEvent(event, canReadMemories(req)),
-          generationJob: resolved ? serializeJobStatusResponse(resolved, enqueueState) : null,
-          ...(waitTimedOut ? { waitTimedOut: true } : {}),
-        });
         return;
       }
 
@@ -440,29 +469,36 @@ export class ServerV1PostgresRoutes implements RouteHandler {
       });
 
       if (wait) {
-        const jobRepo = new PostgresObservationGenerationJobRepository(this.options.pool);
-        const waitDeadline = Date.now() + WAIT_TIMEOUT_MS;
-        const resolved: { event: PostgresAgentEvent; outbox: PostgresObservationGenerationJob | null; timedOut: boolean }[] = [];
-        for (const item of inserted) {
-          if (!item.outbox) {
-            resolved.push({ event: item.event, outbox: null, timedOut: false });
-            continue;
+        const waiting = responseWaitSignal(res);
+        try {
+          const jobRepo = new PostgresObservationGenerationJobRepository(this.options.pool);
+          const waitDeadline = Date.now() + WAIT_TIMEOUT_MS;
+          const resolved: { event: PostgresAgentEvent; outbox: PostgresObservationGenerationJob | null; timedOut: boolean }[] = [];
+          for (const item of inserted) {
+            if (waiting.signal.aborted) return;
+            if (!item.outbox) {
+              resolved.push({ event: item.event, outbox: null, timedOut: false });
+              continue;
+            }
+            const remaining = Math.max(0, waitDeadline - Date.now());
+            const result = await waitForTerminalJob(jobRepo, item.outbox, { timeoutMs: remaining, signal: waiting.signal });
+            resolved.push({ event: item.event, outbox: result.job, timedOut: result.timedOut });
           }
-          const remaining = Math.max(0, waitDeadline - Date.now());
-          const result = await waitForTerminalJob(jobRepo, item.outbox, remaining);
-          resolved.push({ event: item.event, outbox: result.job, timedOut: result.timedOut });
+          if (waiting.signal.aborted) return;
+          const anyTimedOut = resolved.some(r => r.timedOut);
+          res.status(201).json({
+            events: resolved.map(({ event, outbox, timedOut }, index) => ({
+              event: serializeEvent(event, canReadMemories(req)),
+              generationJob: outbox
+                ? serializeJobStatusResponse(outbox, enqueueResults[index]!)
+                : null,
+              ...(timedOut ? { waitTimedOut: true } : {}),
+            })),
+            ...(anyTimedOut ? { waitTimedOut: true } : {}),
+          });
+        } finally {
+          waiting.dispose();
         }
-        const anyTimedOut = resolved.some(r => r.timedOut);
-        res.status(201).json({
-          events: resolved.map(({ event, outbox, timedOut }, index) => ({
-            event: serializeEvent(event, canReadMemories(req)),
-            generationJob: outbox
-              ? serializeJobStatusResponse(outbox, enqueueResults[index]!)
-              : null,
-            ...(timedOut ? { waitTimedOut: true } : {}),
-          })),
-          ...(anyTimedOut ? { waitTimedOut: true } : {}),
-        });
         return;
       }
 
