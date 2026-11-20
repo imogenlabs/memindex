@@ -9,6 +9,7 @@ import { fileURLToPath } from 'url';
 import { parseArgs } from 'util';
 import { Server, type RouteHandler, type ServerRouteEntry } from '../../services/server/Server.js';
 import { paths } from '../../shared/paths.js';
+import { userServerPort } from '../../shared/worker-isolation.js';
 import { logger } from '../../utils/logger.js';
 import { holdProcessOpen } from './hold-process-open.js';
 import type { PostgresPool, PostgresPoolClient } from '../../storage/postgres/pool.js';
@@ -33,7 +34,6 @@ import { ObservationEmbeddingLoop } from '../embeddings/observation-embedding-lo
 
 const SERVER_RUNTIME = 'server-beta';
 const DEFAULT_SERVER_HOST = '127.0.0.1';
-const DEFAULT_SERVER_PORT = 38877;
 
 const SERVER_STOP_EXIT_TIMEOUT_MS = 15_000;
 
@@ -844,7 +844,7 @@ function getServerPort(): number {
   if (Number.isInteger(parsed) && parsed > 0) {
     return parsed;
   }
-  return DEFAULT_SERVER_PORT + ((process.getuid?.() ?? 77) % 100);
+  return userServerPort();
 }
 
 function spawnServerDaemon(port: number): number | undefined {
