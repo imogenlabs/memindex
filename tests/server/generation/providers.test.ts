@@ -79,6 +79,23 @@ function makeContext(overrides: Partial<{ payload: unknown; serverSessionId: str
   };
 }
 
+it('keeps Gemini credentials in the authentication header instead of the URL', async () => {
+  let requestedUrl = '';
+  let requestedHeaders = new Headers();
+  const provider = new GeminiObservationProvider({
+    apiKey: 'gemini-header-fixture',
+    fetchImpl: (async (url, init) => {
+      requestedUrl = String(url);
+      requestedHeaders = new Headers(init?.headers);
+      return Response.json({ candidates: [{ content: { parts: [{ text: '<skip_summary />' }] } }] });
+    }) as typeof fetch,
+  });
+  await provider.generate(makeContext());
+  expect(new URL(requestedUrl).searchParams.has('key')).toBe(false);
+  expect(requestedUrl).not.toContain('gemini-header-fixture');
+  expect(requestedHeaders.get('x-goog-api-key')).toBe('gemini-header-fixture');
+});
+
 describe('shared error classification', () => {
   it('parseRetryAfterMs returns ms for numeric values', () => {
     expect(parseRetryAfterMs('5')).toBe(5000);
