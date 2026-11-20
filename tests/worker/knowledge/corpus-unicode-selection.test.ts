@@ -59,4 +59,3 @@ describe('Unicode matching boundaries', () => {
     expect(outcome.prompt).not.toContain('कातिब');
   });
 });
-
