@@ -21,6 +21,7 @@ export interface PostgresObservation {
   teamId: string;
   serverSessionId: string | null;
   contentSessionId?: string | null;
+  platformSource?: string | null;
   kind: string;
   content: string;
   generationKey: string | null;
@@ -48,6 +49,7 @@ interface ObservationRow {
   team_id: string;
   server_session_id: string | null;
   content_session_id?: string | null;
+  platform_source?: string | null;
   kind: string;
   content: string;
   generation_key: string | null;
@@ -274,7 +276,8 @@ export class PostgresObservationRepository {
     const result = await this.client.query<ObservationRow>(
       `
         SELECT observations.*,
-          COALESCE(NULLIF(server_sessions.content_session_id, ''), server_sessions.external_session_id) AS content_session_id
+          COALESCE(NULLIF(server_sessions.content_session_id, ''), server_sessions.external_session_id) AS content_session_id,
+          server_sessions.platform_source AS platform_source
         FROM observations
         LEFT JOIN server_sessions
           ON server_sessions.id = observations.server_session_id
@@ -348,7 +351,8 @@ export class PostgresObservationRepository {
     const result = await this.client.query<ObservationRow>(
       `
         SELECT observations.*,
-          COALESCE(NULLIF(server_sessions.content_session_id, ''), server_sessions.external_session_id) AS content_session_id
+          COALESCE(NULLIF(server_sessions.content_session_id, ''), server_sessions.external_session_id) AS content_session_id,
+          server_sessions.platform_source AS platform_source
         FROM observations
         INNER JOIN observation_embeddings
           ON observation_embeddings.observation_id = observations.id
@@ -661,6 +665,7 @@ function mapObservationRow(row: ObservationRow): PostgresObservation {
     teamId: row.team_id,
     serverSessionId: row.server_session_id,
     ...(row.content_session_id !== undefined ? { contentSessionId: row.content_session_id } : {}),
+    ...(row.platform_source !== undefined ? { platformSource: row.platform_source } : {}),
     kind: row.kind,
     content: row.content,
     generationKey: row.generation_key,

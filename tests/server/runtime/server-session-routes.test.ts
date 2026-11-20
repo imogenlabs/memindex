@@ -11,6 +11,7 @@ import {
 import { DisabledServerQueueManager } from '../../../src/server/runtime/types.js';
 import { logger } from '../../../src/utils/logger.js';
 import { createIsolatedSchema, newApiKey, poolForSchema, quoteIdentifier } from '../../sdk/pg-isolation.js';
+import { toLocalObservationShape, toLocalSummaryShape } from '../../../src/services/context/ServerContextRows.js';
 
 const testDatabaseUrl = process.env.MEMINDEX_TEST_POSTGRES_URL;
 
@@ -128,6 +129,33 @@ describe('ServerV1PostgresRoutes Phase 6 session endpoints', () => {
     await storage.auth.createApiKey({ keyHash: key.hash, teamId, projectId, actorId: 'test', scopes });
     return key.raw;
   }
+
+  it('returns stored platforms through HTTP context and prior-reply mappings', async () => {
+    const session = await storage.sessions.create({ projectId, teamId,
+      contentSessionId: 'shared-prior-reply', platformSource: 'codex' });
+    for (const kind of ['discovery', 'summary']) {
+      await storage.observations.create({ projectId, teamId, serverSessionId: session.id,
+        kind, content: `platformreplyfixture ${kind}`, metadata: { platformSource: 'claude' } });
+    }
+    for (const path of ['/v1/search', '/v1/context']) {
+      const response = await authedFetch(path, { method: 'POST', body: JSON.stringify({ projectId, query: 'platformreplyfixture' }) });
+      expect(response.status).toBe(200);
+      const rows = (await response.json()).observations;
+      expect(rows).toHaveLength(2);
+      for (const row of rows) {
+        expect(row.platformSource).toBe('codex');
+        expect(row.contentSessionId).toBe('shared-prior-reply');
+        const local = row.kind === 'summary' ? toLocalSummaryShape(row, 'fixture', 'claude') : toLocalObservationShape(row, 'fixture', 'claude');
+        expect(local.platform_source).toBe('codex');
+      }
+    }
+    const vector = Array.from({ length: 384 }, (_, i) => i === 0 ? 1 : 0);
+    await pool.query(`INSERT INTO observation_embeddings (observation_id, model, content_hash, embedding)
+      SELECT id, 'fixture', md5(content), $1::public.vector FROM observations WHERE server_session_id = $2`, [JSON.stringify(vector), session.id]);
+    const rows = await storage.observations.search({ projectId, teamId, query: 'unknownword', queryEmbedding: vector });
+    expect(rows).toHaveLength(2);
+    expect(rows.every(row => (row as unknown as { platformSource: string }).platformSource === 'codex')).toBe(true);
+  });
 
   it('retains normalized platform scope on unlinked manual memories in every search path', async () => {
     const response = await authedFetch('/v1/memories', { method: 'POST', body: JSON.stringify({
