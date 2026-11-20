@@ -1,0 +1,125 @@
+name: Daily upstream watch
+
+on:
+  schedule:
+    - cron: '43 11 * * *'
+  workflow_dispatch:
+    inputs:
+      from:
+        description: 'Optional baseline for a report-only replay (does not advance the daily checkpoint)'
+        type: string
+        default: ''
+      paths:
+        description: 'Optional comma-separated paths for a report-only replay'
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: daily-upstream-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, linux, x64, t320]
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ github.token }}
+      WATCH_NOTIFY: ${{ vars.UPSTREAM_WATCH_NOTIFY }}
+      WATCH_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      WATCH_FROM: ${{ inputs.from }}
+      WATCH_PATHS: ${{ inputs.paths }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '20'
+
+      - name: Prepare report directory
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d "$RUNNER_TEMP/upstream-watch.XXXXXX")
+          echo "WATCH_WORK=$work" >> "$GITHUB_ENV"
+          mkdir "$work/report"
+
+      - name: Fetch public upstream history
+        run: |
+          set -euo pipefail
+          git clone --bare "$(node scripts/upstream-watch.cjs url)" "$WATCH_WORK/upstream.git"
+
+      - name: Read durable checkpoint
+        if: env.WATCH_FROM == '' && env.WATCH_PATHS == ''
+        run: node scripts/upstream-watch.cjs state --repo "$GITHUB_REPOSITORY" --out "$WATCH_WORK/report"
+
+      - name: Check changes against main
+        id: scan
+        continue-on-error: true
+        run: |
+          set -uo pipefail
+          args=(--upstream "$WATCH_WORK/upstream.git" --target "$GITHUB_WORKSPACE" --target-ref origin/main --out "$WATCH_WORK/report")
+          if [ -n "$WATCH_FROM" ] || [ -n "$WATCH_PATHS" ]; then
+            args+=(--from "${WATCH_FROM:-v13.37.0}")
+            if [ -n "$WATCH_PATHS" ]; then args+=(--paths "$WATCH_PATHS"); fi
+          else
+            args+=(--state "$WATCH_WORK/report/state.json")
+          fi
+          status=0
+          node scripts/upstream-watch.cjs scan "${args[@]}" || status=$?
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          exit "$status"
+
+      - name: Keep report in the run summary
+        if: always()
+        run: |
+          if [ -f "$WATCH_WORK/report/report.md" ]; then
+            cat "$WATCH_WORK/report/report.md" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'Upstream watch failed before a complete report was produced. See the failed step.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Retain reports even on failure
+        if: always() && env.WATCH_WORK != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: upstream-watch-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.WATCH_WORK }}/report/
+          if-no-files-found: warn
+          retention-days: 90
+
+      - name: Deliver fixes and then advance checkpoint
+        if: (steps.scan.outputs.status == '0' || steps.scan.outputs.status == '2') && env.WATCH_FROM == '' && env.WATCH_PATHS == ''
+        run: node scripts/upstream-watch.cjs publish --repo "$GITHUB_REPOSITORY" --out "$WATCH_WORK/report"
+
+      - name: Reject incomplete scans
+        if: always() && steps.scan.outputs.status != '0' && steps.scan.outputs.status != '2'
+        run: |
+          echo 'Upstream watch failed; the checkpoint was not advanced.' >&2
+          exit 1
+
+      - name: Report operational failure
+        if: failure()
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const marker = '<!-- upstream-watch-failure -->';
+            const body = `${marker}\n\nUpstream watch failed. Inspect the failed step and report artifacts before retrying.\n\n${process.env.WATCH_RUN_URL}`;
+            const issues = await github.paginate(github.rest.issues.listForRepo, { ...context.repo, state: 'open', per_page: 100 });
+            const existing = issues.find(issue => !issue.pull_request && issue.body?.includes(marker));
+            if (existing) await github.rest.issues.createComment({ ...context.repo, issue_number: existing.number, body });
+            else await github.rest.issues.create({ ...context.repo, title: 'Upstream watch failed', body });
+            core.setFailed('Upstream watch failed. The failure issue links to this run.');
+
+      - name: Flag applicable security fixes after delivery
+        if: steps.scan.outputs.status == '2' && !failure()
+        run: |
+          echo 'Applicable security fixes need review. The report is retained; daily runs have delivered High-priority security issues.' >&2
+          exit 2
