@@ -33,14 +33,39 @@ export function parsePostgresConfig(options: ParsePostgresConfigOptions = {}): P
     return null;
   }
 
+  const ssl = parseSsl(connectionString, env);
   return {
-    connectionString,
+    connectionString: env.MEMINDEX_POSTGRES_SSL && isRecognizedSslMode(env.MEMINDEX_POSTGRES_SSL)
+      ? connectionStringWithSslOverride(connectionString, ssl)
+      : connectionString,
     max: parsePositiveInt(env.MEMINDEX_POSTGRES_POOL_MAX, DEFAULT_POOL_MAX),
     idleTimeoutMillis: parsePositiveInt(env.MEMINDEX_POSTGRES_IDLE_TIMEOUT_MS, DEFAULT_IDLE_TIMEOUT_MS),
     connectionTimeoutMillis: parsePositiveInt(env.MEMINDEX_POSTGRES_CONNECTION_TIMEOUT_MS, DEFAULT_CONNECTION_TIMEOUT_MS),
     statementTimeoutMillis: parsePositiveInt(env.MEMINDEX_POSTGRES_STATEMENT_TIMEOUT_MS, DEFAULT_STATEMENT_TIMEOUT_MS),
-    ssl: parseSsl(connectionString, env)
+    ssl,
   };
+}
+
+function connectionStringWithSslOverride(connectionString: string, ssl: PostgresConfig['ssl']): string {
+  if (connectionString.startsWith('/')) return connectionString;
+  // Preserve authorities accepted by pg, including hostless socket URLs.
+  const fragmentAt = connectionString.indexOf('#');
+  const beforeFragment = fragmentAt < 0 ? connectionString : connectionString.slice(0, fragmentAt);
+  const fragment = fragmentAt < 0 ? '' : connectionString.slice(fragmentAt);
+  const queryAt = beforeFragment.indexOf('?');
+  const base = queryAt < 0 ? beforeFragment : beforeFragment.slice(0, queryAt);
+  const params = new URLSearchParams(queryAt < 0 ? '' : beforeFragment.slice(queryAt + 1));
+  params.set('sslmode', ssl === false ? 'disable'
+    : typeof ssl === 'object' && !ssl.rejectUnauthorized ? 'no-verify' : 'verify-full');
+  params.delete('ssl');
+  params.delete('uselibpqcompat');
+  return `${base}?${params.toString()}${fragment}`;
+}
+
+const SSL_MODES = new Set(['disable', 'allow', 'prefer', 'require', 'verify-ca', 'verify-full']);
+
+export function isRecognizedSslMode(mode: string): boolean {
+  return SSL_MODES.has(mode.trim().toLowerCase());
 }
 
 function parsePositiveInt(value: string | undefined, fallback: number): number {
