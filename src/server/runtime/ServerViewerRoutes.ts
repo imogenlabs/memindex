@@ -47,6 +47,16 @@ const OBSERVATION_PROJECT_LABEL =
   "COALESCE(NULLIF(o.metadata->>'project', ''), NULLIF(s.metadata->>'project', ''), p.name)";
 const SESSION_PROJECT_LABEL = "COALESCE(NULLIF(s.metadata->>'project', ''), p.name)";
 const PLATFORM_SOURCE = "COALESCE(NULLIF(s.platform_source, ''), 'claude')";
+// Events can generate memories without opening a session. Derive their
+// platform only from an event belonging to the same project and team.
+const OBSERVATION_PLATFORM_SOURCE = `COALESCE(NULLIF(s.platform_source, ''), (
+  SELECT e.platform_source FROM observation_sources source
+  JOIN agent_events e ON e.id = source.agent_event_id
+  WHERE o.server_session_id IS NULL AND source.observation_id = o.id
+    AND e.project_id = o.project_id AND e.team_id = o.team_id
+    AND NULLIF(e.platform_source, '') IS NOT NULL
+  ORDER BY source.created_at, source.id LIMIT 1
+), 'claude')`;
 
 export interface ServerViewerRoutesOptions {
   pool?: PostgresPool;
@@ -232,7 +242,7 @@ async function fetchProjectCatalog(pool: PostgresPool, scope: ViewerScope) {
   const sessionScope = scopeClause(scope, params, 's');
   const result = await pool.query<{ platform_source: string; project: string }>(
     `SELECT platform_source, project, max(last_seen) AS last_seen FROM (
-      SELECT ${PLATFORM_SOURCE} AS platform_source, ${OBSERVATION_PROJECT_LABEL} AS project, max(o.created_at) AS last_seen
+      SELECT ${OBSERVATION_PLATFORM_SOURCE} AS platform_source, ${OBSERVATION_PROJECT_LABEL} AS project, max(o.created_at) AS last_seen
       FROM observations o
       JOIN projects p ON p.id = o.project_id AND p.team_id = o.team_id
       LEFT JOIN server_sessions s ON s.id = o.server_session_id AND s.project_id = o.project_id AND s.team_id = o.team_id
@@ -283,7 +293,7 @@ async function queryFeed(pool: PostgresPool, scope: ViewerScope, req: Request, p
   const project = queryString(req, 'project');
   if (project) where += ` AND ${OBSERVATION_PROJECT_LABEL} = ${params.add(project)}`;
   const platform = queryString(req, 'platformSource');
-  if (platform) where += ` AND ${PLATFORM_SOURCE} = ${params.add(platform)}`;
+  if (platform) where += ` AND ${OBSERVATION_PLATFORM_SOURCE} = ${params.add(platform)}`;
   const session = queryString(req, 'contentSessionId');
   if (session) {
     const id = params.add(session);
@@ -291,7 +301,7 @@ async function queryFeed(pool: PostgresPool, scope: ViewerScope, req: Request, p
   }
   const result = await pool.query<FeedRow>(
     `SELECT o.id, o.server_session_id, s.content_session_id,
-      ${OBSERVATION_PROJECT_LABEL} AS project, ${PLATFORM_SOURCE} AS platform_source,
+      ${OBSERVATION_PROJECT_LABEL} AS project, ${OBSERVATION_PLATFORM_SOURCE} AS platform_source,
       o.kind, o.content, o.metadata, o.created_at
     FROM observations o
     JOIN projects p ON p.id = o.project_id AND p.team_id = o.team_id
