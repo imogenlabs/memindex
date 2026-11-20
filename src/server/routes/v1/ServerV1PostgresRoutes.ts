@@ -1707,16 +1707,65 @@ export class ServerV1PostgresRoutes implements RouteHandler {
       return null;
     }
     const repo = new PostgresObservationGenerationJobRepository(this.options.pool);
-    const current = await this.loadScopedById(req, res, {
+    const visible = await this.loadScopedById(req, res, {
       id,
       teamId,
       table: 'observation_generation_jobs',
       notFound: 'Generation job not found',
       load: (projectId) => repo.getByIdForScope({ id, projectId, teamId }),
     });
-    if (!current) return null;
+    if (!visible) return null;
 
-    if (current.status === 'queued') {
+    const transition = await withPostgresTransaction(this.options.pool, async client => {
+      const current = await new PostgresObservationGenerationJobRepository(client).getByIdForScopeForUpdate({
+        id, projectId: visible.projectId, teamId,
+      });
+      if (!current) return { kind: 'missing' as const };
+      if (current.status === 'queued') return { kind: 'unchanged' as const, current };
+      if (current.status === 'processing' || current.status === 'completed') {
+        return { kind: 'conflict' as const, current };
+      }
+      const retriedCount = extractRetriedCount(current.payload) + 1;
+      const persistedBullmqPayload = (current.payload && typeof current.payload === 'object'
+        ? current.payload
+        : {}) as Record<string, unknown>;
+      const newPayload = {
+        ...persistedBullmqPayload,
+        retried_count: retriedCount,
+        last_retried_by_actor: req.authContext?.apiKeyId ?? null,
+        last_retried_request_id: req.requestId ?? null,
+      };
+      const retryBullmqPayload = {
+        ...persistedBullmqPayload,
+        request_id: req.requestId ?? (persistedBullmqPayload as { request_id?: unknown }).request_id ?? null,
+      };
+      const updated = await client.query(
+        `
+          UPDATE observation_generation_jobs
+          SET status = 'queued',
+              locked_at = NULL,
+              locked_by = NULL,
+              failed_at = NULL,
+              cancelled_at = NULL,
+              completed_at = NULL,
+              last_error = NULL,
+              attempts = LEAST(attempts, max_attempts - 1),
+              payload = $4::jsonb,
+              updated_at = now()
+          WHERE id = $1 AND project_id = $2 AND team_id = $3
+            AND status IN ('failed', 'cancelled')
+          RETURNING *
+        `,
+        [id, current.projectId, teamId, JSON.stringify(newPayload)],
+      );
+      return { kind: 'updated' as const, current, updatedRow: updated.rows[0], retriedCount, retryBullmqPayload };
+    });
+    if (transition.kind === 'missing') {
+      res.status(404).json({ error: 'NotFound', message: 'Generation job not found' });
+      return null;
+    }
+    if (transition.kind === 'unchanged') {
+      const current = transition.current;
       await this.auditWrite(req, 'generation_job.retried_by_operator', current.id, current.projectId, {
         outcome: 'noop_already_queued',
         currentAttempts: current.attempts,
@@ -1724,64 +1773,16 @@ export class ServerV1PostgresRoutes implements RouteHandler {
       });
       return { job: current, retriedCount: extractRetriedCount(current.payload), alreadyQueued: true };
     }
-
-    if (current.status === 'processing') {
+    if (transition.kind === 'conflict') {
       res.status(409).json({
         error: 'Conflict',
-        message: 'Generation job is currently processing; cancel or wait for completion before retrying',
+        message: transition.current.status === 'processing'
+          ? 'Generation job is currently processing; cancel or wait for completion before retrying'
+          : 'Generation job already completed; retrying would duplicate observations',
       });
       return null;
     }
-
-    if (current.status === 'completed') {
-      res.status(409).json({
-        error: 'Conflict',
-        message: 'Generation job already completed; retrying would duplicate observations',
-      });
-      return null;
-    }
-
-    const retriedCount = extractRetriedCount(current.payload) + 1;
-    const persistedBullmqPayload = (current.payload && typeof current.payload === 'object'
-      ? current.payload
-      : {}) as Record<string, unknown>;
-    const newPayload = {
-      ...persistedBullmqPayload,
-      retried_count: retriedCount,
-      last_retried_by_actor: req.authContext?.apiKeyId ?? null,
-      last_retried_request_id: req.requestId ?? null,
-    };
-    const retryBullmqPayload = {
-      ...persistedBullmqPayload,
-      request_id: req.requestId ?? (persistedBullmqPayload as { request_id?: unknown }).request_id ?? null,
-    };
-    const updated = await this.options.pool.query(
-      `
-        UPDATE observation_generation_jobs
-        SET status = 'queued',
-            locked_at = NULL,
-            locked_by = NULL,
-            failed_at = NULL,
-            cancelled_at = NULL,
-            completed_at = NULL,
-            last_error = NULL,
-            attempts = LEAST(attempts, max_attempts - 1),
-            payload = $4::jsonb,
-            updated_at = now()
-        WHERE id = $1 AND project_id = $2 AND team_id = $3
-          AND status IN ('failed', 'cancelled')
-        RETURNING *
-      `,
-      [id, current.projectId, teamId, JSON.stringify(newPayload)],
-    );
-    const updatedRow = updated.rows[0];
-    if (!updatedRow) {
-      res.status(409).json({
-        error: 'Conflict',
-        message: 'Generation job changed state; reload it before retrying',
-      });
-      return null;
-    }
+    const { current, updatedRow, retriedCount, retryBullmqPayload } = transition;
 
     const eventsRepo = new PostgresObservationGenerationJobEventsRepository(this.options.pool);
     await eventsRepo.append({
@@ -1842,45 +1843,54 @@ export class ServerV1PostgresRoutes implements RouteHandler {
       return null;
     }
     const repo = new PostgresObservationGenerationJobRepository(this.options.pool);
-    const current = await this.loadScopedById(req, res, {
+    const visible = await this.loadScopedById(req, res, {
       id,
       teamId,
       table: 'observation_generation_jobs',
       notFound: 'Generation job not found',
       load: (projectId) => repo.getByIdForScope({ id, projectId, teamId }),
     });
-    if (!current) return null;
-    if (current.status === 'cancelled') {
+    if (!visible) return null;
+    const transition = await withPostgresTransaction(this.options.pool, async client => {
+      const current = await new PostgresObservationGenerationJobRepository(client).getByIdForScopeForUpdate({
+        id, projectId: visible.projectId, teamId,
+      });
+      if (!current) return { kind: 'missing' as const };
+      if (current.status === 'cancelled' || current.status === 'completed') {
+        return { kind: 'unchanged' as const, current };
+      }
+      const updateResult = await client.query(
+        `
+          UPDATE observation_generation_jobs
+          SET status = 'cancelled',
+              cancelled_at = now(),
+              updated_at = now()
+          WHERE id = $1 AND project_id = $2 AND team_id = $3
+          RETURNING *
+        `,
+        [id, current.projectId, teamId],
+      );
+      return { kind: 'updated' as const, current, updatedRow: updateResult.rows[0] };
+    });
+    if (transition.kind === 'missing') {
+      res.status(404).json({ error: 'NotFound', message: 'Generation job not found' });
+      return null;
+    }
+    const { current } = transition;
+    if (transition.kind === 'unchanged') {
+      if (current.status === 'completed') {
+        res.status(409).json({
+          error: 'Conflict', message: 'Generation job already completed; cannot cancel',
+        });
+        return null;
+      }
       await this.auditWrite(req, 'generation_job.cancelled_by_operator', current.id, current.projectId, {
         outcome: 'noop_already_cancelled',
         requestId: req.requestId ?? null,
       });
       return { job: current, alreadyCancelled: true };
     }
-    if (current.status === 'completed') {
-      res.status(409).json({
-        error: 'Conflict',
-        message: 'Generation job already completed; cannot cancel',
-      });
-      return null;
-    }
-
-    const updateResult = await this.options.pool.query(
-      `
-        UPDATE observation_generation_jobs
-        SET status = 'cancelled',
-            cancelled_at = now(),
-            updated_at = now()
-        WHERE id = $1 AND project_id = $2 AND team_id = $3
-        RETURNING *
-      `,
-      [id, current.projectId, teamId],
-    );
-    const updatedRow = updateResult.rows[0];
-    if (!updatedRow) {
-      res.status(404).json({ error: 'NotFound', message: 'Generation job not found' });
-      return null;
-    }
+    const { updatedRow } = transition;
 
     const eventsRepo = new PostgresObservationGenerationJobEventsRepository(this.options.pool);
     await eventsRepo.append({
