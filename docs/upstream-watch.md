@@ -108,6 +108,10 @@ node scripts/upstream-watch.cjs scan \
   --out /tmp/upstream-watch-report
 ```
 
+Scoped scans enumerate the complete commit window, then select commits whose
+changed paths match a requested file or directory prefix. Branch changes remain
+listed even when their merge discards them; merge changes use the first parent.
+
 Omit `--paths` for the full comparison used by the daily job. Review
 `report.md` even when the command exits nonzero: applicable security fixes
 deliberately return a failure status. A missing clone, invalid revision, or

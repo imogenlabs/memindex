@@ -90,6 +90,21 @@ describe('upstream watch scan', () => {
     expect(report(f).rows[0].kind).toBe('fix');
   });
 
+  it('keeps scoped branch commits when a merge restores the first-parent path', () => {
+    const f = fixture();
+    const branch = git(f.upstream, 'branch', '--show-current');
+    git(f.upstream, 'checkout', '-qb', 'discarded-fix');
+    const fix = commit(f.upstream, 'src/server/auth.ts', 'const safe = true;\n', 'fix: guard input');
+    git(f.upstream, 'checkout', '-q', branch);
+    commit(f.upstream, 'src/server-extra/example.ts', 'example\n', 'fix: unrelated sibling');
+    git(f.upstream, 'merge', '-q', '--no-ff', '--no-commit', 'discarded-fix');
+    git(f.upstream, 'restore', '--source=HEAD', '--staged', '--worktree', 'src/server/auth.ts');
+    git(f.upstream, 'commit', '-qm', 'Merge without the server change');
+    const resolution = commit(f.upstream, 'src/storage/postgres/pool.ts', 'retry\n', 'fix: retry connections');
+    expect(run(f, ['--paths', 'src/server,src/storage/postgres']).status).toBe(0);
+    expect(report(f).rows.map((row: any) => row.commit)).toEqual([fix, resolution]);
+  });
+
   it('keeps mode changes and absent runtime deletions open for review', () => {
     const f = fixture();
     git(f.upstream, 'update-index', '--chmod=+x', 'src/server/auth.ts');

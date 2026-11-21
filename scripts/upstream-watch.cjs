@@ -62,7 +62,8 @@ function scan(options) {
   const targetSha = resolve(target, options['target-ref'] || 'origin/main');
   const paths = (options.paths || '').split(',').filter(Boolean);
   if (paths.some(file => file.startsWith('-') || file.startsWith('/') || file.includes('..'))) throw new Error('Paths must be repository-relative prefixes');
-  const commits = git(upstream, 'rev-list', '--reverse', '--topo-order', `${from}..${to}`, '--', ...paths).trim().split('\n').filter(Boolean);
+  // Path-limited rev-list simplifies away branch changes discarded by a merge.
+  const commits = git(upstream, 'rev-list', '--reverse', '--topo-order', `${from}..${to}`).trim().split('\n').filter(Boolean);
   const targetFiles = new Set(git(target, 'ls-tree', '-r', '--name-only', targetSha).trim().split('\n'));
   const rows = commits.map(commit => {
     const message = git(upstream, 'show', '-s', '--format=%B', commit).trim();
@@ -71,6 +72,7 @@ function scan(options) {
     const changed = (parent
       ? git(upstream, 'diff', '--no-renames', '--name-only', '-z', parent, commit)
       : git(upstream, 'diff-tree', '--root', '--no-renames', '--no-commit-id', '-r', '--name-only', '-z', commit)).split('\0').filter(Boolean);
+    if (paths.length && !changed.some(file => paths.some(prefix => file === prefix || file.startsWith(prefix.replace(/\/+$/, '') + '/')))) return null;
     const diff = parent
       ? git(upstream, 'diff', '--no-ext-diff', '--no-textconv', '--unified=3', parent, commit)
       : git(upstream, 'show', '--format=', '--no-ext-diff', '--no-textconv', '--root', '--unified=3', commit);
@@ -98,7 +100,7 @@ function scan(options) {
     return { commit, title: message.split('\n')[0], kind: kindOf(message, diff), status,
       reason: exact ? 'all translated changed files match main' : status === 'applies' ? 'matching subsystem or uncertain runtime change; review required' : 'no matching non-runtime paths on main',
       paths: changed.map(normalize), area: areaOf(changed.map(normalize)) };
-  });
+  }).filter(Boolean);
   const report = { version: 1, baseline, from, to, target: targetSha, paths, rows };
   write(out, 'report.json', report);
   write(out, 'report.md', markdown(report));
