@@ -275,6 +275,19 @@ const historyFixture = String.raw`
       store.db.exec("UPDATE sdk_sessions SET project = 'pending-project' WHERE memory_session_id = 'memory-1'");
     })();
   }
+  const pendingRemaps = {
+    'pending-project-wide': [{ project: 'source' }, { project: 'pending-archive' }, "project = 'source'"],
+    'pending-intersection': [{ project: 'source', memory_session_id: 'memory-2', merged_into_project_is_null: true }, { project: 'pending-archive' }, "project = 'source' AND memory_session_id = 'memory-2'"],
+    'pending-merged-only': [{ merged_into_project_is_null: true }, { project: 'pending-archive' }, '1 = 1'],
+    'pending-merged-field': [{ project: 'source', merged_into_project_is_null: true }, { merged_into_project: 'archive' }, null],
+  };
+  if (pendingRemaps[mode]) {
+    store.db.transaction(() => {
+      const [where, fields, sessionWhere] = pendingRemaps[mode];
+      emitRemapProject(store.db, where, fields);
+      if (sessionWhere) store.db.exec("UPDATE sdk_sessions SET project = 'pending-archive' WHERE " + sessionWhere);
+    })();
+  }
   if (mode === 'pending-title') {
     add(buildMutationOperation({ originDeviceId: 'peer', entityRev: '1', mutation: { op: 'set_title', target: { content_session_id: 'memory-1', platform_source: 'claude' }, fields: { custom_title: 'Cloud title' } } }));
     store.createSDKSession('memory-1', 'archive', 'prompt', 'Pending title');
@@ -308,12 +321,13 @@ const historyFixture = String.raw`
     await manager.initialize();
     const db = manager.getConnection();
     const recovered = db.query('SELECT id, project, sync_rev FROM observations ORDER BY id').all();
+    const recoveredSessions = db.query('SELECT memory_session_id, project FROM sdk_sessions ORDER BY memory_session_id').all();
     await manager.getCloudSync().flush();
     const peer = new SessionStore(':memory:');
     try {
       new SyncApply(peer.db, { deviceId: 'observer' }).applyOps(decodeChanges(log), { epoch, requireContiguous: true });
       const session = db.query("SELECT project, custom_title FROM sdk_sessions WHERE content_session_id = ?").get(mode === 'parked-title' ? 'title-only' : 'memory-1');
-      console.log(JSON.stringify({ recovered, session, local: db.query('SELECT title, project, content_hash FROM observations ORDER BY title').all(),
+      console.log(JSON.stringify({ recovered, recoveredSessions, session, local: db.query('SELECT title, project, content_hash FROM observations ORDER BY title').all(),
         remote: peer.db.query('SELECT title, project, content_hash FROM observations ORDER BY title').all() }));
     } finally { peer.close(); }
   } finally { await manager.close(); hub.stop(true); }
@@ -337,3 +351,56 @@ for (const mode of ['historical-remap', 'rebuilt-epoch', 'pending-project', 'pen
     else expect(result.local).toEqual(result.remote);
   });
 }
+
+it('preserves pending project-wide remaps in session metadata after snapshot recovery', async () => {
+  const result = await run('pending-project-wide', historyFixture);
+  expect(result.recovered).toEqual([
+    { id: 1, project: 'archive', sync_rev: '2' },
+    { id: 2, project: 'pending-archive', sync_rev: '2' },
+  ]);
+  expect(result.recoveredSessions).toEqual([
+    { memory_session_id: 'memory-1', project: 'pending-archive' },
+    { memory_session_id: 'memory-2', project: 'pending-archive' },
+  ]);
+  expect(result.local).toEqual(result.remote);
+});
+
+
+it('intersects project and memory selectors when preserving pending session remaps', async () => {
+  const result = await run('pending-intersection', historyFixture);
+  expect(result.recovered).toEqual([
+    { id: 1, project: 'archive', sync_rev: '2' },
+    { id: 2, project: 'pending-archive', sync_rev: '2' },
+  ]);
+  expect(result.recoveredSessions).toEqual([
+    { memory_session_id: 'memory-1', project: 'source' },
+    { memory_session_id: 'memory-2', project: 'pending-archive' },
+  ]);
+  expect(result.local).toEqual(result.remote);
+});
+
+it('preserves pending merged-only selectors in session project metadata', async () => {
+  const result = await run('pending-merged-only', historyFixture);
+  expect(result.recovered).toEqual([
+    { id: 1, project: 'pending-archive', sync_rev: '3' },
+    { id: 2, project: 'pending-archive', sync_rev: '3' },
+  ]);
+  expect(result.recoveredSessions).toEqual([
+    { memory_session_id: 'memory-1', project: 'pending-archive' },
+    { memory_session_id: 'memory-2', project: 'pending-archive' },
+  ]);
+  expect(result.local).toEqual(result.remote);
+});
+
+it('keeps session projects when a pending remap changes only merged_into_project', async () => {
+  const result = await run('pending-merged-field', historyFixture);
+  expect(result.recovered).toEqual([
+    { id: 1, project: 'archive', sync_rev: '2' },
+    { id: 2, project: 'source', sync_rev: '2' },
+  ]);
+  expect(result.recoveredSessions).toEqual([
+    { memory_session_id: 'memory-1', project: 'source' },
+    { memory_session_id: 'memory-2', project: 'source' },
+  ]);
+  expect(result.local).toEqual(result.remote);
+});

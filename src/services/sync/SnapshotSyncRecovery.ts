@@ -259,8 +259,19 @@ function mergeProjection(db: Database, stage: Database, deviceId: string, epoch:
     } catch { continue; } // ordinary push validation owns malformed queued ops
     if (body.op === 'set_title') {
       apply({ kind: 'mutation', origin_device: deviceId, origin_id: row.op_uuid, rev: row.rev, body: JSON.stringify(body) });
-    } else if (body.op === 'remap_project' && typeof body.where?.memory_session_id === 'string' && typeof body.fields?.project === 'string') {
-      db.query('UPDATE sdk_sessions SET project = ? WHERE memory_session_id = ?').run(body.fields.project, body.where.memory_session_id);
+    } else if (body.op === 'remap_project' && typeof body.fields.project === 'string') {
+      const clauses: string[] = [];
+      const params: string[] = [body.fields.project];
+      for (const key of ['project', 'memory_session_id'] as const) {
+        if (typeof body.where?.[key] === 'string') {
+          clauses.push(`${key} = ?`);
+          params.push(body.where[key]);
+        }
+      }
+      // Sessions have no merged_into_project field: that selector only
+      // qualifies content rows. Session project/memory selectors still
+      // intersect, including the project-wide and merged-only shapes.
+      db.query(`UPDATE sdk_sessions SET project = ? WHERE ${clauses.join(' AND ') || '1 = 1'}`).run(...params);
     }
   }
   db.query("INSERT OR REPLACE INTO sync_state (k, v) VALUES ('cursor', ?)").run(head);
