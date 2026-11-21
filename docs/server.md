@@ -374,7 +374,7 @@ The queue job id is a deterministic hash (`evt_`, `sum_` or `rdx_` plus SHA-256)
 
 A job has the status `queued`, `processing`, `completed`, `failed` or `cancelled`. Each change appends a row to `observation_generation_job_events` with one of these types: `queued`, `enqueued`, `processing`, `retry_scheduled`, `completed`, `failed`, `cancelled`.
 
-`transport` in a response tells what happened at publish time. `enqueued` means the message is on the queue. `queued_only` means the row is stored and the publish did not happen. `skipped` means no job was wanted, for example with `?generate=false`. No sweep republishes a `queued_only` job. The stale-lock sweep (section 12.3) handles only rows in `processing`.
+`transport` in a response tells what happened at publish time. `enqueued` means the message is on the queue. `queued_only` means the row is stored and the publish did not happen. `skipped` means no job was wanted, for example with `?generate=false`. With BullMQ enabled, the worker checks queued rows at startup and every 5 minutes, publishing any missing messages. A queue outage leaves those rows queued for the next sweep.
 
 ### 12.3 Worker behavior
 
@@ -383,6 +383,18 @@ A job has the status `queued`, `processing`, `completed`, `failed` or `cancelled
 3. A provider reply of "rate limited" is retried, up to `max_attempts` (3). A network error, timeout or server error may have been billed. It is retried at most once, so a job makes at most 2 paid calls. An unusable reply, an authentication failure or a quota failure is final. The stored retry delays are 5 seconds, 25 seconds and 125 seconds, capped at 10 minutes.
 4. A stalled message is counted and writes the audit action `generation_job.stalled`. At start, and every 5 minutes after, the worker reclaims rows that stay in `processing` with a lock older than 15 minutes, or older than one provider call plus the lock time if that is longer. A reclaimed row returns to `queued` and is republished. If it cannot be republished, it becomes `failed`.
 5. After a job commits, the worker records the tokens used as usage kind `tokens` and the number of observations as kind `observation`.
+
+The queued-job sweep covers all three lanes and reuses each stored queue id. It
+leaves existing messages alone, including delayed, active and finished messages.
+Future retries wait until their scheduled time, and jobs with no attempts left
+are not republished. A Postgres transaction advisory lock allows only one queued-job
+sweep at a time across server processes. The scan reads every page, so existing
+messages cannot hide missing ones further down the backlog.
+
+Hosting's allowance and spending-cap release sweep selects explicitly held jobs
+only. Recovery of ordinary unpublished jobs runs in the server and does not
+depend on that hosting sweep. A held job still passes the allowance check before
+any provider call.
 
 Each generation attempt may write notes or report a failure only while it owns the
 Postgres processing lock. Late replies from reclaimed attempts are discarded,
@@ -394,7 +406,7 @@ may still require another paid provider call; provider execution is not exactly 
 
 | Job state | Retry | Cancel |
 |-----------|-------|--------|
-| `queued` | No change. The answer has `alreadyQueued: true`. | Cancelled. |
+| `queued` | Checks the queue. An existing message gives `alreadyQueued: true`; a missing message is republished with the same id and gives `alreadyQueued: false`. Attempts and retry counts stay unchanged. An unavailable queue gives 503 and leaves the job saved. | Cancelled. |
 | `processing` | Refused with 409. | Cancelled in the database. The running attempt finishes, but the worker re-checks the status and writes nothing. |
 | `completed` | Refused with 409, because a second run would add a parallel set of observations. | Refused with 409. |
 | `failed` or `cancelled` | Back to `queued`. Locks and times are cleared. Attempts are kept, never above `max_attempts - 1`. `retried_count` grows by 1. The message is republished. | `cancelled` is a no-op. The answer has `alreadyCancelled: true`. |
