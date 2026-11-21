@@ -34,9 +34,11 @@ references the complete `report.md` and `report.json`; workflow deliveries link
 to the run's retained artifacts. The report files keep every changed path.
 
 Kinds use conventional commit prefixes. Explicit `feat:` commits stay
-report-only, even when they mention security. Security terms in other commit
-messages and diffs raise findings for prompt review; untyped changes are
-treated as fixes so they cannot disappear through a title filter.
+report-only, even when they mention security. Security classification requires
+whole-word evidence in the title (including its type or scope), or an added
+security changelog entry. Ordinary code diffs and commit bodies are not evidence.
+Version bumps, changelog updates, docs, chores, CI, tests, and promotions never
+count as security fixes or apply. Untyped changes are otherwise treated as fixes.
 
 | Result | Meaning |
 |---|---|

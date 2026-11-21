@@ -43,6 +43,36 @@ function report(f: ReturnType<typeof fixture>) {
 afterEach(() => { for (const root of roots.splice(0)) removeTree(root, tmpdir()); });
 
 describe('upstream watch scan', () => {
+  it('uses word-level title evidence or a new security changelog entry, never arbitrary diff text', () => {
+    const { kindOf } = require('../../scripts/upstream-watch.cjs');
+    const code = 'diff --git a/src/card.ts b/src/card.ts\n+++ b/src/card.ts\n@@ -1 +1 @@\n const security = true;\n+const symlink = true;';
+    for (const title of [
+      'chore: bump version to 16.0.2', 'docs: update CHANGELOG for v16.0.1',
+      'chore: bump version to 16.0.1', 'docs(community-sweep): install each worktree with bun install',
+      'fix(session-start-card): draw the card on Team and Enterprise accounts',
+      'fix: tolerate tokenization and secretions', 'fix: preserve preauthorization and injections',
+      'fix: handle ordinary input\n\nThis module also uses security helpers.',
+    ]) expect(kindOf(title, code)).not.toBe('security');
+    for (const title of [
+      "fix(codex): never hard-link the user's auth.json into the private Codex home",
+      'fix(auth): handle refresh', 'security: close CVE-2026-1234', 'fix: prevent sandbox escape',
+      'fix: redact credentials', 'Prevent API key leakage through request URLs',
+    ]) expect(kindOf(title, '')).toBe('security');
+    expect(kindOf('fix: guard input', 'diff --git a/changes/guard.security.md b/changes/guard.security.md\n+++ b/changes/guard.security.md\n@@ -0,0 +1 @@\n+Reject escaped input.')).toBe('security');
+    expect(kindOf('fix: guard input', 'diff --git a/CHANGELOG.md b/CHANGELOG.md\n+++ b/CHANGELOG.md\n@@ -1,2 +1,3 @@\n ### Security\n+- Reject escaped input.\n ### Fixed')).toBe('security');
+    expect(kindOf('fix: guard input', 'diff --git a/CHANGELOG.md b/CHANGELOG.md\n+++ b/CHANGELOG.md\n@@ -1,2 +1,3 @@\n ### Security\n - Old security fix\n+### Fixed\n+- Repair input.')).toBe('fix');
+  });
+
+  it('never marks maintenance commits applicable even when runtime paths or security entries change', () => {
+    const f = fixture();
+    for (const title of ['chore: rotate token', 'docs: security notes', 'ci: security check', 'test: security fixture',
+      'promote: 16.0.2', 'Bump version to 16.0.2', 'Update CHANGELOG for v16.0.2']) {
+      commit(f.upstream, 'src/server/auth.ts', `${title}\n`, title);
+    }
+    expect(run(f).status).toBe(0);
+    expect(report(f).rows.every((row: any) => row.kind === 'other' && row.status === 'does not apply')).toBe(true);
+  });
+
   it('reports fixes and already-present server changes while keeping features out of fix rows', () => {
     const f = fixture();
     const fix = commit(f.upstream, 'src/server/auth.ts', 'const safe = true;\n', 'fix(server): handle invalid input');

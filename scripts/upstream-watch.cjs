@@ -28,11 +28,29 @@ function write(out, file, value) {
   fs.mkdirSync(out, { recursive: true });
   fs.writeFileSync(path.join(out, file), typeof value === 'string' ? value : JSON.stringify(value, null, 2) + '\n');
 }
-function kindOf(message, diff) {
-  if (/^feat(?:\([^)]*\))?!?:/i.test(message)) return 'feature';
-  if (/security|vulnerab|CVE-\d|\bxss\b|\bcsrf\b|\bssrf\b|injection|unauthenticated|authorization|scope.violation|revoked.key|key.{0,25}(leak|expos)|\b(leak|expos).{0,25}(key|secret|credential)|path traversal|symlink|owner.only|scrypt|sslmode|TLS policy/i.test(message + '\n' + diff)) return 'security';
-  if (/^perf(?:\([^)]*\))?!?:/i.test(message)) return 'perf';
-  if (/^(?:chore|docs|test|style|build|ci)(?:\([^)]*\))?!?:/i.test(message)) return 'other';
+function securityChangelog(diff) {
+  let file = '', securitySection = false;
+  for (const line of diff.split('\n')) {
+    if (line.startsWith('diff --git ') || line.startsWith('@@')) securitySection = false;
+    if (line.startsWith('+++ b/')) { file = line.slice(6); continue; }
+    const added = line.startsWith('+') && !line.startsWith('+++');
+    if (/^changes\/[^/]+\.security\.md$/i.test(file) && added && line.slice(1).trim()) return true;
+    if (!/(^|\/)changelog\.(md|mdx|rst|txt)$/i.test(file) || !/^[+ ]/.test(line)) continue;
+    const text = line.slice(1).trim();
+    if (/^#{1,6}\s/.test(text)) { securitySection = /^#{1,6}\s+security\b/i.test(text); continue; }
+    if (added && text && (securitySection || /^(?:[-*]\s*)?(?:\*\*security\*\*|\[security\]|security:)/i.test(text))) return true;
+  }
+  return false;
+}
+function kindOf(message, diff = '') {
+  const title = message.split('\n')[0];
+  // Maintenance remains report-only even if it bundles old security code or notes.
+  if (/^(?:chore|docs?|tests?|style|build|ci|promote|release|changelog)(?:\([^)]*\))?!?:/i.test(title) ||
+      /^\w+\((?:docs?|tests?|ci|changelog|release|promote)\)!?:/i.test(title) ||
+      /^(?:\w+(?:\([^)]*\))?!?:\s*)?(?:bump\s+(?:the\s+)?version\b|(?:update\s+(?:the\s+)?)?changelog\b|promote\s+v?\d)/i.test(title)) return 'other';
+  if (/^feat(?:\([^)]*\))?!?:/i.test(title)) return 'feature';
+  if (/\b(?:security|auth|oauth|authentication|authorization|unauthenticated|token|tokens|secret|secrets|credential|credentials|redact|redacted|redaction|private|permission|permissions|injection|traversal|CVE|xss|csrf|ssrf|vulnerability|vulnerabilities|symlink|scrypt|sslmode)\b|\bsandbox[ -]escape\b|\bowner[ -]only\b|\bTLS policy\b|\b(?:API )?key (?:leakage|leak|exposure)\b/i.test(title) || securityChangelog(diff)) return 'security';
+  if (/^perf(?:\([^)]*\))?!?:/i.test(title)) return 'perf';
   return 'fix'; // Untyped fixes and refactors must not fall through a title filter.
 }
 function areaOf(paths) {
@@ -96,9 +114,10 @@ function scan(options) {
     // New source files may implement an existing concept under a different name.
     // Never dismiss missing runtime counterparts based on their spelling alone.
     const runtime = changed.some(file => !/^(docs|tests|fixtures)\//.test(file) && !/^[^/]+\.(md|mdx|rst|txt)$/i.test(file));
-    const status = exact ? 'already present' : counterpart || runtime ? 'applies' : 'does not apply';
-    return { commit, title: message.split('\n')[0], kind: kindOf(message, diff), status,
-      reason: exact ? 'all translated changed files match main' : status === 'applies' ? 'matching subsystem or uncertain runtime change; review required' : 'no matching non-runtime paths on main',
+    const kind = kindOf(message, diff);
+    const status = kind === 'other' ? 'does not apply' : exact ? 'already present' : counterpart || runtime ? 'applies' : 'does not apply';
+    return { commit, title: message.split('\n')[0], kind, status,
+      reason: kind === 'other' ? 'maintenance commit; report only' : exact ? 'all translated changed files match main' : status === 'applies' ? 'matching subsystem or uncertain runtime change; review required' : 'no matching non-runtime paths on main',
       paths: changed.map(normalize), area: areaOf(changed.map(normalize)) };
   }).filter(Boolean);
   const report = { version: 1, baseline, from, to, target: targetSha, paths, rows };
