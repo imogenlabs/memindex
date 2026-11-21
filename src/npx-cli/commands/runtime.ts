@@ -295,7 +295,7 @@ export function runHookCommand(extraArgs: string[] = []): void {
   }
 
   const bunPath = resolveBunOrExit();
-  const child = spawnHidden(bunPath, [BUN_NO_AUTO_INSTALL_FLAG, workerScript, 'hook', ...extraArgs], {
+  const child = spawnHidden(bunPath, [workerScript, 'hook', ...extraArgs], {
     stdio: 'inherit',
     cwd: process.cwd(),
     env: sanitizeEnv(process.env),
