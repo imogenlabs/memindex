@@ -14,7 +14,7 @@ describe('Windows worker launch — no PowerShell', () => {
   it('starts bun on the script directly, with the path as one argument and no shell', () => {
     const { command, args, options } = buildDetachedWorkerDaemonSpawn(bun, script, {}, 'win32', true);
     expect(command).toBe(bun);
-    expect(args).toEqual([script, '--daemon']);
+    expect(args).toEqual(['--no-install', script, '--daemon']);
     expect(options.detached).toBe(true);
     expect(options.stdio).toBe('ignore');
     expect('shell' in options).toBe(false);
@@ -31,10 +31,10 @@ describe('Windows worker launch — no PowerShell', () => {
   it('still uses setsid on POSIX when it is there, and plain bun when it is not', () => {
     const withSetsid = buildDetachedWorkerDaemonSpawn('/bun', '/w.cjs', {}, 'linux', true);
     expect(withSetsid.command).toBe('/usr/bin/setsid');
-    expect(withSetsid.args).toEqual(['/bun', '/w.cjs', '--daemon']);
+    expect(withSetsid.args).toEqual(['/bun', '--no-install', '/w.cjs', '--daemon']);
     const without = buildDetachedWorkerDaemonSpawn('/bun', '/w.cjs', {}, 'darwin', false);
     expect(without.command).toBe('/bun');
-    expect(without.args).toEqual(['/w.cjs', '--daemon']);
+    expect(without.args).toEqual(['--no-install', '/w.cjs', '--daemon']);
   });
 
   it('runs the daemon from the data directory and hands it the caller environment', () => {

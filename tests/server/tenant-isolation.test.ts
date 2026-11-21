@@ -23,6 +23,7 @@ type Verdict = 'refused' | 'scoped';
 
 interface Req {
   path: string;
+  stream?: boolean;
   body?: unknown;
   headers?: Record<string, string>;
   verdict?: Verdict;
@@ -75,6 +76,32 @@ const eventBody = (projectId: string, extra: Record<string, unknown> = {}) => ({
 });
 
 const CASES: Record<string, Case> = {
+  'GET /stream': {
+    action: 'memory.read', verdict: 'scoped', ownerStatus: [200], ownerSees: own => own.canary,
+    build: () => [{ path: '/stream', stream: true }],
+  },
+  'GET /api/projects': {
+    action: 'memory.read', verdict: 'scoped', ownerStatus: [200], ownerSees: own => own.canary,
+    build: () => [{ path: '/api/projects' }],
+  },
+  'GET /api/observations': {
+    action: 'memory.read', verdict: 'scoped', ownerStatus: [200], ownerSees: own => own.canary,
+    build: v => [{ path: '/api/observations' }, { path: `/api/observations?contentSessionId=${encodeURIComponent(v.contentSessionId)}` }],
+  },
+  'GET /api/summaries': {
+    action: 'memory.read', verdict: 'scoped', ownerStatus: [200], ownerSees: own => own.canary,
+    build: v => [{ path: '/api/summaries' }, { path: `/api/summaries?contentSessionId=${encodeURIComponent(v.contentSessionId)}` }],
+  },
+  'GET /api/sessions': {
+    action: 'memory.read', verdict: 'scoped', ownerStatus: [200], ownerSees: own => own.canary,
+    build: () => [{ path: '/api/sessions' }],
+  },
+  'GET /api/processing-status': { action: 'memory.read', verdict: 'scoped', ownerStatus: [200], build: () => [{ path: '/api/processing-status' }] },
+  'GET /api/prompts': { action: 'memory.read', verdict: 'scoped', ownerStatus: [200], build: () => [{ path: '/api/prompts' }] },
+  'GET /api/settings': { action: 'memory.read', verdict: 'scoped', ownerStatus: [200], build: () => [{ path: '/api/settings' }] },
+  'GET /api/backup/status': { action: 'memory.read', verdict: 'scoped', ownerStatus: [200], build: () => [{ path: '/api/backup/status' }] },
+  'GET /api/logs': { action: 'memory.read', verdict: 'refused', ownerStatus: [404], build: () => [{ path: '/api/logs' }] },
+  'POST /api/logs/clear': { action: 'memory.read', verdict: 'refused', ownerStatus: [404], build: () => [{ path: '/api/logs/clear', body: {} }] },
   'GET /v1/usage': { action: 'usage.read', verdict: 'scoped', teamWide: true, ownerStatus: [200], build: () => [{ path: '/v1/usage' }] },
   'GET /v1/connect': { action: 'memory.read', verdict: 'scoped', teamWide: true, ownerStatus: [200], build: () => [{ path: '/v1/connect' }] },
   'POST /v1/keys': {
@@ -297,12 +324,35 @@ describe('tenant isolation', () => {
     const headers: Record<string, string> = { ...(req.headers ?? {}) };
     if (req.key) headers.Authorization = `Bearer ${req.key}`;
     if (req.body !== undefined) headers['Content-Type'] = 'application/json';
+    const controller = new AbortController();
     const res = await fetch(`${base}${req.path}`, {
       method: req.method,
       headers,
       body: req.body === undefined ? undefined : JSON.stringify(req.body),
-      signal: AbortSignal.timeout(10_000),
+      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]),
     });
+    if (req.stream && res.ok) {
+      expect(res.headers.get('content-type')).toContain('text/event-stream');
+      const reader = res.body!.getReader();
+      const decoder = new TextDecoder();
+      let text = '';
+      try {
+        while (!text.split('\n\n').slice(0, -1).some(frame => frame.startsWith('data: ')
+          && JSON.parse(frame.slice(6)).type === 'processing_status')) {
+          const chunk = await reader.read();
+          if (chunk.done) break;
+          text += decoder.decode(chunk.value, { stream: true });
+        }
+      } finally {
+        await reader.cancel();
+        controller.abort();
+      }
+      const events = text.split('\n\n').filter(frame => frame.startsWith('data: ')).map(frame => JSON.parse(frame.slice(6)));
+      expect(events.map(event => event.type)).toEqual(['initial_load', 'processing_status']);
+      // The opening timestamp is not tenant data. Keep every catalog/status
+      // field in the evidence compared between foreign and invented ids.
+      return { status: res.status, text: JSON.stringify(events.map(({ timestamp: _timestamp, ...event }) => event)) };
+    }
     return { status: res.status, text: await res.text() };
   }
 
@@ -316,14 +366,14 @@ describe('tenant isolation', () => {
       externalSessionId: contentSessionId,
       contentSessionId,
       platformSource: DEFAULT_PLATFORM_SOURCE,
-      metadata: { note: canary },
+      metadata: { note: canary, project: canary },
     });
     const session = await repos.sessions.create({
       projectId: project.id,
       teamId,
       externalSessionId: `ext-${canary}`,
       contentSessionId,
-      metadata: { note: canary },
+      metadata: { note: canary, project: canary },
     });
     const event = await http_({
       method: 'POST', path: '/v1/events', key: teamKey,
@@ -338,6 +388,10 @@ describe('tenant isolation', () => {
     });
     expect(memory.status).toBe(201);
     const observationId = (JSON.parse(memory.text) as { memory: { id: string } }).memory.id;
+    await repos.observations.create({
+      projectId: project.id, teamId, serverSessionId: session.id,
+      kind: 'summary', content: `${canary} summarized`, metadata: { notes: canary },
+    });
     await repos.observationSources.addSource({
       observationId, projectId: project.id, teamId,
       sourceType: 'agent_event', sourceId: eventJson.event.id,
@@ -670,6 +724,24 @@ describe('tenant isolation', () => {
       (JSON.parse((await http_({ method: 'GET', path: '/v1/usage', key })).text) as { usage: Record<string, number> }).usage;
     expect(await usageOf(tenantA.keys.team)).toEqual({ request: 3 });
     expect(await usageOf(tenantB.keys.team)).toEqual({ request: 7, tokens_in: 11 });
+  });
+
+  it('viewer processing counts include only the credential team and optional project', async () => {
+    for (const [key, teamId, projectId] of [
+      [tenantA.keys.team, tenantA.teamId, null],
+      [tenantA.keys.p1, tenantA.teamId, tenantA.p1.projectId],
+      [tenantB.keys.p1, tenantB.teamId, tenantB.p1.projectId],
+    ] as const) {
+      const expected = await dbPool.query<{ depth: string }>(
+        `SELECT count(*) AS depth FROM observation_generation_jobs
+         WHERE team_id = $1 AND ($2::text IS NULL OR project_id = $2) AND status IN ('queued', 'processing')`,
+        [teamId, projectId],
+      );
+      const queueDepth = Number(expected.rows[0].depth);
+      const response = await http_({ method: 'GET', path: '/api/processing-status', key });
+      expect(response.status).toBe(200);
+      expect(JSON.parse(response.text)).toEqual({ isProcessing: queueDepth > 0, queueDepth });
+    }
   });
 
   it('a key minted through POST /v1/keys keeps the minter\'s team and project', async () => {

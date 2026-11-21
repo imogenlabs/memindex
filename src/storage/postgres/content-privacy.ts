@@ -8,9 +8,9 @@ export class EmptyMemoryContentError extends Error {
   }
 }
 
-// Both event and observation writes filter content here before sending it to Postgres.
+// Event, session and observation writes filter content here before sending it to Postgres.
 export function sanitizePostgresContent<T extends { content?: string; metadata: unknown }>(input: T): T {
-  const sanitized = redactJsonStrings(stripMemoryTagsFromJsonStrings(input));
+  const sanitized = redactJsonStrings(stripMemoryTagsFromJsonStrings(input, { redact: false }));
   if (sanitized.content !== undefined && sanitized.content.trim().length === 0) {
     throw new EmptyMemoryContentError();
   }

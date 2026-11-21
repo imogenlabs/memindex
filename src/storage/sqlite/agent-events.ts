@@ -79,7 +79,7 @@ export class AgentEventsRepository {
       event.serverSessionId ?? null,
       event.sourceType,
       event.eventType,
-      JSON.stringify(redactJsonStrings(stripMemoryTagsFromJsonStrings(event.payload ?? {}))),
+      JSON.stringify(redactJsonStrings(stripMemoryTagsFromJsonStrings(event.payload ?? {}, { redact: false }))),
       event.contentSessionId ?? null,
       event.memorySessionId ?? null,
       event.occurredAtEpoch,

@@ -10,6 +10,7 @@ import { verifiedWorkerAuth } from '../../shared/worker-auth.js';
 import { isConnectionRefusedError } from '../../shared/connection-errors.js';
 import { expandHome } from '../../shared/expand-home.js';
 import { defaultExportFileName } from '../../services/import/export-file-name.js';
+import { BUN_NO_AUTO_INSTALL_FLAG } from '../../shared/bun-auto-install.js';
 
 function pluginRootOrExit(): string {
   const resolved = resolvePluginRoot();
@@ -41,7 +42,7 @@ function packagePluginScriptPath(scriptName: string): string {
 }
 
 function spawnPlugin(bunPath: string, args: string[], cwd: string, startFailureLabel = 'Bun'): void {
-  const child = spawnHidden(bunPath, args, {
+  const child = spawnHidden(bunPath, [BUN_NO_AUTO_INSTALL_FLAG, ...args], {
     stdio: 'inherit',
     cwd,
     env: sanitizeEnv(process.env),
@@ -188,7 +189,7 @@ function spawnWorkerCommand(command: WorkerCommand, json: boolean): void {
     process.exit(1);
   }
 
-  const args = [workerScript, command, ...(command === 'start' ? ['--wait-for-ready'] : [])];
+  const args = [BUN_NO_AUTO_INSTALL_FLAG, workerScript, command, ...(command === 'start' ? ['--wait-for-ready'] : [])];
   const child = spawnHidden(bunPath, args, {
     stdio: ['inherit', 'pipe', 'inherit'],
     cwd: pluginRoot,

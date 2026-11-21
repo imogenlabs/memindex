@@ -14,6 +14,25 @@ for (const scope of ['project', 'session']) {
       import { App } from './src/ui/viewer/App';
       localStorage.setItem('memindex-welcome-dismissed-v3', 'true');
       if (${JSON.stringify(scope)} === 'session') location.hash = '#/sessions/claude/owned-session';
+      let batchedCrossing = false;
+      const NativeIntersectionObserver = window.IntersectionObserver;
+      window.IntersectionObserver = class extends NativeIntersectionObserver {
+        constructor(callback, options) {
+          super((entries, observer) => {
+            const entering = entries.at(-1);
+            if (!batchedCrossing && entering?.isIntersecting && document.body.textContent.includes('UPDATED_1_END')) {
+              // A busy renderer can queue an offscreen sample and the later
+              // crossing in one delivery. Keep the real entering entry last.
+              batchedCrossing = true;
+              const outside = {
+                time: entering.time - 1, target: entering.target, isIntersecting: false, intersectionRatio: 0,
+                boundingClientRect: entering.boundingClientRect, intersectionRect: new DOMRectReadOnly(), rootBounds: entering.rootBounds,
+              };
+              callback([outside, ...entries], observer);
+            } else callback(entries, observer);
+          }, options);
+        }
+      };
       let aLoaded = 0;
       const originalFetch = window.fetch.bind(window);
       window.fetch = async (...args) => {
@@ -59,7 +78,7 @@ for (const scope of ['project', 'session']) {
           await until(() => has('OFFLINE_4_END') && !has('MEMORY_5_END') && !has('Loading more...'), 'reconnect catchup');
           const titles = [...document.querySelectorAll('.card-title')].map(element => element.textContent);
           await fetch('/result', {method:'POST', body:JSON.stringify({
-            retained, refreshedTitle, older:has('MEMORY_150_END'), recovered:has('OFFLINE_4_END'),
+            batchedCrossing, retained, refreshedTitle, older:has('MEMORY_150_END'), recovered:has('OFFLINE_4_END'),
             noDuplicates:titles.length >= 100 && titles.length === new Set(titles).size,
           })});
         } catch (error) { await fetch('/result', {method:'POST', body:JSON.stringify({failure:String(error)})}); }
@@ -135,7 +154,7 @@ for (const scope of ['project', 'session']) {
     try {
       chrome = launchChrome(server.url.href, { profilePrefix:'memindex-remote-resync-', extraFlags:['--window-size=900,700'] });
       await withTimeout(ready, 30000, 'Browser did not start');
-      expect(await withTimeout(result, 30000, 'Remote reconciliation timed out')).toEqual({retained:true,refreshedTitle:true,older:true,recovered:true,noDuplicates:true});
+      expect(await withTimeout(result, 30000, 'Remote reconciliation timed out')).toEqual({batchedCrossing:true,retained:true,refreshedTitle:true,older:true,recovered:true,noDuplicates:true});
       expect(afterMutationReads).toBeLessThanOrEqual(9);
       if (scope === 'session') expect(delayedCatalogResponses).toBeGreaterThan(0);
     } finally { await chrome?.close(); server.stop(true); }

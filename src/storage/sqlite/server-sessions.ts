@@ -4,6 +4,7 @@ import { CreateServerSessionSchema, ServerSessionSchema, type CreateServerSessio
 import { ensureServerStorageSchema } from './schema.js';
 import { parseJsonObject, stringifyJson } from './serde.js';
 import { stripMemoryTagsFromJsonStrings } from '../../utils/tag-stripping.js';
+import { redactJsonStrings } from '../../utils/redaction.js';
 
 interface ServerSessionRow {
   id: string;
@@ -59,7 +60,7 @@ export class ServerSessionsRepository {
       session.platformSource ?? 'claude',
       session.title ?? null,
       'active',
-      stringifyJson(stripMemoryTagsFromJsonStrings(session.metadata)),
+      stringifyJson(redactJsonStrings(stripMemoryTagsFromJsonStrings(session.metadata, { redact: false }))),
       now,
       null,
       now

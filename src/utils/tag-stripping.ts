@@ -109,7 +109,7 @@ export function stripSystemReminders(text: string): string {
 
 const MAX_TAG_COUNT = 100;
 
-export function stripTags(input: string): { stripped: string; counts: Record<TagName, number> } {
+export function stripTags(input: string, options: { redact?: boolean } = {}): { stripped: string; counts: Record<TagName, number> } {
   const { text: stripped, counts, total } = stripBalancedMemoryTags(input);
 
   if (total > MAX_TAG_COUNT) {
@@ -120,7 +120,7 @@ export function stripTags(input: string): { stripped: string; counts: Record<Tag
     });
   }
 
-  const redacted = redactSensitive(stripped.trim(), getRedactionConfig()).redacted;
+  const redacted = options.redact === false ? stripped.trim() : redactSensitive(stripped.trim(), getRedactionConfig()).redacted;
   return { stripped: redacted, counts };
 }
 
@@ -132,10 +132,10 @@ function hasMemoryTagOpener(text: string): boolean {
   return text.includes('<') && TAG_NAMES.some(name => text.includes(`<${name}`));
 }
 
-export function stripMemoryTagsFromJsonStrings<T>(value: T): T {
+export function stripMemoryTagsFromJsonStrings<T>(value: T, options: { redact?: boolean } = {}): T {
   const walk = (node: unknown): unknown => {
     if (typeof node === 'string') {
-      return hasMemoryTagOpener(node) && stripBalancedMemoryTags(node).total > 0 ? stripMemoryTags(node) : node;
+      return hasMemoryTagOpener(node) && stripBalancedMemoryTags(node).total > 0 ? stripTags(node, options).stripped : node;
     }
     if (Array.isArray(node)) return node.map(walk);
     if (node !== null && typeof node === 'object') {

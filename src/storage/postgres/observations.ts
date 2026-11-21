@@ -22,6 +22,7 @@ export interface PostgresObservation {
   teamId: string;
   serverSessionId: string | null;
   contentSessionId?: string | null;
+  platformSource?: string | null;
   kind: string;
   content: string;
   generationKey: string | null;
@@ -49,6 +50,7 @@ interface ObservationRow {
   team_id: string;
   server_session_id: string | null;
   content_session_id?: string | null;
+  platform_source?: string | null;
   kind: string;
   content: string;
   generation_key: string | null;
@@ -84,6 +86,8 @@ export class PostgresObservationRepository {
     metadata?: JsonObject;
     embedding?: JsonValue | null;
     createdByJobId?: string | null;
+    /** Derive a generated note's key from its final sanitized content. */
+    parsedObservationIndex?: number;
     createdAt?: Date | null;
   }): Promise<PostgresObservation> {
     await assertProjectOwnership(this.client, input.projectId, input.teamId);
@@ -95,6 +99,16 @@ export class PostgresObservationRepository {
     }
 
     const sanitized = sanitizePostgresContent({ content: input.content, metadata: input.metadata ?? {} });
+    if (input.parsedObservationIndex !== undefined && !input.createdByJobId) {
+      throw new Error('parsedObservationIndex requires createdByJobId');
+    }
+    const generationKey = input.parsedObservationIndex === undefined
+      ? input.generationKey ?? null
+      : buildObservationGenerationKey({
+        generationJobId: input.createdByJobId!,
+        parsedObservationIndex: input.parsedObservationIndex,
+        content: sanitized.content,
+      });
     const row = await queryOne<ObservationRow>(
       this.client,
       `
@@ -115,7 +129,7 @@ export class PostgresObservationRepository {
         input.serverSessionId ?? null,
         input.kind ?? 'observation',
         sanitized.content,
-        input.generationKey ?? null,
+        generationKey,
         JSON.stringify(sanitized.metadata),
         input.embedding == null ? null : JSON.stringify(input.embedding),
         input.createdByJobId ?? null,
@@ -186,6 +200,9 @@ export class PostgresObservationRepository {
   }
 
   async countBranches(input: ObservationSearchInput & { branch?: string | null }): Promise<{ onBranch: number; onProject: number }> {
+    const values: unknown[] = [input.projectId, input.teamId, normalizePlatformSourceOrNull(input.platformSource),
+      input.folderProjects?.length ? input.folderProjects : null, input.excludeSubagents === true, input.branch ?? null];
+    const modeFilters = observationModeFilters(input, values);
     const result = await this.client.query<{ on_project: string; on_branch: string }>(
       `
         SELECT
@@ -199,6 +216,7 @@ export class PostgresObservationRepository {
         WHERE ($1::text IS NULL OR observations.project_id = $1)
           AND observations.team_id = $2
           AND observations.kind <> 'summary'
+          ${modeFilters}
           AND (
             $4::text[] IS NULL
             OR lower((observations.metadata->>'project') COLLATE "C") = ANY(
@@ -223,6 +241,7 @@ export class PostgresObservationRepository {
           AND (
             $3::text IS NULL
             OR server_sessions.platform_source = $3
+            OR (observations.server_session_id IS NULL AND observations.metadata->>'platformSource' = $3)
             OR (
               observations.server_session_id IS NULL
               AND EXISTS (
@@ -239,14 +258,7 @@ export class PostgresObservationRepository {
             )
           )
       `,
-      [
-        input.projectId,
-        input.teamId,
-        normalizePlatformSourceOrNull(input.platformSource),
-        input.folderProjects && input.folderProjects.length > 0 ? input.folderProjects : null,
-        input.excludeSubagents === true,
-        input.branch ?? null,
-      ]
+      values
     );
     const row = result.rows[0];
     return { onBranch: Number(row?.on_branch ?? 0), onProject: Number(row?.on_project ?? 0) };
@@ -272,10 +284,12 @@ export class PostgresObservationRepository {
   private async searchByWords(input: ObservationSearchInput, query: string | null): Promise<PostgresObservation[]> {
     const values = this.filterValues(input);
     values[2] = query;
+    const modeFilters = observationModeFilters(input, values);
     const result = await this.client.query<ObservationRow>(
       `
         SELECT observations.*,
-          COALESCE(NULLIF(server_sessions.content_session_id, ''), server_sessions.external_session_id) AS content_session_id
+          COALESCE(NULLIF(server_sessions.content_session_id, ''), server_sessions.external_session_id) AS content_session_id,
+          server_sessions.platform_source AS platform_source
         FROM observations
         LEFT JOIN server_sessions
           ON server_sessions.id = observations.server_session_id
@@ -284,6 +298,7 @@ export class PostgresObservationRepository {
         WHERE ($1::text IS NULL OR observations.project_id = $1)
           AND observations.team_id = $2
           AND ($8::boolean IS NULL OR (observations.kind = 'summary') = $8)
+          ${modeFilters}
           AND ($3::text IS NULL OR observations.content_search @@ websearch_to_tsquery('english', $3))
           AND ($9::timestamptz IS NULL OR observations.created_at >= $9::timestamptz)
           AND ($10::timestamptz IS NULL OR CASE WHEN $11::boolean
@@ -313,6 +328,7 @@ export class PostgresObservationRepository {
           AND (
             $5::text IS NULL
             OR server_sessions.platform_source = $5
+            OR (observations.server_session_id IS NULL AND observations.metadata->>'platformSource' = $5)
             OR (
               observations.server_session_id IS NULL
               AND EXISTS (
@@ -345,10 +361,12 @@ export class PostgresObservationRepository {
   private async searchByMeaning(input: ObservationSearchInput, queryEmbedding: number[]): Promise<PostgresObservation[]> {
     const values = this.filterValues(input);
     values.push(toVectorLiteral(queryEmbedding), 1 - MEANING_SEARCH_MIN_SIMILARITY);
+    const modeFilters = observationModeFilters(input, values);
     const result = await this.client.query<ObservationRow>(
       `
         SELECT observations.*,
-          COALESCE(NULLIF(server_sessions.content_session_id, ''), server_sessions.external_session_id) AS content_session_id
+          COALESCE(NULLIF(server_sessions.content_session_id, ''), server_sessions.external_session_id) AS content_session_id,
+          server_sessions.platform_source AS platform_source
         FROM observations
         INNER JOIN observation_embeddings
           ON observation_embeddings.observation_id = observations.id
@@ -359,6 +377,7 @@ export class PostgresObservationRepository {
         WHERE ($1::text IS NULL OR observations.project_id = $1)
           AND observations.team_id = $2
           AND ($8::boolean IS NULL OR (observations.kind = 'summary') = $8)
+          ${modeFilters}
           AND ($9::timestamptz IS NULL OR observations.created_at >= $9::timestamptz)
           AND ($10::timestamptz IS NULL OR CASE WHEN $11::boolean
             THEN observations.created_at < $10::timestamptz
@@ -387,6 +406,7 @@ export class PostgresObservationRepository {
           AND (
             $5::text IS NULL
             OR server_sessions.platform_source = $5
+            OR (observations.server_session_id IS NULL AND observations.metadata->>'platformSource' = $5)
             OR (
               observations.server_session_id IS NULL
               AND EXISTS (
@@ -417,6 +437,20 @@ export class PostgresObservationRepository {
   }
 }
 
+function observationModeFilters(input: ObservationSearchInput, values: unknown[]): string {
+  const clauses: string[] = [];
+  if (input.observationTypes != null) {
+    values.push(input.observationTypes);
+    clauses.push(`observations.kind = ANY($${values.length}::text[])`);
+  }
+  if (input.concepts != null) {
+    values.push(input.concepts);
+    clauses.push(`(jsonb_typeof(observations.metadata->'concepts') = 'array'
+      AND observations.metadata->'concepts' ?| $${values.length}::text[])`);
+  }
+  return clauses.length ? `AND (observations.kind = 'summary' OR (${clauses.join(' AND ')}))` : '';
+}
+
 export interface ObservationSearchInput {
   /** Null searches every project in teamId; callers must apply credential project limits first. */
   projectId: string | null;
@@ -424,6 +458,8 @@ export interface ObservationSearchInput {
   query?: string | null;
   limit?: number;
   platformSource?: string | null;
+  observationTypes?: string[] | null;
+  concepts?: string[] | null;
   folderProjects?: string[] | null;
   excludeSubagents?: boolean;
   summary?: boolean;
@@ -660,6 +696,7 @@ function mapObservationRow(row: ObservationRow): PostgresObservation {
     teamId: row.team_id,
     serverSessionId: row.server_session_id,
     ...(row.content_session_id !== undefined ? { contentSessionId: row.content_session_id } : {}),
+    ...(row.platform_source !== undefined ? { platformSource: row.platform_source } : {}),
     kind: row.kind,
     content: row.content,
     generationKey: row.generation_key,

@@ -18,7 +18,7 @@ describe('hook installed worker resolution (#5464)', () => {
     for (const root of roots.splice(0)) removeTree(root, tmpdir());
   });
 
-  it('forwards hooks to the installed plugin rather than a stale npm copy', () => {
+  it('forwards hooks to the installed plugin with the unchanged upstream argv (#5601)', () => {
     const root = mkdtempSync(join(tmpdir(), 'hook-worker-')); roots.push(root);
     const installed = join(root, 'installed plugin');
     const npm = join(root, 'npm');
@@ -35,6 +35,7 @@ describe('hook installed worker resolution (#5464)', () => {
     );
     runHookCommand(['claude-code', 'session-init', '--cwd', '/project with spaces']);
     expect(spawn.mock.calls[0]?.[0]).toBe('/test/bun');
+    // Upstream #5601 changes Bun daemon/plugin launches, leaving this forwarder unchanged.
     expect(spawn.mock.calls[0]?.[1]).toEqual([
       join(installed, 'scripts', 'hook-runner.cjs'), 'hook',
       'claude-code', 'session-init', '--cwd', '/project with spaces',

@@ -4,7 +4,7 @@ import { _resetRedactionConfigCache } from '../../src/utils/redaction.js';
 
 const KEY = `sk-${'FixtureKey123'.repeat(3)}`;
 const PASSWORD = 'fixturePassword123';
-const keys = ['MEMINDEX_REDACT_ENABLED', 'MEMINDEX_REDACT_GENERIC_ENABLED', 'MEMINDEX_REDACT_DISABLED_BUILTINS'] as const;
+const keys = ['MEMINDEX_REDACT_ENABLED', 'MEMINDEX_REDACT_GENERIC_ENABLED', 'MEMINDEX_REDACT_DISABLED_BUILTINS', 'MEMINDEX_REDACT_CUSTOM_PATTERNS'] as const;
 let original: Array<string | undefined>;
 
 beforeEach(() => {
@@ -55,5 +55,16 @@ describe('hook capture redaction boundaries', () => {
     process.env.MEMINDEX_REDACT_DISABLED_BUILTINS = 'openai_key';
     _resetRedactionConfigCache();
     expect(client.buildStartSessionPayload({ projectId: 'p', metadata: metadata() }).metadata).toEqual({ ...redacted(), prompt: metadata().prompt });
+  });
+
+  it('applies custom redaction once before transport for tagged fields', () => {
+    process.env.MEMINDEX_REDACT_CUSTOM_PATTERNS = JSON.stringify([{ name: 'token', regex: 'token' }]);
+    _resetRedactionConfigCache();
+    const client = new ServerClient({ serverBaseUrl: 'http://127.0.0.1:1', apiKey: 'memindex_fixture' });
+    const input = { note: 'Public <private>hidden</private> token' };
+    const expected = { note: "Public  <redacted type='token'/>" };
+    expect(client.buildStartSessionPayload({ projectId: 'p', metadata: input }).metadata).toEqual(expected);
+    expect(client.buildEventPayload({ projectId: 'p', sourceType: 'hook', eventType: 'tool_use',
+      occurredAtEpoch: Date.now(), payload: input }).payload).toEqual(expected);
   });
 });

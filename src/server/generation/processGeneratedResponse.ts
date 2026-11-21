@@ -3,7 +3,6 @@ import { logger } from '../../utils/logger.js';
 import {
   PostgresObservationRepository,
   PostgresObservationSourcesRepository,
-  buildObservationGenerationKey,
   type PostgresObservation,
 } from '../../storage/postgres/observations.js';
 import {
@@ -19,7 +18,7 @@ import {
   type PostgresPoolClient,
 } from '../../storage/postgres/pool.js';
 import { normalizeBranch } from '../../shared/branch-name.js';
-import { stripTags } from '../../utils/tag-stripping.js';
+import { EmptyMemoryContentError } from '../../storage/postgres/content-privacy.js';
 import type { GenerationLedger, NotesWritten } from './ledger.js';
 
 export type ProcessGeneratedResponseOutcome =
@@ -67,7 +66,7 @@ export async function processGeneratedResponse(
   const skipped = parsed.summary?.skipped === true;
   const privateContentDetected = skipped || observationsToWrite.length === 0;
 
-  const outcome = await persistGeneratedObservations(
+  return persistGeneratedObservations(
     input,
     observationsToWrite.map(observation => ({
       kind: observation.type ?? 'observation',
@@ -85,18 +84,6 @@ export async function processGeneratedResponse(
     })),
     privateContentDetected,
   );
-
-  if (outcome.kind === 'completed' && process.env.MEMINDEX_USAGE_METERING === '1') {
-    try {
-      await recordUsageMetering(input, outcome.observations.length);
-    } catch (usageError) {
-      logger.warn('SYSTEM', 'usage metering record failed (post-commit)', {
-        jobId: input.job.id,
-        error: usageError instanceof Error ? usageError.message : String(usageError),
-      });
-    }
-  }
-  return outcome;
 }
 
 export interface MarkGenerationFailedInput {
@@ -235,7 +222,8 @@ async function persistGeneratedObservations(
 ): Promise<ProcessGeneratedResponseOutcome> {
   const { job } = input;
 
-  return withPostgresTransaction(input.pool, async (client) => {
+  let completedNow = false;
+  const outcome = await withPostgresTransaction<ProcessGeneratedResponseOutcome>(input.pool, async (client) => {
     const obsRepo = new PostgresObservationRepository(client);
     const sourcesRepo = new PostgresObservationSourcesRepository(client);
     const jobsRepo = new PostgresObservationGenerationJobRepository(client);
@@ -278,33 +266,28 @@ async function persistGeneratedObservations(
         continue;
       }
 
-      const scrubbed = stripTags(content);
-      if (!scrubbed.stripped || scrubbed.stripped.trim().length === 0) {
-        continue;
+      let observation: PostgresObservation;
+      try {
+        observation = await obsRepo.create({
+          projectId: fresh.projectId,
+          teamId: fresh.teamId,
+          serverSessionId: fresh.serverSessionId,
+          kind,
+          content,
+          parsedObservationIndex: index,
+          metadata: {
+            ...metadata,
+            project: sessionProject,
+            ...(branch ? { branch } : {}),
+            provider: input.providerLabel,
+            model: input.modelId ?? null,
+          },
+          createdByJobId: fresh.id,
+        });
+      } catch (error) {
+        if (error instanceof EmptyMemoryContentError) continue;
+        throw error;
       }
-
-      const generationKey = buildObservationGenerationKey({
-        generationJobId: fresh.id,
-        parsedObservationIndex: index,
-        content: scrubbed.stripped,
-      });
-
-      const observation = await obsRepo.create({
-        projectId: fresh.projectId,
-        teamId: fresh.teamId,
-        serverSessionId: fresh.serverSessionId,
-        kind,
-        content: scrubbed.stripped,
-        generationKey,
-        metadata: {
-          ...metadata,
-          project: sessionProject,
-          ...(branch ? { branch } : {}),
-          provider: input.providerLabel,
-          model: input.modelId ?? null,
-        },
-        createdByJobId: fresh.id,
-      });
       persisted.push(observation);
 
       await sourcesRepo.addSource({
@@ -421,6 +404,7 @@ async function persistGeneratedObservations(
       });
     }
 
+    completedNow = true;
     return {
       kind: 'completed' as const,
       jobId: fresh.id,
@@ -428,6 +412,19 @@ async function persistGeneratedObservations(
       privateContentDetected,
     };
   });
+  // Terminal replays also return completed. Meter only the transaction that
+  // changed the job, after commit so failed usage storage cannot lose notes.
+  if (completedNow && outcome.kind === 'completed' && process.env.MEMINDEX_USAGE_METERING === '1') {
+    try {
+      await recordUsageMetering(input, outcome.observations.length);
+    } catch (usageError) {
+      logger.warn('SYSTEM', 'usage metering record failed (post-commit)', {
+        jobId: input.job.id,
+        error: usageError instanceof Error ? usageError.message : String(usageError),
+      });
+    }
+  }
+  return outcome;
 }
 
 /**

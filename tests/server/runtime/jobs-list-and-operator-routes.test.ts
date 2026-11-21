@@ -212,31 +212,45 @@ describe('Phase 12 — GET /v1/jobs + retry/cancel routes', () => {
 
   for (const eligibleStatus of ['failed', 'cancelled']) {
     for (const changedStatus of ['queued', 'processing', 'completed']) {
-      it(`refuses retry when ${eligibleStatus} changes to ${changedStatus} before the update`, async () => {
+      it(`preserves a concurrent ${changedStatus} state after retry first reads ${eligibleStatus}`, async () => {
         await client.query('UPDATE observation_generation_jobs SET status = $2 WHERE id = $1', [jobId, eligibleStatus]);
+        const originalPayload = (await client.query('SELECT payload FROM observation_generation_jobs WHERE id = $1', [jobId])).rows[0].payload;
         retryQueue = { add: mock(async () => {}), remove: mock(async () => {}) };
         const query = pool.query.bind(pool);
         let raced = false;
         const querySpy = spyOn(pool, 'query').mockImplementation((async (sql: string, params?: unknown[]) => {
-          if (/UPDATE observation_generation_jobs\s+SET status = 'queued'/.test(sql)) {
+          const result = await query(sql, params);
+          if (!raced && /SELECT \*, extract\(epoch from locked_at\)/.test(sql)
+            && sql.includes('FROM observation_generation_jobs WHERE id = $1') && !sql.includes('FOR UPDATE')) {
             raced = true;
             await client.query(
               'UPDATE observation_generation_jobs SET status = $2, locked_by = $3 WHERE id = $1',
               [jobId, changedStatus, 'new-worker'],
             );
           }
-          return query(sql, params);
+          return result;
         }) as typeof pool.query);
         try {
           const response = await authedFetch(writeKey, `/v1/jobs/${jobId}/retry`, { method: 'POST' });
           expect(raced).toBe(true);
-          expect(response.status).toBe(409);
-          expect(await response.json()).toMatchObject({
-            error: 'Conflict', message: 'Generation job changed state; reload it before retrying',
-          });
+          if (changedStatus === 'queued') {
+            expect(response.status).toBe(200);
+            expect(await response.json()).toMatchObject({
+              alreadyQueued: true, retriedCount: 0, generationJob: { status: 'queued' },
+            });
+          } else {
+            expect(response.status).toBe(409);
+            expect(await response.json()).toMatchObject({
+              error: 'Conflict',
+              message: changedStatus === 'processing'
+                ? 'Generation job is currently processing; cancel or wait for completion before retrying'
+                : 'Generation job already completed; retrying would duplicate observations',
+            });
+          }
           const row = (await client.query('SELECT status, locked_by, payload FROM observation_generation_jobs WHERE id = $1', [jobId])).rows[0];
           expect(row.status).toBe(changedStatus);
           expect(row.locked_by).toBe('new-worker');
+          expect(row.payload).toEqual(originalPayload);
           expect(row.payload.retried_count).toBeUndefined();
           expect(retryQueue.add).not.toHaveBeenCalled();
           expect(retryQueue.remove).not.toHaveBeenCalled();

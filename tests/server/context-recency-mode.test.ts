@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:te
 import pg from 'pg';
 import { Server } from '../../src/services/server/Server.js';
 import { ServerV1PostgresRoutes } from '../../src/server/routes/v1/ServerV1PostgresRoutes.js';
+import { ServerClient } from '../../src/services/hooks/server-client.js';
 import {
   bootstrapServerPostgresSchema,
   createPostgresStorageRepositories,
@@ -165,6 +166,73 @@ describe('POST /v1/context recency mode (no query)', () => {
     const json = await response.json() as { observations: Array<{ content: string }>; context: string };
     return { status: 200, contents: json.observations.map((o) => o.content), context: json.context };
   }
+
+  it('applies the concept filter sent by the real hook client before limiting', async () => {
+    const allowed = await storage.observations.create({ projectId, teamId, kind: 'bugfix',
+      content: 'Hook context allowed evidence', metadata: { concepts: ['security'] } });
+    await client.query("UPDATE observations SET created_at = now() - interval '1 day' WHERE id = $1", [allowed.id]);
+    await storage.observations.create({ projectId, teamId, kind: 'bugfix',
+      content: 'Hook context wrong concept', metadata: { concepts: ['performance'] } });
+    const hookClient = new ServerClient({ serverBaseUrl: `http://127.0.0.1:${port}`, apiKey });
+    const result = await hookClient.contextObservations({ projectId, limit: 1,
+      observationTypes: ['bugfix'], observationConcepts: ['security'] });
+    expect(result.observations.map(row => row.id)).toEqual([allowed.id]);
+    expect(result.branchCounts?.onProject).toBe(1);
+  });
+
+  it('does not let malformed concept metadata consume a matching observation slot', async () => {
+    const allowed = await storage.observations.create({ projectId, teamId, kind: 'bugfix',
+      content: 'conceptshapefixture allowed evidence', metadata: { concepts: ['security'] } });
+    await client.query("UPDATE observations SET created_at = now() - interval '1 day' WHERE id = $1", [allowed.id]);
+    for (const concepts of [{ security: false }, 'security', null, 42]) {
+      await storage.observations.create({ projectId, teamId, kind: 'bugfix',
+        content: 'conceptshapefixture malformed evidence', metadata: { concepts } });
+    }
+    for (const query of [null, 'conceptshapefixture']) {
+      const rows = await storage.observations.search({ projectId, teamId, query, limit: 1,
+        observationTypes: ['bugfix'], concepts: ['security'], queryEmbedding: null });
+      expect(rows.map(row => row.id)).toEqual([allowed.id]);
+    }
+    expect((await storage.observations.countBranches({ projectId, teamId,
+      observationTypes: ['bugfix'], concepts: ['security'] })).onProject).toBe(1);
+  });
+
+  it('applies type and concept filters before recency and keyword limits', async () => {
+    const allowed = await storage.observations.create({ projectId, teamId, kind: 'bugfix',
+      content: 'modefilterfixture allowed evidence', metadata: { concepts: ['security'] } });
+    await client.query("UPDATE observations SET created_at = now() - interval '1 day' WHERE id = $1", [allowed.id]);
+    await storage.observations.create({ projectId, teamId, kind: 'discovery',
+      content: 'modefilterfixture wrong type', metadata: { concepts: ['security'] } });
+    await storage.observations.create({ projectId, teamId, kind: 'bugfix',
+      content: 'modefilterfixture wrong concept', metadata: { concepts: ['performance'] } });
+    for (const query of [undefined, 'modefilterfixture']) {
+      const result = await context({ ...(query ? { query } : {}), limit: 1,
+        observationTypes: ['bugfix'], observationConcepts: ['security'] });
+      expect(result.status).toBe(200);
+      expect(result.contents).toEqual(['modefilterfixture allowed evidence']);
+    }
+  });
+
+  it('keeps summary allowance when an empty mode axis excludes observations', async () => {
+    await storage.observations.create({ projectId, teamId, kind: 'summary', content: 'modefilterfixture summary' });
+    for (const filters of [{ observationTypes: [] }, { observationConcepts: [] }]) {
+      const result = await context({ limit: 2, summaryLimit: 1, ...filters });
+      expect(result.status).toBe(200);
+      expect(result.contents).toEqual(['modefilterfixture summary']);
+    }
+  });
+
+  it('filters semantic candidates before the result limit', async () => {
+    const allowed = await storage.observations.create({ projectId, teamId, kind: 'bugfix', content: 'semantic selected', metadata: { concepts: ['security'] } });
+    const denied = await storage.observations.create({ projectId, teamId, kind: 'discovery', content: 'semantic excluded', metadata: { concepts: ['security'] } });
+    const vector = Array.from({ length: 384 }, (_, i) => i === 0 ? 1 : 0);
+    await pool.query(`INSERT INTO observation_embeddings (observation_id, model, content_hash, embedding)
+      SELECT id, 'fixture', md5(content), $1::public.vector FROM observations WHERE id = ANY($2::text[])`, [JSON.stringify(vector), [allowed.id, denied.id]]);
+    const rows = await storage.observations.search({ projectId, teamId, query: 'unknownword', queryEmbedding: vector,
+      limit: 1, observationTypes: ['bugfix'], concepts: ['security'],
+    } as Parameters<typeof storage.observations.search>[0]);
+    expect(rows.map(row => row.id)).toEqual([allowed.id]);
+  });
 
   it('returns observations newest first, with a joined context string, when query is omitted', async () => {
     const result = await context({});

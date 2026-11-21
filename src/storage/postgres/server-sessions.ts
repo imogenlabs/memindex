@@ -2,7 +2,7 @@ import type { JsonObject, PostgresQueryable } from './utils.js';
 import { assertProjectOwnership, deterministicKey, newId, queryOne, toDate, toEpoch, toJsonObject } from './utils.js';
 import type { PostgresAgentEvent } from './agent-events.js';
 import { normalizePlatformSourceOrNull } from '../../shared/platform-source.js';
-import { stripMemoryTagsFromJsonStrings } from '../../utils/tag-stripping.js';
+import { sanitizePostgresContent } from './content-privacy.js';
 
 export interface PostgresServerSession {
   id: string;
@@ -71,14 +71,14 @@ export class PostgresServerSessionsRepository {
           id, project_id, team_id, external_session_id, idempotency_key, content_session_id,
           agent_id, agent_type, platform_source, generation_status, metadata
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($10::text, 'idle'), $11::jsonb)
         ON CONFLICT (project_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO UPDATE SET
           external_session_id = excluded.external_session_id,
           content_session_id = excluded.content_session_id,
           agent_id = excluded.agent_id,
           agent_type = excluded.agent_type,
           platform_source = excluded.platform_source,
-          generation_status = excluded.generation_status,
+          generation_status = COALESCE($10::text, server_sessions.generation_status),
           metadata = excluded.metadata,
           updated_at = now()
         RETURNING *
@@ -93,8 +93,8 @@ export class PostgresServerSessionsRepository {
         input.agentId ?? null,
         input.agentType ?? null,
         platformSource,
-        input.generationStatus ?? 'idle',
-        JSON.stringify(stripMemoryTagsFromJsonStrings(input.metadata ?? {}))
+        input.generationStatus ?? null,
+        JSON.stringify(sanitizePostgresContent({ metadata: input.metadata ?? {} }).metadata)
       ]
     );
     return mapServerSessionRow(row!);
@@ -351,7 +351,7 @@ function mapSessionEventRow(row: SessionEventRow): PostgresAgentEvent {
     idempotencyKey: row.idempotency_key,
     eventType: row.event_type,
     platformSource: row.platform_source,
-    payload: toJsonObject(row.payload),
+    payload: row.payload,
     metadata: toJsonObject(row.metadata),
     occurredAtEpoch: row.occurred_at.getTime(),
     receivedAtEpoch: row.received_at.getTime(),
