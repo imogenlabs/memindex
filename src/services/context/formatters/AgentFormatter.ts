@@ -1,3 +1,4 @@
+import { SAVINGS_ASSUMPTION } from '../../../shared/savings-copy.js';
 
 import type {
   BranchPanel,
@@ -57,14 +58,17 @@ export function renderAgentContextEconomics(
 
   if (economics.totalDiscoveryTokens > 0) {
     if (config.showSavingsAmount) {
-      parts.push(`${economics.savings.toLocaleString()}t saved`);
+      parts.push(`${economics.savings.toLocaleString()}t estimated savings`);
     }
     if (config.showSavingsPercent) {
-      parts.push(`${economics.savingsPercent}% savings`);
+      parts.push(`${economics.savingsPercent}% estimated savings`);
     }
   }
 
   output.push(`Stats: ${parts.join(' | ')}`);
+  if (economics.totalDiscoveryTokens > 0 && (config.showSavingsAmount || config.showSavingsPercent)) {
+    output.push(SAVINGS_ASSUMPTION);
+  }
   output.push('');
 
   return output;

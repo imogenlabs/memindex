@@ -1,3 +1,4 @@
+import { SAVINGS_ASSUMPTION } from '../../../shared/savings-copy.js';
 
 import type {
   BranchPanel,
@@ -79,15 +80,16 @@ export function renderHumanContextEconomics(
   output.push(`${colors.dim}  Work investment: ${economics.totalDiscoveryTokens.toLocaleString()} tokens spent on research, building, and decisions${colors.reset}`);
 
   if (economics.totalDiscoveryTokens > 0 && (config.showSavingsAmount || config.showSavingsPercent)) {
-    let savingsLine = '  Your savings: ';
+    let savingsLine = '  Estimated savings: ';
     if (config.showSavingsAmount && config.showSavingsPercent) {
-      savingsLine += `${economics.savings.toLocaleString()} tokens (${economics.savingsPercent}% reduction from reuse)`;
+      savingsLine += `${economics.savings.toLocaleString()} tokens (${economics.savingsPercent}% estimated reduction)`;
     } else if (config.showSavingsAmount) {
       savingsLine += `${economics.savings.toLocaleString()} tokens`;
     } else {
-      savingsLine += `${economics.savingsPercent}% reduction from reuse`;
+      savingsLine += `${economics.savingsPercent}% estimated reduction`;
     }
     output.push(`${colors.green}${savingsLine}${colors.reset}`);
+    output.push(`${colors.dim}  ${SAVINGS_ASSUMPTION}${colors.reset}`);
   }
   output.push('');
 

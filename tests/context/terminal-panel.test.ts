@@ -118,12 +118,12 @@ describe('short terminal branch panel', () => {
       .toEqual([60, 59, 58, 57, 56].slice(0, rows.length));
   });
 
-  it('keeps the agent render byte-for-byte equal to the main baseline', () => {
+  it('keeps the agent render byte-for-byte equal to the estimated savings baseline', () => {
     const rows = { observations: [note(1), note(2), note(3)], summaries: [], panel };
     const model = renderContextFromRows(rows, input, false, scope).text;
     const bytes = model.replaceAll(CONTEXT_HEADER_TIME_PLACEHOLDER, '<HEADER>')
       .replaceAll(CONTEXT_SOURCE_PLACEHOLDER, '<SOURCE>');
-    // MemIndex model format, including its current memory recall instructions, in UTC.
-    expect(createHash('sha256').update(bytes).digest('hex')).toBe('614e90a106de409becadde145bb83189a27456af22001adcf09f929eace569f5');
+    // MemIndex model format, including estimated savings and memory recall instructions, in UTC.
+    expect(createHash('sha256').update(bytes).digest('hex')).toBe('34bd57cdd8eaaec44b9b2c1eaa5a48302bc2dfaaabd1a1ca2b9b027014cd280d');
   });
 });
