@@ -2,7 +2,8 @@ import { formatHostForUrl, getWorkerHost, fetchWithTimeout } from '../shared/wor
 import { killProcessTree } from '../shared/kill-process-tree.js';
 import { isTemporaryDataDir, matchWorkerDataDir } from '../shared/worker-isolation.js';
 import { captureProcessStartToken } from '../shared/process-identity.js';
-import { waitForPortFree } from './infrastructure/HealthMonitor.js';
+import { waitForPortFree, waitForReadiness, WorkerInitializationError } from './infrastructure/HealthMonitor.js';
+import { readOwnedWorkerPidInfo } from '../supervisor/process-registry.js';
 import { logger } from '../utils/logger.js';
 
 interface HealthSnapshot {
@@ -72,14 +73,42 @@ export async function verifyRestartedWorker(
   const deadline = Date.now() + deadlineMs;
   let lastObserved = 'no health response observed before deadline';
   let lastPollSawHealth = false;
+  const ownedReplacement = () => {
+    const worker = readOwnedWorkerPidInfo();
+    return worker?.startToken && Number(worker.port) === port && worker.pid !== oldPid ? worker : null;
+  };
+  const verifyReadyReplacement = async (pid: number): Promise<RestartVerifyResult> => {
+    try {
+      const ready = await waitForReadiness(port, deadlineMs, {
+        waitWhileInitializing: true,
+        pollIntervalMs,
+        isWorkerAlive: () => ownedReplacement()?.pid === pid,
+      });
+      if (!ready) return { ok: false, lastObserved: 'Replacement worker did not become ready', lastPollSawHealth };
+      const readyWorker = await pollHealthOnce(port, requestTimeoutMs, oldPid, expectedVersion);
+      if (readyWorker.verified?.pid === pid) {
+        return { ok: true, pid, version: readyWorker.verified.version };
+      }
+      return { ok: false, lastObserved: readyWorker.lastObserved, lastPollSawHealth: true };
+    } catch (error) {
+      if (error instanceof WorkerInitializationError) {
+        return { ok: false, lastObserved: error.message, lastPollSawHealth };
+      }
+      return { ok: false, lastObserved: `connection error: ${(error as Error).message}`, lastPollSawHealth: false };
+    }
+  };
 
   while (Date.now() < deadline) {
+    // The replacement writes its PID before synchronous database work can block
+    // HTTP. Readiness must be awaited even before the first health reply.
+    const owned = ownedReplacement();
+    if (owned !== null) return verifyReadyReplacement(owned.pid);
     try {
       const poll = await pollHealthOnce(port, requestTimeoutMs, oldPid, expectedVersion);
       lastObserved = poll.lastObserved;
       lastPollSawHealth = true;
       if (poll.verified) {
-        return { ok: true, pid: poll.verified.pid, version: poll.verified.version };
+        return verifyReadyReplacement(poll.verified.pid);
       }
     } catch (error) {
       const err = error instanceof Error ? error : new Error(String(error));

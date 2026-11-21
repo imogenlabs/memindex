@@ -24,6 +24,8 @@ function installFetchMock(): void {
     const method = (init?.method ?? 'GET').toUpperCase();
     fetchLog.push({ url: u, method });
 
+    if (u.endsWith('/api/readiness')) return Promise.resolve(Response.json({ status: 'ready' }));
+
     const scripted = healthResponder(callIndex++);
     if (scripted === 'unreachable') {
       return Promise.reject(new Error('connect ECONNREFUSED'));
@@ -86,7 +88,8 @@ describe('verifyRestartedWorker — restart must prove itself', () => {
       expect(result.version).toBe(EXPECTED_VERSION);
     }
     expect(fetchLog.length).toBeGreaterThanOrEqual(2);
-    expect(fetchLog.every(c => c.url.includes('/api/health') && c.method === 'GET')).toBe(true);
+    expect(fetchLog.every(c => /\/api\/(health|readiness)$/.test(c.url) && c.method === 'GET')).toBe(true);
+    expect(fetchLog.some(c => c.url.endsWith('/api/readiness'))).toBe(true);
   });
 
   it('succeeds when health answers 503 (degraded) but reports the new pid and expected version', async () => {

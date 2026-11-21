@@ -130,7 +130,10 @@ describe('installer source', () => {
     const workerStartIndex = source.indexOf('workerStartResult = await startInstalledWorker(port, summary)', providerIndex);
     const workerStartHelper = source.match(/export async function startInstalledWorker\([\s\S]*?\n\}/)?.[0] ?? '';
     const cutoverIndex = workerStartHelper.indexOf("await requireWorkerStopped(port, 'provider-cutover', summary, deps)");
-    const helperStartIndex = workerStartHelper.indexOf('return (deps.startWorker ?? ensureWorkerStarted)(port, script.scriptPath)');
+    const helperStartIndex = workerStartHelper.indexOf(`return (deps.startWorker ?? ensureWorkerStarted)(port, script.scriptPath, {
+    waitWhileInitializing: true,
+    onProgress: message => console.error(message),
+  })`);
     expect(providerIndex).toBeGreaterThan(-1);
     expect(workerStartIndex).toBeGreaterThan(providerIndex);
     expect(cutoverIndex).toBeGreaterThan(-1);

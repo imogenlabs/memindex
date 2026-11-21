@@ -1,4 +1,6 @@
-import { describe, it, expect, mock, afterAll, beforeEach, afterEach } from 'bun:test';
+import { describe, it, expect, mock, afterAll, beforeEach, afterEach, spyOn } from 'bun:test';
+import * as processRegistry from '../../src/supervisor/process-registry.js';
+import { captureProcessStartToken } from '../../src/shared/process-identity.js';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -46,7 +48,7 @@ const portReclaim = {
 };
 
 mock.module('../../src/services/infrastructure/ProcessManager.js', () => processManager);
-mock.module('../../src/services/infrastructure/HealthMonitor.js', () => healthMonitor);
+mock.module('../../src/services/infrastructure/HealthMonitor.js', () => ({ ...realHealthMonitorSnapshot, ...healthMonitor }));
 mock.module('../../src/shared/worker-spawn-gate.js', () => spawnGate);
 mock.module('../../src/shared/port-reclaim.js', () => portReclaim);
 
@@ -70,6 +72,117 @@ afterAll(() => {
 });
 
 const { ensureWorkerStarted, getLastWorkerBootFailure } = await import('../../src/services/worker-spawner.js');
+
+describe('lifecycle commands wait for initialization', () => {
+  it('reports dead when an existing worker exits during a disabled-autostart wait', async () => {
+    resetMocks();
+    const previous = process.env.MEMINDEX_WORKER_AUTOSTART;
+    process.env.MEMINDEX_WORKER_AUTOSTART = 'false';
+    processManager.getPlatformTimeout.mockImplementation(() => 60);
+    healthMonitor.waitForReadiness.mockImplementation(realHealthMonitorSnapshot.waitForReadiness);
+    const worker = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response('unavailable', { status: 503 }) });
+    const started = Date.now();
+    const pidRecord = {
+      pid: process.pid, port: worker.port, startedAt: new Date().toISOString(),
+      startToken: captureProcessStartToken(process.pid)!,
+    };
+    const owned = spyOn(processRegistry, 'readOwnedWorkerPidInfo')
+      .mockImplementation(() => Date.now() - started < 180 ? pidRecord : null);
+    try {
+      expect(await ensureWorkerStarted(worker.port, import.meta.filename, {
+        waitWhileInitializing: true, pollIntervalMs: 10, onProgress: () => {},
+      })).toBe('dead');
+      expect(processManager.spawnDaemon).not.toHaveBeenCalled();
+    } finally {
+      owned.mockRestore();
+      worker.stop(true);
+      processManager.getPlatformTimeout.mockImplementation(timeout => timeout);
+      if (previous === undefined) delete process.env.MEMINDEX_WORKER_AUTOSTART;
+      else process.env.MEMINDEX_WORKER_AUTOSTART = previous;
+    }
+  });
+
+  it('does not wait forever on a tokenless PID belonging to an unrelated live process', async () => {
+    resetMocks();
+    const worker = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response('unavailable', { status: 503 }) });
+    const pidRecord = { pid: process.pid, port: worker.port, startedAt: new Date().toISOString() };
+    const owned = spyOn(processRegistry, 'readOwnedWorkerPidInfo').mockReturnValue(pidRecord);
+    processManager.cleanStalePidFile.mockReturnValue('alive');
+    processManager.readPidFile.mockReturnValue(pidRecord);
+    processManager.getPlatformTimeout.mockImplementation(() => 60);
+    healthMonitor.waitForReadiness.mockImplementation(realHealthMonitorSnapshot.waitForReadiness);
+    try {
+      await ensureWorkerStarted(worker.port, import.meta.filename, { waitWhileInitializing: true, pollIntervalMs: 10 });
+      expect(processManager.removePidFileIfOwner).toHaveBeenCalledWith(process.pid);
+      expect(processManager.spawnDaemon).toHaveBeenCalledTimes(1);
+    } finally {
+      owned.mockRestore();
+      worker.stop(true);
+      processManager.getPlatformTimeout.mockImplementation(timeout => timeout);
+    }
+  }, 2000);
+
+  for (const fails of [false, true]) {
+    it(`waits for an existing owned worker with autostart disabled, then ${fails ? 'reports failure' : 'readiness'}`, async () => {
+      resetMocks();
+      const previous = process.env.MEMINDEX_WORKER_AUTOSTART;
+      process.env.MEMINDEX_WORKER_AUTOSTART = 'false';
+      processManager.getPlatformTimeout.mockImplementation(() => 60);
+      healthMonitor.waitForReadiness.mockImplementation(realHealthMonitorSnapshot.waitForReadiness);
+      const worker = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: async () => {
+        await new Promise(resolve => setTimeout(resolve, 180));
+        return fails
+          ? Response.json({ status: 'failed', message: 'Upgrade failed' }, { status: 503 })
+          : Response.json({ status: 'ready' });
+      } });
+      const owned = spyOn(processRegistry, 'readOwnedWorkerPidInfo').mockReturnValue({
+        pid: process.pid, port: worker.port, startedAt: new Date().toISOString(),
+        startToken: captureProcessStartToken(process.pid)!,
+      });
+      try {
+        const result = await ensureWorkerStarted(worker.port, import.meta.filename, {
+          waitWhileInitializing: true, pollIntervalMs: 10,
+        });
+        expect(result).toBe(fails ? 'dead' : 'ready');
+        expect(processManager.spawnDaemon).not.toHaveBeenCalled();
+      } finally {
+        owned.mockRestore();
+        worker.stop(true);
+        processManager.getPlatformTimeout.mockImplementation(timeout => timeout);
+        if (previous === undefined) delete process.env.MEMINDEX_WORKER_AUTOSTART;
+        else process.env.MEMINDEX_WORKER_AUTOSTART = previous;
+      }
+    });
+
+    it(`returns ${fails ? 'dead with a reason' : 'ready'} after slow initialization`, async () => {
+      resetMocks();
+      processManager.cleanStalePidFile.mockReturnValue('alive');
+      processManager.getPlatformTimeout.mockImplementation(() => 60);
+      healthMonitor.waitForReadiness.mockImplementation(realHealthMonitorSnapshot.waitForReadiness);
+      let polls = 0;
+      const messages: string[] = [];
+      const worker = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => {
+        polls++;
+        if (polls < 12) return Response.json({ status: 'initializing' }, { status: 503 });
+        return fails
+          ? Response.json({ status: 'failed', message: 'Upgrade failed' }, { status: 503 })
+          : Response.json({ status: 'ready' });
+      } });
+      try {
+        const result = await ensureWorkerStarted(worker.port, import.meta.filename, {
+          waitWhileInitializing: true, pollIntervalMs: 10, onProgress: message => messages.push(message),
+        });
+        expect(result).toBe(fails ? 'dead' : 'ready');
+        expect(getLastWorkerBootFailure()).toBe(fails ? 'Upgrade failed' : undefined);
+        expect(messages).toEqual(['Preparing your memory...']);
+        expect(polls).toBe(12);
+      } finally {
+        worker.stop(true);
+        processManager.getPlatformTimeout.mockImplementation(timeout => timeout);
+      }
+    });
+  }
+});
 
 type TimedProbe = (port: number, timeout: number) => Promise<boolean>;
 

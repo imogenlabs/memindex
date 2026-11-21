@@ -70,4 +70,19 @@ describe('worker-service start script resolution (#6228)', () => {
     expect(start).toHaveBeenCalledTimes(1);
     expect(start).toHaveBeenCalledWith(39003, script);
   });
+
+  it('resolves a relative script override while waiting for initialization', async () => {
+    const script = join(root, 'worker scripts', 'worker-service.cjs');
+    mkdirSync(join(root, 'worker scripts'));
+    writeFileSync(script, '// fake worker, never executed\n');
+    process.env.MEMINDEX_WORKER_SCRIPT_PATH = relative(process.cwd(), script);
+    const start = spyOn(spawner, 'ensureWorkerStarted').mockResolvedValue('ready');
+
+    expect(await ensureWorkerStarted(39004, true)).toBe('ready');
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(start).toHaveBeenCalledWith(39004, script, {
+      waitWhileInitializing: true,
+      onProgress: expect.any(Function),
+    });
+  });
 });

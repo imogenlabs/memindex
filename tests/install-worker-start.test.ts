@@ -6,6 +6,7 @@ import { startInstalledWorker } from '../src/npx-cli/commands/install.js';
 import { createInstallSummary, InstallAbortError } from '../src/npx-cli/install/error-reporter.js';
 import { resolveWorkerScript, type WorkerScriptSearchRoots } from '../src/shared/worker-script-resolution.js';
 import { removeTree } from '../src/shared/safe-remove.js';
+import { ensureWorkerStarted } from '../src/services/worker-spawner.js';
 
 let base: string;
 let roots: WorkerScriptSearchRoots;
@@ -62,4 +63,30 @@ it('does not start a second worker if the existing worker fails to stop', async 
     startWorker: async () => { started = true; return 'ready'; },
   })).rejects.toBeInstanceOf(InstallAbortError);
   expect(started).toBe(false);
+});
+
+it.each([false, true])('install/update waits for initialization and preserves its outcome (failure: %s)', async fails => {
+  const script = plugin(join(roots.cacheRoot, '1.7.2'), true);
+  let polls = 0;
+  const messages: string[] = [];
+  const worker = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: req => {
+    if (new URL(req.url).pathname === '/api/health') return Response.json({ status: 'ok' });
+    polls++;
+    if (polls < 12) return Response.json({ status: 'initializing' }, { status: 503 });
+    return fails
+      ? Response.json({ status: 'failed', message: 'Upgrade failed' }, { status: 503 })
+      : Response.json({ status: 'ready' });
+  } });
+  try {
+    const result = await startInstalledWorker(worker.port, createInstallSummary(), {
+      resolveScript: () => ({ scriptPath: script, version: '1.7.2' }),
+      stopWorker: async () => ({ stopped: true, workerWasRunning: false }),
+      startWorker: (port, selected, options) => ensureWorkerStarted(port, selected, {
+        ...options, pollIntervalMs: 10, onProgress: message => messages.push(message),
+      }),
+    });
+    expect(result).toBe(fails ? 'dead' : 'ready');
+    expect(messages).toEqual(['Preparing your memory...']);
+    expect(polls).toBe(12);
+  } finally { worker.stop(true); }
 });
