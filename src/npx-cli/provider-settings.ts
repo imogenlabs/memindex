@@ -5,6 +5,10 @@ import type { SettingsDefaults } from '../shared/SettingsDefaultsManager.js';
 export const HOST_OBSERVER_DEFAULT_PORT = '38777';
 export const HOST_OBSERVER_DUMMY_API_KEY = 'host-observer-local';
 
+/** Both installation and runtime probes allow the same observer response time. */
+export const HOST_OBSERVER_PROBE_TIMEOUT_MS = 1_000;
+const HOST_OBSERVER_PROBE_CURL_MAX_TIME = String(HOST_OBSERVER_PROBE_TIMEOUT_MS / 1000);
+
 export type HostObserverPortStatus = 'observer' | 'occupied' | 'free';
 
 export type HostObserverPortProbe = (port: number) => HostObserverPortStatus;
@@ -84,7 +88,7 @@ async function fetchLoopback(path: string, port: number, init?: RequestInit): Pr
   try {
     const response = await fetch(`http://127.0.0.1:${port}${path}`, {
       ...init,
-      signal: init?.signal ?? AbortSignal.timeout(400),
+      signal: init?.signal ?? AbortSignal.timeout(HOST_OBSERVER_PROBE_TIMEOUT_MS),
     });
     const body = await response.text();
     return { ok: response.ok, status: response.status, body };
@@ -121,7 +125,7 @@ export async function probeHostObserverPort(port: number): Promise<HostObserverP
 export function probeHostObserverPortSync(port: number): HostObserverPortStatus {
   const auth = `Authorization: Bearer ${HOST_OBSERVER_DUMMY_API_KEY}`;
   const models = spawnSync('curl', [
-    '-sS', '-m', '1', '-w', '\n%{http_code}', '-H', auth,
+    '-sS', '-m', HOST_OBSERVER_PROBE_CURL_MAX_TIME, '-w', '\n%{http_code}', '-H', auth,
     `http://127.0.0.1:${port}/v1/models`,
   ], {
     encoding: 'utf8',
@@ -131,7 +135,7 @@ export function probeHostObserverPortSync(port: number): HostObserverPortStatus 
   if (modelsResponse?.ok && looksLikeOpenAISuccess(modelsResponse.body)) return 'observer';
 
   const completions = spawnSync('curl', [
-    '-sS', '-m', '1', '-w', '\n%{http_code}', '-H', auth, '-H', 'Content-Type: application/json',
+    '-sS', '-m', HOST_OBSERVER_PROBE_CURL_MAX_TIME, '-w', '\n%{http_code}', '-H', auth, '-H', 'Content-Type: application/json',
     '-d', '{"model":"host-observer-probe","messages":[{"role":"user","content":"ping"}],"max_tokens":1}',
     `http://127.0.0.1:${port}/v1/chat/completions`,
   ], { encoding: 'utf8', timeout: 2000 });
