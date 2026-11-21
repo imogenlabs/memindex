@@ -5,6 +5,7 @@ import { join } from 'path';
 import { removeTree } from '../../src/shared/safe-remove.js';
 import { logger } from '../../src/utils/logger.js';
 import {
+  describePrunedVersion,
   planCachePrune,
   planPluginCachePrune,
   prunePluginCache,
@@ -264,7 +265,11 @@ describe('cache versions still used by a session', () => {
     writeFileSync(join(root, '1.0.0', '.orphaned_at'), '');
     record('1.0.0', String(process.pid), JSON.stringify({ pid: process.pid, procStart: 'host-specific-token' }));
 
-    expect(planPluginCachePrune(root, 2)).toEqual({ keep: ['1.3.0', '1.2.0', '1.0.0'], prune: ['1.1.0'] });
+    const plan = planPluginCachePrune(root, 2);
+    expect({ keep: plan.keep, prune: plan.prune }).toEqual({ keep: ['1.3.0', '1.2.0', '1.0.0'], prune: ['1.1.0'] });
+    expect(plan.protection.hostInUseVersions).toEqual(['1.0.0']);
+    expect(plan.pruneReasons).toEqual({ '1.1.0': 'superseded' });
+    expect(plan.rejectedHostRecords).toEqual([]);
     expect(prunePluginCache({ cacheRoot: root }).removed).toEqual(['1.1.0']);
     expect(existsSync(join(root, '1.0.0', '.in_use', String(process.pid)))).toBe(true);
   });
@@ -294,6 +299,42 @@ describe('cache versions still used by a session', () => {
     } finally {
       chmodSync(inUseDirectory, 0o700);
     }
+  });
+
+  it('keeps a live host even when its recorded start timestamp disagrees', () => {
+    setup();
+    record('1.0.0', String(process.pid), JSON.stringify({ pid: process.pid, procStart: 'Thu Jan  1 00:00:00 1970' }));
+    const plan = planPluginCachePrune(root, 2);
+    expect(plan.keep).toContain('1.0.0');
+    expect(plan.protection.hostInUseVersions).toContain('1.0.0');
+    expect(prunePluginCache({ cacheRoot: root }).removed).toEqual(['1.1.0']);
+    expect(existsSync(join(root, '1.0.0'))).toBe(true);
+  });
+
+  it('uses the removal plan to explain an orphan and its expired session record', () => {
+    setup();
+    writeFileSync(join(root, '1.0.0', '.orphaned_at'), '');
+    record('1.0.0', '2147483647', JSON.stringify({ pid: 2147483647, procStart: 'old' }));
+    record('1.1.0', 'invalid', '{}');
+    const plan = planPluginCachePrune(root, 2);
+    expect(plan.pruneReasons).toEqual({ '1.1.0': 'superseded', '1.0.0': 'orphaned' });
+    expect(plan.rejectedHostRecords).toEqual([
+      { version: '1.0.0', file: '2147483647', pid: 2147483647, reason: 'process-exited' },
+      { version: '1.1.0', file: 'invalid', pid: null, reason: 'invalid-pid' },
+    ]);
+    expect(describePrunedVersion('1.0.0', plan)).toBe('1.0.0 (orphaned; .in_use 2147483647 pid 2147483647 process-exited)');
+    const log = spyOn(logger, 'info').mockImplementation(() => {});
+    try {
+      const result = prunePluginCache({ cacheRoot: root, prunerVersion: '1.3.0' });
+      expect(result.pruneReasons).toEqual(plan.pruneReasons);
+      expect(result.rejectedHostRecords).toEqual(plan.rejectedHostRecords);
+      expect(log).toHaveBeenCalledWith('SYSTEM', 'Pruned plugin cache version', {
+        version: '1.0.0', reason: 'orphaned',
+        rejectedHostRecords: [{ version: '1.0.0', file: '2147483647', pid: 2147483647, reason: 'process-exited' }],
+        prunerPid: process.pid, prunerVersion: '1.3.0', prunerScript: process.argv[1],
+        protection: plan.protection,
+      });
+    } finally { log.mockRestore(); }
   });
 
   it('keeps the running installer version even when a newer worker would be selected', () => {

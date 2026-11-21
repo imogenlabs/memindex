@@ -159,7 +159,7 @@ import {
   readPluginVersion,
   writeJsonFileAtomic,
 } from '../utils/paths.js';
-import { prunePluginCacheSafely } from '../utils/prune-cache.js';
+import { describePrunedVersion, prunePluginCacheSafely } from '../utils/prune-cache.js';
 import { readJsonSafe } from '../../utils/json-utils.js';
 import { readFlatSettings } from '../utils/settings.js';
 import { shutdownWorkerAndWait, type ShutdownBlocker } from '../../services/install/shutdown-helper.js';
@@ -956,7 +956,7 @@ export async function copyPluginToCache(version: string): Promise<void> {
     if (pruned.retainedForLiveWorker) {
       log.info('Skipped cache prune: a worker is running but its version could not be read; retaining all versions.');
     } else if (pruned.removed.length > 0) {
-      log.info(`Pruned ${pruned.removed.length} stale plugin cache version(s): ${pruned.removed.join(', ')}`);
+      log.info(`Pruned ${pruned.removed.length} stale plugin cache version(s): ${pruned.removed.map(version => describePrunedVersion(version, pruned)).join(', ')}`);
     }
     for (const failure of pruned.failed) {
       log.warn(`Could not prune cache version ${failure.version}: ${failure.reason}`);

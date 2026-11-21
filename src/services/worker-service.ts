@@ -520,7 +520,7 @@ export class WorkerService implements WorkerRef {
           error instanceof Error ? error : new Error(String(error)));
       }
       try {
-        await prunePluginCacheSafely({ additionalProtectedVersions: [packageVersion] });
+        await prunePluginCacheSafely({ additionalProtectedVersions: [packageVersion], prunerVersion: packageVersion });
       } catch (error) {
         logger.warn('SYSTEM', 'Plugin cache sweep failed; keeping versions until the next sweep', {},
           error instanceof Error ? error : new Error(String(error)));
