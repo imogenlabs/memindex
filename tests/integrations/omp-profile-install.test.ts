@@ -1,4 +1,5 @@
 import { removeTree } from '../../src/shared/safe-remove.js';
+import { isolateInstallerDiscovery } from '../installer-discovery-fixture.js';
 import { dirname as removalParent } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -14,6 +15,7 @@ const hookAt = (agentDir: string) => path.join(agentDir, 'hooks', 'pre', 'memind
 // active profile. These exercise the public installer and the copied module;
 // no OMP process or worker is started, and no lifecycle callback is invoked.
 describe('OMP installation follows the host-selected agent directory', () => {
+  isolateInstallerDiscovery();
   let root: string;
   let previous: Array<[string, string | undefined]>;
   let homeSpy: ReturnType<typeof spyOn>;

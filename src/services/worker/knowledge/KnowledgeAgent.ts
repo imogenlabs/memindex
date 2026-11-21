@@ -15,6 +15,7 @@ import { randomUUID } from 'node:crypto';
 import { providerNameFor, type ProviderName } from '../../../shared/note-writer-switches.js';
 import type { OpenAICompatibleProvider } from '../OpenAICompatibleProvider.js';
 import type { ConversationMessage } from '../../worker-types.js';
+import { selectCorpusObservations } from './CorpusSelection.js';
 
 // @ts-ignore - Agent SDK types may not be available
 import { query } from '@anthropic-ai/claude-agent-sdk';
@@ -167,8 +168,10 @@ export class KnowledgeAgent {
       const continuing = corpus.session_id.startsWith(`api:${provider}:`);
       const history = continuing ? (corpus.api_history ?? []).slice(-MAX_API_HISTORY_MESSAGES) : [];
       const questionMessage = { role: 'user' as const, content: question };
+      const observations = selectCorpusObservations(corpus.observations, question);
+      const evidence = { ...corpus, observations, stats: { ...corpus.stats, observation_count: observations.length } };
       const answer = await this.apiAnswer(provider, [
-        { role: 'user', content: `${corpus.system_prompt}\n\nHere is your complete knowledge base:\n\n${this.renderer.renderCorpus(corpus)}` },
+        { role: 'user', content: `${corpus.system_prompt}\n\nHere is the knowledge corpus evidence for this question:\n\n${this.renderer.renderCorpus(evidence)}` },
         ...history,
         questionMessage,
       ], callOptions);

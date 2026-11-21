@@ -1,9 +1,10 @@
 import { exec, execFile } from 'child_process';
 import { promisify } from 'util';
-import { existsSync, realpathSync } from 'fs';
+import { existsSync, lstatSync, readdirSync, readlinkSync, realpathSync } from 'fs';
 import { homedir } from 'os';
 import { join } from 'path';
 import { isCurrentDirectoryCandidate, isWindowsNativeExecutable, windowsWhereExecutablePath } from './spawn.js';
+import { resolveWindowsExecutableLink } from './windows-executable-link.js';
 import { SettingsDefaultsManager } from './SettingsDefaultsManager.js';
 import { USER_SETTINGS_PATH, expandTilde } from './paths.js';
 import { logger, type Component } from '../utils/logger.js';
@@ -34,6 +35,10 @@ export const _internals = {
   execFile: promisify(execFile),
   existsSync,
   realpathSync,
+  lstatSync,
+  readlinkSync,
+  readdir: (path: string): string[] => readdirSync(path),
+  localAppData: () => process.env.LOCALAPPDATA,
   homedir,
   platform: (): NodeJS.Platform => process.platform,
   loadSettings: () => SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH),
@@ -134,6 +139,12 @@ function compareVersionKeysDesc(a: [number, number, number], b: [number, number,
   return b[0] - a[0] || b[1] - a[1] || b[2] - a[2];
 }
 
+function resolveCandidateLink(candidate: string): string {
+  return _internals.platform() === 'win32'
+    ? resolveWindowsExecutableLink(candidate, _internals.lstatSync, _internals.readlinkSync, _internals.existsSync)
+    : candidate;
+}
+
 async function discoverCandidates(): Promise<string[]> {
   const candidates: string[] = [];
 
@@ -158,6 +169,19 @@ async function discoverCandidates(): Promise<string[]> {
         candidates.push(knownPath);
       }
     }
+    const packagesRoot = join(
+      _internals.localAppData() || join(_internals.homedir(), 'AppData', 'Local'),
+      'Microsoft', 'WinGet', 'Packages',
+    );
+    try {
+      for (const name of _internals.readdir(packagesRoot)) {
+        if (!/^Anthropic\.ClaudeCode_/i.test(name)) continue;
+        const candidate = join(packagesRoot, name, 'claude.exe');
+        if (_internals.existsSync(candidate)) candidates.push(candidate);
+      }
+    } catch {
+      // WinGet may not be installed or its package directory may be unreadable.
+    }
   } else {
     try {
       const { stdout: output } = await _internals.exec('which -a claude', {
@@ -180,7 +204,8 @@ async function discoverCandidates(): Promise<string[]> {
   const seenPaths = new Set<string>();
   const seenRealPaths = new Set<string>();
   const deduped: string[] = [];
-  for (const candidate of candidates) {
+  for (const discovered of candidates) {
+    const candidate = resolveCandidateLink(discovered);
     if (seenPaths.has(candidate)) continue;
     seenPaths.add(candidate);
     let realPath = candidate;
@@ -236,8 +261,9 @@ export async function findClaudeExecutable(logComponent: Component = 'SDK'): Pro
 
 async function resolveClaudeExecutable(configuredPathSetting: string, logComponent: Component): Promise<string> {
   if (configuredPathSetting) {
-    const configuredPath = expandTilde(configuredPathSetting, _internals.homedir());
-    const describedPath = describeConfiguredPath(configuredPathSetting, configuredPath);
+    const expandedPath = expandTilde(configuredPathSetting, _internals.homedir());
+    const configuredPath = resolveCandidateLink(expandedPath);
+    const describedPath = describeConfiguredPath(configuredPathSetting, expandedPath);
     if (!_internals.existsSync(configuredPath)) {
       throw new Error(
         `CLAUDE_CODE_PATH is set to ${describedPath} but the file does not exist.`

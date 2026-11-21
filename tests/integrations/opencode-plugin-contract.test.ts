@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, it, expect } from "bun:test";
+import { afterEach, beforeEach, describe, it, expect, spyOn } from "bun:test";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,20 +16,36 @@ import { isConnectionRefusedError } from "../../src/shared/connection-errors";
 import { getOrCreateWorkerSecret } from "../../src/shared/worker-auth.js";
 import { removeTree } from "../../src/shared/safe-remove.js";
 import { answeringWorkerChallenge } from "../helpers/worker-identity.js";
+import * as workerRetry from "../../src/integrations/opencode-plugin/worker-retry.js";
 
 let workerDataDir: string;
 let previousDataDir: string | undefined;
+const retryWhileRefused = workerRetry.retryWhileRefused;
+let pendingRetries: Promise<void>[];
+let retrySpy: ReturnType<typeof spyOn>;
 beforeEach(() => {
+  pendingRetries = [];
+  retrySpy = spyOn(workerRetry, "retryWhileRefused").mockImplementation((attempt, delays) => {
+    const pending = retryWhileRefused(attempt, delays);
+    pendingRetries.push(pending);
+    return pending;
+  });
   previousDataDir = process.env.MEMINDEX_DATA_DIR;
   workerDataDir = mkdtempSync(join(tmpdir(), "opencode-worker-"));
   getOrCreateWorkerSecret(workerDataDir);
   process.env.MEMINDEX_DATA_DIR = workerDataDir;
 });
-afterEach(() => {
-  if (previousDataDir === undefined) delete process.env.MEMINDEX_DATA_DIR;
-  else process.env.MEMINDEX_DATA_DIR = previousDataDir;
-  removeTree(workerDataDir, tmpdir());
-});
+afterEach(async () => {
+  try {
+    // Refusal retries retain their fetch fake and must finish with this test's data folder.
+    await Promise.all(pendingRetries);
+  } finally {
+    retrySpy.mockRestore();
+    if (previousDataDir === undefined) delete process.env.MEMINDEX_DATA_DIR;
+    else process.env.MEMINDEX_DATA_DIR = previousDataDir;
+    removeTree(workerDataDir, tmpdir());
+  }
+}, 30_000);
 
 const REAL_OPENCODE_HOOK_NAMES = new Set<string>([
   "tool.execute.after",

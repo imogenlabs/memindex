@@ -890,6 +890,37 @@ describe('readClaudeOAuthToken (#4348, #4246) — reads the store Claude Code wr
     const result = await readClaudeOAuthToken(storeMisses());
     expect(result).toMatchObject({ kind: 'present', token: 'sk-ant-oat01-file', source: 'credentials-file' });
   });
+
+  it('darwin: rereads the same keychain entry after a token refresh', async () => {
+    setPlatform('darwin');
+    let currentPayload = credentialJson('sk-ant-oat01-before-refresh');
+    const execImpl = mock(async () => ({ stdout: currentPayload, stderr: '' }));
+    expect(await readClaudeOAuthToken(execImpl as any)).toMatchObject({
+      kind: 'present', token: 'sk-ant-oat01-before-refresh', source: 'keychain',
+    });
+    currentPayload = credentialJson('sk-ant-oat01-after-refresh');
+    expect(await readClaudeOAuthToken(execImpl as any)).toMatchObject({
+      kind: 'present', token: 'sk-ant-oat01-after-refresh', source: 'keychain',
+    });
+    expect(execImpl).toHaveBeenCalledTimes(2);
+    expect(execImpl.mock.calls[0]).toEqual(execImpl.mock.calls[1]);
+  });
+
+  it('darwin: retries the login keychain again after refreshed credentials replace an expired entry', async () => {
+    setPlatform('darwin');
+    let currentPayload = credentialJson('sk-ant-oat01-expired', tenMinutesAgo());
+    const execImpl = mock(async (_command: string, args: string[]) => {
+      if (args.length === 6) throw new Error('The specified item could not be found in the keychain.');
+      expect(args.at(-1)).toBe(join(homedir(), 'Library', 'Keychains', 'login.keychain-db'));
+      return { stdout: currentPayload, stderr: '' };
+    });
+    expect(await readClaudeOAuthToken(execImpl as any)).toMatchObject({ kind: 'expired' });
+    currentPayload = credentialJson('sk-ant-oat01-refreshed-login');
+    expect(await readClaudeOAuthToken(execImpl as any)).toMatchObject({
+      kind: 'present', token: 'sk-ant-oat01-refreshed-login', source: 'keychain',
+    });
+    expect(execImpl).toHaveBeenCalledTimes(4);
+  });
 });
 
 describe('readClaudeOAuthToken (plan-19) — a usable env token beats an expired stored credential', () => {

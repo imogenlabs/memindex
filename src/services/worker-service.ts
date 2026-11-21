@@ -1273,7 +1273,9 @@ export class WorkerService implements WorkerRef {
 }
 
 export async function ensureWorkerStarted(port: number): Promise<WorkerStartResult> {
-  return ensureWorkerStartedShared(port, resolveWorkerScriptPath() ?? __filename);
+  // The detached daemon uses its own cwd, so relative overrides must be
+  // resolved while we are still in the invoking process's directory.
+  return ensureWorkerStartedShared(port, path.resolve(resolveWorkerScriptPath() ?? __filename));
 }
 
 export type ParsedWorkerCommand = {

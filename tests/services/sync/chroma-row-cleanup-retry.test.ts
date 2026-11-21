@@ -480,7 +480,7 @@ describe('post-delete Chroma cleanup retry (#5664)', () => {
 
     expect(deleteCalls).toEqual([['obs_7_narrative']]);
     expect(liveDocuments).toEqual([]);
-    expect(readStateFile()[PENDING_DELETES_KEY]).toBeUndefined();
+    expect(readStateFile().pendingRowDeletes).toBeUndefined();
     expect(ChromaSyncState.getPendingRowDeletes()).toEqual([]);
 
     // The record is gone, so a second sweep has nothing to retry.
@@ -497,7 +497,7 @@ describe('post-delete Chroma cleanup retry (#5664)', () => {
 
     // A restart (fresh cache) still sees it: the record reached the file.
     ChromaSyncState.resetCacheForTests();
-    expect(JSON.parse(readFileSync(statePath(), 'utf8'))[PENDING_DELETES_KEY])
+    expect(readStateFile().pendingRowDeletes)
       .toEqual([{ docType: 'session_summary', sqliteId: 4 }]);
 
     // The retry itself fails while the outage lasts: the record stays.
@@ -580,7 +580,7 @@ describe('post-delete Chroma cleanup retry (#5664)', () => {
 
     expect(deleteCalls).toEqual([['obs_21_narrative']]);
     expect(liveDocuments).toEqual([]);
-    expect(readStateFile()[PENDING_DELETES_KEY]).toBeUndefined();
+    expect(readStateFile().pendingRowDeletes).toBeUndefined();
 
     // A further recovery has nothing left to retry.
     const attemptsAfterDrain = deleteAttempts;
