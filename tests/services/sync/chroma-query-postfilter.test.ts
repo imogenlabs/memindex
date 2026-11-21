@@ -1,4 +1,5 @@
-import { afterAll, describe, it, expect, beforeEach, mock } from 'bun:test';
+import { afterAll, describe, it, expect, beforeEach, mock, spyOn } from 'bun:test';
+import { ChromaUnavailableError } from '../../../src/services/worker/search/errors.js';
 import * as realChromaMcpManager from '../../../src/services/sync/ChromaMcpManager.js';
 import * as realLogger from '../../../src/utils/logger.js';
 
@@ -77,6 +78,51 @@ afterAll(() => {
 });
 
 const queryCalls = () => calls.filter(c => c.tool === 'chroma_query_documents');
+
+describe('ChromaSync collection initialization search budget', () => {
+  it('stops waiting for cold initialization at the shared deadline without cancelling it', async () => {
+    const cold = new ChromaSync('memindex');
+    let finish!: () => void;
+    let initialized = false;
+    const initialization = new Promise<void>(resolve => { finish = resolve; })
+      .then(() => { initialized = true; });
+    const ensure = spyOn(cold, 'ensureCollectionExists').mockImplementation(() => initialization);
+    calls = [];
+    const search = cold.queryChroma('cold collection', 10, undefined, undefined, Date.now() + 50)
+      .then(value => value, error => error);
+    let watchdog: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const outcome = await Promise.race([
+        search,
+        new Promise(resolve => { watchdog = setTimeout(() => resolve('still waiting for initialization'), 500); }),
+      ]);
+      expect(outcome).toBeInstanceOf(ChromaUnavailableError);
+      expect(initialized).toBe(false);
+      expect(queryCalls()).toHaveLength(0);
+    } finally {
+      clearTimeout(watchdog);
+      finish();
+      await initialization;
+      await search;
+      ensure.mockRestore();
+    }
+    expect(initialized).toBe(true);
+  });
+
+  it('does not initialize a collection after the shared deadline has expired', async () => {
+    const cold = new ChromaSync('memindex');
+    const ensure = spyOn(cold, 'ensureCollectionExists').mockResolvedValue(undefined);
+    calls = [];
+    try {
+      await expect(cold.queryChroma('expired search', 10, undefined, undefined, Date.now() - 1))
+        .rejects.toBeInstanceOf(ChromaUnavailableError);
+      expect(ensure).not.toHaveBeenCalled();
+      expect(queryCalls()).toHaveLength(0);
+    } finally {
+      ensure.mockRestore();
+    }
+  });
+});
 
 const dualProject = (project: string) => ({
   $or: [{ project }, { merged_into_project: project }],

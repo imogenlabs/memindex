@@ -11,6 +11,7 @@ import { removeTree } from '../../shared/safe-remove.js';
 import { writeJsonFileAtomic } from '../../shared/atomic-json.js';
 import { verifyWorkerPidFileOwnership, type PidInfo } from '../../supervisor/process-registry.js';
 import { CHROMA_RESTORE_MARKER } from '../sync/ChromaSyncState.js';
+import { markSnapshotSyncRecovery } from '../sync/SnapshotSyncRecovery.js';
 import { logger } from '../../utils/logger.js';
 import { sanitizeEnv } from '../../supervisor/env-sanitizer.js';
 import { LATEST_SCHEMA_VERSION, readSchemaWriterStamp } from '../sqlite/connection.js';
@@ -218,6 +219,15 @@ export class SnapshotService {
     try {
       vacuumInto(source, partial);
       verifySnapshot(partial, counts);
+      const settings = SettingsDefaultsManager.loadFromFile(join(this.dataDir, 'settings.json'), true, { readOnly: true });
+      if (settings.MEMINDEX_CLOUD_SYNC_DEVICE_ID || settings.MEMINDEX_CLOUD_SYNC_TOKEN) {
+        const replacement = new Database(partial);
+        try {
+          markSnapshotSyncRecovery(replacement, settings.MEMINDEX_CLOUD_SYNC_DEVICE_ID);
+        } finally {
+          replacement.close();
+        }
+      }
       this.assertWorkerStopped();
       // Invalidate before publication so a cleanup failure cannot leave a
       // successfully replaced database paired with old cached memories.

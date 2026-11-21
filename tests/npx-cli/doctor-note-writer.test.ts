@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import {
   judgeNoteWriter,
+  judgeQuotaFallback,
   judgeWorkerDependencies,
   type NoteWriterFacts,
   type WorkerDependencyFacts,
@@ -8,11 +9,12 @@ import {
 
 const ready: NoteWriterFacts = {
   configured: 'claude',
+  quotaFallback: 'claude',
   claude: { hasCredentials: true },
   gemini: { hasKey: false },
   openrouter: { hasKey: false },
   openaiCompatible: { label: 'Custom', hasUrl: false, hasModel: false, needsKey: true, hasKey: false },
-  codex: { found: true, path: 'codex' },
+  codex: { found: true, path: 'codex', hasChatGptLogin: true },
   lastFailure: null,
 };
 const facts = (changes: Partial<NoteWriterFacts>): NoteWriterFacts => ({ ...ready, ...changes });
@@ -77,7 +79,7 @@ describe('doctor: note writer', () => {
   });
 
   it('fails when the Codex CLI is not installed, with no Claude fallback', () => {
-    const check = judgeNoteWriter(facts({ configured: 'codex', codex: { found: false, path: 'codex' } }));
+    const check = judgeNoteWriter(facts({ configured: 'codex', codex: { found: false, path: 'codex', hasChatGptLogin: false } }));
     expect(check.status).toBe('fail');
     expect(check.detail).toContain('Codex CLI was not found');
   });
@@ -159,5 +161,38 @@ describe('doctor: worker dependencies', () => {
     const row = judgeWorkerDependencies({ ...healthy, reportedByWorker: null });
     expect(row.detail).not.toContain('worker is not running');
     expect(row.detail).toContain('worker responded');
+  });
+});
+
+describe('doctor: Codex subscription readiness', () => {
+  it('requires the existing ChatGPT sign-in for a primary Codex writer', () => {
+    const check = judgeNoteWriter(facts({ configured: 'codex', codex: { found: true, path: 'codex', hasChatGptLogin: false } }));
+    expect(check).toMatchObject({ status: 'fail', required: true });
+    expect(check.detail).toContain('codex login');
+    expect(check.detail).toContain('same user');
+    expect(check.detail).toContain('API key alone');
+  });
+
+  it('accepts a primary Codex writer with a usable ChatGPT login', () => {
+    expect(judgeNoteWriter(facts({ configured: 'codex' }))).toMatchObject({ status: 'ok', detail: 'codex' });
+  });
+
+  it('warns about a missing fallback login without failing the primary writer', () => {
+    const configured = facts({ quotaFallback: 'codex', codex: { found: true, path: 'codex', hasChatGptLogin: false } });
+    expect(judgeNoteWriter(configured).status).toBe('ok');
+    expect(judgeQuotaFallback(configured)).toMatchObject({ status: 'warn', required: false });
+    expect(judgeQuotaFallback(configured)?.detail).toContain('codex login');
+  });
+
+  it('reports a missing fallback executable', () => {
+    const check = judgeQuotaFallback(facts({ quotaFallback: 'codex', codex: { found: false, path: '/missing/codex', hasChatGptLogin: true } }));
+    expect(check?.status).toBe('warn');
+    expect(check?.detail).toContain('/missing/codex');
+  });
+
+  it('reports readiness for a signed-in fallback and skips an unused fallback', () => {
+    expect(judgeQuotaFallback(facts({ quotaFallback: 'codex' }))).toMatchObject({ name: 'Quota fallback', status: 'ok' });
+    expect(judgeQuotaFallback(ready)).toBeNull();
+    expect(judgeQuotaFallback(facts({ configured: 'codex', quotaFallback: 'codex' }))).toBeNull();
   });
 });

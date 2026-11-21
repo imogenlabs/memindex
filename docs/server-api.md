@@ -561,7 +561,7 @@ Local worker: `projectId`, `kind` (`observation`, `summary`, `prompt` or `manual
 
 - **Behavior:**
   1. The route checks the project limit.
-  2. Postgres server: it resolves the session link, then stores the observation. It makes no job.
+  2. Postgres server: it resolves the session link, removes private sections and applies the configured secret filtering rules to content and nested metadata, then stores the observation. It makes no job.
   3. If `generationKey` already exists, it returns the existing row with status 200 and `existing: true`. A key that lacks the read scope gets only `id` and `projectId` of that row.
   4. It writes the audit action `memory.write`.
 - **Output:** 201 with `{"memory": <Observation>}`. Repeat: 200 with `{"memory": ..., "existing": true}`. The local worker returns `{"memory": <memory item>}`.
@@ -570,6 +570,7 @@ Local worker: `projectId`, `kind` (`observation`, `summary`, `prompt` or `manual
 | Condition | Result |
 |-----------|--------|
 | Body fails the schema. | 400. `ValidationError`. |
+| Postgres server: content is blank after privacy filtering. | 400. `ValidationError`. No memory is stored. |
 | Local worker: no searchable text. | 400. `ValidationError`, `memory_items requires at least one searchable text field ...`. |
 | Standard errors. | See section 3.3. |
 
@@ -923,15 +924,15 @@ Local worker: `projectId` (required), `query` (optional), `limit` (1 to 50, defa
 #### 5.6.3 POST /v1/jobs/:id/retry
 
 - **Name:** `POST /v1/jobs/:id/retry`
-- **Synopsis:** Puts a failed or cancelled job back on its lane.
+- **Synopsis:** Repairs a missing queued message or puts a failed or cancelled job back on its lane.
 - **Syntax:** `POST /v1/jobs/<id>/retry`
 - **Parameters:** `id` (path, string, required). No body.
 - **Behavior:**
   1. The route finds the job as in 5.6.2.
-  2. A `queued` job stays as it is. The answer has `alreadyQueued: true`.
+  2. For a `queued` job, the server checks its lane for the stored queue id. An existing message gives `alreadyQueued: true`. A missing message is republished with that id and the stored payload, and gives `alreadyQueued: false`. The stored status, attempts and retry count stay unchanged. If the queue is unavailable, the route gives 503 and leaves the job saved for automatic recovery.
   3. A `processing` or `completed` job gives 409.
   4. A `failed` or `cancelled` job returns to `queued`. The server clears locks, times and the last error. It keeps `attempts` but never above `maxAttempts - 1`. It adds 1 to `retried_count` in the stored payload.
-  5. It appends a `queued` lifecycle event and republishes the message to the lane of the job.
+  5. For a failed or cancelled job, it appends a `queued` lifecycle event and republishes the message to the lane of the job.
   6. It writes the audit action `generation_job.retried_by_operator`.
 - **Output:** 200. `generationJob` (status shape), `retriedCount`, `alreadyQueued`, `requestId`.
 - **Errors:**
@@ -941,9 +942,10 @@ Local worker: `projectId` (required), `query` (optional), `limit` (1 to 50, defa
 | Job not found. | 404. `NotFound`. |
 | Job is `processing`. | 409. `Conflict`, `Generation job is currently processing; cancel or wait for completion before retrying`. |
 | Job is `completed`. | 409. `Conflict`, `Generation job already completed; retrying would duplicate observations`. |
+| A queued job's message cannot be checked or published. | 503. `ServiceUnavailable`. The saved job remains queued for automatic recovery. |
 | Standard errors. | See section 3.3. |
 
-- **Side effects:** One update, one lifecycle event, one queue message, one audit row.
+- **Side effects:** A successful queued-job check writes an audit row and publishes only if the message is missing. A failed or cancelled job also gets a status update and a lifecycle event.
 - **Security:** Needs `memory.write`.
 - **Example:** `curl -s -X POST -H "Authorization: Bearer $KEY" $URL/v1/jobs/<id>/retry`.
 - **Related:** 5.6.4.

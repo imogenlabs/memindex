@@ -10,8 +10,7 @@ import {
   toJsonObject
 } from './utils.js';
 import { normalizePlatformSourceOrNull } from '../../shared/platform-source.js';
-import { redactJsonStrings } from '../../utils/redaction.js';
-import { stripMemoryTagsFromJsonStrings } from '../../utils/tag-stripping.js';
+import { sanitizePostgresContent } from './content-privacy.js';
 
 export interface PostgresAgentEvent {
   id: string;
@@ -72,6 +71,7 @@ export class PostgresAgentEventsRepository {
     }
     const idempotencyKey = buildAgentEventIdempotencyKey(input);
     const platformSource = normalizePlatformSourceOrNull(input.platformSource);
+    const sanitized = sanitizePostgresContent({ payload: input.payload ?? {}, metadata: input.metadata ?? {} });
     const row = await queryOne<AgentEventRow>(
       this.client,
       `
@@ -96,8 +96,8 @@ export class PostgresAgentEventsRepository {
         idempotencyKey,
         input.eventType,
         platformSource,
-        JSON.stringify(redactJsonStrings(stripMemoryTagsFromJsonStrings(input.payload ?? {}))),
-        JSON.stringify(redactJsonStrings(stripMemoryTagsFromJsonStrings(input.metadata ?? {}))),
+        JSON.stringify(sanitized.payload),
+        JSON.stringify(sanitized.metadata),
         new Date(input.occurredAt)
       ]
     );

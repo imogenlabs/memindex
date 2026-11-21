@@ -1,3 +1,6 @@
+import { SELECTABLE_PROVIDERS, type SelectableProvider } from '../../ui/provider-options.js';
+import { hasCodexChatGptLogin } from './CodexAppServerClient.js';
+import { CODEX_CLI_SETUP_RECHECK_COOLDOWN_MS, getDependencyStatus, isDependencyStatusInCooldown } from '../../shared/dependency-health.js';
 import { SettingsDefaultsManager } from '../../shared/SettingsDefaultsManager.js';
 import { paths } from '../../shared/paths.js';
 import { logger } from '../../utils/logger.js';
@@ -17,17 +20,17 @@ import {
   type QuotaProvider,
 } from '../../shared/quota-cooldown.js';
 
-export type SelectableProvider = 'claude' | 'gemini' | 'openrouter' | 'codex' | 'openai-compatible';
+export type { SelectableProvider } from '../../ui/provider-options.js';
 
 export interface ProviderSelection {
   provider: SelectableProvider;
   fallbackFrom?: SelectableProvider | null;
 }
 
-export const QUOTA_FALLBACK_PROVIDERS = ['claude', 'gemini', 'openrouter', 'openai-compatible'] as const;
+export const QUOTA_FALLBACK_PROVIDERS = SELECTABLE_PROVIDERS;
 export type QuotaFallbackProvider = typeof QUOTA_FALLBACK_PROVIDERS[number];
 
-export const QUOTA_FALLBACK_OFF = 'off';
+export { QUOTA_FALLBACK_OFF } from '../../ui/provider-options.js';
 
 export function readQuotaFallbackProvider(): QuotaFallbackProvider | null {
   const settings = SettingsDefaultsManager.loadFromFile(paths.settings());
@@ -38,6 +41,11 @@ export function readQuotaFallbackProvider(): QuotaFallbackProvider | null {
 
 function isFallbackAvailable(provider: QuotaFallbackProvider): boolean {
   switch (provider) {
+    case 'codex': {
+      const setup = getDependencyStatus('codex_cli');
+      return (!setup || !isDependencyStatusInCooldown(setup, CODEX_CLI_SETUP_RECHECK_COOLDOWN_MS))
+        && hasCodexChatGptLogin();
+    }
     case 'gemini': return isGeminiAvailable();
     case 'openai-compatible': return isOpenAICompatAvailable();
     case 'claude': return canClaudeServeAsFallback();
@@ -108,7 +116,7 @@ function noteQuotaFallbackTransition(primary: SelectableProvider, routed: Routed
       // Name the primary that stopped and the provider now doing the work.
       // A Claude backup spends the owner's Anthropic account, so say that and
       // how to stop it.
-      const names: Record<SelectableProvider, string> = { claude: 'Claude', gemini: 'Gemini', openrouter: 'OpenRouter', codex: 'Codex', 'openai-compatible': 'OpenAI-compatible' };
+      const names: Record<SelectableProvider, string> = { claude: 'Claude', gemini: 'Gemini', openrouter: 'OpenRouter', codex: 'Codex (your ChatGPT subscription)', 'openai-compatible': 'OpenAI-compatible' };
       const used = routed.provider === 'claude'
         ? 'the Anthropic plan (Claude), which spends your Anthropic account,'
         : names[routed.provider];

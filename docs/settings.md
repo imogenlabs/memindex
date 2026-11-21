@@ -104,7 +104,7 @@ The route rejects a changed value with an error in these cases:
 | `MEMINDEX_PROVIDER` is not `claude`, `gemini`, `openrouter`, `codex` or `openai-compatible` | Rejected |
 | `MEMINDEX_PROVIDER_BY_SOURCE` is not a JSON object, or names a provider that does not exist | Rejected |
 | `MEMINDEX_OBSERVER_ENABLED` or `MEMINDEX_DISABLE_SUMMARY` is not `true` or `false` | Rejected |
-| `MEMINDEX_QUOTA_FALLBACK_PROVIDER` is not `claude`, `gemini`, `openrouter`, `openai-compatible`, `off` or empty | Rejected |
+| `MEMINDEX_QUOTA_FALLBACK_PROVIDER` is not `claude`, `codex`, `gemini`, `openrouter`, `openai-compatible`, `off` or empty | Rejected |
 | `MEMINDEX_CLAUDE_AUTH_METHOD` is not `subscription`, `api-key`, `gateway` or `cli` | Rejected |
 | `MEMINDEX_GEMINI_MODEL` is not `gemini-flash-latest`, `gemini-flash-lite-latest`, `gemini-3.5-flash`, `gemini-3.1-flash-lite` or `gemini-3-flash-preview` | Rejected |
 | `MEMINDEX_CONTEXT_OBSERVATIONS` is outside 1 to 200 | Rejected |
@@ -213,6 +213,8 @@ Knowledge agents use `MEMINDEX_PROVIDER` for priming and answering questions, wi
 | `MEMINDEX_CLAUDE_CONFIG_DIR` | path | No | empty | Selects the credential profile. On macOS the keychain service is `Claude Code-credentials-<first 8 hex characters of the SHA-256 of the folder>`. MemIndex sets `CLAUDE_CONFIG_DIR` to this value for the SDK subprocess. |
 | `MEMINDEX_OBSERVER_CLAUDE_CONFIG_DIR` | path | No | empty | Sets `CLAUDE_CONFIG_DIR` for the subprocess for transcripts only. MemIndex honors it only when `MEMINDEX_CLAUDE_CONFIG_DIR` is empty. It keeps internal session transcripts out of `~/.claude/projects`. |
 
+When the observer cannot read your Claude Code sign-in, the worker warning names the credential store it checked (including the macOS keychain service and account). If `claude auth status` shows you are signed in, check whether the terminal uses a different `CLAUDE_CONFIG_DIR` or `CLAUDE_SECURESTORAGE_CONFIG_DIR`. A token from `claude setup-token` in `~/.memindex/.env` as `CLAUDE_CODE_OAUTH_TOKEN` lets the worker use that sign-in. A login the CLI has ended, with cleared tokens, needs a fresh login or explicit credential; it cannot refresh itself.
+
 ### 7.3 Codex
 
 | Name | Type | Required | Default | Constraints |
@@ -224,7 +226,9 @@ Knowledge agents use `MEMINDEX_PROVIDER` for priming and answering questions, wi
 | `MEMINDEX_CODEX_OBSERVATION_BATCH_SIZE` | number | No | `8` | 1 to 32. |
 | `MEMINDEX_CODEX_OBSERVATION_BATCH_MAX_CHARS` | number | No | `32000` | Up to 128000. A value below 4000 gives `32000`. |
 
-Sign in to Codex with `codex login`. The code does not read a Codex key from the settings file.
+Sign in to Codex with `codex login` as the user running MemIndex. MemIndex uses that existing ChatGPT sign-in from `$CODEX_HOME/auth.json` (or `~/.codex/auth.json`); it does not use an OpenAI API key. On macOS and Linux the file must belong to that user and deny group and other access.
+
+To keep your primary note writer and use your ChatGPT subscription only while its quota breaker holds, select **Codex (uses your ChatGPT subscription)** under **Quota Fallback**, or set `MEMINDEX_QUOTA_FALLBACK_PROVIDER` to `codex`. Set `MEMINDEX_CODEX_MODEL` to choose a model, or leave it empty for the Codex default. `npx memindex doctor` checks the Codex CLI and sign-in for the primary and fallback. A missing login, a recent CLI setup failure, or a fallback that is itself on hold leaves work waiting for the primary to recover.
 
 ### 7.4 Gemini
 
@@ -265,7 +269,7 @@ Presets (id, base URL, default model): `nvidia-nim` (`https://integrate.api.nvid
 
 | Name | Type | Required | Default | Constraints |
 |---|---|---|---|---|
-| `MEMINDEX_QUOTA_FALLBACK_PROVIDER` | string | No | `claude` | `claude` (empty also means `claude`), `gemini`, `openrouter`, `openai-compatible` or `off`. An unrecognized value turns the fallback off. When the breaker of the selected provider holds, the worker routes work to the fallback if it is ready. It probes the primary again after the window. |
+| `MEMINDEX_QUOTA_FALLBACK_PROVIDER` | string | No | `claude` | `claude` (empty also means `claude`), `codex`, `gemini`, `openrouter`, `openai-compatible` or `off`. An unrecognized value turns the fallback off. When the breaker of the selected provider holds, the worker routes work to the fallback if it is ready. It probes the primary again after the window. |
 | `MEMINDEX_QUOTA_FALLBACK_MODEL` | string | No | empty | Claude model for a Claude fallback run only. Empty means `MEMINDEX_MODEL` with tier routing. |
 | `MEMINDEX_QUOTA_THRESHOLD_FIVE_HOUR` | number | No | `0.95` | A fraction from 0 to 1 of the window use at which a subscription observer stops. |
 | `MEMINDEX_QUOTA_THRESHOLD_SEVEN_DAY` | number | No | `0.93` | Same rule, for the seven-day window. |
@@ -305,6 +309,8 @@ Search by meaning runs inside the worker. It needs no Python, no `uv` and no `ch
 | `MEMINDEX_CHROMA_PREWARM_TIMEOUT_MS` | number | No | `120000` | chroma-mcp only. 1 to 600000. The environment is read first. An invalid value gives a warning. |
 | `MEMINDEX_CHROMA_MUTATION_TIMEOUT_MS` | number | No | `600000` | chroma-mcp only. Clamped to 60000 to 3600000. |
 | `MEMINDEX_CHROMA_MAX_PENDING_MUTATIONS` | number | No | `5000` | chroma-mcp only. A positive integer. |
+| `MEMINDEX_CHROMA_BACKFILL_PAUSE_RATIO` | number | No | `1` | Bulk vector backfill waits between rows for the previous row's write time multiplied by this ratio. Shared across concurrent projects. `0` disables pacing; fractions are allowed, from 0 to 10. Invalid values use `1` and warn once. Live indexing is never paced. Read at the start of each backfill. |
+| `MEMINDEX_CHROMA_PROCESS_NICE` | integer | No | `10` | chroma-mcp only. Linux and macOS launch it as `nice -n N uvx ...` when `nice` is executable on PATH. `0` disables this; 0 to 19 are allowed. Invalid values use `10` and warn once. Windows is unchanged. Restart the worker after changing it. |
 | `MEMINDEX_CHROMA_MEMORY_LIMIT_MB` | number | No | `2048` | chroma-mcp only. `0` turns the cap off. The minimum is 256. Local mode only. MemIndex checks every 60 seconds and restarts the process at most once per 15 minutes. A value that is not an integer gives `2048`. |
 | `MEMINDEX_CHROMA_EMBEDDING_FUNCTION` | string | No | `default` | `default` (all-MiniLM-L6-v2, local, built in), `openai`, `cohere`, `jina`, `voyageai` or `roboflow`. Any value but `default` uses `chroma-mcp`. It applies to new collections only. Another value gives an error when a collection is created. |
 | `MEMINDEX_CHROMA_UVX_PATH` | path | No | empty | chroma-mcp only. The `uvx` program or its folder. File or environment only. Empty searches `UV_INSTALL_DIR`, `XDG_BIN_HOME`, `~/.local/bin`, `~/.cargo/bin`, the macOS Homebrew folders and then `PATH`. |
@@ -335,8 +341,8 @@ Search by meaning runs inside the worker. It needs no Python, no `uv` and no `ch
 | `MEMINDEX_SEND_BRANCH_TO_HOSTING` | boolean | No | `true` | Sends the git branch name to MemIndex hosting with each event, search and session-start request so the server can rank by branch. `false` keeps branch names on this machine: local ranking and pins still work, and hosting receives none. It has no effect when `MEMINDEX_BRANCH_MEMORY_ENABLED` is `false`, which sends none either. |
 | `MEMINDEX_CONTEXT_SHOW_READ_TOKENS` | boolean | No | `false` | Shows the read-token column. |
 | `MEMINDEX_CONTEXT_SHOW_WORK_TOKENS` | boolean | No | `false` | Shows the work-token column. |
-| `MEMINDEX_CONTEXT_SHOW_SAVINGS_AMOUNT` | boolean | No | `false` | Shows the savings amount. |
-| `MEMINDEX_CONTEXT_SHOW_SAVINGS_PERCENT` | boolean | No | `true` | Shows the savings percentage. |
+| `MEMINDEX_CONTEXT_SHOW_SAVINGS_AMOUNT` | boolean | No | `false` | Shows the estimated savings amount. |
+| `MEMINDEX_CONTEXT_SHOW_SAVINGS_PERCENT` | boolean | No | `true` | Shows the estimated savings percentage. |
 | `MEMINDEX_CONTEXT_SHOW_TERMINAL_OUTPUT` | boolean | No | `true` | Adds the coloured terminal render as a system message. Not used for Codex. |
 | `MEMINDEX_CONTEXT_OBSERVATION_TYPES` | list | No | empty | Comma-separated. Narrows the type list of the active mode. An id that is not in the mode is ignored with a warning. An empty or all-invalid value gives the full list. |
 | `MEMINDEX_CONTEXT_OBSERVATION_CONCEPTS` | list | No | empty | Same rule, for concepts. |
@@ -351,6 +357,8 @@ Search by meaning runs inside the worker. It needs no Python, no `uv` and no `ch
 | `MEMINDEX_SEMANTIC_INJECT` | boolean | No | `false` | Only the text `true` (any case) turns it on. On each prompt of at least 20 characters (not `[media prompt]`) the hook calls `POST /api/context/semantic`. |
 | `MEMINDEX_SEMANTIC_INJECT_LIMIT` | number | No | `5` | The worker clamps it to 1 to 20. The server runtime path caps it at 200. The injected text is capped at 10,000 characters. |
 | `MEMINDEX_SEMANTIC_INJECT_FORMAT` | string | No | `narrative` | `narrative` gives title and narrative per match. `index` gives id, title and subtitle lines. Expand them with `get_observations`. |
+
+Estimated savings assume that reading each note replaces repeating the work recorded for it. Context statistics compare the work tokens recorded for the shown observations with estimated read tokens; they do not measure avoided work or net savings after capture, summarizing, retrieval and injected-context costs.
 
 **Behavior of the budget**: MemIndex limits the session-start output to 10,000 characters. It reduces in this order until the text fits: set the full count to 0; hide the last summary; hide the last message; halve the session count; halve the observations. The header, the footer and at least one observation always remain.
 **Related**: [features.md](features.md), [mcp-tools.md](mcp-tools.md).

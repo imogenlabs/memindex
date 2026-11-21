@@ -118,7 +118,7 @@ The Advanced section holds these settings:
 | Gemini | `MEMINDEX_GEMINI_API_KEY`. `MEMINDEX_GEMINI_MODEL`: `gemini-flash-latest`, `gemini-flash-lite-latest`, `gemini-3.5-flash`, `gemini-3.1-flash-lite`, `gemini-3-flash-preview`. `MEMINDEX_GEMINI_RATE_LIMITING_ENABLED`. |
 | OpenRouter | `MEMINDEX_OPENROUTER_API_KEY`, `MEMINDEX_OPENROUTER_MODEL`, `MEMINDEX_OPENROUTER_BASE_URL`, `MEMINDEX_OPENROUTER_REASONING_EFFORT` (`none`, `minimal`, `low`, `medium`, `high`), `MEMINDEX_OPENROUTER_SITE_URL`, `MEMINDEX_OPENROUTER_APP_NAME`. |
 | OpenAI-compatible | `MEMINDEX_OPENAI_COMPAT_PRESET`, `MEMINDEX_OPENAI_COMPAT_BASE_URL`, `MEMINDEX_OPENAI_COMPAT_MODEL`. |
-| Quota fallback | `MEMINDEX_QUOTA_FALLBACK_PROVIDER` (`claude`, `off`, `gemini`, `openrouter`, `openai-compatible`). `MEMINDEX_QUOTA_FALLBACK_MODEL`. |
+| Quota fallback | `MEMINDEX_QUOTA_FALLBACK_PROVIDER` (`claude`, `codex`, `off`, `gemini`, `openrouter`, `openai-compatible`). `MEMINDEX_QUOTA_FALLBACK_MODEL`. |
 | Other | `CLAUDE_CODE_PATH` (read-only in the viewer). `MEMINDEX_WORKER_PORT` (1024 to 65535, default 38700). `MEMINDEX_CONTEXT_SHOW_LAST_SUMMARY`. `MEMINDEX_CONTEXT_SHOW_LAST_MESSAGE`. `MEMINDEX_ENDLESS_MODE_ENABLED` (on unless the value is `false`). |
 
 The OpenAI-compatible presets are `nvidia-nim`, `orcarouter`, `api-route`, `opper`, `atlascloud`, `deepseek`, `opencode-go`, `opencode-zen`, `groq`, `together`, `minimax`, `minimax-cn`, `iflytek`, `ollama`, `lmstudio`, `vllm` and `custom`. The viewer does not set the API key for this provider. Set `MEMINDEX_OPENAI_COMPAT_API_KEY` in `settings.json`, or `OPENAI_COMPAT_API_KEY` in `<data folder>/.env`.
@@ -494,7 +494,7 @@ Events about frequent actions carry the flag `$process_person_profile: false`. L
 | `worker_stopped` | Worker stops: shutdown reason and uptime. |
 | `supervisor_registry_degraded` | Supervisor registry cannot be read or written: coarse error category. |
 | `observer_turn_rollup` | Session compression totals: calls, tokens, costs, average durations, outcomes, observation counts by type, model/provider/integration, billing type, abort reason and rollup window. See section 6.4. |
-| `context_injected_rollup` | Every 5 minutes when context was injected: injection count, total and average tokens, observations injected, tokens saved, outcomes and window start. |
+| `context_injected_rollup` | Every 5 minutes when context was injected: injection count, total and average tokens, observations injected, estimated tokens saved, outcomes and window start. |
 | `search_performed` | Search finishes: route, outcome, duration, result count, vector-search availability and fallback reason; never the query. |
 | `skill_invoked` | Skill runs: first-party skill id (or `other` for a third-party skill), source, trigger and integration. |
 | `hook_failed` | Hook fails: hook type, error mode, consecutive failure count when available and whether the threshold was reached. |
@@ -522,6 +522,8 @@ Events other than `historical_activity` carry these base fields: `version`, `os`
 | Install snapshot | `db_observation_count`, `db_session_count`, `db_summary_count`, `db_project_count`, `db_size_mb`, `install_age_days`, `obs_count_7d`, `obs_count_30d`, `days_since_last_obs`. |
 | Rollups | `total_tokens_input`, `total_tokens_output`, `total_cost_usd`, `avg_duration_ms`, `avg_compression_ms`, `outcomes_ok`, `outcomes_error`, `outcomes_aborted`, `outcomes_aborted_deadline_exceeded`, `outcomes_invalid_output`, `top_model`, `top_abort_reason`, `observed_model`, `observed_billing`, `window_start_ts`, `rollup_reason`, `window_seq`, `total_tokens`, `avg_tokens`, `observations_created`, `total_observations_injected`, `total_tokens_saved_vs_naive`. |
 | Backfill | `discovery_tokens`, `read_tokens`, `summary_count`, `prompt_count`, `project_count`, `backfilled`, `first_active_date`, `session_completed_count`, `session_failed_count`, `sessions_claude_count`, `sessions_codex_count`, `sessions_gemini_count`, `sessions_other_platform_count`, `subagent_obs_count`. |
+
+Estimated savings assume that reading each note replaces repeating the work recorded for it. The context token estimates do not measure avoided work or net savings after capture, summarizing, retrieval and injected-context costs.
 
 The skill fields use a fixed list of first-party skill names in `skill-id.ts`. Any other name is reported as `other` with source `third_party`. The code never sends a third-party skill name, tool input or prompt text.
 
@@ -689,6 +691,8 @@ The worker saves a consistent database snapshot every 24 hours and keeps the new
 
 Run `npx memindex snapshot` to save one now, or `npx memindex snapshot list` to see the saved files. To restore, stop the worker with `npx memindex stop`, then run `npx memindex snapshot restore latest` or `npx memindex snapshot restore <file>`. Restore refuses while the worker runs and waits up to 15 seconds for its database to finish closing. It checks the snapshot and keeps the replaced database as `memindex.db.before-restore-<timestamp>` so you can recover it. Restore clears cached context and resets semantic search; startup rebuilds the search index from the restored memories. If the search service is unavailable, the reset remains pending until it can complete.
 
+With cloud sync configured, run `npx memindex start` after restoring. Before accepting new notes, startup recovers cloud history, including notes this device uploaded after the snapshot, later edits, and deletions. Existing notes keep their ownership, and new notes cannot reuse their published identities. Restore does not roll back the cloud or other devices. Keep this device's original sync settings and account credentials. If cloud access fails or the credentials are missing, startup reports the problem and leaves new writes paused; restore cloud access and start MemIndex again to resume recovery. Notes that were never uploaded and are absent from the snapshot remain only in the preserved previous database.
+
 Set `MEMINDEX_SNAPSHOT_ENABLED` to `false` to turn off automatic snapshots. `MEMINDEX_SNAPSHOT_INTERVAL_HOURS` sets the interval (default `24`), and `MEMINDEX_SNAPSHOT_KEEP` sets how many snapshots to keep (default `7`). Snapshots contain the local SQLite database only. Keep a separate backup of settings, credentials and other files using section 10.6, and copy backups to another device to protect against disk loss.
 
 ## 10. Procedures
@@ -790,10 +794,10 @@ Preconditions:
 - The worker is stopped.
 
 1. Run `npx memindex stop`. The port is free.
-2. Rename the current `memindex.db`, `memindex.db-wal` and `memindex.db-shm` to keep them.
-3. Copy the backup files into the data folder. Keep the file names.
-4. Delete `vectors.db` and `vector-sync-state.json` (or the folder `chroma/` in the `chroma-mcp` modes) if you want the vector store rebuilt from the database.
-5. Run `npx memindex start`. The worker starts.
+2. Restore the backed-up settings and other files from section 10.6, keeping this device's original cloud sync identity and account credentials.
+3. Run `npx memindex snapshot restore <backup-folder>/memindex.db`. Keep any backed-up WAL and SHM files beside that source database. The command preserves the current database and resets cached context and semantic search.
+4. Run `npx memindex start`. With cloud sync configured, startup recovers uploaded notes and later edits before accepting new notes (section 9.3). Cloud access is required for that recovery.
+5. Wait for recovery and startup to finish. If startup reports a cloud error, restore access and run `npx memindex start` again.
 6. Run `npx memindex doctor`. The worker check MUST show ok.
 
 Postconditions:

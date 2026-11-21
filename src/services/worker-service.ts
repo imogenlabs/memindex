@@ -7,7 +7,7 @@ import { pathToFileURL } from 'url';
 import type { Database } from 'bun:sqlite';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { formatHostForUrl, getWorkerPort, getWorkerHost, fetchWithTimeout, resolveWorkerScriptPath } from '../shared/worker-utils.js';
+import { formatHostForUrl, getWorkerPort, getWorkerHost, fetchWithTimeout, isWorkerScriptOutsideRoot, resolvePluginRoot, resolveWorkerScriptPath } from '../shared/worker-utils.js';
 import { getCurrentWorkerPid, stopForeignWorker, stopStaleUnlabelledWorker, verifyRestartedWorker } from './restart-verify.js';
 import { runShutdownSequence, type WorkerShutdownReason } from './worker-shutdown.js';
 import { SnapshotService, acquireSnapshotLifecycleLock } from './infrastructure/SnapshotService.js';
@@ -408,6 +408,7 @@ export class WorkerService implements WorkerRef {
     });
 
     this.registerRoutes();
+    // Terminal handlers are mounted after background initialization adds its last route.
 
     this.registerSignalHandlers();
   }
@@ -520,7 +521,7 @@ export class WorkerService implements WorkerRef {
           error instanceof Error ? error : new Error(String(error)));
       }
       try {
-        await prunePluginCacheSafely({ additionalProtectedVersions: [packageVersion] });
+        await prunePluginCacheSafely({ additionalProtectedVersions: [packageVersion], prunerVersion: packageVersion });
       } catch (error) {
         logger.warn('SYSTEM', 'Plugin cache sweep failed; keeping versions until the next sweep', {},
           error instanceof Error ? error : new Error(String(error)));
@@ -800,9 +801,6 @@ export class WorkerService implements WorkerRef {
         logger.warn('SYSTEM', 'tree-sitter CLI provisioning failed: smart_search, smart_outline and smart_unfold cannot parse, and the File Read Gate stays off, until the next worker start retries (or npx memindex repair)', { pluginRoot }, error instanceof Error ? error : new Error(String(error)));
       });
 
-      logger.info('WORKER', 'Checking for one-time CWD remap...');
-      await runOneTimeCwdRemap();
-
       const chromaEnabled = settings.MEMINDEX_CHROMA_ENABLED !== 'false';
       if (chromaEnabled) {
         this.chromaMcpManager = ChromaMcpManager.getInstance();
@@ -816,6 +814,8 @@ export class WorkerService implements WorkerRef {
       logger.info('WORKER', 'Initializing database manager...');
       await this.dbManager.initialize({ shouldStop: () => this.isShuttingDown });
       if (this.isShuttingDown) return;
+      logger.info('WORKER', 'Checking for one-time CWD remap...');
+      await runOneTimeCwdRemap();
       this.initPhaseTracker.setInitPhase('db_ready');
 
       if (!this.isShuttingDown) {
@@ -947,6 +947,7 @@ export class WorkerService implements WorkerRef {
       this.server.registerRoutes(new CloudSyncRoutes(this.dbManager, this.viewerSync, (id, visible, sequence) => this.viewerActivity.update(id, visible, sequence)));
       logger.info('WORKER', 'CloudSyncRoutes registered');
       this.viewerSync.start();
+      this.server.finalizeRoutes();
       this.initPhaseTracker.setInitPhase('routes_ready');
 
       this.initializationCompleteFlag = true;
@@ -1056,6 +1057,8 @@ export class WorkerService implements WorkerRef {
       if (!this.initializationCompleteFlag) {
         this.initPhaseTracker.setInitPhase('failed', error instanceof Error ? error.message : String(error));
       }
+      // Failed starts still answer unknown paths and forwarded errors with JSON.
+      if (!this.server.routesFinalized) this.server.finalizeRoutes();
     }
   }
 
@@ -1235,6 +1238,7 @@ export class WorkerService implements WorkerRef {
       restartHandoff: {
         port: getWorkerPort(),
         portFreeTimeoutMs: getPlatformTimeout(5000),
+        // Resolve the highest complete installed version, cache before marketplace on ties.
         resolveSuccessorScript: () => resolveWorkerScriptPath() ?? __filename,
         waitForPortFree,
         removePidFile: () => removePidFileIfOwner(process.pid),
@@ -1562,6 +1566,7 @@ async function main() {
       const restartFreed = handoffSawLiveWorker
         ? false
         : await waitForPortFree(port, getPlatformTimeout(15000));
+      // Resolve the highest complete installed version, cache before marketplace on ties.
       const restartScript = resolveWorkerScriptPath() ?? __filename;
       let spawnedScript = 'none (port still bound — nothing spawned)';
       let spawnLockHeld = false;
@@ -1614,6 +1619,12 @@ async function main() {
         }
         if (typeof health.workerPath === 'string') {
           console.log(`  Worker path: ${health.workerPath}`);
+          // A remote worker's filesystem cannot be compared with this installation.
+          const localHost = ['localhost', '127.0.0.1', '::1', '[::1]'].includes(getWorkerHost());
+          const resolvedRoot = localHost ? resolvePluginRoot() : null;
+          if (resolvedRoot && isWorkerScriptOutsideRoot(health.workerPath, resolvedRoot.root)) {
+            console.log(`  Warning: the worker is running from outside the resolved plugin root (${resolvedRoot.root}) — \`memindex restart\` boots the resolved install instead.`);
+          }
         }
         const dependencyHint = formatDependencyHealthHint(health);
         if (dependencyHint) {

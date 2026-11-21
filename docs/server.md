@@ -351,9 +351,9 @@ All tables are in Postgres. The server creates them with `IF NOT EXISTS` at ever
 Rules that the storage layer enforces:
 
 1. **Events are deduplicated.** The idempotency key combines team, project, source, platform, the agent's session id, event type, time and payload. A repeated event returns the stored row.
-2. **Private text is removed on write.** The server strips `<private>` sections from event payloads, event metadata, session metadata and generated note metadata before storage. Configured secret redaction applies to captured payloads and metadata. Write-only capture keys receive identifiers and lifecycle status without saved prompts or event content.
+2. **Private text is removed on write.** The server strips `<private>` sections from event payloads, event metadata, session metadata and manually saved and generated memories before storage, including nested metadata. Captured payloads and metadata and memory content and metadata also follow the configured secret filtering rules. A manually saved memory with no content left after filtering is rejected. Write-only capture keys receive identifiers and lifecycle status without saved prompts or event content.
 3. **Sessions are unique per platform.** The same external session id exists once per project and platform. A repeated start returns the existing row.
-4. **Search** uses Postgres full-text search with `websearch_to_tsquery('english', ...)`. It sorts by `ts_rank`, then by recency. Without a query, it sorts newest first.
+4. **Keyword search** uses Postgres full-text search with `websearch_to_tsquery('english', ...)`, ranked by `ts_rank` and recency. Plain queries containing Chinese, Japanese, Korean or another unsegmented script also match each script term as a literal substring, so `连接池` finds `修改了连接池配置`. Each query term must match; English stop words are ignored. These substring results sort newest updated first. Quoted phrases, exclusions and `OR` keep full-text matching. All project, team, platform, folder, date and mode filters still apply. Search by meaning keeps its existing combination with keyword results. Without a query, results sort newest first.
 5. **Deletes cascade.** Deleting a project deletes its sessions, events, observations and jobs. Deleting an observation deletes its source links. Deleting a session only clears the link on its observations and events.
 6. **Older databases upgrade in place.** The version 2 step adds `team_invites`. It also makes the member of every working key an owner of the key's team, once.
 
@@ -375,7 +375,7 @@ The queue job id is a deterministic hash (`evt_`, `sum_` or `rdx_` plus SHA-256)
 
 A job has the status `queued`, `processing`, `completed`, `failed` or `cancelled`. Each change appends a row to `observation_generation_job_events` with one of these types: `queued`, `enqueued`, `processing`, `retry_scheduled`, `completed`, `failed`, `cancelled`.
 
-`transport` in a response tells what happened at publish time. `enqueued` means the message is on the queue. `queued_only` means the row is stored and the publish did not happen. `skipped` means no job was wanted, for example with `?generate=false`. No sweep republishes a `queued_only` job. The stale-lock sweep (section 12.3) handles only rows in `processing`.
+`transport` in a response tells what happened at publish time. `enqueued` means the message is on the queue. `queued_only` means the row is stored and the publish did not happen. `skipped` means no job was wanted, for example with `?generate=false`. With BullMQ enabled, the worker checks queued rows at startup and every 5 minutes, publishing any missing messages. A queue outage leaves those rows queued for the next sweep.
 
 ### 12.3 Worker behavior
 
@@ -384,6 +384,18 @@ A job has the status `queued`, `processing`, `completed`, `failed` or `cancelled
 3. A provider reply of "rate limited" is retried, up to `max_attempts` (3). A network error, timeout or server error may have been billed. It is retried at most once, so a job makes at most 2 paid calls. An unusable reply, an authentication failure or a quota failure is final. The stored retry delays are 5 seconds, 25 seconds and 125 seconds, capped at 10 minutes.
 4. A stalled message is counted and writes the audit action `generation_job.stalled`. At start, and every 5 minutes after, the worker reclaims rows that stay in `processing` with a lock older than 15 minutes, or older than one provider call plus the lock time if that is longer. A reclaimed row returns to `queued` and is republished. If it cannot be republished, it becomes `failed`.
 5. After a job commits, the worker records the tokens used as usage kind `tokens` and the number of observations as kind `observation`.
+
+The queued-job sweep covers all three lanes and reuses each stored queue id. It
+leaves existing messages alone, including delayed, active and finished messages.
+Future retries wait until their scheduled time, and jobs with no attempts left
+are not republished. A Postgres transaction advisory lock allows only one queued-job
+sweep at a time across server processes. The scan reads every page, so existing
+messages cannot hide missing ones further down the backlog.
+
+Hosting's allowance and spending-cap release sweep selects explicitly held jobs
+only. Recovery of ordinary unpublished jobs runs in the server and does not
+depend on that hosting sweep. A held job still passes the allowance check before
+any provider call.
 
 Each generation attempt may write notes or report a failure only while it owns the
 Postgres processing lock. Late replies from reclaimed attempts are discarded,
@@ -395,7 +407,7 @@ may still require another paid provider call; provider execution is not exactly 
 
 | Job state | Retry | Cancel |
 |-----------|-------|--------|
-| `queued` | No change. The answer has `alreadyQueued: true`. | Cancelled. |
+| `queued` | Checks the queue. An existing message gives `alreadyQueued: true`; a missing message is republished with the same id and gives `alreadyQueued: false`. Attempts and retry counts stay unchanged. An unavailable queue gives 503 and leaves the job saved. | Cancelled. |
 | `processing` | Refused with 409. | Cancelled in the database. The running attempt finishes, but the worker re-checks the status and writes nothing. |
 | `completed` | Refused with 409, because a second run would add a parallel set of observations. | Refused with 409. |
 | `failed` or `cancelled` | Back to `queued`. Locks and times are cleared. Attempts are kept, never above `max_attempts - 1`. `retried_count` grows by 1. The message is republished. | `cancelled` is a no-op. The answer has `alreadyCancelled: true`. |

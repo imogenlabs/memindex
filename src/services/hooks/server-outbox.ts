@@ -1,11 +1,10 @@
 import { createHash } from 'crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, utimesSync } from 'fs';
+import { existsSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, utimesSync } from 'fs';
 import { join } from 'path';
-import { writeJsonFileAtomic } from '../../shared/atomic-json.js';
+import { ensurePrivateSpoolDirectory, preparePrivateSpool, writePrivateSpoolJson } from '../../shared/spool-privacy.js';
 import { resolveDataDir } from '../../shared/paths.js';
 import { HOOK_TIMEOUTS } from '../../shared/hook-constants.js';
 import { logger } from '../../utils/logger.js';
-import { stripMemoryTagsFromJsonStrings } from '../../utils/tag-stripping.js';
 import {
   isServerClientError,
   type ServerClient,
@@ -79,7 +78,10 @@ export function serverOutboxFor(destination: ServerDestination): string {
     .update(destination.projectId)
     .digest('hex')
     .slice(0, 16);
-  return join(resolveDataDir(), 'state', 'server-outbox', key);
+  const root = join(resolveDataDir(), 'state', 'server-outbox');
+  // Include destinations that are no longer selected on this install.
+  preparePrivateSpool(root);
+  return join(root, key);
 }
 
 function resolveOutageStatePath(directory: string): string {
@@ -104,19 +106,17 @@ function entryFilename(heldAtEpochMs: number, entry: ServerOutboxEntry): string 
 }
 
 export function holdForServer(entry: ServerOutboxEntry, directory: string): string {
-  mkdirSync(directory, { recursive: true });
-  // Private text never reaches disk: the same stripping the client applies before sending.
-  const cleaned = stripMemoryTagsFromJsonStrings(entry);
+  preparePrivateSpool(directory);
   const heldAtEpochMs = nextHeldAtEpochMs();
-  const path = join(directory, entryFilename(heldAtEpochMs, cleaned));
-  const stored: StoredEntry = { version: 1, heldAtEpochMs, entry: cleaned };
-  writeJsonFileAtomic(path, stored);
+  const stored: StoredEntry = { version: 1, heldAtEpochMs, entry };
+  const path = writePrivateSpoolJson(cleaned => join(directory, entryFilename(heldAtEpochMs, cleaned.entry)), stored);
   logger.warn('HOOK', 'Hosted server unreachable; capture held on this computer until it is back', { op: entry.op, path });
   return path;
 }
 
 function listHeld(directory: string): string[] {
   if (!existsSync(directory)) return [];
+  preparePrivateSpool(directory);
   return readdirSync(directory)
     .filter(name => name.endsWith('.json') && name !== 'outage.json')
     .sort();
@@ -201,7 +201,7 @@ async function send(
 
 function moveToRejected(directory: string, claimed: string, name: string): void {
   try {
-    mkdirSync(join(directory, REJECTED_DIRNAME), { recursive: true });
+    ensurePrivateSpoolDirectory(join(directory, REJECTED_DIRNAME));
     renameSync(claimed, join(directory, REJECTED_DIRNAME, name));
   } catch (error) {
     logger.error('HOOK', 'Could not move a rejected held capture aside', { name },
@@ -224,6 +224,7 @@ export async function drainServerOutbox(
 
   try {
     if (!existsSync(directory)) return result;
+    preparePrivateSpool(directory);
     releaseStaleClaims(directory);
     const names = listHeld(directory);
     let attempted = 0;
@@ -262,7 +263,7 @@ export async function drainServerOutbox(
         // slow server cannot make every hook start the same summary over.
         const saveSummaryProgress = (progress: ServerSummaryRequest): void => {
           try {
-            writeJsonFileAtomic(claimed, { ...stored, entry: { op: 'summarize', request: progress } });
+            writePrivateSpoolJson(claimed, { ...stored, entry: { op: 'summarize', request: progress } });
           } catch {
             // Losing the note of progress only means the next hook repeats a step the server keeps once.
           }
@@ -340,7 +341,7 @@ export function consumeServerOutageNotice(
   const state = readOutageState(directory);
   if (state.notifiedSessionIds.includes(sessionId)) return null;
   try {
-    writeJsonFileAtomic(resolveOutageStatePath(directory), {
+    writePrivateSpoolJson(resolveOutageStatePath(directory), {
       notifiedSessionIds: [...state.notifiedSessionIds, sessionId].slice(-MAX_NOTIFIED_SESSION_IDS),
     });
   } catch {

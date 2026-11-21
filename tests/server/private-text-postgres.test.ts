@@ -10,6 +10,7 @@ import {
 } from '../../src/storage/postgres/index.js';
 import { DisabledServerQueueManager } from '../../src/server/runtime/types.js';
 import { logger } from '../../src/utils/logger.js';
+import { _resetRedactionConfigCache } from '../../src/utils/redaction.js';
 import { newApiKey, createIsolatedSchema, poolForSchema, dropSchema } from '../sdk/pg-isolation.js';
 
 const testDatabaseUrl = process.env.MEMINDEX_TEST_POSTGRES_URL;
@@ -30,8 +31,12 @@ describe('private text never reaches Postgres', () => {
   let teamId: string;
   let projectId: string;
   let spies: ReturnType<typeof spyOn>[] = [];
+  let oldRedaction: string | undefined;
 
   beforeEach(async () => {
+    oldRedaction = process.env.MEMINDEX_REDACT_ENABLED;
+    process.env.MEMINDEX_REDACT_ENABLED = 'true';
+    _resetRedactionConfigCache();
     spies = (['info', 'warn', 'error', 'debug'] as const).map((level) =>
       spyOn(logger, level).mockImplementation(() => {}),
     );
@@ -83,6 +88,9 @@ describe('private text never reaches Postgres', () => {
     await dropSchema(testDatabaseUrl!, schemaName);
     spies.forEach((spy) => spy.mockRestore());
     mock.restore();
+    if (oldRedaction === undefined) delete process.env.MEMINDEX_REDACT_ENABLED;
+    else process.env.MEMINDEX_REDACT_ENABLED = oldRedaction;
+    _resetRedactionConfigCache();
   });
 
   async function post(path: string, body: unknown): Promise<{ status: number; json: any }> {
@@ -101,13 +109,21 @@ describe('private text never reaches Postgres', () => {
   }
 
   const SECRET = 'the launch code is 7741';
+  const credential = 'ghp_' + 'A'.repeat(36);
+  const privateText = () => `deploy the site <private>${SECRET}</private> then tell me ${credential}`;
+  const metadata = () => ({ nested: [{ note: privateText(), credential, count: 7, enabled: true, optional: null }] });
+  const expectSafe = (value: unknown) => {
+    const text = JSON.stringify(value);
+    expect(text).not.toContain(SECRET);
+    expect(text).not.toContain(credential);
+  };
   const event = (n: number) => ({
     projectId, sourceType: 'api', eventType: 'tool_use', occurredAtEpoch: Date.now() + n,
     payload: {
-      prompt: `deploy the site <private>${SECRET}</private> then tell me`,
+      prompt: privateText(),
       nested: { output: [`ok <private>${SECRET}</private>`] },
     },
-    metadata: { note: `kept <private>${SECRET}</private>` },
+    metadata: { ...metadata(), note: `kept <private>${SECRET}</private>` },
   });
 
   it('strips a <private> block from a single event before it is stored', async () => {
@@ -117,6 +133,9 @@ describe('private text never reaches Postgres', () => {
     const stored = await storedText();
     expect(stored).toContain('deploy the site');
     expect(stored).not.toContain(SECRET);
+    expectSafe(response.json);
+    expectSafe(stored);
+    expect(response.json.event.payload.prompt).toBe("deploy the site  then tell me <redacted type='github_pat'/>");
   });
 
   it('strips a <private> block from every event in a batch', async () => {
@@ -125,5 +144,66 @@ describe('private text never reaches Postgres', () => {
     const stored = await storedText();
     expect(stored).toContain('then tell me');
     expect(stored).not.toContain(SECRET);
+    expectSafe(response.json);
+    expectSafe(stored);
+  });
+
+  it('sanitizes manual content and nested metadata before the observation INSERT', async () => {
+    // Keep the real query: observing its arguments also catches filtering after INSERT.
+    const query = spyOn(pool, 'query');
+    const response = await post('/v1/memories', { projectId, content: privateText(), metadata: metadata() });
+    expect(response.status).toBe(201);
+    const inserts = query.mock.calls.filter(([sql]) => typeof sql === 'string' && sql.includes('INSERT INTO observations'));
+    expect(inserts).toHaveLength(1);
+    expectSafe(inserts[0]);
+    expectSafe(response.json);
+    expect(response.json.memory.content).toBe("deploy the site  then tell me <redacted type='github_pat'/>");
+    expect(response.json.memory.metadata.nested[0]).toEqual({
+      note: response.json.memory.content, credential: "<redacted type='github_pat'/>",
+      count: 7, enabled: true, optional: null,
+    });
+    const stored = await client.query('SELECT content, metadata FROM observations');
+    expect(stored.rows).toEqual([{
+      content: response.json.memory.content, metadata: response.json.memory.metadata,
+    }]);
+    expectSafe(stored.rows);
+  });
+
+  it('enforces privacy on direct repository writes as well as HTTP writes', async () => {
+    const inputMetadata = metadata();
+    const observation = await storage.observations.create({
+      teamId, projectId, kind: 'manual', content: privateText(), metadata: inputMetadata,
+    });
+    const captured = await storage.agentEvents.create({
+      teamId, projectId, sourceAdapter: 'api', eventType: 'tool_use', occurredAt: new Date(),
+      payload: { nested: [privateText()] }, metadata: inputMetadata,
+    });
+    expectSafe(observation);
+    expectSafe(captured);
+    expect(captured.metadata.nested).toEqual([{
+      note: "deploy the site  then tell me <redacted type='github_pat'/>",
+      credential: "<redacted type='github_pat'/>",
+      count: 7, enabled: true, optional: null,
+    }]);
+    expect(inputMetadata).toEqual(metadata());
+    expectSafe((await client.query('SELECT content, metadata FROM observations')).rows);
+    expectSafe(await storedText());
+  });
+
+  it.each(['<private>hidden</private>', '  <private>hidden</private> \n', ' \t\n'])(
+    'rejects manual content with no public text: %j', async content => {
+      const response = await post('/v1/memories', { projectId, content, metadata: { note: 'metadata is not content' } });
+      expect(response.status).toBe(400);
+      expect(response.json.error).toBe('ValidationError');
+      expect((await client.query('SELECT id FROM observations')).rows).toEqual([]);
+      expect((await client.query("SELECT id FROM audit_log WHERE action = 'memory.write'")).rows).toEqual([]);
+    },
+  );
+
+  it('rejects empty sanitized content at the repository boundary', async () => {
+    await expect(storage.observations.create({
+      teamId, projectId, content: `<private>${SECRET}</private>`,
+    })).rejects.toThrow('Memory content must contain text after privacy filtering');
+    expect((await client.query('SELECT id FROM observations')).rows).toEqual([]);
   });
 });

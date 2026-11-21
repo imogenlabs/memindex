@@ -1,7 +1,8 @@
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'fs';
+import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
+import * as fs from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
-import { join } from 'path';
+import { dirname, join } from 'path';
 import { removeTree } from '../../src/shared/safe-remove.js';
 import { applyProposals, DistillWriteError, ruleLine, SECTION_END, SECTION_START, spliceSection } from '../../src/services/distill/apply.js';
 import { groupByNearest, groupByWords, shareWording, type DistillNote } from '../../src/services/distill/group.js';
@@ -132,6 +133,71 @@ describe('writing', () => {
     expect(applyProposals(root, [skill], ['CLAUDE.md']).skillsSkipped).toEqual(['.claude/skills/cut-a-release/SKILL.md']);
     expect(readFileSync(file, 'utf8')).toBe('mine');
   });
+  it('refuses a skills folder linked outside the repository before writing any rules', () => {
+    const repo = join(root, 'repo');
+    const outside = join(root, 'repo-other');
+    mkdirSync(join(repo, '.claude'), { recursive: true });
+    mkdirSync(outside);
+    symlinkSync(outside, join(repo, '.claude/skills'));
+    writeFileSync(join(repo, 'CLAUDE.md'), '# Mine\n');
+
+    expect(() => applyProposals(repo, [rule, skill], ['CLAUDE.md'])).toThrow('outside the repository');
+    expect(readFileSync(join(repo, 'CLAUDE.md'), 'utf8')).toBe('# Mine\n');
+    expect(existsSync(join(outside, 'cut-a-release'))).toBe(false);
+    expect(lstatSync(join(repo, '.claude/skills')).isSymbolicLink()).toBe(true);
+  });
+  it.each(['CLAUDE.md', 'AGENTS.md', '.claude', '.claude/skills/cut-a-release', '.claude/skills/cut-a-release/SKILL.md'])(
+    'refuses an outside destination through %s without changing either side', target => {
+      const repo = join(root, 'repo');
+      const outside = join(root, 'repo-other');
+      const isFile = target.endsWith('.md');
+      mkdirSync(dirname(join(repo, target)), { recursive: true });
+      mkdirSync(outside);
+      writeFileSync(join(outside, 'rules.md'), '# Outside\n');
+      const destination = isFile ? join(outside, 'rules.md') : outside;
+      symlinkSync(destination, join(repo, target));
+      expect(() => applyProposals(repo, [rule, skill], ['CLAUDE.md', ...(target === 'AGENTS.md' ? ['AGENTS.md'] : [])])).toThrow('outside the repository');
+      expect(readlinkSync(join(repo, target))).toBe(destination);
+      if (target !== 'CLAUDE.md') expect(existsSync(join(repo, 'CLAUDE.md'))).toBe(false);
+      expect(readFileSync(join(outside, 'rules.md'), 'utf8')).toBe('# Outside\n');
+      expect(existsSync(join(outside, 'skills'))).toBe(false);
+      expect(existsSync(join(outside, 'SKILL.md'))).toBe(false);
+    },
+  );
+  it('allows skill folder links inside a repository reached through a link', () => {
+    const repo = join(root, 'repo');
+    mkdirSync(join(repo, '.claude'), { recursive: true });
+    mkdirSync(join(repo, 'shared-skills'));
+    symlinkSync('../shared-skills', join(repo, '.claude/skills'));
+    symlinkSync(repo, join(root, 'repo-link'));
+
+    expect(applyProposals(join(root, 'repo-link'), [rule, skill], ['CLAUDE.md']).skillsWritten)
+      .toEqual(['.claude/skills/cut-a-release/SKILL.md']);
+    expect(readFileSync(join(repo, 'shared-skills/cut-a-release/SKILL.md'), 'utf8')).toContain('name: cut-a-release');
+    expect(readlinkSync(join(repo, '.claude/skills'))).toBe('../shared-skills');
+  });
+  it('preserves an instruction link and its target when a later write fails', () => {
+    writeFileSync(join(root, 'rules.md'), '# Mine\n');
+    symlinkSync('rules.md', join(root, 'CLAUDE.md'));
+    const rename = fs.renameSync;
+    let contentAtFailure = '';
+    const failure = spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+      if (String(to).endsWith('SKILL.md')) {
+        contentAtFailure = readFileSync(join(root, 'rules.md'), 'utf8');
+        throw new Error('Disk write failed');
+      }
+      return rename(from, to);
+    });
+    try {
+      expect(() => applyProposals(root, [rule, skill], ['CLAUDE.md'])).toThrow('Disk write failed');
+      expect(contentAtFailure).toContain('Store money as integer cents');
+      expect(readlinkSync(join(root, 'CLAUDE.md'))).toBe('rules.md');
+      expect(readFileSync(join(root, 'rules.md'), 'utf8')).toBe('# Mine\n');
+      expect(fs.readdirSync(join(root, '.claude/skills/cut-a-release'))).toEqual([]);
+    } finally {
+      failure.mockRestore();
+    }
+  });
 });
 
 describe('the command', () => {
@@ -166,6 +232,29 @@ describe('the command', () => {
   it('says nothing new on a second run', async () => {
     await run(['--apply', '--yes']);
     expect(await run([])).toContain('already written down');
+  });
+  it('keeps an AGENTS.md link to CLAUDE.md and tells the user which target was updated', async () => {
+    writeFileSync(join(root, 'CLAUDE.md'), '# Mine\n');
+    symlinkSync('CLAUDE.md', join(root, 'AGENTS.md'));
+
+    const out = await run(['--apply', '--yes']);
+
+    expect(lstatSync(join(root, 'AGENTS.md')).isSymbolicLink()).toBe(true);
+    expect(readlinkSync(join(root, 'AGENTS.md'))).toBe('CLAUDE.md');
+    const content = readFileSync(join(root, 'CLAUDE.md'), 'utf8');
+    expect(content.startsWith('# Mine\n')).toBe(true);
+    expect(content.match(/<!-- distill:note-1 -->/g)).toHaveLength(1);
+    expect(readFileSync(join(root, 'AGENTS.md'), 'utf8')).toBe(content);
+    expect(out).toContain('Kept AGENTS.md as a symbolic link; updated CLAUDE.md.');
+    expect(await run(['--apply', '--yes'])).toContain('already written down');
+    expect(readFileSync(join(root, 'CLAUDE.md'), 'utf8')).toBe(content);
+  });
+  it.each(['CLAUDE.md', 'AGENTS.md'])('refuses a broken %s link before creating any files', async target => {
+    symlinkSync('missing.md', join(root, target));
+    await expect(run(['--apply', '--yes'])).rejects.toThrow(DistillWriteError);
+    expect(readlinkSync(join(root, target))).toBe('missing.md');
+    expect(existsSync(join(root, 'missing.md'))).toBe(false);
+    if (target === 'AGENTS.md') expect(existsSync(join(root, 'CLAUDE.md'))).toBe(false);
   });
   it('reports the word fallback after hosted search fails', async () => {
     const hosted = serverSource({

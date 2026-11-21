@@ -344,6 +344,22 @@ describe('issue #1165 - prevent CLAUDE.md inside .git directories', () => {
 });
 
 describe('updateFolderClaudeMdFiles', () => {
+  it('rejects an absolute path that climbs out of projectRoot with ..', async () => {
+    const fetchMock = mock(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ content: [] }) } as Response));
+    global.fetch = fetchMock;
+    const root = join(tempDir, 'project');
+    const climbing = [root, '..', 'outside', 'file.ts'].join(path.sep);
+    await updateFolderClaudeMdFiles([climbing], 'test-project', root);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.skipIf(process.platform !== 'win32')('skips an active context folder spelled with the other separator', async () => {
+    const fetchMock = mock(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ content: [] }) } as Response));
+    global.fetch = fetchMock;
+    await updateFolderClaudeMdFiles(['C:\\project\\src\\a\\CLAUDE.md', 'C:/project/src/a/file.ts'], 'test-project', 'C:\\project');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('should skip when filePaths is empty', async () => {
     const fetchMock = mock(() => Promise.resolve({ ok: true } as Response));
     global.fetch = fetchMock;
@@ -506,7 +522,7 @@ describe('updateFolderClaudeMdFiles', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const callUrl = (fetchMock.mock.calls[0] as unknown[])[0] as string;
-    expect(callUrl).toContain(encodeURIComponent('/home/user/my-project/src/utils'));
+    expect(callUrl).toContain(encodeURIComponent(join('/home/user/my-project', 'src', 'utils')));
   });
 
   it('should accept absolute paths within projectRoot and use them directly', async () => {
@@ -583,7 +599,7 @@ describe('updateFolderClaudeMdFiles', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const callUrl = (fetchMock.mock.calls[0] as unknown[])[0] as string;
-    expect(callUrl).toContain(encodeURIComponent('/home/user/my-project/src/utils'));
+    expect(callUrl).toContain(encodeURIComponent(join('/home/user/my-project', 'src', 'utils')));
     expect(callUrl.replace('http://', '')).not.toContain('//');
   });
 
@@ -637,7 +653,7 @@ describe('updateFolderClaudeMdFiles', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const callUrl = (fetchMock.mock.calls[0] as unknown[])[0] as string;
-    expect(callUrl).toContain(encodeURIComponent('/home/user/project/src/utils'));
+    expect(callUrl).toContain(encodeURIComponent(join('/home/user/project', 'src', 'utils')));
   });
 
   it('should handle empty string paths gracefully with projectRoot', async () => {
@@ -655,7 +671,7 @@ describe('updateFolderClaudeMdFiles', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const callUrl = (fetchMock.mock.calls[0] as unknown[])[0] as string;
-    expect(callUrl).toContain(encodeURIComponent('/home/user/project/src'));
+    expect(callUrl).toContain(encodeURIComponent(join('/home/user/project', 'src')));
   });
 });
 

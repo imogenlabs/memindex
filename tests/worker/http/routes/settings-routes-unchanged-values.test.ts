@@ -40,7 +40,7 @@ describe('a viewer save is judged on what it changes', () => {
   });
 
   for (const [key, value] of [
-    ['MEMINDEX_QUOTA_FALLBACK_PROVIDER', 'codex'],
+    ['MEMINDEX_QUOTA_FALLBACK_PROVIDER', 'anthropic'],
     ['MEMINDEX_OPENROUTER_REASONING_EFFORT', 'xhigh'],
     ['MEMINDEX_OPENROUTER_BASE_URL', 'api.deepseek.com/v1'],
   ] as const) {
@@ -63,7 +63,7 @@ describe('a viewer save is judged on what it changes', () => {
     const routes = handlers();
     const shown = call(routes['GET /api/settings']).payload;
 
-    const saved = call(routes['POST /api/settings'], { ...shown, MEMINDEX_QUOTA_FALLBACK_PROVIDER: 'codex' });
+    const saved = call(routes['POST /api/settings'], { ...shown, MEMINDEX_QUOTA_FALLBACK_PROVIDER: 'anthropic' });
 
     expect(saved.status()).toBe(400);
     expect(String(saved.payload.error)).toContain('MEMINDEX_QUOTA_FALLBACK_PROVIDER');

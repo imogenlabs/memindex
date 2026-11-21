@@ -428,6 +428,14 @@ export function hasUnfinishedObservationBlock(text: string): boolean {
   return OBSERVATION_OPEN_TAG.test(outsideWholeBlocks);
 }
 
+// A valid reply proves the provider is serving even when it stores no memory.
+// Codex clears its own admitted breaker so a concurrent slot cannot erase a newer failure.
+function releaseQuotaBreaker(session: ActiveSession): void {
+  if (session.currentProvider && session.currentProvider !== 'codex') {
+    clearQuotaCooldown(session.currentProvider);
+  }
+}
+
 /** End an answered turn without a memory row, preserving its source evidence. */
 async function confirmWithoutStorage(
   session: ActiveSession,
@@ -690,6 +698,7 @@ export async function processAgentResponse(
         platformSource: session.platformSource, contentSessionId: session.contentSessionId, toolUseIds,
       });
       await confirmWithoutStorage(session, sessionManager, worker, 'skipped');
+      releaseQuotaBreaker(session);
       return null;
     }
     logger.warn('SDK', 'memorySessionId not yet captured; deferring storage until next round', {
@@ -744,8 +753,10 @@ export async function processAgentResponse(
   }));
 
   let result: ReturnType<typeof sessionStore.storeObservations>;
+  const summaryJobKeys = claimedMessages.flatMap(message => message.summaryJobKey ? [message.summaryJobKey] : []);
+  const branch = await branchOfSession(sessionStore, session.sessionDbId, originalTimestamp ?? Date.now());
   try {
-    result = sessionStore.storeObservations(
+    const write = () => sessionStore.storeObservations(
       registeredMemorySessionId,
       context.project,
       labeledObservations,
@@ -754,11 +765,14 @@ export async function processAgentResponse(
       discoveryTokens,
       originalTimestamp ?? undefined,
       modelId,
-      { branch: await branchOfSession(sessionStore, session.sessionDbId, originalTimestamp ?? Date.now()),
+      { branch,
         committedToolUses: claimedToolUseIds.length ? { platformSource: session.platformSource,
           contentSessionId: session.contentSessionId, toolUseIds: claimedToolUseIds } : undefined,
       }
     );
+    result = summaryJobKeys.length
+      ? sessionManager.getSummaryJobStore()!.storeResult(summaryJobKeys, write, summary?.skipped === true)
+      : write();
   } finally {
     session.pendingAgentId = null;
     session.pendingAgentType = null;
@@ -807,9 +821,9 @@ export async function processAgentResponse(
 
   if (result.observationIds.length > 0 || result.summaryId !== null) {
     recordObserverSuccess();
-    if (session.currentProvider && session.currentProvider !== 'codex') {
-      clearQuotaCooldown(session.currentProvider);
-    }
+    releaseQuotaBreaker(session);
+  } else if (parsed.summary?.skipped) {
+    releaseQuotaBreaker(session);
   }
 
   const typeCounts: Record<string, number> = { bugfix: 0, discovery: 0, decision: 0, refactor: 0, other: 0 };

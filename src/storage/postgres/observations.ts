@@ -12,6 +12,7 @@ import {
 import { normalizePlatformSourceOrNull } from '../../shared/platform-source.js';
 import { embedQueryIfAvailable } from '../../server/embeddings/local-embedder.js';
 import { hasObservationEmbeddings } from './schema.js';
+import { sanitizePostgresContent } from './content-privacy.js';
 
 export type ObservationSourceType = 'agent_event' | 'session_summary' | 'observation_reindex' | 'manual';
 
@@ -71,6 +72,106 @@ interface ObservationSourceRow {
   created_at: Date;
 }
 
+export function usesWebsearchSyntax(query: string): boolean {
+  return /"|(^|\s)-\S|(^|\s)or(\s|$)/i.test(query);
+}
+
+// Code-point ranges of the scripts the english text-search parser cannot
+// segment: it keeps a whole run of these as one lexeme, so a term inside the
+// run can never match by tsquery. Han, kana and Hangul, Thai/Lao, Myanmar,
+// Khmer and Bopomofo, with their compatibility blocks. The Hangul jamo blocks
+// are included so decomposed Korean (NFD, as some editors and filesystems
+// write it) takes the substring path too.
+const UNSEGMENTED_SCRIPT_RANGES =
+  '\\p{Script=Han}\\u31F0-\\u31FF\\uFF66-\\uFF9F\\u0E00-\\u0EFF\\u1000-\\u109F\\u1780-\\u17FF\\u3040-\\u30FF\\u3100-\\u318F\\u3400-\\u4DBF\\u4E00-\\u9FFF\\uAC00-\\uD7AF\\uF900-\\uFAFF\\u1100-\\u11FF\\uA960-\\uA97F\\uD7B0-\\uD7FF';
+const UNSEGMENTED_SCRIPT = new RegExp(`[${UNSEGMENTED_SCRIPT_RANGES}]`, 'u');
+
+// A query token as the server SQLite read (MemoryItemsRepository.search) splits
+// one: a run of letters, numbers, symbols and underscore, with combining marks
+// allowed inside it.
+const SEARCH_TOKEN = /[\p{L}\p{N}\p{S}_][\p{L}\p{N}\p{M}\p{S}_]*/gu;
+const SEARCH_WORD_BREAK = /[^\p{L}\p{N}\p{M}_]+/u;
+
+/** One term of a keyword query, classified the way the search predicate needs it. */
+export interface PostgresSearchTerm {
+  /** The token as written in the query. */
+  literal: string;
+  /** Its word forms for websearch_to_tsquery; '' when it holds no word characters. */
+  words: string;
+  /** Whether it is written in a script the tsvector parser cannot segment. */
+  substring: boolean;
+}
+
+/**
+ * Split a keyword query into the deduplicated terms, in query order, that the
+ * search predicate ANDs. Mirrors the server SQLite read's tokenization.
+ */
+export function searchQueryTerms(query: string): PostgresSearchTerm[] {
+  const terms: PostgresSearchTerm[] = [];
+  const seen = new Set<string>();
+  for (const [literal] of query.matchAll(SEARCH_TOKEN)) {
+    if (seen.has(literal)) continue;
+    seen.add(literal);
+    terms.push({
+      literal,
+      words: literal.split(SEARCH_WORD_BREAK).filter(Boolean).join(' '),
+      substring: UNSEGMENTED_SCRIPT.test(literal)
+    });
+  }
+  return terms;
+}
+
+// A bound ILIKE pattern. The backslash is the ESCAPE character, so it is a
+// literal any time the term itself holds one.
+function likePattern(literal: string): string {
+  return `%${literal.replace(/[\\%_]/g, '\\$&')}%`;
+}
+
+/**
+ * The keyword predicate for a query holding unsegmented-script terms, bound
+ * from $firstParam on, with every parameter position in `params`.
+ *
+ * Each term is one group and the groups are ANDed, as the server SQLite read
+ * ANDs its per-term conditions. A script term matches either as a
+ * case-insensitive literal substring of `content` (the only way to find a term
+ * inside a run the parser keeps whole) or through the tsquery lexemes the term
+ * still produces. Every other term keeps its plain tsquery, except that a term
+ * the parser reduces to nothing (an English stop word such as "the") adds no
+ * condition instead of an always-false one, matching how
+ * websearch_to_tsquery drops it from the whole-query form. A term with no word
+ * characters (punctuation only) contributes nothing, as before.
+ */
+export function buildSubstringSearchSql(
+  terms: PostgresSearchTerm[],
+  firstParam: number
+): { predicate: string; params: string[] } {
+  const params: string[] = [];
+  const groups: string[] = [];
+  for (const term of terms) {
+    const clauses: string[] = [];
+    if (term.substring) {
+      clauses.push(`observations.content ILIKE $${firstParam + params.length} ESCAPE '\\'`);
+      params.push(likePattern(term.literal));
+    }
+    if (term.words) {
+      const param = `$${firstParam + params.length}`;
+      const tsquery = `websearch_to_tsquery('english', ${param})`;
+      if (term.substring) {
+        clauses.push(`observations.content_search @@ ${tsquery}`);
+      } else {
+        // An English stop word yields an empty tsquery, which matches nothing;
+        // the whole-query parser would have dropped it instead.
+        clauses.push(`(numnode(${tsquery}) = 0 OR observations.content_search @@ ${tsquery})`);
+      }
+      params.push(term.words);
+    }
+    if (clauses.length > 0) {
+      groups.push(`(${clauses.join(' OR ')})`);
+    }
+  }
+  return { predicate: groups.join(' AND '), params };
+}
+
 export class PostgresObservationRepository {
   constructor(private client: PostgresQueryable) {}
 
@@ -85,6 +186,8 @@ export class PostgresObservationRepository {
     metadata?: JsonObject;
     embedding?: JsonValue | null;
     createdByJobId?: string | null;
+    /** Derive a generated note's key from its final sanitized content. */
+    parsedObservationIndex?: number;
     createdAt?: Date | null;
   }): Promise<PostgresObservation> {
     await assertProjectOwnership(this.client, input.projectId, input.teamId);
@@ -95,6 +198,17 @@ export class PostgresObservationRepository {
       await assertJobOwnership(this.client, input.createdByJobId, input.projectId, input.teamId);
     }
 
+    const sanitized = sanitizePostgresContent({ content: input.content, metadata: input.metadata ?? {} });
+    if (input.parsedObservationIndex !== undefined && !input.createdByJobId) {
+      throw new Error('parsedObservationIndex requires createdByJobId');
+    }
+    const generationKey = input.parsedObservationIndex === undefined
+      ? input.generationKey ?? null
+      : buildObservationGenerationKey({
+        generationJobId: input.createdByJobId!,
+        parsedObservationIndex: input.parsedObservationIndex,
+        content: sanitized.content,
+      });
     const row = await queryOne<ObservationRow>(
       this.client,
       `
@@ -114,9 +228,9 @@ export class PostgresObservationRepository {
         input.teamId,
         input.serverSessionId ?? null,
         input.kind ?? 'observation',
-        input.content,
-        input.generationKey ?? null,
-        JSON.stringify(input.metadata ?? {}),
+        sanitized.content,
+        generationKey,
+        JSON.stringify(sanitized.metadata),
         input.embedding == null ? null : JSON.stringify(input.embedding),
         input.createdByJobId ?? null,
         input.createdAt ? input.createdAt.toISOString() : null
@@ -271,6 +385,21 @@ export class PostgresObservationRepository {
     const values = this.filterValues(input);
     values[2] = query;
     const modeFilters = observationModeFilters(input, values);
+    const terms = query !== null && !usesWebsearchSyntax(query) ? searchQueryTerms(query) : [];
+    const built = terms.some(term => term.substring)
+      ? buildSubstringSearchSql(terms, values.length + 1)
+      : null;
+    const substringSearch = built && built.predicate.length > 0 ? built : null;
+    values.push(...(substringSearch?.params ?? []));
+    const keywordPredicate = substringSearch
+      ? `(${substringSearch.predicate})`
+      : "($3::text IS NULL OR observations.content_search @@ websearch_to_tsquery('english', $3))";
+    const keywordOrder = substringSearch
+      ? `CASE WHEN $3::text IS NULL THEN observations.created_at END DESC,
+          observations.updated_at DESC`
+      : `CASE WHEN $3::text IS NULL THEN observations.created_at END DESC,
+          ts_rank(observations.content_search, websearch_to_tsquery('english', $3)) DESC,
+          CASE WHEN $3::text IS NOT NULL THEN observations.updated_at END DESC`;
     const result = await this.client.query<ObservationRow>(
       `
         SELECT observations.*,
@@ -285,7 +414,7 @@ export class PostgresObservationRepository {
           AND observations.team_id = $2
           AND ($8::boolean IS NULL OR (observations.kind = 'summary') = $8)
           ${modeFilters}
-          AND ($3::text IS NULL OR observations.content_search @@ websearch_to_tsquery('english', $3))
+          AND ${keywordPredicate}
           AND ($9::timestamptz IS NULL OR observations.created_at >= $9::timestamptz)
           AND ($10::timestamptz IS NULL OR CASE WHEN $11::boolean
             THEN observations.created_at < $10::timestamptz
@@ -331,9 +460,7 @@ export class PostgresObservationRepository {
             )
           )
         ORDER BY
-          CASE WHEN $3::text IS NULL THEN observations.created_at END DESC,
-          ts_rank(observations.content_search, websearch_to_tsquery('english', $3)) DESC,
-          CASE WHEN $3::text IS NOT NULL THEN observations.updated_at END DESC,
+          ${keywordOrder},
           observations.id DESC
         LIMIT $4
         OFFSET $12

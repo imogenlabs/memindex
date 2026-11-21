@@ -70,4 +70,18 @@ describe('Postgres capture metadata redaction', () => {
     const expected = { ...metadata(), private: '' };
     expect(await writeMetadata()).toEqual([expected, expected, expected]);
   });
+
+  it('applies custom redaction once to tagged session and event fields', async () => {
+    settings.MEMINDEX_REDACT_CUSTOM_PATTERNS = JSON.stringify([{ name: 'token', regex: 'token' }]);
+    _resetRedactionConfigCache();
+    const input = { note: 'Public <private>hidden</private> token' };
+    const session = await storage.sessions.create({ projectId, teamId, metadata: input });
+    const event = await storage.agentEvents.create({ projectId, teamId, sourceAdapter: 'api',
+      eventType: 'tool_use', occurredAt: new Date(), metadata: input, payload: input });
+    const expected = { note: "Public  <redacted type='token'/>" };
+    expect(session.metadata).toEqual(expected);
+    expect(event.metadata).toEqual(expected);
+    expect(event.payload).toEqual(expected);
+    expect(input.note).toBe('Public <private>hidden</private> token');
+  });
 });

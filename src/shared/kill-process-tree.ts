@@ -9,6 +9,35 @@ const execFileAsync = promisify(execFile);
 const TASKKILL_NOT_FOUND_EXIT = 128;
 
 const TASKKILL_NOT_FOUND_PATTERN = /not found|no running instance|no tasks/i;
+// TerminateProcess is asynchronous: give a partial failure one second to settle.
+const TASKKILL_PARTIAL_FAILURE_EXIT = 255;
+const TASKKILL_PARTIAL_FAILURE_SETTLE_MS = 1_000;
+const GRACEFUL_SETTLE_POLL_MS = 10;
+
+function isAlive(target: number): boolean {
+  try {
+    process.kill(target, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+
+async function waitForSignalledProcessesToExit(pids: number[], maxWaitMs: number): Promise<void> {
+  const deadline = Date.now() + maxWaitMs;
+  while (pids.some(isAlive)) {
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) return;
+    await new Promise(resolve => setTimeout(resolve, Math.min(GRACEFUL_SETTLE_POLL_MS, remainingMs)));
+  }
+}
+
+function pidsNamedByTaskkill(stderr: string): number[] {
+  const firstNumbers = stderr.split(/\r?\n/).map(line => line.match(/\d+/)?.[0]).filter((digits): digits is string => digits !== undefined);
+  return [...new Set(firstNumbers.map(digits => Number.parseInt(digits, 10)))]
+    .filter(namedPid => Number.isSafeInteger(namedPid) && namedPid > 0);
+}
 
 export class ProcessTreeKillError extends Error {
   readonly pid: number;
@@ -23,6 +52,41 @@ export interface KillProcessTreeOptions {
   signalMode?: 'graceful' | 'immediate';
 
   expectedStartToken?: string | null;
+}
+
+export async function handleTaskkillFailure(pid: number, error: unknown): Promise<void> {
+  const code = (error as { code?: number | string }).code;
+  const stderr = String((error as { stderr?: unknown }).stderr ?? '');
+  const message = error instanceof Error ? error.message : String(error);
+
+  // A partial failure is classified by liveness, never by wording: taskkill
+  // names every member it could not end, so an already-gone child ("no running
+  // instance") can sit beside a live, access-denied one in the same stderr.
+  // Checking the English phrase first would swallow that live member and
+  // report success while it is still running.
+  if (code === TASKKILL_PARTIAL_FAILURE_EXIT) {
+    const namedPids = [pid, ...pidsNamedByTaskkill(stderr)];
+    await waitForSignalledProcessesToExit(namedPids, TASKKILL_PARTIAL_FAILURE_SETTLE_MS);
+    if (!namedPids.some(isAlive)) {
+      logger.debug('PROCESS', 'taskkill exited 255, but every PID it named is gone', { pid, namedPids });
+      return;
+    }
+    // A named PID is still alive: fall through to the error below. The
+    // not-found pattern must not decide this case, whichever language it is in.
+  } else if (code === TASKKILL_NOT_FOUND_EXIT || TASKKILL_NOT_FOUND_PATTERN.test(`${stderr} ${message}`)) {
+    // Already gone is the expected, tolerated case.
+    logger.debug('PROCESS', 'taskkill reported the process was already gone', { pid });
+    return;
+  }
+
+  // Anything else — access denied, a timeout, a wedged /T walk — means the
+  // tree may still be running. Surfacing it is the whole point: callers
+  // like `server stop` must not report success over a failed kill.
+  throw new ProcessTreeKillError(
+    pid,
+    `taskkill failed for PID ${pid} (exit ${String(code)}): ${stderr.trim() || message}`,
+    { cause: error }
+  );
 }
 
 export async function killProcessTree(
@@ -51,20 +115,7 @@ export async function killProcessTree(
         windowsHide: true
       });
     } catch (error) {
-      const code = (error as { code?: number | string }).code;
-      const stderr = String((error as { stderr?: unknown }).stderr ?? '');
-      const message = error instanceof Error ? error.message : String(error);
-
-      if (code === TASKKILL_NOT_FOUND_EXIT || TASKKILL_NOT_FOUND_PATTERN.test(`${stderr} ${message}`)) {
-        logger.debug('PROCESS', 'taskkill reported the process was already gone', { pid });
-        return;
-      }
-
-      throw new ProcessTreeKillError(
-        pid,
-        `taskkill failed for PID ${pid} (exit ${String(code)}): ${stderr.trim() || message}`,
-        { cause: error }
-      );
+      await handleTaskkillFailure(pid, error);
     }
     return;
   }

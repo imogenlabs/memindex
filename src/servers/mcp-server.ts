@@ -84,6 +84,7 @@ const mcpServerDir = (() => {
   }
 })();
 const MCP_PLUGIN_ROOT = mcpServerDir ? resolve(mcpServerDir, '..') : '';
+// Select the highest installed version with complete dependencies, preferring cache on ties.
 const WORKER_SCRIPT_PATH = resolveWorkerScriptPath() ?? (mcpServerDir ? resolve(mcpServerDir, 'worker-service.cjs') : '');
 
 function errorIfWorkerScriptMissing(): void {

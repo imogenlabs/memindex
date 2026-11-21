@@ -298,7 +298,10 @@ export class ClaudeProvider {
 
     let responseProcessingThrew = false;
     try {
-      const isolatedEnv = sanitizeEnv(await buildIsolatedEnvWithFreshOAuth());
+      session.unusableClaudeLoginReason = null;
+      const isolatedEnv = sanitizeEnv(await buildIsolatedEnvWithFreshOAuth(true, {
+        onUnusableLogin: reason => { session.unusableClaudeLoginReason = reason; },
+      }));
       const authMethod = getAuthMethodDescription();
       const observerProfile = resolveConfigDirProfileKey();
       session.observerProfile = observerProfile;
@@ -939,6 +942,7 @@ export class ClaudeProvider {
         session.lastPromptSentAt = Date.now();
         session.lastGeneratorSource = 'summarize';
         answeredBeforeSend = pacer.mark();
+        paidSendBudgetForClaimedBatch(session)?.reservePaidSend();
         yield {
           type: 'user',
           message: {

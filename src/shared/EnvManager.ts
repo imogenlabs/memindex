@@ -212,6 +212,7 @@ export function buildIsolatedEnv(includeCredentials: boolean = true): Record<str
 
 export async function buildIsolatedEnvWithFreshOAuth(
   includeCredentials: boolean = true,
+  { onUnusableLogin }: { onUnusableLogin?: (reason: string) => void } = {},
 ): Promise<Record<string, string>> {
   const isolatedEnv = buildIsolatedEnv(includeCredentials);
 
@@ -238,6 +239,7 @@ export async function buildIsolatedEnvWithFreshOAuth(
       {},
       error instanceof Error ? error : new Error(String(error)),
     );
+    onUnusableLogin?.(`the credential store read failed: ${error instanceof Error ? error.message : String(error)}`);
     return isolatedEnv;
   }
 
@@ -259,11 +261,14 @@ export async function buildIsolatedEnvWithFreshOAuth(
       writeStaleMarker(result.reason);
       break;
     case 'absent':
-      logger.debug('OAUTH', `No OAuth token available: ${result.reason}`);
+      logger.warn('OAUTH', `No Claude Code login could be read for the observer (${result.reason}); the observer will rely on the CLI finding its own login. If observations fail with "Not logged in", put a \`claude setup-token\` token in ~/.memindex/.env as CLAUDE_CODE_OAUTH_TOKEN.`);
       clearStaleMarker();
       break;
   }
 
+  if (result.kind === 'absent' || (result.kind === 'expired' && result.loginEnded !== undefined)) {
+    onUnusableLogin?.(result.reason);
+  }
   return isolatedEnv;
 }
 

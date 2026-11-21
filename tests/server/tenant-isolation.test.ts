@@ -513,6 +513,12 @@ describe('tenant isolation', () => {
     servicePool = poolForSchema(DATABASE_URL!, schemaName);
     await bootstrapServerPostgresSchema(dbPool);
     repos = createPostgresStorageRepositories(dbPool);
+    const messages = new Map<string, unknown>();
+    const queue = {
+      getJob: async (id: string) => messages.get(id),
+      add: async (id: string, payload: unknown) => { messages.set(id, payload); },
+      remove: async (id: string) => { messages.delete(id); },
+    };
     service = new ServerService({
       graph: {
         runtime: 'server-beta',
@@ -521,7 +527,9 @@ describe('tenant isolation', () => {
           bootstrap: { initialized: true, schemaVersion: 1, appliedAt: new Date().toISOString() },
         },
         authMode: 'api-key',
-        queueManager: new DisabledServerQueueManager('tenant isolation test'),
+        queueManager: Object.assign(new DisabledServerQueueManager('tenant isolation test'), {
+          getQueue: () => queue,
+        }),
         generationWorkerManager: new DisabledServerGenerationWorkerManager('tenant isolation test'),
       },
       port: 0,

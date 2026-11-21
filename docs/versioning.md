@@ -48,7 +48,41 @@ Commits and pull request titles use Conventional Commits, as described in [CONTR
 2. Set the new version in `package.json` and run `npm run build`, which updates the plugin manifests. Do not commit the built bundles; the workflow does.
 3. Run `node scripts/changelog-fragments.cjs release X.Y.Z "Title"`. It writes the `## [X.Y.Z]` section of `CHANGELOG.md` from `## [Unreleased]` and the files under `changes/`, and removes those files. The release workflow refuses to publish a release without the section, or while files remain in `changes/`; a pre-release needs neither.
 4. Commit with the title `chore(release): vX.Y.Z` and merge it.
-5. Wait for the `Plugin bundles` workflow to commit the rebuild of that merge. Then tag the commit it made (or any later commit) with `vX.Y.Z` and push the tag. The release workflow fails when the committed bundles differ from a fresh build. It then publishes the npm package, checks that the registry serves it, and publishes the GitHub release with the changelog section as its notes. Do not create the GitHub release by hand.
+5. Wait for the `Plugin bundles` workflow to commit the rebuild of that merge. Run `CI` and `Windows` for that exact commit and wait for both to succeed before tagging it with `vX.Y.Z` and pushing the tag. Bundle commits use `[skip ci]` and do not automatically run these checks; dispatch both workflows on a branch or tag pointing at the bundle commit. A successful check on its parent does not count.
+6. The release workflow queries the GitHub Actions API for the exact release commit. The newest push or manually dispatched run of each workflow (`ci.yml` and `windows.yml`) must be completed with a `success` conclusion. Missing, pending, failed, canceled, skipped, or neutral runs block publishing, as do API errors. Pull request runs do not count because they test a merge commit. No runner-availability exception bypasses the Windows requirement.
+7. Both functional workflows also run when a `v*` tag is pushed. If they are unfinished when the release gate checks them, the release fails safely. Wait for both to succeed, then rerun the failed release workflow. The release also fails when the committed bundles differ from a fresh build. After all checks pass, it publishes the npm package, checks that the registry serves it, and publishes the GitHub release with the changelog section as its notes. Do not create the GitHub release by hand.
+
+### Proving the functional test gate without publishing
+
+After the gate is merged into `main`, use a full 40-character SHA for each check. Choose `RED_SHA` with failed or missing functional checks and `GREEN_SHA` with successful `CI` and `Windows` runs for that exact commit. Inspect their workflow results first:
+
+```sh
+gh run list --repo imogenlabs/memindex --workflow ci.yml --commit "$RED_SHA"
+gh run list --repo imogenlabs/memindex --workflow windows.yml --commit "$RED_SHA"
+gh run list --repo imogenlabs/memindex --workflow ci.yml --commit "$GREEN_SHA"
+gh run list --repo imogenlabs/memindex --workflow windows.yml --commit "$GREEN_SHA"
+```
+
+If the candidate green commit needs checks, dispatch them on a branch or tag pointing at that commit, then wait for both runs to succeed. Confirm each run's `headSha` matches `GREEN_SHA`:
+
+```sh
+gh workflow run ci.yml --repo imogenlabs/memindex --ref "$GREEN_REF"
+gh workflow run windows.yml --repo imogenlabs/memindex --ref "$GREEN_REF"
+gh run view "$CI_RUN_ID" --repo imogenlabs/memindex --json headSha,conclusion,url
+gh run view "$WINDOWS_RUN_ID" --repo imogenlabs/memindex --json headSha,conclusion,url
+```
+
+Dispatch the current release workflow twice. `check_commit` checks the selected historical commit's API results using the workflow from `main`; it skips every packaging and publishing job and is rejected unless `dry_run=true`.
+
+```sh
+gh workflow run npm-publish.yml --repo imogenlabs/memindex --ref main -f dry_run=true -f check_commit="$RED_SHA"
+gh workflow run npm-publish.yml --repo imogenlabs/memindex --ref main -f dry_run=true -f check_commit="$GREEN_SHA"
+gh run list --repo imogenlabs/memindex --workflow npm-publish.yml --event workflow_dispatch --limit 5
+gh run watch "$RED_RUN_ID" --repo imogenlabs/memindex --exit-status
+gh run watch "$GREEN_RUN_ID" --repo imogenlabs/memindex --exit-status
+```
+
+The red run must fail in `exact commit passed CI and Windows`; the green run must pass that job. Record both run URLs and conclusions. The green summary links the two successful functional runs. Leave `check_commit` empty for a normal full package dry run on the selected workflow ref; that path enforces the same functional prerequisite before packaging.
 
 ## 6. Support
 

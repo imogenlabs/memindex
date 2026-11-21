@@ -16,6 +16,7 @@ export const SERVER_POSTGRES_TABLES = [
   'server_sessions',
   'agent_events',
   'observation_generation_jobs',
+  'queued_job_reconciliation',
   'observations',
   'observation_sources',
   'observation_generation_job_events',
@@ -345,6 +346,14 @@ CREATE TABLE IF NOT EXISTS observation_generation_jobs (
   ),
   FOREIGN KEY (agent_event_id, project_id, team_id) REFERENCES agent_events(id, project_id, team_id) ON DELETE CASCADE,
   FOREIGN KEY (project_id, team_id) REFERENCES projects(id, team_id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS queued_job_reconciliation (
+  singleton BOOLEAN PRIMARY KEY DEFAULT true CHECK (singleton),
+  owner TEXT,
+  lease_until TIMESTAMPTZ,
+  after_id TEXT NOT NULL DEFAULT '',
+  scan_started_at TIMESTAMPTZ
 );
 
 CREATE TABLE IF NOT EXISTS observations (

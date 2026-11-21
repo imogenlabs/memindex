@@ -78,10 +78,11 @@ describe('operator transitions preserve concurrent generation state', () => {
       },
     });
     const routePool = routeQueryable(pool);
+    const messages = new Set<string>();
     const queue = {
-      async add(id: string) { published.push(id); await onPublish?.(); },
-      async remove(id: string) { removed.push(id); },
-      async getJob() { return null; },
+      async add(id: string) { published.push(id); messages.add(id); await onPublish?.(); },
+      async remove(id: string) { removed.push(id); messages.delete(id); },
+      async getJob(id: string) { return messages.has(id) ? { id } : null; },
     };
     server = new Server({
       getInitializationComplete: () => true, getMcpReady: () => true,

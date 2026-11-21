@@ -57,12 +57,12 @@ function silenceFilesystemWatches(watcher: TranscriptWatcher): void {
   internal.rootWatchers = [];
 }
 
-function startWatcher(path: string, statePath: string): TranscriptWatcher {
+function startWatcher(path: string, statePath: string, pollIntervalMs = POLL_MS): TranscriptWatcher {
   const watcher = new TranscriptWatcher(
     { version: 1, watches: [{ name: 'context', path, schema: contextSchema }] },
     statePath,
     'in-process',
-    undefined, POLL_MS,
+    undefined, pollIntervalMs,
   );
   watchers.push(watcher);
   return watcher;
@@ -77,25 +77,25 @@ it('reads an in-place append when fs.watch does not fire', async () => {
   const second = contextLine('/second');
   writeFileSync(file, first);
 
-  const watcher = startWatcher(file, statePath);
+  const watcher = startWatcher(file, statePath, 0);
   await watcher.start();
+  silenceFilesystemWatches(watcher);
   await waitFor(() => loadWatchState(statePath).cwds?.[file] === '/first');
   expect(loadWatchState(statePath).offsets[file]).toBe(Buffer.byteLength(first));
 
-  silenceFilesystemWatches(watcher);
-  await delay(WATCH_FLUSH_MS);
-
   const internal = watcher as any;
+  const tailer = internal.tailers.get(file);
   let pollSawUnreadBytes = false;
-  const originalPoll = internal.pollTailedAppends.bind(watcher);
-  internal.pollTailedAppends = async () => {
-    const tailer = internal.tailers.get(file);
-    if (await tailer?.hasBytesPastReadOffset()) pollSawUnreadBytes = true;
-    return originalPoll();
+  const originalStat = tailer.hasBytesPastReadOffset.bind(tailer);
+  tailer.hasBytesPastReadOffset = async () => {
+    const unread = await originalStat();
+    if (unread) pollSawUnreadBytes = true;
+    return unread;
   };
 
   // appendFileSync writes into the existing inode; it does not replace the file.
   appendFileSync(file, second);
+  await internal.pollTailedAppends();
   await waitFor(() => loadWatchState(statePath).cwds?.[file] === '/second');
   expect(pollSawUnreadBytes).toBe(true);
   expect(loadWatchState(statePath).offsets[file]).toBe(statSync(file).size);
@@ -214,8 +214,10 @@ it('stop() during an in-flight poll does not poke the tailer', async () => {
   const statePath = join(root, 'state.json');
   writeFileSync(file, contextLine('/first'));
 
-  const watcher = startWatcher(file, statePath);
+  // Drive the poll directly, with no filesystem callbacks or interval ticks.
+  const watcher = startWatcher(file, statePath, 0);
   await watcher.start();
+  silenceFilesystemWatches(watcher);
   await waitFor(() => loadWatchState(statePath).cwds?.[file] === '/first');
 
   const internal = watcher as any;
@@ -223,12 +225,14 @@ it('stop() during an in-flight poll does not poke the tailer', async () => {
   const stats = holdStats(tailer);
   let pokes = 0;
   tailer.poke = () => { pokes += 1; };
-  await waitFor(() => stats.calls() >= 1);
+  const poll = internal.pollTailedAppends();
+  expect(stats.calls()).toBe(1);
+  expect(internal.appendPollInFlight).toBe(true);
 
   watcher.stop();
   // The pending stat now reports unread bytes; the stopped watcher must not act on it.
   stats.release(true);
-  await delay(POLL_MS * 4);
+  await poll;
   expect(pokes).toBe(0);
   expect(stats.calls()).toBe(1);
   expect(internal.appendPollInFlight).toBe(false);

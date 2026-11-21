@@ -33,7 +33,7 @@ This glossary defines each term that the other documents in this folder use. A t
 | `MEMINDEX_OPENROUTER_SITE_URL` is not a valid URL | Rejected | settings.md |
 | `MEMINDEX_PROVIDER` is not `claude`, `gemini`, `openrouter`, `codex` or `openai-compatible` | Rejected | settings.md |
 | `MEMINDEX_PYTHON_VERSION` does not match `3.X` or `3.XX` | Rejected | settings.md |
-| `MEMINDEX_QUOTA_FALLBACK_PROVIDER` is not `claude`, `gemini`, `openrouter`, `openai-compatible`, `off` or empty | Rejected | settings.md |
+| `MEMINDEX_QUOTA_FALLBACK_PROVIDER` is not `claude`, `codex`, `gemini`, `openrouter`, `openai-compatible`, `off` or empty | Rejected | settings.md |
 | `MEMINDEX_WORKER_HOST` is not `127.0.0.1`, `0.0.0.0`, `::1`, `::` or `localhost` | Rejected | settings.md |
 | `MEMINDEX_WORKER_PORT` is outside 1024 to 65535 | Rejected | settings.md |
 | A boolean key is not `true` or `false` | Rejected | settings.md |

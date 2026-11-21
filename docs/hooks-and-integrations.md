@@ -139,11 +139,13 @@ When the server cannot be reached (a connection failure, a timeout, a 5xx or a 4
 | File name | `<time held>-<op>-<hash>.json`, so the oldest sorts first. Each write is atomic. |
 | Delivery | The next `observation`, `file-edit` or `summarize` hook that reaches the server sends held requests, oldest first: at most 20, within 1.5 seconds. The first held request gets the same 30-second timeout as a live request, so a server that is up but slow still moves forward; the rest get only the time left in the budget. The rest wait for the next hook. There is no background process. |
 | Repeats | The request is sent unchanged. The hosted server keys each event on its session, type, time and payload, and each session on its external ID, so a repeat is stored once. A self-hosted SQLite server has no such key: a request it saved whose reply timed out is stored twice. A kept duplicate was chosen over a lost capture. |
-| Privacy | Text inside `<private>` tags is removed before a request is written, as it is before a request is sent. |
+| Privacy | The local hook spool and hosted outbox share one boundary that removes private-tag text and applies the configured secret redaction before serialization, including temporary files and summary progress. Files use mode 0600 and queue folders use mode 0700. |
 | Still down | Delivery stops at the first request that fails to reach the server. Nothing is dropped. A held summary is three requests; each finished step is written back to its file, so the next hook resumes from the step that did not finish. |
 | Refused | A request the server refuses with a 4xx other than 429 moves to `rejected/` and is logged. |
 | Interrupted send | A file is renamed to `.sending` and stamped with the time while it is sent. One left behind for 2 minutes is picked up again. |
 | User notice | While anything is held, `session-init` returns this text once per session, as `systemMessage` and as `additionalContext` (Kimi, Grok and Muse pass on only the context; Cursor and Windsurf pass on neither): "MemIndex can't reach your hosted memory server. N captures from this computer are saved ("1 capture … is saved" for one) and will be sent automatically when it's back. Recall from hosted memory is paused until then." |
+
+On first use after updating, each queue cleans existing pending, expired, corrupt, rejected and claimed JSON files, preserving their filenames and replay timestamps. It removes unreadable files and unfinished temporary writes, and repairs file and folder permissions. Opening the hosted outbox also cleans old destination folders, even when the selected server or project has changed. A private marker records completed cleanup; an interrupted cleanup is retried on the next use.
 
 ### 4.6 The hook spool
 
@@ -158,13 +160,17 @@ Hooks that record data write one file to the spool. The worker reads the files l
 | Order | The field `enqueuedAtEpochMs` keeps the order. |
 | Writes | Each write is atomic. A repeated delivery overwrites the same file. |
 | Drain triggers | Worker start, `POST /api/spool/nudge`, a file-system watch, and a periodic sweep. |
-| Exactly-once record | The table `hook_spool_consumed`. The worker marks an entry before it starts the work. |
+| Handoff record | The table `hook_spool_consumed`. For summaries, the worker saves a job in `summary_jobs` before marking the spool entry handed off. |
 | Retry window | 7 days. After that, the file moves to `expired/`. |
 | Unknown session | A `session_end` for an unknown session expires after a 5-minute grace period. |
 | Corrupt files | Move to `corrupt/`. |
 | Hold-back | `summarize` and `session_end` wait behind a retained `observation` of the same session. |
 
-The nudge route `POST /api/spool/nudge` has a 250 ms client timeout. Without `waitForSummary`, it answers `202` with `{"status":"draining"}`. With `waitForSummary`, a `contentSessionId` and a `captureKey` that matches `^summarize-[a-f0-9]{64}$`, it drains in a loop until the entry is consumed. It then answers `{"status":"settled"}` or `{"status":"timeout"}`. The wait ends at 85,000 ms (the 90,000 ms pre-compact limit minus 5,000 ms).
+Accepted summaries survive a worker restart. The worker reloads unfinished jobs at startup and during spool sweeps. Jobs keep the original capture identity, prompt and enqueue time. Saving a generated summary and completing its job happen in the same database transaction, so replay does not store it twice. Replay respects current capture settings, excluded checkouts and prompt privacy.
+
+Before sending a summary to a provider, the worker saves the attempt identity. If it restarts with a send whose result is unknown, it restores that job as parked rather than risking another charge. The existing resend action can explicitly authorize a new attempt.
+
+The nudge route `POST /api/spool/nudge` has a 250 ms client timeout. Without `waitForSummary`, it answers `202` with `{"status":"draining"}`. With `waitForSummary`, a `contentSessionId` and a `captureKey` that matches `^summarize-[a-f0-9]{64}$`, it drains in a loop until the captured summary is stored or explicitly skipped. A handoff alone does not confirm completion. It then answers `{"status":"settled"}` or `{"status":"timeout"}`. The wait ends at 85,000 ms (the 90,000 ms pre-compact limit minus 5,000 ms).
 
 ### 4.7 Timeouts
 
@@ -1513,6 +1519,8 @@ Use `/cloud-sync` to check or set up synchronization with a sync hub you run you
 
 Use `/distill` to propose project rules from recurring notes. `npx memindex distill` previews proposals and their source notes without writing. Show each proposal and its destination; wait for the user to choose. Apply only those item numbers, for example `npx memindex distill --apply --only 1`. Rules go into `CLAUDE.md` and an existing `AGENTS.md`; selected procedure skills go under `.claude/skills`. There is no `--dry-run` flag.
 
+Instruction-file symbolic links are kept: distill updates their targets inside the repository and reports which target changed. Skill folders may also link to folders inside the repository. Before writing anything, distill resolves the destinations and refuses paths outside the repository or links it cannot resolve, leaving all files unchanged.
+
 ### 9.3 `handoff`
 
 - **Name:** `handoff`
@@ -1612,7 +1620,9 @@ Use `/pin` to keep a note first at session start on this branch, or unpin it. Sh
 
 ### 9.12 `savings`
 
-Use `/savings` for tokens and estimated dollars saved, by project and day. `npx memindex savings --days 7` shows all projects; `npx memindex savings --days 7 --here` selects the current project. Use `--project NAME` for a named project, or `--json` for structured output. Show the period and project scope, then report totals, daily and project rows, and unmeasured notes. This is read-only and has no dry-run flag.
+Use `/savings` for estimated token and dollar savings, by project and day. Estimated savings assume that reading each note replaces repeating the work recorded for it. The report selects notes by creation date; it does not measure reuse or avoided work, and excludes capture, summarizing, retrieval and injected-context costs. Dollar estimates use input-token prices, not measured spending reductions.
+
+`npx memindex savings --days 7` shows all projects; `npx memindex savings --days 7 --here` selects the current project. Use `--project NAME` for a named project, or `--json` for structured output. Show the period and project scope, then report totals, daily and project rows, unmeasured notes and the assumption. This is read-only and has no dry-run flag.
 
 ### 9.13 `timeline-report`
 

@@ -5,6 +5,7 @@ import type { PostgresPool } from '../../storage/postgres/pool.js';
 import { DEFAULT_PROVIDER_GENERATE_TIMEOUT_MS, ProviderObservationGenerator } from '../generation/ProviderObservationGenerator.js';
 import { reclaimStaleProcessingJobs } from '../generation/reclaimStaleProcessingJobs.js';
 import { releaseHeldJobs } from '../generation/releaseHeldJobs.js';
+import { reconcileQueuedJobs } from '../generation/reconcileQueuedJobs.js';
 import type { GenerationLedger } from '../generation/ledger.js';
 import type { ServerGenerationProvider } from '../generation/providers/shared/types.js';
 import { ReindexObservationProcessor } from '../generation/ReindexObservationProcessor.js';
@@ -140,6 +141,16 @@ export class ActiveServerGenerationWorkerManager implements ServerGenerationWork
       });
     } catch (error) {
       logger.warn('SYSTEM', 'held generation job release failed', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+    try {
+      await reconcileQueuedJobs({
+        pool: this.options.pool,
+        resolveQueue: (lane) => this.options.queueManager.getQueue(lane),
+      });
+    } catch (error) {
+      logger.warn('SYSTEM', 'queued generation job reconciliation failed', {
         error: error instanceof Error ? error.message : String(error),
       });
     }

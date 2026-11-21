@@ -14,7 +14,7 @@ import {
   ServerSessionsRepository,
 } from '../../../storage/sqlite/index.js';
 import { requireServerAuth } from '../../middleware/auth.js';
-import { isMemorySearchQueryWithinLimit, MAX_MEMORY_SEARCH_TERMS, sanitizeMemoryItemContent } from '../../../storage/sqlite/memory-items.js';
+import { isMemorySearchQueryWithinLimit, MAX_MEMORY_SEARCH_TERMS, EmptyMemoryItemContentError } from '../../../storage/sqlite/memory-items.js';
 
 declare const __DEFAULT_PACKAGE_VERSION__: string;
 const BUILT_IN_VERSION = typeof __DEFAULT_PACKAGE_VERSION__ !== 'undefined'
@@ -23,24 +23,6 @@ const BUILT_IN_VERSION = typeof __DEFAULT_PACKAGE_VERSION__ !== 'undefined'
 
 function hasText(value: string | null | undefined): value is string {
   return typeof value === 'string' && value.trim().length > 0;
-}
-
-function hasSearchableContent(body: {
-  title?: string | null;
-  subtitle?: string | null;
-  text?: string | null;
-  narrative?: string | null;
-  facts?: string[];
-  concepts?: string[];
-}): boolean {
-  return (
-    hasText(body.title) ||
-    hasText(body.subtitle) ||
-    hasText(body.text) ||
-    hasText(body.narrative) ||
-    (Array.isArray(body.facts) && body.facts.some(hasText)) ||
-    (Array.isArray(body.concepts) && body.concepts.some(hasText))
-  );
 }
 
 function renderMemoryContext(memory: MemoryItem): string {
@@ -184,14 +166,7 @@ export class ServerV1Routes implements RouteHandler {
 
     app.post('/v1/memories', writeAuth, this.handleCreate(CreateMemoryItemSchema, (req, res, body) => {
       if (!this.ensureProjectAllowed(req, res, body.projectId)) return;
-      if (!hasSearchableContent(sanitizeMemoryItemContent(body))) {
-        res.status(400).json({
-          error: 'ValidationError',
-          message: 'memory_items requires at least one searchable text field (narrative, text, title, subtitle, facts, or concepts) so the FTS index is populated; refusing to persist an empty record',
-        });
-        return;
-      }
-      const memory = new MemoryItemsRepository(this.options.getDatabase()).create(body);
+      const memory = new MemoryItemsRepository(this.options.getDatabase()).create(body, { requireSearchableContent: true });
       this.audit(req, 'memory.write', memory.id, memory.projectId);
       res.status(201).json({ memory });
     }));
@@ -219,14 +194,7 @@ export class ServerV1Routes implements RouteHandler {
         res.status(400).json({ error: 'ValidationError', message: 'projectId cannot be changed' });
         return;
       }
-      if (hasSearchableContent(existing) && !hasSearchableContent(sanitizeMemoryItemContent({ ...existing, ...body }))) {
-        res.status(400).json({
-          error: 'ValidationError',
-          message: 'memory_items requires at least one searchable text field; refusing to clear the last searchable field',
-        });
-        return;
-      }
-      const memory = repo.update(id, body);
+      const memory = repo.update(id, body, { requireSearchableContent: true });
       this.audit(req, 'memory.update', id, existing.projectId);
       res.json({ memory });
     }));
@@ -277,7 +245,12 @@ export class ServerV1Routes implements RouteHandler {
         res.status(400).json({ error: 'ValidationError', issues: result.error.issues });
         return;
       }
-      handler(req, res, result.data as T);
+      try {
+        handler(req, res, result.data as T);
+      } catch (error) {
+        if (!(error instanceof EmptyMemoryItemContentError)) throw error;
+        res.status(400).json({ error: 'ValidationError', message: error.message });
+      }
     };
   }
 

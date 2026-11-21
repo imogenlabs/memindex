@@ -1,4 +1,5 @@
 import { describe, it, expect, mock, afterEach, afterAll } from 'bun:test';
+import path from 'node:path';
 
 import * as realLogger from '../../src/utils/logger.js';
 const realLoggerSnapshot = { ...realLogger };
@@ -38,6 +39,14 @@ describe('toRelativePath', () => {
 
   it('keeps files inside the project relative to it', () => {
     expect(toRelativePath(`${cwd}/src/index.ts`, cwd, home)).toBe('src/index.ts');
+  });
+
+  it('uses forward slashes for native nested project paths on every OS', () => {
+    const root = path.parse(process.cwd()).root;
+    const project = path.join(root, 'Users', 'test', 'project');
+    const file = path.join(project, 'src', 'components', 'Card.tsx');
+    expect(toRelativePath(file, project, path.join(root, 'Users', 'test'))).toBe('src/components/Card.tsx');
+    expect(extractFirstFile(JSON.stringify([file]), project)).toBe('src/components/Card.tsx');
   });
 
   it('labels files outside the project but under home as ~/...', () => {

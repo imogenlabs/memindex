@@ -57,7 +57,8 @@ describe('buildSavingsReport', () => {
     const opus = buildSavingsReport([row({ observed_model: 'claude-opus-5-5' })], 30);
     expect(opus.total.dollarsSaved / sonnet.total.dollarsSaved).toBeCloseTo(5, 5);
     expect(sonnet.total.dollarsSaved).toBeCloseTo((sonnet.total.tokensSaved * 3) / 1_000_000, 8);
-    expect(sonnet.isEstimate).toBe(false);
+    expect(sonnet.isEstimate).toBe(true);
+    expect(sonnet.explanation).not.toContain('price is not known');
   });
 
   it('falls back to the default price and says so when the model is unknown', () => {
@@ -83,6 +84,7 @@ describe('buildSavingsReport', () => {
   it('handles an empty database', () => {
     const report = buildSavingsReport([], 7);
     expect(report.total.tokensSaved).toBe(0);
+    expect(report.isEstimate).toBe(true);
     expect(report.perDay).toEqual([]);
   });
 });
@@ -90,11 +92,16 @@ describe('buildSavingsReport', () => {
 describe('savings text and route', () => {
   it('prints the totals, both tables and the explanation', () => {
     const text = formatSavingsText(buildSavingsReport([row()], 30));
-    expect(text).toContain('Tokens saved:');
+    expect(text).toContain('Estimated tokens saved:');
     expect(text).toContain('2026-11-03');
     expect(text).toContain('alpha');
     expect(text).toContain('How it is worked out:');
-    expect(text).toContain('estimate');
+    expect(text).toContain('MemIndex estimated savings');
+    expect(text).toContain('Tokens saved (estimate)');
+    expect(text).toContain('Dollars saved (estimate)');
+    expect(text).toContain('Estimated savings assume that reading each note replaces repeating the work recorded for it.');
+    expect(text).toContain('capture, summarizing, retrieval, and injected context');
+    expect(text).not.toContain('what you saved');
   });
 
   it('shows tiny amounts honestly', () => {

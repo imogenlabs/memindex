@@ -246,6 +246,41 @@ describe('reclaimStaleProcessingJobs', () => {
     expect(calls).toEqual([`remove ${after.bullmq_job_id}`, `get ${after.bullmq_job_id}`, `add ${after.bullmq_job_id}`]);
   });
 
+  it('republishes a committed queued event on worker startup after its initial publish failed', async () => {
+    const { IngestEventsService } = await import('../../../src/server/services/IngestEventsService.js');
+    const queued = new Map<string, unknown>();
+    // This fixture keeps its only connection checked out, so use it for the ingest transaction.
+    const ingestPool = {
+      query: client.query.bind(client),
+      connect: async () => ({ query: client.query.bind(client), release: () => {} }),
+    };
+    const result = await new IngestEventsService({
+      pool: ingestPool as never,
+      resolveEventQueue: () => ({ add: async () => { throw new Error('queue unavailable'); } }),
+    }).ingestOne({ projectId, teamId, sourceAdapter: 'api', eventType: 'tool_use',
+      payload: { tool: 'Read', result: 'accepted during outage' }, occurredAt: new Date() });
+    expect(result.enqueueState).toBe('queued_only');
+    expect((await row(result.outbox!.id)).status).toBe('queued');
+    const lane = {
+      add: async (id: string, payload: unknown) => { queued.set(id, payload); },
+      getJob: async (id: string) => queued.get(id), remove: async () => {},
+      observe: () => {}, getLockDurationMs: () => 300_000,
+    };
+    const manager = new ActiveServerGenerationWorkerManager({
+      pool: ingestPool as never,
+      queueManager: { start: () => {}, getQueue: () => lane } as never,
+      provider: {} as never,
+    });
+    manager.start();
+    try {
+      for (let i = 0; i < 50 && queued.size === 0; i++) await Bun.sleep(20);
+      expect(queued.get(result.outbox!.bullmqJobId!)).toEqual(result.outbox!.payload);
+      expect((await row(result.outbox!.id)).attempts).toBe(0);
+    } finally {
+      await manager.close();
+    }
+  });
+
   it('sweeps once when the generation worker starts', async () => {
     const lockDurationMs = 5 * 60 * 1000;
     const id = await processingJob(3 * lockDurationMs + 60_000);

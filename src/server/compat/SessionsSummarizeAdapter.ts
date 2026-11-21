@@ -11,7 +11,7 @@ import { serverUsageGuards } from '../middleware/usage-guards.js';
 import { EndSessionService } from '../services/EndSessionService.js';
 import { resolveServerSession } from './SessionsObservationsAdapter.js';
 import { DEFAULT_PLATFORM_SOURCE, normalizePlatformSource } from '../../shared/platform-source.js';
-import { stripMemoryTags } from '../../utils/tag-stripping.js';
+import { stripTags } from '../../utils/tag-stripping.js';
 
 const summarizeSchema = z.object({
   contentSessionId: z.string().min(1),
@@ -97,7 +97,7 @@ export class SessionsSummarizeAdapter implements RouteHandler {
 
     // Preserve the final answer as summary evidence before queuing the end.
     // Replayed stops reuse this event and never enqueue a separate generation.
-    const lastAssistantMessage = stripMemoryTags(data.last_assistant_message ?? '');
+    const lastAssistantMessage = stripTags(data.last_assistant_message ?? '', { redact: false }).stripped;
     if (lastAssistantMessage.trim()) {
       await new PostgresAgentEventsRepository(this.options.pool).create({
         projectId,

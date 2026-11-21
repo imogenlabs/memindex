@@ -1,5 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach, afterAll, spyOn } from 'bun:test';
 import type { ActiveSession } from '../../src/services/worker-types.js';
+import { mkdtempSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import { paths } from '../../src/shared/paths.js';
+import { removeTree } from '../../src/shared/safe-remove.js';
 import { logger } from '../../src/utils/logger.js';
 import {
   RATE_LIMIT_RECHECK_COOLDOWN_MS,
@@ -10,7 +15,7 @@ import {
 } from '../../src/shared/quota-cooldown.js';
 import { resetDependencyStatusesForTesting } from '../../src/shared/dependency-health.js';
 import { setClaudeFallbackReadinessForTesting } from '../../src/shared/claude-fallback-readiness.js';
-import { renderObserverQuotaCooldownNotice, type ObserverHealthState } from '../../src/shared/observer-health.js';
+import { CLAUDE_LOGIN_UNREADABLE_CODE, readObserverHealth, renderObserverHealthWarning, renderObserverQuotaCooldownNotice, type ObserverHealthState } from '../../src/shared/observer-health.js';
 import {
   getSelectedProvider,
   readQuotaFallbackProvider,
@@ -312,6 +317,49 @@ describe('default Anthropic-plan fallback: generator lifecycle', () => {
     await nextTick();
     expect(primaryStarts).toBe(2);
     expect(claudeStarts).toBe(1);
+  });
+
+  it('explains the unreadable Claude login kept on each session', async () => {
+    const scratch = mkdtempSync(join(tmpdir(), 'memindex-login-notice-'));
+    const dataSpy = spyOn(paths, 'dataDir').mockReturnValue(scratch);
+    try {
+      pinOpenRouterPrimary({ MEMINDEX_PROVIDER: 'claude', MEMINDEX_QUOTA_FALLBACK_PROVIDER: 'off' });
+      const session = makeSession();
+      const reason = 'No Claude Code login (macOS keychain service "Claude Code-credentials", account=finn)';
+      const routes = buildRoutes(session, {
+        openrouter: async () => {},
+        claude: async (s) => {
+          s.unusableClaudeLoginReason = reason;
+          s.abortReason = 'auth:observer_text';
+        },
+      });
+      await routes.ensureGeneratorRunning(session.sessionDbId, 'observation');
+      await session.generatorPromise;
+      const health = readObserverHealth()!;
+      expect(health.lastErrorCode).toBe(CLAUDE_LOGIN_UNREADABLE_CODE);
+      expect(Array.from(health.lastErrorAction ?? '').length).toBeLessThanOrEqual(300);
+      const notice = renderObserverHealthWarning(health);
+      expect(notice).toContain('MemIndex could not read your Claude Code login');
+      expect(notice).toContain('service "Claude Code-credentials", account=finn');
+      expect(notice).toContain('claude auth status');
+      expect(notice).toContain('CLAUDE_SECURESTORAGE_CONFIG_DIR');
+      expect(notice).toContain('`claude setup-token`');
+      expect(notice).toContain('~/.memindex/.env as CLAUDE_CODE_OAUTH_TOKEN');
+      expect(notice).not.toContain('credentials have been refused');
+
+      const second = makeSession();
+      const signedOut = buildRoutes(second, {
+        openrouter: async () => {},
+        claude: async (s) => { s.abortReason = 'auth:observer_text'; },
+      });
+      await signedOut.ensureGeneratorRunning(second.sessionDbId, 'observation');
+      await second.generatorPromise;
+      expect(readObserverHealth()?.lastErrorCode).not.toBe(CLAUDE_LOGIN_UNREADABLE_CODE);
+      expect(renderObserverHealthWarning(readObserverHealth()!)).toContain('credentials have been refused');
+    } finally {
+      dataSpy.mockRestore();
+      removeTree(scratch, tmpdir());
+    }
   });
 
   it('with no Claude login, the primary failure waits as before', async () => {

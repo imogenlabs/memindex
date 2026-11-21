@@ -1,3 +1,4 @@
+import { QUOTA_FALLBACK_OPTIONS, type QuotaFallbackOption } from '../constants/provider-options.js';
 import React, { useState, useCallback, useEffect } from 'react';
 import type { Settings } from '../types';
 import { TerminalPreview } from './TerminalPreview';
@@ -336,8 +337,8 @@ export function ContextSettingsModal({
                   />
                   <ToggleSwitch
                     id="show-savings-amount"
-                    label="Savings"
-                    description="Total tokens saved by reusing context"
+                    label="Estimated savings"
+                    description="Estimated savings assume that reading each note replaces repeating the work recorded for it."
                     checked={formState.MEMINDEX_CONTEXT_SHOW_SAVINGS_AMOUNT === 'true'}
                     onChange={() => toggleBoolean('MEMINDEX_CONTEXT_SHOW_SAVINGS_AMOUNT')}
                   />
@@ -399,7 +400,7 @@ export function ContextSettingsModal({
                 </>
               )}
 
-              {formState.MEMINDEX_PROVIDER === 'codex' && (
+              {(formState.MEMINDEX_PROVIDER === 'codex' || formState.MEMINDEX_QUOTA_FALLBACK_PROVIDER === 'codex') && (
                 <FormField
                   label="Codex Model"
                   tooltip="Optional model available through your Codex subscription; leave empty for the Codex default. Run codex login before starting the worker."
@@ -591,11 +592,16 @@ export function ContextSettingsModal({
                   value={formState.MEMINDEX_QUOTA_FALLBACK_PROVIDER || 'claude'}
                   onChange={(e) => updateSetting('MEMINDEX_QUOTA_FALLBACK_PROVIDER', e.target.value)}
                 >
-                  <option value="claude">{claudeProviderOptionLabel(formState.MEMINDEX_CLAUDE_AUTH_METHOD)}</option>
-                  <option value="off">Off (wait for the provider)</option>
-                  <option value="gemini">Gemini (uses API key)</option>
-                  <option value="openrouter">OpenRouter</option>
-                  <option value="openai-compatible">OpenAI-compatible endpoint</option>
+                  {QUOTA_FALLBACK_OPTIONS.map(provider => (
+                    <option key={provider} value={provider}>{({
+                      claude: claudeProviderOptionLabel(formState.MEMINDEX_CLAUDE_AUTH_METHOD),
+                      off: 'Off (wait for the provider)',
+                      gemini: 'Gemini (uses API key)',
+                      openrouter: 'OpenRouter',
+                      codex: 'Codex (uses your ChatGPT subscription)',
+                      'openai-compatible': 'OpenAI-compatible endpoint',
+                    } satisfies Record<QuotaFallbackOption, string>)[provider]}</option>
+                  ))}
                 </select>
               </FormField>
 

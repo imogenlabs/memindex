@@ -1,7 +1,9 @@
 import { logger } from '../utils/logger.js';
 import { normalizePlatformSource } from './platform-source.js';
 
-export const PROVIDER_NAMES = ['claude', 'gemini', 'openrouter', 'codex', 'openai-compatible'] as const;
+import { SELECTABLE_PROVIDERS } from '../ui/provider-options.js';
+
+export const PROVIDER_NAMES = SELECTABLE_PROVIDERS;
 export type ProviderName = typeof PROVIDER_NAMES[number];
 
 interface SettingsLike {
