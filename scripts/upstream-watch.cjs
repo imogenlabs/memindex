@@ -11,7 +11,7 @@ const { execFileSync } = require('node:child_process');
 
 const UPSTREAM_URL = 'https://github.com/thedotmack/claude-mem';
 const STATE_MARKER = '<!-- upstream-watch-state -->';
-const INITIAL_REF = 'v13.37.0';
+const HANDLED_FILE = path.join(__dirname, 'upstream-watch-handled.txt');
 const normalize = text => text.replace(/CLAUDE_MEM_/g, 'MEMINDEX_').replace(/claude-mem/g, 'memindex');
 const cell = text => String(text).replace(/&/g, '&amp;').replace(/\|/g, '&#124;').replace(/[\r\n]/g, ' ').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/@/g, '&#64;');
 
@@ -27,6 +27,21 @@ function resolve(repo, ref) {
 function write(out, file, value) {
   fs.mkdirSync(out, { recursive: true });
   fs.writeFileSync(path.join(out, file), typeof value === 'string' ? value : JSON.stringify(value, null, 2) + '\n');
+}
+function handledLedger(file = HANDLED_FILE) {
+  let baseline;
+  const entries = [];
+  for (const line of fs.readFileSync(file, 'utf8').split('\n').map(line => line.trim())) {
+    if (!line || line.startsWith('#')) continue;
+    const match = line.match(/^(handled through )?([0-9a-f]{7,64})\s+(.+)$/);
+    if (!match) throw new Error('Malformed handled ledger entry; expected a hash and disposition');
+    if (match[1]) {
+      if (baseline) throw new Error('Handled ledger must have only one baseline');
+      baseline = match[2];
+    } else entries.push({ commit: match[2], reason: match[3] });
+  }
+  if (!baseline) throw new Error('Handled ledger needs a handled through baseline');
+  return { baseline, entries };
 }
 function securityChangelog(diff) {
   let file = '', securitySection = false;
@@ -73,7 +88,8 @@ function scan(options) {
   const { upstream, target, out } = options;
   if (!upstream || !target || !out) throw new Error('scan requires --upstream, --target and --out');
   const state = options.state ? JSON.parse(fs.readFileSync(options.state, 'utf8')) : null;
-  const baseline = options.from || state?.lastChecked;
+  const ledger = handledLedger(options.handled);
+  const baseline = options.from || state?.lastChecked || ledger.baseline;
   const from = resolve(upstream, baseline);
   const to = resolve(upstream, options.to || 'HEAD');
   git(upstream, 'merge-base', '--is-ancestor', from, to); // Reject history loss or a reversed window.
@@ -82,6 +98,9 @@ function scan(options) {
   if (paths.some(file => file.startsWith('-') || file.startsWith('/') || file.includes('..'))) throw new Error('Paths must be repository-relative prefixes');
   // Path-limited rev-list simplifies away branch changes discarded by a merge.
   const commits = git(upstream, 'rev-list', '--reverse', '--topo-order', `${from}..${to}`).trim().split('\n').filter(Boolean);
+  const handledThrough = resolve(upstream, ledger.baseline);
+  const handledHistory = new Set(git(upstream, 'rev-list', handledThrough).trim().split('\n'));
+  const handled = new Map(ledger.entries.map(entry => [resolve(upstream, entry.commit), entry.reason]));
   const targetFiles = new Set(git(target, 'ls-tree', '-r', '--name-only', targetSha).trim().split('\n'));
   const rows = commits.map(commit => {
     const message = git(upstream, 'show', '-s', '--format=%B', commit).trim();
@@ -115,12 +134,13 @@ function scan(options) {
     // Never dismiss missing runtime counterparts based on their spelling alone.
     const runtime = changed.some(file => !/^(docs|tests|fixtures)\//.test(file) && !/^[^/]+\.(md|mdx|rst|txt)$/i.test(file));
     const kind = kindOf(message, diff);
-    const status = kind === 'other' ? 'does not apply' : exact ? 'already present' : counterpart || runtime ? 'applies' : 'does not apply';
+    const disposition = handled.get(commit) || (handledHistory.has(commit) ? `reviewed history through ${handledThrough}` : '');
+    const status = disposition ? 'handled' : kind === 'other' ? 'does not apply' : exact ? 'already present' : counterpart || runtime ? 'applies' : 'does not apply';
     return { commit, title: message.split('\n')[0], kind, status,
-      reason: kind === 'other' ? 'maintenance commit; report only' : exact ? 'all translated changed files match main' : status === 'applies' ? 'matching subsystem or uncertain runtime change; review required' : 'no matching non-runtime paths on main',
+      reason: disposition ? `handled ledger: ${disposition}` : kind === 'other' ? 'maintenance commit; report only' : exact ? 'all translated changed files match main' : status === 'applies' ? 'matching subsystem or uncertain runtime change; review required' : 'no matching non-runtime paths on main',
       paths: changed.map(normalize), area: areaOf(changed.map(normalize)) };
   }).filter(Boolean);
-  const report = { version: 1, baseline, from, to, target: targetSha, paths, rows };
+  const report = { version: 1, baseline, handledThrough, from, to, target: targetSha, paths, rows };
   write(out, 'report.json', report);
   write(out, 'report.md', markdown(report));
   write(out, 'next-state.json', { lastChecked: to, target: targetSha });
@@ -177,11 +197,12 @@ async function labels(request) {
     catch (error) { if (error.status !== 422) throw error; }
   }
 }
-async function loadState({ out, request }) {
+async function loadState({ out, request, handled }) {
+  const ledger = handledLedger(handled);
   await labels(request);
   let issues = await listIssues(request);
   if (!issues.some(issue => issue.body?.includes(STATE_MARKER))) {
-    const issue = await request('POST', '/issues', { title: 'Upstream watch checkpoint', body: stateBody({ lastChecked: INITIAL_REF }), labels: ['upstream-watch'] });
+    const issue = await request('POST', '/issues', { title: 'Upstream watch checkpoint', body: stateBody({ lastChecked: ledger.baseline }), labels: ['upstream-watch'] });
     issues.push(issue);
   }
   const { state } = checkpoint(issues);
@@ -268,7 +289,7 @@ async function main(argv) {
       return 0;
     }
     const request = apiRequest(options.repo, process.env.GH_TOKEN, process.env.GITHUB_API_URL);
-    if (command === 'state') await loadState({ out, request });
+    if (command === 'state') await loadState({ out, request, handled: options.handled });
     else if (command === 'publish') await publish({ out, request, notify: process.env.WATCH_NOTIFY, runUrl: process.env.WATCH_RUN_URL });
     else if (command === 'failure') await failure({ request, message: 'See the workflow logs and retained report artifacts.', runUrl: process.env.WATCH_RUN_URL });
     else throw new Error('Use scan, state, publish, failure or url');

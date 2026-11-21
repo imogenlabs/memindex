@@ -67,7 +67,7 @@ jobs:
           set -uo pipefail
           args=(--upstream "$WATCH_WORK/upstream.git" --target "$GITHUB_WORKSPACE" --target-ref origin/main --out "$WATCH_WORK/report")
           if [ -n "$WATCH_FROM" ] || [ -n "$WATCH_PATHS" ]; then
-            args+=(--from "${WATCH_FROM:-v13.37.0}")
+            if [ -n "$WATCH_FROM" ]; then args+=(--from "$WATCH_FROM"); fi
             if [ -n "$WATCH_PATHS" ]; then args+=(--paths "$WATCH_PATHS"); fi
           else
             args+=(--state "$WATCH_WORK/report/state.json")

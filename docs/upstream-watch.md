@@ -43,6 +43,7 @@ count as security fixes or apply. Untyped changes are otherwise treated as fixes
 | Result | Meaning |
 |---|---|
 | applies | A matching subsystem exists, or a runtime change remains uncertain. Review and port it if needed. |
+| handled | The upstream commit is in the handled ledger or is an ancestor of its inclusive baseline. No issue is opened for it. |
 | already present | Every complete changed file, after name translation, equals the compared source and Git file mode. Deletions remain open for review because a missing path could have moved. |
 | does not apply | No matching path or directory exists, and the commit changes no runtime paths. |
 
@@ -72,10 +73,26 @@ the run summary.
 
 ## Checkpoints and failures
 
-A dedicated GitHub issue stores the last checked upstream commit. The first
-scheduled run starts at `v13.37.0`. Later runs check every commit after the
+A dedicated GitHub issue stores the last checked upstream commit. A new
+checkpoint starts at the baseline in `scripts/upstream-watch-handled.txt`.
+Later runs check every commit after the
 checkpoint through the fetched upstream head, including commits that are only
 listed as features.
+
+The ledger's single `handled through <hash> <disposition>` entry covers that
+commit and all its ancestors. The seeded baseline is `99f8bed82`, the history
+sorted by hand on 17 Nov and during the server-fix work. Later entries record
+upstream commits ported under different hashes or otherwise resolved. They
+override the file comparison, including in explicit replays of older history.
+Malformed or unknown entries fail the scan rather than ignoring the ledger.
+Add an individually handled commit in one line, then commit the ledger change:
+
+```sh
+printf '%s\n' '<upstream-hash> ported in <local-hash>, or another short disposition' >> scripts/upstream-watch-handled.txt
+```
+
+`scan` and `state` accept `--handled <file>` for isolated fixtures. Without
+`--from` or a saved state, `scan` also starts at the ledger baseline.
 
 The publisher updates the checkpoint only after every applicable finding has
 been delivered. Commit markers make issue updates safe to retry after partial
@@ -126,7 +143,7 @@ unreadable source must also return a clear failure instead of an empty success.
 
 For a manual workflow replay, provide `from`, `paths`, or both. These runs
 retain reports without publishing findings or advancing the daily checkpoint.
-If only `paths` is supplied, the baseline is `v13.37.0`. A manual run with both
+If only `paths` is supplied, the baseline is the ledger. A manual run with both
 inputs empty performs the normal daily scan and publication.
 
 ## Jira

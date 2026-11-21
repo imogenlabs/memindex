@@ -31,11 +31,13 @@ function fixture() {
   commit(target, 'src/server/auth.ts', 'const safe = false;\n', 'Initial');
   commit(target, 'src/storage/postgres/pool.ts', 'const retry = true;\n', 'Existing fix');
   git(target, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
-  return { root, upstream, target, from, out: join(root, 'out') };
+  const handled = join(root, 'handled.txt');
+  writeFileSync(handled, `handled through ${from} fixture baseline\n`);
+  return { root, upstream, target, from, handled, out: join(root, 'out') };
 }
 function run(f: ReturnType<typeof fixture>, extra: string[] = []) {
   return spawnSync('node', [script, 'scan', '--upstream', f.upstream, '--target', f.target,
-    '--from', f.from, '--out', f.out, ...extra], { encoding: 'utf8' });
+    '--from', f.from, '--handled', f.handled, '--out', f.out, ...extra], { encoding: 'utf8' });
 }
 function report(f: ReturnType<typeof fixture>) {
   return JSON.parse(readFileSync(join(f.out, 'report.json'), 'utf8'));
@@ -43,6 +45,40 @@ function report(f: ReturnType<typeof fixture>) {
 afterEach(() => { for (const root of roots.splice(0)) removeTree(root, tmpdir()); });
 
 describe('upstream watch scan', () => {
+  it('treats the baseline ancestry and individual dispositions as handled despite different source', () => {
+    const f = fixture();
+    const baseline = commit(f.upstream, 'src/server/auth.ts', 'baseline\n', 'fix: earlier input guard');
+    const ported = commit(f.upstream, 'src/server/auth.ts', 'ported\n', 'fix(auth): reject bad credentials');
+    const fresh = commit(f.upstream, 'src/server/auth.ts', 'fresh\n', 'fix: retain new input');
+    writeFileSync(f.handled, `# Hand-reviewed history\nhandled through ${baseline} reviewed history\n${ported.slice(0, 9)} ported by hand in another commit\n`);
+    expect(run(f).status).toBe(0);
+    expect(report(f).rows.map((row: any) => [row.commit, row.status])).toEqual([
+      [baseline, 'handled'], [ported, 'handled'], [fresh, 'applies'],
+    ]);
+    expect(report(f).rows[1].reason).toContain('ported by hand');
+    const result = spawnSync('node', [script, 'scan', '--upstream', f.upstream, '--target', f.target,
+      '--handled', f.handled, '--out', f.out], { encoding: 'utf8' });
+    expect(result.status).toBe(0);
+    expect(report(f).from).toBe(baseline);
+    expect(report(f).rows.map((row: any) => row.commit)).toEqual([ported, fresh]);
+  });
+
+  it('fails closed for malformed or unresolvable ledger entries', () => {
+    const f = fixture();
+    for (const text of ['not a ledger entry\n', `handled through ${f.from} baseline\n${'f'.repeat(40)} handled elsewhere\n`]) {
+      writeFileSync(f.handled, text);
+      expect(run(f).status).toBe(1);
+      expect(existsSync(join(f.out, 'next-state.json'))).toBe(false);
+    }
+  });
+
+  it('seeds only one reviewed-history baseline in the checked-in ledger', () => {
+    const lines = readFileSync(join(import.meta.dir, '../../scripts/upstream-watch-handled.txt'), 'utf8')
+      .split('\n').filter(line => line.trim() && !line.startsWith('#'));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatch(/^handled through 99f8bed8256050b79933abf7a5e64590bb3cce2f\s+\S/);
+  });
+
   it('uses word-level title evidence or a new security changelog entry, never arbitrary diff text', () => {
     const { kindOf } = require('../../scripts/upstream-watch.cjs');
     const code = 'diff --git a/src/card.ts b/src/card.ts\n+++ b/src/card.ts\n@@ -1 +1 @@\n const security = true;\n+const symlink = true;';
@@ -201,6 +237,20 @@ describe('upstream watch scan', () => {
 });
 
 describe('upstream watch delivery', () => {
+  it('initializes a new checkpoint from the ledger baseline', async () => {
+    const f = fixture();
+    const issues: any[] = [];
+    const request = async (method: string, route: string, body?: any) => {
+      if (route === '/labels') return {};
+      if (method === 'GET') return issues;
+      const issue = { ...body, number: issues.length + 1 }; issues.push(issue); return issue;
+    };
+    const { loadState } = require('../../scripts/upstream-watch.cjs');
+    expect((await loadState({ out: f.out, request, handled: f.handled })).lastChecked).toBe(f.from);
+    expect(issues).toHaveLength(1);
+    expect(issues[0].body).toContain(f.from);
+  });
+
   it('delivers once, excludes features, opens High security issues, and checkpoints only after delivery', async () => {
     const f = fixture();
     commit(f.upstream, 'src/server/auth.ts', 'const safe = true;\n', 'fix(security): prevent key leakage');
