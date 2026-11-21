@@ -1159,7 +1159,7 @@ The exit code is 0.
 
 **Security:** The backup holds a full copy of your observations.
 
-**CAUTION:** A real run deletes data. Run `--dry-run` first. To restore, copy the backup file over `memindex.db`.
+**CAUTION:** A real run deletes data. Run `--dry-run` first. To restore, stop the worker and run `npx memindex snapshot restore <backup-file>`, then start it again. With cloud sync configured, startup recovers uploaded notes before accepting new writes; keep the original sync settings and cloud access available.
 
 **Example:** `npx memindex cleanup --dry-run`
 

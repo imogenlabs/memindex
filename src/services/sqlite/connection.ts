@@ -8,6 +8,28 @@ export const LATEST_SCHEMA_VERSION = 72;
 
 export const SCHEMA_UPDATE_COMMAND = 'npx memindex@latest update';
 
+/** A restored database cannot accept writes until its cloud history is recovered. */
+export function snapshotSyncRecoveryDevice(db: Database): string | null {
+  const table = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'snapshot_sync_recovery'");
+  try {
+    if (!table.get()) return null;
+  } finally {
+    table.finalize();
+  }
+  const state = db.prepare('SELECT device_id FROM snapshot_sync_recovery WHERE id = 1');
+  try {
+    return (state.get() as { device_id: string } | null)?.device_id ?? null;
+  } finally {
+    state.finalize();
+  }
+}
+
+export function assertSnapshotSyncRecoveryComplete(db: Database): void {
+  if (snapshotSyncRecoveryDevice(db) !== null) {
+    throw new Error('Snapshot cloud recovery is pending. Start MemIndex to recover cloud notes before writing new memories.');
+  }
+}
+
 /**
  * What the writer stamp says while the older migrations run. The stamp moves up to
  * LATEST_SCHEMA_VERSION only inside the transaction that applies the final numbered migration, so a
@@ -174,7 +196,10 @@ export function openConfiguredSqliteDatabase(
   pragmas?: SqlitePragmaOptions,
 ): Database {
   const db = new Database(dbPath, options);
-  return initializeOwnedDatabase(db, () => applySqliteConnectionPragmas(db, pragmas));
+  return initializeOwnedDatabase(db, () => {
+    assertSnapshotSyncRecoveryComplete(db);
+    applySqliteConnectionPragmas(db, pragmas);
+  });
 }
 
 export function openGuardedSqliteDatabase(dbPath: string): Database {

@@ -58,7 +58,8 @@ not treated as a cloud migration corpus.
   never hang the worker.
 - **Retrying:** a failed upload leaves rows `NULL` and retries on the next
   write plus a capped exponential backoff (30&nbsp;s → 10&nbsp;min). The write
-  path is never blocked — sync failures cost nothing but delay.
+  path stays available during normal operation. After a snapshot restore,
+  startup finishes recovery before accepting new notes, as described below.
 - **Idempotent:** the hub dedupes on origin identity, so a retried push can
   never create duplicates.
 
@@ -80,6 +81,28 @@ starts from zero) catches up the same way an active one stays current:
   carry their origin device, index into full-text and vector search through
   the same paths native writes use, and are stamped so they can never be
   echoed back up.
+
+## Restoring a snapshot
+
+Stop MemIndex, then run `npx memindex snapshot restore latest` or
+`npx memindex snapshot restore <file>`. Start it again with
+`npx memindex start`. Use the restore command for a database backup too,
+so recovery can protect your next notes.
+
+With cloud sync configured, startup brings back notes this device uploaded
+after the snapshot and applies later edits and deletions before accepting
+new notes. Existing notes keep their ownership, and new notes get identities
+that have never been published. Restoring a snapshot does not roll back your
+cloud history or your other devices.
+
+Keep this device's original sync settings and account credentials. If the
+cloud is unavailable or credentials are missing, startup reports the problem
+and leaves new writes paused. Restore cloud access and start MemIndex again;
+recovery resumes safely, even if an earlier attempt was interrupted.
+
+Notes that never reached the cloud and are missing from the snapshot cannot
+be recovered by sync. The restore command keeps the previous database as
+`memindex.db.before-restore-<timestamp>` so you can recover those notes from it.
 
 ## Live updates (optional)
 

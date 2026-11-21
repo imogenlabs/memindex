@@ -63,7 +63,7 @@ import { isSubagentEvent } from '../../shared/subagent-predicate.js';
 import { findRecentDuplicateUserPrompt as findRecentDuplicateUserPromptRecord } from './prompts/get.js';
 import { normalizeStoredPromptText, MEDIA_PROMPT_PLACEHOLDER } from './prompt-storage.js';
 import { stripMemoryTags } from '../../utils/tag-stripping.js';
-import { applySqliteConnectionPragmas, assertSchemaWriterCompatible, BASE_SCHEMA_VERSION, claimSchemaWriterAtBaseline, LATEST_SCHEMA_VERSION, readSchemaWriterStamp } from './connection.js';
+import { applySqliteConnectionPragmas, assertSchemaWriterCompatible, assertSnapshotSyncRecoveryComplete, BASE_SCHEMA_VERSION, claimSchemaWriterAtBaseline, LATEST_SCHEMA_VERSION, readSchemaWriterStamp } from './connection.js';
 import { streamRows } from './stream-rows.js';
 import { OBSERVATIONS_FTS_TRIGGERS_SQL, SESSION_SUMMARIES_FTS_TRIGGERS_SQL } from './SessionSearch.js';
 import {
@@ -146,6 +146,8 @@ export interface SessionStoreOptions {
    * the flag.
    */
   syncOpsEnabled?: boolean;
+  /** Worker bootstrap only: reconcile a restored snapshot before exposing this store. */
+  allowSnapshotRecovery?: boolean;
 }
 
 interface SdkSessionDetailRow {
@@ -214,6 +216,15 @@ export class SessionStore {
         ensurePrivateDir(DATA_DIR);
       }
       this.db = new Database(dbPathOrDb);
+    }
+
+    if (!options.allowSnapshotRecovery) {
+      try {
+        assertSnapshotSyncRecoveryComplete(this.db);
+      } catch (error) {
+        if (!(dbPathOrDb instanceof Database)) this.db.close();
+        throw error;
+      }
     }
 
     assertSchemaWriterCompatible(this.db, LATEST_SCHEMA_VERSION);

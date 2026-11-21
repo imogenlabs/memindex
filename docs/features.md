@@ -689,6 +689,8 @@ The worker saves a consistent database snapshot every 24 hours and keeps the new
 
 Run `npx memindex snapshot` to save one now, or `npx memindex snapshot list` to see the saved files. To restore, stop the worker with `npx memindex stop`, then run `npx memindex snapshot restore latest` or `npx memindex snapshot restore <file>`. Restore refuses while the worker runs and waits up to 15 seconds for its database to finish closing. It checks the snapshot and keeps the replaced database as `memindex.db.before-restore-<timestamp>` so you can recover it. Restore clears cached context and resets semantic search; startup rebuilds the search index from the restored memories. If the search service is unavailable, the reset remains pending until it can complete.
 
+With cloud sync configured, run `npx memindex start` after restoring. Before accepting new notes, startup recovers cloud history, including notes this device uploaded after the snapshot, later edits, and deletions. Existing notes keep their ownership, and new notes cannot reuse their published identities. Restore does not roll back the cloud or other devices. Keep this device's original sync settings and account credentials. If cloud access fails or the credentials are missing, startup reports the problem and leaves new writes paused; restore cloud access and start MemIndex again to resume recovery. Notes that were never uploaded and are absent from the snapshot remain only in the preserved previous database.
+
 Set `MEMINDEX_SNAPSHOT_ENABLED` to `false` to turn off automatic snapshots. `MEMINDEX_SNAPSHOT_INTERVAL_HOURS` sets the interval (default `24`), and `MEMINDEX_SNAPSHOT_KEEP` sets how many snapshots to keep (default `7`). Snapshots contain the local SQLite database only. Keep a separate backup of settings, credentials and other files using section 10.6, and copy backups to another device to protect against disk loss.
 
 ## 10. Procedures
@@ -790,10 +792,10 @@ Preconditions:
 - The worker is stopped.
 
 1. Run `npx memindex stop`. The port is free.
-2. Rename the current `memindex.db`, `memindex.db-wal` and `memindex.db-shm` to keep them.
-3. Copy the backup files into the data folder. Keep the file names.
-4. Delete `vectors.db` and `vector-sync-state.json` (or the folder `chroma/` in the `chroma-mcp` modes) if you want the vector store rebuilt from the database.
-5. Run `npx memindex start`. The worker starts.
+2. Restore the backed-up settings and other files from section 10.6, keeping this device's original cloud sync identity and account credentials.
+3. Run `npx memindex snapshot restore <backup-folder>/memindex.db`. Keep any backed-up WAL and SHM files beside that source database. The command preserves the current database and resets cached context and semantic search.
+4. Run `npx memindex start`. With cloud sync configured, startup recovers uploaded notes and later edits before accepting new notes (section 9.3). Cloud access is required for that recovery.
+5. Wait for recovery and startup to finish. If startup reports a cloud error, restore access and run `npx memindex start` again.
 6. Run `npx memindex doctor`. The worker check MUST show ok.
 
 Postconditions:

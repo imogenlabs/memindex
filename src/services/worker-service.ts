@@ -800,9 +800,6 @@ export class WorkerService implements WorkerRef {
         logger.warn('SYSTEM', 'tree-sitter CLI provisioning failed: smart_search, smart_outline and smart_unfold cannot parse, and the File Read Gate stays off, until the next worker start retries (or npx memindex repair)', { pluginRoot }, error instanceof Error ? error : new Error(String(error)));
       });
 
-      logger.info('WORKER', 'Checking for one-time CWD remap...');
-      await runOneTimeCwdRemap();
-
       const chromaEnabled = settings.MEMINDEX_CHROMA_ENABLED !== 'false';
       if (chromaEnabled) {
         this.chromaMcpManager = ChromaMcpManager.getInstance();
@@ -816,6 +813,8 @@ export class WorkerService implements WorkerRef {
       logger.info('WORKER', 'Initializing database manager...');
       await this.dbManager.initialize({ shouldStop: () => this.isShuttingDown });
       if (this.isShuttingDown) return;
+      logger.info('WORKER', 'Checking for one-time CWD remap...');
+      await runOneTimeCwdRemap();
       this.initPhaseTracker.setInitPhase('db_ready');
 
       if (!this.isShuttingDown) {
