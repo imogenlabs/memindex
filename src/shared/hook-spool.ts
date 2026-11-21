@@ -1,8 +1,9 @@
-import { mkdir, readdir, readFile, rename, unlink } from 'fs/promises';
+import { readdir, readFile, rename, unlink } from 'fs/promises';
 import { createHash } from 'crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync } from 'fs';
+import { existsSync, readdirSync, readFileSync, renameSync, unlinkSync } from 'fs';
 import { dirname, join, resolve } from 'path';
-import { WINDOWS_RENAME_RETRY_CODES, writeJsonFileAtomic } from './atomic-json.js';
+import { WINDOWS_RENAME_RETRY_CODES } from './atomic-json.js';
+import { ensurePrivateSpoolDirectory, preparePrivateSpool, sanitizeSpoolValue, writePrivateSpoolJson } from './spool-privacy.js';
 import { resolveDataDir } from './paths.js';
 import { normalizePlatformSource } from './platform-source.js';
 import { logger } from '../utils/logger.js';
@@ -215,7 +216,9 @@ export function retainOldestEntries(files: HookSpoolFile[], maxEntries: number):
 }
 
 export class HookSpool {
-  constructor(readonly directory: string = resolveHookSpoolDirectory()) {}
+  constructor(readonly directory: string = resolveHookSpoolDirectory()) {
+    preparePrivateSpool(directory);
+  }
 
   get corruptDirectory(): string {
     return join(this.directory, CORRUPT_DIRNAME);
@@ -230,7 +233,7 @@ export class HookSpool {
     payload: HookSpoolPayloadByKind[K],
     requestedAtEpochMs?: number,
   ): string {
-    const normalizedPayload = { ...payload, platformSource: normalizePlatformSource(payload.platformSource) };
+    const normalizedPayload = sanitizeSpoolValue({ ...payload, platformSource: normalizePlatformSource(payload.platformSource) });
     let entryPath = join(this.directory, `${kind}-${hookSpoolKeyFor(kind, normalizedPayload)}.json`);
     const toolUseId = (normalizedPayload as { toolUseId?: unknown }).toolUseId;
     if (typeof toolUseId === 'string' && FILENAME_SAFE_TOOL_USE_ID.test(toolUseId)) {
@@ -246,7 +249,7 @@ export class HookSpool {
       }
     }
     const enqueuedAtEpochMs = this.existingEnqueuedAt(entryPath) ?? requestedAtEpochMs ?? monotonicNowEpochMs();
-    writeJsonFileAtomic(entryPath, { kind, payload: normalizedPayload, enqueuedAtEpochMs }, { mode: 0o600 });
+    writePrivateSpoolJson(entryPath, { kind, payload: normalizedPayload, enqueuedAtEpochMs });
     return entryPath;
   }
 
@@ -377,7 +380,7 @@ export class HookSpool {
       expiredDirectory: this.expiredDirectory,
     };
     try {
-      await mkdir(this.expiredDirectory, { recursive: true });
+      ensurePrivateSpoolDirectory(this.expiredDirectory);
       await rename(file.path, join(this.expiredDirectory, file.filename));
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return true;
@@ -404,7 +407,7 @@ export class HookSpool {
   private quarantineSync(filename: string, reason: string): boolean {
     const source = join(this.directory, filename);
     try {
-      mkdirSync(this.corruptDirectory, { recursive: true });
+      ensurePrivateSpoolDirectory(this.corruptDirectory);
       renameSync(source, join(this.corruptDirectory, filename));
       reportedTransientQuarantineFailures.delete(source);
       logger.error('HOOK', 'Quarantined corrupt hook spool entry', {
@@ -439,7 +442,7 @@ export class HookSpool {
   private async quarantine(filename: string, reason: string): Promise<boolean> {
     const source = join(this.directory, filename);
     try {
-      await mkdir(this.corruptDirectory, { recursive: true });
+      ensurePrivateSpoolDirectory(this.corruptDirectory);
       await rename(source, join(this.corruptDirectory, filename));
       reportedTransientQuarantineFailures.delete(source);
       logger.error('HOOK', 'Quarantined corrupt hook spool entry', {
@@ -593,12 +596,13 @@ export function migrateLegacySessionEndReplay(
   for (const filename of readdirSync(legacyDirectory)) {
     if (!filename.endsWith('.json') || filename.startsWith('.')) continue;
     const legacyPath = join(legacyDirectory, filename);
+    let raw: string | undefined;
     let entry: { contentSessionId?: unknown; platformSource?: unknown; requestedAtEpoch?: unknown } | null = null;
     try {
-      entry = JSON.parse(readFileSync(legacyPath, 'utf-8'));
+      raw = readFileSync(legacyPath, 'utf-8');
+      entry = JSON.parse(raw);
     } catch (error) {
-      logger.error('HOOK', 'Legacy SessionEnd replay entry is unreadable', { file: legacyPath },
-        error instanceof Error ? error : new Error(String(error)));
+      logger.error('HOOK', 'Legacy SessionEnd replay entry is unreadable', { file: legacyPath });
     }
     if (entry && isNonEmptyString(entry.contentSessionId)) {
       spool.enqueue('session_end', {
@@ -609,8 +613,10 @@ export function migrateLegacySessionEndReplay(
       migrated++;
       continue;
     }
-    mkdirSync(spool.corruptDirectory, { recursive: true });
-    renameSync(legacyPath, join(spool.corruptDirectory, `legacy-session-end-${filename}`));
+    ensurePrivateSpoolDirectory(spool.corruptDirectory);
+    // Malformed legacy data must pass the same disk boundary as new captures.
+    writePrivateSpoolJson(join(spool.corruptDirectory, `legacy-session-end-${filename}`), entry ?? raw ?? 'Unreadable capture removed');
+    unlinkSync(legacyPath);
     logger.error('HOOK', 'Quarantined malformed legacy SessionEnd replay entry', {
       file: filename,
       corruptDirectory: spool.corruptDirectory,

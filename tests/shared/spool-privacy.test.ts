@@ -1,10 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'fs';
+import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmdirSync, statSync, unlinkSync, writeFileSync } from 'fs';
+import * as fs from 'fs';
 import { tmpdir } from 'os';
 import { basename, join } from 'path';
-import { HookSpool, HOOK_SPOOL_RETRY_WINDOW_MS } from '../../src/shared/hook-spool.js';
+import { HookSpool, HOOK_SPOOL_RETRY_WINDOW_MS, migrateLegacySessionEndReplay } from '../../src/shared/hook-spool.js';
 import { removeTree } from '../../src/shared/safe-remove.js';
-import { consumeServerOutageNotice, countHeldForServer, drainServerOutbox, holdForServer, serverOutboxFor } from '../../src/services/hooks/server-outbox.js';
+import { consumeServerOutageNotice, drainServerOutbox, holdForServer, serverOutboxFor } from '../../src/services/hooks/server-outbox.js';
 import { ServerClient, ServerClientError } from '../../src/services/hooks/server-client.js';
 import { _resetRedactionConfigCache } from '../../src/utils/redaction.js';
 
@@ -55,6 +56,228 @@ function assertPrivateTree(directory: string): void {
 const client = () => new ServerClient({ serverBaseUrl: 'http://127.0.0.1:1', apiKey: 'fixture' });
 
 describe('disk capture privacy', () => {
+  it('writes only cleaned data to owner-only temporary files before the atomic rename', () => {
+    const snapshots: Array<{ text: string; mode: number; directoryMode: number }> = [];
+    const originalRename = fs.renameSync;
+    const rename = spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+      if (String(from).endsWith('.tmp')) snapshots.push({
+        text: readFileSync(from, 'utf8'),
+        mode: statSync(from).mode & 0o777,
+        directoryMode: statSync(join(String(from), '..')).mode & 0o777,
+      });
+      originalRename(from, to);
+    });
+    try {
+      new HookSpool(join(root, 'spool')).enqueue('observation', observation());
+      const directory = join(root, 'outbox');
+      holdForServer(event(), directory);
+      consumeServerOutageNotice('session', directory);
+    } finally { rename.mockRestore(); }
+    expect(snapshots.filter(item => item.text.includes('echo visible'))).toHaveLength(2);
+    for (const item of snapshots) {
+      for (const secret of [PRIVATE, KEY, PASSWORD]) expect(item.text).not.toContain(secret);
+      if (process.platform !== 'win32') {
+        expect(item.mode).toBe(0o600);
+        expect(item.directoryMode).toBe(0o700);
+      }
+    }
+  });
+
+  it('finishes legacy cleanup before a competing process can replay or write captures', async () => {
+    const directory = join(root, 'spool');
+    mkdirSync(directory);
+    const pending = join(directory, 'observation-call.json');
+    writeFileSync(pending, JSON.stringify({ kind: 'observation', payload: observation(), enqueuedAtEpochMs: Date.now() }));
+    const paused = join(root, 'paused');
+    const release = join(root, 'release');
+    const started = join(root, 'started');
+    const finished = join(root, 'finished');
+    const moduleUrl = new URL('../../src/shared/hook-spool.ts', import.meta.url).href;
+    const first = Bun.spawn([process.execPath, '--eval', `
+      import * as fs from 'fs';
+      import { spyOn } from 'bun:test';
+      const { HookSpool } = await import(${JSON.stringify(moduleUrl)});
+      const original = fs.readFileSync;
+      let paused = false;
+      spyOn(fs, 'readFileSync').mockImplementation((path, ...args) => {
+        const text = original(path, ...args);
+        if (!paused && String(path) === ${JSON.stringify(pending)}) {
+          paused = true;
+          fs.writeFileSync(${JSON.stringify(paused)}, 'ready');
+          while (!fs.existsSync(${JSON.stringify(release)})) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+        }
+        return text;
+      });
+      new HookSpool(${JSON.stringify(directory)});
+    `], { stdout: 'pipe', stderr: 'pipe', env: process.env, timeout: 10000 });
+    const waitFor = async (path: string): Promise<void> => {
+      const deadline = Date.now() + 5000;
+      while (!existsSync(path) && Date.now() < deadline) await Bun.sleep(10);
+      expect(existsSync(path)).toBe(true);
+    };
+    let second: ReturnType<typeof Bun.spawn> | undefined;
+    try {
+      await waitFor(paused);
+      second = Bun.spawn([process.execPath, '--eval', `
+        import * as fs from 'fs';
+        const { HookSpool } = await import(${JSON.stringify(moduleUrl)});
+        fs.writeFileSync(${JSON.stringify(started)}, 'ready');
+        const spool = new HookSpool(${JSON.stringify(directory)});
+        spool.enqueue('observation', ${JSON.stringify(observation())});
+        await spool.drain(() => true);
+        fs.writeFileSync(${JSON.stringify(finished)}, 'done');
+      `], { stdout: 'pipe', stderr: 'pipe', env: process.env, timeout: 10000 });
+      await waitFor(started);
+      await Bun.sleep(100);
+      expect(existsSync(finished)).toBe(false);
+    } finally {
+      writeFileSync(release, 'continue');
+      expect(await first.exited).toBe(0);
+      if (second) expect(await second.exited).toBe(0);
+    }
+    expect(existsSync(finished)).toBe(true);
+    expect(readdirSync(directory).filter(name => name.endsWith('.json'))).toEqual([]);
+    assertPrivateTree(directory);
+  });
+
+  it("does not let a stale reclaimer remove a new process's cleanup lock", async () => {
+    const dead = Bun.spawn([process.execPath, '--eval', ''], { stdout: 'ignore', stderr: 'pipe' });
+    expect(await dead.exited).toBe(0);
+    const directory = join(root, 'spool');
+    const lock = `${directory}.privacy-lock`;
+    const oldOwner = join(lock, `owner-${dead.pid}-${'a'.repeat(12)}`);
+    mkdirSync(lock, { mode: 0o700 });
+    writeFileSync(oldOwner, '', { mode: 0o600 });
+    mkdirSync(directory);
+    const pending = join(directory, 'observation-call.json');
+    writeFileSync(pending, JSON.stringify({ kind: 'observation', payload: observation(), enqueuedAtEpochMs: 123 }));
+    const moduleUrl = new URL('../../src/shared/hook-spool.ts', import.meta.url).href;
+    const spawnCleaner = (name: string, method: string, target: string) => Bun.spawn([process.execPath, '--eval', `
+      import * as fs from 'fs';
+      import { spyOn } from 'bun:test';
+      const { HookSpool } = await import(${JSON.stringify(moduleUrl)});
+      const method = ${JSON.stringify(method)};
+      const original = fs[method];
+      let paused = false;
+      spyOn(fs, method).mockImplementation((...args) => {
+        const result = method === 'readFileSync' ? original(...args) : undefined;
+        if (!paused && String(args[0]) === ${JSON.stringify(target)}) {
+          paused = true;
+          fs.writeFileSync(${JSON.stringify(join(root, name + '-paused'))}, 'ready');
+          while (!fs.existsSync(${JSON.stringify(join(root, name + '-release'))})) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+        }
+        return method === 'readFileSync' ? result : original(...args);
+      });
+      new HookSpool(${JSON.stringify(directory)});
+      fs.writeFileSync(${JSON.stringify(join(root, name + '-done'))}, 'done');
+    `], { stdout: 'pipe', stderr: 'pipe', env: process.env, timeout: 10000 });
+    const waitFor = async (name: string): Promise<void> => {
+      const path = join(root, name + '-paused');
+      const deadline = Date.now() + 5000;
+      while (!existsSync(path) && Date.now() < deadline) await Bun.sleep(10);
+      expect(existsSync(path)).toBe(true);
+    };
+    const first = spawnCleaner('first', 'unlinkSync', oldOwner);
+    let second: ReturnType<typeof spawnCleaner> | undefined;
+    try {
+      await waitFor('first');
+      second = spawnCleaner('second', 'readFileSync', pending);
+      await waitFor('second');
+      writeFileSync(join(root, 'first-release'), 'continue');
+      await Bun.sleep(100);
+      expect(existsSync(join(root, 'first-done'))).toBe(false);
+    } finally {
+      writeFileSync(join(root, 'first-release'), 'continue');
+      writeFileSync(join(root, 'second-release'), 'continue');
+      expect(await first.exited).toBe(0);
+      if (second) expect(await second.exited).toBe(0);
+    }
+    expect(new HookSpool(directory).entries()).toHaveLength(1);
+    expect(readdirSync(root).filter(name => name.includes('privacy-lock'))).toEqual([]);
+    assertPrivateTree(directory);
+  });
+
+  it('recovers cleanup locks left by an exited process or interrupted lock creation', async () => {
+    const child = Bun.spawn([process.execPath, '--eval', ''], { stdout: 'ignore', stderr: 'pipe' });
+    expect(await child.exited).toBe(0);
+    for (const owner of [String(child.pid), '']) {
+      const directory = join(root, owner || 'empty');
+      const lock = `${directory}.privacy-lock`;
+      mkdirSync(lock, { mode: 0o700 });
+      if (owner) writeFileSync(join(lock, `owner-${owner}-${'a'.repeat(12)}`), '', { mode: 0o600 });
+      const spool = new HookSpool(directory);
+      spool.enqueue('observation', observation());
+      expect(existsSync(lock)).toBe(false);
+      assertPrivateTree(directory);
+    }
+  });
+
+  it('retries when the previous owner releases immediately after a contended acquisition', () => {
+    const directory = join(root, 'spool');
+    const lock = `${directory}.privacy-lock`;
+    const owner = join(lock, `owner-${process.pid}-${'a'.repeat(12)}`);
+    mkdirSync(lock, { mode: 0o700 });
+    writeFileSync(owner, '', { mode: 0o600 });
+    const originalRename = fs.renameSync;
+    let released = false;
+    const rename = spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+      try { originalRename(from, to); }
+      catch (error) {
+        if (String(to) === lock && !released) {
+          released = true;
+          unlinkSync(owner);
+          rmdirSync(lock);
+        }
+        throw error;
+      }
+    });
+    try { expect(new HookSpool(directory).entries()).toEqual([]); }
+    finally { rename.mockRestore(); }
+    expect(released).toBe(true);
+    expect(existsSync(lock)).toBe(false);
+    assertPrivateTree(directory);
+  });
+
+  it('retries incomplete cleanup without leaving a completion marker or lock', () => {
+    const directory = join(root, 'spool');
+    mkdirSync(directory);
+    const pending = join(directory, 'observation-call.json');
+    writeFileSync(pending, JSON.stringify({ kind: 'observation', payload: observation(), enqueuedAtEpochMs: 123 }));
+    const originalRead = fs.readFileSync;
+    const read = spyOn(fs, 'readFileSync').mockImplementation((path, ...args) => {
+      if (String(path) === pending) throw Object.assign(new Error('locked capture'), { code: 'EACCES' });
+      return originalRead(path, args[0]);
+    });
+    try { expect(() => new HookSpool(directory)).toThrow('locked capture'); }
+    finally { read.mockRestore(); }
+    expect(existsSync(join(directory, '.privacy-v1'))).toBe(false);
+    expect(existsSync(`${directory}.privacy-lock`)).toBe(false);
+    expect(new HookSpool(directory).entries()).toHaveLength(1);
+    assertPrivateTree(directory);
+  });
+
+  it('cleans malformed legacy session-end captures before moving them into the initialized spool', () => {
+    const spool = new HookSpool(join(root, 'spool'));
+    const legacy = join(root, 'session-end-replay');
+    mkdirSync(legacy, { mode: 0o755 });
+    writeFileSync(join(legacy, 'broken.json'), `<private>${PRIVATE}</private> ${KEY}`, { mode: 0o644 });
+    writeFileSync(join(legacy, 'missing-session.json'), JSON.stringify({ metadata: sensitive() }), { mode: 0o644 });
+    expect(migrateLegacySessionEndReplay(spool, legacy)).toBe(0);
+    expect(readdirSync(spool.corruptDirectory)).toHaveLength(2);
+    assertPrivateTree(spool.directory);
+  });
+
+  it('cleans old hosted destinations when the selected destination changes', () => {
+    const outbox = join(process.env.MEMINDEX_DATA_DIR!, 'state', 'server-outbox');
+    for (const destination of ['old-server', 'old-project']) {
+      const directory = join(outbox, destination, 'rejected');
+      mkdirSync(directory, { recursive: true, mode: 0o755 });
+      writeFileSync(join(directory, 'old.json'), JSON.stringify({ version: 1, entry: event(), heldAtEpochMs: 123 }));
+    }
+    serverOutboxFor({ serverBaseUrl: 'https://new.example.test', projectId: 'new-project' });
+    assertPrivateTree(outbox);
+  });
+
   it('cleans local observations before writing pending files and preserves caller data', () => {
     const spool = new HookSpool(join(root, 'spool'));
     const input = observation();
@@ -109,12 +332,15 @@ describe('disk capture privacy', () => {
     holdForServer({ op: 'summarize', request: { projectId: 'project', contentSessionId: 'session', platformSource: 'claude', lastAssistantMessage: 'visible', occurredAtEpoch: 123 } }, directory);
     const unavailable = client();
     unavailable.startSession = async () => ({ session: { id: `<private>${PRIVATE}</private>${KEY}` } } as any);
+    const claimedSnapshots: string[] = [];
     unavailable.recordEvent = async () => {
-      // The .sending file exists while the capture is claimed.
-      assertPrivateTree(directory);
+      // Inspect the .sending file while the capture is claimed.
+      claimedSnapshots.push(...readdirSync(directory).filter(name => name.endsWith('.sending')).map(name => readFileSync(join(directory, name), 'utf8')));
       throw new ServerClientError('transport', 'offline');
     };
     expect(await drainServerOutbox(unavailable, directory)).toMatchObject({ remaining: 1 });
+    expect(claimedSnapshots).toHaveLength(1);
+    for (const secret of [PRIVATE, KEY]) expect(claimedSnapshots[0]).not.toContain(secret);
     assertPrivateTree(directory);
   });
 });

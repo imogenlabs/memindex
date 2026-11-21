@@ -139,11 +139,13 @@ When the server cannot be reached (a connection failure, a timeout, a 5xx or a 4
 | File name | `<time held>-<op>-<hash>.json`, so the oldest sorts first. Each write is atomic. |
 | Delivery | The next `observation`, `file-edit` or `summarize` hook that reaches the server sends held requests, oldest first: at most 20, within 1.5 seconds. The first held request gets the same 30-second timeout as a live request, so a server that is up but slow still moves forward; the rest get only the time left in the budget. The rest wait for the next hook. There is no background process. |
 | Repeats | The request is sent unchanged. The hosted server keys each event on its session, type, time and payload, and each session on its external ID, so a repeat is stored once. A self-hosted SQLite server has no such key: a request it saved whose reply timed out is stored twice. A kept duplicate was chosen over a lost capture. |
-| Privacy | Text inside `<private>` tags is removed before a request is written, as it is before a request is sent. |
+| Privacy | The local hook spool and hosted outbox share one boundary that removes private-tag text and applies the configured secret redaction before serialization, including temporary files and summary progress. Files use mode 0600 and queue folders use mode 0700. |
 | Still down | Delivery stops at the first request that fails to reach the server. Nothing is dropped. A held summary is three requests; each finished step is written back to its file, so the next hook resumes from the step that did not finish. |
 | Refused | A request the server refuses with a 4xx other than 429 moves to `rejected/` and is logged. |
 | Interrupted send | A file is renamed to `.sending` and stamped with the time while it is sent. One left behind for 2 minutes is picked up again. |
 | User notice | While anything is held, `session-init` returns this text once per session, as `systemMessage` and as `additionalContext` (Kimi, Grok and Muse pass on only the context; Cursor and Windsurf pass on neither): "MemIndex can't reach your hosted memory server. N captures from this computer are saved ("1 capture … is saved" for one) and will be sent automatically when it's back. Recall from hosted memory is paused until then." |
+
+On first use after updating, each queue cleans existing pending, expired, corrupt, rejected and claimed JSON files, preserving their filenames and replay timestamps. It removes unreadable files and unfinished temporary writes, and repairs file and folder permissions. Opening the hosted outbox also cleans old destination folders, even when the selected server or project has changed. A private marker records completed cleanup; an interrupted cleanup is retried on the next use.
 
 ### 4.6 The hook spool
 

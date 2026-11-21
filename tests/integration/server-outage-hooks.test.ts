@@ -61,7 +61,8 @@ async function runHook(event: string, input: Record<string, unknown>): Promise<{
 function heldFiles(): string[] {
   const root = join(dataDir, 'state', 'server-outbox');
   try {
-    return readdirSync(root).flatMap(folder => readdirSync(join(root, folder)))
+    return readdirSync(root, { withFileTypes: true }).filter(entry => entry.isDirectory())
+      .flatMap(folder => readdirSync(join(root, folder.name)))
       .filter(n => n.endsWith('.json') && n !== 'outage.json');
   } catch {
     return [];
