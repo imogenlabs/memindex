@@ -141,7 +141,7 @@ function scan(options) {
       paths: changed.map(normalize), area: areaOf(changed.map(normalize)) };
   }).filter(Boolean);
   const report = { version: 1, baseline, handledThrough, from, to, target: targetSha, paths, rows };
-  const plan = deliveryPlan(report);
+  const plan = deliveryPlan(report, new Set(state?.deliveredCommits || []));
   report.delivery = { highSecurity: plan.highSecurity, digestChanges: plan.digestChanges, issues: plan.issues.length };
   write(out, 'report.json', report);
   write(out, 'report.md', markdown(report));
@@ -206,11 +206,13 @@ async function loadState({ out, request, handled }) {
   // Reading state must not create an issue before the scan's volume preflight.
   const state = issues.some(issue => issue.body?.includes(STATE_MARKER))
     ? checkpoint(issues).state : { lastChecked: ledger.baseline };
-  write(out, 'state.json', state);
+  write(out, 'state.json', { ...state, deliveredCommits: [...deliveredCommitIds(issues)] });
   return state;
 }
-function deliveryPlan(report, issues = [], notify = '', runUrl = '') {
-  const delivered = new Set(issues.flatMap(issue => [...(issue.body || '').matchAll(/<!-- upstream-(?:fix|security):([0-9a-f]{40,64}) -->/g)].map(match => match[1])));
+function deliveredCommitIds(issues) {
+  return new Set(issues.flatMap(issue => [...(issue.body || '').matchAll(/<!-- upstream-(?:fix|security):([0-9a-f]{40,64}) -->/g)].map(match => match[1])));
+}
+function deliveryPlan(report, delivered = new Set(), notify = '', runUrl = '') {
   const high = row => row.kind === 'security' && row.status === 'applies';
   const pending = report.rows.filter(row => !delivered.has(row.commit));
   const reference = runUrl
@@ -252,7 +254,7 @@ async function publish({ out, request, notify = '', runUrl = '' }) {
   if (issue && state.lastChecked === report.to) return;
   if (state.lastChecked !== report.from && state.lastChecked !== report.baseline) throw new Error('Checkpoint changed; scan again before publishing');
   if (notify && !/^[a-z\d](?:[a-z\d-]{0,38})$/i.test(notify)) throw new Error('Notification recipient must be a GitHub login');
-  const plan = deliveryPlan(report, issues, notify, runUrl);
+  const plan = deliveryPlan(report, deliveredCommitIds(issues), notify, runUrl);
   preflight(out, plan, !issue);
   await labels(request);
   for (const finding of plan.issues) await request('POST', '/issues', finding);

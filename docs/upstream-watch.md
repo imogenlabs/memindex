@@ -66,8 +66,9 @@ The scan writes these files to the selected output directory:
 | `next-state.json` | The proposed checkpoint after delivery. |
 | `delivery-plan.json` | High security count, digest row count, issue count, and any preflight refusal. |
 
-The read-only `state` command writes `state.json`, which `scan --state` uses as
-its baseline. The publisher creates a missing checkpoint after preflight and
+The read-only `state` command writes the checkpoint and a snapshot of delivered
+commit markers to `state.json`. `scan --state` uses them for its baseline and
+preflight. The publisher creates a missing checkpoint after preflight and
 delivery. Operational errors write `failure.md` when an output directory was
 provided. Successful publication writes `delivered.json` after saving the
 checkpoint. After publication, the workflow retains reports as artifacts for
@@ -105,8 +106,11 @@ at once.
 
 The API client spaces issue writes at least one second apart, following
 [GitHub's guidance](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api#pause-between-mutative-requests).
-Both scan and publish preflight the complete delivery. More than 15 planned
-issues stops the run before opening any issues, retains the report, and fails
+Both scan and publish preflight the remaining delivery. Daily scans exclude
+already-delivered commit markers read by `state`; publication refreshes them
+before its authoritative check. Report-only scans without saved state plan
+delivery for every report row. More than 15 planned issues stops the run before
+opening any issues, retains the report, and fails
 with the planned count. Publication counts a missing checkpoint toward the
 limit too. A digest that cannot fit in one issue also fails before delivery;
 it is never split into area parts. These refusals do not open a failure issue.

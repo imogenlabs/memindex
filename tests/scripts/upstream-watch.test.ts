@@ -327,6 +327,47 @@ describe('upstream watch delivery', () => {
     expect(issues[0].body).toContain(report(f).to);
   });
 
+  it('scans only undelivered findings against the limit after a partial delivery and new commits', async () => {
+    const f = fixture();
+    for (let i = 0; i < 14; i++) {
+      commit(f.upstream, 'src/server/auth.ts', `guard ${i}\n`, 'fix(auth): reject invalid credentials');
+    }
+    expect(run(f).status).toBe(0);
+    const { loadState, publish } = require('../../scripts/upstream-watch.cjs');
+    const initial = `<!-- upstream-watch-state -->\n\n\`\`\`json\n${JSON.stringify({ lastChecked: f.from })}\n\`\`\``;
+    const issues: any[] = [{ number: 1, body: initial }];
+    let broken = true;
+    const request = async (method: string, route: string, body?: any) => {
+      if (route === '/labels') return {};
+      if (method === 'GET' && route.startsWith('/issues?')) return issues;
+      if (method === 'POST' && route === '/issues') {
+        if (broken && issues.length === 11) throw new Error('Delivery interrupted');
+        const issue = { ...body, number: issues.length + 1 }; issues.push(issue); return issue;
+      }
+      if (method === 'PATCH' && route === '/issues/1') { Object.assign(issues[0], body); return issues[0]; }
+      throw new Error(`Unexpected request ${method} ${route}`);
+    };
+    await expect(publish({ out: f.out, request })).rejects.toThrow('Delivery interrupted');
+    expect(issues).toHaveLength(11);
+    expect(issues[0].body).toBe(initial);
+    for (let i = 14; i < 16; i++) {
+      commit(f.upstream, 'src/server/auth.ts', `guard ${i}\n`, 'fix(auth): reject invalid credentials');
+    }
+    await loadState({ out: f.out, request, handled: f.handled });
+    const retry = run(f, ['--state', join(f.out, 'state.json')]);
+    expect(retry.status).toBe(0);
+    expect(report(f).rows).toHaveLength(16);
+    expect(report(f).delivery).toEqual({ highSecurity: 6, digestChanges: 0, issues: 6 });
+    expect(existsSync(join(f.out, 'next-state.json'))).toBe(true);
+    broken = false;
+    await publish({ out: f.out, request });
+    expect(issues).toHaveLength(17);
+    for (const row of report(f).rows) {
+      expect(issues.slice(1).filter(issue => issue.body.includes(`<!-- upstream-fix:${row.commit} -->`))).toHaveLength(1);
+    }
+    expect(issues[0].body).toContain(report(f).to);
+  });
+
   it('rejects a stale baseline and scoped replay without advancing the checkpoint', async () => {
     const f = fixture();
     commit(f.upstream, 'src/server/auth.ts', 'const safe = true;\n', 'fix: handle input');
