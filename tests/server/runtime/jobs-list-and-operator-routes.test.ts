@@ -32,7 +32,7 @@ describe('Phase 12 — GET /v1/jobs + retry/cancel routes', () => {
   let writeKey: string;
   let adminKey: string;
   let jobId: string;
-  let retryQueue: { add: ReturnType<typeof mock>; remove: ReturnType<typeof mock> } | null;
+  let retryQueue: { add: ReturnType<typeof mock>; remove: ReturnType<typeof mock>; getJob?: ReturnType<typeof mock> } | null;
   let loggerSpies: ReturnType<typeof spyOn>[] = [];
 
   beforeEach(async () => {
@@ -42,7 +42,12 @@ describe('Phase 12 — GET /v1/jobs + retry/cancel routes', () => {
       spyOn(logger, 'error').mockImplementation(() => {}),
       spyOn(logger, 'debug').mockImplementation(() => {}),
     ];
-    retryQueue = null;
+    const messages = new Map<string, unknown>();
+    retryQueue = {
+      add: mock(async (id: string, payload: unknown) => { messages.set(id, payload); }),
+      remove: mock(async (id: string) => { messages.delete(id); }),
+      getJob: mock(async (id: string) => messages.get(id)),
+    };
     schemaName = await createIsolatedSchema(testDatabaseUrl, 'cm_phase12_jobs');
     pool = poolForSchema(testDatabaseUrl, schemaName);
     client = await pool.connect();
@@ -172,16 +177,40 @@ describe('Phase 12 — GET /v1/jobs + retry/cancel routes', () => {
     expect(body.total).toBe(0);
   });
 
-  it('POST /v1/jobs/:id/retry on a queued job is a no-op', async () => {
+  it('repairs a queued job missing from the queue and then leaves the existing message alone', async () => {
+    const messages = new Map<string, unknown>();
+    retryQueue = {
+      add: mock(async (id: string, payload: unknown) => { messages.set(id, payload); }),
+      remove: mock(async () => {}),
+      getJob: mock(async (id: string) => messages.get(id)),
+    };
     const resp = await authedFetch(writeKey, `/v1/jobs/${jobId}/retry`, { method: 'POST' });
     expect(resp.status).toBe(200);
-    const body = await resp.json() as { alreadyQueued: boolean };
-    expect(body.alreadyQueued).toBe(true);
+    expect(await resp.json()).toMatchObject({ alreadyQueued: false, retriedCount: 0 });
+    expect(messages.get('bull-phase12')).toMatchObject({ request_id: 'req-12345' });
     const resp2 = await authedFetch(writeKey, `/v1/jobs/${jobId}/retry`, { method: 'POST' });
     expect(resp2.status).toBe(200);
-    const body2 = await resp2.json() as { alreadyQueued: boolean };
-    expect(body2.alreadyQueued).toBe(true);
+    expect(await resp2.json()).toMatchObject({ alreadyQueued: true, retriedCount: 0 });
+    expect(retryQueue.add).toHaveBeenCalledTimes(1);
+    expect(retryQueue.remove).not.toHaveBeenCalled();
+    const row = (await client.query('SELECT status, attempts FROM observation_generation_jobs WHERE id = $1', [jobId])).rows[0];
+    expect(row).toEqual({ status: 'queued', attempts: 0 });
   });
+
+  for (const failure of ['disabled', 'lookup', 'publish', 'blocked_lookup', 'blocked_publish']) {
+    it(`reports an unavailable queue instead of a successful queued retry when ${failure} fails`, async () => {
+      if (failure === 'disabled') retryQueue = null;
+      else if (failure === 'lookup') retryQueue!.getJob = mock(async () => { throw new Error('redis unavailable'); });
+      else if (failure === 'blocked_lookup') retryQueue!.getJob = mock(() => new Promise(() => {}));
+      else if (failure === 'blocked_publish') retryQueue!.add = mock(() => new Promise(() => {}));
+      else retryQueue!.add = mock(async () => { throw new Error('redis unavailable'); });
+      const response = await authedFetch(writeKey, `/v1/jobs/${jobId}/retry`, { method: 'POST' });
+      expect(response.status).toBe(503);
+      expect(await response.json()).toMatchObject({ error: 'ServiceUnavailable' });
+      expect((await client.query('SELECT status, attempts FROM observation_generation_jobs WHERE id = $1', [jobId])).rows)
+        .toEqual([{ status: 'queued', attempts: 0 }]);
+    });
+  }
 
   it('POST /v1/jobs/:id/retry on a failed job re-queues idempotently', async () => {
     await client.query(

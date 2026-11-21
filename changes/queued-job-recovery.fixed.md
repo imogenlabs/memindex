@@ -1,0 +1,1 @@
+Server events accepted during a queue outage now recover automatically when the queue returns. Retrying a queued job also restores its missing message, so accepted events no longer stay waiting indefinitely after a failed publish.
