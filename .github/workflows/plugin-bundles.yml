@@ -1,29 +1,21 @@
 name: Plugin bundles
 
 # The built files under plugin/ are committed, because marketplace installs read them straight from
-# main. They have one writer: this workflow. After each merge to main it rebuilds them from a clean
+# main. They have one writer: this workflow. After each push to main it rebuilds them from a clean
 # npm ci and commits the result with [skip ci]. Pull requests carry source only (scripts/plugin-bundles.cjs
 # refuses a pull request that changes a built file), so two pull requests never conflict over generated output.
 
 on:
   push:
     branches: [main]
-    paths-ignore:
-      - README.md
-      - AGENTS.md
-      - CLAUDE.md
-      - CODE_OF_CONDUCT.md
-      - CONTRIBUTING.md
-      - SECURITY.md
-      - SUPPORT.md
-      - 'docs/**'
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# The job rebuilds from whatever the branch tip is, so the newest run produces the right bundles
-# for every merge before it. Cancelling an older run loses nothing.
+# Every push, including docs-only changes, schedules a build of that commit. The newest run
+# includes every earlier merge, so cancelling an older run loses nothing. Do not add path filters:
+# an older build that sees main move relies on the newer push scheduling a replacement run.
 concurrency:
   group: plugin-bundles-${{ github.ref }}
   cancel-in-progress: true

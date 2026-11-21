@@ -45,10 +45,24 @@ The first job also refuses a pull request that changes a built file under `plugi
 
 ## 5. Built plugin files and the changelog
 
-1. The built files under `plugin/` have one writer: the `Plugin bundles` workflow (`.github/workflows/plugin-bundles.yml`). After each push to `main` it runs `npm ci` and `npm run build`, commits any change with `[skip ci]`, and runs the bundle tests on the result.
+1. The built files under `plugin/` have one writer: the `Plugin bundles` workflow (`.github/workflows/plugin-bundles.yml`). Every push to `main`, including documentation-only changes, schedules reconciliation. It runs `npm ci`, `npm run build`, and the bundle tests before committing any changed bundles with `[skip ci]`. That generated commit does not trigger another run. If bundles already match, it creates no commit.
 2. A pull request MUST NOT change those files. `scripts/plugin-bundles.cjs pr` fails the pull request and names the files. The same script lists them (`paths`).
 3. The release workflow runs `scripts/plugin-bundles.cjs stale` and fails when the committed files differ from a fresh build, so a tag cannot ship stale bundles to marketplace installs.
 4. Unreleased changelog entries are files under `changes/`. `scripts/changelog-fragments.cjs pr` fails a pull request that edits `CHANGELOG.md` unless it is the release pull request.
+
+The bundle workflow uses branch concurrency: a newer push cancels an older run.
+If an older run reaches publication after `main` moves, it discards its bundle
+commit instead of rebasing generated output. The newer push schedules a build
+that includes the preceding source changes, even when that push changes only
+the README or `docs/`. Keep this workflow free of path filters; otherwise that
+replacement run could be missing and marketplace installs could receive stale code.
+
+`bun test tests/infrastructure/plugin-bundles-workflow.test.ts` exercises the
+workflow's push filters and actual publication shell in disposable Git repositories.
+It covers a code push, README-only and documentation-only pushes during a build,
+preservation of the newer documentation, and the no-change case. Compilation is
+represented by a deterministic fixture; the workflow separately builds and tests
+the real bundles.
 
 ## 6. Runners
 
