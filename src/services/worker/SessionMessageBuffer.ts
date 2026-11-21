@@ -1,4 +1,6 @@
 import { EventEmitter } from 'events';
+import { randomUUID } from 'crypto';
+import type { SummaryJobStore } from './SummaryJobStore.js';
 import type { PendingMessage, PendingMessageWithId } from '../worker-types.js';
 import { logger } from '../../utils/logger.js';
 
@@ -30,9 +32,24 @@ export class SessionMessageBuffer {
   private readonly seenToolUseIds = new Map<number, Set<string>>();
   private nextId = 1;
 
-  constructor(private readonly onMutate?: () => void) {}
+  constructor(
+    private readonly onMutate?: () => void,
+    private readonly summaryJobs?: () => SummaryJobStore | undefined,
+  ) {}
 
   enqueue(sessionDbId: number, message: PendingMessage, enqueuedAt = Date.now()): number {
+    if (message.type === 'summarize' && this.summaryJobs) {
+      const jobs = this.summaryJobs();
+      if (jobs) {
+        message = { ...message, summaryJobKey: message.summaryJobKey ?? randomUUID() };
+        const existing = this.buffers.get(sessionDbId)?.find(m => m.message.summaryJobKey === message.summaryJobKey);
+        if (existing) return existing.id;
+        const job = jobs.enqueue(message.summaryJobKey!, sessionDbId, message, enqueuedAt);
+        if (job.state === 'done') return 0;
+        message = JSON.parse(job.message);
+        enqueuedAt = job.enqueued_at;
+      }
+    }
     const toolUseId = message.toolUseId;
     if (toolUseId) {
       const seen = this.getSeen(sessionDbId);
@@ -53,6 +70,7 @@ export class SessionMessageBuffer {
     for (const [sessionDbId, list] of this.buffers) {
       const idx = list.findIndex(m => m.id === messageId);
       if (idx !== -1) {
+        this.completeSummary(list[idx], summaryOutcome);
         const [removed] = list.splice(idx, 1);
         if (removed.message.type === 'summarize') {
           const event = summaryOutcome === 'discarded' ? 'summary-discarded' : 'summary-confirmed';
@@ -125,6 +143,7 @@ export class SessionMessageBuffer {
     const parkedIds: number[] = [];
     for (const m of this.buffers.get(sessionDbId) ?? []) {
       if (wanted.has(m.id) && !m.parked) {
+        if (m.message.summaryJobKey) this.summaryJobs?.()?.park(m.message.summaryJobKey, clientAttemptId);
         m.parked = true;
         m.parkedClientAttemptId = clientAttemptId;
         m.claimed = false;
@@ -149,6 +168,7 @@ export class SessionMessageBuffer {
     const unparkedIds: number[] = [];
     for (const m of this.buffers.get(sessionDbId) ?? []) {
       if (m.parked && (!wanted || wanted.has(m.id))) {
+        if (m.message.summaryJobKey) this.summaryJobs?.()?.unpark(m.message.summaryJobKey);
         m.parked = false;
         m.parkedClientAttemptId = undefined;
         unparkedIds.push(m.id);
@@ -162,6 +182,7 @@ export class SessionMessageBuffer {
   }
 
   clear(sessionDbId: number): number {
+    for (const message of this.buffers.get(sessionDbId) ?? []) this.completeSummary(message, 'discarded');
     const cleared = this.buffers.get(sessionDbId)?.length ?? 0;
     this.buffers.delete(sessionDbId);
     this.events.get(sessionDbId)?.emit('summary-discarded');
@@ -177,6 +198,7 @@ export class SessionMessageBuffer {
     const kept = list.filter(message => message.claimed);
     const removed = list.filter(message => !message.claimed);
     if (removed.length === 0) return 0;
+    for (const message of removed) this.completeSummary(message, 'discarded');
     if (removed.some(message => message.message.type === 'summarize')) this.events.get(sessionDbId)?.emit('summary-discarded');
     if (kept.length) this.buffers.set(sessionDbId, kept);
     else this.buffers.delete(sessionDbId);
@@ -185,6 +207,7 @@ export class SessionMessageBuffer {
   }
 
   discardKeepingDedup(sessionDbId: number): number {
+    for (const message of this.buffers.get(sessionDbId) ?? []) this.completeSummary(message, 'discarded');
     const discarded = this.buffers.get(sessionDbId)?.length ?? 0;
     this.buffers.delete(sessionDbId);
     this.events.get(sessionDbId)?.emit('summary-discarded');
@@ -198,6 +221,10 @@ export class SessionMessageBuffer {
     this.seenToolUseIds.delete(sessionDbId);
     this.events.get(sessionDbId)?.removeAllListeners();
     this.events.delete(sessionDbId);
+  }
+
+  private completeSummary(message: BufferedMessage, outcome: SummaryOutcome): void {
+    if (message.message.summaryJobKey) this.summaryJobs?.()?.complete(message.message.summaryJobKey, outcome);
   }
 
   getPendingCount(sessionDbId: number): number {
