@@ -2,15 +2,11 @@
 
 ## [Unreleased]
 
-## [1.8.0] — Snapshot and queue recovery, private text kept out of manual notes, and a release gate that requires passing tests
+## [1.8.0] — Snapshot and queue recovery, private text kept out of manual notes, and Codex as a backup note writer
 
 ### Added
 
 - Use your existing Codex ChatGPT sign-in as the quota fallback while your main note writer is on hold. Select Codex in settings and check its readiness with doctor.
-
-- Daily upstream checks report fixes that may still apply to MemIndex, including
-  server code, and open GitHub issues for review. Security findings and failed
-  checks stay visible in GitHub Actions.
 
 ### Fixed
 
@@ -92,8 +88,6 @@
 
 - Worker startup now resolves relative `MEMINDEX_WORKER_SCRIPT_PATH` overrides before launching the detached worker from another directory.
 
-- Releases now require passing functional tests, including Windows checks, for the exact code being published. Missing or failed checks block publication.
-
 - Label token and dollar savings as estimates and explain the assumption that reading each note replaces repeating its recorded work. Clarify that the report does not measure reuse, avoided work or net spending reductions.
 
 - Keep Claude note generation compatible with models that reject temperature settings, disable thinking by default, and give enabled thinking its own token allowance.
@@ -145,16 +139,6 @@
 - Finish stale job recovery and held-note release before closing the database during server shutdown.
 
 - Timeline file labels use forward slashes consistently on Windows and other platforms.
-
-- The daily upstream watch identifies security fixes from their titles or new security changelog entries, keeping routine maintenance out of security alerts.
-
-- The upstream watch starts from reviewed history and honors a checked-in ledger of fixes already handled, including ports made under different commit hashes.
-
-- Upstream watch retries count only undelivered findings against the issue limit, so new commits cannot block a partially delivered scan that still fits the remaining budget.
-
-- Successful upstream watch reports and deliveries now finish green, while High security issues keep their notification line.
-
-- The upstream watch publishes one digest alongside individual High security findings, and refuses deliveries over 15 issues before opening any issues.
 
 - Bulk vector rebuilds yield between rows so live indexing and foreground work stay responsive. External Chroma processes start at a lower CPU priority on Linux and macOS when available.
 
