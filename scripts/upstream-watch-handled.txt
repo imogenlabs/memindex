@@ -1,0 +1,3 @@
+# Baseline: history sorted by hand on 17 Nov and in the subsequent server-fix work.
+# Add later commits as: <upstream hash> <short disposition>
+handled through 99f8bed8256050b79933abf7a5e64590bb3cce2f reviewed and sorted by hand, including the server fixes
