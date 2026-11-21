@@ -1,6 +1,7 @@
 import type { Database } from 'bun:sqlite';
 import type { PendingMessage } from '../worker-types.js';
 import type { SummaryOutcome } from './SessionMessageBuffer.js';
+import { logger } from '../../utils/logger.js';
 
 export interface SummaryJob {
   job_key: string;
@@ -48,8 +49,11 @@ export class SummaryJobStore {
   }
 
   park(key: string, clientAttemptId?: string): void {
-    this.db.query(`UPDATE summary_jobs SET state = 'parked', client_attempt_id = COALESCE(?, client_attempt_id)
+    const result = this.db.query(`UPDATE summary_jobs SET state = 'parked', client_attempt_id = COALESCE(?, client_attempt_id)
       WHERE job_key = ? AND state != 'done'`).run(clientAttemptId ?? null, key);
+    if (result.changes > 0) logger.warn('QUEUE', 'Summary job parked; automatic resend is disabled', {
+      summaryJobKey: key, clientAttemptId,
+    });
   }
 
   releaseUnspentSend(keys: string[], clientAttemptId: string): void {
