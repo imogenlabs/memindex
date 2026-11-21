@@ -1513,6 +1513,8 @@ Use `/cloud-sync` to check or set up synchronization with a sync hub you run you
 
 Use `/distill` to propose project rules from recurring notes. `npx memindex distill` previews proposals and their source notes without writing. Show each proposal and its destination; wait for the user to choose. Apply only those item numbers, for example `npx memindex distill --apply --only 1`. Rules go into `CLAUDE.md` and an existing `AGENTS.md`; selected procedure skills go under `.claude/skills`. There is no `--dry-run` flag.
 
+Instruction-file symbolic links are kept: distill updates their targets inside the repository and reports which target changed. Skill folders may also link to folders inside the repository. Before writing anything, distill resolves the destinations and refuses paths outside the repository or links it cannot resolve, leaving all files unchanged.
+
 ### 9.3 `handoff`
 
 - **Name:** `handoff`
