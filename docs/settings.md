@@ -213,6 +213,8 @@ Knowledge agents use `MEMINDEX_PROVIDER` for priming and answering questions, wi
 | `MEMINDEX_CLAUDE_CONFIG_DIR` | path | No | empty | Selects the credential profile. On macOS the keychain service is `Claude Code-credentials-<first 8 hex characters of the SHA-256 of the folder>`. MemIndex sets `CLAUDE_CONFIG_DIR` to this value for the SDK subprocess. |
 | `MEMINDEX_OBSERVER_CLAUDE_CONFIG_DIR` | path | No | empty | Sets `CLAUDE_CONFIG_DIR` for the subprocess for transcripts only. MemIndex honors it only when `MEMINDEX_CLAUDE_CONFIG_DIR` is empty. It keeps internal session transcripts out of `~/.claude/projects`. |
 
+When the observer cannot read your Claude Code sign-in, the worker warning names the credential store it checked (including the macOS keychain service and account). If `claude auth status` shows you are signed in, check whether the terminal uses a different `CLAUDE_CONFIG_DIR` or `CLAUDE_SECURESTORAGE_CONFIG_DIR`. A token from `claude setup-token` in `~/.memindex/.env` as `CLAUDE_CODE_OAUTH_TOKEN` lets the worker use that sign-in. A login the CLI has ended, with cleared tokens, needs a fresh login or explicit credential; it cannot refresh itself.
+
 ### 7.3 Codex
 
 | Name | Type | Required | Default | Constraints |

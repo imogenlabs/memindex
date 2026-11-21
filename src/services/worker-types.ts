@@ -26,6 +26,8 @@ export interface ActiveSession {
   conversationHistory: ConversationMessage[];  
   currentProvider: 'claude' | 'gemini' | 'openrouter' | 'codex' | 'openai-compatible' | null;
   observerProfile?: string;
+  /** Why this Claude run could not read a usable login, fixed at spawn. */
+  unusableClaudeLoginReason?: string | null;
   fallbackFrom?: 'claude' | 'gemini' | 'openrouter' | 'codex' | 'openai-compatible' | null;
   consecutiveRestarts: number;
   consecutiveInvalidOutputs: number;

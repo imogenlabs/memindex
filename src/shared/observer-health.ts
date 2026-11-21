@@ -265,6 +265,8 @@ export function isQuotaGuardPause(state: ObserverHealthState): boolean {
   return state.lastErrorKind === 'quota_guard';
 }
 
+export const CLAUDE_LOGIN_UNREADABLE_CODE = 'claude_login_unreadable';
+
 export const AMBIGUOUS_QUOTA_MESSAGE = 'Provider reported the inference allowance exhausted';
 
 export function isAmbiguousQuotaRecord(state: ObserverHealthState): boolean {
@@ -517,12 +519,15 @@ export function renderObserverHealthWarning(state: ObserverHealthState, nowMs: n
 
   if (isAuthFailure(state)) {
     const readFromExitText = state.lastErrorCode === 'codex_auth_from_exit_text';
+    const loginUnreadable = state.lastErrorCode === CLAUDE_LOGIN_UNREADABLE_CODE;
     return [
       "⚠️ Heads up: memindex can't save memories right now.",
       '',
       readFromExitText
         ? `The memory observer has been paused ${sinceText}: the ${provider} process exited with output that looks like a refused login.`
-        : `The memory observer's credentials have been refused by ${provider} ${sinceText}.`,
+        : loginUnreadable
+          ? `The memory observer has been signed out ${sinceText}: MemIndex could not read your Claude Code login.`
+          : `The memory observer's credentials have been refused by ${provider} ${sinceText}.`,
       '',
       ...renderFailureDetailLines(state, action),
       '',
@@ -531,6 +536,8 @@ export function renderObserverHealthWarning(state: ObserverHealthState, nowMs: n
       ...(readFromExitText ? [
         'This comes from the exited process output, not a reply from the provider, so it may be wrong.',
         'Run `codex login status` to check. If the login is fine, new activity can retry after the cooldown ends.',
+      ] : loginUnreadable ? [
+        'Restarting will NOT help here: the worker reads the same credential store again.',
       ] : [
         'Restarting will NOT help here: the provider refused the credentials, so nothing is broken to restart.',
       ]),

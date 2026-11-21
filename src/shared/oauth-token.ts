@@ -54,7 +54,7 @@ const EXPIRY_GRACE_MS = 60_000;
 
 export type OAuthTokenResult =
   | { kind: 'present'; token: string; source: 'keychain' | 'env-fallback' | 'credentials-file'; expiresAt?: number }
-  | { kind: 'expired'; reason: string; expiresAt?: number }
+  | { kind: 'expired'; reason: string; expiresAt?: number; loginEnded?: string }
   | { kind: 'absent'; reason: string };
 
 interface ClaudeKeychainPayload {
@@ -63,6 +63,7 @@ interface ClaudeKeychainPayload {
     refreshToken?: string;
     expiresAt?: number;
     scopes?: string[];
+    loginEnded?: string;
   };
 }
 
@@ -124,11 +125,13 @@ export async function readMacOsKeychain(
       return absent(loginKeychainError);
     }
   }
+  const item = `macOS keychain service "${serviceName}", account=${account}`;
   const raw = stdout.trim();
   if (!raw) {
-    return { kind: 'absent', reason: `macOS keychain returned empty value for "${serviceName}"` };
+    return { kind: 'absent', reason: `macOS keychain returned an empty value (${item})` };
   }
-  return parseKeychainPayload(raw);
+  const result = parseKeychainPayload(raw);
+  return result.kind === 'present' ? result : { ...result, reason: `${result.reason} (${item})` };
 }
 
 export const WINDOWS_CRED_SHIM_ERROR_MARKER = '__MEMINDEX_CRED_SHIM_ERROR__';
@@ -283,8 +286,22 @@ function parseKeychainPayload(raw: string): OAuthTokenResult {
   }
   const payload = parsed as ClaudeKeychainPayload;
 
-  const accessToken = payload.claudeAiOauth?.accessToken;
-  const expiresAt = payload.claudeAiOauth?.expiresAt;
+  const login = payload.claudeAiOauth;
+  if (!login || typeof login !== 'object') {
+    return { kind: 'absent', reason: 'The credential store holds no Claude Code login (no claudeAiOauth entry)' };
+  }
+  const accessToken = login.accessToken;
+  const expiresAt = login.expiresAt;
+  const loginEnded = typeof login.loginEnded === 'string' && login.loginEnded
+    ? login.loginEnded
+    : accessToken === '' && login.refreshToken === '' ? 'tokens cleared' : undefined;
+  if (loginEnded) {
+    return {
+      kind: 'expired',
+      reason: `The Claude Code login stored in this credential store has ended (loginEnded=${loginEnded})`,
+      loginEnded,
+    };
+  }
 
   if (typeof accessToken !== 'string' || !accessToken) {
     return { kind: 'absent', reason: 'Keychain payload has no claudeAiOauth.accessToken field' };

@@ -19,7 +19,7 @@ import {
 } from './response-pacer.js';
 import { telemetryBuffer } from '../../telemetry/buffer.js';
 import { observerUsageLogFields } from '../observer-usage.js';
-import { AMBIGUOUS_QUOTA_MESSAGE, recordObserverFailure } from '../../../shared/observer-health.js';
+import { AMBIGUOUS_QUOTA_MESSAGE, CLAUDE_LOGIN_UNREADABLE_CODE, recordObserverFailure } from '../../../shared/observer-health.js';
 import { explainQuotaAbort, globalRateLimitStore } from '../RateLimitStore.js';
 import {
   CODEX_CLI_SETUP_REMEDIATION,
@@ -310,7 +310,13 @@ export async function startGeneratorWithProvider(
         });
       }
       if (reason === 'auth:observer_text' && provider === 'claude' && !failureBooked) {
-        recordObserverFailure(provider, {
+        const unreadableLoginReason = session.unusableClaudeLoginReason;
+        recordObserverFailure(provider, unreadableLoginReason ? {
+          message: `MemIndex could not read your Claude Code login: ${unreadableLoginReason}`,
+          kind: 'auth_invalid',
+          code: CLAUDE_LOGIN_UNREADABLE_CODE,
+          action: 'Run /login if `claude auth status` says logged out. If signed in, check CLAUDE_CONFIG_DIR / CLAUDE_SECURESTORAGE_CONFIG_DIR: run `claude setup-token` and put the token in ~/.memindex/.env as CLAUDE_CODE_OAUTH_TOKEN',
+        } : {
           message: 'Claude Code reported the observer as signed out',
           kind: 'auth_invalid',
           action: 'Run /login in Claude Code (or `claude auth login` in a terminal) to refresh the observer credentials',
