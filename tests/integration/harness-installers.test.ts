@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { isolateInstallerDiscovery } from '../installer-discovery-fixture.js';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
@@ -7,6 +8,8 @@ import { spawnSync } from 'node:child_process';
 import { canonicalIntegrationId } from '../../src/shared/integration-id.js';
 import { readProjectAttribution, replaceOwnedFiles } from '../../src/shared/owned-file-install.js';
 import { installDshTranscriptWatch, uninstallDshTranscriptWatch, dshWatchConfigPath } from '../../src/services/integrations/DeepSeekHarnessInstaller.js';
+
+isolateInstallerDiscovery();
 
 let dir: string;
 let previous: Record<string, string | undefined>;

@@ -597,7 +597,9 @@ When the setting changes while a generator runs, the running generator finishes 
 The provider runs the Claude Code CLI through the Claude Agent SDK. It finds the executable in this order:
 
 1. `CLAUDE_CODE_PATH`. A leading `~` is expanded. The file MUST exist and MUST pass the version probe, or the provider stops with a setup error.
-2. Every `claude` on the `PATH` (`which -a claude`), then `~/.local/bin/claude` and `~/.claude/local/claude`. On Windows the worker uses `where.exe claude`, `where.exe claude.cmd`, `~/.local/bin/claude.exe` and `~/.claude/local/claude.exe`.
+2. Every `claude` on the `PATH` (`which -a claude`), then `~/.local/bin/claude` and `~/.claude/local/claude`. On Windows the worker uses `where.exe claude`, `where.exe claude.cmd`, `~/.local/bin/claude.exe` and `~/.claude/local/claude.exe`. It also looks for `claude.exe` under `%LOCALAPPDATA%\Microsoft\WinGet\Packages\Anthropic.ClaudeCode_*`, so a missing WinGet shortcut does not hide an installed CLI. If `LOCALAPPDATA` is unset, it uses `~/AppData/Local`.
+
+On Windows, symbolic-link candidates, including `CLAUDE_CODE_PATH`, are resolved with `readlinkSync` before probing or launching them. This handles WinGet links that cannot be launched directly or resolved with `realpath`. If the target is missing or the link cannot be read, the original path is kept. For automatically discovered candidates, the worker continues checking other candidates. An explicit `CLAUDE_CODE_PATH` still stops with a setup error if it cannot be used.
 
 The probe runs `claude --permission-mode dontAsk --version` with a 10-second timeout. The worker picks the candidate with the highest version that accepts these flags. It caches the choice for 15 minutes. A CLI that rejects the flags is "too old" and is skipped. A desktop app path is rejected because it does not run headless.
 

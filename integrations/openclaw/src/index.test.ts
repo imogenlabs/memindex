@@ -300,6 +300,24 @@ describe("Observation I/O event handlers", () => {
             return;
           }
 
+          if (req.url?.startsWith("/api/search/observations")) {
+            res.writeHead(200, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ content: [{ type: "text", text: "| #12 | Fix JWT refresh |" }] }));
+            return;
+          }
+
+          if (req.url?.startsWith("/api/context/recent")) {
+            res.writeHead(200, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ content: [{ type: "text", text: "## Session S4: Added token rotation" }] }));
+            return;
+          }
+
+          if (req.url?.startsWith("/api/timeline/by-query")) {
+            res.writeHead(200, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ content: [{ type: "text", text: "Anchor #12: Fix JWT refresh" }] }));
+            return;
+          }
+
           if (req.url === "/stream") {
             res.writeHead(200, {
               "Content-Type": "text/event-stream",
@@ -565,6 +583,20 @@ describe("Observation I/O event handlers", () => {
     const result = await statusCmd.handler({ args: "", channel: "telegram", isAuthorizedSender: true, commandBody: "/memindex_status", config: {} });
     assert.ok(result.text.includes("unreachable"));
   });
+
+  for (const [name, args, expected] of [
+    ["memindex-search", "jwt", "| #12 | Fix JWT refresh |"],
+    ["memindex-recent", "", "## Session S4: Added token rotation"],
+    ["memindex-timeline", "jwt", "Anchor #12: Fix JWT refresh"],
+  ]) {
+    it(`${name} renders the worker's text result`, async () => {
+      const { api, getCommand } = createMockApi({ workerPort });
+      memIndexPlugin(api);
+      const result = await getCommand(name).handler({ args, channel: "telegram", isAuthorizedSender: true, commandBody: "", config: {} });
+      assert.ok(result.includes(expected), result);
+      assert.ok(!result.includes("No results found."), result);
+    });
+  }
 
   it("reuses same contentSessionId for same sessionKey", async () => {
     const { api, fireEvent } = createMockApi({ workerPort });

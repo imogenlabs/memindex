@@ -42,7 +42,7 @@ export function isReasoningFieldRefusal(status: number, bodyText: string, body?:
     const reasoning = body?.reasoning as { enabled?: unknown; effort?: unknown } | undefined;
     return reasoning?.enabled === false || reasoning?.effort === 'none' || body?.reasoning_effort === 'none';
   }
-  return /unknown (?:parameter|field|argument)|unrecogni[sz]ed (?:parameter|field|argument)|unexpected (?:parameter|field|argument)|unsupported parameter|extra (?:fields?|inputs?)|additional propert|not permitted/i.test(bodyText);
+  return /unknown (?:parameter|field|argument)|unrecogni[sz]ed (?:parameter|field|argument)|unexpected (?:parameter|field|argument)|unsupported parameter|extra (?:fields?|inputs?)|additional propert|not permitted|cannot be represented/i.test(bodyText);
 }
 
 export function rememberEndpointRefusesReasoningFields(label: string, url: string, body: Record<string, unknown>, status: number, bodyText: string): void {

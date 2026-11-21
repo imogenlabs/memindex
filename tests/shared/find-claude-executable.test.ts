@@ -29,12 +29,25 @@ function installFakes(options: {
   settingsPath?: string;
   platform?: NodeJS.Platform;
   whereOutputs?: Record<string, string>;
+  links?: Record<string, string>;
+  wingetPackages?: string[];
+  localAppData?: string;
 } = {}): void {
   _internals.platform = () => options.platform ?? 'darwin';
   _internals.homedir = () => '/home/tester';
   _internals.loadSettings = () => ({ CLAUDE_CODE_PATH: options.settingsPath ?? '' }) as ReturnType<typeof ORIGINALS.loadSettings>;
   _internals.existsSync = (path) => fakeClis.has(String(path));
-  _internals.realpathSync = ((path: string) => realPaths.get(path) ?? path) as typeof ORIGINALS.realpathSync;
+  _internals.realpathSync = ((path: string) => {
+    if (options.links?.[path]) throw new Error('UNKNOWN');
+    return realPaths.get(path) ?? path;
+  }) as typeof ORIGINALS.realpathSync;
+  Object.assign(_internals, {
+    lstatSync: (path: string) => ({ isSymbolicLink: () => Boolean(options.links?.[path]) }),
+    readlinkSync: (path: string) => options.links?.[path] ?? '',
+    readdir: (path: string) => path === join(options.localAppData ?? '/home/tester/AppData/Local', 'Microsoft', 'WinGet', 'Packages')
+      ? options.wingetPackages ?? [] : [],
+    localAppData: () => options.localAppData,
+  });
 
   _internals.exec = (async (command: string) => {
     if (command === 'which -a claude' && whichOutput !== null) {
@@ -439,6 +452,84 @@ describe('findClaudeExecutable on Windows', () => {
 
     expect(await findClaudeExecutable('SDK')).toBe('C:\\install\\claude.exe');
     expect(probeCalls.some((call) => call.path === plantedClaude)).toBe(false);
+  });
+});
+
+describe('findClaudeExecutable WinGet installs', () => {
+  const link = 'C:\\Users\\tester\\AppData\\Local\\Microsoft\\WinGet\\Links\\claude.exe';
+  const target = 'C:\\Users\\tester\\AppData\\Local\\Microsoft\\WinGet\\Packages\\Anthropic.ClaudeCode_source\\claude.exe';
+
+  it.each([
+    ['absolute', target],
+    ['relative', '..\\Packages\\Anthropic.ClaudeCode_source\\claude.exe'],
+    ['extended-length', `\\\\?\\${target}`],
+    ['network', '\\\\?\\UNC\\server\\share\\claude.exe'],
+  ])('launches the target of a where-discovered %s link when realpath fails', async (kind, linkTarget) => {
+    const expected = kind === 'network' ? '\\\\server\\share\\claude.exe' : target;
+    installFakes({ platform: 'win32', whereOutputs: { claude: `${link}\r\n` }, links: { [link]: linkTarget } });
+    fakeClis.set(link, { version: '2.1.317', supportsDontAsk: true, broken: true });
+    fakeClis.set(expected, { version: '2.1.317', supportsDontAsk: true });
+
+    expect(await findClaudeExecutable()).toBe(expected);
+    expect(probeCalls).toEqual([{ path: expected, args: [...CAPABILITY_PROBE_ARGS] }]);
+  });
+
+  it('resolves an explicit link without replacing the configured override with a newer CLI', async () => {
+    installFakes({ platform: 'win32', settingsPath: link, links: { [link]: target }, whereOutputs: { claude: 'C:/newer/claude.exe' } });
+    fakeClis.set('C:/newer/claude.exe', { version: '9.0.0', supportsDontAsk: true });
+    fakeClis.set(link, { version: '2.1.317', supportsDontAsk: true, broken: true });
+    fakeClis.set(target, { version: '2.1.317', supportsDontAsk: true });
+    expect(await findClaudeExecutable()).toBe(target);
+    expect(await findClaudeExecutable()).toBe(target);
+    expect(probeCalls).toEqual([{ path: target, args: [...CAPABILITY_PROBE_ARGS] }]);
+  });
+
+  it('resolves a known home-directory link', async () => {
+    const homeLink = join('/home/tester', '.local', 'bin', 'claude.exe');
+    installFakes({ platform: 'win32', links: { [homeLink]: target } });
+    fakeClis.set(homeLink, { version: '2.1.317', supportsDontAsk: true, broken: true });
+    fakeClis.set(target, { version: '2.1.317', supportsDontAsk: true });
+    expect(await findClaudeExecutable()).toBe(target);
+    expect(probeCalls.some(call => call.path === homeLink)).toBe(false);
+  });
+
+  it('probes a link and its directly discovered target only once', async () => {
+    installFakes({ platform: 'win32', whereOutputs: { claude: `${link}\r\n${target}\r\n` }, links: { [link]: target } });
+    fakeClis.set(link, { version: '2.1.317', supportsDontAsk: true, broken: true });
+    fakeClis.set(target, { version: '2.1.317', supportsDontAsk: true });
+    expect(await findClaudeExecutable()).toBe(target);
+    expect(probeCalls).toEqual([{ path: target, args: [...CAPABILITY_PROBE_ARGS] }]);
+  });
+
+  it('keeps probing other candidates if reading a link fails', async () => {
+    installFakes({ platform: 'win32', whereOutputs: { claude: `${link}\r\n${target}\r\n` }, links: { [link]: target } });
+    Object.assign(_internals, { readlinkSync: () => { throw new Error('UNKNOWN'); } });
+    fakeClis.set(link, { version: '2.1.317', supportsDontAsk: true, broken: true });
+    fakeClis.set(target, { version: '2.1.317', supportsDontAsk: true });
+    expect(await findClaudeExecutable()).toBe(target);
+  });
+
+  it.each([undefined, '/redirected/local'])('finds the newest compatible package without a shortcut (local app data: %s)', async (localAppData) => {
+    const root = join(localAppData ?? '/home/tester/AppData/Local', 'Microsoft', 'WinGet', 'Packages');
+    const packages = ['Anthropic.ClaudeCode_old', 'Anthropic.ClaudeCode_new', 'Anthropic.ClaudeCode_incompatible', 'Other.Product_source'];
+    installFakes({ platform: 'win32', wingetPackages: packages, localAppData, whereOutputs: { claude: 'C:\\old\\claude.exe\r\n' } });
+    fakeClis.set('C:\\old\\claude.exe', { version: '1.0.108', supportsDontAsk: false });
+    fakeClis.set(join(root, packages[0], 'claude.exe'), { version: '2.1.9', supportsDontAsk: true });
+    const newest = join(root, packages[1], 'claude.exe');
+    fakeClis.set(newest, { version: '2.1.317', supportsDontAsk: true });
+    fakeClis.set(join(root, packages[2], 'claude.exe'), { version: '3.0.0', supportsDontAsk: false });
+    const unrelated = join(root, packages[3], 'claude.exe');
+    fakeClis.set(unrelated, { version: '9.0.0', supportsDontAsk: true });
+
+    expect(await findClaudeExecutable()).toBe(newest);
+    expect(probeCalls.some(call => call.path === unrelated)).toBe(false);
+  });
+
+  it('continues with PATH candidates when the package directory cannot be read', async () => {
+    installFakes({ platform: 'win32', whereOutputs: { claude: `${target}\r\n` } });
+    Object.assign(_internals, { readdir: () => { throw new Error('EACCES'); } });
+    fakeClis.set(target, { version: '2.1.317', supportsDontAsk: true });
+    expect(await findClaudeExecutable()).toBe(target);
   });
 });
 

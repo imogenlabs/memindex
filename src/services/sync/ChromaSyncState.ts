@@ -25,11 +25,11 @@ export interface PendingRowDelete {
 }
 
 /**
- * Key of the retry list inside chroma-sync-state.json, whose other entries are
- * project watermarks. The list is an array and a project entry is an object, so
- * a project that happens to carry this name still loads as a project.
+ * Older checkpoints put retry records in the project map. New checkpoints
+ * with retries wrap the project map in an envelope, so metadata cannot shadow
+ * any project name, including explicit labels that contain control characters.
  */
-const PENDING_DELETES_KEY = '__pending_row_deletes__';
+const LEGACY_PENDING_DELETES_KEY = '__pending_row_deletes__';
 
 export interface ProjectWatermarks {
   observations: number;
@@ -78,7 +78,7 @@ let pendingDeletesCache: PendingRowDelete[] | null = null;
 let pendingDeletesPersistFailed = false;
 
 function createProjectMap(): Record<string, ProjectWatermarks> {
-  // Project names come from directory names, so every string (including
+  // Project names are user controlled, so every string (including
   // __proto__) must be an own, serializable entry in the checkpoint map.
   return Object.create(null);
 }
@@ -227,10 +227,20 @@ function load(): Record<string, ProjectWatermarks> {
     return cache;
   }
   let parsed: Record<string, unknown>;
+  let pendingRowDeletes: unknown;
   try {
     parsed = readJsonFileWithBom<Record<string, unknown>>(path);
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
       throw new Error('checkpoint must be a project-watermark object');
+    }
+    // A project named schemaVersion has a watermark object, never a number.
+    if (parsed.schemaVersion === 1) {
+      pendingRowDeletes = parsed.pendingRowDeletes;
+      const projects = parsed.projects;
+      if (typeof projects !== 'object' || projects === null || Array.isArray(projects)) {
+        throw new Error('checkpoint envelope must contain a project-watermark object');
+      }
+      parsed = projects as Record<string, unknown>;
     }
   } catch (error) {
     // A truncated or corrupt state file must not abort the sync pipeline. Treat
@@ -243,12 +253,14 @@ function load(): Record<string, ProjectWatermarks> {
     return cache;
   }
   const normalized = createProjectMap();
-  pendingDeletesCache = [];
+  pendingDeletesCache = normalizePendingRowDeletes(pendingRowDeletes);
   for (const [project, marks] of Object.entries(parsed)) {
-    // The retry list is the file's one array-valued entry; a project entry is
-    // always an object, so a project named like the reserved key still loads.
-    if (project === PENDING_DELETES_KEY && Array.isArray(marks)) {
-      pendingDeletesCache = normalizePendingRowDeletes(marks);
+    // Read legacy arrays too, but keep objects at that key as project state.
+    if (project === LEGACY_PENDING_DELETES_KEY && Array.isArray(marks)) {
+      pendingDeletesCache = normalizePendingRowDeletes([
+        ...pendingDeletesCache,
+        ...normalizePendingRowDeletes(marks),
+      ]);
       continue;
     }
     normalized[project] = normalizeProjectWatermarks(marks as Partial<ProjectWatermarks>);
@@ -260,25 +272,16 @@ function load(): Record<string, ProjectWatermarks> {
 function persistOrThrow(path: string = statePath()): void {
   if (!cache) return;
   // The common path (a watermark or pending-row change) writes the project map
-  // exactly as before; only retry records need the extra entry.
+  // exactly as before; only retry records need the envelope.
   if (!pendingDeletesCache || pendingDeletesCache.length === 0) {
     writeJsonFileAtomic(path, cache);
     return;
   }
-  const body: Record<string, unknown> = createProjectMap();
-  for (const [project, marks] of Object.entries(cache)) {
-    body[project] = marks;
-  }
-  if (Object.hasOwn(body, PENDING_DELETES_KEY)) {
-    // A project own-names the reserved key. Keeping its watermarks matters
-    // more than the retry list, which is only ever a fallback.
-    logger.warn('CHROMA_SYNC', 'A project shadows the pending-delete key; its watermarks are kept and the retry list is not persisted', {
-      project: PENDING_DELETES_KEY
-    });
-  } else {
-    body[PENDING_DELETES_KEY] = pendingDeletesCache;
-  }
-  writeJsonFileAtomic(path, body);
+  writeJsonFileAtomic(path, {
+    schemaVersion: 1,
+    projects: cache,
+    pendingRowDeletes: pendingDeletesCache,
+  });
 }
 
 /**

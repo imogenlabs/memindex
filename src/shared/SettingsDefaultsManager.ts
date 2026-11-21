@@ -26,8 +26,9 @@ function coercePersistedSettingValue(value: unknown): unknown {
 // written into settings.json by the default or the installer; rewrite exactly
 // those shipped ids to the alias. A gateway install is left alone, since a custom
 // endpoint serves its own model names: either the saved auth method says gateway,
-// or the memindex .env next to settings.json sets ANTHROPIC_BASE_URL (how the
-// installer detects one; such installs often never save the auth method).
+// or the process environment or memindex .env next to settings.json sets
+// ANTHROPIC_BASE_URL (how the installer detects one; such installs often never
+// save the auth method).
 const PINNED_SHIPPED_HAIKU_MODELS: ReadonlySet<string> = new Set([
   'claude-haiku-4-5-20251001',
   'claude-haiku-4-5',
@@ -54,7 +55,9 @@ function hasPinnedShippedHaiku(flatSettings: Record<string, any>, settingsPath: 
   const authMethod = typeof flatSettings.MEMINDEX_CLAUDE_AUTH_METHOD === 'string'
     ? flatSettings.MEMINDEX_CLAUDE_AUTH_METHOD.trim()
     : '';
-  return authMethod !== 'gateway' && !envFileSetsAnthropicBaseUrl(settingsPath);
+  return authMethod !== 'gateway'
+    && !process.env.ANTHROPIC_BASE_URL
+    && !envFileSetsAnthropicBaseUrl(settingsPath);
 }
 
 function hasRetiredOpenRouterDefault(flatSettings: Record<string, any>): boolean {

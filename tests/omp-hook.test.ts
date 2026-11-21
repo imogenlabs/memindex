@@ -1,4 +1,5 @@
 import { removeTree } from '../src/shared/safe-remove.js';
+import { isolateInstallerDiscovery } from './installer-discovery-fixture.js';
 import { dirname as removalParent } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { getOrCreateWorkerSecret } from '../src/shared/worker-auth.js';
@@ -100,6 +101,7 @@ function registerHook(): Record<string, HookHandler> {
 const ENV_KEYS = ['MEMINDEX_DATA_DIR', 'MEMINDEX_WORKER_PORT', 'MEMINDEX_WORKER_HOST', 'MEMINDEX_SESSION_START_INCLUDE_ALL_SOURCES', 'AGENT_MEM_SESSION_START_INCLUDE_ALL_SOURCES'] as const;
 
 describe('OMP MemIndex hook', () => {
+  isolateInstallerDiscovery();
   const originalFetch = globalThis.fetch;
   const savedEnv: Partial<Record<(typeof ENV_KEYS)[number], string>> = {};
   let dataDir: string;
