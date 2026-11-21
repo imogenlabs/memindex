@@ -288,9 +288,8 @@ async function main(argv) {
         try { fs.unlinkSync(path.join(out, file)); } catch (error) { if (error.code !== 'ENOENT') throw error; }
       }
       const report = scan(options);
-      console.log(`${report.rows.length} upstream changes checked; report: ${path.join(out, 'report.md')}`);
-      const security = report.rows.filter(row => row.kind === 'security' && row.status === 'applies').length;
-      if (security) { console.error(`${security} applicable security fixes require review; report retained for delivery.`); return 2; }
+      console.log(`${report.rows.length} upstream changes checked; ${report.delivery.highSecurity} High security; ${report.delivery.digestChanges} digest rows; ${report.delivery.issues} planned issues; report: ${path.join(out, 'report.md')}`);
+      if (report.delivery.highSecurity) console.error(`${report.delivery.highSecurity} applicable security fixes require review; report retained for delivery.`);
       return 0;
     }
     const request = apiRequest(options.repo, process.env.GH_TOKEN, process.env.GITHUB_API_URL);

@@ -39,7 +39,7 @@ describe('daily watch workflow', () => {
     expect(workflow.jobs.watch.steps.find((step: any) => step.name === 'Report operational failure').if).toBe('failure()');
   });
 
-  it('captures scan exit codes under the Actions errexit shell so security findings can be delivered', () => {
+  it('captures scan exit codes under the Actions errexit shell', () => {
     const root = mkdtempSync(join(tmpdir(), 'memindex-watch-workflow-'));
     try {
       writeFileSync(join(root, 'node'), '#!/bin/sh\nexit "$WATCH_TEST_STATUS"\n', { mode: 0o755 });
@@ -58,12 +58,33 @@ describe('daily watch workflow', () => {
     } finally { removeTree(root, tmpdir()); }
   });
 
+  it('publishes only completed scans and keeps a successful security delivery green', () => {
+    const steps = workflow.jobs.watch.steps;
+    const publish = steps.find((step: any) => step.name === 'Deliver fixes and then advance checkpoint');
+    const reject = steps.find((step: any) => step.name === 'Reject incomplete scans');
+    const enabled = (condition: string, status: string) => new Function('steps', 'env', 'always', 'failure', `return (${condition})`)(
+      { scan: { outputs: { status } } }, { WATCH_FROM: '', WATCH_PATHS: '' }, () => true, () => false);
+    expect(enabled(publish.if, '0')).toBe(true);
+    for (const status of ['1', '2']) {
+      expect(enabled(publish.if, status)).toBe(false);
+      expect(enabled(reject.if, status)).toBe(true);
+    }
+    for (const step of steps.slice(steps.indexOf(publish) + 1)) {
+      if (step.run && enabled(step.if, '0')) {
+        const result = spawnSync('bash', ['-e', '-o', 'pipefail', '-c', step.run], { encoding: 'utf8' });
+        expect(result.status).toBe(0);
+      }
+    }
+  });
+
   it.each([false, true])('retains delivery outcomes after publication (rejected: %s)', async rejected => {
     const root = mkdtempSync(join(tmpdir(), 'memindex-watch-delivery-'));
     const out = join(root, 'report');
     mkdirSync(out);
     const from = 'a'.repeat(40), to = 'b'.repeat(40);
-    writeFileSync(join(out, 'report.json'), JSON.stringify({ from, to, target: 'c'.repeat(40), paths: [], rows: [] }));
+    writeFileSync(join(out, 'report.json'), JSON.stringify({ from, to, target: 'c'.repeat(40), paths: [], rows: [
+      { commit: 'd'.repeat(40), title: 'fix(auth): reject invalid credentials', kind: 'security', status: 'applies', reason: 'review required', paths: [], area: 'server' },
+    ] }));
     const server = Bun.serve({ port: 0, fetch(request) {
       if (rejected) return new Response('Rejected fixture credentials', { status: 401 });
       if (request.method === 'GET') return Response.json([{ number: 1, body: `<!-- upstream-watch-state -->\n\`\`\`json\n{"lastChecked":"${from}"}\n\`\`\`` }]);

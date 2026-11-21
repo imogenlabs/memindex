@@ -114,12 +114,12 @@ An API rejection stops delivery and preserves the checkpoint. Failure reporting
 also avoids opening an extra issue when the planned delivery already uses the
 15-issue budget.
 
-A security finding makes the scan exit with status `2` after writing its
-report. Daily runs still publish the finding and then fail visibly. A scan or
-publishing error exits with status `1`, also fails the run, and
-is reported in a GitHub issue when the token still permits issue writes. If the
-token itself is broken, the failed Actions run and its logs are the failure
-signal; no script can post an issue with rejected credentials.
+Completed scans and successful deliveries exit with status `0`, including
+when applicable security fixes need review. Their High issues retain the
+one-line notification. Operational errors exit with status `1`, fail the run,
+and are reported in a GitHub issue within the issue budget when the token
+still permits issue writes. If the token itself is broken, the failed Actions
+run and its logs are the failure signal; no script can post an issue with rejected credentials.
 
 Do not edit the checkpoint to get past a failed run. Fix the reported cause and
 rerun the job. The saved checkpoint prevents an undelivered window from being
@@ -136,7 +136,7 @@ node scripts/upstream-watch.cjs scan \
   --upstream /path/to/upstream \
   --target /path/to/memindex \
   --target-ref origin/main \
-  --from v13.37.0 \
+  --from 99f8bed82 \
   --to HEAD \
   --paths src/server,src/storage/postgres \
   --out /tmp/upstream-watch-report
@@ -146,10 +146,9 @@ Scoped scans enumerate the complete commit window, then select commits whose
 changed paths match a requested file or directory prefix. Branch changes remain
 listed even when their merge discards them; merge changes use the first parent.
 
-Omit `--paths` for the full comparison used by the daily job. Review
-`report.md` even when the command exits nonzero: applicable security fixes
-deliberately return a failure status. A missing clone, invalid revision, or
-unreadable source must also return a clear failure instead of an empty success.
+Omit `--paths` for the full comparison used by the daily job. Review the
+retained report and planned issue counts. A missing clone, invalid revision,
+unreadable source, or refused delivery returns a clear failure.
 
 For a manual workflow replay, provide `from`, `paths`, or both. These runs
 retain reports without publishing findings or advancing the daily checkpoint.

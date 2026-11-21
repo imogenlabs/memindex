@@ -146,7 +146,7 @@ describe('upstream watch scan', () => {
     const f = fixture();
     commit(f.upstream, 'src/server/auth.ts', 'const safe = true;\n', 'Prevent API key leakage through request URLs');
     const result = run(f);
-    expect(result.status).toBe(2);
+    expect(result.status).toBe(0);
     expect(result.stderr).toContain('security');
     expect(report(f).rows[0].kind).toBe('security');
   });
@@ -273,7 +273,7 @@ describe('upstream watch delivery', () => {
     commit(f.upstream, 'src/server/new.ts', 'feature\n', 'feat(server): add example');
     commit(f.upstream, 'src/worker/fix.ts', 'worker\n', 'fix: retain worker inputs');
     commit(f.upstream, 'docs/example.md', 'notes\n', 'docs: maintain examples');
-    expect(run(f).status).toBe(2);
+    expect(run(f).status).toBe(0);
     const { publish } = require('../../scripts/upstream-watch.cjs');
     const issues: any[] = [{ number: 1, body: `<!-- upstream-watch-state -->\n\n\`\`\`json\n${JSON.stringify({ lastChecked: f.from })}\n\`\`\``, labels: [] }];
     const request = async (method: string, route: string, body?: any) => {

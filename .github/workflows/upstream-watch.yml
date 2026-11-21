@@ -87,7 +87,7 @@ jobs:
           fi
 
       - name: Deliver fixes and then advance checkpoint
-        if: (steps.scan.outputs.status == '0' || steps.scan.outputs.status == '2') && env.WATCH_FROM == '' && env.WATCH_PATHS == ''
+        if: steps.scan.outputs.status == '0' && env.WATCH_FROM == '' && env.WATCH_PATHS == ''
         run: node scripts/upstream-watch.cjs publish --repo "$GITHUB_REPOSITORY" --out "$WATCH_WORK/report"
 
       - name: Retain reports even on failure
@@ -100,7 +100,7 @@ jobs:
           retention-days: 90
 
       - name: Reject incomplete scans
-        if: always() && steps.scan.outputs.status != '0' && steps.scan.outputs.status != '2'
+        if: always() && steps.scan.outputs.status != '0'
         run: |
           echo 'Upstream watch failed; the checkpoint was not advanced.' >&2
           exit 1
@@ -124,9 +124,3 @@ jobs:
             if (existing) await github.rest.issues.createComment({ ...context.repo, issue_number: existing.number, body });
             else await github.rest.issues.create({ ...context.repo, title: 'Upstream watch failed', body });
             core.setFailed('Upstream watch failed. The failure issue links to this run.');
-
-      - name: Flag applicable security fixes after delivery
-        if: steps.scan.outputs.status == '2' && !failure()
-        run: |
-          echo 'Applicable security fixes need review. The report is retained; daily runs have delivered High-priority security issues.' >&2
-          exit 2
