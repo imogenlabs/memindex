@@ -1,7 +1,10 @@
 import type { Database } from 'bun:sqlite';
+import { chmodSync } from 'fs';
+import { dirname } from 'path';
 import type { PendingMessage } from '../worker-types.js';
 import type { SummaryOutcome } from './SessionMessageBuffer.js';
 import { logger } from '../../utils/logger.js';
+import { ensurePrivateSpoolDirectory, sanitizeSpoolValue } from '../../shared/spool-privacy.js';
 
 export interface SummaryJob {
   job_key: string;
@@ -16,6 +19,15 @@ export interface SummaryJob {
 /** Local summary outbox. It shares the result writer's SQLite transaction. */
 export class SummaryJobStore {
   constructor(readonly db: Database) {
+    if (db.filename && db.filename !== ':memory:') {
+      ensurePrivateSpoolDirectory(dirname(db.filename));
+      // SQLite inherits the database mode when it creates new sidecars. Secure
+      // existing ones too, before any summary content can reach the WAL.
+      for (const suffix of ['', '-wal', '-shm', '-journal']) {
+        try { chmodSync(`${db.filename}${suffix}`, 0o600); }
+        catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+      }
+    }
     db.run(`CREATE TABLE IF NOT EXISTS summary_jobs (
       job_key TEXT PRIMARY KEY,
       session_db_id INTEGER NOT NULL REFERENCES sdk_sessions(id) ON DELETE CASCADE,
@@ -29,7 +41,7 @@ export class SummaryJobStore {
 
   enqueue(key: string, sessionDbId: number, message: PendingMessage, enqueuedAt: number): SummaryJob {
     this.db.query(`INSERT OR IGNORE INTO summary_jobs (job_key, session_db_id, message, enqueued_at)
-      VALUES (?, ?, ?, ?)`).run(key, sessionDbId, JSON.stringify(message), enqueuedAt);
+      VALUES (?, ?, ?, ?)`).run(key, sessionDbId, JSON.stringify(sanitizeSpoolValue(message)), enqueuedAt);
     return this.get(key)!;
   }
 
@@ -83,7 +95,7 @@ export class SummaryJobStore {
       if (prior?.result) return JSON.parse(prior.result) as T;
       const result = write();
       for (const key of keys) {
-        this.db.query('UPDATE summary_jobs SET result = ? WHERE job_key = ?').run(JSON.stringify(result), key);
+        this.db.query('UPDATE summary_jobs SET result = ? WHERE job_key = ?').run(JSON.stringify(sanitizeSpoolValue(result)), key);
         this.complete(key, result.summaryId !== null ? 'stored' : skipped ? 'skipped' : 'discarded');
       }
       return result;
