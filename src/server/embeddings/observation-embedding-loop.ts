@@ -38,6 +38,7 @@ export class ObservationEmbeddingLoop {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private running: Promise<void> | null = null;
   private stopped = true;
+  private stopController = new AbortController();
   private readonly failedUntil = new Map<string, number>();
   private staleCursor = '';
   private readonly batchSize: number;
@@ -56,12 +57,14 @@ export class ObservationEmbeddingLoop {
 
   start(): void {
     if (!this.stopped) return;
+    if (this.stopController.signal.aborted) this.stopController = new AbortController();
     this.stopped = false;
     this.schedule(0);
   }
 
   async stop(): Promise<void> {
     this.stopped = true;
+    this.stopController.abort();
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
     await this.running;
@@ -83,21 +86,26 @@ export class ObservationEmbeddingLoop {
 
   /** Embeds one batch. Returns how many notes got a vector. */
   async runOnce(): Promise<number> {
+    const signal = this.stopController.signal;
+    if (signal.aborted) return 0;
     if (!(await hasObservationEmbeddings(this.client))) return 0;
+    if (signal.aborted) return 0;
     const embed = await this.getEmbedder();
-    if (!embed) return 0;
+    if (signal.aborted || !embed) return 0;
 
     const pending = await this.pendingNotes();
-    if (pending.length === 0) return 0;
+    if (signal.aborted || pending.length === 0) return 0;
 
     const texts = pending.map(note => note.content.slice(0, MAX_EMBEDDED_CHARS));
     let vectors: Array<number[] | null>;
     try {
       vectors = await embed(texts);
     } catch {
+      if (signal.aborted) return 0;
       // One bad note must not hold back the rest: embed them one by one.
       vectors = [];
       for (const text of texts) {
+        if (signal.aborted) return 0;
         try {
           vectors.push((await embed([text]))[0] ?? null);
         } catch {
@@ -105,6 +113,7 @@ export class ObservationEmbeddingLoop {
         }
       }
     }
+    if (signal.aborted) return 0;
 
     const ids: string[] = [];
     const literals: string[] = [];

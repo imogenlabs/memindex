@@ -41,6 +41,17 @@ const absent = (message: string): Expected => ({ status: 404, body: { error: 'No
 const event = (v: Victim) => ({ projectId: v.projectId, sourceType: 'api', eventType: 'note', occurredAtEpoch: 1, payload: { note: 'attempted write' } });
 
 const CASES: Record<string, BoundaryCase> = {
+  'GET /stream': { build: () => ({ path: '/stream', stream: true }), postgres: scoped },
+  'GET /api/projects': { build: () => ({ path: '/api/projects' }), postgres: scoped },
+  'GET /api/observations': { build: () => ({ path: '/api/observations' }), postgres: scoped },
+  'GET /api/summaries': { build: () => ({ path: '/api/summaries' }), postgres: scoped },
+  'GET /api/sessions': { build: () => ({ path: '/api/sessions' }), postgres: scoped },
+  'GET /api/processing-status': { build: () => ({ path: '/api/processing-status' }), postgres: scoped },
+  'GET /api/prompts': { build: () => ({ path: '/api/prompts' }), postgres: { status: 200, body: { items: [], hasMore: false } } },
+  'GET /api/settings': { build: () => ({ path: '/api/settings' }), postgres: { status: 200, body: {} } },
+  'GET /api/backup/status': { build: () => ({ path: '/api/backup/status' }), postgres: { status: 200, body: { configured: false } } },
+  'GET /api/logs': { build: () => ({ path: '/api/logs' }), postgres: absent('Server logs are shared across teams and can only be read on the host') },
+  'POST /api/logs/clear': { build: () => ({ path: '/api/logs/clear', body: {} }), postgres: absent('Server logs are shared across teams and can only be read on the host') },
   'GET /healthz': { build: () => ({ path: '/healthz' }), sqlite: publicResponse, postgres: publicResponse },
   'GET /v1/info': { build: () => ({ path: '/v1/info' }), sqlite: publicResponse, postgres: publicResponse },
   'GET /': { build: () => ({ path: '/' }), postgres: ServerViewerRoutes.hasViewerHtml() ? publicResponse : { status: 503, kind: 'public', body: { error: 'ViewerUnavailable', message: 'Viewer UI not found at any expected location' } } },
@@ -111,6 +122,22 @@ async function request(base: string, method: string, probe: Probe, key?: string)
   });
   if (probe.stream && response.ok) {
     expect(response.headers.get('content-type')).toContain('text/event-stream');
+    if (probe.path === '/stream') {
+      const reader = response.body!.getReader();
+      const decoder = new TextDecoder();
+      let text = '';
+      try {
+        while (!text.split('\n\n').slice(0, -1).some(frame => frame.startsWith('data: ')
+          && JSON.parse(frame.slice(6)).type === 'processing_status')) {
+          const chunk = await reader.read();
+          if (chunk.done) break;
+          text += decoder.decode(chunk.value, { stream: true });
+        }
+      } finally { await reader.cancel(); }
+      const events = text.split('\n\n').filter(frame => frame.startsWith('data: ')).map(frame => JSON.parse(frame.slice(6)));
+      expect(events.map(event => event.type)).toEqual(['initial_load', 'processing_status']);
+      return { status: response.status, text: JSON.stringify(events.map(({ timestamp: _timestamp, ...event }) => event)) };
+    }
     await response.body?.cancel();
     return { status: response.status, text: '' };
   }
@@ -251,7 +278,17 @@ describe('server route boundary table', () => {
       const result = await new IngestEventsService({ pool, resolveEventQueue: () => null }).ingestOne({ teamId: team.id, projectId: projectB.id, serverSessionId: session.id, sourceAdapter: 'api', eventType: 'note', occurredAt: new Date(), payload: { note: canary } });
       const ownEvent = await new IngestEventsService({ pool, resolveEventQueue: () => null }).ingestOne({ teamId: team.id, projectId: projectA.id, sourceAdapter: 'api', eventType: 'note', occurredAt: new Date(), payload: { note: 'A own job' } });
       ownJobId = ownEvent.outbox!.id;
+      const ownSession = await repos.sessions.create({
+        teamId: team.id, projectId: projectA.id, contentSessionId: 'own-viewer-session',
+      });
+      for (const kind of ['observation', 'summary']) {
+        await repos.observations.create({
+          teamId: team.id, projectId: projectA.id, serverSessionId: ownSession.id,
+          content: 'own-viewer-content', kind,
+        });
+      }
       const memory = await repos.observations.create({ teamId: team.id, projectId: projectB.id, content: canary, kind: 'observation', serverSessionId: session.id });
+      await repos.observations.create({ teamId: team.id, projectId: projectB.id, content: canary, kind: 'summary', serverSessionId: session.id });
       victim = { projectId: projectB.id, teamId: team.id, sessionId: session.id, eventId: result.event.id, jobId: result.outbox!.id, memoryId: memory.id, canary, contentSessionId };
       await repos.observationSources.addSource({ observationId: memory.id, projectId: projectB.id, teamId: team.id, sourceType: 'agent_event', sourceId: result.event.id });
       before = await snapshot();
@@ -265,11 +302,27 @@ describe('server route boundary table', () => {
     });
     for (const [route, c] of Object.entries(CASES)) {
       if (!c.postgres) continue;
+      if (route === 'GET /stream' || route.startsWith('GET /api/') || route === 'POST /api/logs/clear') {
+        it(`${route}: requires a credential before returning viewer data`, async () => {
+          const actual = await request(base, route.split(' ')[0], c.build(victim));
+          expect(actual.status).toBe(401);
+          expect(await snapshot()).toBe(before);
+        });
+      }
       it(`${route}: ${c.postgres.kind ?? 'exact refusal'}`, async () => {
         const method = route.split(' ')[0];
         const actual = await request(base, method, c.build(victim), key);
         assertBoundary(actual, c.postgres!, victim, c.build(victim));
         if (route === 'GET /v1/jobs' || route === 'GET /v1/teams/:teamId/jobs') expect(actual.text).toContain(ownJobId);
+        if (route === 'GET /api/observations' || route === 'GET /api/summaries') expect(actual.text).toContain('own-viewer-content');
+        if (route === 'GET /api/sessions') expect(actual.text).toContain('own-viewer-session');
+        if (route === 'GET /api/projects') expect(JSON.parse(actual.text).projects).toEqual(['A']);
+        if (route === 'GET /api/processing-status') expect(JSON.parse(actual.text)).toEqual({ isProcessing: true, queueDepth: 1 });
+        if (route === 'GET /stream') {
+          const events = JSON.parse(actual.text);
+          expect(events[0].projects).toEqual(['A']);
+          expect(events[1]).toEqual({ type: 'processing_status', isProcessing: true, queueDepth: 1 });
+        }
         if (c.postgres!.status >= 400) {
           expect(await request(base, method, c.build(ghost(victim)), key)).toEqual(actual);
         }

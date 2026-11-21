@@ -49,8 +49,9 @@ export function Feed({ items, header, onLoadMore, onDeleted, isLoading, hasMore,
 
     const observer = new IntersectionObserver(
       (entries) => {
-        const first = entries[0];
-        if (first.isIntersecting && first.target.isConnected && hasMore && !isLoading && !loadError) {
+        // Chrome can deliver several crossings for this sentinel in one batch.
+        const latest = entries.at(-1);
+        if (latest?.isIntersecting && latest.target.isConnected && hasMore && !isLoading && !loadError) {
           onLoadMoreRef.current?.();
         }
       },

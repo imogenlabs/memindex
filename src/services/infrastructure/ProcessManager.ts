@@ -12,6 +12,7 @@ import { emitRemapProject, hasSyncLane } from '../sync/remap-outbox.js';
 import { buildWorktreeProjectKey } from '../../utils/project-name.js';
 import { gitRun, isGitTimeout } from '../../utils/git-run.js';
 import { paths } from '../../shared/paths.js';
+import { BUN_NO_AUTO_INSTALL_FLAG } from '../../shared/bun-auto-install.js';
 
 const DATA_DIR = paths.dataDir();
 const PID_FILE = paths.workerPid();
@@ -434,7 +435,7 @@ export function probeWorkerBootFailure(
   const runProbe = (): { result: ReturnType<typeof spawnSync>; elapsedMs: number } | undefined => {
     const startedAt = Date.now();
     try {
-      const result = spawnSync(runtimePath, [scriptPath, 'status'], {
+      const result = spawnSync(runtimePath, [BUN_NO_AUTO_INSTALL_FLAG, scriptPath, 'status'], {
         encoding: 'utf-8',
         timeout: timeoutMs,
         windowsHide: true,
@@ -492,9 +493,10 @@ export function buildDetachedWorkerDaemonSpawn(
   setsidAvailable: boolean = existsSync(SETSID_PATH)
 ): DetachedWorkerDaemonSpawn {
   const useSetsid = platform !== 'win32' && setsidAvailable;
+  const runtimeArgs = [BUN_NO_AUTO_INSTALL_FLAG, scriptPath, '--daemon'];
   return {
     command: useSetsid ? SETSID_PATH : runtimePath,
-    args: useSetsid ? [runtimePath, scriptPath, '--daemon'] : [scriptPath, '--daemon'],
+    args: useSetsid ? [runtimePath, ...runtimeArgs] : runtimeArgs,
     options: { detached: true, stdio: 'ignore', cwd: daemonWorkingDirectory(), env }
   };
 }

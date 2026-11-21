@@ -79,6 +79,23 @@ function makeContext(overrides: Partial<{ payload: unknown; serverSessionId: str
   };
 }
 
+it('keeps Gemini credentials in the authentication header instead of the URL', async () => {
+  let requestedUrl = '';
+  let requestedHeaders = new Headers();
+  const provider = new GeminiObservationProvider({
+    apiKey: 'gemini-header-fixture',
+    fetchImpl: (async (url, init) => {
+      requestedUrl = String(url);
+      requestedHeaders = new Headers(init?.headers);
+      return Response.json({ candidates: [{ content: { parts: [{ text: '<skip_summary />' }] } }] });
+    }) as typeof fetch,
+  });
+  await provider.generate(makeContext());
+  expect(new URL(requestedUrl).searchParams.has('key')).toBe(false);
+  expect(requestedUrl).not.toContain('gemini-header-fixture');
+  expect(requestedHeaders.get('x-goog-api-key')).toBe('gemini-header-fixture');
+});
+
 describe('shared error classification', () => {
   it('parseRetryAfterMs returns ms for numeric values', () => {
     expect(parseRetryAfterMs('5')).toBe(5000);
@@ -751,7 +768,7 @@ describe('OpenRouterObservationProvider', () => {
     expect(body.reasoning).toEqual({ effort: 'low' });
   });
 
-  it('sends no default reasoning field with a configured model', async () => {
+  it('disables default reasoning with a configured model on official OpenRouter', async () => {
     const capturing = new CapturingFetch(
       jsonResponse(200, { choices: [{ message: { content: 'ok' } }] }),
     );
@@ -759,6 +776,19 @@ describe('OpenRouterObservationProvider', () => {
     await provider.generate(makeContext());
     const body = JSON.parse(String(capturing.lastInit?.body)) as Record<string, unknown>;
     expect(body.model).toBe('z-ai/glm-5.3-flash');
+    expect(body.reasoning).toEqual({ enabled: false });
+  });
+
+  it('omits default reasoning fields for a custom compatible gateway', async () => {
+    const capturing = new CapturingFetch(
+      jsonResponse(200, { choices: [{ message: { content: 'ok' } }] }),
+    );
+    const provider = new OpenRouterObservationProvider({
+      apiKey: 'fake', model: 'custom-model', baseUrl: 'https://gateway.example/v1', fetchImpl: capturing.fetch,
+    });
+    await provider.generate(makeContext());
+    const body = JSON.parse(String(capturing.lastInit?.body)) as Record<string, unknown>;
+    expect(body.model).toBe('custom-model');
     expect('reasoning' in body).toBe(false);
   });
 

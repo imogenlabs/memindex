@@ -10,7 +10,8 @@ import type { PostgresPool } from '../../storage/postgres/pool.js';
 import { getRedisQueueConfig } from '../queue/redis-config.js';
 import { ActiveServerQueueManager } from './ActiveServerQueueManager.js';
 import { ActiveServerGenerationWorkerManager } from './ActiveServerGenerationWorkerManager.js';
-import { ClaudeObservationProvider } from '../generation/providers/ClaudeObservationProvider.js';
+import { ClaudeObservationProvider, type ClaudeObservationProviderOptions } from '../generation/providers/ClaudeObservationProvider.js';
+import { resolveObserverThinkingOption } from '../../sdk/hardened-options.js';
 import { ServerClassifiedProviderError } from '../generation/providers/shared/error-classification.js';
 import { GeminiObservationProvider } from '../generation/providers/GeminiObservationProvider.js';
 import { OpenRouterObservationProvider } from '../generation/providers/OpenRouterObservationProvider.js';
@@ -287,7 +288,10 @@ export async function instantiateServerGenerationProvider(provider: string): Pro
   if (provider === 'claude' || provider === 'anthropic') {
     const apiKey = process.env.ANTHROPIC_API_KEY ?? process.env.MEMINDEX_ANTHROPIC_API_KEY ?? '';
     if (!apiKey) return null;
-    const opts: { apiKey: string; model?: string; maxOutputTokens?: number } = { apiKey };
+    const opts: ClaudeObservationProviderOptions = {
+      apiKey,
+      thinking: resolveObserverThinkingOption(process.env.MEMINDEX_OBSERVER_THINKING),
+    };
     if (process.env.MEMINDEX_SERVER_MODEL) opts.model = process.env.MEMINDEX_SERVER_MODEL;
     const maxOutputTokens = resolveServerMaxOutputTokens();
     if (maxOutputTokens !== undefined) opts.maxOutputTokens = maxOutputTokens;

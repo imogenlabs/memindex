@@ -8,7 +8,7 @@ import { ChromaSync } from '../sync/ChromaSync.js';
 import { CloudSync } from '../sync/CloudSync.js';
 import { recoverSnapshotSync } from '../sync/SnapshotSyncRecovery.js';
 import { SettingsDefaultsManager } from '../../shared/SettingsDefaultsManager.js';
-import { USER_SETTINGS_PATH, DB_PATH } from '../../shared/paths.js';
+import { USER_SETTINGS_PATH, DB_PATH, DATA_DIR, ensurePrivateDir } from '../../shared/paths.js';
 import { logger } from '../../utils/logger.js';
 import { clearSyncHealth, defaultSyncHealthFilePath } from '../../shared/sync-health.js';
 import { purgeUndrainableSyncOutbox } from '../sync/outbox-purge.js';
@@ -25,6 +25,7 @@ export class DatabaseManager {
   private cloudSync: CloudSync | null = null;
 
   async initialize(options: Pick<DbInitBusyRetryOptions, 'shouldStop'> = {}): Promise<void> {
+    ensurePrivateDir(DATA_DIR);
     // A worker that was just stopped may still be closing the database; wait for it
     // without blocking this worker's event loop.
     const deadline = Date.now() + 30_000;
