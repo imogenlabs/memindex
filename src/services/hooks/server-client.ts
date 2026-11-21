@@ -1,8 +1,7 @@
+import { sanitizeSpoolValue } from '../../shared/spool-privacy.js';
 import { fetchWithTimeout } from '../../shared/worker-utils.js';
 import { HOOK_TIMEOUTS, getTimeout } from '../../shared/hook-constants.js';
 import { normalizePlatformSource } from '../../shared/platform-source.js';
-import { redactJsonStrings } from '../../utils/redaction.js';
-import { stripMemoryTagsFromJsonStrings } from '../../utils/tag-stripping.js';
 import { retainTextHeadTail } from '../../shared/text-truncation.js';
 
 const DEFAULT_TIMEOUT_MS = getTimeout(HOOK_TIMEOUTS.API_REQUEST);
@@ -342,7 +341,7 @@ export class ServerClient {
       ...(input.agentId !== undefined ? { agentId: input.agentId } : {}),
       ...(input.agentType !== undefined ? { agentType: input.agentType } : {}),
       ...(input.platformSource !== undefined ? { platformSource: normalizePlatformSourceField(input.platformSource) } : {}),
-      ...(input.metadata !== undefined ? { metadata: redactJsonStrings(stripMemoryTagsFromJsonStrings(input.metadata, { redact: false })) } : {}),
+      ...(input.metadata !== undefined ? { metadata: sanitizeSpoolValue(input.metadata) } : {}),
     };
   }
 
@@ -356,7 +355,7 @@ export class ServerClient {
       ...(input.contentSessionId !== undefined ? { contentSessionId: input.contentSessionId } : {}),
       ...(input.memorySessionId !== undefined ? { memorySessionId: input.memorySessionId } : {}),
       ...(input.platformSource !== undefined ? { platformSource: normalizePlatformSourceField(input.platformSource) } : {}),
-      ...(input.payload !== undefined ? { payload: redactJsonStrings(stripMemoryTagsFromJsonStrings(input.payload, { redact: false })) } : {}),
+      ...(input.payload !== undefined ? { payload: sanitizeSpoolValue(input.payload) } : {}),
       ...(input.branch ? { branch: input.branch } : {}),
     };
   }

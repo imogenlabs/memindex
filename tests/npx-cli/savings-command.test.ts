@@ -41,15 +41,21 @@ describe('CLI savings', () => {
     expect(seen).toHaveLength(1);
     expect(seen[0].path).toBe('/api/savings?days=7&project=shop');
     expect(seen[0].secret).toMatch(/^[a-f0-9]{64}$/);
-    expect(result.stdout).toContain('MemIndex savings, last 7 days');
-    expect(result.stdout).toContain('Tokens saved:');
+    expect(result.stdout).toContain('MemIndex estimated savings, last 7 days');
+    expect(result.stdout).toContain('Estimated tokens saved:');
     expect(result.stdout).toContain('How it is worked out:');
+    expect(result.stdout).toContain('Estimated savings assume that reading each note replaces repeating the work recorded for it.');
+    expect(result.stdout).toContain('Reuse and avoided work are not measured');
+    expect(result.stdout).not.toContain('what you saved');
   });
 
   it('prints the worker answer as JSON with --json', async () => {
     const result = await run(['savings', '--json']);
     expect(result.code).toBe(0);
-    expect(JSON.parse(result.stdout).total.tokensSaved).toBe(0);
+    const report = JSON.parse(result.stdout);
+    expect(report.total.tokensSaved).toBe(0);
+    expect(report.isEstimate).toBe(true);
+    expect(report.explanation).toContain('Estimated savings assume that reading each note replaces repeating the work recorded for it.');
   });
 
   it('shows the worker complaint and fails when the worker refuses', async () => {

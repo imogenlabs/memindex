@@ -494,7 +494,7 @@ Events about frequent actions carry the flag `$process_person_profile: false`. L
 | `worker_stopped` | Worker stops: shutdown reason and uptime. |
 | `supervisor_registry_degraded` | Supervisor registry cannot be read or written: coarse error category. |
 | `observer_turn_rollup` | Session compression totals: calls, tokens, costs, average durations, outcomes, observation counts by type, model/provider/integration, billing type, abort reason and rollup window. See section 6.4. |
-| `context_injected_rollup` | Every 5 minutes when context was injected: injection count, total and average tokens, observations injected, tokens saved, outcomes and window start. |
+| `context_injected_rollup` | Every 5 minutes when context was injected: injection count, total and average tokens, observations injected, estimated tokens saved, outcomes and window start. |
 | `search_performed` | Search finishes: route, outcome, duration, result count, vector-search availability and fallback reason; never the query. |
 | `skill_invoked` | Skill runs: first-party skill id (or `other` for a third-party skill), source, trigger and integration. |
 | `hook_failed` | Hook fails: hook type, error mode, consecutive failure count when available and whether the threshold was reached. |
@@ -522,6 +522,8 @@ Events other than `historical_activity` carry these base fields: `version`, `os`
 | Install snapshot | `db_observation_count`, `db_session_count`, `db_summary_count`, `db_project_count`, `db_size_mb`, `install_age_days`, `obs_count_7d`, `obs_count_30d`, `days_since_last_obs`. |
 | Rollups | `total_tokens_input`, `total_tokens_output`, `total_cost_usd`, `avg_duration_ms`, `avg_compression_ms`, `outcomes_ok`, `outcomes_error`, `outcomes_aborted`, `outcomes_aborted_deadline_exceeded`, `outcomes_invalid_output`, `top_model`, `top_abort_reason`, `observed_model`, `observed_billing`, `window_start_ts`, `rollup_reason`, `window_seq`, `total_tokens`, `avg_tokens`, `observations_created`, `total_observations_injected`, `total_tokens_saved_vs_naive`. |
 | Backfill | `discovery_tokens`, `read_tokens`, `summary_count`, `prompt_count`, `project_count`, `backfilled`, `first_active_date`, `session_completed_count`, `session_failed_count`, `sessions_claude_count`, `sessions_codex_count`, `sessions_gemini_count`, `sessions_other_platform_count`, `subagent_obs_count`. |
+
+Estimated savings assume that reading each note replaces repeating the work recorded for it. The context token estimates do not measure avoided work or net savings after capture, summarizing, retrieval and injected-context costs.
 
 The skill fields use a fixed list of first-party skill names in `skill-id.ts`. Any other name is reported as `other` with source `third_party`. The code never sends a third-party skill name, tool input or prompt text.
 

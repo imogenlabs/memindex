@@ -11,7 +11,16 @@ export class PaidSendBudget {
   constructor(
     readonly batchHeadMessageId: number,
     readonly maxPaidSends: number = DEFAULT_MAX_PAID_SENDS_PER_BATCH,
+    private readonly persistBeforeSend?: (clientAttemptId: string, sent: boolean) => void,
   ) {}
+
+  reservePaidSend(): void {
+    this.persistBeforeSend?.(this.clientAttemptId, true);
+  }
+
+  releaseUnspentReservation(): void {
+    if (this.paidSendsSpent === 0) this.persistBeforeSend?.(this.clientAttemptId, false);
+  }
 
   get spentPaidSends(): number {
     return this.paidSendsSpent;
@@ -30,7 +39,7 @@ export function paidSendBudgetForClaimedBatch(session: ActiveSession): PaidSendB
   const batchHeadMessageId = session.claimedMessageIds[0];
   if (batchHeadMessageId === undefined) return undefined;
   if (session.paidSendBudget?.batchHeadMessageId !== batchHeadMessageId) {
-    session.paidSendBudget = new PaidSendBudget(batchHeadMessageId);
+    session.paidSendBudget = new PaidSendBudget(batchHeadMessageId, DEFAULT_MAX_PAID_SENDS_PER_BATCH, session.persistSummaryPaidSend);
   }
   for (const messageId of session.claimedMessageIds) {
     session.paidSendBudget.batchMessageIds.add(messageId);

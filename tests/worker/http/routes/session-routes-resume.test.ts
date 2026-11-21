@@ -12,15 +12,21 @@ import { guardSharedQuotaCooldownSingleton } from '../../../shared/quota-cooldow
 import { logger } from '../../../../src/utils/logger.js';
 import { ClassifiedProviderError } from '../../../../src/services/worker/provider-errors.js';
 import type { ActiveSession } from '../../../../src/services/worker-types.js';
+import { SessionStore } from '../../../../src/services/sqlite/SessionStore.js';
 
 guardSharedQuotaCooldownSingleton('session-routes-resume.test.ts');
+const stores: SessionStore[] = [];
 
 function fixture() {
+  const store = new SessionStore(':memory:');
+  stores.push(store);
+  for (const id of [1, 2, 3, 99]) {
+    const created = store.createSDKSession(`content-${id}`, 'test', 'original prompt');
+    if (created !== id) store.db.query('UPDATE sdk_sessions SET id = ? WHERE id = ?').run(id, created);
+  }
   const db = {
-    getSessionById: mock((id: number) => ({
-      content_session_id: `content-${id}`, project: 'test', user_prompt: 'original prompt',
-    })),
-    getSessionStore: mock(() => { throw new Error('Resume must not access the database'); }),
+    getSessionById: mock((id: number) => store.getSessionById(id)),
+    getSessionStore: mock(() => store),
   };
   const manager = new SessionManager(db as any);
   for (const id of [1, 2, 3]) manager.initializeSession(id, 'original prompt', 1);
@@ -28,6 +34,9 @@ function fixture() {
   const messageId = buffer.enqueue(1, { type: 'observation', tool_name: 'Read', tool_input: { path: 'file' } });
   buffer.enqueue(2, { type: 'summarize', last_assistant_message: 'original summary' });
   manager.getSession(2)!.generatorPromise = new Promise(() => {});
+  // Enqueue persists summaries; the resume operations below must remain in memory.
+  db.getSessionStore.mockImplementation(() => { throw new Error('Resume must not access the database'); });
+  db.getSessionStore.mockClear();
   db.getSessionById.mockClear();
   const mutate = mock(() => {});
   manager.setOnPendingMutate(mutate);
@@ -79,6 +88,7 @@ describe('paused in-memory session recovery', () => {
   afterEach(() => {
     setCredentialFingerprintForTesting(null);
     resetQuotaCooldownsForTesting();
+    for (const store of stores.splice(0)) store.close();
     mock.restore();
   });
 

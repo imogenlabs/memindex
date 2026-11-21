@@ -18,6 +18,7 @@ let sessionManager: {
   queueSummarize: ReturnType<typeof mock>;
   requestSessionWrapup: ReturnType<typeof mock>;
   getSession: () => undefined;
+  replaySummaryJobs: () => number[];
 };
 let eventBroadcaster: {
   broadcastObservationQueued: ReturnType<typeof mock>;
@@ -43,6 +44,7 @@ beforeEach(() => {
     queueSummarize: mock(async () => {}),
     requestSessionWrapup: mock(async () => {}),
     getSession: () => undefined,
+    replaySummaryJobs: () => [],
   };
   eventBroadcaster = {
     broadcastObservationQueued: mock(() => {}),
@@ -101,7 +103,7 @@ describe('drainHookSpool', () => {
     expect(sessionManager.queueObservation).toHaveBeenCalledTimes(2);
     const sessionDbId = store.findSessionDbIdByContentSessionId('session-a', 'claude');
     expect(sessionDbId).not.toBeNull();
-    expect(sessionManager.queueSummarize).toHaveBeenCalledWith(sessionDbId, 'done', 0, expect.any(Number));
+    expect(sessionManager.queueSummarize).toHaveBeenCalledWith(sessionDbId, 'done', 0, expect.any(Number), expect.stringMatching(/^summarize-[a-f0-9]{64}$/));
     expect(sessionManager.requestSessionWrapup).not.toHaveBeenCalled();
     expect(store.getAdvisorCalls(0, 10).items.map(call => call.tool_use_id)).toEqual(['srvtoolu_1']);
     expect(ensureGeneratorRunning).toHaveBeenCalledWith(sessionDbId, 'summarize');

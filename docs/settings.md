@@ -335,8 +335,8 @@ Search by meaning runs inside the worker. It needs no Python, no `uv` and no `ch
 | `MEMINDEX_SEND_BRANCH_TO_HOSTING` | boolean | No | `true` | Sends the git branch name to MemIndex hosting with each event, search and session-start request so the server can rank by branch. `false` keeps branch names on this machine: local ranking and pins still work, and hosting receives none. It has no effect when `MEMINDEX_BRANCH_MEMORY_ENABLED` is `false`, which sends none either. |
 | `MEMINDEX_CONTEXT_SHOW_READ_TOKENS` | boolean | No | `false` | Shows the read-token column. |
 | `MEMINDEX_CONTEXT_SHOW_WORK_TOKENS` | boolean | No | `false` | Shows the work-token column. |
-| `MEMINDEX_CONTEXT_SHOW_SAVINGS_AMOUNT` | boolean | No | `false` | Shows the savings amount. |
-| `MEMINDEX_CONTEXT_SHOW_SAVINGS_PERCENT` | boolean | No | `true` | Shows the savings percentage. |
+| `MEMINDEX_CONTEXT_SHOW_SAVINGS_AMOUNT` | boolean | No | `false` | Shows the estimated savings amount. |
+| `MEMINDEX_CONTEXT_SHOW_SAVINGS_PERCENT` | boolean | No | `true` | Shows the estimated savings percentage. |
 | `MEMINDEX_CONTEXT_SHOW_TERMINAL_OUTPUT` | boolean | No | `true` | Adds the coloured terminal render as a system message. Not used for Codex. |
 | `MEMINDEX_CONTEXT_OBSERVATION_TYPES` | list | No | empty | Comma-separated. Narrows the type list of the active mode. An id that is not in the mode is ignored with a warning. An empty or all-invalid value gives the full list. |
 | `MEMINDEX_CONTEXT_OBSERVATION_CONCEPTS` | list | No | empty | Same rule, for concepts. |
@@ -351,6 +351,8 @@ Search by meaning runs inside the worker. It needs no Python, no `uv` and no `ch
 | `MEMINDEX_SEMANTIC_INJECT` | boolean | No | `false` | Only the text `true` (any case) turns it on. On each prompt of at least 20 characters (not `[media prompt]`) the hook calls `POST /api/context/semantic`. |
 | `MEMINDEX_SEMANTIC_INJECT_LIMIT` | number | No | `5` | The worker clamps it to 1 to 20. The server runtime path caps it at 200. The injected text is capped at 10,000 characters. |
 | `MEMINDEX_SEMANTIC_INJECT_FORMAT` | string | No | `narrative` | `narrative` gives title and narrative per match. `index` gives id, title and subtitle lines. Expand them with `get_observations`. |
+
+Estimated savings assume that reading each note replaces repeating the work recorded for it. Context statistics compare the work tokens recorded for the shown observations with estimated read tokens; they do not measure avoided work or net savings after capture, summarizing, retrieval and injected-context costs.
 
 **Behavior of the budget**: MemIndex limits the session-start output to 10,000 characters. It reduces in this order until the text fits: set the full count to 0; hide the last summary; hide the last message; halve the session count; halve the observations. The header, the footer and at least one observation always remain.
 **Related**: [features.md](features.md), [mcp-tools.md](mcp-tools.md).

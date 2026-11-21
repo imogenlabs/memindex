@@ -17,7 +17,7 @@ function BucketTable({ title, buckets }: { title: string; buckets: SavingsBucket
       <thead>
         <tr>
           <th scope="col">{title}</th>
-          <th scope="col" className="savings-num">Tokens saved</th>
+          <th scope="col" className="savings-num">Tokens saved (estimate)</th>
           <th scope="col" className="savings-num">Dollars saved (estimate)</th>
         </tr>
       </thead>
@@ -60,7 +60,7 @@ export function SavingsPage({ header, project }: SavingsPageProps) {
           <>
             <div className="savings-total">
               <div className="savings-total-number">{formatTokens(report.total.tokensSaved)}</div>
-              <div className="savings-total-label">tokens saved{project ? ` in ${project}` : ''}</div>
+              <div className="savings-total-label">estimated tokens saved{project ? ` in ${project}` : ''}</div>
               <div className="savings-total-dollars">
                 about {formatDollars(report.total.dollarsSaved)} <span className="savings-estimate">estimate</span>
               </div>

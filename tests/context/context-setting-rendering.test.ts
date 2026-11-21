@@ -32,7 +32,7 @@ const economics: TokenEconomics = {
   totalObservations: 2, totalReadTokens: 100, totalDiscoveryTokens: 500, savings: 400, savingsPercent: 80,
 };
 const savingsLine = (overrides: Record<string, string> = {}) =>
-  renderHumanContextEconomics(economics, config(overrides)).find(line => line.includes('Your savings:'));
+  renderHumanContextEconomics(economics, config(overrides)).find(line => line.includes('Estimated savings:'));
 
 describe('context settings reach rendered output', () => {
   it('MEMINDEX_CONTEXT_FULL_FIELD renders narrative by default and facts when overridden', () => {
@@ -56,14 +56,14 @@ describe('context settings reach rendered output', () => {
 
   it('MEMINDEX_CONTEXT_SHOW_SAVINGS_AMOUNT hides the amount by default and renders it when overridden', () => {
     expect(config().showSavingsAmount).toBe(false);
-    expect(savingsLine()).toContain('80% reduction from reuse');
+    expect(savingsLine()).toContain('80% estimated reduction');
     expect(savingsLine()).not.toContain('400 tokens');
-    expect(savingsLine({ MEMINDEX_CONTEXT_SHOW_SAVINGS_AMOUNT: 'true' })).toContain('400 tokens (80% reduction from reuse)');
+    expect(savingsLine({ MEMINDEX_CONTEXT_SHOW_SAVINGS_AMOUNT: 'true' })).toContain('400 tokens (80% estimated reduction)');
   });
 
   it('MEMINDEX_CONTEXT_SHOW_SAVINGS_PERCENT renders the percent by default and hides the savings line when overridden', () => {
     expect(config().showSavingsPercent).toBe(true);
-    expect(savingsLine()).toContain('80% reduction from reuse');
+    expect(savingsLine()).toContain('80% estimated reduction');
     expect(savingsLine({ MEMINDEX_CONTEXT_SHOW_SAVINGS_PERCENT: 'false' })).toBeUndefined();
     expect(savingsLine({
       MEMINDEX_CONTEXT_SHOW_SAVINGS_PERCENT: 'false', MEMINDEX_CONTEXT_SHOW_SAVINGS_AMOUNT: 'true',
@@ -72,4 +72,10 @@ describe('context settings reach rendered output', () => {
       MEMINDEX_CONTEXT_SHOW_SAVINGS_PERCENT: 'false', MEMINDEX_CONTEXT_SHOW_SAVINGS_AMOUNT: 'true',
     })).not.toContain('%');
   });
+});
+
+it('explains the assumption whenever human context shows estimated savings', () => {
+  const text = renderHumanContextEconomics(economics, config()).join('\n');
+  expect(text).toContain('Estimated savings assume that reading each note replaces repeating the work recorded for it.');
+  expect(text).not.toContain('reduction from reuse');
 });

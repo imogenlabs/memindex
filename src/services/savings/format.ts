@@ -10,22 +10,22 @@ export function formatTokens(tokens: number): string {
 }
 
 function row(bucket: SavingsBucket, labelWidth: number): string {
-  return `  ${bucket.label.padEnd(labelWidth)}  ${formatTokens(bucket.tokensSaved).padStart(12)}  ${formatDollars(bucket.dollarsSaved).padStart(20)}`;
+  return `  ${bucket.label.padEnd(labelWidth)}  ${formatTokens(bucket.tokensSaved).padStart(23)}  ${formatDollars(bucket.dollarsSaved).padStart(24)}`;
 }
 
 function table(title: string, buckets: SavingsBucket[]): string[] {
   if (buckets.length === 0) return [];
   const width = Math.max(...buckets.map(bucket => bucket.label.length), title.length);
-  return ['', `  ${title.padEnd(width)}  ${'Tokens saved'.padStart(12)}  ${'Dollars saved (est.)'.padStart(20)}`, ...buckets.map(bucket => row(bucket, width))];
+  return ['', `  ${title.padEnd(width)}  ${'Tokens saved (estimate)'.padStart(23)}  ${'Dollars saved (estimate)'.padStart(24)}`, ...buckets.map(bucket => row(bucket, width))];
 }
 
 export function formatSavingsText(report: SavingsReport): string {
   const { total } = report;
   const lines = [
-    `MemIndex savings, last ${report.days} day${report.days === 1 ? '' : 's'}`,
+    `MemIndex estimated savings, last ${report.days} day${report.days === 1 ? '' : 's'}`,
     '',
-    `  Tokens saved:  ${formatTokens(total.tokensSaved)}`,
-    `  Dollars saved: about ${formatDollars(total.dollarsSaved)} (estimate)`,
+    `  Estimated tokens saved:  ${formatTokens(total.tokensSaved)}`,
+    `  Estimated dollars saved: about ${formatDollars(total.dollarsSaved)} (estimate)`,
     `  From ${total.observations.toLocaleString('en-US')} notes that recorded their work.`,
   ];
   if (report.unmeasuredObservations > 0) {

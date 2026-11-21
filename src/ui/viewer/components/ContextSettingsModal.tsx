@@ -336,8 +336,8 @@ export function ContextSettingsModal({
                   />
                   <ToggleSwitch
                     id="show-savings-amount"
-                    label="Savings"
-                    description="Total tokens saved by reusing context"
+                    label="Estimated savings"
+                    description="Estimated savings assume that reading each note replaces repeating the work recorded for it."
                     checked={formState.MEMINDEX_CONTEXT_SHOW_SAVINGS_AMOUNT === 'true'}
                     onChange={() => toggleBoolean('MEMINDEX_CONTEXT_SHOW_SAVINGS_AMOUNT')}
                   />

@@ -1,3 +1,4 @@
+import { SAVINGS_ASSUMPTION } from '../../shared/savings-copy.js';
 import { calculateTokenEconomics } from '../context/TokenCalculator.js';
 import type { Observation } from '../context/types.js';
 import { priceForModel, DEFAULT_MODEL_LABEL } from './model-prices.js';
@@ -22,15 +23,17 @@ export interface SavingsReport {
   perProject: SavingsBucket[];
   /** Notes in range that recorded no work tokens, so nothing could be counted for them. */
   unmeasuredObservations: number;
-  /** True when any dollar figure used the default price instead of the model's own. */
+  /** Always true: avoided work and net savings are not measured. */
   isEstimate: boolean;
   explanation: string;
 }
 
 export const SAVINGS_EXPLANATION =
-  'Each note records the tokens it took your agent to work something out; reading the note back costs far fewer. '
-  + 'The difference is what you saved, priced at the input rate of the model that did the work. '
-  + 'It is an estimate: it assumes the agent would otherwise have redone that work, and it is not a bill.';
+  `${SAVINGS_ASSUMPTION} `
+  + 'The estimate compares recorded work tokens with estimated note-reading tokens for notes created in the selected period, '
+  + 'priced at the input rate of the model that did the work. '
+  + 'Reuse and avoided work are not measured; costs of capture, summarizing, retrieval, and injected context are excluded. '
+  + 'This is not a measured reduction in spending or a bill.';
 
 function localDay(epochMs: number): string {
   const date = new Date(epochMs);
@@ -71,12 +74,12 @@ export function buildSavingsReport(rows: SavingsRow[], days: number): SavingsRep
   const total = emptyBucket('Total');
   const perDay = new Map<string, SavingsBucket>();
   const perProject = new Map<string, SavingsBucket>();
-  let isEstimate = false;
+  let usedDefaultPrice = false;
 
   for (const cell of cells.values()) {
     const economics = calculateTokenEconomics(cell.rows);
     const price = priceForModel(cell.model);
-    if (!price.known) isEstimate = true;
+    if (!price.known) usedDefaultPrice = true;
     const part: SavingsBucket = {
       label: '',
       observations: economics.totalObservations,
@@ -96,8 +99,8 @@ export function buildSavingsReport(rows: SavingsRow[], days: number): SavingsRep
     perDay: [...perDay.values()].sort((a, b) => b.label.localeCompare(a.label)),
     perProject: [...perProject.values()].sort((a, b) => b.tokensSaved - a.tokensSaved),
     unmeasuredObservations,
-    isEstimate,
-    explanation: isEstimate
+    isEstimate: true,
+    explanation: usedDefaultPrice
       ? `${SAVINGS_EXPLANATION} Where a note did not record its model, or its price is not known, the price of ${DEFAULT_MODEL_LABEL} is used.`
       : SAVINGS_EXPLANATION,
   };
