@@ -12,6 +12,7 @@ import { readStaleMarker } from '../../shared/oauth-token.js';
 import { findClaudeExecutable } from '../../shared/find-claude-executable.js';
 import { isObserverUnhealthy, readObserverHealth, type ObserverHealthState } from '../../shared/observer-health.js';
 import type { DependencyStatus } from '../../shared/dependency-health.js';
+import { hasCodexChatGptLogin } from '../../services/worker/CodexAppServerClient.js';
 import type { CheckResult } from './doctor.js';
 
 const PROVIDERS = ['claude', 'gemini', 'openrouter', 'codex', 'openai-compatible'] as const;
@@ -19,11 +20,12 @@ type Provider = typeof PROVIDERS[number];
 
 export interface NoteWriterFacts {
   configured: string;
+  quotaFallback: string;
   claude: { hasCredentials: boolean; staleLoginReason?: string; cliProblem?: string };
   gemini: { hasKey: boolean };
   openrouter: { hasKey: boolean };
   openaiCompatible: { label: string; hasUrl: boolean; hasModel: boolean; needsKey: boolean; hasKey: boolean };
-  codex: { found: boolean; path: string };
+  codex: { found: boolean; path: string; hasChatGptLogin: boolean };
   lastFailure: Pick<ObserverHealthState, 'lastErrorMessage' | 'lastErrorAction' | 'lastErrorProvider' | 'consecutiveFailures'> | null;
 }
 
@@ -45,6 +47,23 @@ function claudeProblemOf(claude: NoteWriterFacts['claude']): string | undefined 
   }
   if (claude.cliProblem) return claude.cliProblem;
   return undefined;
+}
+
+function codexProblemOf(codex: NoteWriterFacts['codex']): string | undefined {
+  if (!codex.found) return `the Codex CLI was not found (looked for "${codex.path}"). Install it and run \`codex login\`, or set MEMINDEX_CODEX_PATH`;
+  if (!codex.hasChatGptLogin) return 'no usable ChatGPT sign-in was found for Codex. Run `codex login` as the same user that runs MemIndex; an API key alone cannot use your ChatGPT subscription';
+  return undefined;
+}
+
+export function judgeQuotaFallback(facts: NoteWriterFacts): CheckResult | null {
+  if (facts.quotaFallback !== 'codex' || facts.configured === 'codex') return null;
+  const problem = codexProblemOf(facts.codex);
+  return {
+    name: 'Quota fallback',
+    status: problem ? 'warn' : 'ok',
+    required: false,
+    detail: problem ? `Codex cannot take over when the note writer reaches its limit: ${problem}` : 'Codex is ready to use the existing ChatGPT sign-in when the note writer reaches its limit',
+  };
 }
 
 export function judgeNoteWriter(facts: NoteWriterFacts): CheckResult {
@@ -92,9 +111,7 @@ export function judgeNoteWriter(facts: NoteWriterFacts): CheckResult {
       break;
     }
     case 'codex':
-      if (!facts.codex.found) {
-        problem = `the Codex CLI was not found (looked for "${facts.codex.path}"). Install it and run \`codex login\`, or set MEMINDEX_CODEX_PATH`;
-      }
+      problem = codexProblemOf(facts.codex);
       break;
   }
 
@@ -147,6 +164,8 @@ function onPath(command: string): boolean {
 export async function gatherNoteWriterFacts(): Promise<NoteWriterFacts> {
   const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH, true, { readOnly: true });
   const configured = String(settings.MEMINDEX_PROVIDER || 'claude').trim();
+  const quotaFallback = String(settings.MEMINDEX_QUOTA_FALLBACK_PROVIDER || 'claude').trim();
+  const needsCodex = configured === 'codex' || quotaFallback === 'codex';
 
   const keyed = (primary: string, list: string, credential: string, listCredential: string): boolean =>
     buildKeyPool(primary || getCredential(credential as 'GEMINI_API_KEY') || '', list || getCredential(listCredential as 'GEMINI_API_KEYS') || '').length > 0;
@@ -161,6 +180,7 @@ export async function gatherNoteWriterFacts(): Promise<NoteWriterFacts> {
 
   return {
     configured,
+    quotaFallback,
     claude: {
       hasCredentials: claudeCredentials,
       ...(stale ? { staleLoginReason: stale } : {}),
@@ -175,7 +195,7 @@ export async function gatherNoteWriterFacts(): Promise<NoteWriterFacts> {
       needsKey: baseUrl ? !isLocalEndpointUrl(baseUrl) : preset.requiresApiKey,
       hasKey: keyed(settings.MEMINDEX_OPENAI_COMPAT_API_KEY, settings.MEMINDEX_OPENAI_COMPAT_API_KEYS, 'OPENAI_COMPAT_API_KEY', 'OPENAI_COMPAT_API_KEYS'),
     },
-    codex: { found: configured === 'codex' ? onPath(codexPath) : true, path: codexPath },
+    codex: { found: needsCodex ? onPath(codexPath) : true, path: codexPath, hasChatGptLogin: needsCodex ? hasCodexChatGptLogin() : false },
     lastFailure: isObserverUnhealthy(health)
       ? {
           lastErrorMessage: health.lastErrorMessage,

@@ -104,7 +104,7 @@ The route rejects a changed value with an error in these cases:
 | `MEMINDEX_PROVIDER` is not `claude`, `gemini`, `openrouter`, `codex` or `openai-compatible` | Rejected |
 | `MEMINDEX_PROVIDER_BY_SOURCE` is not a JSON object, or names a provider that does not exist | Rejected |
 | `MEMINDEX_OBSERVER_ENABLED` or `MEMINDEX_DISABLE_SUMMARY` is not `true` or `false` | Rejected |
-| `MEMINDEX_QUOTA_FALLBACK_PROVIDER` is not `claude`, `gemini`, `openrouter`, `openai-compatible`, `off` or empty | Rejected |
+| `MEMINDEX_QUOTA_FALLBACK_PROVIDER` is not `claude`, `codex`, `gemini`, `openrouter`, `openai-compatible`, `off` or empty | Rejected |
 | `MEMINDEX_CLAUDE_AUTH_METHOD` is not `subscription`, `api-key`, `gateway` or `cli` | Rejected |
 | `MEMINDEX_GEMINI_MODEL` is not `gemini-flash-latest`, `gemini-flash-lite-latest`, `gemini-3.5-flash`, `gemini-3.1-flash-lite` or `gemini-3-flash-preview` | Rejected |
 | `MEMINDEX_CONTEXT_OBSERVATIONS` is outside 1 to 200 | Rejected |
@@ -224,7 +224,9 @@ Knowledge agents use `MEMINDEX_PROVIDER` for priming and answering questions, wi
 | `MEMINDEX_CODEX_OBSERVATION_BATCH_SIZE` | number | No | `8` | 1 to 32. |
 | `MEMINDEX_CODEX_OBSERVATION_BATCH_MAX_CHARS` | number | No | `32000` | Up to 128000. A value below 4000 gives `32000`. |
 
-Sign in to Codex with `codex login`. The code does not read a Codex key from the settings file.
+Sign in to Codex with `codex login` as the user running MemIndex. MemIndex uses that existing ChatGPT sign-in from `$CODEX_HOME/auth.json` (or `~/.codex/auth.json`); it does not use an OpenAI API key. On macOS and Linux the file must belong to that user and deny group and other access.
+
+To keep your primary note writer and use your ChatGPT subscription only while its quota breaker holds, select **Codex (uses your ChatGPT subscription)** under **Quota Fallback**, or set `MEMINDEX_QUOTA_FALLBACK_PROVIDER` to `codex`. Set `MEMINDEX_CODEX_MODEL` to choose a model, or leave it empty for the Codex default. `npx memindex doctor` checks the Codex CLI and sign-in for the primary and fallback. A missing login, a recent CLI setup failure, or a fallback that is itself on hold leaves work waiting for the primary to recover.
 
 ### 7.4 Gemini
 
@@ -265,7 +267,7 @@ Presets (id, base URL, default model): `nvidia-nim` (`https://integrate.api.nvid
 
 | Name | Type | Required | Default | Constraints |
 |---|---|---|---|---|
-| `MEMINDEX_QUOTA_FALLBACK_PROVIDER` | string | No | `claude` | `claude` (empty also means `claude`), `gemini`, `openrouter`, `openai-compatible` or `off`. An unrecognized value turns the fallback off. When the breaker of the selected provider holds, the worker routes work to the fallback if it is ready. It probes the primary again after the window. |
+| `MEMINDEX_QUOTA_FALLBACK_PROVIDER` | string | No | `claude` | `claude` (empty also means `claude`), `codex`, `gemini`, `openrouter`, `openai-compatible` or `off`. An unrecognized value turns the fallback off. When the breaker of the selected provider holds, the worker routes work to the fallback if it is ready. It probes the primary again after the window. |
 | `MEMINDEX_QUOTA_FALLBACK_MODEL` | string | No | empty | Claude model for a Claude fallback run only. Empty means `MEMINDEX_MODEL` with tier routing. |
 | `MEMINDEX_QUOTA_THRESHOLD_FIVE_HOUR` | number | No | `0.95` | A fraction from 0 to 1 of the window use at which a subscription observer stops. |
 | `MEMINDEX_QUOTA_THRESHOLD_SEVEN_DAY` | number | No | `0.93` | Same rule, for the seven-day window. |

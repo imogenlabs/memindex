@@ -16,7 +16,7 @@ import { findOrphanedChromaRoots, readProcessTablePosix } from '../../supervisor
 import { isPidAlive } from '../../supervisor/process-registry.js';
 import { checkWindowsGitBash } from '../utils/windows-git-bash-preflight.js';
 import type { DependencyStatus } from '../../shared/dependency-health.js';
-import { gatherNoteWriterFacts, isWritableDirectory, judgeNoteWriter, judgeWorkerDependencies } from './doctor-note-writer.js';
+import { gatherNoteWriterFacts, isWritableDirectory, judgeNoteWriter, judgeQuotaFallback, judgeWorkerDependencies } from './doctor-note-writer.js';
 import { checkCodexHookTrust } from '../../services/integrations/CodexHookTrust.js';
 import { codexHookTrustCheck } from './codex.js';
 import { findLegacyMemIndexAlias, type LegacyMemIndexAliasFile } from './uninstall.js';
@@ -453,7 +453,10 @@ export async function runDoctorCommand(): Promise<number> {
     else if (!workerReachable && pluginRoot) checks.push(builtInSearchCheck(pluginRoot.root, dataDir));
   }
 
-  checks.push(judgeNoteWriter(await gatherNoteWriterFacts()));
+  const noteWriterFacts = await gatherNoteWriterFacts();
+  checks.push(judgeNoteWriter(noteWriterFacts));
+  const quotaFallback = judgeQuotaFallback(noteWriterFacts);
+  if (quotaFallback) checks.push(quotaFallback);
   checks.push(judgeWorkerDependencies({
     bunVersion,
     uvVersion,

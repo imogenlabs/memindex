@@ -118,7 +118,7 @@ The Advanced section holds these settings:
 | Gemini | `MEMINDEX_GEMINI_API_KEY`. `MEMINDEX_GEMINI_MODEL`: `gemini-flash-latest`, `gemini-flash-lite-latest`, `gemini-3.5-flash`, `gemini-3.1-flash-lite`, `gemini-3-flash-preview`. `MEMINDEX_GEMINI_RATE_LIMITING_ENABLED`. |
 | OpenRouter | `MEMINDEX_OPENROUTER_API_KEY`, `MEMINDEX_OPENROUTER_MODEL`, `MEMINDEX_OPENROUTER_BASE_URL`, `MEMINDEX_OPENROUTER_REASONING_EFFORT` (`none`, `minimal`, `low`, `medium`, `high`), `MEMINDEX_OPENROUTER_SITE_URL`, `MEMINDEX_OPENROUTER_APP_NAME`. |
 | OpenAI-compatible | `MEMINDEX_OPENAI_COMPAT_PRESET`, `MEMINDEX_OPENAI_COMPAT_BASE_URL`, `MEMINDEX_OPENAI_COMPAT_MODEL`. |
-| Quota fallback | `MEMINDEX_QUOTA_FALLBACK_PROVIDER` (`claude`, `off`, `gemini`, `openrouter`, `openai-compatible`). `MEMINDEX_QUOTA_FALLBACK_MODEL`. |
+| Quota fallback | `MEMINDEX_QUOTA_FALLBACK_PROVIDER` (`claude`, `codex`, `off`, `gemini`, `openrouter`, `openai-compatible`). `MEMINDEX_QUOTA_FALLBACK_MODEL`. |
 | Other | `CLAUDE_CODE_PATH` (read-only in the viewer). `MEMINDEX_WORKER_PORT` (1024 to 65535, default 38700). `MEMINDEX_CONTEXT_SHOW_LAST_SUMMARY`. `MEMINDEX_CONTEXT_SHOW_LAST_MESSAGE`. `MEMINDEX_ENDLESS_MODE_ENABLED` (on unless the value is `false`). |
 
 The OpenAI-compatible presets are `nvidia-nim`, `orcarouter`, `api-route`, `opper`, `atlascloud`, `deepseek`, `opencode-go`, `opencode-zen`, `groq`, `together`, `minimax`, `minimax-cn`, `iflytek`, `ollama`, `lmstudio`, `vllm` and `custom`. The viewer does not set the API key for this provider. Set `MEMINDEX_OPENAI_COMPAT_API_KEY` in `settings.json`, or `OPENAI_COMPAT_API_KEY` in `<data folder>/.env`.

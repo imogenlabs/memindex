@@ -75,13 +75,21 @@ describe('SettingsRoutes — quota fallback keys', () => {
     expect(JSON.parse(readFileSync(settingsPath, 'utf-8')).MEMINDEX_QUOTA_FALLBACK_PROVIDER).toBe('');
   });
 
+  it('accepts Codex as the quota fallback without changing the primary', () => {
+    const { jsonSpy } = post(handler, { MEMINDEX_PROVIDER: 'claude', MEMINDEX_QUOTA_FALLBACK_PROVIDER: 'codex' });
+    expect(jsonSpy).toHaveBeenCalledWith({ success: true, message: 'Settings updated successfully' });
+    const persisted = JSON.parse(readFileSync(settingsPath, 'utf-8'));
+    expect(persisted.MEMINDEX_PROVIDER).toBe('claude');
+    expect(persisted.MEMINDEX_QUOTA_FALLBACK_PROVIDER).toBe('codex');
+  });
+
   it('rejects an unknown fallback provider and leaves the file alone', () => {
     const before = readFileSync(settingsPath, 'utf-8');
     const { jsonSpy, statusSpy } = post(handler, { MEMINDEX_QUOTA_FALLBACK_PROVIDER: 'anthropic' });
     expect(statusSpy).toHaveBeenCalledWith(400);
     expect(jsonSpy).toHaveBeenCalledWith({
       success: false,
-      error: 'MEMINDEX_QUOTA_FALLBACK_PROVIDER must be "claude" (or empty, the default), "gemini", "openrouter", "openai-compatible", or "off"',
+      error: 'MEMINDEX_QUOTA_FALLBACK_PROVIDER must be empty (default) or one of: off, claude, gemini, openrouter, codex, openai-compatible',
     });
     expect(readFileSync(settingsPath, 'utf-8')).toBe(before);
   });

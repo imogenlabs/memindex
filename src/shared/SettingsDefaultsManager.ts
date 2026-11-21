@@ -339,6 +339,7 @@ export class SettingsDefaultsManager {
     MEMINDEX_OPENAI_COMPAT_API_KEYS: '',
     MEMINDEX_OPENAI_COMPAT_BASE_URL: '',
     MEMINDEX_OPENAI_COMPAT_MODEL: '',
+    // claude (requires a Claude login or key), codex (ChatGPT login), gemini, openrouter, openai-compatible, or off. Empty means claude.
     MEMINDEX_QUOTA_FALLBACK_PROVIDER: 'claude',
     MEMINDEX_QUOTA_FALLBACK_MODEL: '',
     MEMINDEX_QUOTA_THRESHOLD_FIVE_HOUR: '0.95',

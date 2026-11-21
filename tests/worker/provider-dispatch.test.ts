@@ -1,6 +1,9 @@
 
 import { describe, it, expect, beforeEach, afterEach, afterAll, setSystemTime, spyOn } from 'bun:test';
-import { mkdirSync, writeFileSync } from 'fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { removeTree } from '../../src/shared/safe-remove.js';
+import { clearDependencyStatus, recordCodexCliSetupRequired } from '../../src/shared/dependency-health.js';
 import { join } from 'path';
 import {
   getSelectedProvider,
@@ -31,6 +34,7 @@ import {
 const PERSONAL_KEY = 'sk-or-test-key';
 
 const ENV_KEYS = [
+  'CODEX_HOME',
   'MEMINDEX_PROVIDER',
   'MEMINDEX_OPENROUTER_API_KEY',
   'MEMINDEX_OPENROUTER_BASE_URL',
@@ -159,6 +163,45 @@ describe('provider-dispatch', () => {
       }
       expect(quotaFallbackLines()).toEqual([]);
     });
+
+    it('uses ChatGPT Codex only while Claude is held and the backup can serve', () => {
+      const codexHome = mkdtempSync(join(tmpdir(), 'codex-fallback-test-'));
+      process.env.CODEX_HOME = codexHome;
+      process.env.MEMINDEX_PROVIDER = 'claude';
+      process.env.MEMINDEX_QUOTA_FALLBACK_PROVIDER = 'codex';
+      const authPath = join(codexHome, 'auth.json');
+      try {
+        expect(getSelectedProvider()).toBe('claude');
+        recordQuotaExhausted('claude', 'Weekly limit reached', 'seven_day');
+        expect(quotaFallbackTarget('claude')).toBeNull();
+
+        writeFileSync(authPath, JSON.stringify({ auth_mode: 'apikey' }), { mode: 0o600 });
+        expect(quotaFallbackTarget('claude')).toBeNull();
+
+        writeFileSync(authPath, JSON.stringify({ auth_mode: 'chatgpt', tokens: {} }), { mode: 0o600 });
+        expect(selectProviderForGenerator()).toEqual({
+          provider: 'codex', fallbackFrom: 'claude',
+        });
+        expect(quotaFallbackTarget('codex')).toBeNull();
+
+        recordCodexCliSetupRequired('Codex CLI unavailable');
+        expect(quotaFallbackTarget('claude')).toBeNull();
+        clearDependencyStatus('codex_cli');
+
+        recordQuotaExhausted('codex', 'ChatGPT limit reached');
+        expect(quotaFallbackTarget('claude')).toBeNull();
+        expect(getSelectedProvider()).toBe('claude');
+
+        clearQuotaCooldown('codex');
+        expect(getSelectedProvider()).toBe('codex');
+        clearQuotaCooldown('claude');
+        expect(getSelectedProvider()).toBe('claude');
+      } finally {
+        clearDependencyStatus('codex_cli');
+        removeTree(codexHome, tmpdir());
+      }
+    });
+
 
     it('routes a holding primary to the fallback, naming what it stands in for', () => {
       pinGeminiPrimary('claude');
