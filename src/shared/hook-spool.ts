@@ -3,7 +3,7 @@ import { createHash } from 'crypto';
 import { existsSync, readdirSync, readFileSync, renameSync, unlinkSync } from 'fs';
 import { dirname, join, resolve } from 'path';
 import { WINDOWS_RENAME_RETRY_CODES } from './atomic-json.js';
-import { ensurePrivateSpoolDirectory, preparePrivateSpool, sanitizeSpoolValue, writePrivateSpoolJson } from './spool-privacy.js';
+import { ensurePrivateSpoolDirectory, preparePrivateSpool, writePrivateSpoolJson } from './spool-privacy.js';
 import { resolveDataDir } from './paths.js';
 import { normalizePlatformSource } from './platform-source.js';
 import { logger } from '../utils/logger.js';
@@ -233,24 +233,29 @@ export class HookSpool {
     payload: HookSpoolPayloadByKind[K],
     requestedAtEpochMs?: number,
   ): string {
-    const normalizedPayload = sanitizeSpoolValue({ ...payload, platformSource: normalizePlatformSource(payload.platformSource) });
-    let entryPath = join(this.directory, `${kind}-${hookSpoolKeyFor(kind, normalizedPayload)}.json`);
-    const toolUseId = (normalizedPayload as { toolUseId?: unknown }).toolUseId;
-    if (typeof toolUseId === 'string' && FILENAME_SAFE_TOOL_USE_ID.test(toolUseId)) {
-      const legacyPath = join(this.directory, `${kind}-${toolUseId}.json`);
-      try {
-        const legacy = parseHookSpoolEntry(readFileSync(legacyPath, 'utf8'));
-        if (!('corruptReason' in legacy) && legacy.kind === kind
-          && legacy.payload.contentSessionId === normalizedPayload.contentSessionId
-          && legacy.payload.platformSource === normalizedPayload.platformSource) {
-          entryPath = legacyPath;
+    return writePrivateSpoolJson(entry => {
+      const normalizedPayload = entry.payload;
+      let entryPath = join(this.directory, `${kind}-${hookSpoolKeyFor(kind, normalizedPayload)}.json`);
+      const toolUseId = (normalizedPayload as { toolUseId?: unknown }).toolUseId;
+      if (typeof toolUseId === 'string' && FILENAME_SAFE_TOOL_USE_ID.test(toolUseId)) {
+        const legacyPath = join(this.directory, `${kind}-${toolUseId}.json`);
+        try {
+          const legacy = parseHookSpoolEntry(readFileSync(legacyPath, 'utf8'));
+          if (!('corruptReason' in legacy) && legacy.kind === kind
+            && legacy.payload.contentSessionId === normalizedPayload.contentSessionId
+            && legacy.payload.platformSource === normalizedPayload.platformSource) {
+            entryPath = legacyPath;
+          }
+        } catch {
         }
-      } catch {
       }
-    }
-    const enqueuedAtEpochMs = this.existingEnqueuedAt(entryPath) ?? requestedAtEpochMs ?? monotonicNowEpochMs();
-    writePrivateSpoolJson(entryPath, { kind, payload: normalizedPayload, enqueuedAtEpochMs });
-    return entryPath;
+      entry.enqueuedAtEpochMs = this.existingEnqueuedAt(entryPath) ?? entry.enqueuedAtEpochMs;
+      return entryPath;
+    }, {
+      kind,
+      payload: { ...payload, platformSource: normalizePlatformSource(payload.platformSource) },
+      enqueuedAtEpochMs: requestedAtEpochMs ?? monotonicNowEpochMs(),
+    });
   }
 
   entries(): HookSpoolEntry[] {

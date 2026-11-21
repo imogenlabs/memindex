@@ -17,6 +17,8 @@ const CODE_FILE = /\.(c?js|mjs|json|py|ts|sh)(\.map)?$/;
 const ATTRIBUTION_LINE = /Apache-2\.0/;
 
 const SOURCE_PATHS = [
+  { path: /^scripts\/upstream-watch\.cjs$/,
+    reason: 'the read-only upstream watch needs the public source URL and translates source names when comparing Git objects' },
   { path: /^(src\/services\/sync\/CanonicalContent\.ts|tests\/worker\/sync\/canonical-content\.test\.ts|fixtures\/tpuf-content-v2\.json)$/,
     reason: 'a synced note\'s id is derived from a fixed string that every device and the hub already use; changing it would give every note a new id' },
   { path: /^scripts\/(check-old-names|check-release-package|check-shipped-content|old-name-allowlist)\.cjs$/,

@@ -1,7 +1,7 @@
 import { createHash } from 'crypto';
 import { existsSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, utimesSync } from 'fs';
 import { join } from 'path';
-import { ensurePrivateSpoolDirectory, preparePrivateSpool, sanitizeSpoolValue, writePrivateSpoolJson } from '../../shared/spool-privacy.js';
+import { ensurePrivateSpoolDirectory, preparePrivateSpool, writePrivateSpoolJson } from '../../shared/spool-privacy.js';
 import { resolveDataDir } from '../../shared/paths.js';
 import { HOOK_TIMEOUTS } from '../../shared/hook-constants.js';
 import { logger } from '../../utils/logger.js';
@@ -107,11 +107,9 @@ function entryFilename(heldAtEpochMs: number, entry: ServerOutboxEntry): string 
 
 export function holdForServer(entry: ServerOutboxEntry, directory: string): string {
   preparePrivateSpool(directory);
-  const cleaned = sanitizeSpoolValue(entry);
   const heldAtEpochMs = nextHeldAtEpochMs();
-  const path = join(directory, entryFilename(heldAtEpochMs, cleaned));
-  const stored: StoredEntry = { version: 1, heldAtEpochMs, entry: cleaned };
-  writePrivateSpoolJson(path, stored);
+  const stored: StoredEntry = { version: 1, heldAtEpochMs, entry };
+  const path = writePrivateSpoolJson(cleaned => join(directory, entryFilename(heldAtEpochMs, cleaned.entry)), stored);
   logger.warn('HOOK', 'Hosted server unreachable; capture held on this computer until it is back', { op: entry.op, path });
   return path;
 }

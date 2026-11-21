@@ -32,12 +32,12 @@ MODE="${MEMINDEX_CONTAINER_MODE:-server}"
 case "$MODE" in
   server)
     echo "[memindex] starting server-beta runtime (HTTP, no legacy worker)" >&2
-    exec bun "$SERVER_BETA_SCRIPT" --daemon
+    exec bun --no-install "$SERVER_BETA_SCRIPT" --daemon
     ;;
   worker)
     echo "[memindex] starting server-beta generation worker (no HTTP)" >&2
     unset MEMINDEX_GENERATION_DISABLED
-    exec bun "$SERVER_BETA_SCRIPT" worker start
+    exec bun --no-install "$SERVER_BETA_SCRIPT" worker start
     ;;
   shell|tooling)
     if [[ $# -eq 0 ]]; then

@@ -158,6 +158,17 @@ describe('Phase 11 — team/project queue listing endpoints', () => {
     });
   }
 
+  it('bounds job offsets consistently across team, project and generic listings', async () => {
+    for (const path of [`/v1/teams/${teamAId}/jobs`, `/v1/projects/${projectA1Id}/jobs`, '/v1/jobs']) {
+      expect((await authedFetch(teamAKey, `${path}?offset=10000`)).status).toBe(200);
+      for (const offset of ['10001', '999999999999999999999', '10001suffix', '-1', '1.5']) {
+        const response = await authedFetch(teamAKey, `${path}?offset=${offset}`);
+        expect(response.status).toBe(400);
+        expect((await response.json()).code).toBe('INVALID_PAGINATION');
+      }
+    }
+  });
+
   it('GET /v1/teams/:id/jobs returns ALL jobs for the team when called by team-scoped key', async () => {
     const resp = await authedFetch(teamAKey, `/v1/teams/${teamAId}/jobs`);
     expect(resp.status).toBe(200);

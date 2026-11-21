@@ -66,7 +66,7 @@ At start the server does these steps in order:
 
 ### 4.1 Default address
 
-The host is `127.0.0.1`. The port is 38877 plus the user id of the process modulo 100. Two accounts on one machine get two ports. `MEMINDEX_SERVER_PORT` sets a fixed port. Containers always set it.
+The host is `127.0.0.1`. On POSIX, the default port is 38877 plus the process user id modulo 100. On Windows, the default comes from the user's profile folder, matching MemIndex's per-user server-port selection. `MEMINDEX_SERVER_PORT` sets a fixed port. Containers always set it.
 
 ### 4.2 State files
 
@@ -143,7 +143,7 @@ All settings are environment variables of the server process.
 | `MEMINDEX_AUTH_MODE` | `api-key` | `api-key`, `local-dev` or `disabled`. `disabled` acts as `api-key`. |
 | `MEMINDEX_ALLOW_LOCAL_DEV_BYPASS` | off | `1` allows keyless loopback requests when the mode is `local-dev`. |
 | `MEMINDEX_SERVER_HOST` | `127.0.0.1` | The bind address. |
-| `MEMINDEX_SERVER_PORT` | 38877 + uid modulo 100 | The listen port. |
+| `MEMINDEX_SERVER_PORT` | per user | The listen port; see section 4 for platform defaults. |
 | `MEMINDEX_PUBLIC_URL` | the request host | The base URL in connect commands. Set it behind a proxy. |
 | `MEMINDEX_SERVER_EXTENSIONS` | empty | A comma list of absolute module paths. See section 12. |
 
@@ -157,7 +157,7 @@ All settings are environment variables of the server process.
 | `MEMINDEX_POSTGRES_STATEMENT_TIMEOUT_MS` | 30000 |
 | `MEMINDEX_POSTGRES_SSL` | unset |
 
-A value that is not a positive number gives the default. `MEMINDEX_POSTGRES_SSL=require` turns TLS on without checking the server certificate. `disable` turns TLS off. `PGSSLMODE` has the same effect. `?sslmode=require` in the URL also turns TLS on. TLS is off in all other cases.
+A value that is not a positive number gives the default. For TLS, `disable` turns encryption off; `allow`, `prefer`, and `require` encrypt without checking the server certificate; `verify-ca` and `verify-full` require a trusted certificate. The driver uses TLS directly for `allow` and `prefer`, without a plaintext fallback. `MEMINDEX_POSTGRES_SSL` takes precedence over the URL's `sslmode`, which takes precedence over `PGSSLMODE`. The selected policy is also normalized in the URL so the driver cannot replace it when reading certificate options; certificate paths are preserved. `verify-ca` checks the hostname too, like `verify-full`. With no mode or other URL TLS options set, TLS stays off and the URL is unchanged. Unknown modes produce a warning and leave URL TLS options to the driver.
 
 ### 6.3 Queue
 
@@ -183,11 +183,12 @@ A value that is not a positive number gives the default. `MEMINDEX_POSTGRES_SSL=
 | `OPENROUTER_API_KEY` or `MEMINDEX_OPENROUTER_API_KEY` | none | The OpenRouter key. |
 | `MEMINDEX_OPENROUTER_BASE_URL` or `OPENROUTER_BASE_URL` | OpenRouter | Any OpenAI-compatible base URL. |
 | `MEMINDEX_OPENROUTER_EXTRA_BODY` | none | JSON merged into each OpenRouter request body. |
-| `MEMINDEX_SERVER_MAX_OUTPUT_TOKENS` | 4096 | A positive integer. A reply cut off by a low value fails to parse, and the job fails without retry. |
+| `MEMINDEX_SERVER_MAX_OUTPUT_TOKENS` | 4096 | A positive integer. A truncated reply that cannot be parsed fails without another job attempt; an empty reasoning-truncated reply may use the one correction described below. |
+| `MEMINDEX_OBSERVER_THINKING` | `disabled` | Built-in Claude provider only: `disabled`, `adaptive`, `enabled`, `enabled:<tokens>`, or `omit`. Enabled thinking adds at least 1024 tokens to the output allowance. |
 | `MEMINDEX_CUSTOM_PROVIDER_MODULE` | none | With provider `custom`: the absolute path of a module that exports `createProvider(helpers)`. Only the environment sets it. The server logs the path and the SHA-256 of the module at start. |
 | `MEMINDEX_SUMMARY_INPUT_BUDGET_BYTES` | 600000 | The most event bytes sent for one summary. A larger session keeps the first and last events, about half the budget each, and drops the middle. |
 
-The server aborts one provider call after 10 minutes.
+The server aborts one provider call after 10 minutes. Claude requests omit temperature for model compatibility. OpenRouter requests disable reasoning unless an explicit policy is configured; the default hosted model retains its low-effort policy. An empty reply cut off by reasoning may be retried once with reasoning disabled, within the job's two-paid-send limit. Both replies' reported usage is retained.
 
 ### 6.5 Limits and metering
 
@@ -310,7 +311,7 @@ All guards are off until the operator sets the variable. All guards let the requ
 | `MEMINDEX_MONTHLY_TOKEN_CAP` | A value above 0 caps `tokens` usage per team per UTC month. It applies to write-scope routes only. A team over the cap still reads. |
 | `MEMINDEX_USAGE_METERING` | `1` records one `request` usage event per authenticated request, with method, path and key id. Request counts exist only while this is on. |
 
-The order for a request is: key and permission check, rate limit, quotas, metering. The guards cover every route that passes the permission check, except `POST /v1/invites/accept`, which has none. The two `/api/sessions/*` routes check the key and the permission and skip the guards.
+The order for a request is: key and permission check, rate limit, quotas, metering. The guards cover the canonical routes and both `/api/sessions/*` compatibility routes. `POST /v1/invites/accept` has no key permission check and does not use these guards. Rejected writes are not metered as admitted requests.
 
 `GET /v1/usage` returns the totals per kind for the current UTC month. The server writes the kinds `request`, `tokens` and `observation`.
 
@@ -350,7 +351,7 @@ All tables are in Postgres. The server creates them with `IF NOT EXISTS` at ever
 Rules that the storage layer enforces:
 
 1. **Events are deduplicated.** The idempotency key combines team, project, source, platform, the agent's session id, event type, time and payload. A repeated event returns the stored row.
-2. **Private text is removed on write.** The server strips `<private>` sections from event payloads, event metadata and session metadata before storage. Opt-in secret redaction applies to event payloads.
+2. **Private text is removed on write.** The server strips `<private>` sections from event payloads, event metadata, session metadata and generated note metadata before storage. Configured secret redaction applies to captured payloads and metadata. Write-only capture keys receive identifiers and lifecycle status without saved prompts or event content.
 3. **Sessions are unique per platform.** The same external session id exists once per project and platform. A repeated start returns the existing row.
 4. **Search** uses Postgres full-text search with `websearch_to_tsquery('english', ...)`. It sorts by `ts_rank`, then by recency. Without a query, it sorts newest first.
 5. **Deletes cascade.** Deleting a project deletes its sessions, events, observations and jobs. Deleting an observation deletes its source links. Deleting a session only clears the link on its observations and events.
@@ -544,7 +545,7 @@ Postconditions: the file holds sessions, prompts, observations and summaries in 
 | Route | Key | Result |
 |-------|-----|--------|
 | `GET /healthz` | None | `{"status":"ok","runtime":"server-beta"}`. |
-| `GET /v1/info` | None | Name, runtime, auth mode, schema state, queue health and lane counts. A Redis problem shows as `unavailable` on the lane. The route does not fail. |
+| `GET /v1/info` | None | Name, runtime, schema readiness, boundary state and lane counts. Deployment configuration stays private. A Redis problem shows as `unavailable` on the lane; reads have a one-second deadline and share pending requests. |
 | `GET /api/health` | None | Status, version, uptime, platform, start-up state and queue health. It answers 503 with status `degraded` if the queue reports a Redis error. |
 | `GET /api/readiness` | None | 200 `ready` after the schema setup, otherwise 503 `initializing`. |
 | `GET /api/ready` | None | The same state as a server-sent event stream. |
@@ -552,7 +553,9 @@ Postconditions: the file holds sessions, prompts, observations and summaries in 
 | `GET /api/instructions` | None | Search instructions. Query parameters: `topic`, `operation`. |
 | `POST /api/admin/restart`, `POST /api/admin/promote`, `POST /api/admin/shutdown`, `GET /api/admin/doctor` | Loopback only | Operator controls. The server refuses them unless the request comes from loopback, has a loopback `Host`, and carries no forwarding header. A proxy on the same machine cannot reach them. |
 
-The viewer is at `GET /`. The server reads `viewer.html` once at start from `ui/` or `plugin/ui/` in the install. If the page is missing, the route answers 503 `ViewerUnavailable`. The page is public. The data calls that it makes need a key.
+The viewer is at `GET /`. The server reads `viewer.html` once at start from `ui/` or `plugin/ui/` in the install. If the page is missing, the route answers 503 `ViewerUnavailable`. The page is public. Its feeds, project catalog, sessions and processing status require read permission and stay within the key's team and project scope. Feed pages contain at most 100 items and accept offsets through 10,000; the final allowed page marks the cap instead of offering an unreachable next page. Shared server logs are unavailable through the viewer.
+
+The browser's fetch and event-stream requests do not attach a key. To use this page in a browser, an authenticated reverse proxy must supply a read credential; every visitor behind that proxy shares its team and project scope. The stream sends an opening catalog and processing snapshot followed by keepalives. Reloading or reconnecting refreshes the snapshot; it does not broadcast ongoing memory changes.
 
 ## 15. Extensions
 

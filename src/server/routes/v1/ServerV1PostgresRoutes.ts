@@ -1,6 +1,9 @@
 import type { Application, Request, RequestHandler, Response } from 'express';
 import { z, type ZodTypeAny } from 'zod';
+import { setTimeout as delay } from 'node:timers/promises';
 import type { RouteHandler } from '../../../services/server/Server.js';
+import { AppError } from '../../../services/server/ErrorHandler.js';
+import { LISTING_OFFSET_CAP_MESSAGE, MAX_LISTING_OFFSET } from '../../../shared/listing-offset-cap.js';
 import { CreateAgentEventSchema } from '../../../core/schemas/agent-event.js';
 import { withPostgresTransaction, type PostgresPool } from '../../../storage/postgres/pool.js';
 import {
@@ -27,13 +30,12 @@ import type { ActiveServerQueueManager } from '../../runtime/ActiveServerQueueMa
 import type { ServerQueueManager } from '../../runtime/types.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { createRecallMcpServer, type RecallBackend } from '../../mcp/recall-mcp-server.js';
-import { requireRateLimit, requireMonthlyQuota } from '../../middleware/rate-limit.js';
-import { meterRequests } from '../../middleware/usage-metering.js';
+import { serverUsageGuards } from '../../middleware/usage-guards.js';
 import { PostgresUsageRepository } from '../../../storage/postgres/usage.js';
 import type { GenerationLedger, GenerationStatus } from '../../generation/ledger.js';
 import { ensureQueuedJobPublished } from '../../generation/reconcileQueuedJobs.js';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { PostgresServerSessionsRepository } from '../../../storage/postgres/server-sessions.js';
+import { PostgresServerSessionsRepository, type PostgresServerSession } from '../../../storage/postgres/server-sessions.js';
 import { IngestEventsService, type EnqueueOutcome } from '../../services/IngestEventsService.js';
 import { EndSessionService } from '../../services/EndSessionService.js';
 import { ReindexObservationService } from '../../services/ReindexObservationService.js';
@@ -58,6 +60,10 @@ const MEMORY_EARLIEST_EPOCH_MS = Date.UTC(2000, 0, 1);
 const MEMORY_FUTURE_SLACK_MS = 24 * 60 * 60 * 1000;
 
 const SOURCE_ADAPTER_DEFAULT = 'api';
+const PostgresCreateAgentEventSchema = CreateAgentEventSchema.extend({
+  sourceEventId: z.string().min(1).nullable().optional(),
+  metadata: z.record(z.string(), z.unknown()).optional(),
+});
 
 declare const __DEFAULT_PACKAGE_VERSION__: string;
 const MCP_SERVER_VERSION =
@@ -122,16 +128,22 @@ const TERMINAL_JOB_STATUSES: readonly PostgresObservationGenerationJob['status']
 async function waitForTerminalJob(
   jobRepo: PostgresObservationGenerationJobRepository,
   job: PostgresObservationGenerationJob,
-  timeoutMs: number = WAIT_TIMEOUT_MS,
-  intervalMs: number = WAIT_POLL_INTERVAL_MS,
+  options: { timeoutMs?: number; signal?: AbortSignal } = {},
 ): Promise<{ job: PostgresObservationGenerationJob; timedOut: boolean }> {
   if (TERMINAL_JOB_STATUSES.includes(job.status)) {
     return { job, timedOut: false };
   }
-  const deadline = Date.now() + timeoutMs;
+  const deadline = Date.now() + (options.timeoutMs ?? WAIT_TIMEOUT_MS);
+  const { signal } = options;
   let current = job;
-  while (Date.now() < deadline) {
-    await new Promise(resolve => setTimeout(resolve, intervalMs));
+  while (Date.now() < deadline && !signal?.aborted) {
+    try {
+      await delay(WAIT_POLL_INTERVAL_MS, undefined, { signal });
+    } catch (error) {
+      if (signal?.aborted) break;
+      throw error;
+    }
+    if (signal?.aborted) break;
     const refreshed = await jobRepo.getByIdForScope({
       id: job.id,
       projectId: job.projectId,
@@ -145,20 +157,27 @@ async function waitForTerminalJob(
       return { job: refreshed, timedOut: false };
     }
   }
-  return { job: current, timedOut: true };
+  return { job: current, timedOut: !signal?.aborted };
+}
+
+function responseWaitSignal(res: Response): { signal: AbortSignal; dispose: () => void } {
+  const controller = new AbortController();
+  const socket = res.socket;
+  const onClose = () => controller.abort();
+  res.once('close', onClose);
+  socket?.once('close', onClose);
+  if (res.destroyed || res.writableEnded || socket?.destroyed) onClose();
+  return {
+    signal: controller.signal,
+    dispose: () => {
+      res.off('close', onClose);
+      socket?.off('close', onClose);
+    },
+  };
 }
 
 function buildRequestGuards(pool: PostgresPool): { guards: RequestHandler[]; writeGuards: RequestHandler[] } {
-  const guards: RequestHandler[] = [];
-  const ratePerMin = Number(process.env.MEMINDEX_RATE_LIMIT_PER_MIN ?? '0');
-  if (ratePerMin > 0) guards.push(requireRateLimit(pool, { windowSec: 60, max: ratePerMin }));
-  const monthlyCap = Number(process.env.MEMINDEX_MONTHLY_REQUEST_CAP ?? '0');
-  if (monthlyCap > 0) guards.push(requireMonthlyQuota(pool, { kind: 'request', cap: monthlyCap }));
-  if (process.env.MEMINDEX_USAGE_METERING === '1') guards.push(meterRequests(pool));
-  const writeGuards: RequestHandler[] = [...guards];
-  const tokenCap = Number(process.env.MEMINDEX_MONTHLY_TOKEN_CAP ?? '0');
-  if (tokenCap > 0) writeGuards.push(requireMonthlyQuota(pool, { kind: 'tokens', cap: tokenCap }));
-  return { guards, writeGuards };
+  return { guards: serverUsageGuards(pool), writeGuards: serverUsageGuards(pool, { write: true }) };
 }
 
 export function permissionChain(options: {
@@ -314,7 +333,7 @@ export class ServerV1PostgresRoutes implements RouteHandler {
       const generate = parsedQuery.data.generate !== 'false';
       const wait = parsedQuery.data.wait === 'true';
 
-      const result = CreateAgentEventSchema.safeParse(req.body);
+      const result = PostgresCreateAgentEventSchema.safeParse(req.body);
       if (!result.success) {
         res.status(400).json({ error: 'ValidationError', issues: result.error.issues });
         return;
@@ -358,24 +377,30 @@ export class ServerV1PostgresRoutes implements RouteHandler {
       });
 
       if (wait) {
-        let resolved = outbox;
-        let waitTimedOut = false;
-        if (outbox) {
-          const jobRepo = new PostgresObservationGenerationJobRepository(this.options.pool);
-          const result = await waitForTerminalJob(jobRepo, outbox);
-          resolved = result.job;
-          waitTimedOut = result.timedOut;
+        const waiting = responseWaitSignal(res);
+        try {
+          let resolved = outbox;
+          let waitTimedOut = false;
+          if (outbox) {
+            const jobRepo = new PostgresObservationGenerationJobRepository(this.options.pool);
+            const result = await waitForTerminalJob(jobRepo, outbox, { signal: waiting.signal });
+            resolved = result.job;
+            waitTimedOut = result.timedOut;
+          }
+          if (waiting.signal.aborted) return;
+          res.status(201).json({
+            event: serializeEvent(event, canReadMemories(req)),
+            generationJob: resolved ? serializeJobStatusResponse(resolved, enqueueState) : null,
+            ...(waitTimedOut ? { waitTimedOut: true } : {}),
+          });
+        } finally {
+          waiting.dispose();
         }
-        res.status(201).json({
-          event: serializeEvent(event),
-          generationJob: resolved ? serializeJobStatusResponse(resolved, enqueueState) : null,
-          ...(waitTimedOut ? { waitTimedOut: true } : {}),
-        });
         return;
       }
 
       res.status(201).json({
-        event: serializeEvent(event),
+        event: serializeEvent(event, canReadMemories(req)),
         ...(outbox
           ? { generationJob: serializeGenerationJob(outbox, enqueueState) }
           : {}),
@@ -391,7 +416,7 @@ export class ServerV1PostgresRoutes implements RouteHandler {
       const generate = parsedQuery.data.generate !== 'false';
       const wait = parsedQuery.data.wait === 'true';
 
-      const batchSchema = z.array(CreateAgentEventSchema).min(1).max(500);
+      const batchSchema = z.array(PostgresCreateAgentEventSchema).min(1).max(500);
       const result = batchSchema.safeParse(req.body);
       if (!result.success) {
         res.status(400).json({ error: 'ValidationError', issues: result.error.issues });
@@ -445,35 +470,42 @@ export class ServerV1PostgresRoutes implements RouteHandler {
       });
 
       if (wait) {
-        const jobRepo = new PostgresObservationGenerationJobRepository(this.options.pool);
-        const waitDeadline = Date.now() + WAIT_TIMEOUT_MS;
-        const resolved: { event: PostgresAgentEvent; outbox: PostgresObservationGenerationJob | null; timedOut: boolean }[] = [];
-        for (const item of inserted) {
-          if (!item.outbox) {
-            resolved.push({ event: item.event, outbox: null, timedOut: false });
-            continue;
+        const waiting = responseWaitSignal(res);
+        try {
+          const jobRepo = new PostgresObservationGenerationJobRepository(this.options.pool);
+          const waitDeadline = Date.now() + WAIT_TIMEOUT_MS;
+          const resolved: { event: PostgresAgentEvent; outbox: PostgresObservationGenerationJob | null; timedOut: boolean }[] = [];
+          for (const item of inserted) {
+            if (waiting.signal.aborted) return;
+            if (!item.outbox) {
+              resolved.push({ event: item.event, outbox: null, timedOut: false });
+              continue;
+            }
+            const remaining = Math.max(0, waitDeadline - Date.now());
+            const result = await waitForTerminalJob(jobRepo, item.outbox, { timeoutMs: remaining, signal: waiting.signal });
+            resolved.push({ event: item.event, outbox: result.job, timedOut: result.timedOut });
           }
-          const remaining = Math.max(0, waitDeadline - Date.now());
-          const result = await waitForTerminalJob(jobRepo, item.outbox, remaining);
-          resolved.push({ event: item.event, outbox: result.job, timedOut: result.timedOut });
+          if (waiting.signal.aborted) return;
+          const anyTimedOut = resolved.some(r => r.timedOut);
+          res.status(201).json({
+            events: resolved.map(({ event, outbox, timedOut }, index) => ({
+              event: serializeEvent(event, canReadMemories(req)),
+              generationJob: outbox
+                ? serializeJobStatusResponse(outbox, enqueueResults[index]!)
+                : null,
+              ...(timedOut ? { waitTimedOut: true } : {}),
+            })),
+            ...(anyTimedOut ? { waitTimedOut: true } : {}),
+          });
+        } finally {
+          waiting.dispose();
         }
-        const anyTimedOut = resolved.some(r => r.timedOut);
-        res.status(201).json({
-          events: resolved.map(({ event, outbox, timedOut }, index) => ({
-            event: serializeEvent(event),
-            generationJob: outbox
-              ? serializeJobStatusResponse(outbox, enqueueResults[index]!)
-              : null,
-            ...(timedOut ? { waitTimedOut: true } : {}),
-          })),
-          ...(anyTimedOut ? { waitTimedOut: true } : {}),
-        });
         return;
       }
 
       res.status(201).json({
         events: inserted.map(({ event, outbox }, index) => ({
-          event: serializeEvent(event),
+          event: serializeEvent(event, canReadMemories(req)),
           ...(outbox
             ? { generationJob: serializeGenerationJob(outbox, enqueueResults[index]!) }
             : {}),
@@ -784,7 +816,7 @@ export class ServerV1PostgresRoutes implements RouteHandler {
               allowProjectRouting: !routeByName && !req.authContext?.projectId,
             });
             if (existing) {
-              res.status(200).json({ session: serializeSession(existing) });
+              res.status(200).json({ session: serializeSessionWriteReceipt(req, existing) });
               return;
             }
           }
@@ -813,14 +845,14 @@ export class ServerV1PostgresRoutes implements RouteHandler {
                 platformSource,
               });
               if (racedRow) {
-                res.status(200).json({ session: serializeSession(racedRow) });
+                res.status(200).json({ session: serializeSessionWriteReceipt(req, racedRow) });
                 return;
               }
             }
             throw error;
           }
           await this.auditWrite(req, 'session.write', session.id, session.projectId);
-          res.status(201).json({ session: serializeSession(session) });
+          res.status(201).json({ session: serializeSessionWriteReceipt(req, session) });
         } catch (error) {
           this.handleDbError(error, res, 'session.write');
         }
@@ -888,7 +920,7 @@ export class ServerV1PostgresRoutes implements RouteHandler {
       await this.auditWrite(req, 'session.end', endedSession.id, endedSession.projectId);
 
       res.status(200).json({
-        session: serializeSession(endedSession),
+        session: serializeSessionWriteReceipt(req, endedSession),
         ...(summaryOutbox
           ? { generationJob: serializeGenerationJob(summaryOutbox, enqueueState) }
           : {}),
@@ -935,6 +967,8 @@ export class ServerV1PostgresRoutes implements RouteHandler {
           content: body.content,
           metadata: {
             ...(body.metadata ?? {}),
+            ...(normalizePlatformSourceOrNull(body.platformSource)
+              ? { platformSource: normalizePlatformSourceOrNull(body.platformSource) } : {}),
             ...(sessionLink?.project ? { project: sessionLink.project } : {}),
             ...(normalizeBranch(body.branch) ? { branch: normalizeBranch(body.branch) } : {}),
           },
@@ -1024,6 +1058,8 @@ export class ServerV1PostgresRoutes implements RouteHandler {
         platformSource: z.string().min(1).nullable().optional(),
         folderProjects: z.array(z.string().min(1)).min(1).max(20).optional(),
         excludeSubagents: z.boolean().optional(),
+        observationTypes: z.array(z.string().min(1)).optional(),
+        observationConcepts: z.array(z.string().min(1)).optional(),
         branch: z.unknown().optional(),
       }).refine(body => body.summaryLimit === undefined || (
         body.query === undefined
@@ -1062,6 +1098,8 @@ export class ServerV1PostgresRoutes implements RouteHandler {
             platformSource,
             folderProjects: body.folderProjects ?? null,
             excludeSubagents: body.excludeSubagents === true,
+            observationTypes: body.observationTypes,
+            concepts: body.observationConcepts,
           };
           if (body.summaryLimit === undefined) {
             results = await repo.search({ ...searchInput, limit: widened(limit) });
@@ -1395,7 +1433,7 @@ export class ServerV1PostgresRoutes implements RouteHandler {
     return null;
   }
 
-  private toAgentEventInput(body: z.infer<typeof CreateAgentEventSchema>, teamId: string, rawBranch?: unknown): CreatePostgresAgentEventInput {
+  private toAgentEventInput(body: z.infer<typeof PostgresCreateAgentEventSchema>, teamId: string, rawBranch?: unknown): CreatePostgresAgentEventInput {
     const sourceAdapter = body.sourceType ?? SOURCE_ADAPTER_DEFAULT;
     const occurredAtEpoch = typeof body.occurredAtEpoch === 'number' ? body.occurredAtEpoch : Date.now();
     return {
@@ -1404,17 +1442,12 @@ export class ServerV1PostgresRoutes implements RouteHandler {
       serverSessionId: body.serverSessionId ?? null,
       contentSessionId: body.contentSessionId ?? null,
       sourceAdapter,
-      sourceEventId: typeof (body as Record<string, unknown>).sourceEventId === 'string'
-        ? ((body as Record<string, unknown>).sourceEventId as string)
-        : null,
+      sourceEventId: body.sourceEventId ?? null,
       eventType: body.eventType,
       platformSource: normalizePlatformSourceOrNull(body.platformSource),
       payload: (body.payload ?? {}) as object,
       metadata: {
-        ...(typeof (body as Record<string, unknown>).metadata === 'object'
-          && (body as Record<string, unknown>).metadata !== null
-          ? ((body as Record<string, unknown>).metadata as Record<string, unknown>)
-          : {}),
+        ...(body.metadata ?? {}),
         ...(normalizeBranch(rawBranch) ? { branch: normalizeBranch(rawBranch) } : {}),
       },
       occurredAt: new Date(occurredAtEpoch),
@@ -1675,16 +1708,65 @@ export class ServerV1PostgresRoutes implements RouteHandler {
       return null;
     }
     const repo = new PostgresObservationGenerationJobRepository(this.options.pool);
-    const current = await this.loadScopedById(req, res, {
+    const visible = await this.loadScopedById(req, res, {
       id,
       teamId,
       table: 'observation_generation_jobs',
       notFound: 'Generation job not found',
       load: (projectId) => repo.getByIdForScope({ id, projectId, teamId }),
     });
-    if (!current) return null;
+    if (!visible) return null;
 
-    if (current.status === 'queued') {
+    const transition = await withPostgresTransaction(this.options.pool, async client => {
+      const current = await new PostgresObservationGenerationJobRepository(client).getByIdForScopeForUpdate({
+        id, projectId: visible.projectId, teamId,
+      });
+      if (!current) return { kind: 'missing' as const };
+      if (current.status === 'queued') return { kind: 'unchanged' as const, current };
+      if (current.status === 'processing' || current.status === 'completed') {
+        return { kind: 'conflict' as const, current };
+      }
+      const retriedCount = extractRetriedCount(current.payload) + 1;
+      const persistedBullmqPayload = (current.payload && typeof current.payload === 'object'
+        ? current.payload
+        : {}) as Record<string, unknown>;
+      const newPayload = {
+        ...persistedBullmqPayload,
+        retried_count: retriedCount,
+        last_retried_by_actor: req.authContext?.apiKeyId ?? null,
+        last_retried_request_id: req.requestId ?? null,
+      };
+      const retryBullmqPayload = {
+        ...persistedBullmqPayload,
+        request_id: req.requestId ?? (persistedBullmqPayload as { request_id?: unknown }).request_id ?? null,
+      };
+      const updated = await client.query(
+        `
+          UPDATE observation_generation_jobs
+          SET status = 'queued',
+              locked_at = NULL,
+              locked_by = NULL,
+              failed_at = NULL,
+              cancelled_at = NULL,
+              completed_at = NULL,
+              last_error = NULL,
+              attempts = LEAST(attempts, max_attempts - 1),
+              payload = $4::jsonb,
+              updated_at = now()
+          WHERE id = $1 AND project_id = $2 AND team_id = $3
+            AND status IN ('failed', 'cancelled')
+          RETURNING *
+        `,
+        [id, current.projectId, teamId, JSON.stringify(newPayload)],
+      );
+      return { kind: 'updated' as const, current, updatedRow: updated.rows[0], retriedCount, retryBullmqPayload };
+    });
+    if (transition.kind === 'missing') {
+      res.status(404).json({ error: 'NotFound', message: 'Generation job not found' });
+      return null;
+    }
+    if (transition.kind === 'unchanged') {
+      const current = transition.current;
       let repaired: boolean;
       try {
         repaired = await ensureQueuedJobPublished(current, this.resolveEventQueueForRetry({ source_type: current.sourceType }));
@@ -1703,64 +1785,16 @@ export class ServerV1PostgresRoutes implements RouteHandler {
       });
       return { job: current, retriedCount: extractRetriedCount(current.payload), alreadyQueued: !repaired };
     }
-
-    if (current.status === 'processing') {
+    if (transition.kind === 'conflict') {
       res.status(409).json({
         error: 'Conflict',
-        message: 'Generation job is currently processing; cancel or wait for completion before retrying',
+        message: transition.current.status === 'processing'
+          ? 'Generation job is currently processing; cancel or wait for completion before retrying'
+          : 'Generation job already completed; retrying would duplicate observations',
       });
       return null;
     }
-
-    if (current.status === 'completed') {
-      res.status(409).json({
-        error: 'Conflict',
-        message: 'Generation job already completed; retrying would duplicate observations',
-      });
-      return null;
-    }
-
-    const retriedCount = extractRetriedCount(current.payload) + 1;
-    const persistedBullmqPayload = (current.payload && typeof current.payload === 'object'
-      ? current.payload
-      : {}) as Record<string, unknown>;
-    const newPayload = {
-      ...persistedBullmqPayload,
-      retried_count: retriedCount,
-      last_retried_by_actor: req.authContext?.apiKeyId ?? null,
-      last_retried_request_id: req.requestId ?? null,
-    };
-    const retryBullmqPayload = {
-      ...persistedBullmqPayload,
-      request_id: req.requestId ?? (persistedBullmqPayload as { request_id?: unknown }).request_id ?? null,
-    };
-    const updated = await this.options.pool.query(
-      `
-        UPDATE observation_generation_jobs
-        SET status = 'queued',
-            locked_at = NULL,
-            locked_by = NULL,
-            failed_at = NULL,
-            cancelled_at = NULL,
-            completed_at = NULL,
-            last_error = NULL,
-            attempts = LEAST(attempts, max_attempts - 1),
-            payload = $4::jsonb,
-            updated_at = now()
-        WHERE id = $1 AND project_id = $2 AND team_id = $3
-          AND status IN ('failed', 'cancelled')
-        RETURNING *
-      `,
-      [id, current.projectId, teamId, JSON.stringify(newPayload)],
-    );
-    const updatedRow = updated.rows[0];
-    if (!updatedRow) {
-      res.status(409).json({
-        error: 'Conflict',
-        message: 'Generation job changed state; reload it before retrying',
-      });
-      return null;
-    }
+    const { current, updatedRow, retriedCount, retryBullmqPayload } = transition;
 
     const eventsRepo = new PostgresObservationGenerationJobEventsRepository(this.options.pool);
     await eventsRepo.append({
@@ -1821,45 +1855,54 @@ export class ServerV1PostgresRoutes implements RouteHandler {
       return null;
     }
     const repo = new PostgresObservationGenerationJobRepository(this.options.pool);
-    const current = await this.loadScopedById(req, res, {
+    const visible = await this.loadScopedById(req, res, {
       id,
       teamId,
       table: 'observation_generation_jobs',
       notFound: 'Generation job not found',
       load: (projectId) => repo.getByIdForScope({ id, projectId, teamId }),
     });
-    if (!current) return null;
-    if (current.status === 'cancelled') {
+    if (!visible) return null;
+    const transition = await withPostgresTransaction(this.options.pool, async client => {
+      const current = await new PostgresObservationGenerationJobRepository(client).getByIdForScopeForUpdate({
+        id, projectId: visible.projectId, teamId,
+      });
+      if (!current) return { kind: 'missing' as const };
+      if (current.status === 'cancelled' || current.status === 'completed') {
+        return { kind: 'unchanged' as const, current };
+      }
+      const updateResult = await client.query(
+        `
+          UPDATE observation_generation_jobs
+          SET status = 'cancelled',
+              cancelled_at = now(),
+              updated_at = now()
+          WHERE id = $1 AND project_id = $2 AND team_id = $3
+          RETURNING *
+        `,
+        [id, current.projectId, teamId],
+      );
+      return { kind: 'updated' as const, current, updatedRow: updateResult.rows[0] };
+    });
+    if (transition.kind === 'missing') {
+      res.status(404).json({ error: 'NotFound', message: 'Generation job not found' });
+      return null;
+    }
+    const { current } = transition;
+    if (transition.kind === 'unchanged') {
+      if (current.status === 'completed') {
+        res.status(409).json({
+          error: 'Conflict', message: 'Generation job already completed; cannot cancel',
+        });
+        return null;
+      }
       await this.auditWrite(req, 'generation_job.cancelled_by_operator', current.id, current.projectId, {
         outcome: 'noop_already_cancelled',
         requestId: req.requestId ?? null,
       });
       return { job: current, alreadyCancelled: true };
     }
-    if (current.status === 'completed') {
-      res.status(409).json({
-        error: 'Conflict',
-        message: 'Generation job already completed; cannot cancel',
-      });
-      return null;
-    }
-
-    const updateResult = await this.options.pool.query(
-      `
-        UPDATE observation_generation_jobs
-        SET status = 'cancelled',
-            cancelled_at = now(),
-            updated_at = now()
-        WHERE id = $1 AND project_id = $2 AND team_id = $3
-        RETURNING *
-      `,
-      [id, current.projectId, teamId],
-    );
-    const updatedRow = updateResult.rows[0];
-    if (!updatedRow) {
-      res.status(404).json({ error: 'NotFound', message: 'Generation job not found' });
-      return null;
-    }
+    const { updatedRow } = transition;
 
     const eventsRepo = new PostgresObservationGenerationJobEventsRepository(this.options.pool);
     await eventsRepo.append({
@@ -1953,7 +1996,7 @@ interface JobListRow {
 
 const SOURCE_TYPE_VALUES = new Set(['agent_event', 'session_summary', 'observation_reindex']);
 
-function parseGenericJobListingQuery(req: Request): {
+export function parseGenericJobListingQuery(req: Request): {
   status: string | null;
   sourceType: string | null;
   limit: number;
@@ -1965,7 +2008,7 @@ function parseGenericJobListingQuery(req: Request): {
   const sourceTypeRaw = typeof req.query.source_type === 'string' ? req.query.source_type.trim() : '';
   const sourceType = sourceTypeRaw && SOURCE_TYPE_VALUES.has(sourceTypeRaw) ? sourceTypeRaw : null;
   const limit = clampInt(req.query.limit, JOB_LIST_DEFAULT_LIMIT, 1, JOB_LIST_MAX_LIMIT);
-  const offset = clampInt(req.query.offset, 0, 0, Number.MAX_SAFE_INTEGER);
+  const offset = parseJobListOffset(req.query.offset);
   const sinceRaw = typeof req.query.since === 'string' ? req.query.since.trim() : '';
   let since: Date | null = null;
   if (sinceRaw) {
@@ -1988,7 +2031,7 @@ const JOB_LIST_STATUS_VALUES = new Set(['queued', 'processing', 'completed', 'fa
 const JOB_LIST_DEFAULT_LIMIT = 50;
 const JOB_LIST_MAX_LIMIT = 200;
 
-function parseJobListingQuery(req: Request): {
+export function parseJobListingQuery(req: Request): {
   status: string | null;
   limit: number;
   offset: number;
@@ -1996,8 +2039,18 @@ function parseJobListingQuery(req: Request): {
   const statusRaw = typeof req.query.status === 'string' ? req.query.status.trim() : '';
   const status = statusRaw && JOB_LIST_STATUS_VALUES.has(statusRaw) ? statusRaw : null;
   const limit = clampInt(req.query.limit, JOB_LIST_DEFAULT_LIMIT, 1, JOB_LIST_MAX_LIMIT);
-  const offset = clampInt(req.query.offset, 0, 0, Number.MAX_SAFE_INTEGER);
+  const offset = parseJobListOffset(req.query.offset);
   return { status, limit, offset };
+}
+
+function parseJobListOffset(value: unknown): number {
+  if (value === undefined) return 0;
+  if (typeof value !== 'string' || !/^\d+$/.test(value) || !Number.isSafeInteger(Number(value))) {
+    throw new AppError('offset must be a non-negative integer', 400, 'INVALID_PAGINATION');
+  }
+  const offset = Number(value);
+  if (offset > MAX_LISTING_OFFSET) throw new AppError(LISTING_OFFSET_CAP_MESSAGE, 400, 'INVALID_PAGINATION');
+  return offset;
 }
 
 function clampInt(value: unknown, fallback: number, min: number, max: number): number {
@@ -2126,7 +2179,22 @@ function serializeSession(session: {
   };
 }
 
-function serializeEvent(event: PostgresAgentEvent): Record<string, unknown> {
+function canReadMemories(req: Request): boolean {
+  const scopes = req.authContext?.scopes ?? [];
+  return req.authContext?.mode === 'local-dev' || scopes.includes('memories:read') || scopes.includes('*');
+}
+
+function serializeSessionWriteReceipt(req: Request, session: PostgresServerSession): Record<string, unknown> {
+  if (canReadMemories(req)) return serializeSession(session);
+  return {
+    id: session.id, projectId: session.projectId, teamId: session.teamId,
+    externalSessionId: session.externalSessionId, contentSessionId: session.contentSessionId,
+    platformSource: session.platformSource, generationStatus: session.generationStatus,
+    endedAtEpoch: session.endedAtEpoch,
+  };
+}
+
+function serializeEvent(event: PostgresAgentEvent, includeContent = true): Record<string, unknown> {
   return {
     id: event.id,
     projectId: event.projectId,
@@ -2136,8 +2204,7 @@ function serializeEvent(event: PostgresAgentEvent): Record<string, unknown> {
     sourceEventId: event.sourceEventId,
     eventType: event.eventType,
     platformSource: event.platformSource,
-    payload: event.payload,
-    metadata: event.metadata,
+    ...(includeContent ? { payload: event.payload, metadata: event.metadata } : {}),
     occurredAtEpoch: event.occurredAtEpoch,
     receivedAtEpoch: event.receivedAtEpoch,
     createdAtEpoch: event.createdAtEpoch,
@@ -2164,6 +2231,7 @@ function serializeObservation(observation: {
   teamId: string;
   serverSessionId: string | null;
   contentSessionId?: string | null;
+  platformSource?: string | null;
   kind: string;
   content: string;
   metadata: Record<string, unknown>;
@@ -2176,6 +2244,7 @@ function serializeObservation(observation: {
     teamId: observation.teamId,
     serverSessionId: observation.serverSessionId,
     ...(observation.contentSessionId !== undefined ? { contentSessionId: observation.contentSessionId } : {}),
+    ...(observation.platformSource !== undefined ? { platformSource: observation.platformSource } : {}),
     kind: observation.kind,
     content: observation.content,
     metadata: observation.metadata,

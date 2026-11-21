@@ -10,7 +10,7 @@ const LOCK_WAIT_MS = 30_000;
 const LOCK_RETRY_MS = 10;
 const LOCK_CONTENTION_CODES = new Set(['EEXIST', 'ENOTEMPTY', ...WINDOWS_RENAME_RETRY_CODES]);
 
-/** The disk boundary for both capture queues, including replay progress. */
+/** Shared capture privacy boundary for transport and durable storage. */
 export function sanitizeSpoolValue<T>(value: T): T {
   return redactJsonStrings(stripMemoryTagsFromJsonStrings(value));
 }
@@ -20,10 +20,12 @@ export function ensurePrivateSpoolDirectory(directory: string): void {
   chmodSync(directory, 0o700);
 }
 
-export function writePrivateSpoolJson(path: string, value: unknown): void {
+export function writePrivateSpoolJson<T>(destination: string | ((cleaned: T) => string), value: T): string {
   const cleaned = sanitizeSpoolValue(value);
+  const path = typeof destination === 'string' ? destination : destination(cleaned);
   ensurePrivateSpoolDirectory(dirname(path));
   writeJsonFileAtomic(path, cleaned, { mode: 0o600 });
+  return path;
 }
 
 /**

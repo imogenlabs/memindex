@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmdirSync, statSync, unlinkSync, writeFileSync } from 'fs';
 import * as fs from 'fs';
+import * as tagStripping from '../../src/utils/tag-stripping.js';
 import { tmpdir } from 'os';
 import { basename, join } from 'path';
 import { HookSpool, HOOK_SPOOL_RETRY_WINDOW_MS, migrateLegacySessionEndReplay } from '../../src/shared/hook-spool.js';
@@ -56,6 +57,17 @@ function assertPrivateTree(directory: string): void {
 const client = () => new ServerClient({ serverBaseUrl: 'http://127.0.0.1:1', apiKey: 'fixture' });
 
 describe('disk capture privacy', () => {
+  it('applies the shared sanitizer once per new capture before naming and writing it', () => {
+    const strip = spyOn(tagStripping, 'stripMemoryTagsFromJsonStrings');
+    try {
+      new HookSpool(join(root, 'spool')).enqueue('observation', observation());
+      holdForServer(event(), join(root, 'outbox'));
+      const captures = strip.mock.calls.map(([value]) => value as { kind?: string; toolInput?: unknown; op?: string; entry?: unknown });
+      expect(captures.filter(value => value.kind === 'observation' || value.toolInput !== undefined)).toHaveLength(1);
+      expect(captures.filter(value => value.entry || value.op === 'event')).toHaveLength(1);
+    } finally { strip.mockRestore(); }
+  });
+
   it('writes only cleaned data to owner-only temporary files before the atomic rename', () => {
     const snapshots: Array<{ text: string; mode: number; directoryMode: number }> = [];
     const originalRename = fs.renameSync;

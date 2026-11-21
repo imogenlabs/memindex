@@ -123,7 +123,7 @@ A route that names a permission runs these steps in order:
 4. The monthly token cap, if `MEMINDEX_MONTHLY_TOKEN_CAP` is above 0. This step runs only for write-scope actions.
 5. Usage metering, if `MEMINDEX_USAGE_METERING=1`.
 
-Every guard lets the request through if its own store fails. The two compatibility routes (`/api/sessions/*`) skip steps 2 to 5. Every `/v1` route also gets a request id. The server keeps a safe inbound `X-Request-Id` or makes a UUID. It returns the id in the `X-Request-Id` header.
+Every guard lets the request through if its own store fails. The two compatibility routes (`/api/sessions/*`) use the same guards. Every `/v1` route also gets a request id. The server keeps a safe inbound `X-Request-Id` or makes a UUID. It returns the id in the `X-Request-Id` header.
 
 ### 3.5 Shared object shapes
 
@@ -131,7 +131,7 @@ Every guard lets the request through if its own store fails. The two compatibili
 |--------|--------|
 | Event (Postgres) | `id`, `projectId`, `teamId`, `serverSessionId`, `sourceAdapter`, `sourceEventId`, `eventType`, `platformSource`, `payload`, `metadata`, `occurredAtEpoch`, `receivedAtEpoch`, `createdAtEpoch` |
 | Session (Postgres) | `id`, `projectId`, `teamId`, `externalSessionId`, `contentSessionId`, `agentId`, `agentType`, `platformSource`, `generationStatus`, `metadata`, `startedAtEpoch`, `endedAtEpoch`, `lastGeneratedAtEpoch`, `createdAtEpoch`, `updatedAtEpoch` |
-| Observation (Postgres) | `id`, `projectId`, `teamId`, `serverSessionId`, `kind`, `content`, `metadata`, `branch`, `createdAtEpoch`, `updatedAtEpoch`. `branch` is the git branch the note was written on, or null. `contentSessionId` appears when the store returns it. |
+| Observation (Postgres) | `id`, `projectId`, `teamId`, `serverSessionId`, `kind`, `content`, `metadata`, `branch`, `createdAtEpoch`, `updatedAtEpoch`. `branch` is the git branch the note was written on, or null. `contentSessionId` and `platformSource` appear when the store returns them. |
 | Generation job, short | `id`, `status`, `bullmqJobId`, `sourceType`, `sourceId`, `transport`, `createdAtEpoch`, `updatedAtEpoch` |
 | Generation job, status | `id`, `projectId`, `teamId`, `sourceType`, `sourceId`, `agentEventId`, `serverSessionId`, `jobType`, `status`, `bullmqJobId`, `attempts`, `maxAttempts`, `nextAttemptAtEpoch`, `completedAtEpoch`, `failedAtEpoch`, `cancelledAtEpoch`, `lastError`, `createdAtEpoch`, `updatedAtEpoch` |
 | Generation job, waited | The short shape plus `attempts` and `maxAttempts`. |
@@ -156,7 +156,9 @@ Both processes read this body for `POST /v1/events` and each item of `POST /v1/e
 | `platformSource` | string or null | No | null | The platform that made the event. |
 | `payload` | any | No | `{}` | Stored as JSON. |
 
-The Postgres server also reads `sourceEventId` (string) and `metadata` (object) when present. It stores `sourceType` in the column `sourceAdapter`.
+The Postgres server also validates and retains `sourceEventId` (a nonempty string or null) and `metadata` (object) when present, for single and batch writes. A replay with the same native receipt returns its original event. It stores `sourceType` in the column `sourceAdapter`.
+
+Mutation responses require read scope to include saved event payloads or metadata. Write-only keys receive event identifiers and timestamps. Session start and end receipts likewise omit saved session metadata for write-only keys, including replays; authorized GET responses remain complete.
 
 The Postgres server reads an optional top-level `branch` (string, the git branch the event happened on). It trims the value and stores it as `metadata.branch`. A value that is not a string, is blank or is longer than 255 characters is ignored without an error. The notes generated from the event carry the same branch; when the event has none, they use `metadata.branch` of its session, then the branch of the latest event of the session that had one.
 
@@ -242,7 +244,7 @@ The Postgres server reads an optional top-level `branch` (string, the git branch
 - **Behavior:**
   1. The Postgres server reads the schema bootstrap state.
   2. It reads the health of the queue manager and the generation worker.
-  3. It reads the counts of each queue lane. If Redis fails, it returns an empty `queueLanes` array.
+  3. It reads each queue lane concurrently, with a one-second deadline. Unresponsive or failed lanes are marked `unavailable`; healthy lanes retain their counts. Repeated polls share a pending read until it settles.
   4. The local worker returns only its name, version and runtime (when set).
 - **Output:** Postgres server: `name` (`memindex-server`), `runtime`, `postgres` (`initialized`), `boundaries` (`queueManager` and `generationWorkerManager`, each containing only `status`), `queueLanes` (per lane: `kind`, `name`, `waiting`, `active`, `completed`, `failed`, `delayed`, `stalled`, `unavailable`). Local worker: `name`, `version`, `runtime` (when set).
 - **Errors:**
@@ -318,6 +320,22 @@ The Postgres server reads an optional top-level `branch` (string, the git branch
 - **Security:** Needs `usage.read`. The data covers the key's team only.
 - **Example:** `curl -s -H "Authorization: Bearer $KEY" http://127.0.0.1:38877/v1/usage`.
 - **Related:** `MEMINDEX_USAGE_METERING` in [server.md](server.md).
+
+#### 5.1.6 Viewer data endpoints
+
+The Postgres runtime serves the viewer through these endpoints. Each requires `memory.read` and uses the authenticated key's team and optional project scope.
+
+| Route | Response |
+|-------|----------|
+| `GET /api/projects` | Project labels and platform sources in scope. |
+| `GET /api/observations`, `GET /api/summaries` | Paginated memory feeds. |
+| `GET /api/sessions` | Paginated session catalog. |
+| `GET /api/processing-status` | In-scope generation status. |
+| `GET /stream` | An initial scoped snapshot and keepalive events. |
+| `GET /api/prompts`, `GET /api/settings`, `GET /api/backup/status` | Empty or unconfigured compatibility responses. |
+| `GET /api/logs`, `POST /api/logs/clear` | 501: shared server logs are unavailable to the viewer. |
+
+Feed and session pages accept `offset` from 0 to 10000 and `limit` from 1 to 100; invalid values return 400. Browser use requires a trusted proxy that supplies the read key to the viewer's data and stream requests. Everyone using that proxy shares the key's scope.
 
 ### 5.2 Sessions
 
@@ -427,7 +445,7 @@ Local worker: `projectId` (required), `contentSessionId`, `memorySessionId`, `pl
   3. If `contentSessionId` is set and `serverSessionId` is not, it looks up the matching server session and links the event. A failed lookup stores the event unlinked.
   4. It stores the event and, unless `generate=false`, one `agent_event` job. The same event sent again returns the stored event. Private text and secrets are removed before storage.
   5. It publishes the job to the `event` lane and writes the audit action `event.received`.
-  6. With `wait=true`, it polls the job every 100 milliseconds until it is `completed`, `failed` or `cancelled`, for at most 30 seconds.
+  6. With `wait=true`, it polls the job every 100 milliseconds until it is `completed`, `failed` or `cancelled`, for at most 30 seconds. Disconnecting stops response polling; the accepted generation job continues.
   7. The local worker stores the event and writes `event.write`. It queues no job.
 - **Output:** 201. `{"event": <Event>, "generationJob": <short job>}`. `generationJob` is absent when no job exists. With `wait=true`, `generationJob` has the waited shape, and `waitTimedOut: true` appears if the 30 seconds passed.
 - **Errors:**
@@ -455,7 +473,7 @@ Local worker: `projectId` (required), `contentSessionId`, `memorySessionId`, `pl
   3. It links sessions as in 5.3.1.
   4. It stores all events and jobs in one transaction. A mixed batch keeps each event's own adapter.
   5. It publishes the jobs and writes the audit action `event.batch_received`.
-  6. With `wait=true`, the 30 second limit covers the whole batch.
+  6. With `wait=true`, the 30 second limit covers the whole batch. Disconnecting stops response polling; accepted jobs continue.
   7. The local worker inserts all events in one transaction and writes `event.batch_write`.
 - **Output:** 201. `{"events": [{"event": <Event>, "generationJob": ...}, ...]}`. With `wait=true`, an item that timed out carries `waitTimedOut`, and the top level carries it if any item timed out.
 - **Errors:**
@@ -532,7 +550,7 @@ Local worker: `projectId` (required), `contentSessionId`, `memorySessionId`, `pl
 | `content` | string | Yes | none | At least 1 character. |
 | `serverSessionId` | string or null | No | null | Wins over `contentSessionId`. |
 | `contentSessionId` | string or null | No | null | The route finds the linked session. |
-| `platformSource` | string or null | No | none | Limits the session lookup to one platform. |
+| `platformSource` | string or null | No | none | Limits the session lookup to one platform; also retained on a manual note when no matching session exists. |
 | `kind` | string | No | `manual` | At least 1 character. |
 | `generationKey` | string | No | none | 1 to 200 characters. MUST NOT start with `generation:`. |
 | `metadata` | object | No | `{}` | Any JSON object. |
@@ -732,6 +750,8 @@ Local worker: `projectId`, `kind` (`observation`, `summary`, `prompt` or `manual
 | `platformSource` | string or null | No | none | One platform. |
 | `folderProjects` | string array | No | none | 1 to 20 folder labels. ASCII case-insensitive. |
 | `excludeSubagents` | boolean | No | false | Leaves out rows from subagent events. |
+| `observationTypes` | string array | No | all types | Ordinary observations must match one type. An empty array excludes them. |
+| `observationConcepts` | string array | No | all concepts | Ordinary observations must match at least one concept in their concepts array. An empty array excludes them. |
 | `branch` | string | No | none | The git branch you are on. Ignored when blank, longer than 255 characters or not a string. |
 
 Local worker: `projectId` (required), `query` (optional), `limit` (1 to 50, default 10).
@@ -739,7 +759,7 @@ Local worker: `projectId` (required), `query` (optional), `limit` (1 to 50, defa
 - **Behavior:**
   1. The route checks the project limit.
   2. With a query, it runs the search of 5.5.1. Without a query, it lists the newest notes.
-  3. With `summaryLimit`, it reads that many summaries and the rest as ordinary observations. It sorts the union by creation time, newest first.
+  3. Type and concept filters apply before limits in recent, keyword, and meaning search. Summaries remain eligible independently of these observation filters. With `summaryLimit`, it reads that many summaries and the rest as ordinary observations. It sorts the union by creation time, newest first.
   4. With `branch`, it reads up to three times the wanted number of observation rows (at most 200), puts notes from the branch first, then other branches, then notes with no branch, each group newest first, and cuts back to the wanted number. Summary rows keep their place.
   5. It joins the `content` of all results with a blank line.
   6. It writes the audit action `observation.read` with mode `context`.
@@ -857,7 +877,7 @@ Local worker: `projectId` (required), `query` (optional), `limit` (1 to 50, defa
 | `status` | string | No | all | One of the five job statuses. Other values are ignored. |
 | `source_type` | string | No | all | One of the three source types. Other values are ignored. |
 | `limit` | integer | No | 50 | 1 to 200. |
-| `offset` | integer | No | 0 | 0 or more. |
+| `offset` | integer | No | 0 | 0 through 10,000. Invalid or excessive offsets return 400 `INVALID_PAGINATION`. |
 | `since` | string | No | none | An ISO 8601 time. Filters on creation time. A bad value is ignored. |
 | `include` | string | No | none | `payload` adds the queue payload. Needs the scope `*`, `admin` or `memories:admin`. |
 
@@ -961,7 +981,7 @@ Local worker: `projectId` (required), `query` (optional), `limit` (1 to 50, defa
 - **Name:** `GET /v1/teams/:teamId/jobs`
 - **Synopsis:** Lists the jobs of the key's team.
 - **Syntax:** `GET /v1/teams/<teamId>/jobs[?status=...][&limit=...][&offset=...]`
-- **Parameters:** `teamId` (path, string, required): MUST equal the key's team. Query: `status` (one of the five statuses), `limit` (1 to 200, default 50), `offset` (default 0).
+- **Parameters:** `teamId` (path, string, required): MUST equal the key's team. Query: `status` (one of the five statuses), `limit` (1 to 200, default 50), `offset` (0 through 10,000, default 0).
 - **Behavior:**
   1. The route returns 404 if `teamId` is not the key's team.
   2. It lists the team's jobs. A project-limited key sees only its project's jobs.
@@ -1221,7 +1241,7 @@ All routes in this section take the team from the key. No route reads a team id 
 
 ### 5.8 Compatibility routes
 
-These two routes accept the payloads of the older worker routes. New clients SHOULD use `POST /v1/events` and `POST /v1/sessions/:id/end`. Both routes need a project-limited key. They skip the rate limit, the quotas and the metering.
+These two routes accept the payloads of the older worker routes. New clients SHOULD use `POST /v1/events` and `POST /v1/sessions/:id/end`. Both routes need a project-limited key and use the same rate limits, quotas, and admitted-request metering as canonical capture. Session summarization preserves a nonblank final assistant answer as idempotent session evidence before queuing the summary.
 
 #### 5.8.1 POST /api/sessions/observations
 
