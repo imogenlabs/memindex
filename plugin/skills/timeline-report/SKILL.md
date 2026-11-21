@@ -112,20 +112,20 @@ Write a comprehensive narrative report titled "Journey Into [PROJECT_NAME]" that
 
 6. **Challenges and Debugging Sagas** -- The hardest problems encountered. Multi-session debugging efforts, architectural dead-ends that required backtracking, platform-specific issues that took days to resolve.
 
-7. **Memory and Continuity** -- How did persistent memory (memindex itself, if applicable) affect the development process? Were there moments where recalled context from prior sessions saved significant time or prevented repeated mistakes?
+7. **Memory and Continuity** -- How did persistent memory (memindex itself, if applicable) affect the development process? Look for documented examples of recalled context from prior sessions; distinguish those examples from assumptions about time or work avoided.
 
-8. **Token Economics & Memory ROI** -- Quantitative analysis of how memory recall saved work:
+8. **Token Economics & Estimated Memory Value** -- Compare recorded work tokens and estimated read tokens without claiming measured savings:
    - Query the database directly for these metrics using `sqlite3 ~/.memindex/memindex.db`
-   - Count total discovery_tokens across all observations (the original cost of all work)
+   - Count total discovery_tokens across all observations (recorded work tokens, not a measured bill)
    - Count sessions that had context injection available (sessions after the first)
    - Calculate the compression ratio: average discovery_tokens vs average read_tokens per observation
-   - Identify the highest-value observations (highest discovery_tokens -- these are the most expensive decisions, bugs, and discoveries that memory prevents re-doing)
+   - Identify observations with the highest recorded discovery_tokens, without assuming that their work was avoided later
    - Identify explicit recall events (observations where narrative mentions "recalled", "from memory", "previous session")
-   - Estimate passive recall savings: each session with context injection receives ~50 observations. Use a 30% relevance factor (conservative estimate that 30% of injected context prevents re-work). Savings = sessions_with_context × avg_discovery_value_of_50_obs_window × 0.30
-   - Estimate explicit recall savings: ~10K tokens per explicit recall query
-   - Calculate net ROI: total_savings / total_read_tokens_invested
-   - Present as a table with monthly breakdown
-   - Highlight the top 5 most expensive observations by discovery_tokens -- these represent the highest-value memories in the system (architecture decisions, hard bugs, implementation plans that cost 100K+ tokens to produce originally)
+   - If showing a hypothetical passive-recall estimate, state its assumptions in one sentence: estimated savings assume 50 observations per session, 30% relevance, and that each relevant note replaces repeating its recorded work. Estimate = sessions_with_context × avg_discovery_value_of_50_obs_window × 0.30; these assumptions are not measured reuse or avoided work
+   - If showing a hypothetical explicit-recall estimate, state its assumption in one sentence: estimated savings assume that each explicit recall query replaces 10,000 tokens of repeated work. A narrative mention of recall does not establish that this work was avoided
+   - Label total_estimated_savings / total_estimated_read_tokens as a hypothetical ratio, not net ROI; it excludes capture, summarizing, retrieval and injected-context costs
+   - Present estimates as a table with a monthly breakdown and their assumption sentences
+   - Highlight the top 5 observations by recorded discovery_tokens as examples of work represented in memory, not proven savings
 
    Use these SQL queries as a starting point:
    ```sql

@@ -1612,7 +1612,9 @@ Use `/pin` to keep a note first at session start on this branch, or unpin it. Sh
 
 ### 9.12 `savings`
 
-Use `/savings` for tokens and estimated dollars saved, by project and day. `npx memindex savings --days 7` shows all projects; `npx memindex savings --days 7 --here` selects the current project. Use `--project NAME` for a named project, or `--json` for structured output. Show the period and project scope, then report totals, daily and project rows, and unmeasured notes. This is read-only and has no dry-run flag.
+Use `/savings` for estimated token and dollar savings, by project and day. Estimated savings assume that reading each note replaces repeating the work recorded for it. The report selects notes by creation date; it does not measure reuse or avoided work, and excludes capture, summarizing, retrieval and injected-context costs. Dollar estimates use input-token prices, not measured spending reductions.
+
+`npx memindex savings --days 7` shows all projects; `npx memindex savings --days 7 --here` selects the current project. Use `--project NAME` for a named project, or `--json` for structured output. Show the period and project scope, then report totals, daily and project rows, unmeasured notes and the assumption. This is read-only and has no dry-run flag.
 
 ### 9.13 `timeline-report`
 

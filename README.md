@@ -77,7 +77,7 @@ Slash commands for the things you do with memory. Type the command, or describe 
 | --- | --- |
 | [`/mem-search`](https://memindex.ai/docs/search-your-memory) | Searches your memory for earlier decisions, fixes and work, starting with a short list and reading only the notes that matter |
 | [`/pin`](https://memindex.ai/docs/branches-and-pins) | Keeps a note at the top of every session on this branch, with an optional reason; the pin covers the whole project once the branch merges |
-| [`/savings`](https://memindex.ai/docs/savings) | Shows the tokens and estimated dollars your memory has saved you, by day and by project |
+| [`/savings`](https://memindex.ai/docs/savings) | Shows estimated token and dollar savings, by day and by project |
 | [`/handoff`](https://memindex.ai/docs/handoff) | Writes a `HANDOFF.md` with the goal, current state, files touched, failed attempts and next steps, so a fresh session can continue |
 | [`/import-jira`](https://memindex.ai/docs/import-jira) | Brings a Jira project's tickets into memory; shows a preview with counts and cost, and imports only after you say yes |
 | [`/import-reviews`](https://memindex.ai/docs/import-github-reviews) | Brings settled GitHub pull request review decisions into memory; shows a preview first, and imports only after you say yes |
@@ -89,6 +89,8 @@ Slash commands for the things you do with memory. Type the command, or describe 
 | [`/weekly-digests`](https://memindex.ai/docs/project-history#weekly-digests) | Writes one chapter for each week of a project's history, each building on the last |
 | [`/how-it-works`](https://memindex.ai/docs/how-it-works) | Explains what MemIndex records, when memory starts showing up, and where your data lives |
 | [`/cloud-sync`](https://memindex.ai/docs/sync-your-machines) | Checks whether syncing between your machines through MemIndex hosting is on, and explains how to turn it on |
+
+Estimated savings assume that reading each note replaces repeating the work recorded for it. The report selects notes by creation date; it does not measure reuse or avoided work, and excludes capture, summarizing, retrieval and injected-context costs. Dollar estimates use input-token prices and do not represent a bill or a measured reduction in spending.
 
 All of them on one page: [Slash commands](https://memindex.ai/docs/slash-commands). The same features from the terminal: [Command-line reference](https://memindex.ai/docs/command-line-reference).
 
