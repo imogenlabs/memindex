@@ -1273,7 +1273,9 @@ export class WorkerService implements WorkerRef {
 }
 
 export async function ensureWorkerStarted(port: number, waitWhileInitializing = false): Promise<WorkerStartResult> {
-  const script = resolveWorkerScriptPath() ?? __filename;
+  // The detached daemon uses its own cwd, so relative overrides must be
+  // resolved while we are still in the invoking process's directory.
+  const script = path.resolve(resolveWorkerScriptPath() ?? __filename);
   if (!waitWhileInitializing) return ensureWorkerStartedShared(port, script);
   return ensureWorkerStartedShared(port, script, {
     waitWhileInitializing: true,
