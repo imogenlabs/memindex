@@ -1961,7 +1961,7 @@ export class ChromaSync {
     deadlineMs?: number
   ): Promise<{ ids: number[]; distances: number[]; metadatas: any[] }> {
     if (progress) progress.exhausted = false;
-    await this.ensureCollectionExists();
+    await withinSearchBudget(() => this.ensureCollectionExists(), deadlineMs);
 
     let results: any;
     const runQuery = async (nResults: number, where: Record<string, any> | undefined, include: string[]) => {
