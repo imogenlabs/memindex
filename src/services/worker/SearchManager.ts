@@ -3,6 +3,7 @@ import { SessionSearch } from '../sqlite/SessionSearch.js';
 import { SessionStore } from '../sqlite/SessionStore.js';
 import type { ContextReadWorkerClient } from '../context/ContextReadWorkerClient.js';
 import { ChromaSync, type ChromaQueryProgress } from '../sync/ChromaSync.js';
+import { CHROMA_SEARCH_BUDGET_MS } from '../sync/chroma-search-budget.js';
 import { FormattingService, singleLineTitle } from './FormattingService.js';
 import { TimelineService } from './TimelineService.js';
 import type { TimelineItem } from './TimelineService.js';
@@ -73,14 +74,13 @@ export class SearchManager {
     query: string,
     limit: number,
     whereFilter?: Record<string, any>,
-    progress?: ChromaQueryProgress
+    progress?: ChromaQueryProgress,
+    deadlineMs?: number
   ): Promise<{ ids: number[]; distances: number[]; metadatas: any[] }> {
     if (!this.chromaSync) {
       return { ids: [], distances: [], metadatas: [] };
     }
-    return progress
-      ? await this.chromaSync.queryChroma(query, limit, whereFilter, progress)
-      : await this.chromaSync.queryChroma(query, limit, whereFilter);
+    return await this.chromaSync.queryChroma(query, limit, whereFilter, progress, deadlineMs);
   }
 
   private buildDocTypeWhereFilter(docType: string, readKeys: string[], platformSource?: string): Record<string, any> {
@@ -116,10 +116,11 @@ export class SearchManager {
     const maxCandidates = 1600;
     const visited = new Set<number>();
     const hydrated = new Map<number, T>();
+    const deadline = Date.now() + CHROMA_SEARCH_BUDGET_MS;
 
     while (true) {
       const progress: ChromaQueryProgress = {};
-      const chromaResults = await this.queryChroma(query, candidateLimit, whereFilter, requiredResults ? progress : undefined);
+      const chromaResults = await this.queryChroma(query, candidateLimit, whereFilter, requiredResults ? progress : undefined, deadline);
       const candidateIds = chromaResults.ids.filter((_id, index) => chromaResults.metadatas[index] != null);
       const newIds = candidateIds.filter(id => !visited.has(id));
       for (let offset = 0; offset < newIds.length; offset += 500) {
