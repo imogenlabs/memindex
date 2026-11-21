@@ -408,6 +408,7 @@ export class WorkerService implements WorkerRef {
     });
 
     this.registerRoutes();
+    // Terminal handlers are mounted after background initialization adds its last route.
 
     this.registerSignalHandlers();
   }
@@ -947,6 +948,7 @@ export class WorkerService implements WorkerRef {
       this.server.registerRoutes(new CloudSyncRoutes(this.dbManager, this.viewerSync, (id, visible, sequence) => this.viewerActivity.update(id, visible, sequence)));
       logger.info('WORKER', 'CloudSyncRoutes registered');
       this.viewerSync.start();
+      this.server.finalizeRoutes();
       this.initPhaseTracker.setInitPhase('routes_ready');
 
       this.initializationCompleteFlag = true;
@@ -1056,6 +1058,8 @@ export class WorkerService implements WorkerRef {
       if (!this.initializationCompleteFlag) {
         this.initPhaseTracker.setInitPhase('failed', error instanceof Error ? error.message : String(error));
       }
+      // Failed starts still answer unknown paths and forwarded errors with JSON.
+      if (!this.server.routesFinalized) this.server.finalizeRoutes();
     }
   }
 

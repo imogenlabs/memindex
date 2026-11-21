@@ -210,6 +210,7 @@ export class Server {
   private inFlightRequests = 0;
   private readonly options: ServerOptions;
   private readonly startTime: number = Date.now();
+  private routesFinalizedFlag = false;
   private readonly workerSecret: string | null = null;
 
   constructor(options: ServerOptions) {
@@ -352,10 +353,20 @@ export class Server {
   }
 
   registerRoutes(handler: RouteHandler): void {
+    if (this.routesFinalizedFlag) {
+      throw new Error(`Cannot register ${handler.constructor?.name ?? 'routes'} after finalizeRoutes(): the terminal 404 handler would answer every request first`);
+    }
     handler.setupRoutes(this.app);
   }
 
+  get routesFinalized(): boolean {
+    return this.routesFinalizedFlag;
+  }
+
+  /** Mount terminal handlers once, after the final route. */
   finalizeRoutes(): void {
+    if (this.routesFinalizedFlag) throw new Error('finalizeRoutes() was already called');
+    this.routesFinalizedFlag = true;
     this.app.use(notFoundHandler);
 
     this.app.use(errorHandler);
