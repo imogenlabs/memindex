@@ -1,4 +1,5 @@
 import { removeTree } from '../../src/shared/safe-remove.js';
+import { isolateInstallerDiscovery } from '../installer-discovery-fixture.js';
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
@@ -12,6 +13,7 @@ import { installHermesIntegration } from '../../src/services/integrations/Hermes
 // shared helper fsyncs the file and its directory and cleans its own temp file;
 // the write it performs also lands as a new inode, which is what this measures.
 describe('Hermes writes config.yaml atomically', () => {
+  isolateInstallerDiscovery();
   let tmp: string;
   let configPath: string;
   let previousHome: string | undefined;
