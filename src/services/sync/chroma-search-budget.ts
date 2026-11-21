@@ -1,4 +1,5 @@
 import { ChromaUnavailableError } from '../worker/search/errors.js';
+import { logger } from '../../utils/logger.js';
 
 /**
  * How long one search waits on Chroma in total before it falls back to
@@ -27,14 +28,18 @@ export async function withinSearchBudget<T>(read: () => Promise<T>, deadlineMs: 
   if (deadlineMs === undefined) return read();
   const remainingMs = deadlineMs - Date.now();
   if (remainingMs <= 0) {
-    throw new ChromaUnavailableError('chroma-mcp search budget spent before another query; using the keyword fallback');
+    const message = 'chroma-mcp search budget spent before another query; using the keyword fallback';
+    logger.debug('CHROMA_SYNC', message);
+    throw new ChromaUnavailableError(message);
   }
   const pending = read();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const budget = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => reject(new ChromaUnavailableError(
-      `chroma-mcp did not answer within the ${CHROMA_SEARCH_BUDGET_MS} ms search budget; using the keyword fallback`,
-    )), remainingMs);
+    timer = setTimeout(() => {
+      const message = `chroma-mcp did not answer within the ${CHROMA_SEARCH_BUDGET_MS} ms search budget; using the keyword fallback`;
+      logger.debug('CHROMA_SYNC', message);
+      reject(new ChromaUnavailableError(message));
+    }, remainingMs);
   });
   try {
     return await Promise.race([pending, budget]);
