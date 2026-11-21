@@ -14,6 +14,7 @@ import {
   UserPromptSearchResult
 } from '../types.js';
 import { ChromaSync, type ChromaQueryProgress } from '../../../sync/ChromaSync.js';
+import { CHROMA_SEARCH_BUDGET_MS } from '../../../sync/chroma-search-budget.js';
 import { SessionStore } from '../../../sqlite/SessionStore.js';
 import { logger } from '../../../../utils/logger.js';
 import { normalizePlatformSource } from '../../../../shared/platform-source.js';
@@ -107,6 +108,7 @@ export class ChromaSearchStrategy {
     const acceptsDate = this.recencyFilter(options.dateRange, options.ignoreDefaultRecencyWindow);
     let results: SearchResults = { observations: [], sessions: [], prompts: [] };
     let budgetReached = false;
+    const deadline = Date.now() + CHROMA_SEARCH_BUDGET_MS;
     const sqlOptions = {
       orderBy: options.orderBy,
       project: options.project,
@@ -117,7 +119,7 @@ export class ChromaSearchStrategy {
 
     while (true) {
       const progress: ChromaQueryProgress = {};
-      const chromaResults = await this.chromaSync.queryChroma(query, candidateLimit, whereFilter, progress);
+      const chromaResults = await this.chromaSync.queryChroma(query, candidateLimit, whereFilter, progress, deadline);
       const categorized = this.categorizeByDocType(chromaResults, options);
       results = {
         observations: this.hydrateCandidates(categorized.obsIds, observationCache, ids =>

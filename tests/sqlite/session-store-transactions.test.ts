@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
+import { describe, it, expect, beforeEach, afterEach, spyOn } from 'bun:test';
 import { SessionStore } from '../../src/services/sqlite/SessionStore.js';
 import { LATEST_SCHEMA_VERSION } from '../../src/services/sqlite/connection.js';
 
@@ -188,5 +188,63 @@ describe('SessionStore.storeObservations', () => {
     const second = store.storeObservations(mem, 'project', [duplicate], null, 2);
     expect(second.observationIds).toEqual(first.observationIds);
     expect(second.insertedObservationIds).toEqual([]);
+  });
+  it('prepares a turn\'s statements once, not on every stored turn', () => {
+    const mem = session('mem-cached-statements');
+    let toolUse = 0;
+    const turn = (promptNumber: number, observations: ReturnType<typeof obs>[]) => {
+      const stored = store.storeObservations(
+        mem, 'project', observations, summary(), promptNumber, 0,
+        undefined, undefined, {
+          committedToolUses: { platformSource: 'claude', contentSessionId: 'content-mem-cached-statements', toolUseIds: [`toolu_${++toolUse}`] },
+        });
+      store.updateDiscoveryTokens(stored.observationIds, stored.summaryId, 100 + toolUse);
+      return stored;
+    };
+    // Two stops cover insert, exact retry, same-title merge, files, receipt and usage updates.
+    const stops = (promptNumber: number, title: string) => {
+      turn(promptNumber, [obs({ title, narrative: title, files_read: ['a.ts'] }), obs({ title: `${title} tuple`, narrative: 'a\x00b' })]);
+      turn(promptNumber, [obs({ title, narrative: title, files_read: ['a.ts'] }), obs({ title: `${title} tuple`, narrative: 'a\x00b' }), obs({ title, narrative: `${title} again` })]);
+    };
+    // The statements the cache owns. reinforceObservation (reinforcement_dates) and findTier0Canonical
+    // (title_norm_key) live in other modules and are left out on purpose.
+    const cachedTurnSql = [
+      /INSERT OR IGNORE INTO committed_observation_tool_uses/,
+      /INSERT OR IGNORE INTO observation_files/,
+      /FROM sdk_sessions WHERE memory_session_id/,
+      /INSERT INTO observations/,
+      /FROM observations WHERE memory_session_id = \? AND content_hash = \?/,
+      /UPDATE observations SET occurrence_count/,
+      /INSERT INTO session_summaries/,
+      /UPDATE observations SET discovery_tokens/,
+      /UPDATE session_summaries SET discovery_tokens/,
+    ];
+    const preparedTurnSql = (spy: ReturnType<typeof spyOn>) => spy.mock.calls.map(([sql]) => String(sql))
+      .filter(sql => cachedTurnSql.some(pattern => pattern.test(sql)));
+
+    // Tier-0 merges run only with dedup on.
+    const savedDedup = process.env.MEMINDEX_DEDUP_ENABLED;
+    process.env.MEMINDEX_DEDUP_ENABLED = 'true';
+    const firstSpy = spyOn(store.db, 'prepare');
+    try {
+      stops(1, 'First');
+      // Every listed statement is reached, so the check below covers each of them.
+      const firstSql = preparedTurnSql(firstSpy);
+      expect(cachedTurnSql.filter(pattern => !firstSql.some(sql => pattern.test(sql))).map(String)).toEqual([]);
+    } finally {
+      firstSpy.mockRestore();
+    }
+
+    const prepareSpy = spyOn(store.db, 'prepare');
+    try {
+      stops(2, 'Second');
+      expect(preparedTurnSql(prepareSpy)).toEqual([]);
+    } finally {
+      prepareSpy.mockRestore();
+      if (savedDedup === undefined) delete process.env.MEMINDEX_DEDUP_ENABLED; else process.env.MEMINDEX_DEDUP_ENABLED = savedDedup;
+    }
+    expect(store.hasCommittedToolUse('claude', 'content-mem-cached-statements', `toolu_${toolUse}`)).toBe(true);
+    const merged = store.db.prepare("SELECT occurrence_count FROM observations WHERE memory_session_id = ? AND title = 'Second' ORDER BY id LIMIT 1").get(mem) as { occurrence_count: number };
+    expect(merged.occurrence_count).toBe(2);
   });
 });

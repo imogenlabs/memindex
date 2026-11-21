@@ -334,7 +334,7 @@ export class SessionStore {
       if (typeof filePath === 'string' && filePath.length > 0) paths.add(filePath);
     }
     if (paths.size === 0) return;
-    const insert = this.db.prepare(
+    const insert = this.cachedStatement(
       'INSERT OR IGNORE INTO observation_files(path, observation_id) VALUES (?, ?)',
     );
     for (const filePath of paths) insert.run(filePath, observationId);
@@ -2013,7 +2013,7 @@ export class SessionStore {
     toolUseIds: string[];
   }): void {
     if (!input.contentSessionId) throw new Error('Committed tool uses require a content session');
-    const insert = this.db.prepare(`
+    const insert = this.cachedStatement(`
       INSERT OR IGNORE INTO committed_observation_tool_uses
       (platform_source, content_session_id, tool_use_id, committed_at_epoch_ms)
       VALUES (?, ?, ?, ?)
@@ -3639,7 +3639,7 @@ export class SessionStore {
     const reconfirmedOn = new Date(timestampEpoch);
     const dedup = this.dedupConfig();
     const sessionPlatform = normalizePlatformSource(
-      (this.db.prepare('SELECT platform_source FROM sdk_sessions WHERE memory_session_id = ? LIMIT 1')
+      (this.cachedStatement('SELECT platform_source FROM sdk_sessions WHERE memory_session_id = ? LIMIT 1')
         .get(memorySessionId) as { platform_source: string | null } | undefined)?.platform_source
     );
 
@@ -3648,7 +3648,7 @@ export class SessionStore {
       const mergedIntoExisting: boolean[] = [];
       const insertedObservationIds: number[] = [];
 
-      const obsStmt = this.db.prepare(`
+      const obsStmt = this.cachedStatement(`
         INSERT INTO observations
         (memory_session_id, project, type, title, subtitle, facts, narrative, concepts,
          files_read, files_modified, prompt_number, discovery_tokens, agent_type, agent_id, content_hash, created_at, created_at_epoch,
@@ -3657,7 +3657,7 @@ export class SessionStore {
         ON CONFLICT(memory_session_id, content_hash) DO NOTHING
         RETURNING id
       `);
-      const lookupExistingStmt = this.db.prepare(
+      const lookupExistingStmt = this.cachedStatement(
         'SELECT id, type, subtitle, facts, concepts FROM observations WHERE memory_session_id = ? AND content_hash = ?'
       );
       type ExistingObservation = ObservationDetails & { id: number };
@@ -3702,7 +3702,7 @@ export class SessionStore {
 
           const canonical = options.skipTitleDedup ? null : findTier0Canonical(this.db, project, titleNormKey, observation.title);
           if (canonical) {
-            this.db.prepare('UPDATE observations SET occurrence_count = occurrence_count + 1 WHERE id = ?').run(canonical.id);
+            this.cachedStatement('UPDATE observations SET occurrence_count = occurrence_count + 1 WHERE id = ?').run(canonical.id);
             reinforceObservation(this.db, canonical.id, reconfirmedOn);
             observationIds.push(canonical.id);
             mergedIntoExisting.push(true);
@@ -3771,7 +3771,7 @@ export class SessionStore {
         const rolledUp = rollupObservationFileLists(observations);
         const filesRead = summary.files_read ?? rolledUp.files_read;
         const filesEdited = summary.files_edited ?? rolledUp.files_edited;
-        const summaryStmt = this.db.prepare(`
+        const summaryStmt = this.cachedStatement(`
           INSERT INTO session_summaries
           (memory_session_id, project, request, investigated, learned, completed,
            next_steps, files_read, files_edited, notes, prompt_number, discovery_tokens, created_at, created_at_epoch)
@@ -3812,7 +3812,7 @@ export class SessionStore {
     const projects = new Set<string>();
     this.db.transaction(() => {
       // Corrected usage can arrive after the first snapshot was acknowledged.
-      const observationStmt = this.db.prepare(`UPDATE observations SET discovery_tokens = ?,
+      const observationStmt = this.cachedStatement(`UPDATE observations SET discovery_tokens = ?,
         synced_at = CASE WHEN discovery_tokens IS NOT ? THEN NULL ELSE synced_at END
         WHERE id = ? AND discovery_tokens IS NOT ? RETURNING project, merged_into_project`);
       for (const id of observationIds) {
@@ -3820,7 +3820,7 @@ export class SessionStore {
         for (const row of changed) for (const project of importedRowProjects(row)) projects.add(project);
       }
       if (summaryId !== null) {
-        this.db.prepare(`UPDATE session_summaries SET discovery_tokens = ?,
+        this.cachedStatement(`UPDATE session_summaries SET discovery_tokens = ?,
           synced_at = CASE WHEN discovery_tokens IS NOT ? THEN NULL ELSE synced_at END WHERE id = ?`)
           .run(discoveryTokens, discoveryTokens, summaryId);
       }

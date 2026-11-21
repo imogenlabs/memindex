@@ -149,7 +149,7 @@ export function toRelativePath(filePath: string, cwd: string, homeDir: string = 
   }
   const fromCwd = path.relative(cwd, filePath);
   if (isInside(fromCwd)) {
-    return fromCwd;
+    return fromCwd.split(path.sep).join('/');
   }
   if (homeDir) {
     const fromHome = path.relative(homeDir, filePath);

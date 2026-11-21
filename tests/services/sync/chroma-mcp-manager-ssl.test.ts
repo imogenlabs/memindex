@@ -127,6 +127,7 @@ afterAll(async () => {
   await ChromaMcpManager.reset();
   await ChromaMcpManager.waitForUvBuildsScratchSweepForTesting();
   ChromaMcpManager.setUvxAvailabilityProbeForTesting(null);
+  ChromaMcpManager.setNiceAvailabilityProbeForTesting(null);
   mock.module('../../../src/shared/SettingsDefaultsManager.js', () => realSettingsSnapshot);
   mock.module('../../../src/shared/paths.js', () => realPathsSnapshot);
   mock.module('../../../src/utils/logger.js', () => realLoggerSnapshot);
@@ -198,6 +199,7 @@ describe('ChromaMcpManager SSL flag regression (#1286)', () => {
     for (const [key] of settingCases) delete process.env[key];
     process.env.UV_CACHE_DIR = join(fixtureRoot, 'uv-cache');
     ChromaMcpManager.setUvxAvailabilityProbeForTesting(() => true);
+    ChromaMcpManager.setNiceAvailabilityProbeForTesting(() => false);
     mgr = ChromaMcpManager.getInstance();
   });
 

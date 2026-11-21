@@ -27,6 +27,9 @@ jobs:
 
       - run: npm run build
 
+      # Check the dependency install scripts resolved on Windows as well as Linux.
+      - run: npm run check:postinstall-allowlist
+
       - name: Context reader responsiveness and packaging
         shell: pwsh
         run: |

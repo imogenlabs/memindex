@@ -1,5 +1,6 @@
 
 import { ChromaMcpManager } from './ChromaMcpManager.js';
+import { withinSearchBudget } from './chroma-search-budget.js';
 import { isQueuedChromaRowDelete, runOnChromaRowCleanupLane } from './chroma-row-cleanup.js';
 import { CHROMA_RESTORE_MARKER, ChromaSyncState, ProjectWatermarks, type PendingRowDelete } from './ChromaSyncState.js';
 import { existsSync, unlinkSync } from 'fs';
@@ -8,7 +9,8 @@ import { parseStringListField } from './string-list-field.js';
 import { ParsedObservation, ParsedSummary } from '../../sdk/parser.js';
 import type { SessionStore as SessionStoreType } from '../sqlite/SessionStore.js';
 import { logger } from '../../utils/logger.js';
-import { ChromaCorruptCollectionError, ChromaUnavailableError } from '../worker/search/errors.js';
+import { parseBoundedNumber, resolveBoundedNumber } from '../../shared/bounded-setting.js';
+import { ChromaCorruptCollectionError, ChromaDeleteOutcomeUnknownError, ChromaUnavailableError } from '../worker/search/errors.js';
 import { SettingsDefaultsManager } from '../../shared/SettingsDefaultsManager.js';
 import { USER_SETTINGS_PATH, paths, resolveDataDir } from '../../shared/paths.js';
 import { normalizePlatformSource } from '../../shared/platform-source.js';
@@ -126,6 +128,25 @@ export interface CurrentRow<T> {
   row: T;
   replaceExisting: boolean;
 }
+
+interface BackfillPacing {
+  sleep: (ms: number) => Promise<void>;
+  now: () => number;
+}
+
+const BACKFILL_PAUSE_RATIO_SETTING = 'MEMINDEX_CHROMA_BACKFILL_PAUSE_RATIO';
+// Max 10: bulk writes then take at most 1/11 of a rebuild's wall time, so a
+// rebuild runs up to 11x slower. A larger ratio only stretches a full rebuild
+// into days without lowering the live path's cost, which is never paced.
+const BACKFILL_PAUSE_RATIO_BOUNDS = { min: 0, max: 10, integer: false } as const;
+const DEFAULT_BACKFILL_PAUSE_RATIO = 1;
+
+const REAL_BACKFILL_PACING: BackfillPacing = {
+  sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
+  now: () => performance.now(),
+};
+/** Longest single pause slice: shutdown is noticed within this, not after a whole pause. */
+const BACKFILL_PAUSE_SLICE_MS = 1000;
 
 function shutdownBegan(): boolean {
   return !ChromaMcpManager.getInstance().acceptsMutations();
@@ -250,6 +271,57 @@ export class ChromaSync {
 
   private static rowWriters = new Map<string, Promise<void>>();
 
+  /**
+   * Process-wide FIFO turn for paced backfill rows. The concurrent project
+   * backfills share one pace budget, so only the turn holder writes or waits.
+   * Live writes never take it.
+   */
+  private static backfillTurn: Promise<void> = Promise.resolve();
+
+  /** Earliest time (on the pacing clock) the next paced backfill write may start. */
+  private static backfillPaceUntil = 0;
+
+  private static pacing: BackfillPacing = REAL_BACKFILL_PACING;
+  /** Last invalid ratio already warned about, so a backfill's three kinds warn once. */
+  private static lastWarnedPauseRatio: unknown;
+
+  static setBackfillPacingForTesting(hooks: BackfillPacing | null): void {
+    ChromaSync.pacing = hooks ?? REAL_BACKFILL_PACING;
+    ChromaSync.backfillTurn = Promise.resolve();
+    ChromaSync.backfillPaceUntil = 0;
+    ChromaSync.lastWarnedPauseRatio = undefined;
+  }
+
+  /** Read once per backfill; an invalid value warns once until it changes. */
+  private static readBackfillPauseRatio(): number {
+    const raw = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH)[BACKFILL_PAUSE_RATIO_SETTING];
+    if (raw === ChromaSync.lastWarnedPauseRatio && parseBoundedNumber(raw, BACKFILL_PAUSE_RATIO_BOUNDS) === null) {
+      return DEFAULT_BACKFILL_PAUSE_RATIO;
+    }
+    ChromaSync.lastWarnedPauseRatio = raw;
+    return resolveBoundedNumber('CHROMA_SYNC', BACKFILL_PAUSE_RATIO_SETTING, raw,
+      BACKFILL_PAUSE_RATIO_BOUNDS, DEFAULT_BACKFILL_PAUSE_RATIO);
+  }
+
+  /** Sleeps until `deadline` in short slices; true as soon as shutdown is seen, so a long wait never delays it. */
+  private static async waitUntilUnlessShutdown(deadline: number): Promise<boolean> {
+    for (let remaining = deadline - ChromaSync.pacing.now(); remaining > 0;
+         remaining = deadline - ChromaSync.pacing.now()) {
+      await ChromaSync.pacing.sleep(Math.min(remaining, BACKFILL_PAUSE_SLICE_MS));
+      if (shutdownBegan()) return true;
+    }
+    return shutdownBegan();
+  }
+
+  /** Joins the FIFO backfill turn; the returned function hands it to the next row. */
+  private static async acquireBackfillTurn(): Promise<() => void> {
+    const previous = ChromaSync.backfillTurn;
+    let release!: () => void;
+    ChromaSync.backfillTurn = new Promise<void>(resolve => { release = resolve; });
+    await previous;
+    return release;
+  }
+
   private async acquireRowWriter(kind: string, id: number): Promise<() => void> {
     const key = JSON.stringify([this.collectionName, kind, id]);
     const previous = ChromaSync.rowWriters.get(key);
@@ -261,6 +333,26 @@ export class ChromaSync {
       release();
       if (ChromaSync.rowWriters.get(key) === current) ChromaSync.rowWriters.delete(key);
     };
+  }
+
+  /**
+   * Takes the backfill turn (ratio > 0), waits out the shared pace holding only
+   * the turn, then takes the row writer, so live writes are never blocked by the
+   * wait. Null on shutdown. The turn is released here if anything throws.
+   */
+  private async acquirePacedRowWriter(kind: string, rowId: number, pauseRatio: number):
+      Promise<{ releaseRow: () => void; releaseTurn: () => void } | null> {
+    const releaseTurn = pauseRatio > 0 ? await ChromaSync.acquireBackfillTurn() : () => {};
+    try {
+      if (pauseRatio > 0 && await ChromaSync.waitUntilUnlessShutdown(ChromaSync.backfillPaceUntil)) {
+        releaseTurn();
+        return null;
+      }
+      return { releaseRow: await this.acquireRowWriter(kind, rowId), releaseTurn };
+    } catch (err) {
+      releaseTurn();
+      throw err;
+    }
   }
 
   private static corruptSegmentBatches = new Map<string, Set<string>>();
@@ -494,9 +586,20 @@ export class ChromaSync {
 
     ChromaSyncState.markAllForRebuild();
     try {
-      await chromaMcp.callTool('chroma_delete_collection', {
-        collection_name: this.collectionName
-      });
+      try {
+        await chromaMcp.callTool('chroma_delete_collection', {
+          collection_name: this.collectionName
+        });
+      } catch (error) {
+        // A lost reply or a deadline leaves the delete's outcome unknown, and
+        // the manager never replays a delete. One listing decides: gone means
+        // the delete landed. Still listed, or no usable listing, counts as a
+        // failed attempt against MAX_FAILED_DROP_ATTEMPTS below, and the
+        // restarted sweep retries the drop on the next corrupt batch.
+        if (!(error instanceof ChromaDeleteOutcomeUnknownError)) throw error;
+        if (await this.isCollectionListed(chromaMcp)) throw error;
+      }
+
       ChromaSync.droppedCollections.add(this.collectionName);
       ChromaSync.corruptSegmentBatches.delete(this.collectionName);
       ChromaSync.lastCollectionDrop = {
@@ -516,6 +619,28 @@ export class ChromaSync {
       ChromaSync.collectionGeneration += 1;
       this.startRebuildSweep();
     }
+  }
+
+  /**
+   * One complete, unpaginated listing after a delete whose outcome is unknown.
+   * Throws when no usable listing comes back, so the drop counts as failed.
+   */
+  private async isCollectionListed(chromaMcp: ChromaMcpManager): Promise<boolean> {
+    let names: unknown;
+    try {
+      names = await chromaMcp.callTool('chroma_list_collections', {});
+    } catch (error) {
+      throw new ChromaUnavailableError(
+        'Could not verify collection deletion after an ambiguous response',
+        error instanceof Error ? error : undefined
+      );
+    }
+    if (!Array.isArray(names) || !names.every((name: unknown) => typeof name === 'string')) {
+      throw new ChromaUnavailableError(
+        'Could not verify collection deletion after an ambiguous response: unexpected chroma_list_collections reply'
+      );
+    }
+    return names.includes(this.collectionName);
   }
 
   private startRebuildSweep(): void {
@@ -1458,6 +1583,7 @@ export class ChromaSync {
     let consecutiveFailures = 0;
     let hadWriteFailures = false;
     const generation = ChromaSync.collectionGeneration;
+    const pauseRatio = ChromaSync.readBackfillPauseRatio();
     const collectionDropped = (): BackfillKindResult | null => {
       if (ChromaSync.collectionGeneration === generation) {
         return null;
@@ -1471,7 +1597,14 @@ export class ChromaSync {
 
     for (let rowIndex = 0; rowIndex < rows.length; rowIndex += 1) {
       const rowId = rows[rowIndex].id;
-      const release = await this.acquireRowWriter(kind, rowId);
+      const writers = await this.acquirePacedRowWriter(kind, rowId, pauseRatio);
+      if (!writers) {
+        return { writtenDocs, emptyRows, abortReason: 'shutdown', writeFailures: hadWriteFailures };
+      }
+      const { releaseRow, releaseTurn } = writers;
+      // Write time of this row's batches only; the next backfill write waits for it x ratio.
+      let rowWriteMs = 0;
+      let rowWroteDocs = false;
       try {
         // A live revision can finish while another row is being backfilled. A
         // lock around the cached documents alone would still write that older
@@ -1528,8 +1661,11 @@ export class ChromaSync {
           }
           const batch = docs.slice(i, i + this.BATCH_SIZE);
           let writtenInBatch: number;
+          const writeStartedAt = ChromaSync.pacing.now();
           try {
             writtenInBatch = await this.addDocuments(batch);
+            rowWriteMs += ChromaSync.pacing.now() - writeStartedAt;
+            rowWroteDocs = true;
           } catch (error) {
             if (error instanceof ChromaCorruptCollectionError) {
               return collectionDropped() ?? { writtenDocs, emptyRows, abortReason: 'collection_dropped', writeFailures: false };
@@ -1594,7 +1730,13 @@ export class ChromaSync {
         ChromaSyncState.clearPending(backfillProject, kind, [row.id]);
         ChromaSyncState.bump(backfillProject, kind, row.id);
       } finally {
-        release();
+        releaseRow();
+        // Set once the row writer is released and before the turn is handed on,
+        // on every exit path, so the next backfill write (any project) waits.
+        if (rowWroteDocs && pauseRatio > 0) {
+          ChromaSync.backfillPaceUntil = ChromaSync.pacing.now() + rowWriteMs * pauseRatio;
+        }
+        releaseTurn();
       }
     }
 
@@ -1815,7 +1957,8 @@ export class ChromaSync {
     query: string,
     limit: number,
     whereFilter?: Record<string, any>,
-    progress?: ChromaQueryProgress
+    progress?: ChromaQueryProgress,
+    deadlineMs?: number
   ): Promise<{ ids: number[]; distances: number[]; metadatas: any[] }> {
     if (progress) progress.exhausted = false;
     await this.ensureCollectionExists();
@@ -1823,13 +1966,13 @@ export class ChromaSync {
     let results: any;
     const runQuery = async (nResults: number, where: Record<string, any> | undefined, include: string[]) => {
       const chromaMcp = ChromaMcpManager.getInstance();
-      return await chromaMcp.callTool('chroma_query_documents', {
+      return await withinSearchBudget(() => chromaMcp.callTool('chroma_query_documents', {
         collection_name: this.collectionName,
         query_texts: [query],
         n_results: nResults,
         ...(where && { where }),
         include
-      });
+      }), deadlineMs);
     };
 
     try {

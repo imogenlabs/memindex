@@ -9,6 +9,7 @@ import os from 'os';
 import fs from 'fs';
 import { randomUUID } from 'crypto';
 import { logger } from '../../utils/logger.js';
+import { resolveBoundedNumber } from '../../shared/bounded-setting.js';
 import { SettingsDefaultsManager } from '../../shared/SettingsDefaultsManager.js';
 import { USER_SETTINGS_PATH, paths } from '../../shared/paths.js';
 import { getUvxBinDirs } from '../../shared/uvx-bin-dirs.js';
@@ -20,7 +21,7 @@ import { getSupervisor } from '../../supervisor/index.js';
 import { captureProcessName, captureProcessStartToken, isSameProcess, isSameProcessName, isPidAlive, normalizeProcessName } from '../../supervisor/process-registry.js';
 import { UTC_START_TOKEN_PREFIX } from '../../shared/process-identity.js';
 import { clearDependencyStatus, recordChromaVectorSearchUnavailable, recordUvxVectorSearchUnavailable } from '../../shared/dependency-health.js';
-import { ChromaUnavailableError } from '../worker/search/errors.js';
+import { ChromaDeleteOutcomeUnknownError, ChromaUnavailableError } from '../worker/search/errors.js';
 import type { ChromaCollectionDrop } from './ChromaSync.js';
 import { removeTreeAsync } from '../../shared/safe-remove.js';
 import { ChromaMemoryWatchdog, parseChromaMemoryLimitBytes } from './chroma-memory-cap.js';
@@ -35,7 +36,11 @@ const CHROMA_MCP_CLIENT_VERSION = '1.0.0';
 const MCP_CONNECTION_TIMEOUT_MS = 30_000;
 const DEFAULT_CHROMA_PREWARM_TIMEOUT_MS = 120_000;
 const CHROMA_PREWARM_TIMEOUT_SETTING = 'MEMINDEX_CHROMA_PREWARM_TIMEOUT_MS';
-const CHROMA_PREWARM_TIMEOUT_BOUNDS = { min: 1, max: 600_000 } as const;
+// 10 is nice(1)'s own default increment; 19 is the POSIX maximum niceness.
+const DEFAULT_CHROMA_PROCESS_NICE = 10;
+const CHROMA_PROCESS_NICE_SETTING = 'MEMINDEX_CHROMA_PROCESS_NICE';
+const CHROMA_PROCESS_NICE_BOUNDS = { min: 0, max: 19, integer: true } as const;
+const CHROMA_PREWARM_TIMEOUT_BOUNDS = { min: 1, max: 600_000, integer: true } as const;
 const DEFAULT_CHROMA_MUTATION_TIMEOUT_MS = 600_000;
 const CHROMA_MUTATION_TIMEOUT_BOUNDS = { min: 60_000, max: 3_600_000 } as const;
 const CHROMA_PREWARM_REAP_TIMEOUT_MS = 1_000;
@@ -59,6 +64,7 @@ const DEFAULT_MAX_PENDING_MUTATIONS = 5_000;
 const CHROMA_MUTATION_TOOL_PATTERN = /^chroma_(?:add|create|delete|modify|update|upsert)_/;
 
 const CHROMA_MCP_PINNED_VERSION = '0.2.6';
+const CHROMA_NO_COLLECTIONS_SENTINEL = '__NO_COLLECTIONS_FOUND__';
 
 const CHROMA_MCP_DEP_OVERRIDES: ReadonlyArray<string> = [
   'onnxruntime>=1.20',
@@ -161,13 +167,32 @@ export class ChromaMcpManager {
   private mutationTail: Promise<void> = Promise.resolve();
   private pendingMutationCalls = 0;
   private mutationCallsInFlight = 0;
+  private mutationIdle: Promise<void> = Promise.resolve();
+  private resolveMutationIdle: (() => void) | null = null;
   private timedOutWriteTransport: unknown = null;
+  /**
+   * A read timed out on this transport while a write was still in flight.
+   * The SDK had already sent `notifications/cancelled`, and chroma-mcp's
+   * stdin_reader then raises anyio.BrokenResourceError on the next message.
+   * The subprocess stays up until those writes finish — killing it mid-commit
+   * corrupts the index — and the next call restarts it before writing here.
+   */
+  private readTimeoutRestart: { transport: unknown; toolName: string } | null = null;
+  /**
+   * The single call allowed to write stdin after a cancelled read while a
+   * timed-out write may still be committing. Its answer is the probe that
+   * shows the commit finished; further callers wait instead of probing too.
+   */
+  private cancelledStdinProbe = false;
+  /** One wait-then-restart, so a second caller cannot write the cancelled stdin. */
+  private stdinRecovery: Promise<void> | null = null;
   private readonly maxPendingMutationCalls: number;
   private readonly mutationTimeoutMs: number;
   private readonly serializeMutations: boolean;
   private acceptingLocalMutations = true;
   private chromaCrashCount = 0;
   private chromaLastExit: ChromaCrashState['lastExit'] = null;
+  private static niceAvailabilityProbe: ((env: Record<string, string>, platform: NodeJS.Platform) => boolean) | null = null;
   private static uvxAvailabilityProbe: ((command: string, env: Record<string, string>, platform: NodeJS.Platform) => boolean) | null = null;
   private static memoryReaderForTesting: ((rootPid: number) => Promise<number | null>) | null = null;
   private readonly memoryWatchdog: ChromaMemoryWatchdog | null;
@@ -315,7 +340,11 @@ export class ChromaMcpManager {
 
     const spawnEnvironment = this.getSpawnEnv(uvxPreflightEnv);
 
-    await this.prewarmChromaMcp(uvxSpawnCommand, uvxSpawnArgs, spawnEnvironment, connectionGeneration);
+    // One wrapped launch shared by the prewarm and the transport spawn.
+    const { command: launchCommand, args: launchArgs } = ChromaMcpManager.wrapWithNice(
+      uvxSpawnCommand, uvxSpawnArgs, spawnEnvironment, process.platform);
+
+    await this.prewarmChromaMcp(launchCommand, launchArgs, spawnEnvironment, connectionGeneration);
     this.assertConnectionNotCancelled(connectionGeneration);
 
     clearDependencyStatus('uvx');
@@ -339,8 +368,8 @@ export class ChromaMcpManager {
       }
 
       this.transport = new StdioClientTransport({
-        command: uvxSpawnCommand,
-        args: uvxSpawnArgs,
+        command: launchCommand,
+        args: launchArgs,
         env: spawnEnvironment,
         cwd: os.homedir(),
         stderr: 'pipe'
@@ -870,39 +899,11 @@ export class ChromaMcpManager {
     return [...launcherPrefix, '--help'];
   }
 
-  private static parseBoundedTimeoutMs(rawValue: string | undefined): number | null {
-    if (!rawValue) {
-      return null;
-    }
-    const parsed = Number.parseInt(rawValue, 10);
-    if (
-      Number.isFinite(parsed) &&
-      parsed >= CHROMA_PREWARM_TIMEOUT_BOUNDS.min &&
-      parsed <= CHROMA_PREWARM_TIMEOUT_BOUNDS.max
-    ) {
-      return parsed;
-    }
-    return null;
-  }
-
   private static getChromaPrewarmTimeoutMs(): number {
     const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
-    const envValue = process.env[CHROMA_PREWARM_TIMEOUT_SETTING];
-    const settingsValue = settings[CHROMA_PREWARM_TIMEOUT_SETTING];
-
-    const parsed = ChromaMcpManager.parseBoundedTimeoutMs(envValue ?? settingsValue);
-    if (parsed !== null) {
-      return parsed;
-    }
-
-    if (envValue !== undefined || settingsValue) {
-      logger.warn('CHROMA_MCP', `Invalid ${CHROMA_PREWARM_TIMEOUT_SETTING}, using default`, {
-        value: envValue ?? settingsValue,
-        min: CHROMA_PREWARM_TIMEOUT_BOUNDS.min,
-        max: CHROMA_PREWARM_TIMEOUT_BOUNDS.max
-      });
-    }
-    return DEFAULT_CHROMA_PREWARM_TIMEOUT_MS;
+    const raw = process.env[CHROMA_PREWARM_TIMEOUT_SETTING] ?? settings[CHROMA_PREWARM_TIMEOUT_SETTING];
+    return resolveBoundedNumber('CHROMA_MCP', CHROMA_PREWARM_TIMEOUT_SETTING, raw,
+      CHROMA_PREWARM_TIMEOUT_BOUNDS, DEFAULT_CHROMA_PREWARM_TIMEOUT_MS);
   }
 
   private static captureOutputTail(
@@ -1215,11 +1216,38 @@ export class ChromaMcpManager {
   }
 
   private async callToolUnqueued(toolName: string, toolArguments: Record<string, unknown>): Promise<unknown> {
+    // A previous read already cancelled its request. Wait for in-flight writes,
+    // restart, and only then send — never write a server that can no longer read.
+    // The generation is taken before that wait, so a call parked there while
+    // stop() runs is cancelled instead of reconnecting after shutdown.
     const callGeneration = this.connectionGeneration;
-    await this.ensureConnected();
+    const ownsCancelledStdinProbe = await this.prepareTransportAfterReadTimeout(callGeneration);
+    try {
+      if (callGeneration !== this.connectionGeneration) {
+        throw new ChromaMcpConnectionCancelledError('chroma-mcp call cancelled during shutdown');
+      }
+      await this.ensureConnected();
+    } catch (error) {
+      if (ownsCancelledStdinProbe) {
+        this.cancelledStdinProbe = false;
+      }
+      throw error;
+    }
     const callTransport = this.transport;
     const isMutation = ChromaMcpManager.isMutationTool(toolName);
 
+    // Chroma embedding/index mutations routinely exceed the MCP SDK's
+    // 60-second default once a persistent collection grows. The SDK treats
+    // that deadline as a request failure, and tearing chroma-mcp down while
+    // SQLite/FTS5 may still be committing can leave the persistent index
+    // malformed (a timeout is therefore never handled as a transport error,
+    // see below). Give mutations a bounded, configurable deadline while
+    // keeping read/query latency at the SDK default. A read past that default
+    // with no write in flight is treated as hung and restarts chroma-mcp, so
+    // it must stay well above a slow-but-healthy query: a search that cannot
+    // wait that long stops waiting on its own (CHROMA_SEARCH_BUDGET_MS)
+    // without cancelling the read. A read that does hit this deadline while
+    // a write is in flight does not restart until that write settles.
     const requestOptions = isMutation
       ? { timeout: this.mutationTimeoutMs }
       : undefined;
@@ -1231,7 +1259,7 @@ export class ChromaMcpManager {
 
     let result;
     if (isMutation) {
-      this.mutationCallsInFlight += 1;
+      this.beginMutation();
     }
     try {
       result = await this.client!.callTool({
@@ -1239,6 +1267,7 @@ export class ChromaMcpManager {
         arguments: toolArguments
       }, undefined, requestOptions);
       if (this.timedOutWriteTransport === callTransport) {
+        // chroma-mcp answered again, so the write that timed out has finished.
         this.timedOutWriteTransport = null;
       }
     } catch (transportError) {
@@ -1249,28 +1278,67 @@ export class ChromaMcpManager {
         } else if (this.mutationCallsInFlight === 0 && this.timedOutWriteTransport !== callTransport) {
           await this.restartHungSubprocess(toolName, callTransport);
           throw new ChromaUnavailableError(`chroma-mcp did not answer "${toolName}" in time and was restarted`, cause);
+        } else if (!isMutation && callTransport) {
+          // Every read that did not restart immediately has already sent
+          // notifications/cancelled, including one queued behind a write that
+          // itself timed out and may still be committing. Arm the settled
+          // restart. Do not kill mid-commit; the next call waits, or sends the
+          // one probe that shows the commit finished, and the restart follows
+          // that answer.
+          this.readTimeoutRestart = { transport: callTransport, toolName };
         }
+        // A request that outlived its deadline while a write is, or may still
+        // be, in flight means chroma-mcp is slow, not gone: the SDK has already
+        // sent notifications/cancelled, and the write may still be committing.
+        // Tree-killing it here is what leaves a persistent index malformed,
+        // and a retry would repeat the same slow work, so neither happens.
+        // The caller keeps the row pending. A cancelled read is restarted once
+        // that write settles (see readTimeoutRestart).
         const message = `chroma-mcp "${toolName}" timed out; the subprocess was left running`;
         logger.warn('CHROMA_MCP', message, {
           timeoutMs: requestOptions?.timeout,
+          restartAfterWritesSettle: this.readTimeoutRestart?.transport === callTransport,
           error: transportError instanceof Error ? transportError.message : String(transportError)
         });
+        if (toolName === 'chroma_delete_collection') {
+          throw new ChromaDeleteOutcomeUnknownError(message, cause);
+        }
         throw new ChromaUnavailableError(message, cause);
       }
 
-      logger.warn('CHROMA_MCP', `Transport error during "${toolName}", reconnecting and retrying once`, {
+      const action = toolName === 'chroma_delete_collection'
+        ? 'leaving delete outcome unconfirmed'
+        : 'reconnecting and retrying once';
+      logger.warn('CHROMA_MCP', `Transport error during "${toolName}", ${action}`, {
         error: transportError instanceof Error ? transportError.message : String(transportError)
       });
+      // A lost transport is a connection failure even when this call's retry
+      // succeeds, so the reconnect that follows reports the recovery.
       this.recoveryPending = true;
 
       if (callGeneration !== this.connectionGeneration) {
         throw new ChromaMcpConnectionCancelledError('chroma-mcp call cancelled during shutdown');
       }
 
+      // Tree-kill the dying subprocess before reconnect. Previously this path
+      // just nulled the handle, which on Linux leaks the uv/python/chroma-mcp
+      // descendants every time a transport error happens (#2313). When its
+      // teardown is already under way (an unexpected close, or a restart for
+      // a hung read that cut this call off) or the subprocess was replaced,
+      // wait instead: disposing again could take down its replacement.
       if (this.unexpectedCloseCleanup || this.transport !== callTransport) {
         await this.waitForUnexpectedCloseCleanup();
       } else {
         await this.disposeCurrentSubprocess();
+      }
+
+      // Destructive deletion cannot be safely replayed after losing its reply.
+      // The caller verifies collection existence before deciding what to do next.
+      if (toolName === 'chroma_delete_collection') {
+        throw new ChromaDeleteOutcomeUnknownError(
+          'Collection deletion outcome is unconfirmed after transport loss',
+          transportError instanceof Error ? transportError : undefined
+        );
       }
 
       try {
@@ -1288,7 +1356,21 @@ export class ChromaMcpManager {
       }
     } finally {
       if (isMutation) {
-        this.mutationCallsInFlight -= 1;
+        this.endMutation();
+      }
+      // A read may have cancelled stdin while this write was the one in flight.
+      // Restart only after the write has settled, and never instead of its result.
+      // Skip the await on the common path so a call with nothing pending does
+      // not add a scheduling hop.
+      if (this.readTimeoutRestart) {
+        await this.restartCancelledStdinIfSettled(callGeneration);
+      }
+      // Drop the probe permit only after the settled restart has started, so
+      // a second caller cannot write the cancelled stdin while this answer
+      // is still tearing the subprocess down. Only the call that took the
+      // permit releases it: an older read timing out meanwhile must not.
+      if (ownsCancelledStdinProbe) {
+        this.cancelledStdinProbe = false;
       }
     }
 
@@ -1301,6 +1383,30 @@ export class ChromaMcpManager {
     const contentArray = result.content as Array<{ type: string; text?: string }>;
     if (!contentArray || contentArray.length === 0) {
       return null;
+    }
+
+    // The pinned chroma-mcp sends one plain-text MCP content block per
+    // collection name, not a JSON array. Preserve every name (not just the
+    // first) so recovery can verify deletion against the complete listing.
+    // An empty database answers with the lone CHROMA_NO_COLLECTIONS_SENTINEL,
+    // which means no collections, not one.
+    if (toolName === 'chroma_list_collections') {
+      const blocks = contentArray.filter(item => item.type === 'text' && typeof item.text === 'string');
+      if (blocks.length !== contentArray.length || blocks.some(item => !item.text)) {
+        return null;
+      }
+      if (blocks.length === 1 && blocks[0].text === CHROMA_NO_COLLECTIONS_SENTINEL) {
+        return [];
+      }
+      if (blocks.length === 1) {
+        try {
+          const parsed = JSON.parse(blocks[0].text!);
+          if (Array.isArray(parsed)) return parsed;
+        } catch {
+          // A raw collection name is not JSON.
+        }
+      }
+      return blocks.map(item => item.text);
     }
 
     const firstTextContent = contentArray.find(item => item.type === 'text' && item.text);
@@ -1358,6 +1464,113 @@ export class ChromaMcpManager {
 
   private static isRequestTimeout(error: unknown): boolean {
     return error instanceof McpError && error.code === ErrorCode.RequestTimeout;
+  }
+
+  private beginMutation(): void {
+    this.mutationCallsInFlight += 1;
+    if (this.mutationCallsInFlight === 1) {
+      this.mutationIdle = new Promise(resolve => {
+        this.resolveMutationIdle = resolve;
+      });
+    }
+  }
+
+  private endMutation(): void {
+    if (this.mutationCallsInFlight > 0) {
+      this.mutationCallsInFlight -= 1;
+    }
+    if (this.mutationCallsInFlight === 0) {
+      const resolve = this.resolveMutationIdle;
+      this.resolveMutationIdle = null;
+      this.mutationIdle = Promise.resolve();
+      resolve?.();
+    }
+  }
+
+  /**
+   * Before sending, restart a chroma-mcp whose stdin a timed-out read already
+   * cancelled, once every in-flight write has finished.
+   *
+   * While a write is still in flight this waits and does not send. A write
+   * that itself timed out has no in-flight handle left and may still be
+   * committing, so that one probe is still allowed through: its answer is
+   * what shows the commit finished, and the restart follows the answer.
+   *
+   * Returns true when this call took that probe permit; the caller then owns
+   * it and is the only one that releases it.
+   */
+  private async prepareTransportAfterReadTimeout(callGeneration: number): Promise<boolean> {
+    if (this.stdinRecovery) {
+      await this.stdinRecovery;
+    }
+    const pending = this.readTimeoutRestart;
+    if (!pending) return false;
+
+    let release!: () => void;
+    const recovery = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    this.stdinRecovery = recovery;
+    try {
+      while (this.readTimeoutRestart === pending) {
+        if (callGeneration !== this.connectionGeneration || !this.transport || this.transport !== pending.transport) {
+          this.readTimeoutRestart = null;
+          return false;
+        }
+        if (this.mutationCallsInFlight > 0) {
+          await this.mutationIdle;
+          continue;
+        }
+        if (this.timedOutWriteTransport === pending.transport) {
+          // One probe. A second caller must not write the cancelled stdin.
+          if (this.cancelledStdinProbe) {
+            throw new ChromaUnavailableError(
+              'chroma-mcp stdin was cancelled and a probe is already in flight',
+            );
+          }
+          this.cancelledStdinProbe = true;
+          return true;
+        }
+        await this.restartCancelledStdinIfSettled(callGeneration);
+        return false;
+      }
+      return false;
+    } finally {
+      if (this.stdinRecovery === recovery) {
+        this.stdinRecovery = null;
+      }
+      release();
+    }
+  }
+
+  /**
+   * Restart the subprocess a timed-out read marked, now that no write is in
+   * flight and no timed-out write is still waiting for an answer. A failure
+   * here must not replace the call's own result or timeout error.
+   */
+  private async restartCancelledStdinIfSettled(callGeneration: number): Promise<void> {
+    const pending = this.readTimeoutRestart;
+    if (!pending) return;
+    if (callGeneration !== this.connectionGeneration) {
+      this.readTimeoutRestart = null;
+      return;
+    }
+    if (!this.transport || pending.transport !== this.transport) {
+      this.readTimeoutRestart = null;
+      return;
+    }
+    if (this.mutationCallsInFlight > 0 || this.timedOutWriteTransport === pending.transport) {
+      return;
+    }
+    this.readTimeoutRestart = null;
+    try {
+      await this.restartHungSubprocess(pending.toolName, pending.transport);
+    } catch (error) {
+      logger.warn('CHROMA_MCP', 'Restart after a timed-out chroma-mcp read did not finish', {
+        toolName: pending.toolName,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
   }
 
   private async restartHungSubprocess(toolName: string, callTransport: unknown): Promise<void> {
@@ -1546,6 +1759,9 @@ export class ChromaMcpManager {
     this.client = null;
     this.transport = null;
     this.connected = false;
+    this.readTimeoutRestart = null;
+    this.timedOutWriteTransport = null;
+    this.cancelledStdinProbe = false;
   }
 
   private static waitForChildExit(child: ChildProcess, timeoutMs: number): Promise<boolean> {
@@ -1841,6 +2057,54 @@ export class ChromaMcpManager {
       }
     }
     return false;
+  }
+
+  /**
+   * Starts chroma-mcp at low priority: `nice -n N <command> ...args` on
+   * non-Windows hosts where `nice` resolves on PATH. nice execs the target, so
+   * the pid stays the same and process tracking is unaffected.
+   */
+  private static wrapWithNice(
+    command: string,
+    args: string[],
+    env: Record<string, string>,
+    platform: NodeJS.Platform,
+  ): { command: string; args: string[] } {
+    if (platform === 'win32') {
+      return { command, args };
+    }
+    const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
+    const niceness = resolveBoundedNumber(
+      'CHROMA_MCP', CHROMA_PROCESS_NICE_SETTING, settings[CHROMA_PROCESS_NICE_SETTING],
+      CHROMA_PROCESS_NICE_BOUNDS, DEFAULT_CHROMA_PROCESS_NICE);
+    if (niceness === 0 || !ChromaMcpManager.isNiceAvailable(env, platform)) {
+      return { command, args };
+    }
+    return { command: 'nice', args: ['-n', String(niceness), command, ...args] };
+  }
+
+  private static isNiceAvailable(env: Record<string, string>, platform: NodeJS.Platform): boolean {
+    if (ChromaMcpManager.niceAvailabilityProbe) {
+      return ChromaMcpManager.niceAvailabilityProbe(env, platform);
+    }
+    const pathKey = Object.keys(env).find(k => k.toLowerCase() === 'path') ?? 'PATH';
+    return (env[pathKey] ?? '').split(':').filter(Boolean).some(dir => {
+      const candidate = path.join(dir, 'nice');
+      try {
+        if (!fs.statSync(candidate).isFile()) return false;
+        fs.accessSync(candidate, fs.constants.X_OK);
+        return true;
+      } catch {
+        // A missing or unreadable entry just means nice is not in this dir, so false is safe.
+        return false;
+      }
+    });
+  }
+
+  static setNiceAvailabilityProbeForTesting(
+    probe: ((env: Record<string, string>, platform: NodeJS.Platform) => boolean) | null,
+  ): void {
+    ChromaMcpManager.niceAvailabilityProbe = probe;
   }
 
   static setUvxAvailabilityProbeForTesting(

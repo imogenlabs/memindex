@@ -69,6 +69,7 @@ if (process.env.MEMINDEX_SKILL_FIXTURE_CHILD !== import.meta.path) {
     ...npm, runNpmStrict: async () => ({ code: 0, stdout: '', stderr: '', timedOut: false }),
   }));
   mock.module('../../src/npx-cli/utils/prune-cache.js', () => ({
+    describePrunedVersion: (version: string) => version,
     prunePluginCacheSafely: async () => ({ removed: [], failed: [], retainedForLiveWorker: false }),
   }));
   const { copyPluginToMarketplace, copyPluginToCache, runRepairCommand } = await import('../../src/npx-cli/commands/install.js');

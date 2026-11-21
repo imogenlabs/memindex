@@ -93,6 +93,21 @@ describe('ChromaSearchStrategy', () => {
       expect(mockChromaSync.queryChroma).toHaveBeenCalledTimes(1);
     });
 
+    it('shares one search deadline across all widening windows', async () => {
+      const deadlines: number[] = [];
+      mockChromaSync.queryChroma = mock(async (_query: string, _limit: number, _where: unknown,
+        progress: { exhausted?: boolean }, deadline: number) => {
+        deadlines.push(deadline);
+        progress.exhausted = false;
+        return { ids: [1], distances: [0.1], metadatas: [{ doc_type: 'observation' }] };
+      });
+      mockSessionStore.getObservationsByIds = mock(() => []);
+      await strategy.search({ query: 'slow search', searchType: 'observations', limit: 10 });
+      expect(deadlines).toHaveLength(5);
+      expect(new Set(deadlines).size).toBe(1);
+      expect(deadlines[0]).toBeGreaterThan(Date.now());
+    });
+
     it('should call Chroma with query text', async () => {
       const options: StrategySearchOptions = {
         query: 'test query',
@@ -105,7 +120,8 @@ describe('ChromaSearchStrategy', () => {
         'test query',
         100,
         undefined,
-        expect.any(Object)
+        expect.any(Object),
+        expect.any(Number)
       );
     });
 
@@ -206,7 +222,8 @@ describe('ChromaSearchStrategy', () => {
         'test query',
         100,
         { doc_type: 'observation' },
-        expect.any(Object)
+        expect.any(Object),
+        expect.any(Number)
       );
     });
 
@@ -222,7 +239,8 @@ describe('ChromaSearchStrategy', () => {
         'test query',
         100,
         { doc_type: 'session_summary' },
-        expect.any(Object)
+        expect.any(Object),
+        expect.any(Number)
       );
     });
 
@@ -238,7 +256,8 @@ describe('ChromaSearchStrategy', () => {
         'test query',
         100,
         { doc_type: 'user_prompt' },
-        expect.any(Object)
+        expect.any(Object),
+        expect.any(Number)
       );
     });
 
@@ -254,7 +273,8 @@ describe('ChromaSearchStrategy', () => {
         'test query',
         100,
         { $or: [{ project: 'my-project' }, { merged_into_project: 'my-project' }] },
-        expect.any(Object)
+        expect.any(Object),
+        expect.any(Number)
       );
     });
 
@@ -273,7 +293,8 @@ describe('ChromaSearchStrategy', () => {
         'test query',
         100,
         { $or: [{ project: { $in: readKeys } }, { merged_into_project: { $in: readKeys } }] },
-        expect.any(Object)
+        expect.any(Object),
+        expect.any(Number)
       );
       expect(mockSessionStore.getObservationsByIds).toHaveBeenCalledWith([1], expect.objectContaining({ projects: readKeys }));
     });
@@ -291,7 +312,8 @@ describe('ChromaSearchStrategy', () => {
         'test query',
         100,
         { $and: [{ doc_type: 'observation' }, { $or: [{ project: 'my-project' }, { merged_into_project: 'my-project' }] }] },
-        expect.any(Object)
+        expect.any(Object),
+        expect.any(Number)
       );
     });
 
@@ -307,7 +329,8 @@ describe('ChromaSearchStrategy', () => {
         'test query',
         100,
         { platform_source: 'cursor' },
-        expect.any(Object)
+        expect.any(Object),
+        expect.any(Number)
       );
     });
 
@@ -325,7 +348,8 @@ describe('ChromaSearchStrategy', () => {
         'test query',
         100,
         { $and: [{ doc_type: 'observation' }, { $or: [{ project: 'my-project' }, { merged_into_project: 'my-project' }] }, { platform_source: 'cursor' }] },
-        expect.any(Object)
+        expect.any(Object),
+        expect.any(Number)
       );
     });
 
@@ -341,7 +365,8 @@ describe('ChromaSearchStrategy', () => {
         'test query',
         100,
         { doc_type: 'observation' },
-        expect.any(Object)
+        expect.any(Object),
+        expect.any(Number)
       );
     });
 

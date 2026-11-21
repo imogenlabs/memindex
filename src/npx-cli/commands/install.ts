@@ -159,7 +159,7 @@ import {
   readPluginVersion,
   writeJsonFileAtomic,
 } from '../utils/paths.js';
-import { prunePluginCacheSafely } from '../utils/prune-cache.js';
+import { describePrunedVersion, prunePluginCacheSafely } from '../utils/prune-cache.js';
 import { readJsonSafe } from '../../utils/json-utils.js';
 import { readFlatSettings } from '../utils/settings.js';
 import { shutdownWorkerAndWait, type ShutdownBlocker } from '../../services/install/shutdown-helper.js';
@@ -170,6 +170,7 @@ import { detectInstalledIDEs } from './ide-detection.js';
 import { initialIDESelection } from './ide-detection.js';
 import { canonicalIntegrationId } from '../../shared/integration-id.js';
 import { checkWindowsGitBash } from '../utils/windows-git-bash-preflight.js';
+import { stripLegacyMemIndexAlias } from './uninstall.js';
 import { removeTree } from '../../shared/safe-remove.js';
 
 function registerMarketplace(): void {
@@ -955,7 +956,7 @@ export async function copyPluginToCache(version: string): Promise<void> {
     if (pruned.retainedForLiveWorker) {
       log.info('Skipped cache prune: a worker is running but its version could not be read; retaining all versions.');
     } else if (pruned.removed.length > 0) {
-      log.info(`Pruned ${pruned.removed.length} stale plugin cache version(s): ${pruned.removed.join(', ')}`);
+      log.info(`Pruned ${pruned.removed.length} stale plugin cache version(s): ${pruned.removed.map(version => describePrunedVersion(version, pruned)).join(', ')}`);
     }
     for (const failure of pruned.failed) {
       log.warn(`Could not prune cache version ${failure.version}: ${failure.reason}`);
@@ -1749,6 +1750,9 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
       }
     }
   }
+
+  // Shell aliases shadow the installed launcher. Cancelled reinstalls leave them alone.
+  stripLegacyMemIndexAlias();
 
   let selectedIDEs: string[];
   if (options.ide) {

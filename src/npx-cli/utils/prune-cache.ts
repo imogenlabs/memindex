@@ -29,6 +29,27 @@ export interface CachePrunePlan {
   prune: string[];
 }
 
+export type CachePruneReason = 'orphaned' | 'superseded';
+
+export interface RejectedHostInUseRecord {
+  version: string;
+  file: string;
+  pid: number | null;
+  reason: 'process-exited' | 'invalid-pid';
+}
+
+export interface CachePruneEvidence {
+  pruneReasons: Record<string, CachePruneReason>;
+  rejectedHostRecords: RejectedHostInUseRecord[];
+  protection: {
+    additionalProtectedVersions: string[];
+    workingVersions: string[];
+    hostInUseVersions: string[];
+  };
+}
+
+export interface PluginCachePrunePlan extends CachePrunePlan, CachePruneEvidence {}
+
 export interface PlanCachePruneOptions {
   protectedVersions?: Iterable<string>;
   orphanedVersions?: Iterable<string>;
@@ -76,7 +97,7 @@ export function readCacheVersionDirectories(root: string): string[] {
   }
 }
 
-export interface CachePruneResult {
+export interface CachePruneResult extends CachePruneEvidence {
   root: string;
   kept: string[];
   removed: string[];
@@ -98,6 +119,7 @@ export interface PrunePluginCacheOptions {
   keepCount?: number;
   protectedVersions?: Iterable<string>;
   runningScriptPath?: string;
+  prunerVersion?: string;
 }
 
 function cacheVersionContaining(root: string, filePath: string): string | null {
@@ -122,36 +144,45 @@ export function workingCacheVersions(
   return [...versions];
 }
 
-function hasLiveHostSession(versionDirectory: string, isAlive: (pid: number) => boolean): boolean {
+interface HostSessionEvaluation {
+  live: boolean;
+  rejected: Omit<RejectedHostInUseRecord, 'version'>[];
+}
+
+function evaluateHostSession(versionDirectory: string, isAlive: (pid: number) => boolean): HostSessionEvaluation {
   const inUseDirectory = join(versionDirectory, '.in_use');
   let entries: string[];
   try {
     entries = readdirSync(inUseDirectory);
   } catch (error: unknown) {
-    return (error as NodeJS.ErrnoException).code !== 'ENOENT';
+    return { live: (error as NodeJS.ErrnoException).code !== 'ENOENT', rejected: [] };
   }
-  for (const entry of entries) {
-    let pid = /^\d+$/.test(entry) ? Number(entry) : undefined;
+  const evaluation: HostSessionEvaluation = { live: false, rejected: [] };
+  for (const file of entries) {
+    let pid = /^\d+$/.test(file) ? Number(file) : undefined;
     try {
-      const record = JSON.parse(readFileSync(join(inUseDirectory, entry), 'utf-8')) as { pid?: unknown } | null;
+      const record = JSON.parse(readFileSync(join(inUseDirectory, file), 'utf-8')) as { pid?: unknown } | null;
       if (typeof record?.pid === 'number' && Number.isSafeInteger(record.pid) && record.pid > 0) pid = record.pid;
     } catch {
-      // Interrupted records still identify their process by filename.
-      if (pid === undefined) return true;
+      // Interrupted records still identify their process by filename; unknown records keep the version.
+      if (pid === undefined) {
+        evaluation.live = true;
+        continue;
+      }
     }
-    // Host start tokens differ between platforms and timezones. A live PID is
-    // retained conservatively until it exits rather than risking session hooks.
-    if (pid !== undefined && Number.isSafeInteger(pid) && pid > 0 && isAlive(pid)) return true;
+    // Start tokens from different producers cannot prove a live session exited.
+    if (pid !== undefined && Number.isSafeInteger(pid) && pid > 0) {
+      if (isAlive(pid)) evaluation.live = true;
+      else evaluation.rejected.push({ file, pid, reason: 'process-exited' });
+    } else {
+      evaluation.rejected.push({ file, pid: null, reason: 'invalid-pid' });
+    }
   }
-  return false;
+  return evaluation;
 }
 
-function hostInUseCacheVersions(root: string, names: string[]): string[] {
-  const alive = new Map<number, boolean>();
-  return names.filter(name => isVersionDirectoryName(name) && hasLiveHostSession(join(root, name), pid => {
-    if (!alive.has(pid)) alive.set(pid, isPidAlive(pid));
-    return alive.get(pid)!;
-  }));
+function hasLiveHostSession(versionDirectory: string, isAlive: (pid: number) => boolean): boolean {
+  return evaluateHostSession(versionDirectory, isAlive).live;
 }
 
 export function planPluginCachePrune(
@@ -159,20 +190,51 @@ export function planPluginCachePrune(
   keepCount: number,
   protectedVersions: Iterable<string> = [],
   runningScriptPath: string | undefined = process.argv[1],
-): CachePrunePlan {
+): PluginCachePrunePlan {
   const names = readCacheVersionDirectories(root);
   const orphanedVersions = names.filter(name => isVersionDirectoryName(name) && isOrphanedVersion(root, name));
-  return planCachePrune(names, keepCount, {
-    protectedVersions: [...protectedVersions, ...workingCacheVersions(root, undefined, runningScriptPath), ...hostInUseCacheVersions(root, names)],
+  const workingVersions = workingCacheVersions(root, undefined, runningScriptPath);
+  const additionalProtectedVersions = [...protectedVersions];
+  const hostInUseVersions: string[] = [];
+  const rejectedHostRecords: RejectedHostInUseRecord[] = [];
+  const alive = new Map<number, boolean>();
+  for (const version of names.filter(isVersionDirectoryName)) {
+    const evaluation = evaluateHostSession(join(root, version), pid => {
+      if (!alive.has(pid)) alive.set(pid, isPidAlive(pid));
+      return alive.get(pid)!;
+    });
+    if (evaluation.live) hostInUseVersions.push(version);
+    rejectedHostRecords.push(...evaluation.rejected.map(record => ({ version, ...record })));
+  }
+  const plan = planCachePrune(names, keepCount, {
+    protectedVersions: [...additionalProtectedVersions, ...workingVersions, ...hostInUseVersions],
     orphanedVersions,
   });
+  const pruned = new Set(plan.prune);
+  const orphaned = new Set(orphanedVersions);
+  return {
+    ...plan,
+    pruneReasons: Object.fromEntries(plan.prune.map(version => [version, orphaned.has(version) ? 'orphaned' : 'superseded'])),
+    rejectedHostRecords: rejectedHostRecords.filter(record => pruned.has(record.version)),
+    protection: { additionalProtectedVersions, workingVersions, hostInUseVersions },
+  };
+}
+
+/** Describe the same plan evidence used to decide a removal, including in dry runs. */
+export function describePrunedVersion(version: string, evidence: Pick<CachePruneEvidence, 'pruneReasons' | 'rejectedHostRecords'>): string {
+  const reason = evidence.pruneReasons[version];
+  if (!reason) throw new Error(`No prune reason recorded for cache version ${version}`);
+  const records = evidence.rejectedHostRecords.filter(record => record.version === version)
+    .map(record => `.in_use ${record.file}${record.pid === null ? '' : ` pid ${record.pid}`} ${record.reason}`);
+  return `${version} (${[reason, ...records].join('; ')})`;
 }
 
 export function prunePluginCache(options: PrunePluginCacheOptions = {}): CachePruneResult {
   const root = options.cacheRoot ?? pluginCacheRootDirectory();
   const keepCount = options.keepCount ?? DEFAULT_CACHE_RETENTION;
 
-  const { keep, prune } = planPluginCachePrune(root, keepCount, options.protectedVersions ?? [], options.runningScriptPath);
+  const plan = planPluginCachePrune(root, keepCount, options.protectedVersions ?? [], options.runningScriptPath);
+  const { keep, prune, pruneReasons, rejectedHostRecords, protection } = plan;
   const removed: string[] = [];
   const failed: { version: string; reason: string }[] = [];
   let bytes = 0;
@@ -189,13 +251,22 @@ export function prunePluginCache(options: PrunePluginCacheOptions = {}): CachePr
       removeTree(versionPath, root);
       removed.push(version);
       bytes += versionBytes;
+      logger.info('SYSTEM', 'Pruned plugin cache version', {
+        version,
+        reason: pruneReasons[version],
+        rejectedHostRecords: rejectedHostRecords.filter(record => record.version === version),
+        prunerPid: process.pid,
+        prunerVersion: options.prunerVersion,
+        prunerScript: options.runningScriptPath ?? process.argv[1],
+        protection,
+      });
     } catch (error: unknown) {
       failed.push({ version, reason: error instanceof Error ? error.message : String(error) });
     }
   }
   if (removed.length > 0) logger.info('SYSTEM', 'Pruned old plugin cache versions', { versions: removed, bytes });
   if (failed.length > 0) logger.warn('SYSTEM', 'Could not prune some plugin cache versions', { failed });
-  return { root, kept: keep, removed, failed, retainedForLiveWorker: false, bytes };
+  return { root, kept: keep, removed, failed, retainedForLiveWorker: false, bytes, pruneReasons, rejectedHostRecords, protection };
 }
 
 export type LiveWorkerProbe =
@@ -255,6 +326,7 @@ export interface PrunePluginCacheSafelyOptions {
   cacheRoot?: string;
   keepCount?: number;
   additionalProtectedVersions?: Iterable<string>;
+  prunerVersion?: string;
 }
 
 function assertInstalledCacheRoot(root: string): void {
@@ -275,12 +347,17 @@ export async function prunePluginCacheSafely(
 
   if (retainAll) {
     const kept = readCacheVersionDirectories(root).filter(isVersionDirectoryName);
-    return { root, kept, removed: [], failed: [], retainedForLiveWorker: true, bytes: 0 };
+    return {
+      root, kept, removed: [], failed: [], retainedForLiveWorker: true, bytes: 0,
+      pruneReasons: {}, rejectedHostRecords: [],
+      protection: { additionalProtectedVersions: protectedVersions, workingVersions: [], hostInUseVersions: [] },
+    };
   }
 
   return prunePluginCache({
     cacheRoot: root,
     keepCount: options.keepCount,
+    prunerVersion: options.prunerVersion,
     protectedVersions: [...(options.additionalProtectedVersions ?? []), ...protectedVersions],
   });
 }
