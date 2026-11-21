@@ -1,1 +1,0 @@
-Distill preserves symbolic links such as `AGENTS.md` pointing to `CLAUDE.md`, updates their targets inside the repository, and tells you which target changed. It checks instruction and skill destinations before writing and refuses links outside the repository or broken links without changing any files.

@@ -1,1 +1,0 @@
-Summaries requested by legacy clients now include the session's final answer, including sessions with no earlier tool calls. Repeated requests reuse the captured answer and summary job, and private text stays excluded.

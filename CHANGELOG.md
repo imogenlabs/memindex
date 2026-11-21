@@ -2,6 +2,222 @@
 
 ## [Unreleased]
 
+## [1.8.0] — Snapshot and queue recovery, private text kept out of manual notes, and a release gate that requires passing tests
+
+### Added
+
+- Use your existing Codex ChatGPT sign-in as the quota fallback while your main note writer is on hold. Select Codex in settings and check its readiness with doctor.
+
+- Daily upstream checks report fixes that may still apply to MemIndex, including
+  server code, and open GitHub issues for review. Security findings and failed
+  checks stay visible in GitHub Actions.
+
+### Fixed
+
+- Start server and worker processes with automatic package installation disabled so missing native dependencies fail promptly instead of loading incompatible replacements.
+
+- Cache cleanup keeps versions used by any live recorded session, even when process start timestamps disagree. Removal logs, installation output and prune previews now identify why each version was removed and which expired session records were considered.
+
+- Chroma verifies collection removal after an uncertain deletion response before rebuilding, avoiding repeated destructive deletes and preserving bounded recovery retries.
+
+- Chroma recovers after a timed-out read without interrupting a write that is still committing, and cancels waiting calls during shutdown.
+
+- Apply the search deadline while initializing Chroma collections so cold or reconnecting searches can reach the keyword fallback on time.
+
+- Explain when the memory observer cannot read your Claude Code sign-in, name the credential store it checked, and offer setup-token guidance for a different signed-in profile.
+
+- Knowledge questions find Chinese and Japanese terms within unspaced observations, including kana vowel marks and supplementary Han characters, while preferring exact words.
+
+- Knowledge questions select relevant observations using Unicode words, preserving vowel marks and matching equivalent spellings without changing the saved notes.
+
+- Distill preserves symbolic links such as `AGENTS.md` pointing to `CLAUDE.md`, updates their targets inside the repository, and tells you which target changed. It checks instruction and skill destinations before writing and refuses links outside the repository or broken links without changing any files.
+
+- Use word search while the embedding model is still loading so memory searches do not wait indefinitely.
+
+- Stop embedding work between reads and retries when the server shuts down, without writing a partial batch.
+
+- Link an event to its session when a repeated delivery supplies a previously missing session, while preserving the first established link.
+
+- Stop polling generation status when the waiting HTTP client disconnects, while keeping its captured events and queued work.
+
+- Keep the configured note writer model when a gateway is set through the process environment.
+
+- Discard late note-generation replies and failures after another attempt takes over the job, so a stalled worker cannot overwrite its replacement.
+
+- Count usage once for each completed note generation, including session summaries, without charging redeliveries again.
+
+- Keep generated notes linked to the correct session when a repeated event delivery supplies a previously missing session.
+
+- Count note generation tokens when a compatible provider reports input and output usage without a combined total.
+
+- Installation and runtime checks now give a local model observer the same one-second response window, so a slow valid observer is detected consistently.
+
+- Installation and updates remove old shell aliases that shadow the launcher; doctor identifies aliases that need attention, and worker status warns when it runs from another installation. Multiline shell definitions are left intact for manual removal.
+
+- Summaries requested by legacy clients now include the session's final answer, including sessions with no earlier tool calls. Repeated requests reuse the captured answer and summary job, and private text stays excluded.
+
+- Plugin installations include the packages needed by local sign-in routes, and those routes prepare missing authentication tables before first use. Concurrent first requests share initialization, and a failed attempt can be retried without losing existing users.
+
+- Windows process cleanup recognizes already-exited processes across display languages and still reports processes that remain alive.
+
+- Keep manually saved memories in their supplied platform when no session is linked. Platform filtering now treats them consistently in keyword search, search by meaning, branch counts, and viewer feeds.
+
+- Marketplace installs no longer risk receiving stale code when a documentation update lands during a build.
+
+- Preserve native event receipt identifiers and metadata when validating captured events, so replays return the original event instead of creating duplicates.
+
+- Repeated note-writing turns reuse SQLite statements, reducing native memory growth in long sessions.
+
+- Show the worker's rendered results in OpenClaw search, recent context, and timeline commands.
+
+- OpenCode refreshes session memory when you change whether it includes memories from other agents.
+
+- Serialize operator retries and cancellations with generation so simultaneous requests cannot replay completed work or cancel a job that already finished.
+
+- Pending vector cleanup now survives restarts for every project name.
+
+- Discard broken Postgres connections after a failed rollback while preserving the original write error.
+
+- Keyword search on hosted PostgreSQL now finds Chinese, Japanese, Korean and other unsegmented-script terms inside stored text, while preserving project and team access scopes.
+
+- Deleting a project's memory also removes notes committed by generation that was already in progress.
+
+- Keep server health checks responsive during Redis outages and share outstanding queue reads across repeated checks.
+
+- Server events accepted during a queue outage now recover automatically when the queue returns. Retrying a queued job also restores its missing message, so accepted events no longer stay waiting indefinitely after a failed publish.
+
+- Queued memories recover in bounded batches across server instances, keeping database connections available while the queue responds and ensuring later missing messages are reached.
+
+- Retry note writing without the reasoning setting when a gateway says the field cannot be represented.
+
+- Worker startup now resolves relative `MEMINDEX_WORKER_SCRIPT_PATH` overrides before launching the detached worker from another directory.
+
+- Releases now require passing functional tests, including Windows checks, for the exact code being published. Missing or failed checks block publication.
+
+- Label token and dollar savings as estimates and explain the assumption that reading each note replaces repeating its recorded work. Clarify that the report does not measure reuse, avoided work or net spending reductions.
+
+- Keep Claude note generation compatible with models that reject temperature settings, disable thinking by default, and give enabled thinking its own token allowance.
+
+- Apply context mode type and concept filters before selecting or limiting server memories, including search by meaning. Empty filters exclude observations while preserving the requested session summaries.
+
+- Preserve each memory's originating session platform through server search and context responses, so prior replies are selected from the correct agent.
+
+- Keep Unicode characters intact when shortening generation evidence and server error details.
+
+- Retry an empty answer cut off by reasoning once with reasoning disabled, retaining the tokens and cost reported for both requests.
+
+- Keep reasoning corrections within the note generation job's paid request allowance.
+
+- Finish closing server resources when any shutdown phase fails, while preserving the original error.
+
+- Memories captured without a session retain their agent's platform in the server viewer, its filters and the project picker.
+
+- Manual memories without a session keep their selected platform in the server viewer and its project picker. A linked session's platform remains authoritative.
+
+- The server viewer now lists projects correctly when an agent's platform name matches a built-in object property.
+
+- The server's memory viewer now loads its observations, summaries, sessions and processing status using the same team and project permissions as memory search. Shared server logs remain unavailable to customer keys.
+
+- The server viewer displays recovered summary text when a generated summary has no structured fields, instead of showing an empty card.
+
+- Retain strings, arrays, numbers, and other supported event payloads when generating session summaries.
+
+- Preserve generation progress when session creation is repeated without an explicit generation state.
+
+- Accepted session summaries now survive a worker restart without being stored twice. Interrupted paid requests are preserved for review instead of being sent again automatically.
+
+  Summaries saved for recovery now remove private-tag text and recognized secrets before they reach disk, using your configured secret-redaction settings. Recovery files and their folder have owner-only permissions.
+
+- Apply privacy filtering once at each capture, transport and server write boundary, and preserve existing redacted text when editing other memory fields.
+
+- Release a provider quota cooldown when a recovery probe returns a valid skipped summary, including before the memory session is known.
+
+- Restoring a snapshot now recovers notes uploaded afterward, including those from the same device, before accepting new notes. Cloud sync keeps existing note ownership and prevents new notes from reusing published identities. If cloud access fails, startup pauses new writes and reports the problem; start MemIndex again after restoring access to resume recovery.
+
+- Keep pending project-wide moves applied to session metadata when restoring a cloud-synced snapshot.
+
+- Preserve session deletion barriers when merging restored snapshot data, including related tool history and pending uploads.
+
+- Keep SQLite server API-key verification and first-use upgrades off the request loop. A bounded crypto queue returns a retryable response when full, and keys revoked, expired or changed during verification cannot authorize requests.
+
+- Render useful context from a note's text, title, subtitle, facts, or concepts when its narrative is empty.
+
+- Finish stale job recovery and held-note release before closing the database during server shutdown.
+
+- Timeline file labels use forward slashes consistently on Windows and other platforms.
+
+- The daily upstream watch identifies security fixes from their titles or new security changelog entries, keeping routine maintenance out of security alerts.
+
+- The upstream watch starts from reviewed history and honors a checked-in ledger of fixes already handled, including ports made under different commit hashes.
+
+- Upstream watch retries count only undelivered findings against the issue limit, so new commits cannot block a partially delivered scan that still fits the remaining budget.
+
+- Successful upstream watch reports and deliveries now finish green, while High security issues keep their notification line.
+
+- The upstream watch publishes one digest alongside individual High security findings, and refuses deliveries over 15 issues before opening any issues.
+
+- Bulk vector rebuilds yield between rows so live indexing and foreground work stay responsive. External Chroma processes start at a lower CPU priority on Linux and macOS when available.
+
+- Slow vector searches fall back to keyword results within a shared search budget, while healthy background reads continue warming the index.
+
+- The memory feed keeps loading older history when the browser batches multiple scroll intersection events after a refresh.
+
+- Update, start, and restart now wait while your memory is being prepared, with a brief progress message. A slow safety copy or one-time upgrade no longer makes an update incorrectly report that the worker is not running.
+
+- MemIndex can write notes with Claude Code installed through WinGet on Windows, including when its shortcut is missing or an older copy is first on your PATH.
+
+- Give each Windows user a stable server port by default while preserving explicitly configured ports.
+
+- Report queue worker startup failures without leaving an unhandled promise rejection that can terminate the server.
+
+- The worker now finishes route registration with JSON error and not-found handlers, including after a failed startup, while keeping search, corpus and sync routes reachable. Late route registration now fails visibly instead of silently returning a not-found response.
+
+### Security
+
+- Apply configured secret redaction to captured session and event metadata before storing it.
+
+- Capture keys with write permission receive identifiers and status without saved prompts, event content, or metadata. Keys with read permission keep full responses.
+
+- Keep Codex sign-in and token refresh writable while MemIndex uses your ChatGPT subscription, including Windows installations without symlink permissions.
+
+- Folder context updates normalize absolute paths before checking project boundaries and preserve context files being edited through another path spelling.
+
+- Keep Gemini API keys out of request URLs so they do not appear in access logs.
+
+- Remove private and injected memory text from generated note metadata as well as its displayed content.
+
+- Stop retrying note generation when its queued scope is invalid or its API key has been revoked.
+
+- Legacy memory capture and summary requests now honor the server's configured rate limits, request and token quotas, and usage metering before starting generation work.
+
+- Manually saved server memories now remove private sections and filter recognized secrets from content and nested metadata before storage, using the same rules as captured events. Memories with no content left after filtering are rejected.
+
+- Refuse unusable Host headers in MCP connect commands before creating a key or redeeming an invite. Docker names, fully qualified names, valid IP addresses and ports remain supported; MEMINDEX_PUBLIC_URL still supplies the public address when configured.
+
+- Store newly issued Postgres API keys as salted scrypt hashes and verify them off the request loop with bounded work. Existing SHA-256 keys keep signing in without rehashing or changing their stored digest, preserving their use after a rollback. Newly issued scrypt keys require the new server and will not work on the previous SHA-256-only version.
+
+- Postgres TLS policy from the explicit setting, URL sslmode, or PGSSLMODE remains effective when the driver reparses URL certificate options. Certificate paths and other connection settings are preserved; plain URLs with no TLS settings keep TLS off.
+
+- Postgres connections honor all supported TLS modes, including certificate verification, with explicit settings taking precedence over the database URL and environment defaults.
+
+- Create memory data and hook spool directories with owner-only permissions, and tighten directories left readable by earlier installations.
+
+- Hosted health checks expose readiness and queue counts without publishing authentication details, backend addresses or executable paths. Detailed diagnostics remain available to local administrators.
+
+- Limit unauthenticated server info to identity, readiness, boundary status and queue counts. Omit authentication configuration, schema version, connection details and raw queue errors.
+
+- Require read and write access when an owner or admin creates a read-only recall key. A write-only capture key cannot delegate access to existing notes.
+
+- Reject job listing offsets beyond 10,000 instead of allowing an expensive database scan or returning the same capped page repeatedly.
+
+- Server viewer pages stop at the newest 10,000 items and explain when that limit is reached. Invalid page offsets are rejected before querying stored notes.
+
+- Private-tag text and recognized secrets are removed before tool captures reach either local capture queue, including temporary files and saved replay progress. Secret redaction follows your configured settings. Queue files and folders have owner-only permissions.
+
+  On first use after updating, existing pending and archived JSON captures are cleaned while keeping their replay order and identity. This includes expired captures and captures held for previously used hosted destinations. Unreadable captures and unfinished temporary writes are removed.
+
+- Remove private-tagged content and redact recognized secrets before SQLite server notes reach storage or search indexes. Private-only writes cannot create an empty note or clear its last searchable field. Secret redaction follows the existing setting (on by default); private tags are always removed.
+
 ## [1.7.4] — Hundreds of reliability fixes, and private text and secrets kept out of more places
 
 ### Fixed

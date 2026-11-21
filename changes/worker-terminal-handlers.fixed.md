@@ -1,1 +1,0 @@
-The worker now finishes route registration with JSON error and not-found handlers, including after a failed startup, while keeping search, corpus and sync routes reachable. Late route registration now fails visibly instead of silently returning a not-found response.

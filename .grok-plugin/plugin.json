@@ -1,10 +1,13 @@
 {
   "name": "memindex",
-  "version": "1.7.4",
+  "version": "1.8.0",
   "description": "Persistent memory for coding agents. Cursor and Grok Bot install independently; worker and observer can be local or remote.",
   "homepage": "https://github.com/imogenlabs/memindex",
   "skills": "./integrations/grok-bot/skills/",
   "mcpServers": "./integrations/grok-bot/mcp.json",
-  "keywords": ["memindex", "grok-bot"],
+  "keywords": [
+    "memindex",
+    "grok-bot"
+  ],
   "category": "Productivity"
 }

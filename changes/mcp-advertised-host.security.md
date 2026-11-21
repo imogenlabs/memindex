@@ -1,1 +1,0 @@
-Refuse unusable Host headers in MCP connect commands before creating a key or redeeming an invite. Docker names, fully qualified names, valid IP addresses and ports remain supported; MEMINDEX_PUBLIC_URL still supplies the public address when configured.

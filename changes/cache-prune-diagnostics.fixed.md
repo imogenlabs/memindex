@@ -1,1 +1,0 @@
-Cache cleanup keeps versions used by any live recorded session, even when process start timestamps disagree. Removal logs, installation output and prune previews now identify why each version was removed and which expired session records were considered.
