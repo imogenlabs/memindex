@@ -24,7 +24,7 @@ The full definitions are in [glossary.md](glossary.md).
 
 ## 3. Jobs
 
-The workflow runs on every pull request and on every push to `main`.
+The workflow runs on pull requests and pushes to `main`, except for the text-only paths listed in the workflow. It also runs on `v*` release tags and supports manual dispatch. The separate `Windows` workflow runs on pushes to `main`, `v*` tags, and manual dispatch. The release gate requires both workflows to succeed for the exact commit being released; see [Versioning and releases](versioning.md).
 
 | Job | What it checks |
 |---|---|
