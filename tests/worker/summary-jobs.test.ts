@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, spyOn } from 'bun:test';
 import { SessionStore } from '../../src/services/sqlite/SessionStore.js';
 import { SessionManager } from '../../src/services/worker/SessionManager.js';
+import { _resetRedactionConfigCache } from '../../src/utils/redaction.js';
 import { SettingsDefaultsManager } from '../../src/shared/SettingsDefaultsManager.js';
 import { ingestSummarize } from '../../src/services/worker/http/shared.js';
 import { paidSendBudgetForClaimedBatch } from '../../src/services/worker/paid-send-budget.js';
@@ -150,5 +151,21 @@ for (const policy of ['observer disabled', 'summaries disabled', 'excluded check
     expect(manager.getTotalQueueDepth()).toBe(0);
     expect(manager.getSummaryJobStore()!.unfinished()).toEqual([]);
     expect(store.isHookSpoolEntryConsumed(`confirmed:${key}`)).toBe(false);
+  });
+}
+
+for (const tagged of [false, true]) {
+  it(`redacts summary ingestion once before durable storage (tagged: ${tagged})`, async () => {
+    settings.MEMINDEX_REDACT_ENABLED = 'true';
+    settings.MEMINDEX_REDACT_CUSTOM_PATTERNS = JSON.stringify([{ name: 'token', regex: 'token' }]);
+    _resetRedactionConfigCache();
+    try {
+      await ingestSummarize({ contentSessionId: 'session', platformSource: 'claude',
+        lastAssistantMessage: tagged ? 'Public <private>hidden</private> token' : 'Public token', summaryJobKey: key }, {
+        dbManager: db, sessionManager: manager, eventBroadcaster: { broadcastSummarizeQueued() {} } as any,
+      });
+      const message = JSON.parse(manager.getSummaryJobStore()!.get(key)!.message);
+      expect(message.last_assistant_message).toBe(tagged ? "Public  <redacted type='token'/>" : "Public <redacted type='token'/>");
+    } finally { _resetRedactionConfigCache(); }
   });
 }

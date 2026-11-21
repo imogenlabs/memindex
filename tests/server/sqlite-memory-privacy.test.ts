@@ -1,9 +1,11 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, test, spyOn } from 'bun:test';
+import * as tagStripping from '../../src/utils/tag-stripping.js';
 import { Database } from 'bun:sqlite';
 import express from 'express';
 import { createServer, type Server } from 'node:http';
 import { ServerV1Routes } from '../../src/server/routes/v1/ServerV1Routes.js';
 import { MemoryItemsRepository, ProjectsRepository } from '../../src/storage/sqlite/index.js';
+import { SettingsDefaultsManager } from '../../src/shared/SettingsDefaultsManager.js';
 import { _resetRedactionConfigCache } from '../../src/utils/redaction.js';
 
 describe('SQLite memory writes apply privacy before persistence and indexing', () => {
@@ -101,6 +103,40 @@ describe('SQLite memory writes apply privacy before persistence and indexing', (
     expectSafe(updated);
     expect(updated?.subtitle).toBe(memory.subtitle);
     expect(updated?.metadata).toEqual(memory.metadata);
+  });
+
+  test('sanitizes supplied HTTP memory content once before validation and storage', async () => {
+    const strip = spyOn(tagStripping, 'stripMemoryTagsFromJsonStrings');
+    try {
+      const created = await request('/v1/memories', { projectId, kind: 'manual', type: 'note', text: 'Once-only POST content' });
+      expect(created.status).toBe(201);
+      const { memory } = await created.json();
+      expect(strip.mock.calls.filter(([value]) => value === 'Once-only POST content')).toHaveLength(1);
+      const updated = await request(`/v1/memories/${memory.id}`, { text: 'Once-only PATCH content' }, 'PATCH');
+      expect(updated.status).toBe(200);
+      expect((await updated.json()).memory.text).toBe('Once-only PATCH content');
+      expect(strip.mock.calls.filter(([value]) => value === 'Once-only PATCH content')).toHaveLength(1);
+    } finally { strip.mockRestore(); }
+  });
+
+  test('an unrelated HTTP PATCH preserves existing custom-redaction markers', async () => {
+    const settings = spyOn(SettingsDefaultsManager, 'loadFromFile').mockReturnValue({
+      ...SettingsDefaultsManager.getAllDefaults(), MEMINDEX_REDACT_ENABLED: 'true',
+      MEMINDEX_REDACT_CUSTOM_PATTERNS: JSON.stringify([{ name: 'token', regex: 'token' }]),
+    });
+    _resetRedactionConfigCache();
+    try {
+      const created = await request('/v1/memories', { projectId, kind: 'manual', type: 'note',
+        text: 'Public <private>hidden</private> token', metadata: { note: 'token' } });
+      expect(created.status).toBe(201);
+      const { memory } = await created.json();
+      const updated = await request(`/v1/memories/${memory.id}`, { filesRead: ['public.ts'] }, 'PATCH');
+      expect(updated.status).toBe(200);
+      const body = await updated.json();
+      expect(body.memory.text).toBe("Public  <redacted type='token'/>");
+      expect(body.memory.metadata).toEqual({ note: "<redacted type='token'/>" });
+      expect(body.memory.filesRead).toEqual(['public.ts']);
+    } finally { settings.mockRestore(); _resetRedactionConfigCache(); }
   });
 
   test('disabled secret redaction preserves plain text while private tags still apply', () => {

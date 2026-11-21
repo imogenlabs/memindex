@@ -2,8 +2,7 @@ import { randomUUID } from 'crypto';
 import { Database } from 'bun:sqlite';
 import { AgentEventSchema, CreateAgentEventSchema, type AgentEvent, type AgentEventSourceType, type CreateAgentEvent } from '../../core/schemas/agent-event.js';
 import { ensureServerStorageSchema } from './schema.js';
-import { redactJsonStrings } from '../../utils/redaction.js';
-import { stripMemoryTagsFromJsonStrings } from '../../utils/tag-stripping.js';
+import { sanitizeSpoolValue } from '../../shared/spool-privacy.js';
 import { logger } from '../../utils/logger.js';
 
 interface AgentEventRow {
@@ -79,7 +78,7 @@ export class AgentEventsRepository {
       event.serverSessionId ?? null,
       event.sourceType,
       event.eventType,
-      JSON.stringify(redactJsonStrings(stripMemoryTagsFromJsonStrings(event.payload ?? {}, { redact: false }))),
+      JSON.stringify(sanitizeSpoolValue(event.payload ?? {})),
       event.contentSessionId ?? null,
       event.memorySessionId ?? null,
       event.occurredAtEpoch,

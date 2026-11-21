@@ -15,6 +15,8 @@ import { logger } from '../../src/utils/logger.js';
 import { createIsolatedSchema, newApiKey, poolForSchema, quoteIdentifier } from '../sdk/pg-isolation.js';
 import { ProviderObservationGenerator } from '../../src/server/generation/ProviderObservationGenerator.js';
 import { OpenRouterObservationProvider } from '../../src/server/generation/providers/OpenRouterObservationProvider.js';
+import { SettingsDefaultsManager } from '../../src/shared/SettingsDefaultsManager.js';
+import { _resetRedactionConfigCache } from '../../src/utils/redaction.js';
 import { ModeManager } from '../../src/services/domain/ModeManager.js';
 
 const testDatabaseUrl = process.env.MEMINDEX_TEST_POSTGRES_URL;
@@ -375,6 +377,24 @@ describe('Phase 9 compat adapters', () => {
     await response.json();
     expect(await storage.agentEvents.listByProject({ projectId, teamId })).toHaveLength(0);
     expect(enqueuedEventJobs).toHaveLength(0);
+  });
+
+  it('redacts compatibility summary evidence once at the server write boundary', async () => {
+    const settings = spyOn(SettingsDefaultsManager, 'loadFromFile').mockReturnValue({
+      ...SettingsDefaultsManager.getAllDefaults(), MEMINDEX_REDACT_ENABLED: 'true',
+      MEMINDEX_REDACT_CUSTOM_PATTERNS: JSON.stringify([{ name: 'token', regex: 'token' }]),
+    });
+    _resetRedactionConfigCache();
+    try {
+      const response = await authedFetch(projectScopedApiKey, '/api/sessions/summarize', {
+        method: 'POST', body: JSON.stringify({ contentSessionId: 'compat-custom-redaction',
+          last_assistant_message: 'Public <private>hidden</private> token' }),
+      });
+      expect(response.status).toBe(200);
+      const rows = await pool.query("SELECT payload FROM agent_events WHERE event_type = 'assistant_message'");
+      expect(rows.rows).toHaveLength(1);
+      expect(rows.rows[0].payload.last_assistant_message).toBe("Public  <redacted type='token'/>");
+    } finally { settings.mockRestore(); _resetRedactionConfigCache(); }
   });
 
   it('POST /api/sessions/summarize with agentId returns subagent_context skip without enqueuing', async () => {

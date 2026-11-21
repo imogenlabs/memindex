@@ -12,7 +12,7 @@ const LOCK_CONTENTION_CODES = new Set(['EEXIST', 'ENOTEMPTY', ...WINDOWS_RENAME_
 
 /** Shared capture privacy boundary for transport and durable storage. */
 export function sanitizeSpoolValue<T>(value: T): T {
-  return redactJsonStrings(stripMemoryTagsFromJsonStrings(value));
+  return redactJsonStrings(stripMemoryTagsFromJsonStrings(value, { redact: false }));
 }
 
 export function ensurePrivateSpoolDirectory(directory: string): void {

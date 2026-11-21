@@ -4,7 +4,7 @@ import { logger } from '../../../utils/logger.js';
 import type { SessionManager } from '../SessionManager.js';
 import type { DatabaseManager } from '../DatabaseManager.js';
 import type { SessionEventBroadcaster } from '../events/SessionEventBroadcaster.js';
-import { stripMemoryTags } from '../../../utils/tag-stripping.js';
+import { stripMemoryTags, stripTags } from '../../../utils/tag-stripping.js';
 import { isProjectExcluded } from '../../../utils/project-filter.js';
 import { shouldSkipAgentObservation } from '../../../shared/should-skip-agent-observation.js';
 import { isToolSkipped } from '../../../shared/is-tool-skipped.js';
@@ -415,7 +415,7 @@ export async function ingestSummarize(
   }
 
   const cleanedLastAssistantMessage = payload.lastAssistantMessage
-    ? stripMemoryTags(String(payload.lastAssistantMessage))
+    ? stripTags(String(payload.lastAssistantMessage), { redact: false }).stripped
     : payload.lastAssistantMessage;
   const messageId = sessionManager.queueSummarize(sessionDbId, cleanedLastAssistantMessage, promptNumber, payload.enqueuedAtEpochMs, payload.summaryJobKey);
   handoff.markHandedOff?.(messageId);

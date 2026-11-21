@@ -15,8 +15,7 @@ import {
 import { ensureServerStorageSchema } from './schema.js';
 import { parseJsonArray, parseJsonObject, stringifyJson } from './serde.js';
 
-import { stripMemoryTagsFromJsonStrings } from '../../utils/tag-stripping.js';
-import { redactJsonStrings } from '../../utils/redaction.js';
+import { sanitizeSpoolValue } from '../../shared/spool-privacy.js';
 
 /** Sanitize content without rewriting identifiers, categories or omitted PATCH fields. */
 export function sanitizeMemoryItemContent<T extends Partial<CreateMemoryItem>>(input: T): T {
@@ -24,11 +23,46 @@ export function sanitizeMemoryItemContent<T extends Partial<CreateMemoryItem>>(i
   for (const key of ['title', 'subtitle', 'text', 'narrative', 'facts', 'concepts',
     'filesRead', 'filesModified', 'metadata'] as const) {
     if (!Object.prototype.hasOwnProperty.call(input, key)) continue;
-    const value = redactJsonStrings(stripMemoryTagsFromJsonStrings(input[key], { redact: false }));
+    const value = sanitizeSpoolValue(input[key]);
     // Nullable titles cannot hold an empty string in the public schema.
     Object.assign(sanitized, { [key]: (key === 'title' || key === 'subtitle') && value === '' ? null : value });
   }
   return sanitized;
+}
+
+interface MemoryItemWriteOptions {
+  requireSearchableContent?: boolean;
+}
+
+export class EmptyMemoryItemContentError extends Error {
+  constructor(operation: 'create' | 'update') {
+    super(operation === 'create'
+      ? 'memory_items requires at least one searchable text field (narrative, text, title, subtitle, facts, or concepts) so the FTS index is populated; refusing to persist an empty record'
+      : 'memory_items requires at least one searchable text field; refusing to clear the last searchable field');
+    this.name = 'EmptyMemoryItemContentError';
+  }
+}
+
+function hasText(value: string | null | undefined): value is string {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+function hasSearchableContent(body: {
+  title?: string | null;
+  subtitle?: string | null;
+  text?: string | null;
+  narrative?: string | null;
+  facts?: string[];
+  concepts?: string[];
+}): boolean {
+  return (
+    hasText(body.title) ||
+    hasText(body.subtitle) ||
+    hasText(body.text) ||
+    hasText(body.narrative) ||
+    (Array.isArray(body.facts) && body.facts.some(hasText)) ||
+    (Array.isArray(body.concepts) && body.concepts.some(hasText))
+  );
 }
 
 interface MemoryItemRow {
@@ -142,8 +176,11 @@ export class MemoryItemsRepository {
     ensureServerStorageSchema(this.db);
   }
 
-  create(input: CreateMemoryItem): MemoryItem {
+  create(input: CreateMemoryItem, options: MemoryItemWriteOptions = {}): MemoryItem {
     const item = CreateMemoryItemSchema.parse(sanitizeMemoryItemContent(input));
+    if (options.requireSearchableContent && !hasSearchableContent(item)) {
+      throw new EmptyMemoryItemContentError('create');
+    }
     const now = Date.now();
     const id = randomUUID();
 
@@ -207,27 +244,31 @@ export class MemoryItemsRepository {
     return row ? mapMemoryItemRow(row) : null;
   }
 
-  update(id: string, input: Partial<CreateMemoryItem>): MemoryItem | null {
+  update(id: string, input: Partial<CreateMemoryItem>, options: MemoryItemWriteOptions = {}): MemoryItem | null {
     const existing = this.getById(id);
     if (!existing) {
       return null;
     }
-    const next = CreateMemoryItemSchema.parse(sanitizeMemoryItemContent({
-      projectId: input.projectId ?? existing.projectId,
-      serverSessionId: input.serverSessionId !== undefined ? input.serverSessionId : existing.serverSessionId,
-      legacyObservationId: input.legacyObservationId !== undefined ? input.legacyObservationId : existing.legacyObservationId,
-      kind: input.kind ?? existing.kind,
-      type: input.type ?? existing.type,
-      title: input.title !== undefined ? input.title : existing.title,
-      subtitle: input.subtitle !== undefined ? input.subtitle : existing.subtitle,
-      text: input.text !== undefined ? input.text : existing.text,
-      narrative: input.narrative !== undefined ? input.narrative : existing.narrative,
-      facts: input.facts ?? existing.facts,
-      concepts: input.concepts ?? existing.concepts,
-      filesRead: input.filesRead ?? existing.filesRead,
-      filesModified: input.filesModified ?? existing.filesModified,
-      metadata: input.metadata ?? existing.metadata,
-    }));
+    const cleaned = sanitizeMemoryItemContent(input);
+    const next = CreateMemoryItemSchema.parse({
+      projectId: cleaned.projectId ?? existing.projectId,
+      serverSessionId: cleaned.serverSessionId !== undefined ? cleaned.serverSessionId : existing.serverSessionId,
+      legacyObservationId: cleaned.legacyObservationId !== undefined ? cleaned.legacyObservationId : existing.legacyObservationId,
+      kind: cleaned.kind ?? existing.kind,
+      type: cleaned.type ?? existing.type,
+      title: cleaned.title !== undefined ? cleaned.title : existing.title,
+      subtitle: cleaned.subtitle !== undefined ? cleaned.subtitle : existing.subtitle,
+      text: cleaned.text !== undefined ? cleaned.text : existing.text,
+      narrative: cleaned.narrative !== undefined ? cleaned.narrative : existing.narrative,
+      facts: cleaned.facts ?? existing.facts,
+      concepts: cleaned.concepts ?? existing.concepts,
+      filesRead: cleaned.filesRead ?? existing.filesRead,
+      filesModified: cleaned.filesModified ?? existing.filesModified,
+      metadata: cleaned.metadata ?? existing.metadata,
+    });
+    if (options.requireSearchableContent && hasSearchableContent(existing) && !hasSearchableContent(next)) {
+      throw new EmptyMemoryItemContentError('update');
+    }
     const now = Date.now();
 
     this.db.prepare(`
