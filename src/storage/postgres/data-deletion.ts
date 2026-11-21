@@ -29,8 +29,10 @@ export class PostgresDataDeletionRepository {
         );
         return res.rowCount ?? 0;
       };
-      const observations = await del('observations');
+      // Generation holds its job row while committing observations. Wait for
+      // that transaction before sweeping memory so its new rows are removed too.
       const jobs = await del('observation_generation_jobs');
+      const observations = await del('observations');
       const agentEvents = await del('agent_events');
       const sessions = await del('server_sessions');
       return { observations, agentEvents, sessions, jobs };

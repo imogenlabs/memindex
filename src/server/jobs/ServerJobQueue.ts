@@ -267,7 +267,8 @@ export class ServerJobQueue<TPayload extends object = object> {
       });
       w.on('stalled', (jobId: string) => this.notifyStalled(jobId, 'worker'));
     }
-    worker.run();
+    // Startup can reject before BullMQ emits its first worker error event.
+    void Promise.resolve(worker.run()).catch(error => this.notifyQueueError(error, 'worker'));
     this.worker = worker;
 
     if (!this.workerFactory) {

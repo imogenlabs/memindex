@@ -1,6 +1,6 @@
 import { join, dirname, basename, sep } from 'path';
 import { homedir } from 'os';
-import { mkdirSync } from 'fs';
+import { chmodSync, mkdirSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { SettingsDefaultsManager } from './SettingsDefaultsManager.js';
 import { expandHome } from './expand-home.js';
@@ -60,6 +60,14 @@ export const OBSERVER_SESSIONS_PROJECT = basename(OBSERVER_SESSIONS_DIR);
 
 export function ensureDir(dirPath: string): void {
   mkdirSync(dirPath, { recursive: true });
+}
+
+export function ensurePrivateDir(dirPath: string): void {
+  mkdirSync(dirPath, { recursive: true, mode: 0o700 });
+  if (process.platform === 'win32') return;
+  try { chmodSync(dirPath, 0o700); } catch {
+    // Some network filesystems refuse chmod; the creation mode still applies.
+  }
 }
 
 const PERMANENT_DIRECTORY_ERROR_CODES = new Set(['ENOTDIR', 'EEXIST', 'EACCES', 'EPERM', 'EROFS']);
