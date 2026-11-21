@@ -86,6 +86,10 @@ jobs:
             echo 'Upstream watch failed before a complete report was produced. See the failed step.' >> "$GITHUB_STEP_SUMMARY"
           fi
 
+      - name: Deliver fixes and then advance checkpoint
+        if: (steps.scan.outputs.status == '0' || steps.scan.outputs.status == '2') && env.WATCH_FROM == '' && env.WATCH_PATHS == ''
+        run: node scripts/upstream-watch.cjs publish --repo "$GITHUB_REPOSITORY" --out "$WATCH_WORK/report"
+
       - name: Retain reports even on failure
         if: always() && env.WATCH_WORK != ''
         uses: actions/upload-artifact@v7
@@ -94,10 +98,6 @@ jobs:
           path: ${{ env.WATCH_WORK }}/report/
           if-no-files-found: warn
           retention-days: 90
-
-      - name: Deliver fixes and then advance checkpoint
-        if: (steps.scan.outputs.status == '0' || steps.scan.outputs.status == '2') && env.WATCH_FROM == '' && env.WATCH_PATHS == ''
-        run: node scripts/upstream-watch.cjs publish --repo "$GITHUB_REPOSITORY" --out "$WATCH_WORK/report"
 
       - name: Reject incomplete scans
         if: always() && steps.scan.outputs.status != '0' && steps.scan.outputs.status != '2'

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { YAML } from 'bun';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -36,5 +36,44 @@ describe('daily watch workflow', () => {
         expect(readFileSync(output, 'utf8').trim()).toBe(`status=${status}`);
       }
     } finally { removeTree(root, tmpdir()); }
+  });
+
+  it.each([false, true])('retains delivery outcomes after publication (rejected: %s)', async rejected => {
+    const root = mkdtempSync(join(tmpdir(), 'memindex-watch-delivery-'));
+    const out = join(root, 'report');
+    mkdirSync(out);
+    const from = 'a'.repeat(40), to = 'b'.repeat(40);
+    writeFileSync(join(out, 'report.json'), JSON.stringify({ from, to, target: 'c'.repeat(40), paths: [], rows: [] }));
+    const server = Bun.serve({ port: 0, fetch(request) {
+      if (rejected) return new Response('Rejected fixture credentials', { status: 401 });
+      if (request.method === 'GET') return Response.json([{ number: 1, body: `<!-- upstream-watch-state -->\n\`\`\`json\n{"lastChecked":"${from}"}\n\`\`\`` }]);
+      return Response.json({});
+    } });
+    try {
+      let result: number | undefined;
+      let retained: Record<string, string> = {};
+      for (const step of workflow.jobs.watch.steps) {
+        if (step.name === 'Deliver fixes and then advance checkpoint') {
+          const proc = Bun.spawn(['bash', '-e', '-o', 'pipefail', '-c', step.run], {
+            cwd: join(import.meta.dir, '../..'), stdout: 'pipe', stderr: 'pipe', env: {
+              ...process.env, WATCH_WORK: root, GITHUB_REPOSITORY: 'owner/repo', GH_TOKEN: 'fixture-token',
+              GITHUB_API_URL: `http://127.0.0.1:${server.port}`, WATCH_NOTIFY: '',
+            },
+          });
+          result = await proc.exited;
+        }
+        if (step.uses?.startsWith('actions/upload-artifact@') && (result !== 1 || step.if?.includes('always()'))) {
+          const artifactPath = step.with.path.replace('${{ env.WATCH_WORK }}', root);
+          retained = Object.fromEntries(readdirSync(artifactPath).map(file => [file, readFileSync(join(artifactPath, file), 'utf8')]));
+        }
+      }
+      expect(result).toBe(rejected ? 1 : 0);
+      expect(retained['report.json']).toBeDefined();
+      if (rejected) expect(retained['failure.md']).toContain('HTTP 401');
+      else {
+        expect(retained['delivered.json']).toBeDefined();
+        expect(JSON.parse(retained['delivered.json']).lastChecked).toBe(to);
+      }
+    } finally { server.stop(true); removeTree(root, tmpdir()); }
   });
 });

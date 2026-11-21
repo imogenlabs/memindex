@@ -63,8 +63,10 @@ The scan writes these files to the selected output directory:
 The `state` command writes `state.json`, which `scan --state` uses as its
 baseline. Operational errors write `failure.md` when an output directory was
 provided. Successful publication writes `delivered.json` after saving the
-checkpoint. The workflow retains scan reports as artifacts for 90 days and
-adds the Markdown report to the run summary.
+checkpoint. After publication, the workflow retains reports as artifacts for
+90 days, including `delivered.json` on success or `failure.md` on error. Artifact
+retention runs even when publication fails. The Markdown report also appears in
+the run summary.
 
 ## Checkpoints and failures
 
