@@ -6,6 +6,7 @@ import { SessionSearch } from '../sqlite/SessionSearch.js';
 import { openGuardedSqliteDatabase } from '../sqlite/connection.js';
 import { ChromaSync } from '../sync/ChromaSync.js';
 import { CloudSync } from '../sync/CloudSync.js';
+import { recoverSnapshotSync } from '../sync/SnapshotSyncRecovery.js';
 import { SettingsDefaultsManager } from '../../shared/SettingsDefaultsManager.js';
 import { USER_SETTINGS_PATH, DB_PATH } from '../../shared/paths.js';
 import { logger } from '../../utils/logger.js';
@@ -37,7 +38,7 @@ export class DatabaseManager {
     }
     try {
       await initializeDatabaseWithBusyRetry({
-        initialize: async () => this.initializeConnection(),
+        initialize: () => this.initializeConnection(),
         close: async () => this.closeConnection(),
       }, options);
     } catch (error) {
@@ -50,7 +51,7 @@ export class DatabaseManager {
     }
   }
 
-  private initializeConnection(): void {
+  private async initializeConnection(): Promise<void> {
     this.db = openGuardedSqliteDatabase(DB_PATH);
 
     const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
@@ -68,7 +69,13 @@ export class DatabaseManager {
     // The launch schema is SyncHub-native. SessionStore marks any pre-launch
     // local corpus as a nonqueued baseline once; only subsequent writes enter
     // the canonical v2 outbox.
-    this.sessionStore = new SessionStore(this.db, { syncOpsEnabled: cloudSyncConfigured });
+    this.sessionStore = new SessionStore(this.db, { syncOpsEnabled: cloudSyncConfigured, allowSnapshotRecovery: true });
+    // No writer, push drain, or search index sees a rolled-back sync history.
+    // Keep the original device and native row identities throughout recovery.
+    if (cloudSyncConfigured) {
+      this.cloudSync = new CloudSync(this.db, settings, { healthFilePath: defaultSyncHealthFilePath() });
+    }
+    await recoverSnapshotSync(this.db, settings, this.cloudSync?.status().deviceId ?? '');
     this.sessionSearch = new SessionSearch(this.db);
 
     const chromaEnabled = settings.MEMINDEX_CHROMA_ENABLED !== 'false';
@@ -80,9 +87,7 @@ export class DatabaseManager {
 
     // Inactive installs get null so the write-site `getCloudSync()?.notify()`
     // nudges are free no-ops.
-    if (cloudSyncConfigured) {
-      this.cloudSync = new CloudSync(this.db, settings, { healthFilePath: defaultSyncHealthFilePath() });
-    } else {
+    if (!cloudSyncConfigured) {
       // Sync is off: no banner for a feature not in use, and no queue that
       // nothing will ever drain (#4228).
       clearSyncHealth();

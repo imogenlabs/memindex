@@ -11,7 +11,8 @@
 // pre-stamped `synced_at = now`. The push drain (CloudSync.drainKind) selects
 // `WHERE synced_at IS NULL`, so an applied remote row can never be selected
 // for re-push. Ops whose `origin_device` equals this device's own id are
-// skipped outright (echo of our own pushes).
+// skipped outright (echo of our own pushes), except during snapshot recovery
+// before writers are exposed.
 //
 // DEVICE IDENTITY: this module never resolves an identity of its own. The
 // caller MUST pass the id resolved by CloudSync.resolveDeviceId
@@ -401,6 +402,10 @@ export interface SyncApplyOptions {
    * (status().deviceId); never mint a separate one here.
    */
   deviceId: string;
+  /** Startup reconciliation only, with native IDs reserved before replay. */
+  recoverOwnOperations?: boolean;
+  /** Merge a completed cloud projection, including same-revision mutation effects. */
+  reconcileSnapshotRows?: boolean;
   /** Optional Chroma forwarder; fired after commit, never awaited. */
   chromaSync?: ChromaSyncLike | null;
   /** Injectable clock for the synced_at stamp (tests). NEVER row identity. */
@@ -440,6 +445,7 @@ export interface ApplyResult {
 interface RowIdRev {
   id: number;
   sync_rev: string;
+  synced_at?: number | null;
 }
 
 type ChromaJob = () => Promise<void>;
@@ -490,6 +496,8 @@ function fieldNumber(op: SyncOp, obj: Record<string, unknown>, key: string): num
 export class SyncApply {
   private readonly db: Database;
   private readonly deviceId: string;
+  private readonly recoverOwnOperations: boolean;
+  private readonly reconcileSnapshotRows: boolean;
   private readonly chromaSync: ChromaSyncLike | null;
   private readonly now: () => number;
   private readonly chromaWrites = new Map<string, Promise<void>>();
@@ -502,6 +510,8 @@ export class SyncApply {
     }
     this.db = db;
     this.deviceId = options.deviceId;
+    this.recoverOwnOperations = options.recoverOwnOperations === true;
+    this.reconcileSnapshotRows = options.reconcileSnapshotRows === true;
     this.chromaSync = options.chromaSync ?? null;
     this.now = options.now ?? Date.now;
   }
@@ -663,7 +673,7 @@ export class SyncApply {
           continue;
         }
 
-        if (op.origin_device === this.deviceId) {
+        if (op.origin_device === this.deviceId && !this.recoverOwnOperations) {
           result.skippedOwn++;
           continue;
         }
@@ -892,10 +902,28 @@ export class SyncApply {
   }
 
   private findByOrigin(table: string, originDevice: string, originId: string): RowIdRev | undefined {
+    if (this.recoverOwnOperations && originDevice === this.deviceId) {
+      return this.db.prepare(
+        `SELECT id, CAST(sync_rev AS TEXT) AS sync_rev, synced_at FROM ${table} WHERE id = ? AND origin_device_id IS NULL`
+      ).get(originId) as RowIdRev | undefined;
+    }
     return this.db.prepare(
-      `SELECT id, CAST(sync_rev AS TEXT) AS sync_rev
+      `SELECT id, CAST(sync_rev AS TEXT) AS sync_rev, synced_at
        FROM ${table} WHERE origin_device_id = ? AND origin_local_id = ?`
     ).get(originDevice, originId) as RowIdRev | undefined;
+  }
+
+  private rowOrigin(op: SyncOp): [string | null, string | null, string | null] {
+    return this.recoverOwnOperations && op.origin_device === this.deviceId
+      ? [op.origin_id, null, null]
+      : [null, op.origin_device, op.origin_id];
+  }
+
+  private rowRevisionIsStale(op: SyncOp, row: RowIdRev): boolean {
+    const order = compareCanonicalDecimals(op.rev, row.sync_rev);
+    // An unuploaded snapshot edit remains queued. Equal published revisions
+    // may still need the final effects of mutations from the cloud projection.
+    return order < 0 || (order === 0 && (!this.reconcileSnapshotRows || row.synced_at === null));
   }
 
   /**
@@ -933,9 +961,7 @@ export class SyncApply {
           ? 'session_summaries'
           : 'user_prompts';
       const existing = this.findByOrigin(table, op.origin_device, op.origin_id);
-      this.db.prepare(
-        `DELETE FROM ${table} WHERE origin_device_id = ? AND origin_local_id = ?`
-      ).run(op.origin_device, op.origin_id);
+      if (existing) this.db.prepare(`DELETE FROM ${table} WHERE id = ?`).run(existing.id);
       const chroma = this.chromaSync;
       if (existing && chroma?.deleteDocuments) {
         const docType = op.kind === 'prompt' ? 'user_prompt' : op.kind as 'observation' | 'summary';
@@ -1198,7 +1224,7 @@ export class SyncApply {
     }
     const existing = this.findByOrigin('observations', op.origin_device, op.origin_id);
     if (existing) {
-      if (compareCanonicalDecimals(op.rev, existing.sync_rev) <= 0) return 'stale';
+      if (this.rowRevisionIsStale(op, existing)) return 'stale';
       if (this.ensureSessionForMemoryId(memorySessionId, project, createdAtEpoch, null, platformSource) === 0) return 'stale';
       this.db.prepare(`
         UPDATE observations SET
@@ -1234,8 +1260,8 @@ export class SyncApply {
         (memory_session_id, project, text, type, title, subtitle, facts, narrative, concepts,
          files_read, files_modified, prompt_number, discovery_tokens, content_hash, generated_by_model,
          agent_type, agent_id, metadata, merged_into_project, created_at, created_at_epoch,
-         synced_at, origin_device_id, origin_local_id, sync_rev)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         synced_at, sync_rev, id, origin_device_id, origin_local_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(memory_session_id, content_hash) DO NOTHING
       RETURNING id
     `).all(
@@ -1244,7 +1270,7 @@ export class SyncApply {
       fieldNumber(op, body, 'prompt_number'), fieldNumber(op, body, 'discovery_tokens') ?? 0, fieldString(op, body, 'content_hash'), fieldString(op, body, 'generated_by_model'),
       fieldString(op, body, 'agent_type'), fieldString(op, body, 'agent_id'), fieldString(op, body, 'metadata'), fieldString(op, body, 'merged_into_project'),
       createdAt, createdAtEpoch,
-      this.now(), op.origin_device, op.origin_id, op.rev
+      this.now(), op.rev, ...this.rowOrigin(op)
     )[0] as { id: number } | undefined;
 
     if (!inserted) {
@@ -1332,7 +1358,7 @@ export class SyncApply {
 
     const existing = this.findByOrigin('session_summaries', op.origin_device, op.origin_id);
     if (existing) {
-      if (compareCanonicalDecimals(op.rev, existing.sync_rev) <= 0) return 'stale';
+      if (this.rowRevisionIsStale(op, existing)) return 'stale';
       if (this.ensureSessionForMemoryId(memorySessionId, project, createdAtEpoch) === 0) return 'stale';
       this.db.prepare(`
         UPDATE session_summaries SET
@@ -1357,14 +1383,14 @@ export class SyncApply {
       INSERT INTO session_summaries
         (memory_session_id, project, request, investigated, learned, completed, next_steps,
          files_read, files_edited, notes, prompt_number, discovery_tokens, merged_into_project,
-         created_at, created_at_epoch, synced_at, origin_device_id, origin_local_id, sync_rev)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         created_at, created_at_epoch, synced_at, sync_rev, id, origin_device_id, origin_local_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       RETURNING id
     `).all(
       memorySessionId, project, fieldString(op, body, 'request'), fieldString(op, body, 'investigated'), fieldString(op, body, 'learned'), fieldString(op, body, 'completed'),
       fieldString(op, body, 'next_steps'), fieldString(op, body, 'files_read'), fieldString(op, body, 'files_edited'), fieldString(op, body, 'notes'), fieldNumber(op, body, 'prompt_number'),
       fieldNumber(op, body, 'discovery_tokens') ?? 0, fieldString(op, body, 'merged_into_project'),
-      createdAt, createdAtEpoch, this.now(), op.origin_device, op.origin_id, op.rev
+      createdAt, createdAtEpoch, this.now(), op.rev, ...this.rowOrigin(op)
     )[0] as { id: number };
 
     this.forwardSummary(inserted.id, op, body, chromaJobs);
@@ -1485,7 +1511,7 @@ export class SyncApply {
 
     const existing = this.findByOrigin('user_prompts', op.origin_device, op.origin_id);
     if (existing) {
-      if (compareCanonicalDecimals(op.rev, existing.sync_rev) <= 0) return 'stale';
+      if (this.rowRevisionIsStale(op, existing)) return 'stale';
       const sessionDbId = this.resolvePromptSession(op, body, createdAtEpoch, chromaJobs);
       if (sessionDbId === 0) return 'stale';
       this.db.prepare(`
@@ -1507,12 +1533,12 @@ export class SyncApply {
     const inserted = this.db.prepare(`
       INSERT INTO user_prompts
         (session_db_id, content_session_id, prompt_number, prompt_text, created_at, created_at_epoch,
-         synced_at, origin_device_id, origin_local_id, sync_rev)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         synced_at, sync_rev, id, origin_device_id, origin_local_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       RETURNING id
     `).all(
       sessionDbId, contentSessionId, promptNumber, promptText, createdAt, createdAtEpoch,
-      this.now(), op.origin_device, op.origin_id, op.rev
+      this.now(), op.rev, ...this.rowOrigin(op)
     )[0] as { id: number };
 
     this.forwardPrompt(inserted.id, op, body, chromaJobs);
