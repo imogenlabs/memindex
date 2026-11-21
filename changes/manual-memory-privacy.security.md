@@ -1,0 +1,1 @@
+Manually saved server memories now remove private sections and filter recognized secrets from content and nested metadata before storage, using the same rules as captured events. Memories with no content left after filtering are rejected.

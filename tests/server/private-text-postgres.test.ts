@@ -111,7 +111,7 @@ describe('private text never reaches Postgres', () => {
   const SECRET = 'the launch code is 7741';
   const credential = 'ghp_' + 'A'.repeat(36);
   const privateText = () => `deploy the site <private>${SECRET}</private> then tell me ${credential}`;
-  const metadata = () => ({ nested: [{ note: privateText(), count: 7, enabled: true, optional: null }] });
+  const metadata = () => ({ nested: [{ note: privateText(), credential, count: 7, enabled: true, optional: null }] });
   const expectSafe = (value: unknown) => {
     const text = JSON.stringify(value);
     expect(text).not.toContain(SECRET);
@@ -159,7 +159,8 @@ describe('private text never reaches Postgres', () => {
     expectSafe(response.json);
     expect(response.json.memory.content).toBe("deploy the site  then tell me <redacted type='github_pat'/>");
     expect(response.json.memory.metadata.nested[0]).toEqual({
-      note: response.json.memory.content, count: 7, enabled: true, optional: null,
+      note: response.json.memory.content, credential: "<redacted type='github_pat'/>",
+      count: 7, enabled: true, optional: null,
     });
     const stored = await client.query('SELECT content, metadata FROM observations');
     expect(stored.rows).toEqual([{
@@ -181,6 +182,7 @@ describe('private text never reaches Postgres', () => {
     expectSafe(captured);
     expect(captured.metadata.nested).toEqual([{
       note: "deploy the site  then tell me <redacted type='github_pat'/>",
+      credential: "<redacted type='github_pat'/>",
       count: 7, enabled: true, optional: null,
     }]);
     expect(inputMetadata).toEqual(metadata());
