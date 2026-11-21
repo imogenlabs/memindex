@@ -324,6 +324,28 @@ describe('ResponseProcessor', () => {
   });
 
   it.each([
+    ['known', 'skip-probe-memory'],
+    ['not yet captured', null],
+  ] as const)('releases quota on a valid skip with memory identity %s without claiming observer success', async (_label, memorySessionId) => {
+    const store = new SessionStore(':memory:');
+    const sessionDbId = store.createSDKSession('skip-probe-session', 'test-project', 'prompt');
+    if (memorySessionId) store.ensureMemorySessionIdRegistered(sessionDbId, memorySessionId);
+    mockDbManager = { ...mockDbManager, getSessionStore: () => store } as unknown as DatabaseManager;
+    const session = createMockSession({ sessionDbId, contentSessionId: 'skip-probe-session', memorySessionId });
+    recordObserverFailure('claude', 'provider outage');
+    const prior = readObserverHealth();
+    recordQuotaExhausted('claude', 'spent allowance', 'five_hour');
+    try {
+      await processAgentResponse('<skip_summary reason="noise" />', session, mockDbManager, mockSessionManager, mockWorker, 0, null, 'TestAgent');
+      expect(getQuotaCooldown('claude')).toBeNull();
+      expect(readObserverHealth()?.consecutiveFailures).toBe(prior?.consecutiveFailures);
+      expect(readObserverHealth()?.lastSuccessAt).toBe(prior?.lastSuccessAt);
+    } finally {
+      store.close();
+    }
+  });
+
+  it.each([
     '<observation><type>discovery</type><title>Useful result</title><narrative>Real finding</narrative></observation>',
     '<summary><request>Real session summary</request><investigated>Code</investigated><learned>Finding</learned><completed>Work</completed><next_steps>Review</next_steps></summary>',
   ])('still clears observer failure evidence after storing real memory: %s', async (text) => {
