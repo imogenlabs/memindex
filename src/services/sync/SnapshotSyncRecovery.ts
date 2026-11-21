@@ -6,7 +6,7 @@ import type { SettingsDefaults } from '../../shared/SettingsDefaultsManager.js';
 import { removeTree } from '../../shared/safe-remove.js';
 import { logger } from '../../utils/logger.js';
 import { snapshotSyncRecoveryDevice } from '../sqlite/connection.js';
-import { isSessionDeleted } from '../sqlite/deleted-sessions.js';
+import { applySessionDeletion, isSessionDeleted, type SessionDeletion } from '../sqlite/deleted-sessions.js';
 import { assertCanonicalDecimal, canonicalDecimalToSafeInteger, compareCanonicalDecimals, incrementCanonicalDecimal, stableDocumentId, validateCanonicalMutation, type CanonicalMutation } from './CanonicalContent.js';
 import { SyncApply, type SyncOp } from './SyncApply.js';
 import { decodeChanges } from './SyncClient.js';
@@ -136,7 +136,7 @@ export async function recoverSnapshotSync(
     });
     db.transaction(() => {
       reserveNativeIds(db, maxima);
-      mergeProjection(db, stage, deviceId, epoch!, head!);
+      mergeSnapshotProjection(db, stage, deviceId, epoch!, head!);
       db.query('DELETE FROM snapshot_sync_recovery WHERE id = 1').run();
     })();
     logger.info('CLOUD_SYNC', 'Snapshot cloud recovery completed', { epoch, head });
@@ -157,7 +157,14 @@ function reserveNativeIds(db: Database, maxima: Record<keyof typeof TABLES, numb
   }
 }
 
-function mergeProjection(db: Database, stage: Database, deviceId: string, epoch: string, head: string): void {
+/** Merge a fully replayed projection inside the caller's recovery transaction. */
+export function mergeSnapshotProjection(db: Database, stage: Database, deviceId: string, epoch: string, head: string): void {
+  // Reconcile the final deletion barriers before any survivor is merged. A
+  // historical live row must never recreate a session deleted after backup.
+  // Local pending deletions remain in db even when absent from the projection.
+  for (const deletion of stage.query('SELECT * FROM deleted_sessions').iterate() as Iterable<SessionDeletion>) {
+    applySessionDeletion(db, deletion);
+  }
   const merge = new SyncApply(db, { deviceId, recoverOwnOperations: true, reconcileSnapshotRows: true });
   // Preserve the existing epoch policy, including republishing native notes
   // missing from a rebuilt log. The merge and its final cursor commit together.

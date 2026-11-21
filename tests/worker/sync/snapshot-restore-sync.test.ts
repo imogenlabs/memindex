@@ -230,6 +230,8 @@ const historyFixture = String.raw`
   import { DatabaseManager } from './src/services/worker/DatabaseManager.ts';
   import { SyncApply } from './src/services/sync/SyncApply.ts';
   import { CloudSync } from './src/services/sync/CloudSync.ts';
+  import { DataRoutes } from './src/services/worker/http/routes/DataRoutes.ts';
+  import { SyncClient } from './src/services/sync/SyncClient.ts';
   import { emitRemapProject } from './src/services/sync/remap-outbox.ts';
   import { decodeChanges } from './src/services/sync/SyncClient.ts';
   import { buildContentOperation, buildMutationOperation } from './src/services/sync/CanonicalContent.ts';
@@ -303,6 +305,21 @@ const historyFixture = String.raw`
   if (mode === 'deleted-target') store.db.query("INSERT INTO deleted_sessions VALUES ('deleted-content', 'claude', 'deleted-memory', 'source', 1, 'test')").run();
   const snapshots = new SnapshotService({ dataDir: dir });
   const snapshot = snapshots.takeSnapshot();
+  if (mode === 'session-deleted-after-snapshot') {
+    const sync = new CloudSync(store.db, settings, { settingsPath: join(dir, 'settings.json') });
+    try {
+      const handlers = new Map();
+      const routes = new DataRoutes({}, { getSessionStore: () => store, getCloudSync: () => sync, getChromaSync: () => null },
+        { getSession: () => undefined }, { broadcast: () => {} }, {}, Date.now());
+      routes.setupRoutes({ get() {}, post() {}, delete(path, handler) { handlers.set(path, handler); } });
+      let status = 200, response;
+      handlers.get('/api/sessions/:platformSource/:contentSessionId')(
+        { params: { platformSource: 'claude', contentSessionId: 'memory-2' }, query: {}, path: '/api/sessions', get() {} },
+        { status(code) { status = code; return this; }, json(body) { response = body; return this; } });
+      if (status !== 200 || !response?.success) throw new Error('Session deletion failed: ' + JSON.stringify(response));
+      await sync.flush();
+    } finally { sync.stop(); }
+  }
   store.close();
   if (mode === 'hash-replacement') {
     add(buildContentOperation({ kind: 'observation', originDeviceId: device, originLocalId: '1', entityRev: '3', payload: null, deleted: true, deletedAt: '2026-01-02T00:00:00.000Z' }));
@@ -320,6 +337,12 @@ const historyFixture = String.raw`
   try {
     await manager.initialize();
     const db = manager.getConnection();
+    if (mode === 'session-deleted-after-snapshot') {
+      const pull = new SyncClient(new SyncApply(db, { deviceId: device }), {
+        hubUrl: settings.MEMINDEX_CLOUD_SYNC_HUB_URL, token: 'test-token', userId: 'test-user', deviceId: device, wsEnabled: false,
+      });
+      try { await pull.pullOnce({ force: true }); } finally { pull.stop(); }
+    }
     const recovered = db.query('SELECT id, project, sync_rev FROM observations ORDER BY id').all();
     const recoveredSessions = db.query('SELECT memory_session_id, project FROM sdk_sessions ORDER BY memory_session_id').all();
     await manager.getCloudSync().flush();
@@ -402,5 +425,13 @@ it('keeps session projects when a pending remap changes only merged_into_project
     { memory_session_id: 'memory-1', project: 'source' },
     { memory_session_id: 'memory-2', project: 'source' },
   ]);
+  expect(result.local).toEqual(result.remote);
+});
+
+
+it('keeps memories deleted by a post-snapshot session deletion absent after restore and pull', async () => {
+  const result = await run('session-deleted-after-snapshot', historyFixture);
+  expect(result.recovered).toEqual([{ id: 1, project: 'archive', sync_rev: '2' }]);
+  expect(result.local).toEqual([{ title: 'note 1', project: 'archive', content_hash: null }]);
   expect(result.local).toEqual(result.remote);
 });
