@@ -169,7 +169,7 @@ async function loadState({ out, request }) {
   write(out, 'state.json', state);
   return state;
 }
-async function publish({ out, request, notify = '' }) {
+async function publish({ out, request, notify = '', runUrl = '' }) {
   const report = JSON.parse(fs.readFileSync(path.join(out, 'report.json'), 'utf8'));
   if (report.paths.length) throw new Error('Scoped replays cannot advance the daily checkpoint');
   await labels(request);
@@ -184,14 +184,22 @@ async function publish({ out, request, notify = '' }) {
     issues.push(created);
   };
   const applicable = report.rows.filter(row => row.status === 'applies' && ['security', 'fix', 'perf'].includes(row.kind));
+  const reference = runUrl
+    ? `Complete report: [report.md and report.json](${runUrl}#artifacts).`
+    : 'Complete report: report.md and report.json in the output directory and retained workflow artifacts.';
+  // Bound individual rows for both delivery routes; keep full evidence on disk.
+  const issueMarkdown = rows => markdown(report, rows.map(row => markdown(report, [row]).length <= 40000 ? row : {
+    ...row, title: row.title.slice(0, 2000), reason: row.reason.slice(0, 2000),
+    paths: ['Finding shortened for issue delivery; see the complete report.'],
+  })) + `\n${reference}\n`;
   // Security gets its own issue before the area report, with one notification line.
   for (const row of applicable.filter(row => row.kind === 'security')) {
     await ensure(`<!-- upstream-security:${row.commit} -->`, `High: upstream security fix ${row.commit.slice(0, 12)}`,
-      `${notify ? '@' + notify + ' ' : ''}An upstream security fix needs review on MemIndex main.\n\n${markdown(report, [row])}`,
+      `${notify ? '@' + notify + ' ' : ''}An upstream security fix needs review on MemIndex main.\n\n${issueMarkdown([row])}`,
       ['upstream-watch', 'security', 'priority: high']);
   }
   const delivered = new Set(issues.flatMap(existing => [...(existing.body || '').matchAll(/<!-- upstream-fix:([0-9a-f]{40,64}) -->/g)].map(match => match[1])));
-  const reportBody = rows => `${markdown(report, rows)}\n${rows.map(row => `<!-- upstream-fix:${row.commit} -->`).join('\n')}`;
+  const reportBody = rows => `${issueMarkdown(rows)}\n${rows.map(row => `<!-- upstream-fix:${row.commit} -->`).join('\n')}`;
   for (const area of [...new Set(applicable.map(row => row.area))]) {
     const rows = applicable.filter(row => row.area === area && !delivered.has(row.commit));
     if (!rows.length) continue;
@@ -199,7 +207,6 @@ async function publish({ out, request, notify = '' }) {
     let pages = [[]];
     for (const row of rows) {
       if (reportBody([...pages.at(-1), row]).length > 50000 && pages.at(-1).length) pages.push([]);
-      if (reportBody([row]).length > 50000) throw new Error('One finding exceeds the issue body limit; inspect the retained report');
       pages.at(-1).push(row);
     }
     for (let page = 0; page < pages.length; page++) {
@@ -243,7 +250,7 @@ async function main(argv) {
     }
     const request = apiRequest(options.repo, process.env.GH_TOKEN, process.env.GITHUB_API_URL);
     if (command === 'state') await loadState({ out, request });
-    else if (command === 'publish') await publish({ out, request, notify: process.env.WATCH_NOTIFY });
+    else if (command === 'publish') await publish({ out, request, notify: process.env.WATCH_NOTIFY, runUrl: process.env.WATCH_RUN_URL });
     else if (command === 'failure') await failure({ request, message: 'See the workflow logs and retained report artifacts.', runUrl: process.env.WATCH_RUN_URL });
     else throw new Error('Use scan, state, publish, failure or url');
     return 0;

@@ -271,6 +271,46 @@ describe('upstream watch delivery', () => {
     } finally { server.stop(true); }
   });
 
+  it('delivers oversized security and area findings with complete-report references before checkpointing', async () => {
+    const f = fixture();
+    const rows = ['security', 'fix'].map((kind, index) => ({
+      commit: String(index + 1).repeat(40), title: 'fix: bound input', kind, status: 'applies', reason: 'review required',
+      paths: Array.from({ length: 4000 }, (_, i) => `src/server/long-changed-path-${i}.ts`), area: 'server',
+    }));
+    mkdirSync(f.out);
+    const complete = JSON.stringify({ from: f.from, to: 'a'.repeat(40), target: 'b'.repeat(40), paths: [], rows });
+    writeFileSync(join(f.out, 'report.json'), complete);
+    const issues: any[] = [{ number: 1, body: `<!-- upstream-watch-state -->\n\`\`\`json\n${JSON.stringify({ lastChecked: f.from })}\n\`\`\`` }];
+    const request = async (method: string, route: string, body?: any) => {
+      if (route === '/labels') return {};
+      if (method === 'GET') return issues;
+      if (method === 'POST' && route === '/issues') {
+        if (body.body.length > 65536) throw new Error('Issue body exceeds service limit');
+        const issue = { ...body, number: issues.length + 1 }; issues.push(issue); return issue;
+      }
+      if (method === 'PATCH' && route === '/issues/1') { Object.assign(issues[0], body); return issues[0]; }
+      throw new Error(`Unexpected request ${method} ${route}`);
+    };
+    const { publish } = require('../../scripts/upstream-watch.cjs');
+    await publish({ out: f.out, request, notify: 'owner', runUrl: 'https://github.com/owner/repo/actions/runs/123' });
+    const security = issues.find(issue => issue.title?.startsWith('High:'));
+    expect(security.body).toContain('@owner');
+    expect(security.body).toContain(`<!-- upstream-security:${rows[0].commit} -->`);
+    for (const issue of issues.slice(1)) {
+      expect(issue.body.length).toBeLessThan(50000);
+      expect(issue.body).toContain('https://github.com/owner/repo/actions/runs/123#artifacts');
+      expect(issue.body).toContain('report.json');
+    }
+    const areaBodies = issues.filter(issue => issue.title?.startsWith('Upstream fixes:')).map(issue => issue.body).join('\n');
+    for (const row of rows) expect(areaBodies).toContain(`<!-- upstream-fix:${row.commit} -->`);
+    expect(issues[0].body).toContain('a'.repeat(40));
+    expect(JSON.parse(readFileSync(join(f.out, 'delivered.json'), 'utf8')).fixes).toBe(2);
+    expect(readFileSync(join(f.out, 'report.json'), 'utf8')).toBe(complete);
+    const count = issues.length;
+    await publish({ out: f.out, request });
+    expect(issues).toHaveLength(count);
+  });
+
   it('pages the complete issue body including delivery markers below the service limit', async () => {
     const f = fixture();
     const rows = Array.from({ length: 1200 }, (_, index) => ({

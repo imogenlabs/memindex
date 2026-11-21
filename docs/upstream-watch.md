@@ -29,6 +29,9 @@ history to confirm the first scheduled run completed.
 Each report lists the commit, title, kind, result, and changed paths. Fixes are
 grouped by area when published. Security fixes get their own issue with the
 `security` and `priority: high` labels and a one-line alert.
+Oversized findings are shortened in both security and area issues. Every issue
+references the complete `report.md` and `report.json`; workflow deliveries link
+to the run's retained artifacts. The report files keep every changed path.
 
 Kinds use conventional commit prefixes. Explicit `feat:` commits stay
 report-only, even when they mention security. Security terms in other commit
