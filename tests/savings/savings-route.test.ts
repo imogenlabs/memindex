@@ -46,7 +46,8 @@ describe('GET /api/savings', () => {
     expect(all.payload.perProject.map((p: { label: string }) => p.label).sort()).toEqual(['docs', 'shop']);
     expect(all.payload.total.tokensSaved).toBeGreaterThan(24_000);
     expect(all.payload.total.dollarsSaved).toBeGreaterThan(0);
-    expect(all.payload.isEstimate).toBe(false);
+    expect(all.payload.isEstimate).toBe(true);
+    expect(all.payload.explanation).toContain('Estimated savings assume that reading each note replaces repeating the work recorded for it.');
 
     const one = call({ project: 'docs', days: '7' });
     expect(one.payload.days).toBe(7);

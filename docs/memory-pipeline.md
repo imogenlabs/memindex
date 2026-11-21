@@ -1907,7 +1907,7 @@ The model copy of the block has these parts, in this order.
 4. Format line: `Format: ID TIME TYPE TITLE`.
    Directly after the legend, with branch memory on, come the counts line `tagged: <n> on branch · <n> on project · source: <startup|clear|compact>` (`notes: <n> on project` outside git) and, when there are pins, a `📌 Pinned on this branch` block of up to six pins. Each pin shows `#<id> <icon> <title>`, `[shared]` when it applies to the whole project, and `   ↳ <why>` when it has a reason. Pinned notes are left out of the timeline below. The block is part of the 10,000 character budget.
 5. Fetch line: `Fetch details: get_observations([IDs]) | Search: mem-search skill`. In server runtime it reads `Fetch details: observation_search by title (short refs are display-only)`.
-6. Stats line, when any of the four token display settings is `true`: `Stats: <n> obs (<n>t read) | <n>t work`, plus `| <n>% savings` or `| <n>t saved`.
+6. Stats line, when any of the four token display settings is `true`: `Stats: <n> obs (<n>t read) | <n>t work`, plus `| <n>% estimated savings` or `| <n>t estimated savings`, followed by the assumption sentence described in section 8.5.
 7. Timeline, grouped by day. Each day starts with `### <Mon D, YYYY>`. Items inside a day run oldest first.
 8. Last session summary fields, when shown (section 8.6).
 9. Previously section, when shown: a `---` rule, `**Previously**`, and `A: <last assistant message>`.
@@ -1950,8 +1950,10 @@ The builder estimates tokens as characters divided by 4.
 |---|---|
 | Read tokens of one observation | Length of title, subtitle, narrative and the facts JSON, divided by 4, rounded up. |
 | Work tokens | The sum of `discovery_tokens` of the shown observations. The observer records this value when it creates the observation. |
-| Savings | Work tokens minus read tokens. |
-| Savings percent | Savings divided by work tokens, times 100, rounded. 0 when work tokens are 0. |
+| Estimated savings | Work tokens minus read tokens. |
+| Estimated savings percent | Estimated savings divided by work tokens, times 100, rounded. 0 when work tokens are 0. |
+
+Estimated savings assume that reading each note replaces repeating the work recorded for it. Context statistics use the shown observations; they do not measure reuse or avoided work, and exclude capture, summarizing, retrieval and injected-context costs.
 
 The Stats line appears when any of `MEMINDEX_CONTEXT_SHOW_READ_TOKENS`, `MEMINDEX_CONTEXT_SHOW_WORK_TOKENS`, `MEMINDEX_CONTEXT_SHOW_SAVINGS_AMOUNT` or `MEMINDEX_CONTEXT_SHOW_SAVINGS_PERCENT` is `true`. The savings part needs work tokens above 0. When both savings settings are `true`, the model copy shows the percent only.
 
@@ -2122,8 +2124,8 @@ When `MEMINDEX_CONTEXT_SHOW_TERMINAL_OUTPUT` is `true`, the hook also shows a co
 | `MEMINDEX_CONTEXT_OBSERVATION_CONCEPTS` | empty | Comma-separated concept ids. Empty means every concept of the mode. | Yes |
 | `MEMINDEX_CONTEXT_SHOW_READ_TOKENS` | `false` | Shows read tokens. | Yes |
 | `MEMINDEX_CONTEXT_SHOW_WORK_TOKENS` | `false` | Shows work tokens. | Yes |
-| `MEMINDEX_CONTEXT_SHOW_SAVINGS_AMOUNT` | `false` | Shows the savings in tokens. | Yes |
-| `MEMINDEX_CONTEXT_SHOW_SAVINGS_PERCENT` | `true` | Shows the savings percent. | Yes |
+| `MEMINDEX_CONTEXT_SHOW_SAVINGS_AMOUNT` | `false` | Shows the estimated savings in tokens. | Yes |
+| `MEMINDEX_CONTEXT_SHOW_SAVINGS_PERCENT` | `true` | Shows the estimated savings percent. | Yes |
 | `MEMINDEX_CONTEXT_SHOW_LAST_SUMMARY` | `true` | Shows the fields of the newest session summary. | Yes |
 | `MEMINDEX_CONTEXT_SHOW_LAST_MESSAGE` | `false` | Shows the last assistant message of the prior session. Makes the answer live and not cached. | Yes |
 | `MEMINDEX_CONTEXT_MAIN_AGENT_ONLY` | `true` | Leaves out subagent rows. Any value other than `false` means on. | Yes |
