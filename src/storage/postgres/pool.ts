@@ -41,6 +41,7 @@ export async function withPostgresTransaction<T>(
   fn: (client: PostgresPoolClient) => Promise<T>
 ): Promise<T> {
   const client = await pool.connect();
+  let discard = false;
   try {
     await client.query('BEGIN');
     const result = await fn(client);
@@ -48,11 +49,17 @@ export async function withPostgresTransaction<T>(
     return result;
   } catch (error) {
     const err = error instanceof Error ? error : new Error(String(error));
-    logger.warn('DB', 'Postgres transaction rolled back', {}, err);
-    await client.query('ROLLBACK');
+    try {
+      await client.query('ROLLBACK');
+      logger.warn('DB', 'Postgres transaction rolled back', {}, err);
+    } catch (rollbackError) {
+      discard = true;
+      logger.warn('DB', 'Postgres rollback failed; discarding connection', {},
+        rollbackError instanceof Error ? rollbackError : new Error(String(rollbackError)));
+    }
     throw error;
   } finally {
-    client.release();
+    client.release(discard);
   }
 }
 

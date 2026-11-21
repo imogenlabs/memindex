@@ -24,11 +24,12 @@ import {
 } from './processGeneratedResponse.js';
 import { PostgresServerSessionsRepository } from '../../storage/postgres/server-sessions.js';
 
-export class ServerGenerationScopeViolationError extends Error {
+export class ServerGenerationScopeViolationError extends UnrecoverableError {
   readonly reason: 'scope_mismatch' | 'revoked_key';
   constructor(reason: 'scope_mismatch' | 'revoked_key', message: string) {
     super(message);
     this.reason = reason;
+    this.name = 'UnrecoverableError';
   }
 }
 

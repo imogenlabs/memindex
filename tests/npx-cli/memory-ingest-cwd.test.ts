@@ -44,7 +44,7 @@ describe('npx memindex memory ingest', () => {
     runMemoryIngestCommand(['--dry-run']);
 
     expect(spawned).toEqual([{
-      args: [workerScript, 'memory', 'ingest', '--cwd', process.cwd(), '--dry-run'],
+      args: ['--no-install', workerScript, 'memory', 'ingest', '--cwd', process.cwd(), '--dry-run'],
       cwd: pluginRoot,
     }]);
   });

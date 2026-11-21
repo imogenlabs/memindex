@@ -1,0 +1,1 @@
+The server's memory viewer now loads its observations, summaries, sessions and processing status using the same team and project permissions as memory search. Shared server logs remain unavailable to customer keys.

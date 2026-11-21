@@ -22,7 +22,7 @@ it('npx start requests extended readiness from the worker subprocess', () => {
   const child = spyOn(spawn, 'spawnHidden').mockReturnValue(new EventEmitter() as ReturnType<typeof spawn.spawnHidden>);
   try {
     runStartCommand();
-    expect(child.mock.calls[0][1]).toEqual([join(root, 'plugin/scripts/worker-service.cjs'), 'start', '--wait-for-ready']);
+    expect(child.mock.calls[0][1]).toEqual(['--no-install', join(root, 'plugin/scripts/worker-service.cjs'), 'start', '--wait-for-ready']);
   } finally {
     child.mockRestore();
     bun.mockRestore();

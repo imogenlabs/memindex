@@ -9,6 +9,7 @@ import { fileURLToPath } from 'url';
 import { parseArgs } from 'util';
 import { Server, type RouteHandler, type ServerRouteEntry } from '../../services/server/Server.js';
 import { paths } from '../../shared/paths.js';
+import { userServerPort } from '../../shared/worker-isolation.js';
 import { logger } from '../../utils/logger.js';
 import { holdProcessOpen } from './hold-process-open.js';
 import type { PostgresPool, PostgresPoolClient } from '../../storage/postgres/pool.js';
@@ -26,6 +27,7 @@ import { SessionsObservationsAdapter } from '../compat/SessionsObservationsAdapt
 import { SessionsSummarizeAdapter } from '../compat/SessionsSummarizeAdapter.js';
 import { ActiveServerQueueManager } from './ActiveServerQueueManager.js';
 import { ServerViewerRoutes } from './ServerViewerRoutes.js';
+import { BUN_NO_AUTO_INSTALL_FLAG } from '../../shared/bun-auto-install.js';
 import type { ServerServiceGraph, ServerQueueLaneMetric } from './types.js';
 import { combineGenerationLedgers } from '../generation/ledger.js';
 import { combineSeatLimits, type RunningExtension, type ServerExtension, type ServerExtensionContext } from '../extensions.js';
@@ -33,7 +35,6 @@ import { ObservationEmbeddingLoop } from '../embeddings/observation-embedding-lo
 
 const SERVER_RUNTIME = 'server-beta';
 const DEFAULT_SERVER_HOST = '127.0.0.1';
-const DEFAULT_SERVER_PORT = 38877;
 
 const SERVER_STOP_EXIT_TIMEOUT_MS = 15_000;
 
@@ -218,7 +219,10 @@ export class ServerService {
       authMode: compatAuthMode,
     }));
 
-    server.registerRoutes(new ServerViewerRoutes());
+    server.registerRoutes(new ServerViewerRoutes({
+      pool: this.graph.postgres.pool,
+      authMode: this.graph.authMode === 'disabled' ? 'api-key' : this.graph.authMode,
+    }));
 
     server.finalizeRoutes();
 
@@ -252,11 +256,20 @@ export class ServerService {
       return;
     }
     this.stopping = true;
+    const failures: unknown[] = [];
+    const cleanup = async (close: () => Promise<void> | undefined): Promise<void> => {
+      try {
+        await close();
+      } catch (error) {
+        failures.push(error);
+      }
+    };
     try {
-      await this.embeddingLoop?.stop();
+      await cleanup(() => this.embeddingLoop?.stop());
       this.embeddingLoop = null;
-      await this.stopExtensions();
-      if (this.server) {
+      await cleanup(() => this.stopExtensions());
+      await cleanup(async () => {
+        if (!this.server) return;
         try {
           await this.server.close();
         } catch (error: unknown) {
@@ -265,14 +278,21 @@ export class ServerService {
             throw error;
           }
           logger.warn('SYSTEM', 'Server was already stopped when close was requested', {}, err);
+        } finally {
+          this.server = null;
         }
-        this.server = null;
+      });
+      // All database owners must settle before storage closes, even when one
+      // throws synchronously or rejects while another is still draining.
+      const boundaries = await Promise.allSettled([
+        () => this.graph.queueManager.close(),
+        () => this.graph.generationWorkerManager.close(),
+      ].map(close => Promise.resolve().then(close)));
+      for (const result of boundaries) {
+        if (result.status === 'rejected') failures.push(result.reason);
       }
-      await Promise.all([
-        this.graph.queueManager.close(),
-        this.graph.generationWorkerManager.close(),
-      ]);
-      await this.graph.postgres.pool.end();
+      await cleanup(() => this.graph.postgres.pool.end());
+      if (failures.length > 0) throw failures[0];
     } finally {
       if (this.persistRuntimeState) {
         removeServerState();
@@ -825,13 +845,13 @@ function getServerPort(): number {
   if (Number.isInteger(parsed) && parsed > 0) {
     return parsed;
   }
-  return DEFAULT_SERVER_PORT + ((process.getuid?.() ?? 77) % 100);
+  return userServerPort();
 }
 
 function spawnServerDaemon(port: number): number | undefined {
   const scriptPath = typeof __filename !== 'undefined' ? __filename : fileURLToPath(import.meta.url);
   mkdirSync(paths.dataDir(), { recursive: true });
-  const child = spawn(process.execPath, [scriptPath, '--daemon'], {
+  const child = spawn(process.execPath, [BUN_NO_AUTO_INSTALL_FLAG, scriptPath, '--daemon'], {
     detached: true,
     stdio: 'ignore',
     windowsHide: true,
