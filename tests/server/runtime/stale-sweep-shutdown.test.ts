@@ -45,20 +45,13 @@ it('drains queued outbox reconciliation before closing storage', async () => {
   const started = new Promise<void>(resolve => { announce = resolve; });
   const steps: string[] = [];
   const pool = {
-    async query() { return { rows: [] }; },
-    async connect() {
-      return {
-        async query(sql: string) {
-          if (sql.includes('pg_try_advisory_xact_lock')) {
-            announce();
-            await blocked;
-            steps.push('reconcile-finished');
-            return { rows: [{ got: true }] };
-          }
-          return { rows: [] };
-        },
-        release() {},
-      };
+    async query(sql: string) {
+      if (sql.includes('INSERT INTO queued_job_reconciliation')) {
+        announce();
+        await blocked;
+        steps.push('reconcile-finished');
+      }
+      return { rows: [] };
     },
     async end() { steps.push('pool-closed'); },
   };

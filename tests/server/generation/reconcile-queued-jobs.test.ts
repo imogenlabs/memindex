@@ -81,6 +81,76 @@ describe('queued generation reconciliation', () => {
     expect(await sweep()).toBe(1);
   });
 
+  it('bounds total jobs per sweep and keeps its cursor across pools to reach a later missing message', async () => {
+    const jobs = [];
+    for (let i = 0; i < 7; i++) jobs.push(await accept());
+    jobs.sort((a, b) => a.id.localeCompare(b.id));
+    for (const job of jobs.slice(0, 6)) messages.set(job.bullmqJobId!, { retained: true });
+    const checked: string[] = [];
+    const resolveQueue = () => ({
+      ...queue,
+      getJob: async (id: string) => { checked.push(id); return queue.getJob(id); },
+    });
+    // A different pool on each tick also models a different server process taking over.
+    for (let tick = 0; tick < 4; tick++) {
+      const nextPool = poolForSchema(databaseUrl, schema);
+      try {
+        expect(await reconcileQueuedJobs({ pool: nextPool, resolveQueue, batchSize: 1, maxJobs: 2 }))
+          .toBe(tick === 3 ? 1 : 0);
+        expect(checked).toHaveLength(Math.min((tick + 1) * 2, 7));
+      } finally {
+        await nextPool.end();
+      }
+    }
+    expect(checked).toEqual(jobs.map(job => job.bullmqJobId!));
+    expect(messages.get(jobs[6]!.bullmqJobId!)).toEqual(jobs[6]!.payload);
+    // Completing the window wraps the cursor, so an earlier message lost later is recoverable too.
+    messages.delete(jobs[0]!.bullmqJobId!);
+    expect(await reconcileQueuedJobs({ pool, resolveQueue, maxJobs: 2 })).toBe(1);
+    expect(added).toEqual([jobs[6]!.bullmqJobId!, jobs[0]!.bullmqJobId!]);
+  });
+
+  it('bounds a sweep by elapsed time even when every Redis lookup responds below its individual timeout', async () => {
+    for (let i = 0; i < 12; i++) {
+      const job = await accept();
+      messages.set(job.bullmqJobId!, { retained: true });
+    }
+    const checked: string[] = [];
+    const started = performance.now();
+    expect(await reconcileQueuedJobs({ pool, maxJobs: 100, maxDurationMs: 90, resolveQueue: () => ({
+      ...queue,
+      getJob: async (id: string) => { checked.push(id); await Bun.sleep(50); return queue.getJob(id); },
+    }) })).toBe(0);
+    expect(checked.length).toBeGreaterThan(0);
+    expect(checked.length).toBeLessThanOrEqual(2);
+    expect(performance.now() - started).toBeLessThan(400);
+    expect(messages.size).toBe(12);
+  });
+
+  it('accepts another event on a single-connection pool while Redis is still blocked', async () => {
+    await accept();
+    let entered!: () => void;
+    let resume!: () => void;
+    const reading = new Promise<void>(resolve => { entered = resolve; });
+    const blocked = new Promise<void>(resolve => { resume = resolve; });
+    const running = reconcileQueuedJobs({ pool, resolveQueue: () => ({
+      ...queue,
+      getJob: async () => { entered(); await blocked; return null; },
+    }) });
+    let ingestion: ReturnType<typeof accept> | undefined;
+    try {
+      await reading;
+      ingestion = accept();
+      const accepted = await Promise.race([ingestion, Bun.sleep(300).then(() => null)]);
+      expect(accepted?.status).toBe('queued');
+      expect(messages.size).toBe(0);
+    } finally {
+      resume();
+      await running;
+      await ingestion;
+    }
+  });
+
   it('uses a database lock to exclude a second reconciler and releases it after completion', async () => {
     const job = await accept();
     const racingPool = poolForSchema(databaseUrl, schema);
@@ -122,6 +192,33 @@ describe('queued generation reconciliation', () => {
     }
     expect(result).toBe(0);
     expect(added).toHaveLength(0);
+  });
+
+  it('recovers an expired sweep lease and rejects the old owner\'s cursor write', async () => {
+    const jobs = [];
+    for (let i = 0; i < 3; i++) jobs.push(await accept());
+    jobs.sort((a, b) => a.id.localeCompare(b.id));
+    for (const job of jobs.slice(0, 2)) messages.set(job.bullmqJobId!, { retained: true });
+    let entered!: () => void;
+    let resume!: () => void;
+    const reading = new Promise<void>(resolve => { entered = resolve; });
+    const blocked = new Promise<void>(resolve => { resume = resolve; });
+    const running = reconcileQueuedJobs({ pool, maxJobs: 1, resolveQueue: () => ({
+      ...queue,
+      getJob: async (id) => { entered(); await blocked; return queue.getJob(id); },
+    }) });
+    const racingPool = poolForSchema(databaseUrl, schema);
+    try {
+      await reading;
+      await pool.query("UPDATE queued_job_reconciliation SET lease_until = now() - interval '1 second'");
+      expect(await reconcileQueuedJobs({ pool: racingPool, maxJobs: 2, resolveQueue: () => queue })).toBe(0);
+    } finally {
+      resume();
+      await running;
+      await racingPool.end();
+    }
+    expect(await reconcileQueuedJobs({ pool, maxJobs: 1, resolveQueue: () => queue })).toBe(1);
+    expect(added).toEqual([jobs[2]!.bullmqJobId!]);
   });
 
   it('leaves terminal, processing, exhausted and future retry rows alone', async () => {
