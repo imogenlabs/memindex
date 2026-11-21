@@ -12,6 +12,7 @@ import {
 import { normalizePlatformSourceOrNull } from '../../shared/platform-source.js';
 import { embedQueryIfAvailable } from '../../server/embeddings/local-embedder.js';
 import { hasObservationEmbeddings } from './schema.js';
+import { sanitizePostgresContent } from './content-privacy.js';
 
 export type ObservationSourceType = 'agent_event' | 'session_summary' | 'observation_reindex' | 'manual';
 
@@ -85,6 +86,8 @@ export class PostgresObservationRepository {
     metadata?: JsonObject;
     embedding?: JsonValue | null;
     createdByJobId?: string | null;
+    /** Derive a generated note's key from its final sanitized content. */
+    parsedObservationIndex?: number;
     createdAt?: Date | null;
   }): Promise<PostgresObservation> {
     await assertProjectOwnership(this.client, input.projectId, input.teamId);
@@ -95,6 +98,17 @@ export class PostgresObservationRepository {
       await assertJobOwnership(this.client, input.createdByJobId, input.projectId, input.teamId);
     }
 
+    const sanitized = sanitizePostgresContent({ content: input.content, metadata: input.metadata ?? {} });
+    if (input.parsedObservationIndex !== undefined && !input.createdByJobId) {
+      throw new Error('parsedObservationIndex requires createdByJobId');
+    }
+    const generationKey = input.parsedObservationIndex === undefined
+      ? input.generationKey ?? null
+      : buildObservationGenerationKey({
+        generationJobId: input.createdByJobId!,
+        parsedObservationIndex: input.parsedObservationIndex,
+        content: sanitized.content,
+      });
     const row = await queryOne<ObservationRow>(
       this.client,
       `
@@ -114,9 +128,9 @@ export class PostgresObservationRepository {
         input.teamId,
         input.serverSessionId ?? null,
         input.kind ?? 'observation',
-        input.content,
-        input.generationKey ?? null,
-        JSON.stringify(input.metadata ?? {}),
+        sanitized.content,
+        generationKey,
+        JSON.stringify(sanitized.metadata),
         input.embedding == null ? null : JSON.stringify(input.embedding),
         input.createdByJobId ?? null,
         input.createdAt ? input.createdAt.toISOString() : null

@@ -10,6 +10,8 @@ on:
       - 'package.json'
       - '.npmignore'
       - 'scripts/check-release-package.cjs'
+      - 'scripts/check-release-ci.cjs'
+      - 'tests/infrastructure/release-ci-gate.test.ts'
       - 'scripts/plugin-bundles.cjs'
       - 'scripts/changelog-fragments.cjs'
       - 'scripts/old-name-allowlist.cjs'
@@ -21,6 +23,10 @@ on:
         description: 'Build, check and prove the package without publishing it'
         type: boolean
         default: true
+      check_commit:
+        description: 'Optional full commit SHA for a gate-only dry run (no packaging or publishing)'
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -30,11 +36,35 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  functional-tests:
+    name: exact commit passed CI and Windows
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      - name: Require successful functional workflows for the release commit
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_COMMIT: ${{ github.sha }}
+          CHECK_COMMIT: ${{ inputs.check_commit }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: node scripts/check-release-ci.cjs
+
   release:
+    needs: [functional-tests]
     permissions:
       contents: write
     name: build · gate · install proof · publish
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    if: (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (inputs.check_commit == '')
     runs-on: [self-hosted, linux, x64, t320]
     timeout-minutes: 45
     env:

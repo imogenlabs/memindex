@@ -1,5 +1,6 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve, sep } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { citeIds, type Proposal, type RuleProposal, type SkillProposal } from './propose.js';
 
 export const SECTION_START = '<!-- memindex:distill:start -->';
@@ -48,9 +49,33 @@ export function spliceSection(content: string, lines: string[]): string {
 
 function writeAtomic(file: string, content: string): void {
   mkdirSync(dirname(file), { recursive: true });
-  const temp = `${file}.memindex-tmp-${process.pid}`;
-  writeFileSync(temp, content);
-  renameSync(temp, file);
+  const temp = `${file}.memindex-tmp-${randomUUID()}`;
+  writeFileSync(temp, content, { flag: 'wx' });
+  try {
+    renameSync(temp, file);
+  } finally {
+    if (existsSync(temp)) unlinkSync(temp);
+  }
+}
+
+// New files still need their existing parents resolved. A broken link is not a
+// missing file: realpath must fail rather than letting an atomic rename replace it.
+function resolveDestination(file: string): string {
+  if (lstatSync(file, { throwIfNoEntry: false })) return realpathSync(file);
+  return join(resolveDestination(dirname(file)), basename(file));
+}
+
+function destinationWithin(root: string, file: string, shown: string): string {
+  let destination: string;
+  try {
+    destination = resolveDestination(file);
+  } catch {
+    throw new DistillWriteError(`Cannot resolve the destination for ${shown}. Check for broken symbolic links or inaccessible folders. Nothing was written.`);
+  }
+  if (!destination.startsWith(root + sep)) {
+    throw new DistillWriteError(`Refusing to write ${shown}: its destination is outside the repository. Nothing was written.`);
+  }
+  return destination;
 }
 
 export function skillFileText(skill: SkillProposal): string {
@@ -76,38 +101,43 @@ export interface ApplyResult {
   skillsWritten: string[];
   skillsSkipped: string[];
   files: string[];
+  linksPreserved: Array<{ link: string; target: string }>;
 }
 
 /** Writes only the approved proposals. Rules go into the marked section of each target file; skills each get their own new file. */
 export function applyProposals(root: string, approved: Proposal[], targets: string[]): ApplyResult {
-  const result: ApplyResult = { rulesAdded: [], alreadyThere: [], skillsWritten: [], skillsSkipped: [], files: [] };
+  const result: ApplyResult = { rulesAdded: [], alreadyThere: [], skillsWritten: [], skillsSkipped: [], files: [], linksPreserved: [] };
+  const realRoot = realpathSync(root);
   const rules = approved.filter((proposal): proposal is RuleProposal => proposal.kind === 'rule');
   // Work out every file's new text first: a damaged section in one file must stop the run before any file is written.
-  const plan: Array<{ target: string; content: string }> = [];
+  const plan: Array<{ target: string; file: string; content: string }> = [];
   const added = new Set<string>();
   for (const target of targets) {
-    const file = join(root, target);
+    const file = destinationWithin(realRoot, resolve(realRoot, target), target);
     const current = existsSync(file) ? readFileSync(file, 'utf8') : '';
     const have = keysIn(current);
     const fresh = rules.filter(rule => !have.has(rule.key));
     for (const rule of fresh) added.add(rule.key);
-    if (fresh.length > 0) plan.push({ target, content: spliceSection(current, fresh.map(ruleLine)) });
+    if (fresh.length > 0) {
+      plan.push({ target, file, content: spliceSection(current, fresh.map(ruleLine)) });
+      if (file !== resolve(realRoot, target)) result.linksPreserved.push({ link: target, target: relative(realRoot, file) });
+    }
   }
   for (const rule of rules) (added.has(rule.key) ? result.rulesAdded : result.alreadyThere).push(rule.key);
-  const skillsRoot = resolve(root, '.claude', 'skills');
+  const skillsRoot = resolve(realRoot, '.claude', 'skills');
   const skillPlan: Array<{ shown: string; file: string; content: string }> = [];
   for (const skill of approved.filter((proposal): proposal is SkillProposal => proposal.kind === 'skill')) {
-    const file = resolve(skillsRoot, skill.name, 'SKILL.md');
-    if (!file.startsWith(skillsRoot + sep)) throw new DistillWriteError(`Refusing to write outside .claude/skills: ${skill.name}`);
+    const requested = resolve(skillsRoot, skill.name, 'SKILL.md');
+    if (!requested.startsWith(skillsRoot + sep)) throw new DistillWriteError(`Refusing to write outside .claude/skills: ${skill.name}`);
     const shown = `.claude/skills/${skill.name}/SKILL.md`;
+    const file = destinationWithin(realRoot, requested, shown);
     if (existsSync(file)) result.skillsSkipped.push(shown);
     else skillPlan.push({ shown, file, content: skillFileText(skill) });
   }
   // If any write fails part way, put back what was already written so a half-applied choice is never left behind.
   const undo: Array<() => void> = [];
   try {
-    for (const { target, content } of plan) {
-      const file = join(root, target);
+    for (const { target, file, content } of plan) {
       const before = existsSync(file) ? readFileSync(file, 'utf8') : null;
       writeAtomic(file, content);
       undo.push(() => (before === null ? unlinkSync(file) : writeFileSync(file, before)));

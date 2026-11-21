@@ -18,6 +18,7 @@ import {
 } from '../../../storage/postgres/generation-jobs.js';
 import { PostgresAuthRepository } from '../../../storage/postgres/auth.js';
 import { PostgresObservationRepository, PostgresObservationSourcesRepository, type PostgresObservation } from '../../../storage/postgres/observations.js';
+import { EmptyMemoryContentError } from '../../../storage/postgres/content-privacy.js';
 import { PostgresProjectsRepository } from '../../../storage/postgres/projects.js';
 import { logger } from '../../../utils/logger.js';
 import { isValidAdvertisedHost } from '../../middleware/request-auth-helpers.js';
@@ -1601,6 +1602,10 @@ export class ServerV1PostgresRoutes implements RouteHandler {
 
   private handleDbError(error: unknown, res: Response, action: string): void {
     const message = error instanceof Error ? error.message : String(error);
+    if (error instanceof EmptyMemoryContentError) {
+      res.status(400).json({ error: 'ValidationError', message });
+      return;
+    }
     if (
       message.includes('project_id must belong to team_id')
       || message.includes('server_session_id must belong')

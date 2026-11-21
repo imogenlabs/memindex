@@ -2,8 +2,7 @@ import type { JsonObject, PostgresQueryable } from './utils.js';
 import { assertProjectOwnership, deterministicKey, newId, queryOne, toDate, toEpoch, toJsonObject } from './utils.js';
 import type { PostgresAgentEvent } from './agent-events.js';
 import { normalizePlatformSourceOrNull } from '../../shared/platform-source.js';
-import { stripMemoryTagsFromJsonStrings } from '../../utils/tag-stripping.js';
-import { redactJsonStrings } from '../../utils/redaction.js';
+import { sanitizePostgresContent } from './content-privacy.js';
 
 export interface PostgresServerSession {
   id: string;
@@ -95,7 +94,7 @@ export class PostgresServerSessionsRepository {
         input.agentType ?? null,
         platformSource,
         input.generationStatus ?? null,
-        JSON.stringify(redactJsonStrings(stripMemoryTagsFromJsonStrings(input.metadata ?? {})))
+        JSON.stringify(sanitizePostgresContent({ metadata: input.metadata ?? {} }).metadata)
       ]
     );
     return mapServerSessionRow(row!);

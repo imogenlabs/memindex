@@ -3,7 +3,6 @@ import { logger } from '../../utils/logger.js';
 import {
   PostgresObservationRepository,
   PostgresObservationSourcesRepository,
-  buildObservationGenerationKey,
   type PostgresObservation,
 } from '../../storage/postgres/observations.js';
 import {
@@ -19,7 +18,7 @@ import {
   type PostgresPoolClient,
 } from '../../storage/postgres/pool.js';
 import { normalizeBranch } from '../../shared/branch-name.js';
-import { stripMemoryTagsFromJsonStrings, stripTags } from '../../utils/tag-stripping.js';
+import { EmptyMemoryContentError } from '../../storage/postgres/content-privacy.js';
 import type { GenerationLedger, NotesWritten } from './ledger.js';
 
 export type ProcessGeneratedResponseOutcome =
@@ -223,11 +222,6 @@ async function persistGeneratedObservations(
 ): Promise<ProcessGeneratedResponseOutcome> {
   const { job } = input;
 
-  rendered = rendered.map(observation => ({
-    ...observation,
-    metadata: stripMemoryTagsFromJsonStrings(observation.metadata),
-  }));
-
   let completedNow = false;
   const outcome = await withPostgresTransaction<ProcessGeneratedResponseOutcome>(input.pool, async (client) => {
     const obsRepo = new PostgresObservationRepository(client);
@@ -272,33 +266,28 @@ async function persistGeneratedObservations(
         continue;
       }
 
-      const scrubbed = stripTags(content);
-      if (!scrubbed.stripped || scrubbed.stripped.trim().length === 0) {
-        continue;
+      let observation: PostgresObservation;
+      try {
+        observation = await obsRepo.create({
+          projectId: fresh.projectId,
+          teamId: fresh.teamId,
+          serverSessionId: fresh.serverSessionId,
+          kind,
+          content,
+          parsedObservationIndex: index,
+          metadata: {
+            ...metadata,
+            project: sessionProject,
+            ...(branch ? { branch } : {}),
+            provider: input.providerLabel,
+            model: input.modelId ?? null,
+          },
+          createdByJobId: fresh.id,
+        });
+      } catch (error) {
+        if (error instanceof EmptyMemoryContentError) continue;
+        throw error;
       }
-
-      const generationKey = buildObservationGenerationKey({
-        generationJobId: fresh.id,
-        parsedObservationIndex: index,
-        content: scrubbed.stripped,
-      });
-
-      const observation = await obsRepo.create({
-        projectId: fresh.projectId,
-        teamId: fresh.teamId,
-        serverSessionId: fresh.serverSessionId,
-        kind,
-        content: scrubbed.stripped,
-        generationKey,
-        metadata: {
-          ...metadata,
-          project: sessionProject,
-          ...(branch ? { branch } : {}),
-          provider: input.providerLabel,
-          model: input.modelId ?? null,
-        },
-        createdByJobId: fresh.id,
-      });
       persisted.push(observation);
 
       await sourcesRepo.addSource({

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { parseArgs, styleText } from 'node:util';
@@ -82,7 +82,7 @@ export async function runDistill(args: DistillArgs, source: DistillSource, proje
   log(`Looked at ${notes.length} decision, fix and procedure notes, ${source.grouping}.`);
   if (source.limitNote) log(source.limitNote);
   log('No AI writer model is called. Rules use the oldest decision\'s title, or a decision the notes state, or else the oldest fix\'s title; skills use the latest procedure.');
-  const targets = ['CLAUDE.md', ...(existsSync(join(root, 'AGENTS.md')) ? ['AGENTS.md'] : [])];
+  const targets = ['CLAUDE.md', ...(lstatSync(join(root, 'AGENTS.md'), { throwIfNoEntry: false }) ? ['AGENTS.md'] : [])];
   const haveIn = targets.map(file => (existsSync(join(root, file)) ? keysIn(readFileSync(join(root, file), 'utf8')) : new Set<string>()));
   const written = (key: string) => haveIn.every(keys => keys.has(key));
   const all = buildProposals(groups, new Map(notes.map(note => [note.id, note])), args.minNotes);
@@ -123,6 +123,7 @@ export async function runDistill(args: DistillArgs, source: DistillSource, proje
   }
   const result = applyProposals(root, chosen, targets);
   if (result.rulesAdded.length) log(`Added ${result.rulesAdded.length} rule${result.rulesAdded.length === 1 ? '' : 's'} to ${result.files.join(' and ')}, inside the MemIndex section. Nothing else in the file was touched.`);
+  for (const { link, target } of result.linksPreserved) log(`Kept ${link} as a symbolic link; updated ${target}.`);
   for (const file of result.skillsWritten) log(`Wrote ${file}`);
   for (const file of result.skillsSkipped) log(`Left ${file} alone: it already exists.`);
   return 0;

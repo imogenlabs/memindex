@@ -351,7 +351,7 @@ All tables are in Postgres. The server creates them with `IF NOT EXISTS` at ever
 Rules that the storage layer enforces:
 
 1. **Events are deduplicated.** The idempotency key combines team, project, source, platform, the agent's session id, event type, time and payload. A repeated event returns the stored row.
-2. **Private text is removed on write.** The server strips `<private>` sections from event payloads, event metadata, session metadata and generated note metadata before storage. Configured secret redaction applies to captured payloads and metadata. Write-only capture keys receive identifiers and lifecycle status without saved prompts or event content.
+2. **Private text is removed on write.** The server strips `<private>` sections from event payloads, event metadata, session metadata and manually saved and generated memories before storage, including nested metadata. Captured payloads and metadata and memory content and metadata also follow the configured secret filtering rules. A manually saved memory with no content left after filtering is rejected. Write-only capture keys receive identifiers and lifecycle status without saved prompts or event content.
 3. **Sessions are unique per platform.** The same external session id exists once per project and platform. A repeated start returns the existing row.
 4. **Search** uses Postgres full-text search with `websearch_to_tsquery('english', ...)`. It sorts by `ts_rank`, then by recency. Without a query, it sorts newest first.
 5. **Deletes cascade.** Deleting a project deletes its sessions, events, observations and jobs. Deleting an observation deletes its source links. Deleting a session only clears the link on its observations and events.

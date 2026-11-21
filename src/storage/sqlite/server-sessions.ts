@@ -60,7 +60,7 @@ export class ServerSessionsRepository {
       session.platformSource ?? 'claude',
       session.title ?? null,
       'active',
-      stringifyJson(redactJsonStrings(stripMemoryTagsFromJsonStrings(session.metadata))),
+      stringifyJson(redactJsonStrings(stripMemoryTagsFromJsonStrings(session.metadata, { redact: false }))),
       now,
       null,
       now

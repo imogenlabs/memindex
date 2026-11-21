@@ -561,7 +561,7 @@ Local worker: `projectId`, `kind` (`observation`, `summary`, `prompt` or `manual
 
 - **Behavior:**
   1. The route checks the project limit.
-  2. Postgres server: it resolves the session link, then stores the observation. It makes no job.
+  2. Postgres server: it resolves the session link, removes private sections and applies the configured secret filtering rules to content and nested metadata, then stores the observation. It makes no job.
   3. If `generationKey` already exists, it returns the existing row with status 200 and `existing: true`. A key that lacks the read scope gets only `id` and `projectId` of that row.
   4. It writes the audit action `memory.write`.
 - **Output:** 201 with `{"memory": <Observation>}`. Repeat: 200 with `{"memory": ..., "existing": true}`. The local worker returns `{"memory": <memory item>}`.
@@ -570,6 +570,7 @@ Local worker: `projectId`, `kind` (`observation`, `summary`, `prompt` or `manual
 | Condition | Result |
 |-----------|--------|
 | Body fails the schema. | 400. `ValidationError`. |
+| Postgres server: content is blank after privacy filtering. | 400. `ValidationError`. No memory is stored. |
 | Local worker: no searchable text. | 400. `ValidationError`, `memory_items requires at least one searchable text field ...`. |
 | Standard errors. | See section 3.3. |
 

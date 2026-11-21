@@ -24,7 +24,7 @@ export function sanitizeMemoryItemContent<T extends Partial<CreateMemoryItem>>(i
   for (const key of ['title', 'subtitle', 'text', 'narrative', 'facts', 'concepts',
     'filesRead', 'filesModified', 'metadata'] as const) {
     if (!Object.prototype.hasOwnProperty.call(input, key)) continue;
-    const value = redactJsonStrings(stripMemoryTagsFromJsonStrings(input[key]));
+    const value = redactJsonStrings(stripMemoryTagsFromJsonStrings(input[key], { redact: false }));
     // Nullable titles cannot hold an empty string in the public schema.
     Object.assign(sanitized, { [key]: (key === 'title' || key === 'subtitle') && value === '' ? null : value });
   }
