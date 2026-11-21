@@ -189,7 +189,8 @@ describe('AgentFormatter', () => {
       const result = renderAgentContextEconomics(economics, config);
       const joined = result.join('\n');
 
-      expect(joined).toContain('4,500t saved');
+      expect(joined).toContain('4,500t estimated savings');
+      expect(joined).toContain('Estimated savings assume that reading each note replaces repeating the work recorded for it.');
     });
 
     it('should show savings percent when config has showSavingsPercent', () => {
@@ -199,7 +200,7 @@ describe('AgentFormatter', () => {
       const result = renderAgentContextEconomics(economics, config);
       const joined = result.join('\n');
 
-      expect(joined).toContain('85% savings');
+      expect(joined).toContain('85% estimated savings');
     });
 
     it('should show both savings amount and percent when both are enabled', () => {
@@ -209,8 +210,9 @@ describe('AgentFormatter', () => {
       const result = renderAgentContextEconomics(economics, config);
       const joined = result.join('\n');
 
-      expect(joined).toContain('4,500t saved');
-      expect(joined).toContain('90% savings');
+      expect(joined).toContain('4,500t estimated savings');
+      expect(joined).toContain('Estimated savings assume that reading each note replaces repeating the work recorded for it.');
+      expect(joined).toContain('90% estimated savings');
     });
 
     it('should not show savings when discovery tokens is 0', () => {
