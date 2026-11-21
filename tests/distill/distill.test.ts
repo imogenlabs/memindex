@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { removeTree } from '../../src/shared/safe-remove.js';
@@ -132,6 +132,19 @@ describe('writing', () => {
     expect(applyProposals(root, [skill], ['CLAUDE.md']).skillsSkipped).toEqual(['.claude/skills/cut-a-release/SKILL.md']);
     expect(readFileSync(file, 'utf8')).toBe('mine');
   });
+  it('refuses a skills folder linked outside the repository before writing any rules', () => {
+    const repo = join(root, 'repo');
+    const outside = join(root, 'repo-other');
+    mkdirSync(join(repo, '.claude'), { recursive: true });
+    mkdirSync(outside);
+    symlinkSync(outside, join(repo, '.claude/skills'));
+    writeFileSync(join(repo, 'CLAUDE.md'), '# Mine\n');
+
+    expect(() => applyProposals(repo, [rule, skill], ['CLAUDE.md'])).toThrow('outside the repository');
+    expect(readFileSync(join(repo, 'CLAUDE.md'), 'utf8')).toBe('# Mine\n');
+    expect(existsSync(join(outside, 'cut-a-release'))).toBe(false);
+    expect(lstatSync(join(repo, '.claude/skills')).isSymbolicLink()).toBe(true);
+  });
 });
 
 describe('the command', () => {
@@ -166,6 +179,22 @@ describe('the command', () => {
   it('says nothing new on a second run', async () => {
     await run(['--apply', '--yes']);
     expect(await run([])).toContain('already written down');
+  });
+  it('keeps an AGENTS.md link to CLAUDE.md and tells the user which target was updated', async () => {
+    writeFileSync(join(root, 'CLAUDE.md'), '# Mine\n');
+    symlinkSync('CLAUDE.md', join(root, 'AGENTS.md'));
+
+    const out = await run(['--apply', '--yes']);
+
+    expect(lstatSync(join(root, 'AGENTS.md')).isSymbolicLink()).toBe(true);
+    expect(readlinkSync(join(root, 'AGENTS.md'))).toBe('CLAUDE.md');
+    const content = readFileSync(join(root, 'CLAUDE.md'), 'utf8');
+    expect(content.startsWith('# Mine\n')).toBe(true);
+    expect(content.match(/<!-- distill:note-1 -->/g)).toHaveLength(1);
+    expect(readFileSync(join(root, 'AGENTS.md'), 'utf8')).toBe(content);
+    expect(out).toContain('Kept AGENTS.md as a symbolic link; updated CLAUDE.md.');
+    expect(await run(['--apply', '--yes'])).toContain('already written down');
+    expect(readFileSync(join(root, 'CLAUDE.md'), 'utf8')).toBe(content);
   });
   it('reports the word fallback after hosted search fails', async () => {
     const hosted = serverSource({
