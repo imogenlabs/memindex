@@ -19,6 +19,7 @@ import type { DependencyStatus } from '../../shared/dependency-health.js';
 import { gatherNoteWriterFacts, isWritableDirectory, judgeNoteWriter, judgeWorkerDependencies } from './doctor-note-writer.js';
 import { checkCodexHookTrust } from '../../services/integrations/CodexHookTrust.js';
 import { codexHookTrustCheck } from './codex.js';
+import { findLegacyMemIndexAlias, type LegacyMemIndexAliasFile } from './uninstall.js';
 import { builtInSearchCheck, readMeaningSearchStatus, runningMeaningSearchCheck, type WorkerMeaningSearchStatus } from './doctor-search.js';
 
 type CheckStatus = 'ok' | 'warn' | 'fail';
@@ -280,6 +281,31 @@ async function probeChromaCensus(): Promise<CheckResult> {
 
 const MISSING_DEPENDENCIES_SHOWN = 5;
 
+export function legacyAliasCheck(aliasFiles: LegacyMemIndexAliasFile[]): CheckResult {
+  const name = 'Legacy shell alias';
+  if (aliasFiles.length === 0) {
+    return { name, status: 'ok', detail: 'none', required: false };
+  }
+  // install strips only single-line definitions: deleting the first line of a
+  // multiline one would break the shell rc, so those are removed by hand.
+  const strippable = aliasFiles.filter((file) => !file.spansMultipleLines).map((file) => file.filePath);
+  const byHand = aliasFiles.filter((file) => file.spansMultipleLines).map((file) => file.filePath);
+  const fixes = [
+    ...(strippable.length > 0
+      ? [`run \`npx memindex install\` to remove it from ${strippable.join(', ')}`]
+      : []),
+    ...(byHand.length > 0
+      ? [`remove it by hand from ${byHand.join(', ')} (it spans multiple lines, so install leaves it alone)`]
+      : []),
+  ];
+  return {
+    name,
+    status: 'warn',
+    detail: `alias memindex= in ${aliasFiles.map((file) => file.filePath).join(', ')} shadows the launcher — ${fixes.join('; ')}, then open a new shell`,
+    required: false,
+  };
+}
+
 export function pluginRootCheck(resolution: PluginRootResolution | null): CheckResult {
   const name = 'Plugin installed';
   if (!resolution) {
@@ -361,6 +387,7 @@ export async function runDoctorCommand(): Promise<number> {
   const pluginRoot = resolvePluginRoot();
   const installed = pluginRoot !== null;
   checks.push(pluginRootCheck(pluginRoot));
+  checks.push(legacyAliasCheck(findLegacyMemIndexAlias()));
 
   if (pluginRoot) checks.push(await treeSitterCliCheck(pluginRoot.root));
 

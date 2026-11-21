@@ -1,0 +1,1 @@
+Installation and updates remove old shell aliases that shadow the launcher; doctor identifies aliases that need attention, and worker status warns when it runs from another installation. Multiline shell definitions are left intact for manual removal.

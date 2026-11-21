@@ -170,6 +170,7 @@ import { detectInstalledIDEs } from './ide-detection.js';
 import { initialIDESelection } from './ide-detection.js';
 import { canonicalIntegrationId } from '../../shared/integration-id.js';
 import { checkWindowsGitBash } from '../utils/windows-git-bash-preflight.js';
+import { stripLegacyMemIndexAlias } from './uninstall.js';
 import { removeTree } from '../../shared/safe-remove.js';
 
 function registerMarketplace(): void {
@@ -1749,6 +1750,9 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
       }
     }
   }
+
+  // Shell aliases shadow the installed launcher. Cancelled reinstalls leave them alone.
+  stripLegacyMemIndexAlias();
 
   let selectedIDEs: string[];
   if (options.ide) {

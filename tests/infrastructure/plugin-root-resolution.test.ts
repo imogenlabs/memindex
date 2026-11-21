@@ -1,9 +1,9 @@
 import { removeTree } from '../../src/shared/safe-remove.js';
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'fs';
+import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { resolvePluginRoot, type WorkerScriptSearchRoots } from '../../src/shared/worker-utils.js';
+import { isWorkerScriptOutsideRoot, resolvePluginRoot, type WorkerScriptSearchRoots } from '../../src/shared/worker-utils.js';
 import { findMissingPluginDependencies } from '../../src/shared/plugin-dependency-closure.js';
 import { marketplaceManifestCheck, pluginRootCheck } from '../../src/npx-cli/commands/doctor.js';
 
@@ -269,5 +269,50 @@ describe('doctor plugin rows', () => {
     } finally {
       removeTree(dir, tmpdir());
     }
+  });
+});
+
+describe('isWorkerScriptOutsideRoot', () => {
+  let base: string;
+
+  beforeEach(() => {
+    base = mkdtempSync(join(tmpdir(), 'worker-outside-root-'));
+  });
+
+  afterEach(() => {
+    removeTree(base, tmpdir());
+  });
+
+  function scriptAt(root: string): string {
+    mkdirSync(join(root, 'scripts'), { recursive: true });
+    const script = join(root, 'scripts', 'worker-service.cjs');
+    writeFileSync(script, '// fake worker\n');
+    return script;
+  }
+
+  it('is false when the worker runs from the resolved root', () => {
+    const root = join(base, 'cache', 'plugin');
+    expect(isWorkerScriptOutsideRoot(scriptAt(root), root)).toBe(false);
+  });
+
+  it('is true when the worker runs from a different root', () => {
+    const cacheRoot = join(base, 'cache', 'plugin');
+    const marketplaceRoot = join(base, 'marketplaces', 'memindex', 'plugin');
+    scriptAt(cacheRoot);
+    expect(isWorkerScriptOutsideRoot(scriptAt(marketplaceRoot), cacheRoot)).toBe(true);
+  });
+
+  it('is false for an empty worker path (the server runtime reports one)', () => {
+    const root = join(base, 'cache', 'plugin');
+    scriptAt(root);
+    expect(isWorkerScriptOutsideRoot('', root)).toBe(false);
+  });
+
+  it('is false when the resolved root reaches the worker root through a symlink', () => {
+    const realRoot = join(base, 'real', 'plugin');
+    const script = scriptAt(realRoot);
+    const link = join(base, 'link');
+    symlinkSync(join(base, 'real'), link, 'dir');
+    expect(isWorkerScriptOutsideRoot(script, join(link, 'plugin'))).toBe(false);
   });
 });

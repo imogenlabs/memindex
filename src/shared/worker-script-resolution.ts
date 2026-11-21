@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { findMissingPluginDependencies } from './plugin-dependency-closure.js';
@@ -124,6 +124,20 @@ export function resolveWorkerScript(
 
 export function pluginRootOfWorkerScript(scriptPath: string): string {
   return path.dirname(path.dirname(scriptPath));
+}
+
+function comparablePath(value: string): string {
+  try {
+    return realpathSync(value);
+  } catch {
+    return path.resolve(value);
+  }
+}
+
+/** Compare real roots so a symlinked install does not warn about itself. */
+export function isWorkerScriptOutsideRoot(scriptPath: string, resolvedRoot: string): boolean {
+  if (!scriptPath) return false;
+  return comparablePath(pluginRootOfWorkerScript(scriptPath)) !== comparablePath(resolvedRoot);
 }
 
 function hasCompleteDependencyClosure(candidate: WorkerScriptCandidate, includeOptional = false): boolean {

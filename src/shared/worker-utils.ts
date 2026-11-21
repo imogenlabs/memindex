@@ -44,6 +44,7 @@ export {
   cacheWorkerScriptCandidates,
   compareVersionsDescending,
   pluginRootOfWorkerScript,
+  isWorkerScriptOutsideRoot,
   resolvePluginRoot,
   resolveWorkerScript,
   resolveWorkerScriptPath,
