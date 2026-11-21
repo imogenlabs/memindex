@@ -40,6 +40,7 @@ export interface ActiveSession {
   observerThinkingStripped?: boolean;
   consecutiveRateLimitResumes?: number;
   paidSendBudget?: PaidSendBudget;
+  persistSummaryPaidSend?: (clientAttemptId: string, sent: boolean) => void;
   stallResumeTimer?: ReturnType<typeof setTimeout>;
   scheduledResumeTimer?: ReturnType<typeof setTimeout>;
   forceInit?: boolean;
@@ -80,6 +81,7 @@ export interface ActiveSession {
 }
 
 export interface PendingMessage {
+  summaryJobKey?: string;
   type: 'observation' | 'summarize';
   tool_name?: string;
   tool_input?: any;

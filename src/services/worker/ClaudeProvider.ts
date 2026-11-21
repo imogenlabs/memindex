@@ -939,6 +939,7 @@ export class ClaudeProvider {
         session.lastPromptSentAt = Date.now();
         session.lastGeneratorSource = 'summarize';
         answeredBeforeSend = pacer.mark();
+        paidSendBudgetForClaimedBatch(session)?.reservePaidSend();
         yield {
           type: 'user',
           message: {

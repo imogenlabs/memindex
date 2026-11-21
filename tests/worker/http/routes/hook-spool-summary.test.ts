@@ -260,21 +260,17 @@ describe('PreCompact capture completion', () => {
     expect(await response).toEqual({ status: 'settled' });
   });
 
-  it('does not mistake an unconfirmed handoff lost during restart for storage', async () => {
+  it('replays an unconfirmed handoff after restart and confirms only after storage', async () => {
     const captureKey = basename(spool.enqueue('summarize', summary), '.json');
     await drainer.requestDrain();
     buffer.dispose(sessionDbId);
     drainer = new HookSpoolDrainer(spool);
-    let now = Date.now();
-    const clock = spyOn(Date, 'now').mockImplementation(() => now);
-    try {
-      const response = waitForCapture(captureKey);
-      await drainer.requestDrain();
-      now += 90_000;
-      expect(await response).toEqual({ status: 'timeout' });
-      expect(buffer.getPendingCount(sessionDbId)).toBe(0);
-    } finally {
-      clock.mockRestore();
-    }
+    const response = waitForCapture(captureKey);
+    await drainer.requestDrain();
+    expect(store.isHookSpoolEntryConsumed(`confirmed:${captureKey}`)).toBe(false);
+    expect(buffer.getPendingCount(sessionDbId)).toBe(1);
+    confirmSummary();
+    expect(await response).toEqual({ status: 'settled' });
+    expect(buffer.getPendingCount(sessionDbId)).toBe(0);
   });
 });

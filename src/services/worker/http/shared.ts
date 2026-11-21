@@ -344,6 +344,7 @@ export type SessionIngestOutcome =
   | { status: 'unknown_session' };
 
 export interface SummarizePayload {
+  summaryJobKey?: string;
   contentSessionId: string;
   platformSource: string;
   lastAssistantMessage?: string;
@@ -416,7 +417,7 @@ export async function ingestSummarize(
   const cleanedLastAssistantMessage = payload.lastAssistantMessage
     ? stripMemoryTags(String(payload.lastAssistantMessage))
     : payload.lastAssistantMessage;
-  const messageId = sessionManager.queueSummarize(sessionDbId, cleanedLastAssistantMessage, promptNumber, payload.enqueuedAtEpochMs);
+  const messageId = sessionManager.queueSummarize(sessionDbId, cleanedLastAssistantMessage, promptNumber, payload.enqueuedAtEpochMs, payload.summaryJobKey);
   handoff.markHandedOff?.(messageId);
 
   await ensureGeneratorRunning?.(sessionDbId, 'summarize');

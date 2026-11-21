@@ -158,13 +158,17 @@ Hooks that record data write one file to the spool. The worker reads the files l
 | Order | The field `enqueuedAtEpochMs` keeps the order. |
 | Writes | Each write is atomic. A repeated delivery overwrites the same file. |
 | Drain triggers | Worker start, `POST /api/spool/nudge`, a file-system watch, and a periodic sweep. |
-| Exactly-once record | The table `hook_spool_consumed`. The worker marks an entry before it starts the work. |
+| Handoff record | The table `hook_spool_consumed`. For summaries, the worker saves a job in `summary_jobs` before marking the spool entry handed off. |
 | Retry window | 7 days. After that, the file moves to `expired/`. |
 | Unknown session | A `session_end` for an unknown session expires after a 5-minute grace period. |
 | Corrupt files | Move to `corrupt/`. |
 | Hold-back | `summarize` and `session_end` wait behind a retained `observation` of the same session. |
 
-The nudge route `POST /api/spool/nudge` has a 250 ms client timeout. Without `waitForSummary`, it answers `202` with `{"status":"draining"}`. With `waitForSummary`, a `contentSessionId` and a `captureKey` that matches `^summarize-[a-f0-9]{64}$`, it drains in a loop until the entry is consumed. It then answers `{"status":"settled"}` or `{"status":"timeout"}`. The wait ends at 85,000 ms (the 90,000 ms pre-compact limit minus 5,000 ms).
+Accepted summaries survive a worker restart. The worker reloads unfinished jobs at startup and during spool sweeps. Jobs keep the original capture identity, prompt and enqueue time. Saving a generated summary and completing its job happen in the same database transaction, so replay does not store it twice. Replay respects current capture settings, excluded checkouts and prompt privacy.
+
+Before sending a summary to a provider, the worker saves the attempt identity. If it restarts with a send whose result is unknown, it restores that job as parked rather than risking another charge. The existing resend action can explicitly authorize a new attempt.
+
+The nudge route `POST /api/spool/nudge` has a 250 ms client timeout. Without `waitForSummary`, it answers `202` with `{"status":"draining"}`. With `waitForSummary`, a `contentSessionId` and a `captureKey` that matches `^summarize-[a-f0-9]{64}$`, it drains in a loop until the captured summary is stored or explicitly skipped. A handoff alone does not confirm completion. It then answers `{"status":"settled"}` or `{"status":"timeout"}`. The wait ends at 85,000 ms (the 90,000 ms pre-compact limit minus 5,000 ms).
 
 ### 4.7 Timeouts
 

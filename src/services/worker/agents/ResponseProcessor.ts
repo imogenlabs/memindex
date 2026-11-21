@@ -744,8 +744,10 @@ export async function processAgentResponse(
   }));
 
   let result: ReturnType<typeof sessionStore.storeObservations>;
+  const summaryJobKeys = claimedMessages.flatMap(message => message.summaryJobKey ? [message.summaryJobKey] : []);
+  const branch = await branchOfSession(sessionStore, session.sessionDbId, originalTimestamp ?? Date.now());
   try {
-    result = sessionStore.storeObservations(
+    const write = () => sessionStore.storeObservations(
       registeredMemorySessionId,
       context.project,
       labeledObservations,
@@ -754,11 +756,14 @@ export async function processAgentResponse(
       discoveryTokens,
       originalTimestamp ?? undefined,
       modelId,
-      { branch: await branchOfSession(sessionStore, session.sessionDbId, originalTimestamp ?? Date.now()),
+      { branch,
         committedToolUses: claimedToolUseIds.length ? { platformSource: session.platformSource,
           contentSessionId: session.contentSessionId, toolUseIds: claimedToolUseIds } : undefined,
       }
     );
+    result = summaryJobKeys.length
+      ? sessionManager.getSummaryJobStore()!.storeResult(summaryJobKeys, write, summary?.skipped === true)
+      : write();
   } finally {
     session.pendingAgentId = null;
     session.pendingAgentType = null;

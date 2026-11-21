@@ -27,7 +27,8 @@ async function ingestHookSpoolEntry(entry: HookSpoolEntry, markHandedOff: () => 
       const store = context.dbManager.getSessionStore();
       const completionKey = `confirmed:summarize-${hookSpoolKeyFor('summarize', entry.payload)}`;
       const recordConfirmation = () => store.markHookSpoolEntryConsumed(completionKey, Date.now());
-      const outcome = await ingestSummarize({ ...entry.payload, enqueuedAtEpochMs: entry.enqueuedAtEpochMs }, context, {
+      const outcome = await ingestSummarize({ ...entry.payload, enqueuedAtEpochMs: entry.enqueuedAtEpochMs,
+        summaryJobKey: `summarize-${hookSpoolKeyFor('summarize', entry.payload)}` }, context, {
         markHandedOff: (messageId) => {
           markHandedOff();
           if (!entry.payload.turnId || messageId === undefined) return;
@@ -65,6 +66,10 @@ export function hookSpoolConsumedMarkers(store: SessionStore): HookSpoolConsumed
 }
 
 export async function drainHookSpool(spool: HookSpool = new HookSpool()): Promise<HookSpoolDrainResult> {
+  const context = requireIngestContext();
+  for (const sessionDbId of context.sessionManager.replaySummaryJobs()) {
+    await context.ensureGeneratorRunning?.(sessionDbId, 'summary-replay');
+  }
   const result = await spool.drain(ingestHookSpoolEntry, hookSpoolConsumedMarkers(requireIngestContext().dbManager.getSessionStore()));
   if (result.drained > 0 || result.quarantined > 0 || result.expired > 0) {
     logger.info('HOOK', 'Drained hook spool', { ...result });

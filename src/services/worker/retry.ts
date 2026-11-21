@@ -155,6 +155,7 @@ export async function withRetry<T>(
     options.abortSignal?.addEventListener('abort', onExternalAbort, { once: true });
 
     try {
+      budget?.reservePaidSend();
       const result = await fn(attemptController.signal);
       budget?.recordPaidSend();
       return result;
@@ -182,7 +183,7 @@ export async function withRetry<T>(
       const outcome = paidSendOutcomeOf(err);
       if (outcome !== 'refused_before_work' && outcome !== 'rejected') {
         budget?.recordPaidSend();
-      }
+      } else budget?.releaseUnspentReservation();
 
       if (options.abortSignal?.aborted && !isClassified(err)) {
         throw new Error('Aborted', { cause: err });

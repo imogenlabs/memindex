@@ -42,11 +42,11 @@ interface HookTiming {
   spooledToolUseIds: string[];
 }
 
-async function timeObservationHookInChild(workerPort: number): Promise<HookTiming> {
+async function timeObservationHookInChild(workerPort: number, kind: 'observation' | 'summarize' = 'observation'): Promise<HookTiming> {
   const dataDir = mkdtempSync(join(tmpdir(), 'memindex-hook-spool-timing-'));
   tempDataDirs.push(dataDir);
   const source = `
-    const { observationHandler } = await import(${JSON.stringify(moduleUrl('src/cli/handlers/observation.ts'))});
+    const { ${kind}Handler: observationHandler } = await import(${JSON.stringify(moduleUrl(`src/cli/handlers/${kind}.ts`))});
     const { settleHookSpoolNudges } = await import(${JSON.stringify(moduleUrl('src/cli/spool-hook-event.ts'))});
     const { HookSpool } = await import(${JSON.stringify(moduleUrl('src/shared/hook-spool.ts'))});
     // The first call pays one-time startup work that a busy runner stretches past the
@@ -60,6 +60,8 @@ async function timeObservationHookInChild(workerPort: number): Promise<HookTimin
       toolInput: { command: 'pwd' },
       toolResponse: { stdout: '' },
       toolUseId: 'toolu_timing_warmup',
+      turnId: 'toolu_timing_warmup',
+      lastAssistantMessage: 'Warm up',
     });
     await settleHookSpoolNudges();
     const startedAt = performance.now();
@@ -71,14 +73,16 @@ async function timeObservationHookInChild(workerPort: number): Promise<HookTimin
       toolInput: { command: 'ls' },
       toolResponse: { stdout: '' },
       toolUseId: 'toolu_timing_1',
+      turnId: 'toolu_timing_1',
+      lastAssistantMessage: 'Finished task',
     });
     const handlerMs = performance.now() - startedAt;
     await settleHookSpoolNudges();
     const throughNudgeSettleMs = performance.now() - startedAt;
     if (result.continue !== true) throw new Error('handler did not continue: ' + JSON.stringify(result));
     const spooledToolUseIds = new HookSpool().entries()
-      .filter(entry => entry.kind === 'observation')
-      .map(entry => entry.payload.toolUseId)
+      .filter(entry => entry.kind === ${JSON.stringify(kind)})
+      .map(entry => entry.payload.toolUseId ?? entry.payload.turnId)
       .filter(id => id !== 'toolu_timing_warmup');
     console.log(JSON.stringify({ handlerMs, throughNudgeSettleMs, spooledToolUseIds }));
   `;
@@ -136,4 +140,15 @@ describe('observation hook wall time with the worker unavailable', () => {
     expect(wedged.throughNudgeSettleMs).toBeGreaterThanOrEqual(SPOOL_NUDGE_TIMEOUT_MS - 50);
     expect(wedged.throughNudgeSettleMs).toBeLessThan(SPOOL_NUDGE_TIMEOUT_MS + HOOK_SETTLE_SLACK_MS);
   });
+});
+
+describe('summary hook wall time with the worker unavailable', () => {
+  for (const state of ['refused', 'wedged']) {
+    it(`spools and returns in < ${HOOK_WALL_TIME_BUDGET_MS}ms when ${state}`, async () => {
+      const timing = await timeObservationHookInChild(state === 'refused' ? await closedPort() : await blackHolePort(), 'summarize');
+      expect(timing.handlerMs).toBeLessThan(HOOK_WALL_TIME_BUDGET_MS);
+      expect(timing.spooledToolUseIds).toEqual(['toolu_timing_1']);
+      expect(timing.throughNudgeSettleMs).toBeLessThan(SPOOL_NUDGE_TIMEOUT_MS + HOOK_SETTLE_SLACK_MS);
+    });
+  }
 });

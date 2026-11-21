@@ -1,5 +1,7 @@
 import { CAPTURE_DISABLED_ABORT_REASON } from './session/abort-reason.js';
-import { isObserverEnabled } from '../../shared/note-writer-switches.js';
+import { isObserverEnabled, isSummaryDisabled } from '../../shared/note-writer-switches.js';
+import { isProjectExcluded } from '../../utils/project-filter.js';
+import { PrivacyCheckValidator } from './validation/PrivacyCheckValidator.js';
 import { SettingsDefaultsManager } from '../../shared/SettingsDefaultsManager.js';
 import { USER_SETTINGS_PATH } from '../../shared/paths.js';
 import { DatabaseManager } from './DatabaseManager.js';
@@ -15,6 +17,8 @@ import { MAX_LLM_TIMEOUT_MS, resolveLlmTimeoutMs } from './retry.js';
 import { isSimpleTierMessage } from './session/tier-routing.js';
 import { PROVIDER_SWITCH_BOUNDARY_ABORT_REASON } from './session/abort-reason.js';
 import type { ToolUseDisposition } from '../sqlite/tool-uses.js';
+import { SummaryJobStore } from './SummaryJobStore.js';
+import { createHash } from 'crypto';
 
 // A sign-in pause is retried on this schedule even when the credential change cannot be seen.
 export const AUTH_PAUSE_RECHECK_MS = 30 * 60_000;
@@ -56,7 +60,8 @@ export class SessionManager {
   private dbManager: DatabaseManager;
   private sessions: Map<number, ActiveSession> = new Map();
   private onPendingMutate?: () => void;
-  private readonly buffer = new SessionMessageBuffer(() => this.onPendingMutate?.());
+  private summaryJobStore?: SummaryJobStore;
+  private readonly buffer = new SessionMessageBuffer(() => this.onPendingMutate?.(), () => this.getSummaryJobStore());
   private generatorStarter: ((sessionDbId: number, source: string) => void | Promise<void>) | null = null;
   private transportResumes = new Map<number, TransportResumeState>();
   private transportResumeReady: ReadyTransportResume[] = [];
@@ -74,6 +79,43 @@ export class SessionManager {
 
   setOnPendingMutate(cb: () => void): void {
     this.onPendingMutate = cb;
+  }
+
+  getSummaryJobStore(): SummaryJobStore | undefined {
+    if (!this.summaryJobStore) {
+      const db = this.dbManager?.getSessionStore?.()?.db;
+      if (db) this.summaryJobStore = new SummaryJobStore(db);
+    }
+    return this.summaryJobStore;
+  }
+
+  replaySummaryJobs(): number[] {
+    const restored = new Set<number>();
+    const jobs = this.getSummaryJobStore();
+    if (!jobs) return [];
+    const store = this.dbManager.getSessionStore();
+    const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
+    for (const job of jobs.unfinished()) {
+      const messages = this.buffer.getMessagesByIds(job.session_db_id);
+      if (messages.some(message => message.summaryJobKey === job.job_key)) continue;
+      const row = this.dbManager.getSessionById(job.session_db_id);
+      const message: PendingMessage = JSON.parse(job.message);
+      const cwd = row ? store.getSessionCwd(job.session_db_id) : '';
+      if (!row || store.isSessionDeleted(row.content_session_id, row.platform_source)
+        || !isObserverEnabled(settings) || isSummaryDisabled(settings)
+        || (cwd && isProjectExcluded(cwd, settings.MEMINDEX_EXCLUDED_PROJECTS))
+        || !PrivacyCheckValidator.checkUserPromptPrivacy(store, row.content_session_id,
+          message.prompt_number ?? 0, 'summarize', job.session_db_id).allow) {
+        jobs.complete(job.job_key, 'discarded');
+        continue;
+      }
+      this.initializeSession(job.session_db_id);
+      const messageId = this.buffer.enqueue(job.session_db_id, message, job.enqueued_at);
+      if (job.state === 'sent' || job.state === 'parked') {
+        this.buffer.park(job.session_db_id, [messageId], job.client_attempt_id ?? job.job_key);
+      } else restored.add(job.session_db_id);
+    }
+    return [...restored];
   }
 
   setGeneratorStarter(starter: (sessionDbId: number, source: string) => void | Promise<void>): void {
@@ -389,6 +431,14 @@ export class SessionManager {
       cumulativeOutputTokens: 0,
       earliestPendingTimestamp: null,
       claimedMessageIds: [],
+      persistSummaryPaidSend: (clientAttemptId, sent) => {
+        const keys = this.buffer.getMessagesByIds(sessionDbId, session!.claimedMessageIds)
+          .flatMap(message => message.summaryJobKey ? [message.summaryJobKey] : []);
+        if (keys.length) {
+          if (sent) this.getSummaryJobStore()?.sent(keys, clientAttemptId);
+          else this.getSummaryJobStore()?.releaseUnspentSend(keys, clientAttemptId);
+        }
+      },
       conversationHistory: [],
       currentProvider: null,
       consecutiveRestarts: 0,
@@ -468,6 +518,7 @@ export class SessionManager {
     lastAssistantMessage?: string,
     promptNumber?: number,
     enqueuedAtEpochMs?: number,
+    summaryJobKey?: string,
   ): number {
     let session = this.sessions.get(sessionDbId);
     if (!session) {
@@ -481,6 +532,8 @@ export class SessionManager {
 
     const message: PendingMessage = {
       type: 'summarize',
+      summaryJobKey: summaryJobKey ?? `direct-summary-${createHash('sha256')
+        .update(JSON.stringify([sessionDbId, selectedPromptNumber, lastAssistantMessage ?? ''])).digest('hex')}`,
       prompt_number: selectedPromptNumber,
       last_assistant_message: lastAssistantMessage,
       user_prompt: userPrompt

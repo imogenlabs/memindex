@@ -221,6 +221,7 @@ describe('Endless Mode end to end: compact → render → pointer', () => {
       dbManager: { getSessionStore: () => store } as any,
       sessionManager: {
         getSession: () => undefined,
+        replaySummaryJobs: () => [],
         getMessageBuffer: () => { barrierReached.resolve(); return buffer; },
         queueSummarize: (id: number, text: string) => {
           expect(text).toBe('Preview works; continue with the import transaction.');
