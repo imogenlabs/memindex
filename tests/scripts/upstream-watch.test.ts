@@ -45,6 +45,17 @@ function report(f: ReturnType<typeof fixture>) {
 afterEach(() => { for (const root of roots.splice(0)) removeTree(root, tmpdir()); });
 
 describe('upstream watch scan', () => {
+  it('writes the report and refuses excessive delivery in report-only mode', () => {
+    const f = fixture();
+    for (let i = 0; i < 16; i++) commit(f.upstream, 'src/server/auth.ts', `guard ${i}\n`, 'fix(auth): reject invalid credentials');
+    const result = run(f);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toMatch(/would open 16 issues.*limit is 15.*before opening any/);
+    expect(report(f).rows).toHaveLength(16);
+    expect(readFileSync(join(f.out, 'report.md'), 'utf8')).toContain('16 changes');
+    expect(existsSync(join(f.out, 'next-state.json'))).toBe(false);
+  });
+
   it('treats the baseline ancestry and individual dispositions as handled despite different source', () => {
     const f = fixture();
     const baseline = commit(f.upstream, 'src/server/auth.ts', 'baseline\n', 'fix: earlier input guard');
@@ -237,7 +248,7 @@ describe('upstream watch scan', () => {
 });
 
 describe('upstream watch delivery', () => {
-  it('initializes a new checkpoint from the ledger baseline', async () => {
+  it('reads the first-run ledger baseline without creating an issue before preflight', async () => {
     const f = fixture();
     const issues: any[] = [];
     const request = async (method: string, route: string, body?: any) => {
@@ -247,14 +258,21 @@ describe('upstream watch delivery', () => {
     };
     const { loadState } = require('../../scripts/upstream-watch.cjs');
     expect((await loadState({ out: f.out, request, handled: f.handled })).lastChecked).toBe(f.from);
-    expect(issues).toHaveLength(1);
-    expect(issues[0].body).toContain(f.from);
+    expect(issues).toHaveLength(0);
+    commit(f.upstream, 'src/server/auth.ts', 'guard\n', 'fix: validate input');
+    expect(run(f).status).toBe(0);
+    const { publish } = require('../../scripts/upstream-watch.cjs');
+    await publish({ out: f.out, request });
+    expect(issues.map(issue => issue.title)).toEqual([expect.stringContaining('Upstream digest:'), 'Upstream watch checkpoint']);
+    expect(issues[1].body).toContain(report(f).to);
   });
 
-  it('delivers once, excludes features, opens High security issues, and checkpoints only after delivery', async () => {
+  it('delivers High security separately and every remaining row in one digest before checkpointing', async () => {
     const f = fixture();
     commit(f.upstream, 'src/server/auth.ts', 'const safe = true;\n', 'fix(security): prevent key leakage');
     commit(f.upstream, 'src/server/new.ts', 'feature\n', 'feat(server): add example');
+    commit(f.upstream, 'src/worker/fix.ts', 'worker\n', 'fix: retain worker inputs');
+    commit(f.upstream, 'docs/example.md', 'notes\n', 'docs: maintain examples');
     expect(run(f).status).toBe(2);
     const { publish } = require('../../scripts/upstream-watch.cjs');
     const issues: any[] = [{ number: 1, body: `<!-- upstream-watch-state -->\n\n\`\`\`json\n${JSON.stringify({ lastChecked: f.from })}\n\`\`\``, labels: [] }];
@@ -270,8 +288,12 @@ describe('upstream watch delivery', () => {
     await publish({ out: f.out, request, notify: 'owner' });
     expect(issues.filter(issue => issue.title?.startsWith('High:'))).toHaveLength(1);
     expect(issues.find(issue => issue.title?.startsWith('High:')).body).toContain('@owner');
-    expect(issues.filter(issue => issue.title?.startsWith('Upstream fixes:'))).toHaveLength(1);
-    expect(issues.find(issue => issue.title?.startsWith('Upstream fixes:')).body).not.toContain('add example');
+    const digests = issues.filter(issue => issue.title?.startsWith('Upstream digest:'));
+    expect(digests).toHaveLength(1);
+    expect(digests[0].body).toContain('add example');
+    expect(digests[0].body).toContain('retain worker inputs');
+    expect(digests[0].body).toContain('maintain examples');
+    expect(digests[0].body).not.toContain('prevent key leakage');
     expect(issues[0].body).toContain(report(f).to);
     const count = issues.length;
     await publish({ out: f.out, request, notify: 'owner' });
@@ -351,7 +373,7 @@ describe('upstream watch delivery', () => {
     } finally { server.stop(true); }
   });
 
-  it('delivers oversized security and area findings with complete-report references before checkpointing', async () => {
+  it('delivers oversized security and digest rows with complete-report references before checkpointing', async () => {
     const f = fixture();
     const rows = ['security', 'fix'].map((kind, index) => ({
       commit: String(index + 1).repeat(40), title: 'fix: bound input', kind, status: 'applies', reason: 'review required',
@@ -381,8 +403,8 @@ describe('upstream watch delivery', () => {
       expect(issue.body).toContain('https://github.com/owner/repo/actions/runs/123#artifacts');
       expect(issue.body).toContain('report.json');
     }
-    const areaBodies = issues.filter(issue => issue.title?.startsWith('Upstream fixes:')).map(issue => issue.body).join('\n');
-    for (const row of rows) expect(areaBodies).toContain(`<!-- upstream-fix:${row.commit} -->`);
+    const bodies = issues.slice(1).map(issue => issue.body).join('\n');
+    for (const row of rows) expect(bodies).toContain(`<!-- upstream-fix:${row.commit} -->`);
     expect(issues[0].body).toContain('a'.repeat(40));
     expect(JSON.parse(readFileSync(join(f.out, 'delivered.json'), 'utf8')).fixes).toBe(2);
     expect(readFileSync(join(f.out, 'report.json'), 'utf8')).toBe(complete);
@@ -391,7 +413,7 @@ describe('upstream watch delivery', () => {
     expect(issues).toHaveLength(count);
   });
 
-  it('pages the complete issue body including delivery markers below the service limit', async () => {
+  it('refuses an oversized single digest before writing anything instead of opening area parts', async () => {
     const f = fixture();
     const rows = Array.from({ length: 1200 }, (_, index) => ({
       commit: index.toString(16).padStart(40, '0'), title: 'x', kind: 'fix', status: 'applies', reason: 'x', paths: [], area: 'worker',
@@ -409,9 +431,39 @@ describe('upstream watch delivery', () => {
       Object.assign(issues[0], body); return issues[0];
     };
     const { publish } = require('../../scripts/upstream-watch.cjs');
-    await publish({ out: f.out, request });
-    expect(issues.length).toBeGreaterThan(2);
-    expect(issues.slice(1).reduce((count, issue) => count + (issue.body.match(/<!-- upstream-fix:/g) || []).length, 0)).toBe(1200);
-    expect(issues[0].body).toContain('a'.repeat(40));
+    const initial = issues[0].body;
+    await expect(publish({ out: f.out, request })).rejects.toThrow('single digest');
+    expect(issues).toHaveLength(1);
+    expect(issues[0].body).toBe(initial);
+    expect(report(f).rows).toHaveLength(1200);
   });
+
+  it.each([[14, true, false], [15, false, false], [15, true, true], [16, false, true]])(
+    'preflights the 15-issue limit before any mutation (%s security, digest %s)', async (high, digest, blocked) => {
+      const f = fixture();
+      const rows = Array.from({ length: high }, (_, index) => ({
+        commit: index.toString(16).padStart(40, '0'), title: 'fix(auth): guard input', kind: 'security',
+        status: 'applies', reason: 'review required', paths: [], area: 'server',
+      }));
+      if (digest) rows.push({ ...rows[0], commit: 'd'.repeat(40), title: 'docs: examples', kind: 'other', status: 'does not apply' });
+      mkdirSync(f.out);
+      writeFileSync(join(f.out, 'report.json'), JSON.stringify({ from: f.from, to: 'a'.repeat(40), target: 'b'.repeat(40), paths: [], rows }));
+      const initial = `<!-- upstream-watch-state -->\n\`\`\`json\n${JSON.stringify({ lastChecked: f.from })}\n\`\`\``;
+      const mutations: any[] = [];
+      const request = async (method: string, route: string, body?: any) => {
+        if (method === 'GET') return [{ number: 1, body: initial }];
+        mutations.push({ method, route, body });
+        return { number: mutations.length + 1, ...body };
+      };
+      const { publish } = require('../../scripts/upstream-watch.cjs');
+      if (blocked) {
+        await expect(publish({ out: f.out, request })).rejects.toThrow(/would open 16 issues.*limit is 15.*before opening any/);
+        expect(mutations).toHaveLength(0);
+        expect(JSON.parse(readFileSync(join(f.out, 'delivery-plan.json'), 'utf8')).blocked).toBe(true);
+      } else {
+        await publish({ out: f.out, request });
+        expect(mutations.filter(item => item.route === '/issues')).toHaveLength(15);
+        expect(mutations.at(-1).method).toBe('PATCH');
+      }
+    });
 });

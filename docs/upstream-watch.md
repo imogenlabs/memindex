@@ -2,7 +2,8 @@
 
 The upstream watch checks new fixes, security fixes, and performance changes
 against MemIndex and opens GitHub issues for changes that may still apply.
-Features appear in the report without opening issues.
+One digest table lists every other change, including informational feature,
+maintenance, already-present, and handled rows.
 
 The comparison includes the local worker and the server in this repository,
 including `src/server` and `src/storage/postgres`. The server no longer has a
@@ -26,15 +27,16 @@ history to confirm the first scheduled run completed.
 
 ## What the report means
 
-Each report lists the commit, title, kind, result, and changed paths. Fixes are
-grouped by area when published. Security fixes get their own issue with the
+Each report lists the commit, title, kind, result, and changed paths. Applicable
+security fixes get their own issue with the
 `security` and `priority: high` labels and a one-line alert.
-Oversized findings are shortened in both security and area issues. Every issue
+Every other row goes into one digest issue per run. Oversized individual
+findings are shortened in security issues and the digest. Every issue
 references the complete `report.md` and `report.json`; workflow deliveries link
 to the run's retained artifacts. The report files keep every changed path.
 
 Kinds use conventional commit prefixes. Explicit `feat:` commits stay
-report-only, even when they mention security. Security classification requires
+informational in the digest, even when they mention security. Security classification requires
 whole-word evidence in the title (including its type or scope), or an added
 security changelog entry. Ordinary code diffs and commit bodies are not evidence.
 Version bumps, changelog updates, docs, chores, CI, tests, and promotions never
@@ -62,9 +64,11 @@ The scan writes these files to the selected output directory:
 | `report.md` | The report as a Markdown table. |
 | `report.json` | The same findings in machine-readable form. |
 | `next-state.json` | The proposed checkpoint after delivery. |
+| `delivery-plan.json` | High security count, digest row count, issue count, and any preflight refusal. |
 
-The `state` command writes `state.json`, which `scan --state` uses as its
-baseline. Operational errors write `failure.md` when an output directory was
+The read-only `state` command writes `state.json`, which `scan --state` uses as
+its baseline. The publisher creates a missing checkpoint after preflight and
+delivery. Operational errors write `failure.md` when an output directory was
 provided. Successful publication writes `delivered.json` after saving the
 checkpoint. After publication, the workflow retains reports as artifacts for
 90 days, including `delivered.json` on success or `failure.md` on error. Artifact
@@ -101,8 +105,14 @@ at once.
 
 The API client spaces issue writes at least one second apart, following
 [GitHub's guidance](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api#pause-between-mutative-requests).
-An initial history scan can open many security issues and take several minutes
-to publish. An API rejection stops delivery and preserves the checkpoint.
+Both scan and publish preflight the complete delivery. More than 15 planned
+issues stops the run before opening any issues, retains the report, and fails
+with the planned count. Publication counts a missing checkpoint toward the
+limit too. A digest that cannot fit in one issue also fails before delivery;
+it is never split into area parts. These refusals do not open a failure issue.
+An API rejection stops delivery and preserves the checkpoint. Failure reporting
+also avoids opening an extra issue when the planned delivery already uses the
+15-issue budget.
 
 A security finding makes the scan exit with status `2` after writing its
 report. Daily runs still publish the finding and then fail visibly. A scan or

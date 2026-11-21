@@ -110,6 +110,13 @@ jobs:
         uses: actions/github-script@v8
         with:
           script: |
+            const fs = require('node:fs');
+            const planPath = `${process.env.WATCH_WORK}/report/delivery-plan.json`;
+            const plan = fs.existsSync(planPath) ? JSON.parse(fs.readFileSync(planPath, 'utf8')) : null;
+            if (plan?.blocked || plan?.issues >= 15) {
+              core.setFailed(plan.reason || 'Upstream watch failed; see the report artifacts. No extra failure issue was opened within the 15-issue budget.');
+              return;
+            }
             const marker = '<!-- upstream-watch-failure -->';
             const body = `${marker}\n\nUpstream watch failed. Inspect the failed step and report artifacts before retrying.\n\n${process.env.WATCH_RUN_URL}`;
             const issues = await github.paginate(github.rest.issues.listForRepo, { ...context.repo, state: 'open', per_page: 100 });

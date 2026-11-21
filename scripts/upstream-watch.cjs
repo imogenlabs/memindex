@@ -82,7 +82,7 @@ function table(rows) {
   ).join('\n') + '\n';
 }
 function markdown(report, rows = report.rows) {
-  return `# Upstream watch\n\nUpstream: ${report.from}..${report.to}\n\nMemIndex main: ${report.target}\n\nScope: ${report.paths.join(', ') || 'all paths, including server and Postgres'}\n\n${rows.length} changes. Static evidence only; uncertain fixes need review. Features are listed, never ticketed.\n\n${table(rows)}`;
+  return `# Upstream watch\n\nUpstream: ${report.from}..${report.to}\n\nMemIndex main: ${report.target}\n\nScope: ${report.paths.join(', ') || 'all paths, including server and Postgres'}\n\n${rows.length} changes. Static evidence only; uncertain fixes need review. Features, maintenance, and handled changes are informational digest rows.\n\n${table(rows)}`;
 }
 function scan(options) {
   const { upstream, target, out } = options;
@@ -141,8 +141,11 @@ function scan(options) {
       paths: changed.map(normalize), area: areaOf(changed.map(normalize)) };
   }).filter(Boolean);
   const report = { version: 1, baseline, handledThrough, from, to, target: targetSha, paths, rows };
+  const plan = deliveryPlan(report);
+  report.delivery = { highSecurity: plan.highSecurity, digestChanges: plan.digestChanges, issues: plan.issues.length };
   write(out, 'report.json', report);
   write(out, 'report.md', markdown(report));
+  preflight(out, plan);
   write(out, 'next-state.json', { lastChecked: to, target: targetSha });
   return report;
 }
@@ -199,64 +202,66 @@ async function labels(request) {
 }
 async function loadState({ out, request, handled }) {
   const ledger = handledLedger(handled);
-  await labels(request);
-  let issues = await listIssues(request);
-  if (!issues.some(issue => issue.body?.includes(STATE_MARKER))) {
-    const issue = await request('POST', '/issues', { title: 'Upstream watch checkpoint', body: stateBody({ lastChecked: ledger.baseline }), labels: ['upstream-watch'] });
-    issues.push(issue);
-  }
-  const { state } = checkpoint(issues);
+  const issues = await listIssues(request);
+  // Reading state must not create an issue before the scan's volume preflight.
+  const state = issues.some(issue => issue.body?.includes(STATE_MARKER))
+    ? checkpoint(issues).state : { lastChecked: ledger.baseline };
   write(out, 'state.json', state);
   return state;
+}
+function deliveryPlan(report, issues = [], notify = '', runUrl = '') {
+  const delivered = new Set(issues.flatMap(issue => [...(issue.body || '').matchAll(/<!-- upstream-(?:fix|security):([0-9a-f]{40,64}) -->/g)].map(match => match[1])));
+  const high = row => row.kind === 'security' && row.status === 'applies';
+  const pending = report.rows.filter(row => !delivered.has(row.commit));
+  const reference = runUrl
+    ? `Complete report: [report.md and report.json](${runUrl}#artifacts).`
+    : 'Complete report: report.md and report.json in the output directory and retained workflow artifacts.';
+  const issueMarkdown = rows => markdown(report, rows.map(row => Buffer.byteLength(markdown(report, [row])) <= 40000 ? row : {
+    ...row, title: row.title.slice(0, 2000), reason: row.reason.slice(0, 2000),
+    paths: ['Finding shortened for issue delivery; see the complete report.'],
+  })) + `\n${reference}\n`;
+  const plan = pending.filter(high).map(row => ({
+    title: `High: upstream security fix ${row.commit.slice(0, 12)}`,
+    body: `<!-- upstream-security:${row.commit} -->\n\n${notify ? '@' + notify + ' ' : ''}An upstream security fix needs review on MemIndex main.\n\n${issueMarkdown([row])}\n<!-- upstream-fix:${row.commit} -->`,
+    labels: ['upstream-watch', 'security', 'priority: high'],
+  }));
+  const digest = pending.filter(row => !high(row));
+  if (digest.length) plan.push({
+    title: `Upstream digest: ${report.to.slice(0, 12)} (${digest.length} changes)`,
+    body: `<!-- upstream-digest:${report.from}:${report.to} -->\n\n${issueMarkdown(digest)}\n${digest.map(row => `<!-- upstream-fix:${row.commit} -->`).join('\n')}`,
+    labels: ['upstream-watch'],
+  });
+  return { issues: plan, highSecurity: pending.filter(high).length, digestChanges: digest.length };
+}
+function preflight(out, plan, newCheckpoint = false) {
+  const count = plan.issues.length + Number(newCheckpoint);
+  const reason = count > 15
+    ? `Run would open ${count} issues; limit is 15. Stopped before opening any issues; report retained.`
+    : plan.issues.some(issue => Buffer.byteLength(issue.body) > 60000)
+      ? 'A security issue or the single digest exceeds the issue-body limit. Stopped before opening any issues; report retained.' : '';
+  write(out, 'delivery-plan.json', { highSecurity: plan.highSecurity, digestChanges: plan.digestChanges,
+    issues: count, blocked: !!reason, ...(reason ? { reason } : {}) });
+  if (reason) throw new Error(reason);
 }
 async function publish({ out, request, notify = '', runUrl = '' }) {
   const report = JSON.parse(fs.readFileSync(path.join(out, 'report.json'), 'utf8'));
   if (report.paths.length) throw new Error('Scoped replays cannot advance the daily checkpoint');
-  await labels(request);
   const issues = await listIssues(request);
-  const { issue, state } = checkpoint(issues);
-  if (state.lastChecked === report.to) return; // The successful retry is already delivered.
+  const { issue, state } = issues.some(issue => issue.body?.includes(STATE_MARKER))
+    ? checkpoint(issues) : { issue: null, state: { lastChecked: report.baseline || report.from } };
+  if (issue && state.lastChecked === report.to) return;
   if (state.lastChecked !== report.from && state.lastChecked !== report.baseline) throw new Error('Checkpoint changed; scan again before publishing');
   if (notify && !/^[a-z\d](?:[a-z\d-]{0,38})$/i.test(notify)) throw new Error('Notification recipient must be a GitHub login');
-  const ensure = async (marker, title, body, issueLabels) => {
-    if (issues.some(existing => existing.body?.includes(marker))) return;
-    const created = await request('POST', '/issues', { title, body: `${marker}\n\n${body}`, labels: issueLabels });
-    issues.push(created);
-  };
-  const applicable = report.rows.filter(row => row.status === 'applies' && ['security', 'fix', 'perf'].includes(row.kind));
-  const reference = runUrl
-    ? `Complete report: [report.md and report.json](${runUrl}#artifacts).`
-    : 'Complete report: report.md and report.json in the output directory and retained workflow artifacts.';
-  // Bound individual rows for both delivery routes; keep full evidence on disk.
-  const issueMarkdown = rows => markdown(report, rows.map(row => markdown(report, [row]).length <= 40000 ? row : {
-    ...row, title: row.title.slice(0, 2000), reason: row.reason.slice(0, 2000),
-    paths: ['Finding shortened for issue delivery; see the complete report.'],
-  })) + `\n${reference}\n`;
-  // Security gets its own issue before the area report, with one notification line.
-  for (const row of applicable.filter(row => row.kind === 'security')) {
-    await ensure(`<!-- upstream-security:${row.commit} -->`, `High: upstream security fix ${row.commit.slice(0, 12)}`,
-      `${notify ? '@' + notify + ' ' : ''}An upstream security fix needs review on MemIndex main.\n\n${issueMarkdown([row])}`,
-      ['upstream-watch', 'security', 'priority: high']);
-  }
-  const delivered = new Set(issues.flatMap(existing => [...(existing.body || '').matchAll(/<!-- upstream-fix:([0-9a-f]{40,64}) -->/g)].map(match => match[1])));
-  const reportBody = rows => `${issueMarkdown(rows)}\n${rows.map(row => `<!-- upstream-fix:${row.commit} -->`).join('\n')}`;
-  for (const area of [...new Set(applicable.map(row => row.area))]) {
-    const rows = applicable.filter(row => row.area === area && !delivered.has(row.commit));
-    if (!rows.length) continue;
-    // Bounded pages stay under GitHub's issue-body limit even on the initial audit.
-    let pages = [[]];
-    for (const row of rows) {
-      if (reportBody([...pages.at(-1), row]).length > 50000 && pages.at(-1).length) pages.push([]);
-      pages.at(-1).push(row);
-    }
-    for (let page = 0; page < pages.length; page++) {
-      await ensure(`<!-- upstream-report:${area}:${pages[page][0].commit} -->`,
-        `Upstream fixes: ${area} (${report.to.slice(0, 12)}, part ${page + 1})`, reportBody(pages[page]), ['upstream-watch']);
-    }
-  }
+  const plan = deliveryPlan(report, issues, notify, runUrl);
+  preflight(out, plan, !issue);
+  await labels(request);
+  for (const finding of plan.issues) await request('POST', '/issues', finding);
   // This is the transaction boundary: failures above leave the previous cursor intact.
-  await request('PATCH', `/issues/${issue.number}`, { body: stateBody({ lastChecked: report.to, target: report.target }) });
-  write(out, 'delivered.json', { lastChecked: report.to, fixes: applicable.length });
+  const body = stateBody({ lastChecked: report.to, target: report.target });
+  if (issue) await request('PATCH', `/issues/${issue.number}`, { body });
+  else await request('POST', '/issues', { title: 'Upstream watch checkpoint', body, labels: ['upstream-watch'] });
+  const fixes = report.rows.filter(row => row.status === 'applies' && ['security', 'fix', 'perf'].includes(row.kind)).length;
+  write(out, 'delivered.json', { lastChecked: report.to, fixes });
 }
 async function failure({ request, message, runUrl = '' }) {
   await labels(request);
@@ -279,7 +284,7 @@ async function main(argv) {
   try {
     if (command === 'scan') {
       // Remove only our own stale success files before any potentially failing operation.
-      if (out) for (const file of ['report.json', 'report.md', 'next-state.json', 'failure.md']) {
+      if (out) for (const file of ['report.json', 'report.md', 'next-state.json', 'failure.md', 'delivery-plan.json']) {
         try { fs.unlinkSync(path.join(out, file)); } catch (error) { if (error.code !== 'ENOENT') throw error; }
       }
       const report = scan(options);

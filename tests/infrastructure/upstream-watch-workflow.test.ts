@@ -9,6 +9,26 @@ import { removeTree } from '../../src/shared/safe-remove.js';
 const workflow = YAML.parse(readFileSync(join(import.meta.dir, '../../.github/workflows/upstream-watch.yml'), 'utf8'));
 
 describe('daily watch workflow', () => {
+  it.each([{ blocked: true, reason: 'would open 16 issues; limit is 15' }, { blocked: false, issues: 15 }])(
+    'keeps a refusal or exhausted budget red without opening a failure issue (%j)', async plan => {
+    const root = mkdtempSync(join(tmpdir(), 'memindex-watch-refusal-'));
+    try {
+      mkdirSync(join(root, 'report'));
+      writeFileSync(join(root, 'report/delivery-plan.json'), JSON.stringify(plan));
+      const step = workflow.jobs.watch.steps.find((step: any) => step.name === 'Report operational failure');
+      const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor;
+      const execute = new AsyncFunction('require', 'process', 'github', 'context', 'core', step.with.script);
+      const writes: unknown[] = [], errors: string[] = [];
+      await execute(require, { env: { WATCH_WORK: root } }, {
+        paginate: async () => [], rest: { issues: { listForRepo: {},
+          create: async (value: unknown) => writes.push(value), createComment: async (value: unknown) => writes.push(value),
+        } },
+      }, { repo: {} }, { setFailed: (message: string) => errors.push(message) });
+      expect(writes).toHaveLength(0);
+      expect(errors.join(' ')).toContain('15');
+    } finally { removeTree(root, tmpdir()); }
+  });
+
   it('schedules a serialized self-hosted job with issue access and retained failure reports', () => {
     expect(workflow.on.schedule).toEqual([{ cron: '43 11 * * *' }]);
     expect(workflow.on.workflow_dispatch.inputs.from.type).toBe('string');
