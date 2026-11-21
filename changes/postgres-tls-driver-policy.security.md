@@ -1,1 +1,0 @@
-Postgres TLS policy from the explicit setting, URL sslmode, or PGSSLMODE remains effective when the driver reparses URL certificate options. Certificate paths and other connection settings are preserved; plain URLs with no TLS settings keep TLS off.

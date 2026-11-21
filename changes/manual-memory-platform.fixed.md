@@ -1,1 +1,0 @@
-Keep manually saved memories in their supplied platform when no session is linked. Platform filtering now treats them consistently in keyword search, search by meaning, branch counts, and viewer feeds.

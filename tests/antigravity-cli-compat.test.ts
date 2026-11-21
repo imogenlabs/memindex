@@ -661,7 +661,7 @@ describe('AntigravityCliHooksInstaller - PreToolUse is removed from existing ins
       process.exit(await installAntigravityCliHooks());
     `], {
       encoding: 'utf8', timeout: 15000,
-      env: { ...process.env, HOME: home, PATH: '/usr/bin:/bin', CLAUDE_PLUGIN_ROOT: join(process.cwd(), 'plugin') },
+      env: { ...process.env, HOME: home, USERPROFILE: home, PATH: '/usr/bin:/bin', CLAUDE_PLUGIN_ROOT: join(process.cwd(), 'plugin') },
     });
     expect(result.status).toBe(0);
     const installed = JSON.parse(readFileSync(hooksPath, 'utf8'));

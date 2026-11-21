@@ -1,1 +1,0 @@
-Label token and dollar savings as estimates and explain the assumption that reading each note replaces repeating its recorded work. Clarify that the report does not measure reuse, avoided work or net spending reductions.

@@ -1,1 +1,0 @@
-Restoring a snapshot now recovers notes uploaded afterward, including those from the same device, before accepting new notes. Cloud sync keeps existing note ownership and prevents new notes from reusing published identities. If cloud access fails, startup pauses new writes and reports the problem; start MemIndex again after restoring access to resume recovery.
