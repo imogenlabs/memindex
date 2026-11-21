@@ -1,5 +1,5 @@
 
-import type { ObservationQueueHealth } from '../../server/queue/queue-health-types.js';
+import type { ObservationQueueHealth, ObservationQueueHealthLaneSnapshot } from '../../server/queue/queue-health-types.js';
 import express, { Request, Response, Application, RequestHandler } from 'express';
 import http from 'http';
 import * as fs from 'fs';
@@ -24,7 +24,7 @@ import { isPidAlive } from '../../supervisor/process-registry.js';
 import { ENV_PREFIXES, ENV_EXACT_MATCHES } from '../../supervisor/env-sanitizer.js';
 import { flushResponseThen } from './flushResponseThen.js';
 import { getUptimeSeconds } from '../../shared/uptime.js';
-import { snapshotDependencyHealth, type DependencyHealthSnapshot } from '../../shared/dependency-health.js';
+import { snapshotDependencyHealth, type DependencyHealthSnapshot, type DependencyStatus } from '../../shared/dependency-health.js';
 import { globalRateLimitStore } from '../worker/RateLimitStore.js';
 import type { MeaningSearchStatus } from '../sync/native-vector/embedder.js';
 import type { ChromaCrashState } from '../sync/ChromaMcpManager.js';
@@ -154,6 +154,52 @@ export interface ServerRouteEntry {
   method: string;
   path: string;
   permission: string | null;
+}
+
+function probeQueueHealth(
+  queue: ObservationQueueHealth | null,
+): {
+  engine: 'bullmq';
+  redis: { status: ObservationQueueHealth['redis']['status'] };
+  lanes?: Array<Omit<ObservationQueueHealthLaneSnapshot, 'unavailableReason'>>;
+} | null {
+  if (!queue) return null;
+  return {
+    engine: queue.engine,
+    redis: { status: queue.redis.status },
+    ...(queue.lanes
+      ? { lanes: queue.lanes.map(({ unavailableReason: _unavailableReason, ...lane }) => lane) }
+      : {}),
+  };
+}
+
+/**
+ * The dependency rows a probe reads. `message` is the fixed public label for
+ * the status (the words `memindex status` prints), not the recorded error:
+ * that text can quote a path, such as a CLAUDE_CODE_PATH that points at a
+ * missing file. The recorded message, the resolved executable and its
+ * fingerprint stay on `/api/admin/doctor`, where `memindex doctor` reads them.
+ * `remediation` is one of the fixed remedies in dependency-health.ts.
+ */
+function probeDependencies(
+  snapshot: DependencyHealthSnapshot,
+): { degraded: boolean; statuses: Array<Omit<DependencyStatus, 'executablePath' | 'executableFingerprint'>> } {
+  return {
+    degraded: snapshot.degraded,
+    statuses: snapshot.statuses.map(status => ({
+      dependency: status.dependency,
+      kind: status.kind,
+      message: status.dependency === 'claude_cli' && status.kind === 'setup_required'
+        ? 'Claude CLI setup required'
+        : status.dependency === 'codex_cli' && status.kind === 'setup_required'
+          ? 'Codex CLI setup required'
+          : status.dependency === 'uvx' && status.kind === 'vector_search_unavailable'
+            ? 'uvx unavailable for vector search'
+            : `${status.dependency}: ${status.kind}`,
+      ...(status.remediation !== undefined ? { remediation: status.remediation } : {}),
+      recordedAtMs: status.recordedAtMs,
+    })),
+  };
 }
 
 export class Server {
@@ -414,8 +460,9 @@ export class Server {
     this.app.get('/api/health', async (req: Request, res: Response) => {
       // Anyone may ask whether the worker is up. The paths, the model setup and the dependency
       // state go only to a caller that holds the install secret (a local worker only).
-      const detailed = this.options.localWorkerDataDir === undefined || res.locals.workerAuthenticated === true;
-      const dependencyHealth = detailed
+      const detailed = this.options.localWorkerDataDir !== undefined && res.locals.workerAuthenticated === true;
+      const hostedProbe = this.options.localWorkerDataDir === undefined;
+      const dependencyHealth = detailed || hostedProbe
         ? (this.options.getDependencyHealth ? this.options.getDependencyHealth() : snapshotDependencyHealth())
         : undefined;
       const queueHealth = this.options.getQueueHealth ? await this.options.getQueueHealth() : null;
@@ -427,7 +474,7 @@ export class Server {
         ...(detailed ? { workerPath: this.options.workerPath } : {}),
         ...(this.options.localWorkerDataDir !== undefined ? { dataDir: this.options.localWorkerDataDir } : {}),
         uptime: getUptimeSeconds(this.startTime),
-        ...(detailed ? {
+        ...((detailed || hostedProbe) ? {
           managed: process.env.MEMINDEX_MANAGED === 'true',
           hasIpc: typeof process.send === 'function',
           platform: process.platform,
@@ -436,10 +483,14 @@ export class Server {
         initialized: this.options.getInitializationComplete(),
         ...(this.options.isStandby?.() ? { standby: true } : {}),
         mcpReady: this.options.getMcpReady(),
-        ...(queueHealth ? { queue: queueHealth } : {}),
+        ...(queueHealth ? { queue: detailed ? queueHealth : probeQueueHealth(queueHealth) } : {}),
         ...(this.workerSecret !== null && isWorkerChallenge(req.query[WORKER_CHALLENGE_PARAM])
           ? { proof: workerIdentityProof(this.workerSecret, req.query[WORKER_CHALLENGE_PARAM]) }
           : {}),
+        ...(hostedProbe ? {
+          ai: { provider: this.options.getAiStatus().provider },
+          dependencies: probeDependencies(dependencyHealth!),
+        } : {}),
         ...(detailed ? {
           ai: this.options.getAiStatus(),
           dependencies: dependencyHealth,
@@ -551,7 +602,7 @@ export class Server {
       }
     });
 
-    this.app.get('/api/admin/doctor', adminGuard, (_req: Request, res: Response) => {
+    this.app.get('/api/admin/doctor', adminGuard, async (_req: Request, res: Response) => {
       const supervisor = getSupervisor();
       const registry = supervisor.getRegistry();
       const allRecords = registry.getAll();
@@ -575,6 +626,7 @@ export class Server {
       const minutes = Math.floor((uptimeSeconds % 3600) / 60);
       const formattedUptime = hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`;
       const chromaCrashState = this.options.getChromaCrashState?.();
+      const queueHealth = await this.options.getQueueHealth?.();
 
       res.json({
         supervisor: {
@@ -586,6 +638,8 @@ export class Server {
         health: {
           deadProcessPids,
           envClean,
+          ...(this.options.workerPath ? { workerPath: this.options.workerPath } : {}),
+          ...(queueHealth ? { queue: queueHealth } : {}),
           dependencies: this.options.getDependencyHealth
             ? this.options.getDependencyHealth()
             : snapshotDependencyHealth(),

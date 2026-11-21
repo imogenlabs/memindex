@@ -140,7 +140,8 @@ describe('Worker API Endpoints Integration', () => {
             {
               dependency: 'uvx',
               kind: 'vector_search_unavailable',
-              message: 'uvx executable not found on effective PATH for vector search',
+              // The unauthenticated probe uses the fixed public label; doctor retains the recorded message.
+              message: 'uvx unavailable for vector search',
               remediation: 'Install uv and restart memindex',
             },
           ],
