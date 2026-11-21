@@ -31,6 +31,7 @@ import { requireRateLimit, requireMonthlyQuota } from '../../middleware/rate-lim
 import { meterRequests } from '../../middleware/usage-metering.js';
 import { PostgresUsageRepository } from '../../../storage/postgres/usage.js';
 import type { GenerationLedger, GenerationStatus } from '../../generation/ledger.js';
+import { ensureQueuedJobPublished } from '../../generation/reconcileQueuedJobs.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { PostgresServerSessionsRepository } from '../../../storage/postgres/server-sessions.js';
 import { IngestEventsService, type EnqueueOutcome } from '../../services/IngestEventsService.js';
@@ -1684,12 +1685,23 @@ export class ServerV1PostgresRoutes implements RouteHandler {
     if (!current) return null;
 
     if (current.status === 'queued') {
+      let repaired: boolean;
+      try {
+        repaired = await ensureQueuedJobPublished(current, this.resolveEventQueueForRetry({ source_type: current.sourceType }));
+      } catch (error) {
+        logger.warn('SYSTEM', 'failed to repair queued generation job on operator retry', {
+          jobId: id,
+          error: error instanceof Error ? error.message : String(error),
+        });
+        res.status(503).json({ error: 'ServiceUnavailable', message: 'The queue is unavailable. The job is saved and will be retried automatically.' });
+        return null;
+      }
       await this.auditWrite(req, 'generation_job.retried_by_operator', current.id, current.projectId, {
-        outcome: 'noop_already_queued',
+        outcome: repaired ? 'repaired_missing_message' : 'noop_already_queued',
         currentAttempts: current.attempts,
         requestId: req.requestId ?? null,
       });
-      return { job: current, retriedCount: extractRetriedCount(current.payload), alreadyQueued: true };
+      return { job: current, retriedCount: extractRetriedCount(current.payload), alreadyQueued: !repaired };
     }
 
     if (current.status === 'processing') {
@@ -1888,7 +1900,7 @@ export class ServerV1PostgresRoutes implements RouteHandler {
   }
 
   private resolveEventQueueForRetry(row: { source_type: string }):
-    { add: (jobId: string, payload: unknown, options?: unknown) => Promise<unknown>; remove: (jobId: string) => Promise<void> } | null {
+    { add: (jobId: string, payload: unknown, options?: unknown) => Promise<unknown>; remove: (jobId: string) => Promise<void>; getJob: (jobId: string) => Promise<unknown> } | null {
     const lane = laneForSourceType(row.source_type as ObservationGenerationJobSourceType);
     const queue = this.resolveQueue(lane);
     if (!queue) return null;

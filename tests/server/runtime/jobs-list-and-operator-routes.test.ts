@@ -197,6 +197,21 @@ describe('Phase 12 — GET /v1/jobs + retry/cancel routes', () => {
     expect(row).toEqual({ status: 'queued', attempts: 0 });
   });
 
+  for (const failure of ['disabled', 'lookup', 'publish', 'blocked_lookup', 'blocked_publish']) {
+    it(`reports an unavailable queue instead of a successful queued retry when ${failure} fails`, async () => {
+      if (failure === 'disabled') retryQueue = null;
+      else if (failure === 'lookup') retryQueue!.getJob = mock(async () => { throw new Error('redis unavailable'); });
+      else if (failure === 'blocked_lookup') retryQueue!.getJob = mock(() => new Promise(() => {}));
+      else if (failure === 'blocked_publish') retryQueue!.add = mock(() => new Promise(() => {}));
+      else retryQueue!.add = mock(async () => { throw new Error('redis unavailable'); });
+      const response = await authedFetch(writeKey, `/v1/jobs/${jobId}/retry`, { method: 'POST' });
+      expect(response.status).toBe(503);
+      expect(await response.json()).toMatchObject({ error: 'ServiceUnavailable' });
+      expect((await client.query('SELECT status, attempts FROM observation_generation_jobs WHERE id = $1', [jobId])).rows)
+        .toEqual([{ status: 'queued', attempts: 0 }]);
+    });
+  }
+
   it('POST /v1/jobs/:id/retry on a failed job re-queues idempotently', async () => {
     await client.query(
       `UPDATE observation_generation_jobs SET status = 'failed', failed_at = now() WHERE id = $1`,
