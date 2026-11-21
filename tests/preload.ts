@@ -182,6 +182,7 @@ const neverDelete = [...new Set(
   [homedir(), realDataDir, join(homedir(), '.agent-mem'), sep]
     .flatMap(path => [resolve(path), realpathSyncOr(path)]),
 )];
+const containerGuards = new Set([homedir(), sep].flatMap(path => [resolve(path), realpathSyncOr(path)]));
 const holdsProtected = (path: string): boolean => neverDelete.some(guarded => path === guarded || isInside(guarded, path));
 const deleteRoots = [...new Set(
   [tmpdir(), process.env.TMPDIR, process.env.RUNNER_TEMP, '/tmp', '/private/tmp', '/private/var/folders']
@@ -208,7 +209,7 @@ const deleteIsAllowed = (target: unknown): boolean => {
 };
 function locationAllowed(path: string): boolean {
   const candidates = [path, join(realpathSyncOr(dirname(path)), basename(path))];
-  if (candidates.some(candidate => holdsProtected(candidate) || neverDelete.some(guarded => isInside(candidate, guarded) && guarded !== homedir() && guarded !== sep))) return false;
+  if (candidates.some(candidate => holdsProtected(candidate) || neverDelete.some(guarded => isInside(candidate, guarded) && !containerGuards.has(guarded)))) return false;
   return candidates.every(candidate =>
     deleteRoots.some(root => isInside(candidate, root)) ||
     [...createdByRun].some(created => candidate === created || isInside(candidate, created)));
