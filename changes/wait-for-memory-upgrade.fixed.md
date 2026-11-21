@@ -1,0 +1,1 @@
+Update, start, and restart now wait while your memory is being prepared, with a brief progress message. A slow safety copy or one-time upgrade no longer makes an update incorrectly report that the worker is not running.

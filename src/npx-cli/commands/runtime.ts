@@ -189,7 +189,8 @@ function spawnWorkerCommand(command: WorkerCommand, json: boolean): void {
     process.exit(1);
   }
 
-  const child = spawnHidden(bunPath, [BUN_NO_AUTO_INSTALL_FLAG, workerScript, command], {
+  const args = [BUN_NO_AUTO_INSTALL_FLAG, workerScript, command, ...(command === 'start' ? ['--wait-for-ready'] : [])];
+  const child = spawnHidden(bunPath, args, {
     stdio: ['inherit', 'pipe', 'inherit'],
     cwd: pluginRoot,
     env: sanitizeEnv(process.env),

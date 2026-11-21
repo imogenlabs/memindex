@@ -160,6 +160,8 @@ Prefer not to run anything yourself? MemIndex hosting writes your notes on our s
 
 On Windows, install Git for Windows with Git Bash. If something looks off after an update, run `npx memindex repair` and restart your agent. See [Updates and repair](https://memindex.ai/docs/updates).
 
+`npx memindex update`, `start`, and `restart` wait while your memory is being prepared. With a large memory, a safety copy and a one-time upgrade can take several minutes. Keep the command open when it says "Preparing your memory..."; it finishes when the worker is ready or reports a startup failure.
+
 ---
 
 <p align="center">Built by <a href="https://imogenlabs.ai">Imogen Labs</a>. Licensed under Apache 2.0.</p>

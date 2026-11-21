@@ -1272,10 +1272,15 @@ export class WorkerService implements WorkerRef {
   }
 }
 
-export async function ensureWorkerStarted(port: number): Promise<WorkerStartResult> {
+export async function ensureWorkerStarted(port: number, waitWhileInitializing = false): Promise<WorkerStartResult> {
   // The detached daemon uses its own cwd, so relative overrides must be
   // resolved while we are still in the invoking process's directory.
-  return ensureWorkerStartedShared(port, path.resolve(resolveWorkerScriptPath() ?? __filename));
+  const script = path.resolve(resolveWorkerScriptPath() ?? __filename);
+  if (!waitWhileInitializing) return ensureWorkerStartedShared(port, script);
+  return ensureWorkerStartedShared(port, script, {
+    waitWhileInitializing: true,
+    onProgress: message => console.error(message),
+  });
 }
 
 export type ParsedWorkerCommand = {
@@ -1484,7 +1489,7 @@ async function main() {
       if (resolveRuntimeContext().runtime === 'server') {
         exitWithStatus('ready');
       }
-      const result = await ensureWorkerStarted(port);
+      const result = await ensureWorkerStarted(port, process.argv.includes('--wait-for-ready'));
       if (result === 'dead') {
         const bootFailure = getLastWorkerBootFailure();
         exitWithStatus(

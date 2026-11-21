@@ -20,12 +20,15 @@ import {
   probePortBind,
   waitForHealth,
   waitForReadiness,
+  WorkerInitializationError,
+  type ReadinessWaitOptions,
 } from './infrastructure/HealthMonitor.js';
 import { UNBINDABLE_PORT_REMEDIATION } from '../shared/connection-errors.js';
 import { acquireSpawnLock, releaseSpawnLock } from '../shared/worker-spawn-gate.js';
-import { isPidAlive } from '../supervisor/process-registry.js';
+import { isPidAlive, readOwnedWorkerPidInfo } from '../supervisor/process-registry.js';
 import { reclaimGhostListeningPort } from '../shared/port-reclaim.js';
 import { isWorkerAutostartDisabled } from '../shared/worker-autostart.js';
+import { captureProcessStartToken, hasMatchingProcessStartToken } from '../shared/process-identity.js';
 
 const WINDOWS_SPAWN_COOLDOWN_MS = 2 * 60 * 1000;
 
@@ -137,9 +140,46 @@ export function getLastWorkerBootFailure(): string | undefined {
 
 export async function ensureWorkerStarted(
   port: number,
-  workerScriptPath: string
+  workerScriptPath: string,
+  options?: ReadinessWaitOptions,
 ): Promise<WorkerStartResult> {
   lastWorkerBootFailure = undefined;
+  try {
+    return await startWorker(port, workerScriptPath, options);
+  } catch (error) {
+    if (!(error instanceof WorkerInitializationError)) throw error;
+    lastWorkerBootFailure = error.message;
+    logger.error('SYSTEM', 'Worker initialization failed', {}, error);
+    return 'dead';
+  }
+}
+
+async function startWorker(
+  port: number,
+  workerScriptPath: string,
+  options?: ReadinessWaitOptions,
+): Promise<WorkerStartResult> {
+  let spawnedPid: number | undefined;
+  let spawnedStartToken: string | null = null;
+  const isStartedWorkerAlive = () => {
+    const pid = readOwnedWorkerPidInfo();
+    return (pid !== null && Boolean(pid.startToken) && Number(pid.port) === port)
+      || (spawnedPid !== undefined && spawnedStartToken !== null
+        && hasMatchingProcessStartToken(spawnedPid, spawnedStartToken));
+  };
+  const waitUntilReady = () => {
+    const timeout = getPlatformTimeout(HOOK_TIMEOUTS.READINESS_WAIT);
+    if (!options) return waitForReadiness(port, timeout);
+    return waitForReadiness(port, timeout, {
+      ...options,
+      isWorkerAlive: isStartedWorkerAlive,
+    });
+  };
+  const resultAfterWait = async (ready: boolean): Promise<WorkerStartResult> => {
+    if (ready) return 'ready';
+    if (!options?.waitWhileInitializing) return 'warming';
+    return isStartedWorkerAlive() || await waitForHealth(port, 1000) ? 'warming' : 'dead';
+  };
 
   if (!workerScriptPath) {
     logger.error('SYSTEM', 'ensureWorkerStarted called with empty workerScriptPath — caller bug');
@@ -156,9 +196,9 @@ export async function ensureWorkerStarted(
 
   const settingsPath = path.join(SettingsDefaultsManager.get('MEMINDEX_DATA_DIR'), 'settings.json');
   if (isWorkerAutostartDisabled(SettingsDefaultsManager.loadFromFile(settingsPath))) {
-    if (await waitForHealth(port, 1000)) {
-      const ready = await waitForReadiness(port, getPlatformTimeout(HOOK_TIMEOUTS.READINESS_WAIT));
-      return ready ? 'ready' : 'warming';
+    if ((options?.waitWhileInitializing && isStartedWorkerAlive()) || await waitForHealth(port, 1000)) {
+      const ready = await waitUntilReady();
+      return resultAfterWait(ready);
     }
     logger.info('SYSTEM', 'MEMINDEX_WORKER_AUTOSTART=false and no worker is running — not launching one');
     return 'dead';
@@ -169,7 +209,7 @@ export async function ensureWorkerStarted(
   let livePidNeverHealthyPid: number | null = null;
   if (pidFileStatus === 'alive') {
     logger.info('SYSTEM', 'Worker PID file points to a live process, skipping duplicate spawn');
-    const ready = await waitForReadiness(port, getPlatformTimeout(HOOK_TIMEOUTS.READINESS_WAIT));
+    const ready = await waitUntilReady();
     if (ready) {
       clearWorkerSpawnAttempted();
       logger.info('SYSTEM', 'Worker became ready while waiting on live PID');
@@ -193,12 +233,12 @@ export async function ensureWorkerStarted(
       logger.debug('SYSTEM', 'pid not visible (likely pid namespace); keeping pid file');
     }
     clearWorkerSpawnAttempted();
-    const ready = await waitForReadiness(port, getPlatformTimeout(HOOK_TIMEOUTS.READINESS_WAIT));
+    const ready = await waitUntilReady();
     if (!ready) {
       logger.warn('SYSTEM', 'Worker is alive but readiness timed out — proceeding anyway');
     }
     logger.info('SYSTEM', 'Worker already running and healthy');
-    return ready ? 'ready' : 'warming';
+    return resultAfterWait(ready);
   }
 
   if (pidFileStatus === 'stale') {
@@ -211,9 +251,9 @@ export async function ensureWorkerStarted(
     const healthy = await waitForHealth(port, getPlatformTimeout(HOOK_TIMEOUTS.PORT_IN_USE_WAIT));
     if (healthy) {
       clearWorkerSpawnAttempted();
-      const ready = await waitForReadiness(port, getPlatformTimeout(HOOK_TIMEOUTS.READINESS_WAIT));
+      const ready = await waitUntilReady();
       logger.info('SYSTEM', 'Worker is now healthy');
-      return ready ? 'ready' : 'warming';
+      return resultAfterWait(ready);
     }
     const reclaim = await reclaimGhostListeningPort(port);
     if (reclaim.reclaimed) {
@@ -262,11 +302,13 @@ export async function ensureWorkerStarted(
   }
 
   const spawnLockHeld = acquireSpawnLock();
-  let spawnedPid: number | undefined;
   try {
     if (spawnLockHeld) {
       logger.info('SYSTEM', 'Starting worker daemon', { workerScriptPath });
       spawnedPid = spawnDaemon(workerScriptPath, port);
+      if (spawnedPid !== undefined && options?.waitWhileInitializing) {
+        spawnedStartToken = captureProcessStartToken(spawnedPid);
+      }
       if (spawnedPid === undefined) {
         logger.error('SYSTEM', 'Failed to spawn worker daemon');
         lastWorkerBootFailure = getLastWorkerDaemonLaunchError();
@@ -278,7 +320,7 @@ export async function ensureWorkerStarted(
       logger.info('SYSTEM', 'Another launcher holds the spawn lock — skipping duplicate spawn and waiting for its worker');
     }
 
-    const ready = await waitForReadiness(port, getPlatformTimeout(HOOK_TIMEOUTS.READINESS_WAIT));
+    const ready = await waitUntilReady();
     if (!ready) {
       const workerStillHealthy = await waitForHealth(port, 1000);
       const workerPidStillAlive = cleanStalePidFile() === 'alive';

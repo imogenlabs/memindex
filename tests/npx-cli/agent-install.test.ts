@@ -1,14 +1,34 @@
 import { describe, expect, it, spyOn } from 'bun:test';
 import { readFileSync } from 'fs';
 import { join } from 'path';
+import { EventEmitter } from 'node:events';
+import * as spawn from '../../src/shared/spawn.js';
+import * as workerUtils from '../../src/shared/worker-utils.js';
+import * as setupRuntime from '../../src/npx-cli/install/setup-runtime.js';
 
 import { describeInstallChoices, wantsNoPrompts, workerNotReadyMessage } from '../../src/npx-cli/install/agent-install.js';
-import { describeWorkerJson, describeWorkerOutput } from '../../src/npx-cli/commands/runtime.js';
+import { describeWorkerJson, describeWorkerOutput, runStartCommand } from '../../src/npx-cli/commands/runtime.js';
 import { finishWithExitCode } from '../../src/npx-cli/utils/exit.js';
 import { openInBrowser, runViewerCommand, viewerLinks } from '../../src/npx-cli/commands/viewer.js';
 
 const root = join(import.meta.dir, '..', '..');
 const source = (relative: string) => readFileSync(join(root, relative), 'utf-8');
+
+it('npx start requests extended readiness from the worker subprocess', () => {
+  const pluginRoot = spyOn(workerUtils, 'resolvePluginRoot').mockReturnValue({
+    root: join(root, 'plugin'), version: null, missingDependencies: [],
+  });
+  const bun = spyOn(setupRuntime, 'getBunPath').mockReturnValue(process.execPath);
+  const child = spyOn(spawn, 'spawnHidden').mockReturnValue(new EventEmitter() as ReturnType<typeof spawn.spawnHidden>);
+  try {
+    runStartCommand();
+    expect(child.mock.calls[0][1]).toEqual(['--no-install', join(root, 'plugin/scripts/worker-service.cjs'), 'start', '--wait-for-ready']);
+  } finally {
+    child.mockRestore();
+    bun.mockRestore();
+    pluginRoot.mockRestore();
+  }
+});
 
 describe('install with no prompts (AC1)', () => {
   it('treats --yes, -y and --non-interactive as a request for no prompts', () => {
@@ -55,7 +75,7 @@ describe('install starts the worker without a terminal (AC2)', () => {
     const lines = workerNotReadyMessage('npx memindex start');
     expect(lines.join('\n')).toContain('Run: npx memindex start');
     const install = source('src/npx-cli/commands/install.ts');
-    expect(install).toContain('const workerMissing = !autoStartSkipped && !workerReady;');
+    expect(install).toContain('const workerMissing = !autoStartSkipped && !workerAlive;');
     expect(install).toMatch(/workerMissing\) \{[\s\S]*?process\.exitCode = 1;/);
   });
 });
