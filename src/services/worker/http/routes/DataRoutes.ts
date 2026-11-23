@@ -1,5 +1,5 @@
 import { parseProjectList } from '../../../../shared/project-list.js';
-import { LISTING_OFFSET_CAP_MESSAGE, MAX_LISTING_OFFSET, capListingPage } from '../../../../shared/listing-offset-cap.js';
+import { listingOffsetCapMessage, capListingPage } from '../../../../shared/listing-offset-cap.js';
 import { resolveDateBound } from '../../../../shared/date-bounds.js';
 import { AppError } from '../../../server/ErrorHandler.js';
 import type { StoredSummary, StoredUserPrompt } from '../../../sync/ChromaSync.js';
@@ -289,8 +289,9 @@ export class DataRoutes extends BaseRouteHandler {
       this.badRequest(res, 'offset must be a non-negative integer');
       return;
     }
-    if (requestedOffset !== undefined && requestedOffset > MAX_LISTING_OFFSET) {
-      this.badRequest(res, LISTING_OFFSET_CAP_MESSAGE);
+    const listingCap = listingOffsetCapMessage(requestedOffset);
+    if (listingCap !== null) {
+      this.badRequest(res, listingCap);
       return;
     }
 
@@ -557,8 +558,9 @@ export class DataRoutes extends BaseRouteHandler {
     const project = BaseRouteHandler.firstString(req.query.project);
     const requestedLimit = Number(BaseRouteHandler.firstString(req.query.limit));
     const requestedOffset = Number(BaseRouteHandler.firstString(req.query.offset));
-    if (Number.isFinite(requestedOffset) && requestedOffset > MAX_LISTING_OFFSET) {
-      this.badRequest(res, LISTING_OFFSET_CAP_MESSAGE);
+    const listingCap = listingOffsetCapMessage(Number.isFinite(requestedOffset) ? requestedOffset : undefined);
+    if (listingCap !== null) {
+      this.badRequest(res, listingCap);
       return;
     }
     const offset = Number.isFinite(requestedOffset) && requestedOffset > 0 ? requestedOffset : undefined;
@@ -685,8 +687,9 @@ export class DataRoutes extends BaseRouteHandler {
     const requestedOffset = parseInt(req.query.offset as string, 10) || 0;
     const requestedLimit = parseInt(req.query.limit as string, 10) || 20;
     const offset = Math.max(Number.isSafeInteger(requestedOffset) ? requestedOffset : 0, 0);
-    if (offset > MAX_LISTING_OFFSET) {
-      this.badRequest(res, LISTING_OFFSET_CAP_MESSAGE);
+    const listingCap = listingOffsetCapMessage(offset);
+    if (listingCap !== null) {
+      this.badRequest(res, listingCap);
       return null;
     }
     const limit = Math.min(Math.max(requestedLimit, 1), 100);
