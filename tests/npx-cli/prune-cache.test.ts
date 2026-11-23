@@ -311,6 +311,20 @@ describe('cache versions still used by a session', () => {
     expect(existsSync(join(root, '1.0.0'))).toBe(true);
   });
 
+  it('lists expired session records oldest version first whatever order the folders are listed in', () => {
+    root = mkdtempSync(join(tmpdir(), 'memindex-prune-in-use-'));
+    const versions = ['1.10.0', '1.2.0', '1.9.0', '1.0.0', '1.11.0', '1.3.0', '1.1.0', '1.12.0'];
+    for (const version of versions) {
+      mkdirSync(join(root, version));
+      record(version, 'b-invalid', '{}');
+      record(version, 'a-invalid', '{}');
+    }
+    const plan = planPluginCachePrune(root, 2);
+    expect(plan.rejectedHostRecords.map(entry => `${entry.version} ${entry.file}`)).toEqual(
+      ['1.0.0', '1.1.0', '1.2.0', '1.3.0', '1.9.0', '1.10.0'].flatMap(version => [`${version} a-invalid`, `${version} b-invalid`]),
+    );
+  });
+
   it('uses the removal plan to explain an orphan and its expired session record', () => {
     setup();
     writeFileSync(join(root, '1.0.0', '.orphaned_at'), '');
