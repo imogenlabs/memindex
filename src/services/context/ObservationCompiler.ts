@@ -21,7 +21,7 @@ import type {
   PriorMessages,
 } from './types.js';
 import { SUMMARY_LOOKAHEAD } from './types.js';
-import { CONCEPT_ARRAY_JSON_SQL } from '../sqlite/concept-array-sql.js';
+import { CONCEPT_ARRAY_JSON_SQL } from '../sqlite/constants/concept-array-sql.js';
 
 type DatabaseOwner = { db: Database };
 

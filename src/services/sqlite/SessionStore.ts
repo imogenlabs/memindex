@@ -72,7 +72,7 @@ import {
   validateCanonicalMutation,
   type CanonicalMutation,
 } from '../sync/CanonicalContent.js';
-import { CONCEPT_ARRAY_JSON_SQL } from './concept-array-sql.js';
+import { CONCEPT_ARRAY_JSON_SQL } from './constants/concept-array-sql.js';
 
 const coerceBindValue = <T>(value: T): T | string | null =>
   typeof value === 'object' && value !== null ? JSON.stringify(value) : value ?? null;
