@@ -31,16 +31,21 @@ export interface CoreContext {
   client?: OpenCodeClient;
 }
 
-function resolveWorkerBaseUrl(): string {
+function resolveWorkerBaseUrl(readOnly = false): string {
   const settingsPath = join(
     SettingsDefaultsManager.get("MEMINDEX_DATA_DIR"),
     "settings.json",
   );
-  const settings = SettingsDefaultsManager.loadFromFile(settingsPath);
+  const settings = readOnly
+    ? SettingsDefaultsManager.loadFromFile(settingsPath, true, { readOnly: true })
+    : SettingsDefaultsManager.loadFromFile(settingsPath);
   return `http://${formatHostForUrl(settings.MEMINDEX_WORKER_HOST)}:${settings.MEMINDEX_WORKER_PORT}`;
 }
 
 const WORKER_BASE_URL = resolveWorkerBaseUrl();
+function currentWorkerBaseUrl(): string {
+  return process.platform === 'win32' ? resolveWorkerBaseUrl(true) : WORKER_BASE_URL;
+}
 const MAX_TOOL_RESPONSE_LENGTH = 1000;
 
 // SessionStart context is source-scoped by default: the worker filters
@@ -51,8 +56,7 @@ const MAX_TOOL_RESPONSE_LENGTH = 1000;
 // harnesses sees their earlier memories disappear, and the setting silently
 // does nothing for OpenCode.
 //
-// Read per request, not at module load: the worker URL is frozen at import,
-// but this decides which memories a session can see, and the file is the
+// Read per request: this decides which memories a session can see, and the file is the
 // user's own switch. A settings change should not need an OpenCode restart.
 function includeAllSources(): boolean {
   const settingsPath = join(
@@ -96,7 +100,7 @@ function warnUnverified(error: WorkerIdentityError): void {
 // could not prove it is ours (often an older worker still running just after an update).
 async function postToWorker(fetchImpl: typeof fetch, path: string, payload: string): Promise<boolean> {
   try {
-    const url = `${WORKER_BASE_URL}${path}`;
+    const url = `${currentWorkerBaseUrl()}${path}`;
     const init = await verifiedWorkerAuth(url, { method: "POST", headers: JSON_HEADERS, body: payload },
       { fetchImpl, timeoutMs: WORKER_REQUEST_TIMEOUT_MS });
     const response = await fetchImpl(url, { ...init, signal: AbortSignal.timeout(WORKER_REQUEST_TIMEOUT_MS) });
@@ -129,7 +133,7 @@ async function workerPost(path: string, body: Record<string, unknown>): Promise<
 
 async function workerGetText(path: string): Promise<string | null> {
   try {
-    const url = `${WORKER_BASE_URL}${path}`;
+    const url = `${currentWorkerBaseUrl()}${path}`;
     const init = await verifiedWorkerAuth(url, { headers: JSON_HEADERS }, { timeoutMs: WORKER_REQUEST_TIMEOUT_MS });
     const response = await fetch(url, { ...init, signal: AbortSignal.timeout(WORKER_REQUEST_TIMEOUT_MS) });
     if (!response.ok) {

@@ -21,7 +21,6 @@ export const userMessageHandler: EventHandler = {
       return { exitCode: HOOK_EXIT_CODES.SUCCESS };
     }
 
-    const port = getWorkerPort();
     const context = getProjectContext(cwd);
     const projectsQuery = projectsQueryString(context.allProjects);
     const colorsParam = input.platform === 'claude-code' ? '&colors=true' : '';
@@ -38,6 +37,7 @@ export const userMessageHandler: EventHandler = {
       return { exitCode: HOOK_EXIT_CODES.SUCCESS };
     }
 
+    const port = getWorkerPort();
     const output = typeof result === 'string' ? result : '';
     const tunnelHint = getViewerSshTunnelHint(port);
     const viewerLink = await verifiedViewerLink(getViewerBaseUrl(port));

@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'fs';
 import { dirname, join } from 'path';
 import { paths } from './paths.js';
+import { defaultWorkerPort, hasExplicitWorkerPort, isIsolatedHome } from './worker-isolation.js';
 import { loadFromFileOnce } from './hook-settings.js';
 import { viewerBaseUrl } from './viewer-url.js';
 import { relayedLine, relayedLink } from './relayed-text.js';
@@ -254,7 +255,9 @@ export function describeDuration(ms: number): string {
 
 export function workerRestartUrl(): string {
   const settings = loadFromFileOnce();
-  return `${viewerBaseUrl(settings.MEMINDEX_WORKER_PORT, settings.MEMINDEX_PUBLIC_URL)}/restart`;
+  const port = process.platform === 'win32' && !isIsolatedHome() && !hasExplicitWorkerPort()
+    ? defaultWorkerPort() : settings.MEMINDEX_WORKER_PORT;
+  return `${viewerBaseUrl(port, settings.MEMINDEX_PUBLIC_URL)}/restart`;
 }
 
 export function isQuotaFailure(state: ObserverHealthState): boolean {

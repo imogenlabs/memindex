@@ -26,8 +26,7 @@
       },
       "workerPort": {
         "type": "number",
-        "default": 38777,
-        "description": "Port for MemIndex worker service"
+        "description": "Pin the MemIndex worker port. Leave unset to follow the worker's saved port."
       },
       "workerHost": {
         "type": "string",

@@ -19,6 +19,7 @@ function run(script: string, setup = '', platform: NodeJS.Platform = 'win32') {
     const auth = { ...await import('./src/shared/worker-auth.ts') };
     mock.module('./src/shared/worker-auth.ts', () => ({ ...auth,
       verifyWorkerIdentity: async () => true, withWorkerAuth: init => init,
+      verifiedWorkerAuth: async (_url, init) => init,
     }));
     const { mkdirSync, writeFileSync, readFileSync } = await import('fs');
     const { join } = await import('path');
@@ -58,6 +59,19 @@ describe('default port readers after a Windows fallback', () => {
     `);
     expect(JSON.parse(output)).toEqual({ restart: 'http://localhost:51001/restart', port: 51001, settings: '51001', redis: 'memindex_51001', settingsRedis: 'memindex_51001', status: 51001,
       requested: 'http://127.0.0.1:51001/api/context/inject' });
+  });
+
+  it('refreshes a long-lived OpenCode client after the default changes', () => {
+    const output = run(`
+      const { createCore } = await import('./src/integrations/opencode-plugin/core.ts');
+      const core = createCore({ directory: root });
+      save(51003);
+      let requested;
+      globalThis.fetch = async url => { requested = String(url); return new Response('memory'); };
+      await core.memoryContext('replacement-session');
+      console.log(new URL(requested).port);
+    `);
+    expect(output).toBe('51003');
   });
 
   for (const bounded of [false, true]) {

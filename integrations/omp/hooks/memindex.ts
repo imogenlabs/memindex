@@ -1,9 +1,9 @@
 for (const p of ['AGENT_MEM_']) for (const k of Object.keys(process.env)) { const n = 'MEMINDEX_' + k.slice(p.length); if (k.startsWith(p) && process.env[n] === undefined) process.env[n] = process.env[k]; }
 
 import { readFileSync } from "node:fs";
-import { randomUUID } from "node:crypto";
-import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { createHash, randomUUID } from "node:crypto";
+import { homedir, tmpdir } from "node:os";
+import { join, resolve, sep, win32 } from "node:path";
 import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent/extensibility/extensions";
 
 const MAX_LEN = 1000;
@@ -109,20 +109,43 @@ function resolveMemIndexDataDir(): string {
       ? join(homedir(), configured.slice(2)) : configured;
 }
 
+export function resolveOmpWorkerPort(options: {
+  platform?: NodeJS.Platform; home?: string; env?: NodeJS.ProcessEnv; dataDir?: string; isolated?: boolean;
+} = {}): number {
+  const platform = options.platform ?? process.platform;
+  const home = options.home ?? homedir();
+  const env = options.env ?? process.env;
+  const dataDir = options.dataDir ?? resolveMemIndexDataDir();
+  const settings = readMemIndexSettings(dataDir);
+  const names = ["MEMINDEX_WORKER_PORT", "AGENT_MEM_WORKER_PORT"];
+  const configured = names.map(name => env[name]).find(Boolean) ?? names.map(name => settings[name]).find(Boolean);
+  if (configured !== undefined) return parseInt(String(configured), 10);
+  const usual = platform === "win32"
+    ? 39000 + createHash("sha256").update(win32.resolve(home).toLowerCase()).digest().readUInt32BE(0) % 500
+    : 38700 + ((process.getuid?.() ?? 77) % 100);
+  const path = resolve(dataDir);
+  const isolated = options.isolated ?? (Boolean(env.MEMINDEX_TEST_FORBIDDEN_DATA_DIR)
+    || [tmpdir(), ...(platform === "win32" ? [] : ["/tmp", "/private/tmp", "/var/folders", "/private/var/folders"])]
+      .some(root => resolve(root) !== resolve(home) && (path === resolve(root) || path.startsWith(resolve(root) + sep))));
+  if (platform === "win32" && !isolated) {
+    try {
+      const state = JSON.parse(readFileSync(join(dataDir, "state", "worker-port.json"), "utf8").replace(/^\uFEFF/, ""));
+      if (state?.defaultPort === usual && Number.isInteger(state.port) && state.port >= 49000 && state.port <= 65535) return state.port;
+    } catch { }
+  }
+  return usual;
+}
+
 function resolveWorkerBase(): string {
   const settings = readMemIndexSettings();
-  const defaultPort = String(38700 + ((process.getuid?.() ?? 77) % 100));
-  const port = setting(settings, "MEMINDEX_WORKER_PORT", defaultPort);
+  const port = resolveOmpWorkerPort();
   const host = setting(settings, "MEMINDEX_WORKER_HOST", "127.0.0.1");
   const urlHost = host.includes(":") && !host.startsWith("[") ? `[${host}]` : host;
   return `http://${urlHost}:${port}`;
 }
 
-let workerBase: string | undefined;
-
 function worker(): string {
-  workerBase ??= resolveWorkerBase();
-  return workerBase;
+  return resolveWorkerBase();
 }
 
 let tripCount = 0;
@@ -250,7 +273,6 @@ function finalize(target: OmpSession | undefined, assistantMessage: string): voi
 
 export default function memIndexBridge(pi: ExtensionAPI): void {
   pi.on("session_start", async () => {
-    workerBase = undefined;
     newSession();
   });
 
@@ -267,7 +289,6 @@ export default function memIndexBridge(pi: ExtensionAPI): void {
     ) return;
     finalize(session, lastAssistant);
     newSession();
-    workerBase = undefined;
     ctxCache = null;
     lastAssistant = "";
   };

@@ -73,6 +73,7 @@ export function createHarnessWorkerClient() {
   return {
     reset(): void { baseUrl = resolveHarnessWorkerUrl(); contextTimeoutMs = resolveHarnessContextTimeoutMs(); },
     async ready(): Promise<void> {
+      baseUrl = resolveHarnessWorkerUrl();
       try {
         const response = await fetch(baseUrl + '/api/health', { signal: AbortSignal.timeout(TIMEOUT_MS) });
         if (response.ok) return;
@@ -80,9 +81,11 @@ export function createHarnessWorkerClient() {
       } catch (error) {
         if (!isConnectionRefusedError(error)) throw error;
         await startHarnessWorker();
+        baseUrl = resolveHarnessWorkerUrl();
       }
     },
     async request(route: string, init: RequestInit = {}, timeoutMs = TIMEOUT_MS): Promise<Response> {
+      baseUrl = resolveHarnessWorkerUrl();
       const url = baseUrl + route;
       const verified = await verifiedWorkerAuth(url, init, { timeoutMs, signal: init.signal ?? undefined });
       const response = await fetch(url, {

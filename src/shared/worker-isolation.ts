@@ -3,6 +3,9 @@ import { realpathSync } from 'fs';
 import { homedir, tmpdir } from 'os';
 import { basename, dirname, join, resolve, sep, win32 } from 'path';
 import { resolveDataDirFrom } from './data-dir.js';
+import { readJsonFileWithBom } from './atomic-json.js';
+import { settingsTarget } from './settings-document.js';
+import { withLegacySettingKeys } from './env-compat.js';
 
 const ISOLATED_PORT_BASE = 40000;
 const ISOLATED_PORT_SPAN = 9000;
@@ -70,9 +73,10 @@ function windowsPortSlot(home: string): number {
 
 export function userWorkerPort(
   platform: NodeJS.Platform = process.platform,
-  home: string = homedir()
+  home: string = homedir(),
+  env: NodeJS.ProcessEnv = process.env,
 ): number {
-  if (platform === 'win32') return WINDOWS_PORT_BASE + windowsPortSlot(home);
+  if (platform === 'win32') return readWindowsPortFallback(env, home)?.port ?? usualWindowsWorkerPort(home);
   return 38700 + ((process.getuid?.() ?? 77) % 100);
 }
 
@@ -89,8 +93,43 @@ export function isolatedWorkerPort(dataDir: string): number {
   return ISOLATED_PORT_BASE + (digest.readUInt32BE(0) % ISOLATED_PORT_SPAN);
 }
 
-export function defaultWorkerPort(env: NodeJS.ProcessEnv = process.env, home: string = homedir()): number {
-  return isIsolatedHome(env, home) ? isolatedWorkerPort(resolveDataDirFrom(env, home)) : userWorkerPort(process.platform, home);
+export function usualWindowsWorkerPort(home: string = homedir()): number {
+  return WINDOWS_PORT_BASE + windowsPortSlot(home);
+}
+
+export interface WorkerPortContext {
+  platform?: NodeJS.Platform;
+  home?: string;
+  env?: NodeJS.ProcessEnv;
+}
+
+export function readWindowsPortFallback(env: NodeJS.ProcessEnv = process.env, home: string = homedir()): { port: number; defaultPort: number } | null {
+  if (isIsolatedHome(env, home)) return null;
+  try {
+    const record = readJsonFileWithBom<{ port: number; defaultPort: number }>(join(resolveDataDirFrom(env, home), 'state', 'worker-port.json'));
+    return record && Number.isInteger(record.port) && record.port >= 49000 && record.port <= 65535
+      && record.defaultPort === usualWindowsWorkerPort(home) ? record : null;
+  } catch { return null; }
+}
+
+// Inspect the persisted document, not merged defaults: a value equal to the default
+// is still a deliberate pin when supplied by the user.
+export function hasExplicitWorkerPort(env: NodeJS.ProcessEnv = process.env, home: string = homedir()): boolean {
+  if (env.MEMINDEX_WORKER_PORT !== undefined || env.AGENT_MEM_WORKER_PORT !== undefined) return true;
+  try {
+    const document = readJsonFileWithBom<Record<string, unknown>>(join(resolveDataDirFrom(env, home), 'settings.json'));
+    return withLegacySettingKeys(settingsTarget(document)).MEMINDEX_WORKER_PORT !== undefined;
+  } catch { return false; }
+}
+
+export function defaultWorkerPort(env: NodeJS.ProcessEnv = process.env, home: string = homedir(), platform: NodeJS.Platform = process.platform): number {
+  return isIsolatedHome(env, home) ? isolatedWorkerPort(resolveDataDirFrom(env, home)) : userWorkerPort(platform, home, env);
+}
+
+export function windowsPortFallbackNotice(port: number, env: NodeJS.ProcessEnv = process.env, home: string = homedir(), platform: NodeJS.Platform = process.platform): string | undefined {
+  if (platform !== 'win32') return;
+  const record = readWindowsPortFallback(env, home);
+  return record?.port === port ? `Windows reserved the usual port ${record.defaultPort}; using ${port}.` : undefined;
 }
 
 export type WorkerDataDirMatch = 'same' | 'foreign' | 'unknown';

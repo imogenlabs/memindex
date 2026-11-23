@@ -172,7 +172,6 @@ export const contextHandler: EventHandler = {
     }
 
     const context = getProjectContext(cwd);
-    const port = getWorkerPort();
     const sessionSource = input.sessionSource ?? 'startup';
     const sourceParam = sessionSource === 'startup' ? '' : `&source=${sessionSource}`;
     const branch = settings.MEMINDEX_BRANCH_MEMORY_ENABLED === 'false' ? null : currentBranch(cwd);
@@ -244,6 +243,8 @@ export const contextHandler: EventHandler = {
         workerOutageNotice = await consumeWorkerOutageNotice(input.sessionId);
       }
     }
+    // Resolve again after startup may have selected a replacement port.
+    const port = getWorkerPort();
     // Hosting installs have no local worker to ask.
     const saveWarning = serverRuntime ? null : await sessionStartSaveWarning(DATA_DIR, probeHostFor(settings.MEMINDEX_WORKER_HOST), port);
     if (isWorkerFallback(contextResult)) {
