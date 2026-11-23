@@ -15,8 +15,12 @@ It measures real observation spooling and an authenticated local nudge fixture;
 it excludes worker processing and the shared Node launcher.
 
 The port comes from `MEMINDEX_WORKER_PORT`; if unset, the default is
-`38700 + (uid % 100)`, or a port from 40000 to 48999 derived from the data folder
-for a test run or a home under the temp folder. The host comes from
+`38700 + (uid % 100)` on macOS and Linux, or a per-user port from 39000 to 39499
+on Windows. If Windows reserves that port, the worker checks alternatives and
+saves an available replacement in `<data folder>/state/worker-port.json` for
+all clients to use on later starts. An explicitly configured port is never
+replaced. A test run or a home under the temp folder instead uses a port from
+40000 to 48999 derived from the data folder. The host comes from
 `MEMINDEX_WORKER_HOST` and defaults to `127.0.0.1`.
 
 ## Request Flow

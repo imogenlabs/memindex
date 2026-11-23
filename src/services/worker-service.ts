@@ -40,6 +40,8 @@ import { configureSupervisorSignalHandlers, getSupervisor, startSupervisor } fro
 import { sanitizeEnv } from '../supervisor/env-sanitizer.js';
 import { setRegistryDegradedReporter } from '../supervisor/process-registry.js';
 
+import { resolveWorkerPortForBind } from '../shared/worker-port-fallback.js';
+import { refusedWorkerPortMessage } from '../shared/connection-errors.js';
 import { ensureWorkerStarted as ensureWorkerStartedShared, getLastWorkerBootFailure, type WorkerStartResult } from './worker-spawner.js';
 import { acquireSpawnLock, releaseSpawnLock } from '../shared/worker-spawn-gate.js';
 import { snapshotDependencyHealth, type DependencyHealthSnapshot } from '../shared/dependency-health.js';
@@ -50,7 +52,7 @@ import { runHistoricalBackfill } from './telemetry/backfill.js';
 import { runWorkerDependencyPreflight } from './worker/dependency-preflight.js';
 import { provisionTreeSitterCliForPluginRoot } from './worker/tree-sitter-cli-provisioning.js';
 import { IdleExitMonitor, MIN_IDLE_EXIT_MS, parseIdleExitMs } from './worker/idle-exit-monitor.js';
-import { isIsolatedHome } from '../shared/worker-isolation.js';
+import { windowsPortFallbackNotice, isIsolatedHome } from '../shared/worker-isolation.js';
 import { isWorkerAutostartDisabled } from '../shared/worker-autostart.js';
 
 export { isPluginDisabledInClaudeSettings } from '../shared/plugin-state.js';
@@ -209,8 +211,9 @@ export function buildCodexSessionStartOutput(
   // Codex validates SessionStart stdout against its event schema. Keep custom
   // worker status fields and raw diagnostics internal; systemMessage gets only
   // a fixed, actionable summary.
+  const portFailure = message ? refusedWorkerPortMessage(message) : null;
   const systemMessage = status === 'error'
-    ? 'memindex worker failed to start. Run npx memindex doctor.'
+    ? (portFailure ? `MemIndex is not saving memory: ${portFailure}` : 'memindex worker failed to start. Run npx memindex doctor.')
     : message
       ? 'memindex worker is still warming up.'
       : undefined;
@@ -1478,7 +1481,7 @@ async function main() {
   }
 
   // Offline snapshots must not create worker settings just to dispatch a command.
-  const port = getWorkerPort({ readOnly: command === 'snapshot' });
+  let port = getWorkerPort({ readOnly: command === 'snapshot' });
 
   function exitWithStatus(status: 'ready' | 'error', message?: string): never {
     const output = process.env.MEMINDEX_CODEX_HOOK === '1'
@@ -1563,6 +1566,8 @@ async function main() {
         });
       }
 
+      const resolved = await resolveWorkerPortForBind(port, probePortBind);
+      port = resolved.port;
       const restartFreed = handoffSawLiveWorker
         ? false
         : await waitForPortFree(port, getPlatformTimeout(15000));
@@ -1611,6 +1616,8 @@ async function main() {
         console.log('Worker is running');
         console.log(`  PID: ${health.pid}`);
         console.log(`  Port: ${port}`);
+        const portNotice = windowsPortFallbackNotice(port);
+        if (portNotice) console.log(`  ${portNotice}`);
         if (typeof health.version === 'string') {
           console.log(`  Version: ${health.version}`);
         }
@@ -1934,8 +1941,14 @@ async function main() {
         break;
       }
 
-      const bind = await probePortBind(port);
+      const resolved = await resolveWorkerPortForBind(port, probePortBind);
+      port = resolved.port;
+      const bind = resolved.bind;
       if (bind.occupancy === 'unbindable') {
+        try {
+          ensurePrivateDir(DATA_DIR);
+          writeFileSync(path.join(DATA_DIR, 'CAPTURE_BROKEN'), `Worker port ${port} cannot be bound (${bind.bindErrorCode}). ${UNBINDABLE_PORT_REMEDIATION}.\n`);
+        } catch { }
         logger.failure('SYSTEM', 'Worker port cannot be bound — not a duplicate; fix the port or host setting', {
           port,
           host: getWorkerHost(),

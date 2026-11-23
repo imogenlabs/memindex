@@ -15,9 +15,13 @@ Hermes turn nothing.
 
 from __future__ import annotations
 
+import hashlib
 import json
+import ntpath
 import os
 import re
+import sys
+import tempfile
 import threading
 import time
 import urllib.error
@@ -129,6 +133,8 @@ def setting(settings: Dict[str, Any], key: str, default: str = "",
         value = settings.get(name)
         if isinstance(value, str) and value.strip():
             return value.strip()
+        if key == "MEMINDEX_WORKER_PORT" and type(value) is int:
+            return str(value)
     return default
 
 
@@ -192,9 +198,32 @@ def checkout_project(cwd: str) -> str:
     return key
 
 
-def default_worker_port() -> str:
+def default_worker_port(environ: Optional[Dict[str, str]] = None, platform: Optional[str] = None,
+                        home: Optional[str] = None, isolated: Optional[bool] = None) -> str:
+    env = os.environ if environ is None else environ
+    platform = sys.platform if platform is None else platform
+    home = os.path.expanduser("~") if home is None else home
     uid = os.getuid() if hasattr(os, "getuid") else 77
-    return str(38700 + uid % 100)
+    if platform != "win32":
+        return str(38700 + uid % 100)
+    digest = hashlib.sha256(ntpath.abspath(home).lower().encode("utf-8")).digest()
+    usual = 39000 + int.from_bytes(digest[:4], "big") % 500
+    directory = data_dir(env)
+    if isolated is None:
+        path = os.path.realpath(directory)
+        root = os.path.realpath(tempfile.gettempdir())
+        isolated = bool(env.get("MEMINDEX_TEST_FORBIDDEN_DATA_DIR")) or (
+            root != os.path.realpath(home) and (path == root or path.startswith(root + os.sep)))
+    if not isolated:
+        try:
+            with open(os.path.join(directory, "state", "worker-port.json"), encoding="utf-8-sig") as handle:
+                state = json.load(handle)
+            if (isinstance(state, dict) and state.get("defaultPort") == usual
+                    and type(state.get("port")) is int and 49000 <= state["port"] <= 65535):
+                return str(state["port"])
+        except (OSError, ValueError):
+            pass
+    return str(usual)
 
 
 class Config:
@@ -202,8 +231,10 @@ class Config:
 
     def __init__(self, worker_base: str, server_url: str = "", api_key: str = "",
                  project_id: str = "", excluded_projects: str = "", skip_tools: str = "",
-                 data_directory: Optional[str] = None) -> None:
-        self.worker_base = worker_base
+                 data_directory: Optional[str] = None,
+                 worker_base_resolver: Optional[Callable[[], str]] = None) -> None:
+        self._worker_base = worker_base
+        self._worker_base_resolver = worker_base_resolver
         self.server_url = server_url.rstrip("/")
         self.api_key = api_key
         self.project_id = project_id
@@ -212,21 +243,31 @@ class Config:
         self.skip_tools = {t.strip().lower() for t in skip_tools.split(",") if t.strip()}
 
     @property
+    def worker_base(self) -> str:
+        return self._worker_base_resolver() if self._worker_base_resolver else self._worker_base
+
+    @property
     def server(self) -> bool:
         return bool(self.server_url and self.api_key and self.project_id)
 
     @classmethod
     def resolve(cls, environ: Optional[Dict[str, str]] = None) -> "Config":
         settings = load_settings(environ)
-        port = setting(settings, "MEMINDEX_WORKER_PORT", default_worker_port(), environ)
-        host = setting(settings, "MEMINDEX_WORKER_HOST", "127.0.0.1", environ)
-        if ":" in host and not host.startswith("["):
-            host = "[" + host + "]"
-        worker_base = "http://" + host + ":" + port
+
+        def worker_address() -> str:
+            current = load_settings(environ)
+            port = setting(current, "MEMINDEX_WORKER_PORT", default_worker_port(environ), environ)
+            host = setting(current, "MEMINDEX_WORKER_HOST", "127.0.0.1", environ)
+            if ":" in host and not host.startswith("["):
+                host = "[" + host + "]"
+            return "http://" + host + ":" + port
+
+        worker_base = worker_address()
         excluded = setting(settings, "MEMINDEX_EXCLUDED_PROJECTS", "", environ)
         runtime = setting(settings, "MEMINDEX_RUNTIME", "worker", environ).lower()
         if runtime not in ("server", "server-beta"):
-            return cls(worker_base, excluded_projects=excluded, data_directory=data_dir(environ))
+            return cls(worker_base, excluded_projects=excluded, data_directory=data_dir(environ),
+                       worker_base_resolver=worker_address)
 
         def pick(key: str) -> str:
             return setting(settings, key, "", environ) or setting(
@@ -234,7 +275,8 @@ class Config:
 
         return cls(worker_base, pick("MEMINDEX_SERVER_URL"), pick("MEMINDEX_SERVER_API_KEY"),
                    pick("MEMINDEX_SERVER_PROJECT_ID"), excluded,
-                   setting(settings, "MEMINDEX_SKIP_TOOLS", "", environ), data_directory=data_dir(environ))
+                   setting(settings, "MEMINDEX_SKIP_TOOLS", "", environ), data_directory=data_dir(environ),
+                   worker_base_resolver=worker_address)
 
 
 class Breaker:

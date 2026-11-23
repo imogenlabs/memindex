@@ -23,3 +23,10 @@ export function isUnbindablePortError(error: unknown): boolean {
 
 export const UNBINDABLE_PORT_REMEDIATION =
   'Set MEMINDEX_WORKER_PORT to a port between 1024 and 65535 and MEMINDEX_WORKER_HOST to an address of this machine (127.0.0.1 by default) in memindex settings';
+
+export function refusedWorkerPortMessage(diagnostic: string, expectedPort?: number): string | null {
+  const match = /Worker port (\d+) cannot be bound \((EACCES|EADDRNOTAVAIL)\)/i.exec(diagnostic);
+  if (!match || (expectedPort !== undefined && Number(match[1]) !== expectedPort)) return null;
+  if (match[2].toUpperCase() === 'EADDRNOTAVAIL') return 'the worker address cannot be used. Set MEMINDEX_WORKER_HOST to 127.0.0.1 in MemIndex settings.';
+  return `port ${Number(match[1])} cannot be used. Set MEMINDEX_WORKER_PORT to a free port in MemIndex settings.`;
+}

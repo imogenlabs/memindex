@@ -1,6 +1,7 @@
 import { readFileSync } from 'fs';
 import { request } from 'http';
 import { join } from 'path';
+import { refusedWorkerPortMessage } from './connection-errors.js';
 
 export const SAVE_FAILURE_WINDOW_MS = 15 * 60 * 1000;
 
@@ -126,7 +127,14 @@ export async function sessionStartSaveWarning(
   port: number,
   nowMs: number = Date.now(),
 ): Promise<string | null> {
-  const status = judgeMemoryStatus(await probeReadiness(host, port, 1000), readRecentSaveFailures(dataDir, nowMs));
+  const probe = await probeReadiness(host, port, 1000);
+  const status = judgeMemoryStatus(probe, readRecentSaveFailures(dataDir, nowMs));
+  if (!probe.reachable) {
+    try {
+      const reason = refusedWorkerPortMessage(readFileSync(join(dataDir, 'CAPTURE_BROKEN'), 'utf8'), port);
+      if (reason) return `MemIndex is NOT saving your memory right now: ${reason}`;
+    } catch { }
+  }
   if (status.saving) return null;
   if (status.paused) return `MemIndex: ${status.reason}.`;
   return `MemIndex is NOT saving your memory right now: ${status.reason}`;

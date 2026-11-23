@@ -9,7 +9,7 @@ import { isOpenRouterApiUrl } from './openrouter-base-url.js';
 import { withLegacySettingKeys } from './env-compat.js';
 import { expandHome } from './expand-home.js';
 import { settingsTarget, withoutStaleRootCopies } from './settings-document.js';
-import { ISOLATED_IDLE_EXIT_SEC, defaultWorkerPort, isIsolatedHome, userServerPort } from './worker-isolation.js';
+import { ISOLATED_IDLE_EXIT_SEC, defaultWorkerPort, isIsolatedHome, userServerPort, usualWindowsWorkerPort } from './worker-isolation.js';
 
 const RETIRED_OPENROUTER_DEFAULT_MODELS: ReadonlySet<string> = new Set([
   'xiaomi/mimo-v2-flash:free',
@@ -298,7 +298,8 @@ export class SettingsDefaultsManager {
     MEMINDEX_REDIS_HOST: '127.0.0.1',
     MEMINDEX_REDIS_PORT: '6379',
     MEMINDEX_REDIS_MODE: 'external',
-    MEMINDEX_QUEUE_REDIS_PREFIX: `memindex_${process.env.MEMINDEX_WORKER_PORT ?? String(38700 + ((process.getuid?.() ?? 77) % 100))}`,
+    MEMINDEX_QUEUE_REDIS_PREFIX: `memindex_${process.env.MEMINDEX_WORKER_PORT ?? (process.platform === 'win32' && !isIsolatedHome()
+      ? usualWindowsWorkerPort() : 38700 + ((process.getuid?.() ?? 77) % 100))}`,
     MEMINDEX_WORKER_HEARTBEAT_STALE_MS: '120000',
     MEMINDEX_ALLOWED_ORIGINS: '',
     MEMINDEX_PUBLIC_URL: '',
@@ -462,11 +463,17 @@ export class SettingsDefaultsManager {
   };
 
   static getAllDefaults(): SettingsDefaults {
-    return { ...this.DEFAULTS };
+    if (process.platform !== 'win32' || isIsolatedHome()) return { ...this.DEFAULTS };
+    const port = String(defaultWorkerPort());
+    return {
+      ...this.DEFAULTS,
+      MEMINDEX_WORKER_PORT: port,
+    };
   }
 
   static get(key: keyof SettingsDefaults): string {
-    const value = process.env[key] ?? this.DEFAULTS[key];
+    const dynamicPortDefault = process.platform === 'win32' && key === 'MEMINDEX_WORKER_PORT';
+    const value = process.env[key] ?? (dynamicPortDefault ? this.getAllDefaults()[key] : this.DEFAULTS[key]);
     if (key === 'MEMINDEX_WORKER_HOST') {
       return this.normalizeWorkerHost(value);
     }
@@ -524,7 +531,12 @@ export class SettingsDefaultsManager {
         const defaults = this.getAllDefaults();
         if (!options.readOnly) {
           try {
-            writeJsonFileAtomic(settingsPath, defaults, { mode: 0o600 });
+            const persisted: Partial<SettingsDefaults> = { ...defaults };
+            if (process.platform === 'win32' && !isIsolatedHome()) {
+              delete persisted.MEMINDEX_WORKER_PORT;
+              delete persisted.MEMINDEX_QUEUE_REDIS_PREFIX;
+            }
+            writeJsonFileAtomic(settingsPath, persisted, { mode: 0o600 });
             for (const raised of RAISED_DEFAULTS) markRaisedDefaultDone(settingsPath, raised);
             console.warn('[SETTINGS] Created settings file with defaults:', settingsPath);
           } catch (error: unknown) {
@@ -641,7 +653,7 @@ export class SettingsDefaultsManager {
         }
       }
 
-      const result: SettingsDefaults = { ...this.DEFAULTS };
+      const result: SettingsDefaults = this.getAllDefaults();
       for (const key of Object.keys(this.DEFAULTS) as Array<keyof SettingsDefaults>) {
         if (flatSettings[key] !== undefined) {
           result[key] = coercePersistedSettingValue(flatSettings[key]) as string;

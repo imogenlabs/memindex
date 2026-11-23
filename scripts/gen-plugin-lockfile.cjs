@@ -8,7 +8,8 @@ const rootDir = path.join(__dirname, '..');
 const pluginDir = path.join(rootDir, 'plugin');
 const pluginManifest = path.join(pluginDir, 'package.json');
 
-console.log('\n🔒 Generating plugin/bun.lock...');
+const updateLockfile = process.argv.includes('--update');
+console.log(updateLockfile ? '\n🔒 Updating plugin/bun.lock...' : '\n🔒 Checking plugin/bun.lock...');
 
 if (!existsSync(pluginManifest)) {
   throw new Error(
@@ -40,7 +41,7 @@ if (!bunAvailable()) {
 }
 
 try {
-  execSync(`bun install --ignore-scripts${process.env.CI ? ' --frozen-lockfile' : ''}`, {
+  execSync(`bun install --ignore-scripts${updateLockfile ? '' : ' --frozen-lockfile'}`, {
     cwd: pluginDir,
     stdio: 'inherit',
   });
@@ -54,4 +55,4 @@ if (!existsSync(lockfile)) {
   );
 }
 
-console.log('✓ plugin/bun.lock generated');
+console.log(updateLockfile ? '✓ plugin/bun.lock updated' : '✓ plugin/bun.lock verified');

@@ -130,7 +130,7 @@ The route rejects a changed value with an error in these cases:
 
 | Name | Type | Required | Default | Constraints |
 |---|---|---|---|---|
-| `MEMINDEX_WORKER_PORT` | number | No | `38700` plus the user id modulo 100; on Windows, a port from 39000 to 39499 chosen from the user's profile folder | Port 1024 to 65535 over HTTP. The worker listens on this port. |
+| `MEMINDEX_WORKER_PORT` | number | No | `38700` plus the user id modulo 100; on Windows, a port from 39000 to 39499 chosen from the user's profile folder, or a saved replacement (see below) | Port 1024 to 65535 over HTTP. The worker listens on this port. |
 | `MEMINDEX_WORKER_HOST` | string | No | `127.0.0.1` | File or environment only. `localhost` becomes `127.0.0.1`. The worker warns at start when the host is not loopback and `MEMINDEX_TV_TOKEN` is empty. |
 | `MEMINDEX_ALLOWED_ORIGINS` | list | No | empty | Comma-separated full origins. MemIndex strips trailing slashes and lowercases them. Browser pages from these origins may call the worker, in addition to the viewer page the worker serves itself (on `localhost`, `127.0.0.1` or `[::1]` with the worker's own port). A page on any other port, even on `localhost`, is refused. Their host names also pass the Host check. |
 | `MEMINDEX_PUBLIC_URL` | string | No | empty | Base URL for the viewer link. The worker trusts its origin like an allowed origin. The environment variable wins over the file. The server runtime also uses it as the base for MCP links. |
@@ -141,6 +141,12 @@ The route rejects a changed value with an error in these cases:
 | `MEMINDEX_WORKER_AUTOSTART` | boolean | No | `true` | `false` means hooks, the MCP server and the `start` command use a running worker and never launch, stop or recycle one. |
 | `MEMINDEX_WORKER_HEARTBEAT_STALE_MS` | number | No | `120000` | Maximum age in milliseconds of a worker heartbeat before it stops protecting a silent worker from recovery. Bounds 10000 to 3600000; the environment wins over the file. A recently completed response protects the worker for at most ten minutes. |
 | `MEMINDEX_HOOK_FAIL_LOUD_THRESHOLD` | number | No | `3` | After this many consecutive hook runs that cannot reach the worker (minimum 1), MemIndex shows the outage notice once per session. |
+
+**Windows port reservations**: Hyper-V, WSL and Docker can cause Windows to reserve a different block of ports after a restart. If Windows refuses the default worker port, MemIndex checks for an available replacement. This applies only when `MEMINDEX_WORKER_PORT` is absent from both the environment and settings.
+
+The replacement is saved in `<data directory>/state/worker-port.json`, without changing `settings.json`. Hooks, commands, MCP and the viewer use that saved port on later starts. MemIndex keeps it even if the usual port becomes available again; if Windows later refuses the replacement, MemIndex chooses and saves another. `npx memindex status` and `npx memindex doctor` show the port in use and explain when Windows reserved the usual one. Other operating systems and isolated test homes keep their existing port behavior.
+
+To pin a port, set `MEMINDEX_WORKER_PORT` in the environment or add `"MEMINDEX_WORKER_PORT": "50001"` to your settings file, using a port available on your computer. MemIndex never replaces a port you set explicitly. An existing `MEMINDEX_WORKER_PORT` entry also counts as pinned, including a default saved by an older install; remove that entry to allow automatic selection. If a pinned port is refused, choose another value or remove the setting, then run `npx memindex start`. A session-start notice explains when a port problem prevents memory from saving.
 
 **Behavior of the guard for `MEMINDEX_TV_TOKEN`**:
 

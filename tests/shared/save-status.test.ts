@@ -182,6 +182,31 @@ describe('probeHostFor', () => {
 });
 
 describe('sessionStartSaveWarning', () => {
+  it('names a refused worker port and the setting to fix it in the existing warning', async () => {
+    const port = await fakeWorker(200, {});
+    servers.pop()!.close();
+    const dir = dataDirWithFailures(null);
+    writeFileSync(join(dir, 'CAPTURE_BROKEN'), `[worker-spawner] worker port ${port} cannot be bound, so no worker was spawned\n  bind failure:\n    Worker port ${port} cannot be bound (EACCES). Set MEMINDEX_WORKER_PORT to a free port.\n`);
+
+    expect(await sessionStartSaveWarning(dir, '127.0.0.1', port, NOW))
+      .toBe(`MemIndex is NOT saving your memory right now: port ${port} cannot be used. Set MEMINDEX_WORKER_PORT to a free port in MemIndex settings.`);
+  });
+
+  it('ignores an old refused-port marker once the worker answers', async () => {
+    const port = await fakeWorker(200, { status: 'ready' });
+    const dir = dataDirWithFailures(null);
+    writeFileSync(join(dir, 'CAPTURE_BROKEN'), `Worker port ${port} cannot be bound (EACCES)`);
+    expect(await sessionStartSaveWarning(dir, '127.0.0.1', port, NOW)).toBeNull();
+  });
+
+  it('does not blame a different port from an old failure', async () => {
+    const port = await fakeWorker(200, {});
+    servers.pop()!.close();
+    const dir = dataDirWithFailures(null);
+    writeFileSync(join(dir, 'CAPTURE_BROKEN'), `Worker port ${port === 65535 ? port - 1 : port + 1} cannot be bound (EACCES)`);
+    expect(await sessionStartSaveWarning(dir, '127.0.0.1', port, NOW)).toContain('npx memindex start');
+  });
+
   it('returns nothing when saves are not failing', async () => {
     const port = await fakeWorker(200, { status: 'ready' });
     expect(await sessionStartSaveWarning(dataDirWithFailures(null), '127.0.0.1', port, NOW)).toBeNull();

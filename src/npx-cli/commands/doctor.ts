@@ -10,7 +10,7 @@ import { treeSitterCliBinaryPath } from '../../services/smart-file-read/tree-sit
 import { USER_SETTINGS_PATH, resolveDataDir } from '../../shared/paths.js';
 import { SettingsDefaultsManager } from '../../shared/SettingsDefaultsManager.js';
 import { usesBuiltInVectorSearch } from '../../services/sync/native-vector/backend.js';
-import { isTemporaryDataDir, matchWorkerDataDir } from '../../shared/worker-isolation.js';
+import { windowsPortFallbackNotice, isTemporaryDataDir, matchWorkerDataDir } from '../../shared/worker-isolation.js';
 import { paths } from '../../shared/paths.js';
 import { findOrphanedChromaRoots, readProcessTablePosix } from '../../supervisor/orphan-chroma-sweep.js';
 import { isPidAlive } from '../../supervisor/process-registry.js';
@@ -157,7 +157,8 @@ export async function probeWorkerHealth(workerHost: string, workerPort: string, 
       meaningSearch,
     };
   }
-  return { status: 'ok', detail: `healthy at ${workerUrl}`, workerUrl, reachable: true, foreign: false, dependencies, meaningSearch };
+  const portNotice = windowsPortFallbackNotice(Number(workerPort));
+  return { status: 'ok', detail: `healthy at ${workerUrl}${portNotice ? `; ${portNotice}` : ''}`, workerUrl, reachable: true, foreign: false, dependencies, meaningSearch };
 }
 
 /** null when this data folder has no readable secret yet, so there is nothing to prove against. */
@@ -391,8 +392,9 @@ export async function runDoctorCommand(): Promise<number> {
 
   if (pluginRoot) checks.push(await treeSitterCliCheck(pluginRoot.root));
 
-  const marketplaceDir = marketplaceDirectory();
-  const marketplaceIsActiveRoot = pluginRoot?.root === join(marketplaceDir, 'plugin');
+  const marketplaceBase = marketplaceDirectory();
+  const marketplaceDir = join(marketplaceBase, 'plugin');
+  const marketplaceIsActiveRoot = pluginRoot?.root === marketplaceDir;
   const marketplaceNodeModules = join(marketplaceDir, 'node_modules');
   const marketplaceMarker = join(marketplaceDir, '.install-version');
   const depsPresent = existsSync(marketplaceNodeModules);
@@ -419,7 +421,7 @@ export async function runDoctorCommand(): Promise<number> {
     required: marketplaceIsActiveRoot,
   });
 
-  checks.push(marketplaceManifestCheck(marketplaceDir));
+  checks.push(marketplaceManifestCheck(marketplaceBase));
 
   const workerHost = getWorkerHost({ readOnly: true });
   const workerPort = String(getWorkerPort({ readOnly: true }));

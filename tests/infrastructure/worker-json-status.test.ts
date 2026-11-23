@@ -99,6 +99,14 @@ describe('worker-json-status', () => {
     });
 
     describe('Codex SessionStart compatibility', () => {
+      it('explains a refused port without exposing its raw boot diagnostic', () => {
+        const result = buildCodexSessionStartOutput('error', 'Failed to start worker: Worker port 39038 cannot be bound (EACCES). raw private detail');
+        expect(result).toEqual({
+          continue: true,
+          systemMessage: 'MemIndex is not saving memory: port 39038 cannot be used. Set MEMINDEX_WORKER_PORT to a free port in MemIndex settings.',
+        });
+      });
+
       it('returns only supported fields when ready', () => {
         const result = buildCodexSessionStartOutput('ready');
 

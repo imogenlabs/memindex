@@ -21,14 +21,15 @@ import { loadFromFileOnce } from "./hook-settings.js";
 import { isWorkerAutostartDisabled } from "./worker-autostart.js";
 import { viewerBaseUrl, viewerSshTunnelHint } from "./viewer-url.js";
 import { formatHostForUrl } from "./worker-url.js";
-import { isIsolatedHome, isolatedWorkerPort, matchWorkerDataDir, userWorkerPort } from "./worker-isolation.js";
+import { defaultWorkerPort, hasExplicitWorkerPort, isIsolatedHome, isolatedWorkerPort, matchWorkerDataDir, userWorkerPort } from "./worker-isolation.js";
 import { readOwnedWorkerPidInfo } from "../supervisor/index.js";
 import { isPidAlive } from "../supervisor/process-registry.js";
 import { emitDiagnostic } from "./hook-io.js";
 import { captureCliEvent } from "../services/telemetry/cli-telemetry.js";
 import { checkVersionMatch, isPortInUse } from "../services/infrastructure/index.js";
 import { workerVersionChange } from "./version-order.js";
-import { classifyPortOccupancy } from "../services/infrastructure/HealthMonitor.js";
+import { probePortBind, classifyPortOccupancy } from "../services/infrastructure/HealthMonitor.js";
+import { resolveWorkerPortForBind } from "./worker-port-fallback.js";
 import { UNBINDABLE_PORT_REMEDIATION } from "./connection-errors.js";
 import {
   resolveWorkerRuntimePath,
@@ -381,6 +382,7 @@ function readSettingsBackedTimeout(
 }
 
 export function getWorkerPort(options: { readOnly?: boolean } = {}): number {
+  if (process.platform === 'win32' && !isIsolatedHome() && !hasExplicitWorkerPort()) return defaultWorkerPort();
   if (!options.readOnly && cachedPort !== null) {
     return cachedPort;
   }
@@ -1423,14 +1425,21 @@ let orphanedPortDiagnosis: number | null = null;
 let unbindablePortDiagnosis: number | null = null;
 
 async function preSpawnPortIsFree(deadline: number, hookDeadlineAt: number | null, scriptPath: string | null): Promise<boolean> {
-  const port = getWorkerPort();
+  let port = getWorkerPort();
   const remainingMs = deadline - Date.now();
   if (remainingMs <= 0) return false;
 
-  const occupancy = await classifyPortOccupancy(port, remainingMs);
+  const resolved = process.platform === 'win32'
+    ? await resolveWorkerPortForBind(port, candidate => probePortBind(candidate, Math.max(1, deadline - Date.now())))
+    : null;
+  if (resolved) port = resolved.port;
+  const occupancy = resolved?.bind.occupancy ?? await classifyPortOccupancy(port, remainingMs);
   if (occupancy === 'free') return true;
   if (occupancy === 'unbindable') {
     unbindablePortDiagnosis = port;
+    try {
+      writeFileSync(path.join(resolveDataDir(), 'CAPTURE_BROKEN'), `Worker port ${port} cannot be bound (${resolved?.bind.bindErrorCode ?? 'EACCES'}). ${UNBINDABLE_PORT_REMEDIATION}.\n`);
+    } catch { }
     logger.error('SYSTEM', 'Worker port cannot be bound (EACCES or EADDRNOTAVAIL) — skipping lazy-spawn', {
       port,
       host: getWorkerHost(),
@@ -1592,6 +1601,7 @@ async function ensureWorkerReadyWithin(timeoutMs: number): Promise<boolean> {
   const spawnLockHeld = acquireSpawnLock();
   try {
     if (spawnLockHeld) {
+      if (process.platform === 'win32' && !(await preSpawnPortIsFree(deadline, deadline, scriptPath))) return false;
       const spawned = spawnDetachedWorkerDaemon(
         runtimePath,
         scriptPath,

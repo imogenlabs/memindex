@@ -1,5 +1,7 @@
 
 import path from 'path';
+import { resolveWorkerPortForBind } from '../shared/worker-port-fallback.js';
+import type { WorkerPortContext } from '../shared/worker-isolation.js';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync, unlinkSync, statSync } from 'fs';
 import { logger } from '../utils/logger.js';
 import { HOOK_TIMEOUTS } from '../shared/hook-constants.js';
@@ -142,10 +144,11 @@ export async function ensureWorkerStarted(
   port: number,
   workerScriptPath: string,
   options?: ReadinessWaitOptions,
+  portContext: WorkerPortContext = {},
 ): Promise<WorkerStartResult> {
   lastWorkerBootFailure = undefined;
   try {
-    return await startWorker(port, workerScriptPath, options);
+    return await startWorker(port, workerScriptPath, options, portContext);
   } catch (error) {
     if (!(error instanceof WorkerInitializationError)) throw error;
     lastWorkerBootFailure = error.message;
@@ -157,7 +160,8 @@ export async function ensureWorkerStarted(
 async function startWorker(
   port: number,
   workerScriptPath: string,
-  options?: ReadinessWaitOptions,
+  options: ReadinessWaitOptions | undefined,
+  portContext: WorkerPortContext,
 ): Promise<WorkerStartResult> {
   let spawnedPid: number | undefined;
   let spawnedStartToken: string | null = null;
@@ -195,7 +199,7 @@ async function startWorker(
   }
 
   const settingsPath = path.join(SettingsDefaultsManager.get('MEMINDEX_DATA_DIR'), 'settings.json');
-  if (isWorkerAutostartDisabled(SettingsDefaultsManager.loadFromFile(settingsPath))) {
+  if (isWorkerAutostartDisabled(SettingsDefaultsManager.loadFromFile(settingsPath, true, { readOnly: true }))) {
     if ((options?.waitWhileInitializing && isStartedWorkerAlive()) || await waitForHealth(port, 1000)) {
       const ready = await waitUntilReady();
       return resultAfterWait(ready);
@@ -278,7 +282,9 @@ async function startWorker(
   }
 
   if (!portInUse) {
-    const bind = await probePortBind(port);
+    const resolved = await resolveWorkerPortForBind(port, probePortBind, portContext);
+    port = resolved.port;
+    const bind = resolved.bind;
     if (bind.occupancy === 'unbindable') {
       lastWorkerBootFailure = `Worker port ${port} cannot be bound (${bind.bindErrorCode}). ${UNBINDABLE_PORT_REMEDIATION}.`;
       logger.error('SYSTEM', 'Worker port cannot be bound — not spawning a worker', {
@@ -301,6 +307,7 @@ async function startWorker(
     return 'dead';
   }
 
+  options?.onProgress?.(`Spawning worker on port ${port}...`);
   const spawnLockHeld = acquireSpawnLock();
   try {
     if (spawnLockHeld) {

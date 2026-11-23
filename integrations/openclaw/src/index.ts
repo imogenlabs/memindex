@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { join } from "node:path";
+import { createHash } from "node:crypto";
+import { homedir, tmpdir } from "node:os";
+import { join, resolve, sep, win32 } from "node:path";
 
 
 interface PluginLogger {
@@ -196,6 +197,40 @@ const MAX_SSE_BUFFER_SIZE = 1024 * 1024;
 const DEFAULT_WORKER_PORT = 38777;
 const DEFAULT_WORKER_HOST = "127.0.0.1";
 
+export function resolveOpenClawWorkerPort(options: {
+  platform?: NodeJS.Platform; home?: string; env?: NodeJS.ProcessEnv; dataDir?: string; isolated?: boolean;
+} = {}): number {
+  const platform = options.platform ?? process.platform;
+  const home = options.home ?? homedir();
+  const env = options.env ?? process.env;
+  const dataDir = options.dataDir ?? resolveMemIndexDataDir();
+  let settings: Record<string, unknown> = {};
+  try {
+    const doc = JSON.parse(readFileSync(join(dataDir, "settings.json"), "utf8").replace(/^\uFEFF/, ""));
+    settings = doc?.env && typeof doc.env === "object" && !Array.isArray(doc.env)
+      && Object.keys(doc.env).some(key => /^(MEMINDEX_|AGENT_MEM_)/.test(key)) ? doc.env : doc ?? {};
+  } catch { }
+  const names = ["MEMINDEX_WORKER_PORT", "AGENT_MEM_WORKER_PORT"];
+  const configured = names.map(name => env[name]).find(Boolean) ?? names.map(name => settings[name]).find(Boolean);
+  if (configured !== undefined) return parseInt(String(configured), 10);
+  const usual = platform === "win32"
+    ? 39000 + createHash("sha256").update(win32.resolve(home).toLowerCase()).digest().readUInt32BE(0) % 500
+    : DEFAULT_WORKER_PORT;
+  if (platform === "win32") {
+    try {
+      const state = JSON.parse(readFileSync(join(dataDir, "state", "worker-port.json"), "utf8").replace(/^\uFEFF/, ""));
+      if (state?.defaultPort !== usual || !Number.isInteger(state.port) || state.port < 49000 || state.port > 65535) return usual;
+      // Isolation matters only when there is a saved Windows fallback to adopt.
+      const path = resolve(dataDir);
+      const isolated = options.isolated ?? (Boolean(env.MEMINDEX_TEST_FORBIDDEN_DATA_DIR)
+        || [tmpdir()].some(root => resolve(root) !== resolve(home)
+          && (path === resolve(root) || path.startsWith(resolve(root) + sep))));
+      if (!isolated) return state.port;
+    } catch { }
+  }
+  return usual;
+}
+
 const EMOJI_POOL = [
   "🔧","📐","🔍","💻","🧪","🐛","🛡️","☁️","📦","🎯",
   "🔮","⚡","🌊","🎨","📊","🚀","🔬","🏗️","📝","🎭",
@@ -250,7 +285,7 @@ function workerBaseUrl(port: number): string {
   return `http://${host}:${port}`;
 }
 
-function workerAuthHeaders(): Record<string, string> {
+function resolveMemIndexDataDir(): string {
   const names = ["MEMINDEX_DATA_DIR", "AGENT_MEM_DATA_DIR"];
   const defaultDir = join(homedir(), ".memindex");
   let configured = names.map(name => process.env[name]).find(Boolean);
@@ -268,7 +303,11 @@ function workerAuthHeaders(): Record<string, string> {
   const dataDir = configured === "~" ? homedir()
     : configured.startsWith("~/") || (process.platform === "win32" && configured.startsWith("~\\"))
       ? join(homedir(), configured.slice(2)) : configured;
-  const secret = readFileSync(join(dataDir, "worker-secret"), "utf8").trim();
+  return dataDir;
+}
+
+function workerAuthHeaders(): Record<string, string> {
+  const secret = readFileSync(join(resolveMemIndexDataDir(), "worker-secret"), "utf8").trim();
   if (!/^[a-f0-9]{64}$/.test(secret)) throw new Error("Worker secret is invalid");
   return { "Content-Type": "application/json", "X-Memindex-Secret": secret };
 }
@@ -568,7 +607,7 @@ function sendToChannel(
 
 async function connectToSSEStream(
   api: OpenClawPluginApi,
-  port: number,
+  resolvePort: () => number,
   channel: string,
   to: string,
   abortController: AbortController,
@@ -582,6 +621,7 @@ async function connectToSSEStream(
   while (!abortController.signal.aborted) {
     try {
       setConnectionState("reconnecting");
+      const port = resolvePort();
       api.logger.info(`[memindex] Connecting to SSE stream at ${workerBaseUrl(port)}/stream`);
 
       const response = await fetch(`${workerBaseUrl(port)}/stream`, {
@@ -662,7 +702,7 @@ async function connectToSSEStream(
 
 export default function memIndexPlugin(api: OpenClawPluginApi): void {
   const userConfig = (api.pluginConfig || {}) as MemIndexPluginConfig;
-  const workerPort = userConfig.workerPort || DEFAULT_WORKER_PORT;
+  const workerPort = (): number => userConfig.workerPort || resolveOpenClawWorkerPort();
   _workerHost = userConfig.workerHost || DEFAULT_WORKER_HOST;
   const baseProjectName = userConfig.project || "openclaw";
   const getSourceLabel = buildGetSourceLabel(userConfig.observationFeed?.emojis);
@@ -775,7 +815,7 @@ export default function memIndexPlugin(api: OpenClawPluginApi): void {
     }
 
     const contextText = await workerGetText(
-      workerPort,
+      workerPort(),
       `/api/context/inject?projects=${encodeURIComponent(cacheKey)}`,
       api.logger
     );
@@ -796,7 +836,7 @@ export default function memIndexPlugin(api: OpenClawPluginApi): void {
       return;
     }
 
-    await workerPost(workerPort, "/api/sessions/init", {
+    await workerPost(workerPort(), "/api/sessions/init", {
       contentSessionId,
       project: projectName,
       prompt: promptText,
@@ -871,7 +911,7 @@ export default function memIndexPlugin(api: OpenClawPluginApi): void {
       && !(typeof params.file_path === "string" && params.file_path.length > 0)
       ? { ...params, file_path: params.path }
       : params;
-    workerPostFireAndForget(workerPort, "/api/sessions/observations", {
+    workerPostFireAndForget(workerPort(), "/api/sessions/observations", {
       contentSessionId,
       tool_name: CAPTURE_TOOL_NAMES.get(toolName) ?? toolName,
       tool_input: toolInput,
@@ -901,7 +941,7 @@ export default function memIndexPlugin(api: OpenClawPluginApi): void {
       }
     }
 
-    await workerPost(workerPort, "/api/sessions/summarize", {
+    await workerPost(workerPort(), "/api/sessions/summarize", {
       contentSessionId,
       last_assistant_message: lastAssistantMessage,
     }, api.logger);
@@ -1043,7 +1083,7 @@ export default function memIndexPlugin(api: OpenClawPluginApi): void {
       const query = hasTrailingLimit ? pieces.slice(0, -1).join(" ") : raw;
 
       const data = await workerGetJson(
-        workerPort,
+        workerPort(),
         `/api/search/observations?query=${encodeURIComponent(query)}&limit=${limit}`,
         api.logger,
       );
@@ -1076,7 +1116,7 @@ export default function memIndexPlugin(api: OpenClawPluginApi): void {
       if (project) params.set("project", project);
 
       const data = await workerGetJson(
-        workerPort,
+        workerPort(),
         `/api/context/recent?${params.toString()}`,
         api.logger,
       );
@@ -1123,7 +1163,7 @@ export default function memIndexPlugin(api: OpenClawPluginApi): void {
       });
 
       const data = await workerGetJson(
-        workerPort,
+        workerPort(),
         `/api/timeline/by-query?${params.toString()}`,
         api.logger,
       );
@@ -1143,9 +1183,10 @@ export default function memIndexPlugin(api: OpenClawPluginApi): void {
     name: "memindex_status",
     description: "Check MemIndex worker health and session status",
     handler: async () => {
-      const healthText = await workerGetText(workerPort, "/api/health", api.logger);
+      const port = workerPort();
+      const healthText = await workerGetText(port, "/api/health", api.logger);
       if (!healthText) {
-        return { text: `MemIndex worker unreachable at port ${workerPort}` };
+        return { text: `MemIndex worker unreachable at port ${port}` };
       }
 
       try {
@@ -1153,7 +1194,7 @@ export default function memIndexPlugin(api: OpenClawPluginApi): void {
         return { text: [
           "MemIndex Worker Status",
           `Status: ${health.status || "unknown"}`,
-          `Port: ${workerPort}`,
+          `Port: ${port}`,
           `Active sessions: ${sessionIds.size}`,
           `Observation feed: ${connectionState}`,
         ].join("\n") };
@@ -1163,5 +1204,5 @@ export default function memIndexPlugin(api: OpenClawPluginApi): void {
     },
   });
 
-  api.logger.info(`[memindex] OpenClaw plugin loaded — v1.0.0 (worker: ${_workerHost}:${workerPort})`);
+  api.logger.info(`[memindex] OpenClaw plugin loaded — v1.0.0 (worker: ${_workerHost}:${workerPort()})`);
 }

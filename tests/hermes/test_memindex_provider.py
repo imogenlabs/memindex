@@ -550,6 +550,27 @@ class SettingsTest(unittest.TestCase):
         config = client_module.Config.resolve({"MEMINDEX_DATA_DIR": directory})
         self.assertEqual(config.worker_base, "http://127.0.0.1:" + client_module.default_worker_port())
 
+    def test_windows_default_follows_replacement_without_overriding_explicit_ports(self):
+        import hashlib
+        import ntpath
+
+        directory = self.write_settings({})
+        home = r"C:\Users\PortClient"
+        digest = hashlib.sha256(ntpath.abspath(home).lower().encode()).digest()
+        usual = 39000 + int.from_bytes(digest[:4], "big") % 500
+        state_dir = os.path.join(directory, "state")
+        os.mkdir(state_dir)
+        state_file = os.path.join(state_dir, "worker-port.json")
+        env = {"MEMINDEX_DATA_DIR": directory}
+        for port in [51001, 51002]:
+            with open(state_file, "w") as handle:
+                json.dump({"port": port, "defaultPort": usual}, handle)
+            self.assertEqual(client_module.default_worker_port(env, "win32", home, False), str(port))
+        self.assertEqual(client_module.default_worker_port(env, "win32", home, True), str(usual))
+        with open(state_file, "w") as handle:
+            json.dump({"port": 40001, "defaultPort": usual}, handle)
+        self.assertEqual(client_module.default_worker_port(env, "win32", home, False), str(usual))
+
     def test_server_needs_all_three_settings(self):
         partial = self.write_settings({"MEMINDEX_RUNTIME": "server", "MEMINDEX_SERVER_URL": "https://m.example",
                                        "MEMINDEX_SERVER_API_KEY": "k"})
