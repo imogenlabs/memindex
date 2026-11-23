@@ -153,7 +153,7 @@ function evaluateHostSession(versionDirectory: string, isAlive: (pid: number) =>
   const inUseDirectory = join(versionDirectory, '.in_use');
   let entries: string[];
   try {
-    entries = readdirSync(inUseDirectory);
+    entries = readdirSync(inUseDirectory).sort();
   } catch (error: unknown) {
     return { live: (error as NodeJS.ErrnoException).code !== 'ENOENT', rejected: [] };
   }
@@ -198,7 +198,9 @@ export function planPluginCachePrune(
   const hostInUseVersions: string[] = [];
   const rejectedHostRecords: RejectedHostInUseRecord[] = [];
   const alive = new Map<number, boolean>();
-  for (const version of names.filter(isVersionDirectoryName)) {
+  // Directory listing order varies by filesystem; the report must not.
+  const versionsOldestFirst = names.filter(isVersionDirectoryName).sort((a, b) => compareVersionsDescending(b, a));
+  for (const version of versionsOldestFirst) {
     const evaluation = evaluateHostSession(join(root, version), pid => {
       if (!alive.has(pid)) alive.set(pid, isPidAlive(pid));
       return alive.get(pid)!;
