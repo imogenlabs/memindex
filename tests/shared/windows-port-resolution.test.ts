@@ -7,14 +7,14 @@ import { removeTree } from '../../src/shared/safe-remove.js';
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) removeTree(root, process.cwd()); });
 
-function run(script: string, setup = '') {
+function run(script: string, setup = '', platform: NodeJS.Platform = 'win32') {
   const root = mkdtempSync(join(process.cwd(), '.amem405-resolution-'));
   roots.push(root);
   const env: NodeJS.ProcessEnv = { ...process.env, HOME: join(root, 'home'), MEMINDEX_DATA_DIR: root, MEMINDEX_TELEMETRY: '0', DO_NOT_TRACK: '1' };
   delete env.MEMINDEX_TEST_FORBIDDEN_DATA_DIR;
   delete env.MEMINDEX_WORKER_PORT;
   const result = spawnSync(process.execPath, ['--eval', `
-    Object.defineProperty(process, 'platform', { value: 'win32' });
+    Object.defineProperty(process, 'platform', { value: ${JSON.stringify(platform)} });
     const { mock } = await import('bun:test');
     const auth = { ...await import('./src/shared/worker-auth.ts') };
     mock.module('./src/shared/worker-auth.ts', () => ({ ...auth,
@@ -97,6 +97,17 @@ describe('default port readers after a Windows fallback', () => {
       expect(actual.spawnedPort).toBeGreaterThanOrEqual(49000);
       expect(actual.spawnedPort).not.toBe(actual.usual);
       expect(actual.resolved).toBe(actual.spawnedPort);
+    });
+  }
+
+  for (const platform of ['darwin', 'linux', 'win32'] as const) {
+    it(`keeps the existing Redis prefix for isolated ${platform} homes`, () => {
+      const output = run(`
+        console.log(JSON.stringify({ actual: SettingsDefaultsManager.getAllDefaults().MEMINDEX_QUEUE_REDIS_PREFIX,
+          expected: 'memindex_' + (38700 + ((process.getuid?.() ?? 77) % 100)) }));
+      `, "process.env.MEMINDEX_TEST_FORBIDDEN_DATA_DIR = '/unused';", platform);
+      const { actual, expected } = JSON.parse(output);
+      expect(actual).toBe(expected);
     });
   }
 
