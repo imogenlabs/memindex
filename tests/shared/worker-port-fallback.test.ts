@@ -68,6 +68,35 @@ describe('Windows reserved default port', () => {
     expect(JSON.parse(readFileSync(statePath(), 'utf8')).port).toBe(results[0].port);
   });
 
+  it('makes separate launcher processes agree on the same recorded port', async () => {
+    const script = `
+      const { resolveWorkerPortForBind } = await import('./src/shared/worker-port-fallback.ts');
+      const result = await resolveWorkerPortForBind(${usual}, async port => {
+        await new Promise(resolve => setTimeout(resolve, 15));
+        return port === ${usual} ? { occupancy: 'unbindable', bindErrorCode: 'EACCES' } : { occupancy: 'free' };
+      }, ${JSON.stringify(context)});
+      console.log(result.port);
+    `;
+    const children = [0, 1].map(() => Bun.spawn([process.execPath, '--eval', script], {
+      cwd: process.cwd(), stdout: 'pipe', stderr: 'pipe',
+    }));
+    const ports = await Promise.all(children.map(async child => {
+      const output = await new Response(child.stdout).text();
+      expect(await child.exited).toBe(0);
+      return Number(output.trim());
+    }));
+    expect(ports[0]).toBeGreaterThanOrEqual(49000);
+    expect(ports[0]).toBe(ports[1]);
+    expect(defaultWorkerPort(context.env, context.home, 'win32')).toBe(ports[0]);
+  });
+
+  it('follows a newer recorded choice when a delayed launcher still holds the old replacement', async () => {
+    const first = await resolvePort(async port => port === usual ? refused : free);
+    const next = await resolvePort(async port => port === usual || port === first.port ? refused : free, first.port);
+    const delayed = await resolvePort(async port => port === first.port ? refused : free, first.port);
+    expect(delayed.port).toBe(next.port);
+  });
+
   for (const platform of ['darwin', 'linux'] as const) {
     it(`leaves ${platform} unchanged`, async () => {
       context.platform = platform;

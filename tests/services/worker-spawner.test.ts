@@ -21,7 +21,7 @@ const realPortReclaimSnapshot = { ...realPortReclaim };
 const processManager = {
   cleanStalePidFile: mock(() => 'dead' as 'alive' | 'dead'),
   getPlatformTimeout: mock((timeout: number) => timeout),
-  spawnDaemon: mock((): number | undefined => 2147483647),
+  spawnDaemon: mock((_scriptPath: string, _port: number): number | undefined => 2147483647),
   getLastWorkerDaemonLaunchError: mock((): string | undefined => undefined),
   touchPidFile: mock(() => {}),
   readPidFile: mock((): { pid: number; port: number; startedAt: string } | null => null),
@@ -646,13 +646,13 @@ describe('Windows default port reservations', () => {
       ? { occupancy: 'unbindable', bindErrorCode: 'EACCES' } : { occupancy: 'free' });
     healthMonitor.waitForReadiness.mockResolvedValue(true);
     try {
-      const result = await (ensureWorkerStarted as any)(usual, import.meta.filename, undefined, { platform: 'win32', home, env });
+      const result = await ensureWorkerStarted(usual, import.meta.filename, undefined, { platform: 'win32', home, env });
       expect(result).toBe('ready');
       const chosen = processManager.spawnDaemon.mock.calls[0][1];
       expect(chosen).toBeGreaterThanOrEqual(49000);
       expect(chosen).toBeLessThan(65536);
       expect(healthMonitor.probePortBind).toHaveBeenCalledWith(chosen);
-      expect((defaultWorkerPort as any)(env, home, 'win32')).toBe(chosen);
+      expect(defaultWorkerPort(env, home, 'win32')).toBe(chosen);
       expect(JSON.parse(readFileSync(join(root, 'state', 'worker-port.json'), 'utf8'))).toEqual({ port: chosen, defaultPort: usual });
       expect(existsSync(join(root, 'settings.json'))).toBe(false);
     } finally { removeTree(root, process.cwd()); }
