@@ -13,6 +13,8 @@ import { buildWorktreeProjectKey } from '../../utils/project-name.js';
 import { gitRun, isGitTimeout } from '../../utils/git-run.js';
 import { paths } from '../../shared/paths.js';
 import { BUN_NO_AUTO_INSTALL_FLAG } from '../../shared/bun-auto-install.js';
+import { SettingsDefaultsManager } from '../../shared/SettingsDefaultsManager.js';
+import { hasExplicitWorkerPort, readWindowsPortFallback } from '../../shared/worker-isolation.js';
 
 const DATA_DIR = paths.dataDir();
 const PID_FILE = paths.workerPid();
@@ -514,6 +516,15 @@ export function spawnDetachedWorkerDaemon(
   platform: NodeJS.Platform = process.platform
 ): number | undefined {
   lastWorkerDaemonLaunchError = undefined;
+  if (platform === 'win32' && env.MEMINDEX_QUEUE_REDIS_PREFIX === undefined
+    && existsSync(path.join(DATA_DIR, 'state', 'worker-port.json'))
+    && !hasExplicitWorkerPort()
+    && readWindowsPortFallback()?.port === Number(env.MEMINDEX_WORKER_PORT)) {
+    // The launch environment already contains the resolved listener port. Keep
+    // the parent's queue namespace before that synthetic port becomes a default.
+    const settings = SettingsDefaultsManager.loadFromFile(path.join(DATA_DIR, 'settings.json'), true, { readOnly: true });
+    env = { ...env, MEMINDEX_QUEUE_REDIS_PREFIX: settings.MEMINDEX_QUEUE_REDIS_PREFIX };
+  }
   const { command, args, options } = buildDetachedWorkerDaemonSpawn(runtimePath, scriptPath, env, platform);
   let child: ReturnType<typeof spawnHidden>;
   try {

@@ -41,7 +41,7 @@ function run(script: string, setup = '', platform: NodeJS.Platform = 'win32') {
 }
 
 describe('default port readers after a Windows fallback', () => {
-  it('refreshes already-loaded settings defaults, Redis prefix and hook requests', () => {
+  it('refreshes already-loaded port settings and hook requests without moving Redis jobs', () => {
     const output = run(`
       getWorkerPort(); // Populate the old settings and port caches first.
       const { loadFromFileOnce } = await import('./src/shared/hook-settings.ts');
@@ -53,12 +53,99 @@ describe('default port readers after a Windows fallback', () => {
       globalThis.fetch = async url => { requested = String(url); return new Response('ok'); };
       await workerHttpRequest('/api/context/inject', { timeoutMs: 1000 });
       const { workerRestartUrl } = await import('./src/shared/observer-health.ts');
-      console.log(JSON.stringify({ restart: workerRestartUrl(), port: getWorkerPort(), settings: settings.MEMINDEX_WORKER_PORT,
+      console.log(JSON.stringify({ usual, restart: workerRestartUrl(), port: getWorkerPort(), settings: settings.MEMINDEX_WORKER_PORT,
         redis: SettingsDefaultsManager.get('MEMINDEX_QUEUE_REDIS_PREFIX'), settingsRedis: settings.MEMINDEX_QUEUE_REDIS_PREFIX,
         status: resolveStatusEndpoint(process.env, process.env.HOME).port, requested }));
     `);
-    expect(JSON.parse(output)).toEqual({ restart: 'http://localhost:51001/restart', port: 51001, settings: '51001', redis: 'memindex_51001', settingsRedis: 'memindex_51001', status: 51001,
+    const { usual, ...actual } = JSON.parse(output);
+    expect(actual).toEqual({ restart: 'http://localhost:51001/restart', port: 51001, settings: '51001', redis: `memindex_${usual}`, settingsRedis: `memindex_${usual}`, status: 51001,
       requested: 'http://127.0.0.1:51001/api/context/inject' });
+  });
+
+  it('keeps the default Redis namespace when a saved replacement changes, including a fresh process', () => {
+    const output = run(`
+      const prefix = () => [SettingsDefaultsManager.get('MEMINDEX_QUEUE_REDIS_PREFIX'),
+        SettingsDefaultsManager.loadFromFile(join(root, 'settings.json'), true, { readOnly: true }).MEMINDEX_QUEUE_REDIS_PREFIX];
+      const before = prefix();
+      save(51001);
+      const saved = prefix();
+      save(51002);
+      const changed = prefix();
+      const { spawnSync } = await import('child_process');
+      const fresh = spawnSync(process.execPath, ['--eval', \`
+        Object.defineProperty(process, 'platform', { value: 'win32' });
+        const { SettingsDefaultsManager } = await import('./src/shared/SettingsDefaultsManager.ts');
+        console.log(SettingsDefaultsManager.get('MEMINDEX_QUEUE_REDIS_PREFIX'));
+      \`], { env: process.env, encoding: 'utf8' });
+      if (fresh.status !== 0) throw new Error(fresh.stderr);
+      console.log(JSON.stringify({ before, saved, changed, fresh: fresh.stdout.trim() }));
+    `);
+    const { before, saved, changed, fresh } = JSON.parse(output);
+    expect(saved).toEqual(before);
+    expect(changed).toEqual(before);
+    expect(fresh).toBe(before[0]);
+  });
+
+  it('preserves the parent queue namespace in the actual daemon launch environment', () => {
+    const output = run(`
+      let launchedEnv;
+      const spawn = { ...await import('./src/shared/spawn.ts') };
+      mock.module('./src/shared/spawn.ts', () => ({ ...spawn,
+        spawnHidden: (_command, _args, options) => {
+          launchedEnv = options.env;
+          return { pid: 123, on() { return this; }, unref() {} };
+        },
+      }));
+      const { spawnDetachedWorkerDaemon } = await import('./src/services/infrastructure/ProcessManager.ts');
+      const { spawnSync } = await import('child_process');
+      const before = SettingsDefaultsManager.get('MEMINDEX_QUEUE_REDIS_PREFIX');
+      const prefixes = [];
+      for (const port of [51001, 51002]) {
+        save(port);
+        spawnDetachedWorkerDaemon(process.execPath, process.execPath,
+          { ...process.env, MEMINDEX_WORKER_PORT: String(port) });
+        const fresh = spawnSync(process.execPath, ['--eval', \`
+          Object.defineProperty(process, 'platform', { value: 'win32' });
+          const { SettingsDefaultsManager } = await import('./src/shared/SettingsDefaultsManager.ts');
+          console.log(SettingsDefaultsManager.get('MEMINDEX_QUEUE_REDIS_PREFIX'));
+        \`], { env: launchedEnv, encoding: 'utf8' });
+        if (fresh.status !== 0) throw new Error(fresh.stderr);
+        prefixes.push(fresh.stdout.trim());
+      }
+      spawnDetachedWorkerDaemon(process.execPath, process.execPath,
+        { ...process.env, MEMINDEX_WORKER_PORT: '51002', MEMINDEX_QUEUE_REDIS_PREFIX: 'chosen_jobs' });
+      console.log(JSON.stringify({ before, prefixes, explicit: launchedEnv.MEMINDEX_QUEUE_REDIS_PREFIX }));
+    `);
+    const { before, prefixes, explicit } = JSON.parse(output);
+    expect(prefixes).toEqual([before, before]);
+    expect(explicit).toBe('chosen_jobs');
+  });
+
+  it.each([42000, 51002])('keeps the original daemon prefix for explicitly pinned Windows port %s', (port) => {
+    const output = run(`
+      writeFileSync(join(root, 'settings.json'), JSON.stringify({ MEMINDEX_WORKER_PORT: '${port}' }));
+      save(51002); // A stale replacement must not override this deliberate pin.
+      let launchedEnv;
+      const spawn = { ...await import('./src/shared/spawn.ts') };
+      mock.module('./src/shared/spawn.ts', () => ({ ...spawn,
+        spawnHidden: (_command, _args, options) => {
+          launchedEnv = options.env;
+          return { pid: 123, on() { return this; }, unref() {} };
+        },
+      }));
+      const { spawnDetachedWorkerDaemon } = await import('./src/services/infrastructure/ProcessManager.ts');
+      spawnDetachedWorkerDaemon(process.execPath, process.execPath,
+        { ...process.env, MEMINDEX_WORKER_PORT: '${port}' });
+      const { spawnSync } = await import('child_process');
+      const fresh = spawnSync(process.execPath, ['--eval', \`
+        Object.defineProperty(process, 'platform', { value: 'win32' });
+        const { SettingsDefaultsManager } = await import('./src/shared/SettingsDefaultsManager.ts');
+        console.log(SettingsDefaultsManager.get('MEMINDEX_QUEUE_REDIS_PREFIX'));
+      \`], { env: launchedEnv, encoding: 'utf8' });
+      if (fresh.status !== 0) throw new Error(fresh.stderr);
+      console.log(fresh.stdout.trim());
+    `);
+    expect(output).toBe(`memindex_${port}`);
   });
 
   it('refreshes a long-lived OpenCode client after the default changes', () => {

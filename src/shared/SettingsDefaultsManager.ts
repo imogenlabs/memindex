@@ -9,7 +9,7 @@ import { isOpenRouterApiUrl } from './openrouter-base-url.js';
 import { withLegacySettingKeys } from './env-compat.js';
 import { expandHome } from './expand-home.js';
 import { settingsTarget, withoutStaleRootCopies } from './settings-document.js';
-import { ISOLATED_IDLE_EXIT_SEC, defaultWorkerPort, isIsolatedHome, userServerPort } from './worker-isolation.js';
+import { ISOLATED_IDLE_EXIT_SEC, defaultWorkerPort, isIsolatedHome, userServerPort, usualWindowsWorkerPort } from './worker-isolation.js';
 
 const RETIRED_OPENROUTER_DEFAULT_MODELS: ReadonlySet<string> = new Set([
   'xiaomi/mimo-v2-flash:free',
@@ -299,7 +299,7 @@ export class SettingsDefaultsManager {
     MEMINDEX_REDIS_PORT: '6379',
     MEMINDEX_REDIS_MODE: 'external',
     MEMINDEX_QUEUE_REDIS_PREFIX: `memindex_${process.env.MEMINDEX_WORKER_PORT ?? (process.platform === 'win32' && !isIsolatedHome()
-      ? defaultWorkerPort() : 38700 + ((process.getuid?.() ?? 77) % 100))}`,
+      ? usualWindowsWorkerPort() : 38700 + ((process.getuid?.() ?? 77) % 100))}`,
     MEMINDEX_WORKER_HEARTBEAT_STALE_MS: '120000',
     MEMINDEX_ALLOWED_ORIGINS: '',
     MEMINDEX_PUBLIC_URL: '',
@@ -468,13 +468,11 @@ export class SettingsDefaultsManager {
     return {
       ...this.DEFAULTS,
       MEMINDEX_WORKER_PORT: port,
-      MEMINDEX_QUEUE_REDIS_PREFIX: `memindex_${process.env.MEMINDEX_WORKER_PORT ?? port}`,
     };
   }
 
   static get(key: keyof SettingsDefaults): string {
-    const dynamicPortDefault = process.platform === 'win32'
-      && (key === 'MEMINDEX_WORKER_PORT' || key === 'MEMINDEX_QUEUE_REDIS_PREFIX');
+    const dynamicPortDefault = process.platform === 'win32' && key === 'MEMINDEX_WORKER_PORT';
     const value = process.env[key] ?? (dynamicPortDefault ? this.getAllDefaults()[key] : this.DEFAULTS[key]);
     if (key === 'MEMINDEX_WORKER_HOST') {
       return this.normalizeWorkerHost(value);
