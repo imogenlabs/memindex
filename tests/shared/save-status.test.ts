@@ -189,7 +189,7 @@ describe('sessionStartSaveWarning', () => {
     writeFileSync(join(dir, 'CAPTURE_BROKEN'), `[worker-spawner] worker port ${port} cannot be bound, so no worker was spawned\n  bind failure:\n    Worker port ${port} cannot be bound (EACCES). Set MEMINDEX_WORKER_PORT to a free port.\n`);
 
     expect(await sessionStartSaveWarning(dir, '127.0.0.1', port, NOW))
-      .toBe(`MemIndex is NOT saving your memory right now: port ${port} cannot be used. Set MEMINDEX_WORKER_PORT to a free port in MemIndex settings.`);
+      .toBe(`MemIndex is NOT saving your memory right now: port ${port} cannot be used. Remove MEMINDEX_WORKER_PORT from MemIndex settings and MemIndex will choose a port itself, or set it to a free port.`);
   });
 
   it('ignores an old refused-port marker once the worker answers', async () => {
