@@ -205,7 +205,7 @@ jobs:
     needs: [release, publish]
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, linux, x64, t320]
-    timeout-minutes: 30
+    timeout-minutes: 110
     permissions:
       contents: write
     steps:
@@ -225,15 +225,26 @@ jobs:
         run: |
           version='${{ needs.release.outputs.version }}'
           expected='${{ needs.release.outputs.integrity }}'
-          for attempt in $(seq 1 120); do
+          # npm can list a new version up to an hour after accepting it, and serve
+          # its package file a few minutes after that. Wait for both, up to 90 minutes.
+          published=''; file=''
+          for attempt in $(seq 1 360); do
             published="$(npm view "memindex@${version}" dist.integrity 2>/dev/null || true)"
             if [ "$published" = "$expected" ]; then
-              echo "registry integrity matches: $published"
-              exit 0
+              tarball="$(npm view "memindex@${version}" dist.tarball 2>/dev/null || true)"
+              file="$(curl -s -o /dev/null -w '%{http_code}' "$tarball" || true)"
+              if [ "$file" = "200" ]; then
+                echo "registry integrity matches and the package file downloads: $published"
+                exit 0
+              fi
             fi
-            sleep 10
+            sleep 15
           done
-          echo "::error::memindex@${version} on the registry reports '${published}', expected '${expected}'"
+          if [ "$published" != "$expected" ]; then
+            echo "::error::memindex@${version} is not listed with the checked contents: the registry reports '${published}', expected '${expected}'"
+          else
+            echo "::error::memindex@${version} is listed, but its package file answers HTTP ${file}"
+          fi
           exit 1
 
       - name: Install the published release from the registry and start it
