@@ -16,6 +16,7 @@ import { ModeManager } from '../domain/ModeManager.js';
 import { processAgentResponse, snapshotResponseContext, takeObserverSchemaReminder, type WorkerRef } from './agents/index.js';
 import {
   createSdkSpawnFactory,
+  createStandaloneSdkSpawnFactory,
   getSdkProcessForSession,
   ensureSdkProcessExit,
   waitForSlot,
@@ -753,6 +754,7 @@ export class ClaudeProvider {
             pathToClaudeCodeExecutable: claudePath,
             abortController: controller,
             omitThinking: context.omitThinking,
+            spawnClaudeCodeProcess: createStandaloneSdkSpawnFactory(-Math.abs(context.sessionDbId)),
           }),
           maxTurns: 1,
         },
