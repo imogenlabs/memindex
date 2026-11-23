@@ -162,6 +162,8 @@ Prefer not to run anything yourself? MemIndex hosting writes your notes on our s
 
 On Windows, install Git for Windows with Git Bash. If something looks off after an update, run `npx memindex repair` and restart your agent. See [Updates and repair](https://memindex.ai/docs/updates).
 
+If Windows reserves the usual worker port after a restart, MemIndex finds and remembers another available port. Run `npx memindex status` or `npx memindex doctor` to see the port in use. A port you set yourself is never replaced. If Windows refuses it, choose another value or remove `MEMINDEX_WORKER_PORT`, then run `npx memindex start`. See [Worker and network settings](docs/settings.md#5-worker-and-network-settings).
+
 `npx memindex update`, `start`, and `restart` wait while your memory is being prepared. With a large memory, a safety copy and a one-time upgrade can take several minutes. Keep the command open when it says "Preparing your memory..."; it finishes when the worker is ready or reports a startup failure.
 
 ---

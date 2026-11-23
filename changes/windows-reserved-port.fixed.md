@@ -1,0 +1,1 @@
+On Windows, MemIndex now finds and remembers another available port when Windows reserves its usual one, so memory keeps saving after a restart. Ports you set yourself are kept, and a session-start notice explains when a port problem prevents memory from saving.
