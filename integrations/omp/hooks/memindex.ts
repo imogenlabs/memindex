@@ -123,14 +123,16 @@ export function resolveOmpWorkerPort(options: {
   const usual = platform === "win32"
     ? 39000 + createHash("sha256").update(win32.resolve(home).toLowerCase()).digest().readUInt32BE(0) % 500
     : 38700 + ((process.getuid?.() ?? 77) % 100);
-  const path = resolve(dataDir);
-  const isolated = options.isolated ?? (Boolean(env.MEMINDEX_TEST_FORBIDDEN_DATA_DIR)
-    || [tmpdir(), ...(platform === "win32" ? [] : ["/tmp", "/private/tmp", "/var/folders", "/private/var/folders"])]
-      .some(root => resolve(root) !== resolve(home) && (path === resolve(root) || path.startsWith(resolve(root) + sep))));
-  if (platform === "win32" && !isolated) {
+  if (platform === "win32") {
     try {
       const state = JSON.parse(readFileSync(join(dataDir, "state", "worker-port.json"), "utf8").replace(/^\uFEFF/, ""));
-      if (state?.defaultPort === usual && Number.isInteger(state.port) && state.port >= 49000 && state.port <= 65535) return state.port;
+      if (state?.defaultPort !== usual || !Number.isInteger(state.port) || state.port < 49000 || state.port > 65535) return usual;
+      // Isolation matters only when there is a saved Windows fallback to adopt.
+      const path = resolve(dataDir);
+      const isolated = options.isolated ?? (Boolean(env.MEMINDEX_TEST_FORBIDDEN_DATA_DIR)
+        || [tmpdir()].some(root => resolve(root) !== resolve(home)
+          && (path === resolve(root) || path.startsWith(resolve(root) + sep))));
+      if (!isolated) return state.port;
     } catch { }
   }
   return usual;
