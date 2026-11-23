@@ -107,12 +107,41 @@ function checkAll(dir) {
   return 1;
 }
 
+// A released section may lose entries or get a new title (a correction to notes customers
+// read); nothing may be added and the Unreleased section must stay as it was.
+function onlyTrimsReleasedSections(before, after) {
+  const unreleased = (text) => {
+    const lines = text.split('\n');
+    const start = lines.findIndex((line) => line.startsWith('## [Unreleased]'));
+    if (start === -1) return null;
+    let end = lines.findIndex((line, index) => index > start && line.startsWith('## ['));
+    if (end === -1) end = lines.length;
+    return lines.slice(start, end).join('\n');
+  };
+  const versions = (text) => (text.match(/^## \[[^\]]+\]/gm) || []).join(' ');
+  if (unreleased(before) === null || unreleased(before) !== unreleased(after)) return false;
+  if (versions(before) !== versions(after)) return false;
+  const left = new Map();
+  for (const line of before.split('\n')) left.set(line, (left.get(line) || 0) + 1);
+  for (const line of after.split('\n')) {
+    if (line.startsWith('## [')) continue;
+    if (!left.get(line)) return false;
+    left.set(line, left.get(line) - 1);
+  }
+  return true;
+}
+
 function checkPr(base) {
   const range = base ? `${base}...HEAD` : 'HEAD^1..HEAD';
   const touchesChangelog = git(['diff', '--no-renames', '--name-only', range, '--', 'CHANGELOG.md']).trim() !== '';
   const bumpsVersion = /^\+\s+"version":/m.test(git(['diff', range, '--', 'package.json']));
   if (!touchesChangelog || bumpsVersion) {
     console.log('This pull request leaves CHANGELOG.md to the release.');
+    return 0;
+  }
+  const from = base ? git(['merge-base', base, 'HEAD']).trim() : 'HEAD^1';
+  if (onlyTrimsReleasedSections(git(['show', `${from}:CHANGELOG.md`]), git(['show', 'HEAD:CHANGELOG.md']))) {
+    console.log('This pull request only removes entries from released sections of CHANGELOG.md.');
     return 0;
   }
   console.error('::error::This pull request edits CHANGELOG.md.');
@@ -169,6 +198,13 @@ function selfTest() {
   expect('unreleased left empty', /## \[Unreleased\]\n\n## \[1\.1\.0\]/.test(out));
   expect('older release untouched', out.endsWith('## [1.0.0] — First\n\nFirst things.\n'));
   expect('one Added heading', out.split('### Added').length === 2);
+  const released = out;
+  expect('trimming a released entry is allowed', onlyTrimsReleasedSections(released, released.replace('- Changed a thing.\n', '')));
+  expect('retitling a released section is allowed', onlyTrimsReleasedSections(released, released.replace('## [1.1.0] — Next', '## [1.1.0] — Renamed')));
+  expect('adding to a released section is refused', !onlyTrimsReleasedSections(released, released.replace('First things.', 'First things.\n\n- New entry.')));
+  expect('rewording a released entry is refused', !onlyTrimsReleasedSections(released, released.replace('First things.', 'Other things.')));
+  expect('editing Unreleased is refused', !onlyTrimsReleasedSections(changelog, changelog.replace('- Hand written fix.\n', '')));
+  expect('dropping a release is refused', !onlyTrimsReleasedSections(released, released.slice(0, released.indexOf('## [1.0.0]'))));
   if (failed) return 1;
   console.log('changelog-fragments self-test: ok');
   return 0;
