@@ -1778,6 +1778,7 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
   const selectedRuntime = await promptRuntime(options, selectedIDEs);
 
   let workerStartResult: WorkerStartResult = 'dead';
+  let startedWorkerPort: number | undefined;
   const needsMarketplace = selectedIDEs.length > 0;
 
   {
@@ -1958,9 +1959,10 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
         if (autoStartSkipped) {
           return 'Skipped (--no-auto-start)';
         }
-        const port = Number(getSetting('MEMINDEX_WORKER_PORT'));
-        message(`Spawning worker on port ${port}...`);
+        let port = Number(getSetting('MEMINDEX_WORKER_PORT'));
         workerStartResult = await startInstalledWorker(port, summary);
+        port = Number(getSetting('MEMINDEX_WORKER_PORT'));
+        startedWorkerPort = port;
         switch (workerStartResult) {
           case 'ready':
             return `Worker ready at http://localhost:${port} ${styleText('green', 'OK')}`;
@@ -2011,7 +2013,7 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
   const workerUrlHost = formatHostForUrl(workerHost);
   const workerPort = getSetting('MEMINDEX_WORKER_PORT');
 
-  const actualPort = workerPort;
+  const actualPort = startedWorkerPort ?? workerPort;
   const finalWorkerState = workerStartResult as WorkerStartResult;
   const workerReady = finalWorkerState === 'ready';
   if (!autoStartSkipped) {

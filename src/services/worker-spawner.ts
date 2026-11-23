@@ -307,6 +307,7 @@ async function startWorker(
     return 'dead';
   }
 
+  options?.onProgress?.(`Spawning worker on port ${port}...`);
   const spawnLockHeld = acquireSpawnLock();
   try {
     if (spawnLockHeld) {
