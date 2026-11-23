@@ -43,17 +43,20 @@ describe('default port readers after a Windows fallback', () => {
   it('refreshes already-loaded settings defaults, Redis prefix and hook requests', () => {
     const output = run(`
       getWorkerPort(); // Populate the old settings and port caches first.
+      const { loadFromFileOnce } = await import('./src/shared/hook-settings.ts');
+      loadFromFileOnce();
       save(51001);
       const settings = SettingsDefaultsManager.loadFromFile(join(root, 'settings.json'), true, { readOnly: true });
       const { resolveStatusEndpoint } = await import('./src/shared/status-endpoint.ts');
       let requested;
       globalThis.fetch = async url => { requested = String(url); return new Response('ok'); };
       await workerHttpRequest('/api/context/inject', { timeoutMs: 1000 });
-      console.log(JSON.stringify({ port: getWorkerPort(), settings: settings.MEMINDEX_WORKER_PORT,
+      const { workerRestartUrl } = await import('./src/shared/observer-health.ts');
+      console.log(JSON.stringify({ restart: workerRestartUrl(), port: getWorkerPort(), settings: settings.MEMINDEX_WORKER_PORT,
         redis: SettingsDefaultsManager.get('MEMINDEX_QUEUE_REDIS_PREFIX'),
         status: resolveStatusEndpoint(process.env, process.env.HOME).port, requested }));
     `);
-    expect(JSON.parse(output)).toEqual({ port: 51001, settings: '51001', redis: 'memindex_51001', status: 51001,
+    expect(JSON.parse(output)).toEqual({ restart: 'http://localhost:51001/restart', port: 51001, settings: '51001', redis: 'memindex_51001', status: 51001,
       requested: 'http://127.0.0.1:51001/api/context/inject' });
   });
 
