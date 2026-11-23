@@ -9,6 +9,8 @@ import * as realProcessManager from '../../src/services/infrastructure/ProcessMa
 import * as realHealthMonitor from '../../src/services/infrastructure/HealthMonitor.js';
 import * as realWorkerSpawnGate from '../../src/shared/worker-spawn-gate.js';
 import * as realPortReclaim from '../../src/shared/port-reclaim.js';
+import { userWorkerPort, defaultWorkerPort } from '../../src/shared/worker-isolation.js';
+import { removeTree } from '../../src/shared/safe-remove.js';
 import * as realCliTelemetry from '../../src/services/telemetry/cli-telemetry.js';
 
 const realProcessManagerSnapshot = { ...realProcessManager };
@@ -629,5 +631,30 @@ describe('ensureWorkerStarted with MEMINDEX_WORKER_AUTOSTART=false', () => {
     expect(processManager.spawnDaemon).not.toHaveBeenCalled();
     expect(portReclaim.reclaimGhostListeningPort).not.toHaveBeenCalled();
     expect(spawnGate.acquireSpawnLock).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('Windows default port reservations', () => {
+  it('records a bind-tested fallback, spawns there, and lets the next client find it', async () => {
+    resetMocks();
+    const root = mkdtempSync(join(process.cwd(), '.amem405-test-'));
+    const home = join(root, 'home');
+    const env = { MEMINDEX_DATA_DIR: root };
+    const usual = userWorkerPort('win32', home);
+    healthMonitor.probePortBind.mockImplementation(async (port?: number) => port === usual
+      ? { occupancy: 'unbindable', bindErrorCode: 'EACCES' } : { occupancy: 'free' });
+    healthMonitor.waitForReadiness.mockResolvedValue(true);
+    try {
+      const result = await (ensureWorkerStarted as any)(usual, import.meta.filename, undefined, { platform: 'win32', home, env });
+      expect(result).toBe('ready');
+      const chosen = processManager.spawnDaemon.mock.calls[0][1];
+      expect(chosen).toBeGreaterThanOrEqual(49000);
+      expect(chosen).toBeLessThan(65536);
+      expect(healthMonitor.probePortBind).toHaveBeenCalledWith(chosen);
+      expect((defaultWorkerPort as any)(env, home, 'win32')).toBe(chosen);
+      expect(JSON.parse(readFileSync(join(root, 'state', 'worker-port.json'), 'utf8'))).toEqual({ port: chosen, defaultPort: usual });
+      expect(existsSync(join(root, 'settings.json'))).toBe(false);
+    } finally { removeTree(root, process.cwd()); }
   });
 });
