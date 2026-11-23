@@ -25,8 +25,14 @@ export class DedupRoutes extends BaseRouteHandler {
 
   private handleListCandidates = this.wrapHandler(async (req: Request, res: Response): Promise<void> => {
     const project = typeof req.query.project === 'string' && req.query.project.trim() ? req.query.project.trim() : undefined;
-    const requested = Number(req.query.limit);
-    const limit = Number.isFinite(requested) && requested > 0 ? Math.min(requested, 500) : 100;
+    const requested = BaseRouteHandler.firstString(req.query.limit);
+    if (requested !== undefined && !/^\d+$/.test(requested.trim())) {
+      this.badRequest(res, 'limit must be a whole number');
+      return;
+    }
+    // Empty and zero retain the default; a float must never reach SQLite LIMIT.
+    const parsed = requested === undefined ? 0 : Number(requested.trim());
+    const limit = parsed > 0 ? Math.min(parsed, 500) : 100;
     const status = BaseRouteHandler.firstString(req.query.status);
     if (status !== undefined && !(DEDUP_CANDIDATE_STATUSES as readonly string[]).includes(status)) {
       this.badRequest(res, `status must be one of ${DEDUP_CANDIDATE_STATUSES.join(', ')}`);

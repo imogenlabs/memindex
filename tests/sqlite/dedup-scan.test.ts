@@ -138,6 +138,26 @@ describe('dedup-scan: backfill + sweep (#3038)', () => {
     delete process.env.MEMINDEX_DEDUP_COSINE_THRESHOLD;
   });
 
+  it('bounds direct candidate-list limits for project-scoped and unfiltered reads', () => {
+    seed([
+      'build the worker service module', 'worker build the service module',
+      'ship the release notes draft', 'draft the release notes ship',
+      'review the project security report', 'security report review the project',
+    ]);
+    backfillProjectDedup(store.db, 'p');
+    sweepProjectCandidates(store.db, 'p', CFG);
+    const total = store.listDedupCandidates('p').length;
+    expect(total).toBeGreaterThanOrEqual(3);
+
+    for (const project of ['p', undefined]) {
+      expect(store.listDedupCandidates(project, -1)).toHaveLength(1);
+      expect(store.listDedupCandidates(project, 0)).toHaveLength(1);
+      expect(store.listDedupCandidates(project, 2.5)).toHaveLength(2);
+      expect(store.listDedupCandidates(project, Number.NaN)).toHaveLength(total);
+      expect(store.listDedupCandidates(project, Number.POSITIVE_INFINITY)).toHaveLength(total);
+    }
+  });
+
   it('runDedupScan covers every project', () => {
     seed(['one alpha', 'two beta'], 'projA');
     seed(['three gamma', 'four delta'], 'projB');
