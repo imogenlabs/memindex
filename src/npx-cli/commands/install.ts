@@ -35,7 +35,6 @@ import {
   InstallAbortError,
   type InstallSummary,
 } from '../install/error-reporter.js';
-import { extractEresolveBlock, isEresolve, npmErrorCode, runNpmStrict } from '../install/npm-install-helper.js';
 import { PROVIDER_PROMPT_MESSAGE, buildProviderOptions, type PromptProvider } from '../install/provider-choice.js';
 import { hostingOfferLines } from '../install/hosting-offer.js';
 import { describeInstallChoices, wantsNoPrompts, workerNotReadyMessage } from '../install/agent-install.js';
@@ -976,54 +975,23 @@ function writeMarketplaceInstallMarkers(
   writeInstallMarker(join(marketplaceDir, 'plugin'), version, bunVersion, uvVersion);
 }
 
+// The executable marketplace plugin ships its own dependency closure. Installing
+// the parent npm manifest instead re-resolves ranges and leaves this plugin
+// relying on modules from a different release in the parent node_modules.
 async function runNpmInstallInMarketplace(summary: InstallSummary): Promise<void> {
-  const marketplaceDir = marketplaceDirectory();
-  const packageJsonPath = join(marketplaceDir, 'package.json');
-
-  if (!existsSync(packageJsonPath)) return;
-
-  const baseFlags = ['install', '--omit=dev', '--ignore-scripts'];
-  const strictResult = await runNpmStrict(marketplaceDir, baseFlags);
-  if (strictResult.code === 0) return;
-
-  if (strictResult.timedOut) {
+  const pluginDir = join(marketplaceDirectory(), 'plugin');
+  const { bunPath } = await ensureBun(summary);
+  try {
+    await installPluginDependencies(pluginDir, bunPath);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
     installerError(ErrorSeverity.ABORT, {
-      component: 'marketplace-npm-install',
-      phase: 'marketplace-deps',
-      cause: new Error('npm install timed out'),
-      details: strictResult.stderr.slice(0, 4000),
+      component: 'plugin dependencies',
+      phase: 'installation',
+      cause: new Error(`Could not install the plugin dependencies. ${detail}`),
+      remediation: 'Check your connection, then run `npx memindex repair` to retry the dependencies shipped with this release.',
     }, summary);
   }
-
-  if (!isEresolve(strictResult.stderr)) {
-    const npmCode = npmErrorCode(strictResult.stderr);
-    installerError(ErrorSeverity.ABORT, {
-      component: 'marketplace-npm-install',
-      phase: 'marketplace-deps',
-      cause: new Error(`npm install failed (exit ${strictResult.code})${npmCode ? `: ${npmCode}` : ''}`),
-      details: strictResult.stderr.slice(0, 4000),
-    }, summary);
-  }
-
-  log.warn('npm reported an ERESOLVE peer-dependency conflict in marketplace deps; retrying once with --legacy-peer-deps.');
-  log.warn(extractEresolveBlock(strictResult.stderr));
-
-  const legacyResult = await runNpmStrict(marketplaceDir, [...baseFlags, '--legacy-peer-deps']);
-  if (legacyResult.code === 0) {
-    summary.warnings.push({
-      component: 'marketplace-npm-install',
-      message: 'tree-sitter peer-dep ERESOLVE was resolved with the --legacy-peer-deps fallback. Benign for the marketplace install; re-evaluate when tree-sitter peer ranges change.',
-      remediation: 'No action required.',
-    });
-    return;
-  }
-
-  installerError(ErrorSeverity.ABORT, {
-    component: 'marketplace-npm-install',
-    phase: 'marketplace-deps',
-    cause: new Error(`npm install --legacy-peer-deps still failed (exit ${legacyResult.code}): ERESOLVE`),
-    details: legacyResult.stderr.slice(0, 4000),
-  }, summary);
 }
 
 export function mergeSettings(
@@ -1674,6 +1642,7 @@ export async function runInstallCommand(options: InstallOptions = {}): Promise<v
       const headline = `Installation Aborted: ${err.category.id}`;
       if (isInteractive) {
         p.log.error(headline);
+        p.log.error(err.message);
         p.log.error(err.remediation);
         p.outro(styleText('red', 'memindex installation aborted.'));
       } else {
@@ -1779,6 +1748,7 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
 
   let workerStartResult: WorkerStartResult = 'dead';
   let startedWorkerPort: number | undefined;
+  let marketplaceDependenciesInstalled = false;
   const needsMarketplace = selectedIDEs.length > 0;
 
   {
@@ -1839,7 +1809,16 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
           } finally {
             stopTreeSitterHeartbeat();
           }
-          writeInstallMarker(join(marketplaceDirectory(), 'plugin'), version, bunVersion, uvVersion);
+          if (needsMarketplace) {
+            const stopMarketplaceHeartbeat = startHeartbeat(message, 'Installing the dependencies shipped with this release…');
+            try {
+              await runNpmInstallInMarketplace(summary);
+              marketplaceDependenciesInstalled = true;
+            } finally {
+              stopMarketplaceHeartbeat();
+            }
+            writeInstallMarker(join(marketplaceDirectory(), 'plugin'), version, bunVersion, uvVersion);
+          }
           return `Runtime ready (Bun ${bunVersion}, uv ${uvVersion}) ${styleText('green', 'OK')}`;
         },
       },
@@ -1857,9 +1836,9 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
       tasks.push({
         title: 'Installing marketplace dependencies',
         task: async (message) => {
-          const stopHeartbeat = startHeartbeat(message, 'Running npm install…');
+          const stopHeartbeat = startHeartbeat(message, 'Installing the dependencies shipped with this release…');
           try {
-            await runNpmInstallInMarketplace(summary);
+            if (!marketplaceDependenciesInstalled) await runNpmInstallInMarketplace(summary);
             writeMarketplaceInstallMarkers(
               marketplaceDirectory(),
               version,
@@ -2171,7 +2150,7 @@ async function runRepairCommandInner(summary: InstallSummary): Promise<void> {
         message('Repopulating marketplace root from npm package…');
         copyPluginToMarketplace();
         message('Reinstalling marketplace dependencies…');
-        const stopHeartbeat = startHeartbeat(message, 'Running npm install…');
+        const stopHeartbeat = startHeartbeat(message, 'Installing the dependencies shipped with this release…');
         try {
           await runNpmInstallInMarketplace(summary);
           writeMarketplaceInstallMarkers(marketplaceDir, version, bunVersion, uvVersion);
@@ -2206,6 +2185,7 @@ export async function runRepairCommand(): Promise<void> {
       const headline = `Repair Aborted: ${err.category.id}`;
       if (isInteractive) {
         p.log.error(headline);
+        p.log.error(err.message);
         p.log.error(err.remediation);
         p.outro(styleText('red', 'memindex repair aborted.'));
       } else {

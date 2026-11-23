@@ -392,8 +392,9 @@ export async function runDoctorCommand(): Promise<number> {
 
   if (pluginRoot) checks.push(await treeSitterCliCheck(pluginRoot.root));
 
-  const marketplaceDir = marketplaceDirectory();
-  const marketplaceIsActiveRoot = pluginRoot?.root === join(marketplaceDir, 'plugin');
+  const marketplaceBase = marketplaceDirectory();
+  const marketplaceDir = join(marketplaceBase, 'plugin');
+  const marketplaceIsActiveRoot = pluginRoot?.root === marketplaceDir;
   const marketplaceNodeModules = join(marketplaceDir, 'node_modules');
   const marketplaceMarker = join(marketplaceDir, '.install-version');
   const depsPresent = existsSync(marketplaceNodeModules);
@@ -420,7 +421,7 @@ export async function runDoctorCommand(): Promise<number> {
     required: marketplaceIsActiveRoot,
   });
 
-  checks.push(marketplaceManifestCheck(marketplaceDir));
+  checks.push(marketplaceManifestCheck(marketplaceBase));
 
   const workerHost = getWorkerHost({ readOnly: true });
   const workerPort = String(getWorkerPort({ readOnly: true }));

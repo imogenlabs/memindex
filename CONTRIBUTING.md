@@ -21,6 +21,11 @@ npm run build
 bun test tests
 ```
 
+Builds and installs use the dependency versions in `plugin/bun.lock`. When deliberately
+changing plugin dependencies, run `node scripts/gen-plugin-lockfile.cjs --update`
+after generating the plugin manifest, review the lockfile diff, then rebuild and test.
+Commit the manifest and lockfile; leave the built bundles to the plugin bundles workflow.
+
 ### Run your own build
 
 MemIndex never runs or registers a worker, hook or MCP script from the folder you are in, so a cloned repository cannot run its code with your memory and keys. That includes this checkout. To try your build, do one of these:
