@@ -1,1 +1,0 @@
-Plugin runtime dependencies now use the versions shipped with the release during installs, updates and repairs. If those dependencies cannot be installed, setup explains what failed and stops instead of reporting success.
