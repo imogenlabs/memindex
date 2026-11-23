@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [1.8.1] — Windows keeps saving memory when its port is reserved, and installs use the tested dependencies
+
+### Fixed
+
+- Plugin runtime dependencies now use the versions shipped with the release during installs, updates and repairs. If those dependencies cannot be installed, setup explains what failed and stops instead of reporting success.
+
+- On Windows, MemIndex now finds and remembers another available port when Windows reserves its usual one, so memory keeps saving after a restart. Ports you set yourself are kept, and a session-start notice explains when a port problem prevents memory from saving.
+
 ## [1.8.0] — Snapshot and queue recovery, private text kept out of manual notes, and Codex as a backup note writer
 
 ### Added
