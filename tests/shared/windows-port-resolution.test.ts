@@ -53,10 +53,10 @@ describe('default port readers after a Windows fallback', () => {
       await workerHttpRequest('/api/context/inject', { timeoutMs: 1000 });
       const { workerRestartUrl } = await import('./src/shared/observer-health.ts');
       console.log(JSON.stringify({ restart: workerRestartUrl(), port: getWorkerPort(), settings: settings.MEMINDEX_WORKER_PORT,
-        redis: SettingsDefaultsManager.get('MEMINDEX_QUEUE_REDIS_PREFIX'),
+        redis: SettingsDefaultsManager.get('MEMINDEX_QUEUE_REDIS_PREFIX'), settingsRedis: settings.MEMINDEX_QUEUE_REDIS_PREFIX,
         status: resolveStatusEndpoint(process.env, process.env.HOME).port, requested }));
     `);
-    expect(JSON.parse(output)).toEqual({ restart: 'http://localhost:51001/restart', port: 51001, settings: '51001', redis: 'memindex_51001', status: 51001,
+    expect(JSON.parse(output)).toEqual({ restart: 'http://localhost:51001/restart', port: 51001, settings: '51001', redis: 'memindex_51001', settingsRedis: 'memindex_51001', status: 51001,
       requested: 'http://127.0.0.1:51001/api/context/inject' });
   });
 
