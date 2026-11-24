@@ -24,7 +24,7 @@ import { PrivacyCheckValidator } from '../../validation/PrivacyCheckValidator.js
 import { MEDIA_PROMPT_PLACEHOLDER } from '../../../sqlite/prompt-storage.js';
 import { SettingsDefaultsManager } from '../../../../shared/SettingsDefaultsManager.js';
 import { USER_SETTINGS_PATH, ensureObserverSessionsDir } from '../../../../shared/paths.js';
-import { getProjectContextAsync, isProjectKeySource } from '../../../../utils/project-name.js';
+import { getProjectWriteContextAsync, isProjectKeySource } from '../../../../utils/project-name.js';
 import { isProjectExcluded } from '../../../../utils/project-filter.js';
 import { startGeneratorWithProvider } from '../../session/GeneratorRunner.js';
 import { captureEvent } from '../../../telemetry/telemetry.js';
@@ -618,7 +618,7 @@ export class SessionRoutes extends BaseRouteHandler {
     }
 
     const checkoutCwd = typeof req.body.cwd === 'string' ? req.body.cwd : '';
-    const checkoutContext = !req.body.project && checkoutCwd.trim() ? await getProjectContextAsync(checkoutCwd) : null;
+    const checkoutContext = !req.body.project && checkoutCwd.trim() ? await getProjectWriteContextAsync(checkoutCwd) : null;
     if (checkoutContext) {
       const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
       if (isProjectExcluded(checkoutCwd, settings.MEMINDEX_EXCLUDED_PROJECTS)) {

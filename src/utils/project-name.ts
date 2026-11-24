@@ -6,7 +6,7 @@ import { CLAUDE_CONFIG_DIR, USER_SETTINGS_PATH } from '../shared/paths.js';
 import { SettingsDefaultsManager, type SettingsDefaults } from '../shared/SettingsDefaultsManager.js';
 import { logger } from './logger.js';
 import { gitRun, gitRunSync, isGitTimeout, type GitCommandResult } from './git-run.js';
-import { detectWorktree, type WorktreeInfo } from './worktree.js';
+import { detectWorktree, worktreeRepositoryProject, worktreeRepositoryProjectAsync, type WorktreeInfo } from './worktree.js';
 import { matchProjectEnvironment, parseProjectEnvironments, type ProjectEnvironment } from './project-environments.js';
 
 const CLAUDE_PROJECT_DIR_ENV = 'CLAUDE_PROJECT_DIR';
@@ -283,18 +283,44 @@ export function getProjectContextWithRoot(
   const expandedCwd = expandHome(cwd, platform);
   const repoRoot = findGitRepoRoot(expandedCwd);
   const slug = repoRoot ? gitRemoteProjectSlug(repoRoot) : null;
-  return { context: buildProjectContext(cwd, expandedCwd, repoRoot, slug), repoRoot };
+  const repository = repoRoot ? worktreeRepositoryProject(repoRoot) : null;
+  return { context: buildProjectContext(cwd, expandedCwd, repoRoot, slug, repository), repoRoot };
 }
 
 export async function getProjectContextAsync(
   cwd: string | null | undefined,
   platform: NodeJS.Platform = process.platform,
 ): Promise<ProjectContext> {
-  if (!cwd || cwd.trim() === '') return emptyCwdContext(cwd, platform);
+  return (await projectContextWithRootAsync(cwd, platform)).context;
+}
+
+/** New writes share the repository project. Historical read/adoption keys
+ * retain their order so old worktree memories remain in the checkout scope. */
+export async function getProjectWriteContextAsync(
+  cwd: string | null | undefined,
+  platform: NodeJS.Platform = process.platform,
+): Promise<ProjectContext> {
+  const { context, repository } = await projectContextWithRootAsync(cwd, platform);
+  if (!repository || context.keySource !== 'path') return context;
+  return {
+    ...context,
+    primary: repository,
+    parent: repository,
+    isWorktree: true,
+    allProjects: [...new Set([repository, ...context.allProjects])],
+  };
+}
+
+async function projectContextWithRootAsync(
+  cwd: string | null | undefined,
+  platform: NodeJS.Platform,
+): Promise<{ context: ProjectContext; repository: string | null }> {
+  if (!cwd || cwd.trim() === '') return { context: emptyCwdContext(cwd, platform), repository: null };
   const expandedCwd = expandHome(cwd, platform);
   const repoRoot = await findGitRepoRootAsync(expandedCwd);
   const slug = repoRoot ? await gitRemoteProjectSlugAsync(repoRoot) : null;
-  return buildProjectContext(cwd, expandedCwd, repoRoot, slug);
+  const repository = repoRoot ? await worktreeRepositoryProjectAsync(repoRoot) : null;
+  return { context: buildProjectContext(cwd, expandedCwd, repoRoot, slug, repository), repository };
 }
 
 function emptyCwdContext(cwd: string | null | undefined, platform: NodeJS.Platform): ProjectContext {
@@ -302,10 +328,13 @@ function emptyCwdContext(cwd: string | null | undefined, platform: NodeJS.Platfo
   return { primary: fallback, parent: null, isWorktree: false, isSubmodule: false, allProjects: [fallback], keySource: 'path' };
 }
 
-function buildProjectContext(cwd: string, expandedCwd: string, repoRoot: string | null, slug: string | null): ProjectContext {
+function buildProjectContext(cwd: string, expandedCwd: string, repoRoot: string | null, slug: string | null, repository: string | null): ProjectContext {
   const pathContext = getPathProjectContext(cwd, expandedCwd, repoRoot);
+  const readContext = repository && !pathContext.allProjects.includes(repository)
+    ? { ...pathContext, allProjects: [repository, ...pathContext.allProjects] }
+    : pathContext;
 
-  const derivedContext = slug ? withPrimaryKey(pathContext, slug, 'git-remote') : pathContext;
+  const derivedContext = slug ? withPrimaryKey(readContext, slug, 'git-remote') : readContext;
 
   const environment = matchProjectEnvironment(expandedCwd, loadProjectEnvironments());
   return environment ? withPrimaryKey(derivedContext, environment, 'environment') : derivedContext;

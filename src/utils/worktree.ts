@@ -2,6 +2,8 @@
 import { existsSync, statSync, readFileSync } from 'fs';
 import path from 'path';
 import { logger } from './logger.js';
+import { gitRun, gitRunSync, isGitTimeout, type GitCommandResult } from './git-run.js';
+import { expandHome } from '../shared/expand-home.js';
 
 export interface WorktreeInfo {
   isWorktree: boolean;
@@ -18,6 +20,109 @@ const NOT_A_WORKTREE: WorktreeInfo = {
   parentRepoPath: null,
   parentProjectName: null
 };
+
+interface CommonProjectEntry {
+  at: number;
+  project: string | null;
+  pending?: Promise<string | null>;
+}
+const commonProjects = new Map<string, CommonProjectEntry>();
+
+function commonConfigArgs(commonDir: string): string[] {
+  return [
+    'config', '--includes', '--file', path.join(commonDir, 'config'), '--null', '--get-regexp', '^core\\.(bare|worktree)$',
+  ];
+}
+
+function projectFromCommonConfig(cwd: string, commonDir: string, result: GitCommandResult): string | null {
+  const values = new Map<string, string>();
+  if (result.status === 0) {
+    for (const record of result.stdout.split('\0')) {
+      const separator = record.indexOf('\n');
+      if (separator !== -1) values.set(record.slice(0, separator), record.slice(separator + 1));
+    }
+  } else {
+    logger.debug('GIT', 'No authoritative common-directory project configuration', { cwd, commonDir }, result.error);
+  }
+  const configured = values.get('core.worktree');
+  const bare = values.get('core.bare');
+  return configured
+    ? path.basename(path.resolve(commonDir, expandHome(configured))) || null
+    : bare !== undefined && ['', 'true', 'yes', 'on', '1'].includes(bare.toLowerCase())
+      ? bareRepositoryProjectName(commonDir)
+      : null;
+}
+
+function cachedCommonProject(commonDir: string): CommonProjectEntry | undefined {
+  const cached = commonProjects.get(commonDir);
+  if (cached && (cached.pending || Date.now() - cached.at < 30_000)) return cached;
+  if (commonProjects.size >= 500) commonProjects.clear();
+  return undefined;
+}
+
+function retainCommonProject(result: GitCommandResult): boolean {
+  return !isGitTimeout(result) && (result.error as NodeJS.ErrnoException | undefined)?.code !== 'ETIMEDOUT';
+}
+
+function configuredCommonProject(cwd: string, commonDir: string): string | null {
+  const cached = cachedCommonProject(commonDir);
+  // A synchronous reader cannot await an in-flight async lookup. Preserve its
+  // legacy identity until that lookup finishes instead of blocking the worker.
+  if (cached) return cached.project;
+  const result = gitRunSync(cwd, commonConfigArgs(commonDir), undefined, true);
+  const project = projectFromCommonConfig(cwd, commonDir, result);
+  if (retainCommonProject(result)) commonProjects.set(commonDir, { at: Date.now(), project });
+  return project;
+}
+
+async function configuredCommonProjectAsync(cwd: string, commonDir: string): Promise<string | null> {
+  const cached = cachedCommonProject(commonDir);
+  if (cached) return cached.pending ?? cached.project;
+  const entry: CommonProjectEntry = { at: Date.now(), project: null };
+  entry.pending = gitRun(cwd, commonConfigArgs(commonDir), undefined, true).then(result => {
+    entry.project = projectFromCommonConfig(cwd, commonDir, result);
+    entry.at = Date.now();
+    entry.pending = undefined;
+    if (!retainCommonProject(result) && commonProjects.get(commonDir) === entry) commonProjects.delete(commonDir);
+    return entry.project;
+  });
+  commonProjects.set(commonDir, entry);
+  return entry.pending;
+}
+
+function linkedCommonDirectory(cwd: string): string | null {
+  try {
+    const pointer = readFileSync(path.join(cwd, '.git'), 'utf8').replace(/\r?\n$/, '');
+    const match = pointer.match(/^gitdir:\s*(.+)$/s);
+    if (!match) return null;
+    const gitdir = path.resolve(cwd, match[1]);
+    const common = readFileSync(path.join(gitdir, 'commondir'), 'utf8').replace(/\r?\n$/, '');
+    if (!common) return null;
+    return path.resolve(gitdir, common);
+  } catch {
+    // Main checkouts, submodules and incomplete/unavailable Git metadata keep
+    // their existing project identity.
+    return null;
+  }
+}
+
+/** Resolve linked checkouts through Git's common directory, independent of
+ * where the worktree or its administrative directory was placed. */
+export function worktreeRepositoryProject(cwd: string): string | null {
+  const commonDir = linkedCommonDirectory(cwd);
+  if (!commonDir) return null;
+  return path.basename(commonDir) === '.git'
+    ? path.basename(path.dirname(commonDir)) || null
+    : configuredCommonProject(cwd, commonDir);
+}
+
+export async function worktreeRepositoryProjectAsync(cwd: string): Promise<string | null> {
+  const commonDir = linkedCommonDirectory(cwd);
+  if (!commonDir) return null;
+  return path.basename(commonDir) === '.git'
+    ? path.basename(path.dirname(commonDir)) || null
+    : configuredCommonProjectAsync(cwd, commonDir);
+}
 
 export function detectWorktree(cwd: string): WorktreeInfo {
   const gitPath = path.join(cwd, '.git');

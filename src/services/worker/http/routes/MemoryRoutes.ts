@@ -5,7 +5,7 @@ import { validateBody } from '../middleware/validateBody.js';
 import type { DatabaseManager } from '../../DatabaseManager.js';
 import { saveMemory } from '../../../memory/save-memory.js';
 import { logger } from '../../../../utils/logger.js';
-import { getProjectContextAsync } from '../../../../utils/project-name.js';
+import { getProjectWriteContextAsync } from '../../../../utils/project-name.js';
 import { isProjectExcluded } from '../../../../utils/project-filter.js';
 import { SettingsDefaultsManager } from '../../../../shared/SettingsDefaultsManager.js';
 import { USER_SETTINGS_PATH } from '../../../../shared/paths.js';
@@ -46,7 +46,7 @@ export class MemoryRoutes extends BaseRouteHandler {
         return;
       }
       const named = input.project?.trim() || (typeof input.metadata?.project === 'string' && input.metadata.project.trim());
-      if (!named) input.project = (await getProjectContextAsync(checkout)).primary;
+      if (!named) input.project = (await getProjectWriteContextAsync(checkout)).primary;
     }
     if (!input.branch && checkout) input.branch = noteBranchFor(checkout) ?? undefined;
     const result = saveMemory(this.dbManager, this.defaultProject, input as Parameters<typeof saveMemory>[2]);

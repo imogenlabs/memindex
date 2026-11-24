@@ -49,7 +49,7 @@ import { findArgumentProblem } from './mcp-argument-check.js';
 
 const TODO_STATUSES = ['todo', 'doing', 'done', 'dropped'];
 import { isWorkStateEnabled } from '../shared/work-state-setting.js';
-import { getProjectContext, type ProjectContext } from '../utils/project-name.js';
+import { getProjectContextAsync, getProjectWriteContextAsync, type ProjectContext } from '../utils/project-name.js';
 import { withCheckoutProjects } from './checkout-search-scope.js';
 import { parseProjectList, projectsQueryValues } from '../shared/project-list.js';
 import { postCorpusRequestOverSse } from './corpus-worker-stream.js';
@@ -66,11 +66,8 @@ function workspaceDir(): string {
   return getMcpProjectCwd() ?? (declared?.trim() ? declared : process.cwd());
 }
 
-let workspaceCheckout: { cwd: string; context: ProjectContext } | null = null;
-function currentCheckout(): ProjectContext {
-  const cwd = workspaceDir();
-  if (workspaceCheckout?.cwd !== cwd) workspaceCheckout = { cwd, context: getProjectContext(cwd) };
-  return workspaceCheckout.context;
+async function currentCheckout(): Promise<ProjectContext> {
+  return getProjectContextAsync(workspaceDir());
 }
 
 // Never fall back to the current folder: it may be a cloned repository with its own worker-service.cjs.
@@ -574,7 +571,7 @@ const tools: McpToolDefinition[] = [
         if (selectRuntime() === 'server') {
           return mcpTextResult('mem_search requires worker runtime. Use observation_search then observation_context for the selected server project, or the hosted memindex MCP connection for that store.', true);
         }
-        const checkout = currentCheckout();
+        const checkout = await currentCheckout();
         const body = { ...withCheckoutProjects(args ?? {}, checkout), searchScope: checkout.allProjects.join(',') };
         const response = await withWorkerRestartOnRefusedConnection(() => workerHttpRequest('/api/mem-search', {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
@@ -608,7 +605,7 @@ const tools: McpToolDefinition[] = [
     handler: async (args: any) => {
       if (selectRuntime() === 'server') return mcpTextResult('save_memory requires worker runtime. To save a note in the selected server, use observation_add with content and optional projectId.', true);
       const branch = branchMemoryEnabled() ? currentBranch(workspaceDir()) : null;
-      return callWorker('/api/memory/save', { body: { ...args, cwd: workspaceDir(), project: args?.project || currentCheckout().primary, ...(branch ? { branch } : {}) } });
+      return callWorker('/api/memory/save', { body: { ...args, cwd: workspaceDir(), project: args?.project || (await getProjectWriteContextAsync(workspaceDir())).primary, ...(branch ? { branch } : {}) } });
     },
   },
   {
@@ -706,7 +703,7 @@ Optional mem_search guided mode provides the same disclosure order with continua
         return formatMcpPayload('server-search', await sb.client.searchObservations(request));
       }
       const branch = branchMemoryEnabled() ? currentBranch(workspaceDir()) : null;
-      return await callWorker('/api/search', { query: { ...withCheckoutProjects(args ?? {}, currentCheckout()), ...(branch && args?.branch === undefined ? { branch } : {}) } });
+      return await callWorker('/api/search', { query: { ...withCheckoutProjects(args ?? {}, await currentCheckout()), ...(branch && args?.branch === undefined ? { branch } : {}) } });
     }
   },
   {
@@ -725,7 +722,7 @@ Optional mem_search guided mode provides the same disclosure order with continua
     },
     annotations: READ_ONLY_TOOL_ANNOTATIONS,
     handler: async (args: any) => {
-      return await callWorker('/api/timeline', { query: withCheckoutProjects(args ?? {}, currentCheckout()) });
+      return await callWorker('/api/timeline', { query: withCheckoutProjects(args ?? {}, await currentCheckout()) });
     }
   },
   {
@@ -746,7 +743,7 @@ Optional mem_search guided mode provides the same disclosure order with continua
     },
     annotations: READ_ONLY_TOOL_ANNOTATIONS,
     handler: async (args: any) => {
-      return await callWorker('/api/observations/batch', { body: withCheckoutProjects(args ?? {}, currentCheckout()) });
+      return await callWorker('/api/observations/batch', { body: withCheckoutProjects(args ?? {}, await currentCheckout()) });
     }
   },
   {

@@ -10,6 +10,7 @@ import { removeOwnedPidFile } from '../../supervisor/shutdown.js';
 import { getSupervisor, validateWorkerPidFile, type ValidateWorkerPidStatus } from '../../supervisor/index.js';
 import { emitRemapProject, hasSyncLane } from '../sync/remap-outbox.js';
 import { buildWorktreeProjectKey } from '../../utils/project-name.js';
+import { worktreeRepositoryProjectAsync } from '../../utils/worktree.js';
 import { gitRun, isGitTimeout } from '../../utils/git-run.js';
 import { paths } from '../../shared/paths.js';
 import { BUN_NO_AUTO_INSTALL_FLAG } from '../../shared/bun-auto-install.js';
@@ -225,7 +226,7 @@ const CWD_REMAP_MARKER_FILENAME = '.cwd-remap-applied-v1';
 
 type CwdClassification =
   | { kind: 'main'; project: string }
-  | { kind: 'worktree'; project: string }
+  | { kind: 'worktree'; project: string; repositoryProject: string }
   | { kind: 'skip' };
 
 async function gitQuery(cwd: string, args: string[]): Promise<string | null> {
@@ -255,7 +256,11 @@ async function classifyCwdForRemap(cwd: string): Promise<CwdClassification> {
     ? path.dirname(commonDir)
     : commonDir.replace(/\.git$/, '');
   const parent = path.basename(parentRepoDir);
-  return { kind: 'worktree', project: buildWorktreeProjectKey(parent, leaf) };
+  return {
+    kind: 'worktree',
+    project: buildWorktreeProjectKey(parent, leaf),
+    repositoryProject: (await worktreeRepositoryProjectAsync(toplevel)) ?? parent,
+  };
 }
 
 export async function runOneTimeCwdRemap(dataDirectory?: string): Promise<void> {
@@ -339,6 +344,9 @@ async function executeCwdRemap(dbPath: string, effectiveDataDir: string, markerP
     for (const r of sessionRows) {
       const c = byCwd.get(r.cwd);
       if (!c || c.kind === 'skip') continue;
+      // New writes already belong to the repository. A missing historical
+      // migration marker must not turn them back into worktree projects.
+      if (c.kind === 'worktree' && r.old_project === c.repositoryProject) continue;
       if (r.old_project === c.project) continue;
       targets.push({ sessionId: r.session_id, memorySessionId: r.memory_session_id, newProject: c.project });
     }
