@@ -1,6 +1,7 @@
 import { afterEach, expect, it, mock } from 'bun:test';
 import { getQuotaCooldown, recordQuotaExhausted, resetQuotaCooldownsForTesting } from '../../src/shared/quota-cooldown.js';
 import { observerHealthWarning } from '../../src/services/context/ContextBuilder.js';
+import { recordObserverSuccess } from '../../src/shared/observer-health.js';
 import { processAgentResponse } from '../../src/services/worker/agents/ResponseProcessor.js';
 import { ModeManager } from '../../src/services/domain/ModeManager.js';
 import type { ActiveSession } from '../../src/services/worker-types.js';
@@ -16,6 +17,8 @@ afterEach(() => {
 });
 
 async function storeWithCodex(bySource: boolean) {
+  // An earlier file in the same process can leave observer failures behind; they outrank the pause notice.
+  recordObserverSuccess();
   resetQuotaCooldownsForTesting();
   delete process.env.MEMINDEX_PROVIDER_BY_SOURCE;
   process.env.MEMINDEX_PROVIDER = 'claude';
