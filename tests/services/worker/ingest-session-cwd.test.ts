@@ -114,7 +114,7 @@ describe('ingest persists session cwd (#2864)', () => {
       'SELECT content_session_id, project, project_key_source FROM sdk_sessions ORDER BY content_session_id'
     ).all();
     expect(sources).toEqual([
-      { content_session_id: 'content-folder', project: 'unknown-project', project_key_source: 'path' },
+      { content_session_id: 'content-folder', project: 'plain-folder', project_key_source: 'path' },
       { content_session_id: 'content-slug', project: 'acme/api', project_key_source: 'git-remote' },
     ]);
   });

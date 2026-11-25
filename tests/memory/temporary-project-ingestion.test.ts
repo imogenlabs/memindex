@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import express from 'express';
 import type { Server } from 'node:http';
 import { removeTree } from '../../src/shared/safe-remove.js';
@@ -20,8 +20,7 @@ let base: string;
 
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'memindex-temp-ingestion-'));
-  cwd = join(root, 'scratch-session');
-  mkdirSync(cwd);
+  cwd = root;
   store = new SessionStore(':memory:');
   const manager = {
     getSessionStore: () => store, getConnection: () => store.db,
@@ -84,15 +83,15 @@ describe('temporary folder ingestion', () => {
     ]);
   });
 
-  it('writes work state to the catch-all and reads its historical folder entries', async () => {
-    store.appendWorkStateEntry({ project: 'scratch-session', listName: 'investigation', fields: { task: 'historical', status: 'todo' } });
-    const response = await post('/api/work-state/entries', { list: 'investigation', fields: { task: 'new', status: 'todo' } });
+  it('writes work state to the catch-all while preserving the historical read scope', async () => {
+    store.appendWorkStateEntry({ project: basename(root), listName: 'investigation', fields: { task: 'historical', status: 'todo' } });
+    const response = await post('/api/work-state/entries', { list: 'investigation', fields: { task: 'new-temp-task', status: 'todo' } });
     expect(response.status).toBe(200);
-    expect(store.getWorkStateEntries(['unknown-project'], 'investigation').map(entry => entry.fields.task)).toEqual(['new']);
+    expect(store.getWorkStateEntries(['unknown-project'], 'investigation').map(entry => entry.fields.task)).toEqual(['new-temp-task']);
     const read = await fetch(`${base}/api/work-state?${new URLSearchParams({ cwd })}`);
     const text = await read.text();
     expect(text).toContain('historical');
-    expect(text).toContain('new');
+    expect(text).not.toContain('new-temp-task');
   });
 
   it('imports Markdown notes from a temporary session without losing any notes', async () => {
