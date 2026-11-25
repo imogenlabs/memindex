@@ -128,6 +128,14 @@ function sha256OfBytes(bytes: Buffer): string {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
+function treeSitterCliPackageVersion(cliDir: string): string | undefined {
+  try {
+    return String((JSON.parse(readFileSync(join(cliDir, "package.json"), "utf-8")) as { version?: unknown }).version);
+  } catch {
+    return undefined;
+  }
+}
+
 /** Where a glibc-compatible build comes from; tests replace both. */
 export interface GlibcCompatibleFallback {
   buildFor: (version: string) => GlibcCompatibleTreeSitterBuild | undefined;
@@ -261,8 +269,28 @@ export async function ensureTreeSitterCliBinary(
     throw new Error(`tree-sitter-cli package path is not a directory: ${cliDir}`);
   }
   const existingBinaryPath = treeSitterCliBinaryPath(pluginRoot);
-  const existingProbe = await answersTreeSitterVersion(existingBinaryPath);
-  if (existingProbe.usable) return "already-usable";
+  let intactProbe: TreeSitterCliVersionProbe | undefined;
+
+  // Check the bytes before even the version probe can execute them. A working
+  // response alone cannot establish trust in a replaced or unpinned binary.
+  if (existsSync(existingBinaryPath)) {
+    const existingVersion = treeSitterCliPackageVersion(cliDir);
+    const releasePin = existingVersion === undefined ? undefined : pinnedSha256ForVersion(existingVersion);
+    const fallbackPin = existingVersion === undefined ? undefined : glibcFallback.buildFor(existingVersion)?.executableSha256;
+    let existingSha256 = "(unreadable)";
+    try {
+      existingSha256 = sha256OfFile(existingBinaryPath);
+    } catch {
+      // An unreadable executable needs a verified replacement too.
+    }
+    const matchesRelease = existingSha256 === releasePin;
+    if ((matchesRelease || existingSha256 === fallbackPin) && isExecutableFile(existingBinaryPath)) {
+      const probe = await answersTreeSitterVersion(existingBinaryPath);
+      if (probe.usable) return "already-usable";
+      // Only a failed release executable rules out reinstalling the release.
+      if (matchesRelease) intactProbe = probe;
+    }
+  }
 
   const installScript = join(cliDir, "install.js");
   if (!existsSync(installScript)) {
@@ -302,20 +330,12 @@ export async function ensureTreeSitterCliBinary(
   // instead of burning a download on every worker start. A corrupt or stale
   // binary (SHA mismatch) still falls through to the download below, as does
   // a binary that merely lost its executable bit: the download restores 755.
-  if (existsSync(existingBinaryPath)) {
-    let existingSha256 = "(unreadable)";
-    try {
-      existingSha256 = sha256OfFile(existingBinaryPath);
-    } catch {
-      // Fall through to the download; it cannot make things worse.
-    }
-    if (existingSha256 === pinnedSha256 && isExecutableFile(existingBinaryPath)) {
-      return await useGlibcCompatibleBuildOrThrow(existingProbe, new Error(
-        `The tree-sitter ${version} executable at ${existingBinaryPath} is intact (SHA-256 matches the pinned value) `
-        + `but cannot run on this system${existingProbe.reason ? `: ${existingProbe.reason}` : ""}. `
-        + "smart_search, smart_outline and smart_unfold cannot parse here, and the File Read Gate stays off.",
-      ));
-    }
+  if (intactProbe !== undefined) {
+    return await useGlibcCompatibleBuildOrThrow(intactProbe, new Error(
+      `The tree-sitter ${version} executable at ${existingBinaryPath} is intact (SHA-256 matches the pinned value) `
+      + `but cannot run on this system${intactProbe.reason ? `: ${intactProbe.reason}` : ""}. `
+      + "smart_search, smart_outline and smart_unfold cannot parse here, and the File Read Gate stays off.",
+    ));
   }
 
   // Inside the package, so the final rename stays on one filesystem.
