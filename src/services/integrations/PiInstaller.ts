@@ -42,7 +42,7 @@ function piOwnedInputs(source: string): OwnedFile[] {
   }
   const typeboxLicense = attributions.find(file => file.name === 'TYPEBOX-LICENSE.txt')!;
   const provenance = JSON.parse(attributions.find(file => file.name === 'TYPEBOX-PROVENANCE.json')!.contents.toString('utf8'));
-  if (provenance.name !== 'typebox' || provenance.version !== '1.4.3' || provenance.license !== 'MIT'
+  if (provenance.name !== 'typebox' || provenance.version !== '1.4.7' || provenance.license !== 'MIT'
       || provenance.licenseSha256 !== createHash('sha256').update(typeboxLicense.contents).digest('hex')) {
     throw new Error('Invalid Pi TypeBox attribution provenance.');
   }
