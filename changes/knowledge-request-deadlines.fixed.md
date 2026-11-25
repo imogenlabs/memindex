@@ -1,0 +1,1 @@
+Knowledge requests now time out when an answer stalls, including during sign-in setup or a session retry. A timed-out corpus stays protected until pending work finishes, so a late write cannot undo a rebuild or deletion.

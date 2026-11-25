@@ -11,6 +11,14 @@ export const MAX_LISTING_OFFSET = 10_000;
 export const LISTING_OFFSET_CAP_MESSAGE =
   `offset must be at most ${MAX_LISTING_OFFSET}; narrow the listing with filters to reach older rows`;
 
+/** Callers keep their own parsing; every listing shares the cap decision. */
+export function listingOffsetCapMessage(
+  offset: number | undefined,
+  max: number = MAX_LISTING_OFFSET,
+): string | null {
+  return offset !== undefined && offset > max ? LISTING_OFFSET_CAP_MESSAGE : null;
+}
+
 export type OffsetCappedPage<P extends { hasMore: boolean }> =
   P | (P & { hasMore: false; offsetCapReached: true; maxOffset: number });
 

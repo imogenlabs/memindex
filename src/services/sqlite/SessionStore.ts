@@ -3463,9 +3463,11 @@ export class SessionStore {
     const statusFilter = '(? IS NULL OR c.status = ?) ';
     const order = 'ORDER BY c.score DESC, c.id DESC LIMIT ?';
     const statusArg = status ?? null;
+    // SQL LIMIT rejects floats and treats negative counts as unbounded.
+    const boundLimit = Number.isFinite(limit) ? Math.max(1, Math.trunc(limit)) : 100;
     return project
-      ? this.db.prepare(`${select}WHERE c.project = ? AND ${statusFilter}${order}`).all(project, statusArg, statusArg, limit) as Row[]
-      : this.db.prepare(`${select}WHERE ${statusFilter}${order}`).all(statusArg, statusArg, limit) as Row[];
+      ? this.db.prepare(`${select}WHERE c.project = ? AND ${statusFilter}${order}`).all(project, statusArg, statusArg, boundLimit) as Row[]
+      : this.db.prepare(`${select}WHERE ${statusFilter}${order}`).all(statusArg, statusArg, boundLimit) as Row[];
   }
 
   resolveDedupCandidate(id: number, status: DedupCandidateVerdict): boolean {

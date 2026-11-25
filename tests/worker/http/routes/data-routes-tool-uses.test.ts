@@ -238,5 +238,31 @@ describe('DataRoutes tool_uses (progressive disclosure layer 4)', () => {
         toolName: ['Read', 'Edit'],
       }));
     });
+
+    it('passes numeric and ISO date bounds through to the tool-use index', () => {
+      for (const [dateStart, dateEnd, expectedStart, expectedEnd] of [
+        ['0', '1757289600000.0', 0, 1757289600000],
+        ['2025-09-07', '2025-09-08', Date.parse('2025-09-07'), Date.parse('2025-09-09') - 1],
+      ] as const) {
+        const { req, res } = createMockReqRes(undefined, { dateStart, dateEnd });
+        handler(req as Request, res as Response);
+        expect(mockQueryToolUses).toHaveBeenLastCalledWith(expect.objectContaining({
+          dateStart: expectedStart,
+          dateEnd: expectedEnd,
+        }));
+      }
+    });
+
+    for (const bound of ['dateStart', 'dateEnd']) {
+      for (const value of ['last-week', ['1757203200000', '1757289600000']]) {
+        it(`rejects an invalid or repeated ${bound} instead of dropping the filter: ${JSON.stringify(value)}`, () => {
+          const { req, res, statusSpy, jsonSpy } = createMockReqRes(undefined, { [bound]: value });
+          handler(req as Request, res as Response);
+          expect(statusSpy).toHaveBeenCalledWith(400);
+          expect((jsonSpy.mock.calls[0] as any[])[0].code).toBe('INVALID_DATE');
+          expect(mockQueryToolUses).not.toHaveBeenCalled();
+        });
+      }
+    }
   });
 });

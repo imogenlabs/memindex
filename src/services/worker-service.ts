@@ -1337,8 +1337,8 @@ function printWorkerServiceUsage(): void {
   console.error('  --daemon, --version, --help');
 }
 
-function parseServerApiKeyOptions(args: string[]): Record<string, string> {
-  const options: Record<string, string> = {};
+function parseServerApiKeyOptions(args: string[]): Record<string, string | null> {
+  const options: Record<string, string | null> = {};
   for (let i = 0; i < args.length; i++) {
     const item = args[i];
     if (!item.startsWith('--')) {
@@ -1346,19 +1346,37 @@ function parseServerApiKeyOptions(args: string[]): Record<string, string> {
     }
     const equals = item.indexOf('=');
     if (equals !== -1) {
-      options[item.slice(2, equals)] = item.slice(equals + 1) || 'true';
+      options[item.slice(2, equals)] = item.slice(equals + 1) || null;
       continue;
     }
     const key = item.slice(2);
     const next = args[i + 1];
     if (!next || next.startsWith('--')) {
-      options[key] = 'true';
+      options[key] = null;
       continue;
     }
     options[key] = next;
     i++;
   }
   return options;
+}
+
+function requireServerApiKeyOptionValues(options: Record<string, string | null>, usage: string): Record<string, string> {
+  for (const [key, value] of Object.entries(options)) {
+    if (value === null) {
+      console.error(`--${key} requires a value`);
+      console.error(usage);
+      process.exit(1);
+    }
+  }
+  return options as Record<string, string>;
+}
+
+function parseServerApiKeyScopes(options: Record<string, string>): string[] {
+  const scopeFlag = options.scope ?? options.scopes;
+  return scopeFlag
+    ? scopeFlag.split(',').map(scope => scope.trim()).filter(Boolean)
+    : [...DEFAULT_LOCAL_API_KEY_SCOPES];
 }
 
 function openServerCommandDatabase(): Database {
@@ -1373,14 +1391,12 @@ function runServerApiKeyCli(args: string[]): never {
 
   try {
     if (subCommand === 'create') {
-      const scopeFlag = options.scope ?? options.scopes;
-      const scopes = scopeFlag
-        ? scopeFlag.split(',').map(scope => scope.trim()).filter(Boolean)
-        : [...DEFAULT_LOCAL_API_KEY_SCOPES];
+      const values = requireServerApiKeyOptionValues(options, 'Usage: worker-service server api-key create [--name <name>] [--team <id>] [--project <id>] [--scope <a,b>]');
+      const scopes = parseServerApiKeyScopes(values);
       const created = createServerApiKey(db, {
-        name: options.name ?? 'server-api-key',
-        teamId: options.team ?? null,
-        projectId: options.project ?? null,
+        name: values.name ?? 'server-api-key',
+        teamId: values.team ?? null,
+        projectId: values.project ?? null,
         scopes,
       });
       console.log(JSON.stringify({
@@ -1431,10 +1447,7 @@ function runServerApiKeyCli(args: string[]): never {
         console.error('Usage: worker-service server api-key migrate-scopes <id> [--scope a,b]');
         process.exit(1);
       }
-      const scopeFlag = options.scope ?? options.scopes;
-      const scopes = scopeFlag
-        ? scopeFlag.split(',').map(scope => scope.trim()).filter(Boolean)
-        : [...DEFAULT_LOCAL_API_KEY_SCOPES];
+      const scopes = parseServerApiKeyScopes(requireServerApiKeyOptionValues(options, 'Usage: worker-service server api-key migrate-scopes <id> [--scope a,b]'));
       const updated = migrateServerApiKeyScopes(db, id, scopes);
       if (!updated) {
         console.error(`API key not found: ${id}`);

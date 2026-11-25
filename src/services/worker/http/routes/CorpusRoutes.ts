@@ -9,6 +9,8 @@ import { KnowledgeAgent } from '../../knowledge/KnowledgeAgent.js';
 import type { CorpusFilter } from '../../knowledge/types.js';
 import { resolveDateBound } from '../../../../shared/date-bounds.js';
 import { logger } from '../../../../utils/logger.js';
+import { AppError } from '../../../server/ErrorHandler.js';
+import { CORPUS_STREAM_ABSOLUTE_CAP_MS } from '../../../../servers/corpus-worker-stream.js';
 
 const stringArrayLike = z.preprocess((value) => {
   if (value === undefined || value === null || value === '') return undefined;
@@ -65,6 +67,7 @@ const corpusOperationKey = (name: string): string => name.trim().toLowerCase();
 
 export interface CorpusRoutesOptions {
   sseHeartbeatIntervalMs?: number;
+  requestDeadlineMs?: number;
 }
 
 function clientAcceptsEventStream(req: Request): boolean {
@@ -78,6 +81,7 @@ function writeSseEvent(res: Response, eventName: 'result' | 'error', data: Recor
 
 export class CorpusRoutes extends BaseRouteHandler {
   private readonly sseHeartbeatIntervalMs: number;
+  private readonly requestDeadlineMs: number;
 
   constructor(
     private corpusStore: CorpusStore,
@@ -87,6 +91,8 @@ export class CorpusRoutes extends BaseRouteHandler {
   ) {
     super();
     this.sseHeartbeatIntervalMs = options.sseHeartbeatIntervalMs ?? DEFAULT_CORPUS_SSE_HEARTBEAT_INTERVAL_MS;
+    // Stop no later than the MCP client, including for callers using JSON.
+    this.requestDeadlineMs = options.requestDeadlineMs ?? CORPUS_STREAM_ABSOLUTE_CAP_MS;
   }
 
   setupRoutes(app: express.Application): void {
@@ -125,11 +131,18 @@ export class CorpusRoutes extends BaseRouteHandler {
     if (this.rejectBusyCorpus(res, name)) return;
     const key = corpusOperationKey(name);
     activeCorpusOperations.add(key);
+    let underlyingWork: Promise<unknown> = Promise.resolve();
+    const release = (): void => { activeCorpusOperations.delete(key); };
     try {
-      await this.runAdmittedCorpusWork(req, res, work);
+      await this.runAdmittedCorpusWork(req, res, (controller) => {
+        const promise = work(controller);
+        underlyingWork = promise;
+        return promise;
+      });
     } finally {
-      // Disconnecting the client does not mean the underlying write has settled.
-      activeCorpusOperations.delete(key);
+      // A timeout answers the caller before a build that ignores abort settles.
+      // Keep it locked so that late writes cannot undo a delete or rebuild.
+      underlyingWork.then(release, release);
     }
   }
 
@@ -139,19 +152,22 @@ export class CorpusRoutes extends BaseRouteHandler {
     return true;
   }
 
-  private async runAdmittedCorpusWork(
+  private runAdmittedCorpusWork(
     req: Request,
     res: Response,
     work: (abortController: AbortController) => Promise<CorpusOutcome>
   ): Promise<void> {
     const abortController = new AbortController();
     let workSettled = false;
+    let disconnected = false;
     let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+    let deadlineTimer: ReturnType<typeof setTimeout> | null = null;
     const stopHeartbeat = (): void => {
       if (heartbeatTimer !== null) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
     };
     const abortWhenClientDisconnects = (): void => {
       if (workSettled || abortController.signal.aborted) return;
+      disconnected = true;
       stopHeartbeat();
       abortController.abort(new Error(`Client disconnected before ${req.path} finished`));
     };
@@ -169,47 +185,53 @@ export class CorpusRoutes extends BaseRouteHandler {
       heartbeatTimer = setInterval(() => res.write(': ping\n\n'), this.sseHeartbeatIntervalMs);
     }
 
-    let outcome: CorpusOutcome | null = null;
-    let failure: Error | null = null;
-    try {
-      outcome = await work(abortController);
-    } catch (error: unknown) {
-      failure = error instanceof Error ? error : new Error(String(error));
-    } finally {
-      workSettled = true;
-      stopHeartbeat();
-      res.off('close', abortWhenClientDisconnects);
-      clientSocket.off('close', abortWhenClientDisconnects);
-    }
-
-    if (abortController.signal.aborted) {
-      logger.info('HTTP', 'Corpus request abandoned by client; underlying work aborted', {
-        path: req.path,
-        workError: failure?.message,
-      });
-      res.end();
-      return;
-    }
-
-    if (!streamAsSse) {
-      if (failure) throw failure;
-      if (outcome!.status === 200) res.json(outcome!.body);
-      else res.status(outcome!.status).json(outcome!.body);
-      return;
-    }
-
-    try {
-      if (failure) {
-        this.handleError(res, failure);
-        writeSseEvent(res, 'error', { ...this.errorResponseBody(failure), status: this.errorStatusCode(failure) });
-      } else if (outcome!.status === 200) {
-        writeSseEvent(res, 'result', outcome!.body);
-      } else {
-        writeSseEvent(res, 'error', { ...outcome!.body, status: outcome!.status });
+    return new Promise<void>((resolve, reject) => {
+      const finish = (outcome: CorpusOutcome | null, error: unknown): void => {
+        if (workSettled) return;
+        workSettled = true;
+        stopHeartbeat();
+        if (deadlineTimer !== null) clearTimeout(deadlineTimer);
+        res.off('close', abortWhenClientDisconnects);
+        clientSocket.off('close', abortWhenClientDisconnects);
+        const failure = error === null ? null : error instanceof Error ? error : new Error(String(error));
+        if (disconnected) {
+          logger.info('HTTP', 'Corpus request abandoned by client; underlying work aborted', {
+            path: req.path, workError: failure?.message,
+          });
+          res.end();
+          resolve();
+          return;
+        }
+        try {
+          if (!streamAsSse) {
+            if (failure) { reject(failure); return; }
+            if (outcome!.status === 200) res.json(outcome!.body);
+            else res.status(outcome!.status).json(outcome!.body);
+          } else if (failure) {
+            this.handleError(res, failure);
+            writeSseEvent(res, 'error', { ...this.errorResponseBody(failure), status: this.errorStatusCode(failure) });
+          } else {
+            writeSseEvent(res, outcome!.status === 200 ? 'result' : 'error', outcome!.status === 200
+              ? outcome!.body : { ...outcome!.body, status: outcome!.status });
+          }
+          resolve();
+        } catch (writeError) {
+          reject(writeError);
+        } finally {
+          if (streamAsSse) res.end();
+        }
+      };
+      deadlineTimer = setTimeout(() => {
+        const error = new AppError(`Corpus request ${req.path} timed out after ${this.requestDeadlineMs}ms`, 504, 'CORPUS_REQUEST_TIMEOUT');
+        if (!abortController.signal.aborted) abortController.abort(error);
+        finish(null, error);
+      }, this.requestDeadlineMs);
+      try {
+        work(abortController).then(outcome => finish(outcome, null), error => finish(null, error));
+      } catch (error) {
+        finish(null, error);
       }
-    } finally {
-      res.end();
-    }
+    });
   }
 
   private handleBuildCorpus = this.wrapHandler((req: Request, res: Response) => {

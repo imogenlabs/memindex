@@ -11,6 +11,8 @@ OMP-side plugin or modification is required.
 
 ## How it works
 
+With the local worker:
+
 | OMP event | memindex endpoint | Purpose |
 |---|---|---|
 | `session_start` | — | Mint the session's `contentSessionId` |
@@ -19,6 +21,15 @@ OMP-side plugin or modification is required.
 | `context` | `GET /api/context/inject` | Inject memory from past sessions into the prompt (60s cache) |
 | `session_switch` / `session_branch` | `POST /api/sessions/summarize` | Finalize the previous session after its prompts and observations, then mint a new id |
 | `session_shutdown` | `POST /api/sessions/summarize` | Finalize the session summary |
+
+With a server connection, the hook uses `/v1/sessions/start`, `/v1/events`,
+`/v1/context`, and `/v1/sessions/{id}/end` instead. Every prompt is a separate
+event sent with `generate=false`, so recording a prompt does not start inference.
+
+Set `MEMINDEX_RUNTIME=server` together with `MEMINDEX_SERVER_URL`,
+`MEMINDEX_SERVER_API_KEY`, and `MEMINDEX_SERVER_PROJECT_ID` in the environment or
+MemIndex settings. The `server-beta` runtime and `MEMINDEX_SERVER_BETA_*`
+settings also work. Incomplete server configuration falls back to the worker.
 
 Behavioral notes (matching the OpenClaw adapter's conventions):
 
@@ -29,7 +40,8 @@ Behavioral notes (matching the OpenClaw adapter's conventions):
 - All POSTs are fire-and-forget detached chains; the hook never blocks tool
   dispatch (the extension runner's 30s handler cap is never approached).
 - `memory_*` tool results are skipped to avoid recursion.
-- `tool_response` is capped at 1000 characters; `tool_input` is passed raw.
+- `tool_response` is capped at 1000 characters; server mode also removes private
+  blocks from tool input before sending it.
 - Every worker request times out after 5s, so a hung worker cannot stall the
   `context` handler that OMP awaits before each model call.
 - A circuit breaker opens for 30s after 3 consecutive worker failures
@@ -38,10 +50,14 @@ Behavioral notes (matching the OpenClaw adapter's conventions):
   `MEMINDEX_WORKER_PORT` / `MEMINDEX_WORKER_HOST` from the environment, then
   `settings.json` in the data dir (`MEMINDEX_DATA_DIR`, default `~/.memindex`),
   then the per-user default port. It is re-read at every OMP session start.
-- The hook never names the project: each request carries the session's `cwd`,
+- In worker mode the hook never names the project: each request carries the session's `cwd`,
   and the worker resolves the project key with the same resolver the Claude Code
   hooks use, so OMP and Claude Code sessions in one checkout share one project.
   Excluded projects (`MEMINDEX_EXCLUDED_PROJECTS`) are skipped.
+- Server mode derives project names from git, including linked worktree names.
+  It checks excluded projects, `MEMINDEX_INTERNAL=1`, skipped tools and private
+  blocks before sending data. Runtime settings refresh when OMP starts or
+  switches sessions.
 - Each prompt's init waits for the previous one, so the worker records prompts
   in order. A tool result waits for its prompt's init and is dropped when the
   worker did not record that prompt; one that arrives before any prompt is sent
@@ -63,7 +79,7 @@ Behavioral notes (matching the OpenClaw adapter's conventions):
 
 ## Install
 
-Requires a running memindex worker (installed via `npx memindex install`).
+Requires a running MemIndex worker or a configured MemIndex server.
 
 ```bash
 npx memindex install --ide omp

@@ -330,12 +330,16 @@ export function setQuotaFallbackResolver(resolver: QuotaFallbackResolver | null)
 export function syncObserverHealthQuotaCooldown(
   nowMs: number = Date.now(),
   cooldownMs?: number,
+  servingProvider?: QuotaProvider,
 ): void {
   try {
     let latest: QuotaCooldownState | null = null;
     let latestUntil = 0;
     for (const state of cooldowns.values()) {
       if (state.cause === 'auth') continue;
+      // A successful selected provider need not advertise another provider's
+      // old pause. Keep that breaker's state for a later switch back.
+      if (servingProvider && state.provider !== servingProvider) continue;
       const until = state.armedAtMs + (cooldownMs ?? resolveQuotaCooldownMs(state.window));
       if (until <= nowMs) continue;
       if (!latest || until > latestUntil) {
@@ -348,11 +352,11 @@ export function syncObserverHealthQuotaCooldown(
       clearObserverQuotaCooldown();
       return;
     }
-    let servingProvider: QuotaProvider | null = null;
+    let fallbackProvider: QuotaProvider | null = null;
     try {
-      servingProvider = quotaFallbackResolver?.(latest.provider, nowMs) ?? null;
+      fallbackProvider = quotaFallbackResolver?.(latest.provider, nowMs) ?? null;
     } catch {
-      servingProvider = null;
+      fallbackProvider = null;
     }
     recordObserverQuotaCooldown({
       active: true,
@@ -362,7 +366,7 @@ export function syncObserverHealthQuotaCooldown(
       until: latestUntil,
       ...(latest.window ? { window: latest.window } : {}),
       message: latest.message,
-      ...(servingProvider ? { servingProvider } : {}),
+      ...(fallbackProvider ? { servingProvider: fallbackProvider } : {}),
     });
   } catch (err) {
     logger.warn('SESSION', 'Failed to mirror quota cooldown into observer-health', {}, err as Error);

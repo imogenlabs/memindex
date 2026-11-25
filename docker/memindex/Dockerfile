@@ -1,4 +1,5 @@
-FROM node:22
+# Debian trixie supplies the glibc required by current tree-sitter binaries.
+FROM node:22-trixie
 
 ENV DEBIAN_FRONTEND=noninteractive
 

@@ -3,7 +3,7 @@ import { z, type ZodTypeAny } from 'zod';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { RouteHandler } from '../../../services/server/Server.js';
 import { AppError } from '../../../services/server/ErrorHandler.js';
-import { LISTING_OFFSET_CAP_MESSAGE, MAX_LISTING_OFFSET } from '../../../shared/listing-offset-cap.js';
+import { listingOffsetCapMessage } from '../../../shared/listing-offset-cap.js';
 import { CreateAgentEventSchema } from '../../../core/schemas/agent-event.js';
 import { withPostgresTransaction, type PostgresPool } from '../../../storage/postgres/pool.js';
 import {
@@ -2054,7 +2054,8 @@ function parseJobListOffset(value: unknown): number {
     throw new AppError('offset must be a non-negative integer', 400, 'INVALID_PAGINATION');
   }
   const offset = Number(value);
-  if (offset > MAX_LISTING_OFFSET) throw new AppError(LISTING_OFFSET_CAP_MESSAGE, 400, 'INVALID_PAGINATION');
+  const listingCap = listingOffsetCapMessage(offset);
+  if (listingCap !== null) throw new AppError(listingCap, 400, 'INVALID_PAGINATION');
   return offset;
 }
 

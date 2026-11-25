@@ -160,6 +160,37 @@ describe('ChromaMcpManager child PATH Homebrew coverage (#3271)', () => {
   });
 });
 
+describe('ChromaMcpManager child IPv6 proxy bypass entries', () => {
+  const keys = ['NO_PROXY', 'no_proxy', 'No_Proxy'];
+  let saved: Array<string | undefined>;
+
+  beforeEach(() => {
+    saved = keys.map(key => process.env[key]);
+    keys.forEach(key => { delete process.env[key]; });
+  });
+
+  afterEach(() => {
+    keys.forEach((key, index) => {
+      if (saved[index] === undefined) delete process.env[key];
+      else process.env[key] = saved[index];
+    });
+  });
+
+  it('unbrackets bare IPv6 bypass hosts for every environment-key casing', () => {
+    for (const key of keys) process.env[key] = 'localhost, [::1] ,[2001:db8::2],127.0.0.1';
+    const env = getUvxPreflightEnv();
+    for (const key of keys) {
+      expect(env[key]).toBe('localhost,::1,2001:db8::2,127.0.0.1');
+      expect(process.env[key]).toBe('localhost, [::1] ,[2001:db8::2],127.0.0.1');
+    }
+  });
+
+  it('preserves IPv6 entries with ports and all other proxy bypass entries', () => {
+    process.env.NO_PROXY = '[::1]:8080,.example.com,*,  localhost';
+    expect(getUvxPreflightEnv().NO_PROXY).toBe(process.env.NO_PROXY);
+  });
+});
+
 describe('ChromaMcpManager uvx path from settings.json (#4195)', () => {
   let uvxDir: string;
   let uvxExe: string;

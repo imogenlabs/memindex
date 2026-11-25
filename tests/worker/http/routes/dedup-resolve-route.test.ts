@@ -113,3 +113,36 @@ describe('GET /api/dedup/candidates status filter', () => {
     expect(response.status).toBe(400);
   });
 });
+
+describe('GET /api/dedup/candidates bounded whole-number limits', () => {
+  it('rejects fractional and malformed limits with a useful client error', async () => {
+    for (const limit of ['2.5', 'abc', '-1', '1e3']) {
+      const response = await fetch(`${endpoint}/api/dedup/candidates?limit=${limit}`);
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({ error: 'limit must be a whole number' });
+    }
+  });
+
+  it('caps whole-number limits before passing them to the store', async () => {
+    const seen: number[] = [];
+    const original = store.listDedupCandidates.bind(store);
+    store.listDedupCandidates = (project, limit, status) => {
+      seen.push(limit as number);
+      return original(project, limit, status);
+    };
+    try {
+      expect((await fetch(`${endpoint}/api/dedup/candidates?limit=100000`)).status).toBe(200);
+      expect(seen).toEqual([500]);
+    } finally {
+      store.listDedupCandidates = original;
+    }
+  });
+
+  it('keeps zero and an empty limit as the default listing size', async () => {
+    for (const query of ['limit=0', 'limit=']) {
+      const response = await fetch(`${endpoint}/api/dedup/candidates?${query}`);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toHaveProperty('candidates');
+    }
+  });
+});

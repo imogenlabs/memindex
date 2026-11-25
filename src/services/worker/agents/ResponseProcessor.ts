@@ -18,11 +18,12 @@ import { updateCursorContextForProject } from '../../integrations/CursorHooksIns
 import { updateFolderClaudeMdFiles } from '../../../utils/claude-md-utils.js';
 import { getWorkerPort } from '../../../shared/worker-utils.js';
 import { recordObserverFailure, recordObserverSuccess } from '../../../shared/observer-health.js';
-import { clearQuotaCooldown, routeAroundUnservableProviderIfLoaded } from '../../../shared/quota-cooldown.js';
+import { clearQuotaCooldown, routeAroundUnservableProviderIfLoaded, syncObserverHealthQuotaCooldown } from '../../../shared/quota-cooldown.js';
 import { recycleObserverConversation } from '../session/recycle-conversation.js';
 import { clearRejectedOutput, recordRejectedOutput } from '../session/OutputRecovery.js';
 import { SettingsDefaultsManager } from '../../../shared/SettingsDefaultsManager.js';
 import { noteBranchAt } from '../../../shared/event-branch.js';
+import { providerNameFor } from '../../../shared/note-writer-switches.js';
 import { USER_SETTINGS_PATH } from '../../../shared/paths.js';
 import type { ActiveSession, PendingMessage } from '../../worker-types.js';
 import type { DatabaseManager } from '../DatabaseManager.js';
@@ -431,7 +432,10 @@ export function hasUnfinishedObservationBlock(text: string): boolean {
 // A valid reply proves the provider is serving even when it stores no memory.
 // Codex clears its own admitted breaker so a concurrent slot cannot erase a newer failure.
 function releaseQuotaBreaker(session: ActiveSession): void {
-  if (session.currentProvider && session.currentProvider !== 'codex') {
+  if (session.currentProvider === 'codex') {
+    const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
+    syncObserverHealthQuotaCooldown(Date.now(), undefined, providerNameFor(settings, session.platformSource) === 'codex' ? 'codex' : undefined);
+  } else if (session.currentProvider) {
     clearQuotaCooldown(session.currentProvider);
   }
 }
