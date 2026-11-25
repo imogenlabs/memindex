@@ -3,7 +3,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
 import { copyFileSync, mkdirSync, mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync, chmodSync, readdirSync } from 'fs';
 import { spawnSync } from 'child_process';
 import { createHash } from 'crypto';
-import { join } from 'path';
+import { dirname, join } from 'path';
 import { tmpdir } from 'os';
 import { gzipSync } from 'zlib';
 import {
@@ -438,14 +438,16 @@ echo 'tree-sitter 0.26.9'
   it.skipIf(process.platform === 'win32')('closes stdin before accepting a package-local version response', async () => {
     const cliDir = writeCliPackage();
     const binaryPath = join(cliDir, 'tree-sitter');
-    writeFileSync(binaryPath, [
+    const script = [
       '#!/usr/bin/env node',
       "process.stdin.resume(); process.stdin.on('end', () => process.stdout.write('tree-sitter 0.26.8\\n'));",
-    ].join('\n'));
+    ].join('\n');
+    writeFileSync(binaryPath, script);
     chmodSync(binaryPath, 0o755);
 
+    // The digest is checked before any probe runs, so the fixture script is pinned.
     const startedAt = Date.now();
-    await expect(ensureTreeSitterCliBinary(tempDir, TREE_SITTER_INSTALL_TIMEOUT_MS)).resolves.toBe('already-usable');
+    await expect(ensureTreeSitterCliBinary(tempDir, TREE_SITTER_INSTALL_TIMEOUT_MS, () => sha256(script))).resolves.toBe('already-usable');
     expect(Date.now() - startedAt).toBeLessThan(2000);
   });
 
@@ -517,7 +519,11 @@ echo 'tree-sitter 0.26.9'
   });
 
   it('reports nothing when the CLI already works', async () => {
-    copyRealBinaryInto(writeCliPackage());
+    // A real install's package version matches its executable, whose digest is pinned.
+    const cliDir = writeCliPackage();
+    const realVersion = JSON.parse(readFileSync(join(dirname(REPO_TREE_SITTER_BINARY), 'package.json'), 'utf-8')).version;
+    writeFileSync(join(cliDir, 'package.json'), JSON.stringify({ name: 'tree-sitter-cli', version: realVersion, bin: { 'tree-sitter': 'tree-sitter' } }));
+    copyRealBinaryInto(cliDir);
     const summary = createInstallSummary();
 
     await expect(provisionTreeSitterCli(tempDir, ErrorSeverity.ABORT, summary)).resolves.toBe(true);

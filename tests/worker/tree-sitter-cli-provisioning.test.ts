@@ -57,7 +57,7 @@ describe('worker tree-sitter CLI provisioning', () => {
     copyFileSync(REPO_TREE_SITTER_BINARY, join(cliDir, TREE_SITTER_BINARY_NAME));
     if (process.platform !== 'win32') chmodSync(join(cliDir, TREE_SITTER_BINARY_NAME), 0o755);
 
-    expect(await provisionTreeSitterCliForPluginRoot(pluginRoot)).toBe('already-usable');
+    expect(await provisionTreeSitterCliForPluginRoot(pluginRoot, pinRepoBinary)).toBe('already-usable');
   });
 
   it('has nothing to provision without the tree-sitter-cli package', async () => {
