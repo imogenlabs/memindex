@@ -9,7 +9,7 @@ afterwards.
 
 | File | Purpose |
 |------|---------|
-| `Dockerfile` | Image definition (node:22 + Bun + uv + Claude Code CLI + local `plugin/`) |
+| `Dockerfile` | Image definition (node:22-trixie + Bun + uv + Claude Code CLI + local `plugin/`) |
 | `build.sh` | Runs `npm run build` then `docker build`. Tag defaults to `memindex:basic`. |
 | `entrypoint.sh` | Runs inside the container. Seeds OAuth creds into `$HOME/.claude/` if mounted, then `exec "$@"`. |
 | `run.sh` | Host-side launcher. Extracts creds (Keychain → file → env), mounts a persistent data dir, drops you into an interactive shell. |
@@ -39,7 +39,7 @@ sqlite3 .docker-memindex-data/memindex.db 'select count(*) from observations'
 ## What's in the image
 
 Mirrors the layout of [anthropics/claude-code's devcontainer](https://github.com/anthropics/claude-code/blob/main/.devcontainer/Dockerfile):
-`FROM node:22`, non-root `node` user, global `npm install -g @anthropic-ai/claude-code`.
+`FROM node:22-trixie`, non-root `node` user, global `npm install -g @anthropic-ai/claude-code`.
 Skips the firewall/zsh/fzf/delta/git-hist tooling since this image is about
 running memindex, not editing code.
 

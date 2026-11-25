@@ -2134,6 +2134,17 @@ export class ChromaMcpManager {
     }
   }
 
+  private static unbracketNoProxyIpv6(env: Record<string, string>): void {
+    for (const key of Object.keys(env)) {
+      if (key.toLowerCase() !== 'no_proxy') continue;
+      // httpx misreads a bare bracketed IPv6 host as a domain with a bad port.
+      // Entries with an explicit port and all other entries keep their meaning.
+      env[key] = env[key].split(',')
+        .map(entry => /^\s*\[([0-9A-Fa-f:.]+)\]\s*$/.exec(entry)?.[1] ?? entry)
+        .join(',');
+    }
+  }
+
   private static getUvxPreflightEnv(): Record<string, string> {
     const baseEnv: Record<string, string> = {};
     for (const [key, value] of Object.entries(sanitizeEnv(process.env))) {
@@ -2150,6 +2161,8 @@ export class ChromaMcpManager {
         && !Object.keys(baseEnv).some(key => key.toLowerCase() === 'uv_link_mode')) {
       baseEnv.UV_LINK_MODE = 'copy';
     }
+
+    ChromaMcpManager.unbracketNoProxyIpv6(baseEnv);
 
     if (!baseEnv.ANONYMIZED_TELEMETRY) baseEnv.ANONYMIZED_TELEMETRY = 'false';
 

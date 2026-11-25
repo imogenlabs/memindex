@@ -733,9 +733,12 @@ export function normalizeSpawnSdkCwd(sessionDbId: number): string {
   return path.join(OBSERVER_SESSIONS_DIR, String(sessionDbId));
 }
 
+export const STANDALONE_SDK_PROCESS_TYPE = 'sdk-standalone';
+
 export function spawnSdkProcess(
   sessionDbId: number,
-  options: SpawnSdkOptions
+  options: SpawnSdkOptions,
+  recordType: 'sdk' | typeof STANDALONE_SDK_PROCESS_TYPE = 'sdk',
 ): { process: SpawnedSdkProcess; pid: number; pgid: number } | null {
   const registry = getProcessRegistry();
 
@@ -800,10 +803,10 @@ export function spawnSdkProcess(
     });
   }
 
-  const recordId = `sdk:${sessionDbId}:${pid}`;
+  const recordId = `${recordType}:${sessionDbId}:${pid}`;
   registry.register(recordId, {
     pid,
-    type: 'sdk',
+    type: recordType,
     sessionId: sessionDbId,
     startedAt: new Date().toISOString(),
     pgid,
@@ -907,6 +910,17 @@ export function createSdkSpawnFactory(sessionDbId: number, slotReservation?: Slo
       throw new Error(`Failed to spawn SDK subprocess for session ${sessionDbId}`);
     }
 
+    return result.process;
+  };
+}
+
+// Standalone compressions share a generation's slot and may run concurrently.
+// Tracking them separately lets shutdown reap them without replacing siblings
+// or counting them against generation admission.
+export function createStandaloneSdkSpawnFactory(registrySessionId: number) {
+  return (spawnOptions: SpawnSdkOptions): SpawnedSdkProcess => {
+    const result = spawnSdkProcess(registrySessionId, spawnOptions, STANDALONE_SDK_PROCESS_TYPE);
+    if (!result) throw new Error(`Failed to spawn standalone SDK subprocess for registry session ${registrySessionId}`);
     return result.process;
   };
 }

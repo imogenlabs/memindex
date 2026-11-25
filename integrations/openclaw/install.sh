@@ -561,7 +561,7 @@ resolve_extension_dir() {
         if (p) console.log(p);
       } catch {}
     " 2>/dev/null)" || true
-    if [[ -n "$existing_path" ]]; then
+    if [[ -n "$existing_path" && "$existing_path" == */memindex ]]; then
       echo "$existing_path"
       return
     fi
@@ -580,6 +580,36 @@ resolve_extension_dir() {
     fi
   fi
   echo "${HOME}/.openclaw/extensions/memindex"
+}
+
+# A directory with the right name can still be a user's checkout. Replace
+# only missing/empty directories or installs bearing our plugin manifest.
+is_replaceable_memindex_plugin_dir() {
+  local dir="$1"
+  [[ -e "$dir" ]] || return 0
+  [[ -d "$dir" ]] || return 1
+  [[ -z "$(ls -A "$dir" 2>/dev/null)" ]] && return 0
+  [[ -f "${dir}/openclaw.plugin.json" ]] || return 1
+  INSTALLER_PLUGIN_MANIFEST="${dir}/openclaw.plugin.json" node -e "
+    const manifest = JSON.parse(require('fs').readFileSync(process.env.INSTALLER_PLUGIN_MANIFEST, 'utf8'));
+    process.exit(manifest && manifest.id === 'memindex' ? 0 : 1);
+  " 2>/dev/null
+}
+
+resolve_replaceable_extension_dir() {
+  local default_dir="${HOME}/.openclaw/extensions/memindex"
+  local dir
+  dir="$(resolve_extension_dir)"
+  if ! is_replaceable_memindex_plugin_dir "$dir"; then
+    warn "Leaving ${dir} untouched: it is not a MemIndex plugin install. Installing to ${default_dir} instead." >&2
+    dir="$default_dir"
+  fi
+  if ! is_replaceable_memindex_plugin_dir "$dir"; then
+    error "${dir} exists but is not a MemIndex plugin install (no openclaw.plugin.json with id \"memindex\")." >&2
+    error "Move it aside and run the installer again." >&2
+    return 1
+  fi
+  echo "$dir"
 }
 
 MEMINDEX_EXTENSION_DIR=""
@@ -726,6 +756,12 @@ install_plugin() {
   register_cleanup_dir "$build_dir"
 
   fetch_release "$build_dir"
+
+  # Preserve release-verification errors before inspecting the destination.
+  # Ownership still has to be proven before anything there is replaced.
+  if ! MEMINDEX_EXTENSION_DIR="$(resolve_replaceable_extension_dir)"; then
+    exit 1
+  fi
 
   local bun_bin="${BUN_PATH:-bun}"
   info "Installing the worker's runtime dependencies..."

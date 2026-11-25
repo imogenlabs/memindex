@@ -7,7 +7,7 @@ import type { PostgresPool } from '../../storage/postgres/pool.js';
 import { requirePostgresPermission } from '../middleware/postgres-auth.js';
 import { getPackageRoot } from '../../shared/paths.js';
 import { logger } from '../../utils/logger.js';
-import { capListingPage, LISTING_OFFSET_CAP_MESSAGE, MAX_LISTING_OFFSET } from '../../shared/listing-offset-cap.js';
+import { capListingPage, listingOffsetCapMessage } from '../../shared/listing-offset-cap.js';
 
 const VIEWER_HTML_CANDIDATE_PATHS: readonly string[] = (() => {
   const packageRoot = getPackageRoot();
@@ -202,10 +202,11 @@ function parsePage(req: Request, res: Response, defaultLimit: number): Page | nu
     return null;
   }
   const offset = req.query.offset === undefined ? 0 : parseNonNegativeInt(req.query.offset);
-  if (offset === null || offset > MAX_LISTING_OFFSET) {
+  const listingCap = listingOffsetCapMessage(offset ?? undefined);
+  if (offset === null || listingCap !== null) {
     res.status(400).json({
       error: 'BadRequest',
-      message: offset === null ? 'offset must be a non-negative integer' : LISTING_OFFSET_CAP_MESSAGE,
+      message: offset === null ? 'offset must be a non-negative integer' : listingCap,
     });
     return null;
   }

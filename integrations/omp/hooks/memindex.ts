@@ -1,9 +1,10 @@
 for (const p of ['AGENT_MEM_']) for (const k of Object.keys(process.env)) { const n = 'MEMINDEX_' + k.slice(p.length); if (k.startsWith(p) && process.env[n] === undefined) process.env[n] = process.env[k]; }
 
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
 import { homedir, tmpdir } from "node:os";
-import { join, resolve, sep, win32 } from "node:path";
+import { basename, dirname, join, normalize, resolve, sep, win32 } from "node:path";
 import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent/extensibility/extensions";
 
 const MAX_LEN = 1000;
@@ -150,6 +151,94 @@ function worker(): string {
   return resolveWorkerBase();
 }
 
+type ServerTarget = {
+  mode: "server";
+  baseUrl: string;
+  apiKey: string;
+  projectId: string;
+  excludedProjects: string;
+  skipTools: Set<string>;
+};
+type RuntimeTarget = { mode: "worker"; baseUrl: string } | ServerTarget;
+let runtimeTarget: RuntimeTarget | undefined;
+
+function runtime(): RuntimeTarget {
+  if (runtimeTarget) return runtimeTarget;
+  const settings = readMemIndexSettings();
+  const selected = setting(settings, "MEMINDEX_RUNTIME", "worker").trim().toLowerCase();
+  if (selected === "server" || selected === "server-beta") {
+    const first = (key: string) => setting(settings, `MEMINDEX_SERVER_${key}`, "").trim()
+      || setting(settings, `MEMINDEX_SERVER_BETA_${key}`, "").trim();
+    const baseUrl = first("URL").replace(/\/+$/, "");
+    const apiKey = first("API_KEY");
+    const projectId = first("PROJECT_ID");
+    if (baseUrl && apiKey && projectId) {
+      runtimeTarget = { mode: "server", baseUrl, apiKey, projectId,
+        excludedProjects: setting(settings, "MEMINDEX_EXCLUDED_PROJECTS", ""),
+        skipTools: new Set(setting(settings, "MEMINDEX_SKIP_TOOLS", "").split(",").map(tool => tool.trim().toLowerCase()).filter(Boolean)) };
+      return runtimeTarget;
+    }
+  }
+  return runtimeTarget = { mode: "worker", baseUrl: worker() };
+}
+
+function stripPrivateFromValue(value: unknown): unknown {
+  if (typeof value === "string") return stripPrivateBlocks(value);
+  if (Array.isArray(value)) return value.map(stripPrivateFromValue);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, stripPrivateFromValue(item)]));
+  }
+  return value;
+}
+
+// Standalone counterpart of src/utils/project-filter.ts's glob rules.
+function globToRegex(pattern: string): RegExp {
+  let expanded = pattern.replace(/\\/g, "/");
+  if (expanded === "~") expanded = homedir();
+  else if (expanded.startsWith("~/")) expanded = join(homedir(), expanded.slice(2));
+  const regex = expanded.replace(/\\/g, "/").replace(/[.+^${}()|[\]\\]/g, "\\$&")
+    .replace(/(^|\/)\*\*(?=\/)/g, "$1<<<GLOBSTAR_DIR>>>")
+    .replace(/\*\*/g, "<<<GLOBSTAR>>>").replace(/\*/g, "[^/]*").replace(/\?/g, "[^/]")
+    .replace(/<<<GLOBSTAR>>>/g, ".*").replace(/<<<GLOBSTAR_DIR>>>\//g, "(?:.*/)?");
+  return new RegExp(`^${regex}$`, "s");
+}
+
+function serverExcludes(rt: ServerTarget, cwd: string | undefined): boolean {
+  if (process.env.MEMINDEX_INTERNAL === "1" || process.env.AGENT_MEM_INTERNAL === "1") return true;
+  if (!cwd) return false;
+  const path = cwd.replace(/\\/g, "/").replace(/\/+$/, "");
+  const name = path.slice(path.lastIndexOf("/") + 1);
+  return rt.excludedProjects.split(",").map(pattern => pattern.trim()).filter(Boolean).some(pattern => {
+    const normalized = pattern.replace(/\\/g, "/");
+    const regex = globToRegex(normalized);
+    return regex.test(path) || regex.test(name)
+      || (normalized.endsWith("/**") && globToRegex(normalized.slice(0, -3)).test(path));
+  });
+}
+
+const projectKeys = new Map<string, { key: string; expiresAt: number }>();
+
+function checkoutProject(cwd: string | undefined): string {
+  if (!cwd) return "";
+  const cached = projectKeys.get(cwd);
+  if (cached && cached.expiresAt > Date.now()) return cached.key;
+  let key = cwd.replace(/[\\/]+$/, "").split(/[\\/]/).at(-1) ?? "";
+  try {
+    const out = execFileSync("git", ["-C", cwd, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir", "--git-common-dir"],
+      { encoding: "utf8", timeout: 2000, stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
+    const [top, gitDir, common] = out.split("\n").map(line => line.trim());
+    if (top && gitDir && common) {
+      key = basename(normalize(top));
+      if (normalize(gitDir) !== normalize(common) && basename(normalize(common)) === ".git") {
+        const parent = basename(dirname(normalize(common)));
+        if (key !== parent) key = `${parent}/${key}`;
+      }
+    }
+  } catch { /* Outside git or no answer within two seconds: use the folder name. */ }
+  projectKeys.set(cwd, { key, expiresAt: Date.now() + 300_000 });
+  return key;
+}
+
 let tripCount = 0;
 let openUntil = 0;
 
@@ -172,6 +261,9 @@ function onOk(): void {
 
 interface OmpSession {
   id: string;
+  serverSessionId?: string;
+  runtime?: RuntimeTarget;
+  cwd?: string;
   lastInit?: Promise<boolean>;
   observations?: Promise<void>;
   anchored: boolean;
@@ -208,36 +300,42 @@ function lastMessageText(messages: unknown[], role: string): string {
   return "";
 }
 
-async function request(path: string, init: RequestInit = {}): Promise<Response> {
+async function request(path: string, init: RequestInit = {}, rt = runtime()): Promise<Response> {
   const headers = new Headers(init.headers);
   const isRead = ["GET", "HEAD"].includes((init.method || "GET").toUpperCase());
-  try {
-    const secret = readFileSync(join(resolveMemIndexDataDir(), "worker-secret"), "utf8").trim();
-    if (!/^[a-f0-9]{64}$/.test(secret)) throw new Error("Worker secret is invalid");
-    headers.set("X-Memindex-Secret", secret);
-  } catch (error) {
-    // A read without the secret goes out anyway and gets a plain answer from the worker.
-    if (!isRead) throw error;
+  if (rt.mode === "server") {
+    headers.set("Authorization", `Bearer ${rt.apiKey}`);
+  } else {
+    try {
+      const secret = readFileSync(join(resolveMemIndexDataDir(), "worker-secret"), "utf8").trim();
+      if (!/^[a-f0-9]{64}$/.test(secret)) throw new Error("Worker secret is invalid");
+      headers.set("X-Memindex-Secret", secret);
+    } catch (error) {
+      // A read without the secret goes out anyway and gets a plain answer from the worker.
+      if (!isRead) throw error;
+    }
   }
-  const r = await fetch(`${worker()}${path}`, { ...init, headers, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+  const r = await fetch(`${rt.baseUrl}${path}`, { ...init, headers, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
   if (!r.ok) throw new Error(`${path} ${r.status}`);
   return r;
 }
 
-function postJson(path: string, body: unknown): Promise<Response> {
+function postJson(path: string, body: unknown, rt = runtime()): Promise<Response> {
   return request(path, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
-  });
+  }, rt);
 }
 
-function post(path: string, body: unknown): Promise<void> {
+function post(path: string, body: unknown, rt = runtime()): Promise<void> {
   if (breakerOpen()) return Promise.resolve();
-  return postJson(path, body).then(() => onOk(), () => onFail());
+  return postJson(path, body, rt).then(() => onOk(), () => onFail());
 }
 
 function sendPrompt(target: OmpSession, cwd: string | undefined, prompt: string): void {
+  target.runtime ??= runtime();
+  if (cwd) target.cwd = cwd;
   const body: Record<string, unknown> = { contentSessionId: target.id, prompt, platformSource: "omp" };
   if (cwd) body.cwd = cwd;
   target.lastInit = (target.lastInit ?? Promise.resolve(true)).then(() => recordPrompt(target, body));
@@ -245,8 +343,32 @@ function sendPrompt(target: OmpSession, cwd: string | undefined, prompt: string)
 
 async function recordPrompt(target: OmpSession, body: Record<string, unknown>): Promise<boolean> {
   if (target.excluded || breakerOpen()) return false;
+  const rt = target.runtime ?? runtime();
   try {
-    const r = await postJson("/api/sessions/init", body);
+    if (rt.mode === "server") {
+      const cwd = typeof body.cwd === "string" ? body.cwd : undefined;
+      if (serverExcludes(rt, cwd)) { target.excluded = true; return false; }
+      const prompt = stripPrivateBlocks(String(body.prompt ?? "")).trim();
+      if (!prompt) return false;
+      const project = checkoutProject(cwd);
+      const response = await postJson("/v1/sessions/start", {
+        projectId: rt.projectId, externalSessionId: target.id, contentSessionId: target.id,
+        platformSource: "omp", metadata: { prompt, ...(cwd ? { cwd } : {}), ...(project ? { project } : {}) },
+      }, rt);
+      const reply = await response.json() as { session?: { id?: unknown } };
+      if (typeof reply?.session?.id === "string" && reply.session.id) target.serverSessionId = reply.session.id;
+      target.anchored = true;
+      onOk();
+      await postJson("/v1/events?generate=false", {
+        projectId: rt.projectId, contentSessionId: target.id,
+        ...(target.serverSessionId ? { serverSessionId: target.serverSessionId } : {}),
+        platformSource: "omp", sourceType: "hook", eventType: "user_prompt", occurredAtEpoch: Date.now(),
+        payload: { prompt, ...(cwd ? { cwd } : {}), platformSource: "omp" },
+      }, rt);
+      onOk();
+      return true;
+    }
+    const r = await postJson("/api/sessions/init", body, rt);
     const reply = (await r.json()) as { reason?: unknown } | null;
     onOk();
     if (reply?.reason === "project_excluded") {
@@ -261,20 +383,46 @@ async function recordPrompt(target: OmpSession, body: Record<string, unknown>): 
   }
 }
 
+async function finalizeServerSession(rt: ServerTarget, target: OmpSession, assistantMessage: string): Promise<void> {
+  if (breakerOpen()) return;
+  if (serverExcludes(rt, target.cwd)) { target.excluded = true; return; }
+  try {
+    if (!target.serverSessionId) {
+      const response = await postJson("/v1/sessions/start", { projectId: rt.projectId,
+        externalSessionId: target.id, contentSessionId: target.id, platformSource: "omp" }, rt);
+      const reply = await response.json() as { session?: { id?: unknown } };
+      if (typeof reply?.session?.id === "string" && reply.session.id) target.serverSessionId = reply.session.id;
+      onOk();
+    }
+    if (!target.serverSessionId) return;
+    if (assistantMessage) {
+      await postJson("/v1/events", { projectId: rt.projectId, serverSessionId: target.serverSessionId,
+        contentSessionId: target.id, platformSource: "omp", sourceType: "hook", eventType: "assistant_message",
+        occurredAtEpoch: Date.now(), payload: { last_assistant_message: stripPrivateBlocks(assistantMessage), platformSource: "omp" } }, rt);
+      onOk();
+    }
+    await postJson(`/v1/sessions/${encodeURIComponent(target.serverSessionId)}/end`, {}, rt);
+    onOk();
+  } catch { onFail(); }
+}
+
 function finalize(target: OmpSession | undefined, assistantMessage: string): void {
   if (!target) return;
-  void Promise.all([target.lastInit ?? Promise.resolve(false), target.observations]).then(() => {
+  void Promise.all([target.lastInit ?? Promise.resolve(false), target.observations]).then(([lastRecorded]) => {
     if (!target.anchored || target.excluded) return;
+    const rt = target.runtime ?? runtime();
+    if (rt.mode === "server") return finalizeServerSession(rt, target, lastRecorded ? assistantMessage : "");
     return post("/api/sessions/summarize", {
       contentSessionId: target.id,
       last_assistant_message: assistantMessage,
       platformSource: "omp",
-    });
+    }, rt);
   });
 }
 
 export default function memIndexBridge(pi: ExtensionAPI): void {
   pi.on("session_start", async () => {
+    runtimeTarget = undefined;
     newSession();
   });
 
@@ -291,6 +439,7 @@ export default function memIndexBridge(pi: ExtensionAPI): void {
     ) return;
     finalize(session, lastAssistant);
     newSession();
+    runtimeTarget = undefined;
     ctxCache = null;
     lastAssistant = "";
   };
@@ -326,7 +475,17 @@ export default function memIndexBridge(pi: ExtensionAPI): void {
 
     const observation = (target.lastInit ?? Promise.resolve(true)).then(recorded => {
       if (!recorded || target.excluded) return;
-      return post("/api/sessions/observations", body);
+      const rt = target.runtime ?? runtime();
+      if (rt.mode === "server") {
+        if (serverExcludes(rt, ctx?.cwd ?? target.cwd)) { target.excluded = true; return; }
+        if (rt.skipTools.has(toolName.toLowerCase())) return;
+        const payload: Record<string, unknown> = { ...body, tool_input: stripPrivateFromValue(body.tool_input) };
+        delete payload.contentSessionId;
+        return post("/v1/events", { projectId: rt.projectId, contentSessionId: target.id,
+          ...(target.serverSessionId ? { serverSessionId: target.serverSessionId } : {}),
+          platformSource: "omp", sourceType: "hook", eventType: "tool_use", occurredAtEpoch: Date.now(), payload }, rt);
+      }
+      return post("/api/sessions/observations", body, rt);
     });
     target.observations = Promise.all([target.observations, observation]).then(() => {});
   });
@@ -354,10 +513,21 @@ export default function memIndexBridge(pi: ExtensionAPI): void {
 
     if (!ctxCache || ctxCache.cwd !== cwd || ctxCache.allSources !== allSources || now - ctxCache.at > CTX_CACHE_MS) {
       try {
-        const params = new URLSearchParams({ cwd });
-        if (!allSources) params.set("platformSource", "omp");
-        const r = await request(`/api/context/inject?${params}`);
-        const md = (await r.text()) ?? "";
+        const rt = runtime();
+        let md: string;
+        if (rt.mode === "server") {
+          if (serverExcludes(rt, cwd)) { if (session) session.excluded = true; return; }
+          const project = checkoutProject(cwd);
+          const response = await postJson("/v1/context", { projectId: rt.projectId,
+            ...(!allSources ? { platformSource: "omp" } : {}), ...(project ? { folderProjects: [project] } : {}) }, rt);
+          const reply = await response.json() as { context?: unknown };
+          md = typeof reply?.context === "string" ? reply.context : "";
+        } else {
+          const params = new URLSearchParams({ cwd });
+          if (!allSources) params.set("platformSource", "omp");
+          const r = await request(`/api/context/inject?${params}`, {}, rt);
+          md = (await r.text()) ?? "";
+        }
         onOk();
         // Only cache non-empty — an empty result means "no memory yet", caching it
         // would delay newly-arriving memory by CTX_CACHE_MS.

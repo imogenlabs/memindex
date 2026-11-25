@@ -1,5 +1,7 @@
 import { parseProjectList } from '../../../../shared/project-list.js';
-import { LISTING_OFFSET_CAP_MESSAGE, MAX_LISTING_OFFSET, capListingPage } from '../../../../shared/listing-offset-cap.js';
+import { listingOffsetCapMessage, capListingPage } from '../../../../shared/listing-offset-cap.js';
+import { resolveDateBound } from '../../../../shared/date-bounds.js';
+import { AppError } from '../../../server/ErrorHandler.js';
 import type { StoredSummary, StoredUserPrompt } from '../../../sync/ChromaSync.js';
 import { ChromaSyncState } from '../../../sync/ChromaSyncState.js';
 
@@ -269,6 +271,16 @@ export class DataRoutes extends BaseRouteHandler {
       const parsed = Number(asString(value));
       return Number.isFinite(parsed) ? parsed : undefined;
     };
+    const asDateBound = (value: unknown, boundary: 'start' | 'end'): number | undefined => {
+      if (value === undefined) return undefined;
+      if (typeof value !== 'string') {
+        throw new AppError(`date${boundary === 'start' ? 'Start' : 'End'} must be given once, as a date or epoch milliseconds`, 400, 'INVALID_DATE');
+      }
+      const text = value.trim();
+      if (!text) return undefined;
+      // Preserve the listing's numeric epoch-ms bounds, including 0 and decimals.
+      return resolveDateBound(/^\d+(\.\d+)?$/.test(text) ? Number(text) : text, boundary);
+    };
 
     const toolName = asString(req.query.tool_name ?? req.query.toolName);
 
@@ -277,8 +289,9 @@ export class DataRoutes extends BaseRouteHandler {
       this.badRequest(res, 'offset must be a non-negative integer');
       return;
     }
-    if (requestedOffset !== undefined && requestedOffset > MAX_LISTING_OFFSET) {
-      this.badRequest(res, LISTING_OFFSET_CAP_MESSAGE);
+    const listingCap = listingOffsetCapMessage(requestedOffset);
+    if (listingCap !== null) {
+      this.badRequest(res, listingCap);
       return;
     }
 
@@ -289,8 +302,8 @@ export class DataRoutes extends BaseRouteHandler {
       toolName: toolName ? toolName.split(',').map(part => part.trim()).filter(Boolean) : undefined,
       agentId: asString(req.query.agentId),
       platformSource,
-      dateStart: asNumber(req.query.dateStart),
-      dateEnd: asNumber(req.query.dateEnd),
+      dateStart: asDateBound(req.query.dateStart, 'start'),
+      dateEnd: asDateBound(req.query.dateEnd, 'end'),
       limit: asNumber(req.query.limit),
       offset: requestedOffset,
       orderBy: req.query.orderBy === 'date_asc' ? 'date_asc' : 'date_desc',
@@ -545,8 +558,9 @@ export class DataRoutes extends BaseRouteHandler {
     const project = BaseRouteHandler.firstString(req.query.project);
     const requestedLimit = Number(BaseRouteHandler.firstString(req.query.limit));
     const requestedOffset = Number(BaseRouteHandler.firstString(req.query.offset));
-    if (Number.isFinite(requestedOffset) && requestedOffset > MAX_LISTING_OFFSET) {
-      this.badRequest(res, LISTING_OFFSET_CAP_MESSAGE);
+    const listingCap = listingOffsetCapMessage(Number.isFinite(requestedOffset) ? requestedOffset : undefined);
+    if (listingCap !== null) {
+      this.badRequest(res, listingCap);
       return;
     }
     const offset = Number.isFinite(requestedOffset) && requestedOffset > 0 ? requestedOffset : undefined;
@@ -673,8 +687,9 @@ export class DataRoutes extends BaseRouteHandler {
     const requestedOffset = parseInt(req.query.offset as string, 10) || 0;
     const requestedLimit = parseInt(req.query.limit as string, 10) || 20;
     const offset = Math.max(Number.isSafeInteger(requestedOffset) ? requestedOffset : 0, 0);
-    if (offset > MAX_LISTING_OFFSET) {
-      this.badRequest(res, LISTING_OFFSET_CAP_MESSAGE);
+    const listingCap = listingOffsetCapMessage(offset);
+    if (listingCap !== null) {
+      this.badRequest(res, listingCap);
       return null;
     }
     const limit = Math.min(Math.max(requestedLimit, 1), 100);

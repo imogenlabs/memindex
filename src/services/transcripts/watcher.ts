@@ -31,6 +31,9 @@ const HELD_CHECKPOINT_POLL_MS = 2000;
 const NEW_TRANSCRIPT_REPLAY_MAX_BYTES = 256 * 1024;
 
 const MAX_BYTES_PER_PASS = 4 * 1024 * 1024;
+// Keep real large turns (observed up to 44.17 MiB upstream) while bounding
+// unfinished JSONL records across read passes. Oversized records are skipped whole.
+export const MAX_RECORD_BYTES = 64 * 1024 * 1024;
 
 const RESUME_SCAN_BYTES_PER_STEP = 16 * 1024 * 1024;
 
@@ -331,12 +334,21 @@ class FileTailer {
         this.checkpoint(this.tailState.offset);
         return;
       }
-      const tail = chunk.subarray(lineStart, newline);
-      const bytes = this.pendingRecordParts.length
-        ? Buffer.concat([...this.pendingRecordParts, tail], this.pendingRecordBytes + tail.length) : tail;
+      const recordStartOffset = this.tailState.offset;
+      const recordBytes = readFrom + newline - recordStartOffset;
+      let line: string | null = null;
+      if (recordBytes > MAX_RECORD_BYTES) {
+        logger.warn('TRANSCRIPT', 'Skipped a transcript record larger than the record cap', {
+          file: this.filePath, capBytes: MAX_RECORD_BYTES, recordStartOffset, skippedBytes: recordBytes,
+        });
+      } else {
+        const tail = chunk.subarray(lineStart, newline);
+        const bytes = this.pendingRecordParts.length
+          ? Buffer.concat([...this.pendingRecordParts, tail], this.pendingRecordBytes + tail.length) : tail;
+        line = bytes.toString('utf8').trim() || null;
+      }
       this.pendingRecordParts = [];
       this.pendingRecordBytes = 0;
-      const line = bytes.toString('utf8').trim();
       if (line) {
         try {
           await this.onLine(line);
@@ -359,9 +371,19 @@ class FileTailer {
     }
 
     if (lineStart < chunk.length) {
-      const tail = lineStart === 0 ? chunk : Buffer.from(chunk.subarray(lineStart));
-      this.pendingRecordParts.push(tail);
-      this.pendingRecordBytes += tail.length;
+      const recordStartOffset = this.tailState.offset;
+      const heldBytes = this.tailState.readOffset - recordStartOffset;
+      if (heldBytes <= MAX_RECORD_BYTES) {
+        const tail = lineStart === 0 ? chunk : Buffer.from(chunk.subarray(lineStart));
+        this.pendingRecordParts.push(tail);
+        this.pendingRecordBytes += tail.length;
+      } else if (readFrom - recordStartOffset <= MAX_RECORD_BYTES) {
+        this.pendingRecordParts = [];
+        this.pendingRecordBytes = 0;
+        logger.warn('TRANSCRIPT', 'Transcript record passed the record cap; it will be skipped when it ends', {
+          file: this.filePath, capBytes: MAX_RECORD_BYTES, recordStartOffset, heldBytes,
+        });
+      }
     }
     this.checkpoint(this.tailState.offset);
     if (this.tailState.readOffset < size) this.readPending = true;
