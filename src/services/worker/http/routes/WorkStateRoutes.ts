@@ -69,7 +69,8 @@ export class WorkStateRoutes extends BaseRouteHandler {
     const store = this.dbManager.getSessionStore();
     store.appendWorkStateEntry({ project: checkout.primary, listName: list, fields });
     logger.debug('WORKER', 'Work state entry saved', { project: checkout.primary, list });
-    const openLines = renderWorkStateLines(store.getWorkStateEntries(checkout.allProjects, list), Date.now());
+    const writtenProjects = [...new Set([...checkout.allProjects, checkout.primary])];
+    const openLines = renderWorkStateLines(store.getWorkStateEntries(writtenProjects, list), Date.now());
     const saved = `Saved to "${list}" in ${checkout.primary}.`;
     res.send(openLines.length > 0
       ? fitWorkStateLines(`${saved} Still open in it:`, openLines, WORK_STATE_SECTION_CHARACTER_LIMIT)

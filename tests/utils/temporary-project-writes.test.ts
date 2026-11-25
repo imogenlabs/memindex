@@ -62,6 +62,7 @@ describe('temporary folder project writes', () => {
     const expected = { primary: name, parent: null, isWorktree: false,
       isSubmodule: false, allProjects: [name], keySource: 'path' };
     expect(context.read).toEqual(expected);
+    expect(context.write.allProjects).toEqual([name]);
     expect(context.syncRead).toEqual(expected);
     expect(context.pathRead).toEqual(expected);
     expect(context.name).toBe(name);

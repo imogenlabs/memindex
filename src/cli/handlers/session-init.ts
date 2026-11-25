@@ -6,7 +6,7 @@ import {
   consumeWorkerOutageNotice as defaultConsumeWorkerOutageNotice,
   type WorkerFallbackOptions,
 } from '../../shared/worker-utils.js';
-import { getProjectWriteContextAsync } from '../../utils/project-name.js';
+import { getProjectContextAsync, getProjectWriteContextAsync } from '../../utils/project-name.js';
 import { logger } from '../../utils/logger.js';
 import { HOOK_EXIT_CODES, HOOK_TIMEOUTS } from '../../shared/hook-constants.js';
 import { shouldTrackProject as defaultShouldTrackProject } from '../../shared/should-track-project.js';
@@ -153,6 +153,8 @@ const sessionInit = {
 
     const projectContext = await getProjectWriteContextAsync(cwd);
     const project = projectContext.primary;
+    // The temporary write fallback must not change semantic recall scope.
+    const recallContext = project === 'unknown-project' ? await getProjectContextAsync(cwd) : projectContext;
     const platformSource = normalizePlatformSource(input.platform);
     const settings = dependencies.loadFromFileOnce();
     const semanticInject = isSemanticInjectOn(settings);
@@ -172,7 +174,7 @@ const sessionInit = {
           ),
         );
         const additionalContext = semanticInject
-          ? await readServerSemanticContext(runtime, prompt, projectContext.allProjects, platformSource, settings, sessionInitStartedAt, sessionInitTimeoutMs)
+          ? await readServerSemanticContext(runtime, prompt, recallContext.allProjects, platformSource, settings, sessionInitStartedAt, sessionInitTimeoutMs)
           : '';
         if (additionalContext) {
           return {
@@ -221,7 +223,7 @@ const sessionInit = {
 
     if (isReadOnlyRecall(dependencies.readHookEnvironment())) {
       const recalled = semanticInject
-        ? await readWorkerSemanticContext(settings, prompt, project, projectContext.allProjects, platformSource, sessionInitStartedAt, sessionInitTimeoutMs)
+        ? await readWorkerSemanticContext(settings, prompt, recallContext.primary, recallContext.allProjects, platformSource, sessionInitStartedAt, sessionInitTimeoutMs)
         : '';
       return recalled
         ? { continue: true, suppressOutput: true, hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: recalled } }
@@ -287,7 +289,7 @@ const sessionInit = {
     }
 
     const additionalContext = semanticInject
-      ? await readWorkerSemanticContext(settings, prompt, project, projectContext.allProjects, platformSource, sessionInitStartedAt, sessionInitTimeoutMs)
+      ? await readWorkerSemanticContext(settings, prompt, recallContext.primary, recallContext.allProjects, platformSource, sessionInitStartedAt, sessionInitTimeoutMs)
       : '';
 
     logger.info('HOOK', `INIT_COMPLETE | sessionDbId=${sessionDbId} | promptNumber=${promptNumber} | project=${project}`, {

@@ -321,8 +321,8 @@ export async function getProjectContextAsync(
   return (await projectContextWithRootAsync(cwd, platform)).context;
 }
 
-/** New writes share the repository project. Historical read/adoption keys
- * retain their order so old worktree memories remain in the checkout scope. */
+/** New writes use the repository or temporary catch-all project. Historical
+ * read/adoption keys retain their scope and order. */
 export async function getProjectWriteContextAsync(
   cwd: string | null | undefined,
   platform: NodeJS.Platform = process.platform,
@@ -331,7 +331,7 @@ export async function getProjectWriteContextAsync(
   if (cwd?.trim() && context.keySource === 'path' && !repoRoot) {
     const expandedCwd = expandHome(cwd, platform);
     if (!findMarkerProjectRoot(expandedCwd) && isSystemTemporaryPath(expandedCwd, platform)) {
-      return withPrimaryKey(context, UNKNOWN_PROJECT_NAME, 'path');
+      return { ...context, primary: UNKNOWN_PROJECT_NAME };
     }
   }
   if (!repository || context.keySource !== 'path') return context;

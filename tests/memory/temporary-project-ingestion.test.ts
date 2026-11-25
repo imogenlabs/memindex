@@ -87,11 +87,53 @@ describe('temporary folder ingestion', () => {
     store.appendWorkStateEntry({ project: basename(root), listName: 'investigation', fields: { task: 'historical', status: 'todo' } });
     const response = await post('/api/work-state/entries', { list: 'investigation', fields: { task: 'new-temp-task', status: 'todo' } });
     expect(response.status).toBe(200);
+    expect(await response.text()).toContain('new-temp-task');
     expect(store.getWorkStateEntries(['unknown-project'], 'investigation').map(entry => entry.fields.task)).toEqual(['new-temp-task']);
     const read = await fetch(`${base}/api/work-state?${new URLSearchParams({ cwd })}`);
     const text = await read.text();
     expect(text).toContain('historical');
     expect(text).not.toContain('new-temp-task');
+  });
+
+  it.each(['worker', 'server', 'read-only'])('keeps %s session-init recall at the base folder scope', runtime => {
+    const child = Bun.spawnSync({
+      cmd: [process.execPath, '--eval', `
+        const { sessionInitHandler, setSessionInitDependenciesForTesting } = await import('./src/cli/handlers/session-init.ts');
+        const writes = [], reads = [];
+        const runtime = ${JSON.stringify(runtime)};
+        setSessionInitDependenciesForTesting({
+          loadFromFileOnce: () => ({ MEMINDEX_SEMANTIC_INJECT: 'true', MEMINDEX_EXCLUDED_PROJECTS: '' }),
+          shouldTrackProject: () => true,
+          getSessionInitRequestTimeoutMs: () => 12000,
+          isWorkerFallback: () => false,
+          readHookEnvironment: () => ({ ...process.env, MEMINDEX_READ_ONLY: runtime === 'read-only' ? 'true' : 'false' }),
+          resolveRuntimeContext: () => runtime !== 'server' ? { runtime: 'worker' } : {
+            runtime, projectId: 'fixture-project', client: {
+              startSession: async body => { writes.push(body.metadata.project); },
+              contextObservations: async body => { reads.push({ projects: body.folderProjects }); return { observations: [], context: '' }; },
+            },
+          },
+          executeWithWorkerFallback: async (route, method, body) => {
+            if (route === '/api/sessions/init') writes.push(body.project);
+            if (route === '/api/context/semantic') reads.push({ project: body.project, projects: body.projects });
+            return { sessionDbId: 42, promptNumber: 1, context: '', count: 0 };
+          },
+        });
+        await sessionInitHandler.execute({ sessionId: 'temporary-recall', cwd: ${JSON.stringify(cwd)},
+          platform: 'claude-code', prompt: 'Recall the earlier findings before continuing this investigation.' });
+        console.log(JSON.stringify({ writes, reads }));
+      `],
+      cwd: join(import.meta.dir, '../..'),
+      env: { ...process.env, MEMINDEX_INTERNAL: '', CLAUDE_PROJECT_DIR: '',
+        MEMINDEX_PROJECT_ENVIRONMENTS: '[]', MEMINDEX_PROJECT_NAME_SOURCE: 'path' },
+      stdout: 'pipe', stderr: 'pipe',
+    });
+    expect(child.exitCode, new TextDecoder().decode(child.stderr)).toBe(0);
+    const requests = JSON.parse(new TextDecoder().decode(child.stdout).trim());
+    expect(requests.writes).toEqual(runtime === 'read-only' ? [] : ['unknown-project']);
+    expect(requests.reads).toEqual(runtime !== 'server'
+      ? [{ project: basename(cwd), projects: [basename(cwd)] }]
+      : [{ projects: [basename(cwd)] }]);
   });
 
   it('imports Markdown notes from a temporary session without losing any notes', async () => {
