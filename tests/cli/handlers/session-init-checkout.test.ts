@@ -52,7 +52,7 @@ describe('sessionInitHandler sends the checkout and its key source (gate P1-2)',
       }
       const summary = initBodies.map(body => [body.project, body.cwd, body.projectKeySource]);
       const expected = [
-        ['plain-folder', ${JSON.stringify(folderProject)}, 'path'],
+        ['unknown-project', ${JSON.stringify(folderProject)}, 'path'],
         ['acme/api', ${JSON.stringify(slugRepo)}, 'git-remote'],
       ];
       if (JSON.stringify(summary) !== JSON.stringify(expected)) {

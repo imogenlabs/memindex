@@ -63,6 +63,8 @@ Something not right? `npx memindex doctor` checks your setup and says what to fi
 
 Linked Git worktrees save new notes under their repository's project, including worktrees kept outside the main checkout. Earlier worktree notes remain readable. [Project identity](docs/memory-pipeline.md#462-project-identity) explains the naming rules.
 
+Sessions started in a system temporary folder save their notes under `unknown-project` unless an explicit project name, configured environment, Git repository or MemIndex project marker identifies the project. Earlier folder-named notes stay readable.
+
 ## Works with
 
 | Records your sessions and brings context back | Searches the memory you already have |

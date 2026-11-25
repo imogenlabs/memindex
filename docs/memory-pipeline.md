@@ -26,7 +26,7 @@ This document describes how MemIndex makes a memory and reads it back. It covers
 | Provider | The backend that runs the observer: `claude`, `codex`, `gemini`, `openrouter` or `openai-compatible`. |
 | Observation | One stored note about work in a session. It has a type, a title, facts and a narrative. |
 | Session summary | One stored note that the observer writes at the end of a turn. |
-| Project | The name that groups observations. It comes from the directory or from a git remote. |
+| Project | The name that groups observations. See [project identity](#462-project-identity) for naming and the temporary-folder catch-all. |
 | Data directory | The folder that holds the database, settings and logs. The default is `~/.memindex`. |
 | Settings file | `settings.json` in the data directory. An environment variable with the same name overrides a key. |
 | Mode | A profile that sets the observation types, concepts and prompts. The default mode is `code`. |
@@ -391,7 +391,7 @@ A Codex batch adds the next buffered observation only when it has the same promp
 | `MEMINDEX_SKIP_AGENT_TYPES` | empty | Comma-separated subagent `agent_type` values to skip, for example `workflow-subagent,Explore`. |
 | `MEMINDEX_EXCLUDED_PROJECTS` | empty | Comma-separated glob patterns. `*` matches inside one path segment, `**` matches across segments, `?` matches one character, `~` expands to the home directory. A pattern matches the full checkout path or its last segment. |
 | `MEMINDEX_PROJECT_ENVIRONMENTS` | `[]` | JSON array of `{"name", "patterns"}`. A directory that matches an environment's globs gets the environment name as its project. Not valid JSON, or an entry without a name or patterns, is ignored with a warning. |
-| `MEMINDEX_PROJECT_NAME_SOURCE` | `path` | `path` names the project from the git top level, a marker root, or the folder. `git-remote` names it from the `origin` remote as `org/repo`. |
+| `MEMINDEX_PROJECT_NAME_SOURCE` | `path` | `path` names the project from the git top level, a marker root, or the folder. Unassigned sessions in system temporary folders save under `unknown-project`. `git-remote` names it from the `origin` remote as `org/repo`. |
 | `MEMINDEX_OBSERVE_BARE_PROMPTS` | `false` | See 4.5.1. |
 | `MEMINDEX_CAPTURE_ADVISOR_CALLS` | `false` | See 4.7. |
 
@@ -405,9 +405,10 @@ The worker derives the project key for a `cwd` in this order:
 2. With `git-remote`, the `origin` URL gives the last two path segments, without `.git` and without an Azure DevOps `_git` segment (key source `git-remote`). A local remote gives no slug.
 3. Otherwise the git top level names the project (key source `path`). New notes from a linked worktree use the repository identified by its common Git directory, including when the worktree is outside the main checkout. A submodule gets `<parent>/<path under the parent>`.
 4. Outside a repository, the nearest parent folder with `.memindex-project` or `.memindex.json` names the project. The search stops after 64 levels.
-5. Otherwise the folder name is the project. An empty `cwd` gives `unknown`.
+5. Otherwise a folder inside a system temporary root saves new notes under `unknown-project`. The roots include the operating system's temporary folder and its resolved path, `/tmp`, `/private/tmp`, `/var/folders` and `/private/var/folders`. Windows `TEMP` and `TMP` folders use Windows path rules without case. The root itself and its descendants count; a folder elsewhere whose name starts with `tmp` does not.
+6. Other folders keep their folder name. An empty `cwd` gives `unknown` on worker session routes and `unknown-project` in the shared resolver.
 
-Historical worktree keys such as `<parent>/<worktree>` stay in the checkout's read scope alongside the repository key. Existing stored projects are not renamed. New derived writes use the repository key; an explicit project name still wins. If Git is unavailable or the folder is not a repository, the existing folder/marker fallback applies. The async Git-root lookup is cached for 30 seconds, up to 500 folders. Common-directory configuration lookups use the same cache bounds. A separate non-bare Git directory needs an authoritative `core.worktree` to identify its main checkout; without one, the previous identity is retained. Configure an environment name or use a Git remote name when that checkout path is unavailable.
+Historical worktree keys such as `<parent>/<worktree>` stay in the checkout's read scope alongside the repository key. Temporary sessions read both `unknown-project` and their historical folder key. Existing stored projects are not renamed and notes are never discarded because the folder is temporary. New derived writes use the repository key; an explicit project name still wins. If Git is unavailable or the folder is not a repository, a marker root still wins; otherwise the temporary-folder rule applies before the folder-name fallback. The async Git-root lookup is cached for 30 seconds, up to 500 folders. Common-directory configuration lookups use the same cache bounds. A separate non-bare Git directory needs an authoritative `core.worktree` to identify its main checkout; without one, the previous identity is retained. Configure an environment name or use a Git remote name when that checkout path is unavailable.
 
 #### 4.6.3 Fixed skips
 

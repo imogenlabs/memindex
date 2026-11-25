@@ -1,0 +1,114 @@
+// SPDX-License-Identifier: Apache-2.0
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import express from 'express';
+import type { Server } from 'node:http';
+import { removeTree } from '../../src/shared/safe-remove.js';
+import { ingestMemorySource } from '../../src/services/memory/ingest.js';
+import { SessionStore } from '../../src/services/sqlite/SessionStore.js';
+import { MemoryRoutes } from '../../src/services/worker/http/routes/MemoryRoutes.js';
+import { WorkStateRoutes } from '../../src/services/worker/http/routes/WorkStateRoutes.js';
+import type { DatabaseManager } from '../../src/services/worker/DatabaseManager.js';
+
+let root: string;
+let cwd: string;
+let store: SessionStore;
+let server: Server;
+let base: string;
+
+beforeEach(async () => {
+  root = mkdtempSync(join(tmpdir(), 'memindex-temp-ingestion-'));
+  cwd = join(root, 'scratch-session');
+  mkdirSync(cwd);
+  store = new SessionStore(':memory:');
+  const manager = {
+    getSessionStore: () => store, getConnection: () => store.db,
+    getCloudSync: () => null, getChromaSync: () => null,
+  } as unknown as DatabaseManager;
+  const app = express();
+  app.use(express.json());
+  new MemoryRoutes(manager, 'manual-default').setupRoutes(app);
+  new WorkStateRoutes(manager).setupRoutes(app);
+  await new Promise<void>(resolve => { server = app.listen(0, '127.0.0.1', resolve); });
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('fixture did not bind');
+  base = `http://127.0.0.1:${address.port}`;
+});
+
+afterEach(async () => {
+  if (server) await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  store?.close();
+  if (root) removeTree(root, tmpdir());
+});
+
+function post(route: string, body: Record<string, unknown>) {
+  return fetch(base + route, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cwd, ...body }) });
+}
+
+describe('temporary folder ingestion', () => {
+  it('keeps a note in the catch-all if resolving its known cwd fails', () => {
+    const project = join(root, '-encoded-scratch-session');
+    const memory = join(project, 'memory');
+    mkdirSync(memory, { recursive: true });
+    writeFileSync(join(project, 'session.jsonl'), JSON.stringify({ type: 'user', cwd }) + '\n');
+    writeFileSync(join(memory, 'notes.md'), '# Investigation\nKeep these findings.\n');
+    const child = Bun.spawnSync({
+      cmd: [process.execPath, '--eval', `
+        const { mock } = await import('bun:test');
+        const real = { ...await import('./src/utils/project-name.ts') };
+        mock.module('./src/utils/project-name.ts', () => ({ ...real,
+          getProjectWriteContextAsync: async cwd => {
+            if (cwd) throw new Error('fixture resolver failure');
+            return real.getProjectWriteContextAsync(cwd);
+          },
+        }));
+        const { scanMemorySource } = await import('./src/services/memory/ingest.ts');
+        const [ref] = await scanMemorySource(${JSON.stringify(memory)}, { root: ${JSON.stringify(root)} });
+        console.log(JSON.stringify(ref.project));
+      `],
+      cwd: join(import.meta.dir, '../..'), env: process.env, stdout: 'pipe', stderr: 'pipe',
+    });
+    expect(child.exitCode).toBe(0);
+    expect(JSON.parse(new TextDecoder().decode(child.stdout).trim())).toBe('unknown-project');
+  });
+
+  it('persists every manual note in the catch-all while keeping explicit project names', async () => {
+    const derived = await (await post('/api/memory/save', { text: 'Remember the temporary investigation.' })).json();
+    const explicit = await (await post('/api/memory/save', { text: 'Keep the named investigation.', project: 'chosen-project' })).json();
+    const metadata = await (await post('/api/memory/save', { text: 'Keep the metadata project.', metadata: { project: 'metadata-project' } })).json();
+    expect([derived.project, explicit.project, metadata.project]).toEqual(['unknown-project', 'chosen-project', 'metadata-project']);
+    expect(store.db.query('SELECT project FROM observations ORDER BY id').all()).toEqual([
+      { project: 'unknown-project' }, { project: 'chosen-project' }, { project: 'metadata-project' },
+    ]);
+  });
+
+  it('writes work state to the catch-all and reads its historical folder entries', async () => {
+    store.appendWorkStateEntry({ project: 'scratch-session', listName: 'investigation', fields: { task: 'historical', status: 'todo' } });
+    const response = await post('/api/work-state/entries', { list: 'investigation', fields: { task: 'new', status: 'todo' } });
+    expect(response.status).toBe(200);
+    expect(store.getWorkStateEntries(['unknown-project'], 'investigation').map(entry => entry.fields.task)).toEqual(['new']);
+    const read = await fetch(`${base}/api/work-state?${new URLSearchParams({ cwd })}`);
+    const text = await read.text();
+    expect(text).toContain('historical');
+    expect(text).toContain('new');
+  });
+
+  it('imports Markdown notes from a temporary session without losing any notes', async () => {
+    const project = join(root, '-encoded-scratch-session');
+    const memory = join(project, 'memory');
+    mkdirSync(memory, { recursive: true });
+    writeFileSync(join(project, 'session.jsonl'), JSON.stringify({ type: 'user', cwd }) + '\n');
+    writeFileSync(join(memory, 'notes.md'), '# Investigation\nKeep these findings.\n');
+    const saved: string[] = [];
+    const report = await ingestMemorySource(memory, { root, requireCwd: true }, {
+      storeMemoryObservation: async observation => {
+        saved.push(observation.project);
+        return { id: 1, deduped: false };
+      },
+    });
+    expect(saved).toEqual(['unknown-project']);
+    expect(report).toMatchObject({ stored: 1, skipped: 0, cwdUnresolvedDirs: 0 });
+  });
+});

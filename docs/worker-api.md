@@ -25,7 +25,7 @@ This document lists the 83 HTTP routes of the MemIndex local worker. Each route 
 - **Summary**: the session summary note that the model writes when a session ends.
 - **Prompt**: one user prompt stored with a session.
 - **Tool use**: one recorded call of a tool by the coding agent.
-- **Project**: the name that groups observations. It comes from the `project` field or from the working folder.
+- **Project**: the name that groups observations. An explicit `project` wins; otherwise the worker follows the [project naming rules](memory-pipeline.md#462-project-identity), including the temporary-folder catch-all.
 - **Corpus**: a named, filtered set of observations for questions to a model session.
 - **Work state**: a named list of entries that the agent keeps between sessions.
 - **Bottle**: a Markdown file in `bottles/` that holds the rendered state of one session.

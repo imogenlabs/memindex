@@ -71,6 +71,25 @@ function isWithin(child: string, parent: string): boolean {
   return relative === '' || (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
 }
 
+function isSystemTemporaryPath(cwd: string, platform: NodeJS.Platform): boolean {
+  const paths = platform === 'win32' ? path.win32 : path.posix;
+  const roots = [tmpdir(), '/tmp', '/private/tmp', '/var/folders', '/private/var/folders'];
+  if (platform === 'win32') {
+    roots.push(...[process.env.TEMP, process.env.TMP].filter((dir): dir is string => !!dir?.trim()));
+  }
+  const normalize = (dir: string) => {
+    const resolved = paths.resolve(dir);
+    return platform === 'win32' ? resolved.toLowerCase() : resolved;
+  };
+  const candidates = [cwd, realpathOrSelf(cwd)].map(normalize);
+  return roots.flatMap(root => [root, realpathOrSelf(root)]).some(root =>
+    candidates.some(candidate => {
+      const relative = paths.relative(normalize(root), candidate);
+      return relative === '' || (relative !== '..' && !relative.startsWith(`..${paths.sep}`) && !paths.isAbsolute(relative));
+    }),
+  );
+}
+
 function markerWalkStops(): string[] {
   return [homedir(), tmpdir(), CLAUDE_CONFIG_DIR].flatMap(dir => {
     const resolved = path.resolve(dir);
@@ -284,7 +303,7 @@ export function getProjectContextWithRoot(
   const repoRoot = findGitRepoRoot(expandedCwd);
   const slug = repoRoot ? gitRemoteProjectSlug(repoRoot) : null;
   const repository = repoRoot ? worktreeRepositoryProject(repoRoot) : null;
-  return { context: buildProjectContext(cwd, expandedCwd, repoRoot, slug, repository), repoRoot };
+  return { context: buildProjectContext(cwd, expandedCwd, repoRoot, slug, repository, platform), repoRoot };
 }
 
 export async function getProjectContextAsync(
@@ -300,7 +319,10 @@ export async function getProjectWriteContextAsync(
   cwd: string | null | undefined,
   platform: NodeJS.Platform = process.platform,
 ): Promise<ProjectContext> {
-  const { context, repository } = await projectContextWithRootAsync(cwd, platform);
+  const { context, repository, temporary } = await projectContextWithRootAsync(cwd, platform);
+  if (context.keySource === 'path' && temporary) {
+    return withPrimaryKey(context, UNKNOWN_PROJECT_NAME, 'path');
+  }
   if (!repository || context.keySource !== 'path') return context;
   return {
     ...context,
@@ -314,13 +336,14 @@ export async function getProjectWriteContextAsync(
 async function projectContextWithRootAsync(
   cwd: string | null | undefined,
   platform: NodeJS.Platform,
-): Promise<{ context: ProjectContext; repository: string | null }> {
-  if (!cwd || cwd.trim() === '') return { context: emptyCwdContext(cwd, platform), repository: null };
+): Promise<{ context: ProjectContext; repository: string | null; temporary: boolean }> {
+  if (!cwd || cwd.trim() === '') return { context: emptyCwdContext(cwd, platform), repository: null, temporary: false };
   const expandedCwd = expandHome(cwd, platform);
   const repoRoot = await findGitRepoRootAsync(expandedCwd);
   const slug = repoRoot ? await gitRemoteProjectSlugAsync(repoRoot) : null;
   const repository = repoRoot ? await worktreeRepositoryProjectAsync(repoRoot) : null;
-  return { context: buildProjectContext(cwd, expandedCwd, repoRoot, slug, repository), repository };
+  const temporary = !repoRoot && !findMarkerProjectRoot(expandedCwd) && isSystemTemporaryPath(expandedCwd, platform);
+  return { context: buildProjectContext(cwd, expandedCwd, repoRoot, slug, repository, platform), repository, temporary };
 }
 
 function emptyCwdContext(cwd: string | null | undefined, platform: NodeJS.Platform): ProjectContext {
@@ -328,7 +351,7 @@ function emptyCwdContext(cwd: string | null | undefined, platform: NodeJS.Platfo
   return { primary: fallback, parent: null, isWorktree: false, isSubmodule: false, allProjects: [fallback], keySource: 'path' };
 }
 
-function buildProjectContext(cwd: string, expandedCwd: string, repoRoot: string | null, slug: string | null, repository: string | null): ProjectContext {
+function buildProjectContext(cwd: string, expandedCwd: string, repoRoot: string | null, slug: string | null, repository: string | null, platform: NodeJS.Platform): ProjectContext {
   const pathContext = getPathProjectContext(cwd, expandedCwd, repoRoot);
   const readContext = repository && !pathContext.allProjects.includes(repository)
     ? { ...pathContext, allProjects: [repository, ...pathContext.allProjects] }
@@ -337,7 +360,11 @@ function buildProjectContext(cwd: string, expandedCwd: string, repoRoot: string 
   const derivedContext = slug ? withPrimaryKey(readContext, slug, 'git-remote') : readContext;
 
   const environment = matchProjectEnvironment(expandedCwd, loadProjectEnvironments());
-  return environment ? withPrimaryKey(derivedContext, environment, 'environment') : derivedContext;
+  if (environment) return withPrimaryKey(derivedContext, environment, 'environment');
+  if (!repoRoot && !findMarkerProjectRoot(expandedCwd) && isSystemTemporaryPath(expandedCwd, platform)) {
+    return { ...derivedContext, allProjects: [...new Set([UNKNOWN_PROJECT_NAME, ...derivedContext.allProjects])] };
+  }
+  return derivedContext;
 }
 
 function withPrimaryKey(context: ProjectContext, primary: string, keySource: ProjectKeySource): ProjectContext {
