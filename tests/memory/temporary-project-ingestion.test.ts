@@ -84,16 +84,16 @@ describe('temporary folder ingestion', () => {
     ]);
   });
 
-  it('writes work state to the catch-all while preserving the historical read scope', async () => {
+  it('keeps work state in the folder it was saved from, so it reads back', async () => {
     store.appendWorkStateEntry({ project: basename(root), listName: 'investigation', fields: { task: 'historical', status: 'todo' } });
     const response = await post('/api/work-state/entries', { list: 'investigation', fields: { task: 'new-temp-task', status: 'todo' } });
     expect(response.status).toBe(200);
     expect(await response.text()).toContain('new-temp-task');
-    expect(store.getWorkStateEntries(['unknown-project'], 'investigation').map(entry => entry.fields.task)).toEqual(['new-temp-task']);
+    expect(store.getWorkStateEntries(['unknown-project'], 'investigation')).toEqual([]);
     const read = await fetch(`${base}/api/work-state?${new URLSearchParams({ cwd })}`);
     const text = await read.text();
     expect(text).toContain('historical');
-    expect(text).not.toContain('new-temp-task');
+    expect(text).toContain('new-temp-task');
   });
 
   it.each(['worker', 'server', 'read-only', 'repository-worker'])('keeps %s session-init recall at the base folder scope', runtime => {

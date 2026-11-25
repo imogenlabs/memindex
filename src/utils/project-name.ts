@@ -322,13 +322,15 @@ export async function getProjectContextAsync(
 }
 
 /** New writes use the repository or temporary catch-all project. Historical
- * read/adoption keys retain their scope and order. */
+ * read/adoption keys retain their scope and order. Work state is a per-folder
+ * list read back from the same folder, so it opts out of the catch-all. */
 export async function getProjectWriteContextAsync(
   cwd: string | null | undefined,
   platform: NodeJS.Platform = process.platform,
+  options: { temporaryCatchAll?: boolean } = {},
 ): Promise<ProjectContext> {
   const { context, repository, repoRoot } = await projectContextWithRootAsync(cwd, platform);
-  if (cwd?.trim() && context.keySource === 'path' && !repoRoot) {
+  if (options.temporaryCatchAll !== false && cwd?.trim() && context.keySource === 'path' && !repoRoot) {
     const expandedCwd = expandHome(cwd, platform);
     if (!findMarkerProjectRoot(expandedCwd) && isSystemTemporaryPath(expandedCwd, platform)) {
       return { ...context, primary: UNKNOWN_PROJECT_NAME };
