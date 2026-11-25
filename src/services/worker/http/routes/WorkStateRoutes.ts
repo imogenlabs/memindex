@@ -65,7 +65,7 @@ export class WorkStateRoutes extends BaseRouteHandler {
       return;
     }
 
-    const checkout = await getProjectWriteContextAsync(cwd);
+    const checkout = await getProjectWriteContextAsync(cwd, process.platform, { temporaryCatchAll: false });
     const store = this.dbManager.getSessionStore();
     store.appendWorkStateEntry({ project: checkout.primary, listName: list, fields });
     logger.debug('WORKER', 'Work state entry saved', { project: checkout.primary, list });

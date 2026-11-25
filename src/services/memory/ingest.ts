@@ -263,8 +263,7 @@ async function fallbackProject(cwd: string | undefined, encodedName: string): Pr
       if (primary && primary.trim()) return primary;
     } catch {
     }
-    const leaf = basename(cwd);
-    if (leaf) return leaf;
+    return (await getProjectWriteContextAsync(undefined)).primary;
   }
   const segs = encodedName.replace(/^-+/, '').split('-').filter(Boolean);
   return segs.length ? segs[segs.length - 1] : encodedName;

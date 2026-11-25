@@ -74,7 +74,7 @@ This glossary defines each term that the other documents in this folder use. A t
 | Platform source | The name of the agent that produced a record, for example `claude`, `codex` or `cursor`. | features.md, hooks-and-integrations.md, mcp-tools.md |
 | plugin | The MemIndex package that Claude Code loads. The installer copies it to the plugin directory. | cli.md |
 | Priming | Starting a model session that holds the text of a corpus. | mcp-tools.md |
-| project | The name that groups observations. On a worker it comes from the directory or the git remote. | cli.md, features.md, mcp-tools.md, memory-pipeline.md |
+| project | The name that groups observations. See [project identity](memory-pipeline.md#462-project-identity) for naming and the temporary-folder catch-all. | cli.md, features.md, mcp-tools.md, memory-pipeline.md |
 | Project key | The stored form of a project name. One checkout MAY have more than one key. | mcp-tools.md |
 | Project-limited key | A key that works only for one project. | worker-api.md |
 | Prompt | One message that the user sent to the coding agent. MemIndex stores it. Its id starts with `P`. | features.md, mcp-tools.md, memory-pipeline.md |

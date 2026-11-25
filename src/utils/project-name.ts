@@ -71,6 +71,33 @@ function isWithin(child: string, parent: string): boolean {
   return relative === '' || (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
 }
 
+function isSystemTemporaryPath(cwd: string, platform: NodeJS.Platform): boolean {
+  const paths = platform === 'win32' ? path.win32 : path.posix;
+  const roots = [tmpdir(), '/tmp', '/private/tmp'];
+  if (platform === 'win32') {
+    roots.push(...[process.env.TEMP, process.env.TMP].filter((dir): dir is string => !!dir?.trim()));
+  }
+  const normalize = (dir: string) => {
+    const resolved = paths.resolve(dir);
+    return platform === 'win32' ? resolved.toLowerCase() : resolved;
+  };
+  const candidates = [cwd, realpathOrSelf(cwd)].map(normalize);
+  // macOS user temp roots have exactly this shape; /var/folders itself
+  // and the intermediate directories are ordinary folders.
+  if (platform === 'darwin') {
+    for (const candidate of candidates) {
+      const userTempRoot = candidate.match(/^\/(?:private\/)?var\/folders\/[^/]+\/[^/]+\/T(?=\/|$)/)?.[0];
+      if (userTempRoot) roots.push(userTempRoot);
+    }
+  }
+  return roots.flatMap(root => [root, realpathOrSelf(root)]).some(root =>
+    candidates.some(candidate => {
+      const relative = paths.relative(normalize(root), candidate);
+      return relative === '' || (relative !== '..' && !relative.includes(paths.sep) && !paths.isAbsolute(relative));
+    }),
+  );
+}
+
 function markerWalkStops(): string[] {
   return [homedir(), tmpdir(), CLAUDE_CONFIG_DIR].flatMap(dir => {
     const resolved = path.resolve(dir);
@@ -294,13 +321,21 @@ export async function getProjectContextAsync(
   return (await projectContextWithRootAsync(cwd, platform)).context;
 }
 
-/** New writes share the repository project. Historical read/adoption keys
- * retain their order so old worktree memories remain in the checkout scope. */
+/** New writes use the repository or temporary catch-all project. Historical
+ * read/adoption keys retain their scope and order. Work state is a per-folder
+ * list read back from the same folder, so it opts out of the catch-all. */
 export async function getProjectWriteContextAsync(
   cwd: string | null | undefined,
   platform: NodeJS.Platform = process.platform,
+  options: { temporaryCatchAll?: boolean } = {},
 ): Promise<ProjectContext> {
-  const { context, repository } = await projectContextWithRootAsync(cwd, platform);
+  const { context, repository, repoRoot } = await projectContextWithRootAsync(cwd, platform);
+  if (options.temporaryCatchAll !== false && cwd?.trim() && context.keySource === 'path' && !repoRoot) {
+    const expandedCwd = expandHome(cwd, platform);
+    if (!findMarkerProjectRoot(expandedCwd) && isSystemTemporaryPath(expandedCwd, platform)) {
+      return { ...context, primary: UNKNOWN_PROJECT_NAME };
+    }
+  }
   if (!repository || context.keySource !== 'path') return context;
   return {
     ...context,
@@ -314,13 +349,13 @@ export async function getProjectWriteContextAsync(
 async function projectContextWithRootAsync(
   cwd: string | null | undefined,
   platform: NodeJS.Platform,
-): Promise<{ context: ProjectContext; repository: string | null }> {
-  if (!cwd || cwd.trim() === '') return { context: emptyCwdContext(cwd, platform), repository: null };
+): Promise<{ context: ProjectContext; repository: string | null; repoRoot: string | null }> {
+  if (!cwd || cwd.trim() === '') return { context: emptyCwdContext(cwd, platform), repository: null, repoRoot: null };
   const expandedCwd = expandHome(cwd, platform);
   const repoRoot = await findGitRepoRootAsync(expandedCwd);
   const slug = repoRoot ? await gitRemoteProjectSlugAsync(repoRoot) : null;
   const repository = repoRoot ? await worktreeRepositoryProjectAsync(repoRoot) : null;
-  return { context: buildProjectContext(cwd, expandedCwd, repoRoot, slug, repository), repository };
+  return { context: buildProjectContext(cwd, expandedCwd, repoRoot, slug, repository), repository, repoRoot };
 }
 
 function emptyCwdContext(cwd: string | null | undefined, platform: NodeJS.Platform): ProjectContext {

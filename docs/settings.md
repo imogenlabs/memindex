@@ -24,7 +24,7 @@ This document lists the MemIndex user settings. For each setting it gives the de
 - **Observer**: the model call that turns captured events into observations.
 - **Provider**: the model backend that the observer uses: `claude`, `gemini`, `openrouter`, `codex` or `openai-compatible`.
 - **Session**: one run of a host agent, from start to end.
-- **Project**: the name that groups observations, derived from a folder or a Git remote.
+- **Project**: the name that groups observations. See the [project naming rules](memory-pipeline.md#462-project-identity), including the `unknown-project` catch-all for unassigned temporary sessions.
 - **Boolean setting**: a setting that holds the text `true` or `false`. A JSON boolean in the file is stored as that text.
 - **Mode**: a profile in `plugin/modes/*.json` that lists the observation types and concepts.
 - **Chroma**: the vector database MemIndex used for semantic search before it moved inside the worker. It is still used when you point MemIndex at your own Chroma server or pick another embedding function.
@@ -383,7 +383,7 @@ Estimated savings assume that reading each note replaces repeating the work reco
 | `MEMINDEX_CAPTURE_ADVISOR_CALLS` | boolean | No | `false` | `true` makes the Stop hook scan the transcript tail for `advisor` calls and store the advice. The worker runtime only. At most 50 calls per request. |
 | `MEMINDEX_EXCLUDED_PROJECTS` | list | No | empty | Comma-separated globs (`*`, `**`, `?`, leading `~`). MemIndex matches them against the full path and the folder name. |
 | `MEMINDEX_PROJECT_ENVIRONMENTS` | JSON array | No | `[]` | Entries `{"name": "...", "patterns": [...]}`. Patterns are a string or an array. A matching folder uses the environment name as its project. This wins over derived names. The environment wins over the file. An entry without a name or patterns is skipped with a warning. |
-| `MEMINDEX_PROJECT_NAME_SOURCE` | string | No | `path` | `path` names the project from the repository or folder; linked worktrees save under their repository project. `git-remote` uses the `org/repo` slug of the `origin` remote. Without a slug it falls back to `path`. |
+| `MEMINDEX_PROJECT_NAME_SOURCE` | string | No | `path` | `path` names the project from the repository, marker root or folder; linked worktrees save under their repository project. Unassigned sessions in a system temporary root or its direct child save under `unknown-project`; deeper folders keep their usual names. `git-remote` uses the `org/repo` slug of the `origin` remote. Without a slug it falls back to `path`. |
 | `MEMINDEX_OBSERVE_BARE_PROMPTS` | boolean | No | `false` | `true` sends each user prompt as its own observer call. Otherwise the prompt goes with the next tool event. |
 | `MEMINDEX_TRANSCRIPTS_ENABLED` | boolean | No | `true` | `false` turns off the transcript watcher. |
 | `MEMINDEX_TRANSCRIPTS_CONFIG_PATH` | path | No | `~/.memindex/transcript-watch.json` | The watch configuration file. |

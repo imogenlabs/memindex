@@ -19,7 +19,7 @@ This document describes the commands of the `memindex` program. It gives the syn
 |---|---|
 | observation | One stored note about work an agent did in a session. |
 | session | One run of an agent in one project. |
-| project | The name MemIndex files observations under. It is derived from a folder or a git repository. |
+| project | The name MemIndex files observations under. See [project identity](memory-pipeline.md#462-project-identity) for naming and the temporary-folder catch-all. |
 | worker | The local background process that stores observations and answers search on this computer. |
 | server | MemIndex hosting: the shared copy of your memory that your machines connect to with an account key. |
 | API key | A secret that starts with `mi_`. It authorizes a hook or a tool against a server. |
