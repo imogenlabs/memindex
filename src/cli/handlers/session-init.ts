@@ -154,7 +154,7 @@ const sessionInit = {
     const projectContext = await getProjectWriteContextAsync(cwd);
     const project = projectContext.primary;
     // The temporary write fallback must not change semantic recall scope.
-    const recallContext = project === 'unknown-project' ? await getProjectContextAsync(cwd) : projectContext;
+    const recallContext = projectContext.allProjects.includes(project) ? projectContext : await getProjectContextAsync(cwd);
     const platformSource = normalizePlatformSource(input.platform);
     const settings = dependencies.loadFromFileOnce();
     const semanticInject = isSemanticInjectOn(settings);

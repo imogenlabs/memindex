@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -95,7 +96,22 @@ describe('temporary folder ingestion', () => {
     expect(text).not.toContain('new-temp-task');
   });
 
-  it.each(['worker', 'server', 'read-only'])('keeps %s session-init recall at the base folder scope', runtime => {
+  it.each(['worker', 'server', 'read-only', 'repository-worker'])('keeps %s session-init recall at the base folder scope', runtime => {
+    let checkout = cwd;
+    let readPrimary = basename(cwd);
+    let readProjects = [readPrimary];
+    if (runtime === 'repository-worker') {
+      const repo = join(root, 'unknown-project');
+      checkout = join(root, 'repair');
+      mkdirSync(repo);
+      const git = (...args: string[]) => execFileSync('git', ['-C', repo, ...args], { stdio: 'pipe' });
+      git('init', '-q');
+      git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgsign=false',
+        'commit', '--allow-empty', '-qm', 'fixture');
+      git('worktree', 'add', '-q', '-b', 'repair', checkout);
+      readPrimary = 'unknown-project';
+      readProjects = ['unknown-project', 'unknown-project/repair'];
+    }
     const child = Bun.spawnSync({
       cmd: [process.execPath, '--eval', `
         const { sessionInitHandler, setSessionInitDependenciesForTesting } = await import('./src/cli/handlers/session-init.ts');
@@ -119,7 +135,7 @@ describe('temporary folder ingestion', () => {
             return { sessionDbId: 42, promptNumber: 1, context: '', count: 0 };
           },
         });
-        await sessionInitHandler.execute({ sessionId: 'temporary-recall', cwd: ${JSON.stringify(cwd)},
+        await sessionInitHandler.execute({ sessionId: 'temporary-recall', cwd: ${JSON.stringify(checkout)},
           platform: 'claude-code', prompt: 'Recall the earlier findings before continuing this investigation.' });
         console.log(JSON.stringify({ writes, reads }));
       `],
@@ -132,8 +148,8 @@ describe('temporary folder ingestion', () => {
     const requests = JSON.parse(new TextDecoder().decode(child.stdout).trim());
     expect(requests.writes).toEqual(runtime === 'read-only' ? [] : ['unknown-project']);
     expect(requests.reads).toEqual(runtime !== 'server'
-      ? [{ project: basename(cwd), projects: [basename(cwd)] }]
-      : [{ projects: [basename(cwd)] }]);
+      ? [{ project: readPrimary, projects: readProjects }]
+      : [{ projects: readProjects }]);
   });
 
   it('imports Markdown notes from a temporary session without losing any notes', async () => {
