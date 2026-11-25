@@ -22,7 +22,7 @@ describe('installed harness bundles', () => {
       expect(readFileSync(join(dir, 'UPSTREAM-NOTICE.txt'))).toEqual(readFileSync('NOTICE'));
       expect(readFileSync(join(dir, 'TYPEBOX-LICENSE.txt'))).toEqual(readFileSync('integrations/pi/TYPEBOX-LICENSE.txt'));
       const provenance = JSON.parse(readFileSync(join(dir, 'TYPEBOX-PROVENANCE.json'), 'utf8'));
-      expect(provenance.version).toBe('1.4.3');
+      expect(provenance.version).toBe('1.4.7');
       expect(createHash('sha256').update(readFileSync(join(dir, 'TYPEBOX-LICENSE.txt'))).digest('hex')).toBe(provenance.licenseSha256);
       const built = readFileSync(file, 'utf8');
       for (const name of ['LICENSE.txt', 'UPSTREAM-LICENSE.txt', 'UPSTREAM-NOTICE.txt', 'TYPEBOX-LICENSE.txt', 'TYPEBOX-PROVENANCE.json']) expect(built).toContain(name);

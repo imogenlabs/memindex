@@ -30,7 +30,7 @@ export function preparePiExtensionBuild(root = SOURCE_ROOT) {
   const manifest = JSON.parse(manifestBytes.toString('utf8'));
   const actualLicense = readFileSync(join(packageRoot, 'license'));
   const expectedLicense = attributionFiles.find(file => file.name === 'TYPEBOX-LICENSE.txt').contents;
-  if (declared !== '1.4.3' || expected.name !== 'typebox' || expected.version !== declared || expected.license !== 'MIT'
+  if (declared !== '1.4.7' || expected.name !== 'typebox' || expected.version !== declared || expected.license !== 'MIT'
       || manifest.name !== expected.name || manifest.version !== expected.version || manifest.license !== expected.license
       || entry !== join(packageRoot, expected.resolvedEntry)
       || sha256(manifestBytes) !== expected.packageJsonSha256
