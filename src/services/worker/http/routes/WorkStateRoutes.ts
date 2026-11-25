@@ -6,7 +6,7 @@ import { validateBody } from '../middleware/validateBody.js';
 import { isProjectExcluded } from '../../../../utils/project-filter.js';
 import { SettingsDefaultsManager } from '../../../../shared/SettingsDefaultsManager.js';
 import { USER_SETTINGS_PATH } from '../../../../shared/paths.js';
-import { getProjectContextAsync } from '../../../../utils/project-name.js';
+import { getProjectContextAsync, getProjectWriteContextAsync } from '../../../../utils/project-name.js';
 import { localCheckoutPathProblem } from '../../../../shared/local-checkout-path.js';
 import { logger } from '../../../../utils/logger.js';
 import type { WorkStateFields } from '../../../sqlite/work-state.js';
@@ -65,7 +65,7 @@ export class WorkStateRoutes extends BaseRouteHandler {
       return;
     }
 
-    const checkout = await getProjectContextAsync(cwd);
+    const checkout = await getProjectWriteContextAsync(cwd);
     const store = this.dbManager.getSessionStore();
     store.appendWorkStateEntry({ project: checkout.primary, listName: list, fields });
     logger.debug('WORKER', 'Work state entry saved', { project: checkout.primary, list });

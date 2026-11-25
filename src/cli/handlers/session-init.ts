@@ -6,7 +6,7 @@ import {
   consumeWorkerOutageNotice as defaultConsumeWorkerOutageNotice,
   type WorkerFallbackOptions,
 } from '../../shared/worker-utils.js';
-import { getProjectContext } from '../../utils/project-name.js';
+import { getProjectWriteContextAsync } from '../../utils/project-name.js';
 import { logger } from '../../utils/logger.js';
 import { HOOK_EXIT_CODES, HOOK_TIMEOUTS } from '../../shared/hook-constants.js';
 import { shouldTrackProject as defaultShouldTrackProject } from '../../shared/should-track-project.js';
@@ -151,7 +151,7 @@ const sessionInit = {
     const effectivePrompt = submittedPrompt ?? rawPrompt;
     const prompt = (!effectivePrompt || !effectivePrompt.trim()) ? '[media prompt]' : effectivePrompt;
 
-    const projectContext = getProjectContext(cwd);
+    const projectContext = await getProjectWriteContextAsync(cwd);
     const project = projectContext.primary;
     const platformSource = normalizePlatformSource(input.platform);
     const settings = dependencies.loadFromFileOnce();

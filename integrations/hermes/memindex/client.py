@@ -27,7 +27,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 PLATFORM_SOURCE = "hermes"
 _PREFIXES = ("MEMINDEX_", "AGENT_MEM_")
@@ -164,20 +164,18 @@ def is_project_excluded(cwd: str, patterns: str) -> bool:
     return False
 
 
-_PROJECT_KEYS: Dict[str, str] = {}
+_PROJECT_KEYS: Dict[str, Tuple[str, str]] = {}
 
 
-def checkout_project(cwd: str) -> str:
-    """The project key the Claude Code hooks give this checkout in their
-    default (path) mode: the git root's folder name, or `<repo>/<worktree>` for
-    a linked worktree; the folder name outside git. Only hosted mode needs it:
-    the local worker resolves the key itself from the cwd."""
+def _checkout_projects(cwd: str) -> Tuple[str, str]:
+    """Resolve the legacy read alias and repository write key together."""
     if not cwd:
-        return ""
+        return "", ""
     cached = _PROJECT_KEYS.get(cwd)
     if cached is not None:
         return cached
     key = os.path.basename(os.path.normpath(cwd))
+    repository = key
     try:
         import subprocess
 
@@ -189,13 +187,52 @@ def checkout_project(cwd: str) -> str:
         if len(lines) >= 3 and lines[0]:
             top, git_dir, common = (os.path.normpath(line) for line in lines[:3])
             key = os.path.basename(top)
-            if git_dir != common and os.path.basename(common) == ".git":
-                parent = os.path.basename(os.path.dirname(common))
-                key = parent if key == parent else parent + "/" + key
+            repository = key
+            if git_dir != common:
+                common_name = os.path.basename(common)
+                if common_name == ".git":
+                    parent = os.path.basename(os.path.dirname(common))
+                    repository = parent or key
+                    key = parent if key == parent else parent + "/" + key
+                else:
+                    config = subprocess.run(
+                        ["git", "config", "--includes", "--file", os.path.join(common, "config"),
+                         "--null", "--get-regexp", r"^core\.(bare|worktree)$"],
+                        capture_output=True, text=True, timeout=2.0, check=False)
+                    settings: Dict[str, str] = {}
+                    if config.returncode == 0:
+                        for record in config.stdout.split("\0"):
+                            name, separator, value = record.partition("\n")
+                            if separator:
+                                settings[name.lower()] = value
+                    configured_worktree = settings.get("core.worktree")
+                    if configured_worktree:
+                        worktree = os.path.expanduser(configured_worktree)
+                        repository = os.path.basename(os.path.normpath(os.path.join(common, worktree))) or key
+                    elif settings.get("core.bare", "").strip().lower() in ("true", "yes", "on", "1"):
+                        name = common_name[:-4] if common_name.endswith(".git") else common_name
+                        repository = (os.path.basename(os.path.dirname(common))
+                                      if not name or name.startswith(".") else name) or key
+                    # Unidentified non-bare metadata keeps the prior checkout key.
     except Exception:  # noqa: BLE001 - no git (or no answer) means the folder name
         pass
-    _PROJECT_KEYS[cwd] = key
-    return key
+    _PROJECT_KEYS[cwd] = (key, repository)
+    return key, repository
+
+
+def checkout_project(cwd: str) -> str:
+    """Legacy checkout alias retained for reading previously captured notes."""
+    return _checkout_projects(cwd)[0]
+
+
+def repository_project(cwd: str) -> str:
+    """New hosted notes belong to the worktree's repository."""
+    return _checkout_projects(cwd)[1]
+
+
+def context_projects(cwd: str) -> List[str]:
+    legacy, repository = _checkout_projects(cwd)
+    return [repository] if repository == legacy else [repository, legacy]
 
 
 def default_worker_port(environ: Optional[Dict[str, str]] = None, platform: Optional[str] = None,
@@ -494,7 +531,7 @@ class MemIndexClient:
                     "externalSessionId": session.id,
                     "contentSessionId": session.id,
                     "platformSource": PLATFORM_SOURCE,
-                    "metadata": {"prompt": prompt, "cwd": cwd, "project": checkout_project(cwd)},
+                    "metadata": {"prompt": prompt, "cwd": cwd, "project": repository_project(cwd)},
                 }))
                 started = reply.get("session")
                 if isinstance(started, dict) and isinstance(started.get("id"), str):
@@ -623,7 +660,7 @@ class MemIndexClient:
                     "contentSessionId": session.id,
                     "platformSource": PLATFORM_SOURCE,
                     "content": text,
-                    "metadata": dict(meta, project=checkout_project(cwd), **({"title": strip_tags(title)} if title else {})),
+                    "metadata": dict(meta, project=repository_project(cwd), **({"title": strip_tags(title)} if title else {})),
                 })
             else:
                 body: Dict[str, Any] = {"text": text, "cwd": cwd, "metadata": meta}
@@ -634,6 +671,31 @@ class MemIndexClient:
             pass
 
 
+    def _server_context(self, cwd: str, limit: int, query: Optional[str] = None) -> str:
+        # The server selects one hosted project from the last folder key.
+        groups: Dict[str, List[str]] = {}
+        for project in context_projects(cwd):
+            hosted = project.strip().split("/", 1)[0].strip() or "default"
+            groups.setdefault(hosted, []).append(project)
+        per_group, remainder = divmod(max(0, limit), len(groups))
+        contexts: List[str] = []
+        for index, projects in enumerate(groups.values()):
+            budget = per_group + (1 if index < remainder else 0)
+            if budget == 0:
+                continue
+            body: Dict[str, Any] = {"projectId": self.config.project_id, "limit": budget,
+                                    "folderProjects": projects}
+            if query is not None:
+                body["query"] = query
+            try:
+                reply = as_json(self.transport.server("POST", "/v1/context", body, timeout=READ_TIMEOUT_S))
+            except RequestFailed:
+                continue
+            context = reply.get("context")
+            if isinstance(context, str) and context.strip() and context not in contexts:
+                contexts.append(context)
+        return "\n\n".join(contexts)
+
     def recent_context(self, cwd: str) -> str:
         """Memory for the start of a session: the project's recent work, from
         every agent (no platform filter)."""
@@ -641,12 +703,7 @@ class MemIndexClient:
             return ""
         try:
             if self.config.server:
-                reply = as_json(self.transport.server("POST", "/v1/context", {
-                    "projectId": self.config.project_id, "limit": 10,
-                    "folderProjects": [checkout_project(cwd)],
-                }, timeout=READ_TIMEOUT_S))
-                context = reply.get("context")
-                return context if isinstance(context, str) else ""
+                return self._server_context(cwd, 10)
             return self.transport.worker(
                 "GET", "/api/context/inject?cwd=" + urllib.parse.quote(cwd, safe=""),
                 timeout=READ_TIMEOUT_S).decode("utf-8", "replace")
@@ -663,10 +720,7 @@ class MemIndexClient:
                 terms = server_query(query)
                 if not terms:
                     return ""
-                reply = as_json(self.transport.server("POST", "/v1/context", {
-                    "projectId": self.config.project_id, "query": terms, "limit": limit,
-                    "folderProjects": [checkout_project(cwd)],
-                }, timeout=READ_TIMEOUT_S))
+                return self._server_context(cwd, limit, terms)
             else:
                 reply = as_json(self.transport.worker("POST", "/api/context/semantic", {
                     "q": query, "cwd": cwd, "limit": limit,

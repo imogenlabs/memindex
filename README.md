@@ -61,6 +61,8 @@ Something not right? `npx memindex doctor` checks your setup and says what to fi
 - **29 languages.** Have your notes written in Korean, Portuguese, Arabic and more. [Modes and languages](https://memindex.ai/docs/modes-and-languages)
 - **Yours to keep.** Memory lives on your computer, and you can export all of it any time. [Export, import and move](https://memindex.ai/docs/export-import-move)
 
+Linked Git worktrees save new notes under their repository's project, including worktrees kept outside the main checkout. Earlier worktree notes remain readable. [Project identity](docs/memory-pipeline.md#462-project-identity) explains the naming rules.
+
 ## Works with
 
 | Records your sessions and brings context back | Searches the memory you already have |

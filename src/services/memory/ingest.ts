@@ -18,7 +18,7 @@ import { StringDecoder } from 'node:string_decoder';
 import { CLAUDE_CONFIG_DIR } from '../../shared/paths.js';
 import { expandHome } from '../../shared/expand-home.js';
 import { cwdToDashed } from '../context/ObservationCompiler.js';
-import { getProjectContext } from '../../utils/project-name.js';
+import { getProjectWriteContextAsync } from '../../utils/project-name.js';
 import { retainTextHeadTail } from '../../shared/text-truncation.js';
 
 const MD_EXT = '.md';
@@ -256,10 +256,10 @@ async function sniffCwd(projectDir: string): Promise<string | undefined> {
 }
 
 /** Best-effort project key when no sibling transcript reveals the cwd. */
-function fallbackProject(cwd: string | undefined, encodedName: string): string {
+async function fallbackProject(cwd: string | undefined, encodedName: string): Promise<string> {
   if (cwd) {
     try {
-      const primary = getProjectContext(cwd).primary;
+      const primary = (await getProjectWriteContextAsync(cwd)).primary;
       if (primary && primary.trim()) return primary;
     } catch {
     }
@@ -274,7 +274,7 @@ async function readMemoryDir(memoryDir: string): Promise<MemoryDirRef> {
   const projectDir = dirname(memoryDir);
   const encodedName = basename(projectDir);
   const cwd = await sniffCwd(projectDir);
-  const project = fallbackProject(cwd, encodedName);
+  const project = await fallbackProject(cwd, encodedName);
 
   const ref: MemoryDirRef = { memoryDir, encodedName, cwd, project, files: [], unreadable: [], skipped: [] };
 

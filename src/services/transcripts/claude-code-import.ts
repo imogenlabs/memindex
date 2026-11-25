@@ -19,7 +19,7 @@ import { shouldTrackProject } from '../../shared/should-track-project.js';
 import { ensureWorkerRunning, workerHttpRequest } from '../../shared/worker-utils.js';
 import { isInternalProtocolPayload, stripMemoryTags } from '../../utils/tag-stripping.js';
 import { MEDIA_PROMPT_PLACEHOLDER, normalizeStoredPromptText } from '../sqlite/prompt-storage.js';
-import { getProjectContext } from '../../utils/project-name.js';
+import { getProjectWriteContextAsync } from '../../utils/project-name.js';
 import { CLAUDE_CODE_SOURCE, type ChatSource } from './chats/sources.js';
 import {
   type ClaudeCodeSession,
@@ -66,7 +66,7 @@ export interface TranscriptImportDeps {
   ensureWorker(): Promise<boolean>;
   sleep(ms: number): Promise<void>;
   log(line: string): void;
-  projectOf(dir: string): string;
+  projectOf(dir: string): string | Promise<string>;
   shouldTrack(dir: string): boolean;
   isDropped(event: TranscriptToolEvent): boolean;
 }
@@ -567,7 +567,7 @@ export async function runTranscriptImport(
       }
     }
 
-    const project = deps.projectOf(projectDir);
+    const project = await deps.projectOf(projectDir);
     if (options.dryRun) deps.log(`Session ${session.sessionId}  project ${project}  (${projectDir})`);
 
     let counts: SessionCounts;
@@ -713,7 +713,7 @@ export function defaultTranscriptImportDeps(log: (line: string) => void = () => 
     ensureWorker: () => ensureWorkerRunning(),
     sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
     log,
-    projectOf: dir => getProjectContext(dir).primary,
+    projectOf: async dir => (await getProjectWriteContextAsync(dir)).primary,
     shouldTrack: shouldTrackProject,
     isDropped(event) {
       const settings = loadFromFileOnce();

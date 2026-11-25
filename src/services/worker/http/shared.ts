@@ -11,7 +11,7 @@ import { isToolSkipped } from '../../../shared/is-tool-skipped.js';
 import { SettingsDefaultsManager, type SettingsDefaults } from '../../../shared/SettingsDefaultsManager.js';
 import { USER_SETTINGS_PATH } from '../../../shared/paths.js';
 import { isInsideBottlesDir } from '../../../shared/bottle-files.js';
-import { getProjectContextAsync } from '../../../utils/project-name.js';
+import { getProjectWriteContextAsync } from '../../../utils/project-name.js';
 import { normalizePlatformSource } from '../../../shared/platform-source.js';
 import { PrivacyCheckValidator } from '../validation/PrivacyCheckValidator.js';
 import { captureEvent } from '../../telemetry/telemetry.js';
@@ -164,7 +164,7 @@ export async function ingestObservation(payload: ObservationPayload, handoff: In
 
   const platformSource = normalizePlatformSource(payload.platformSource);
   const cwd = typeof payload.cwd === 'string' ? payload.cwd : '';
-  const projectContext = cwd.trim() ? await getProjectContextAsync(cwd) : null;
+  const projectContext = cwd.trim() ? await getProjectWriteContextAsync(cwd) : null;
   const project = projectContext?.primary || 'unknown';
 
   const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
@@ -481,7 +481,7 @@ export async function ingestAdvisorCalls(
     return { status: 'skipped', reason: 'project_excluded' };
   }
 
-  const project = typeof cwd === 'string' && cwd.trim() ? (await getProjectContextAsync(cwd)).primary : 'unknown';
+  const project = typeof cwd === 'string' && cwd.trim() ? (await getProjectWriteContextAsync(cwd)).primary : 'unknown';
 
   const store = dbManager.getSessionStore();
   const sessionDbId = store.createSDKSession(contentSessionId, project, '', undefined, platformSource);

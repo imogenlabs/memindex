@@ -7,7 +7,7 @@ import { JiraImportState } from '../../services/jira-import/state.js';
 import { validateSince } from '../../services/jira-import/importer.js';
 import { GitHubClient, GitHubError, parseRepo, readGitHubToken } from '../../services/review-import/github-client.js';
 import { importReviewRulings, type ReviewImportResult } from '../../services/review-import/importer.js';
-import { getProjectContext, parseOriginUrlToSlug } from '../../utils/project-name.js';
+import { getProjectWriteContextAsync, parseOriginUrlToSlug } from '../../utils/project-name.js';
 import { askToContinue, destination, UsageError } from './jira-import.js';
 
 export const REVIEW_IMPORT_USAGE =
@@ -65,7 +65,7 @@ export function parseReviewArgs(argv: string[]): ReviewArgs {
 export async function defaultProject(repo: string, cwd: string = process.cwd()): Promise<string> {
   try {
     const { stdout } = await git('git', ['remote', 'get-url', 'origin'], { cwd, timeout: 5_000 });
-    if (parseOriginUrlToSlug(stdout)?.toLowerCase() === repo.toLowerCase()) return getProjectContext(cwd).primary;
+    if (parseOriginUrlToSlug(stdout)?.toLowerCase() === repo.toLowerCase()) return (await getProjectWriteContextAsync(cwd)).primary;
   } catch {
     // Not a checkout, or no origin: fall through to the repository's own name.
   }

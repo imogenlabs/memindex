@@ -403,11 +403,11 @@ The worker derives the project key for a `cwd` in this order:
 
 1. A matching entry in `MEMINDEX_PROJECT_ENVIRONMENTS` wins (key source `environment`).
 2. With `git-remote`, the `origin` URL gives the last two path segments, without `.git` and without an Azure DevOps `_git` segment (key source `git-remote`). A local remote gives no slug.
-3. Otherwise the git top level names the project (key source `path`). A worktree gets `<parent>/<worktree>`, or `<parent>` when both names are the same. A submodule gets `<parent>/<path under the parent>`.
+3. Otherwise the git top level names the project (key source `path`). New notes from a linked worktree use the repository identified by its common Git directory, including when the worktree is outside the main checkout. A submodule gets `<parent>/<path under the parent>`.
 4. Outside a repository, the nearest parent folder with `.memindex-project` or `.memindex.json` names the project. The search stops after 64 levels.
 5. Otherwise the folder name is the project. An empty `cwd` gives `unknown`.
 
-The earlier keys stay readable as aliases. Writes use the first key only.
+Historical worktree keys such as `<parent>/<worktree>` stay in the checkout's read scope alongside the repository key. Existing stored projects are not renamed. New derived writes use the repository key; an explicit project name still wins. If Git is unavailable or the folder is not a repository, the existing folder/marker fallback applies. The async Git-root lookup is cached for 30 seconds, up to 500 folders. Common-directory configuration lookups use the same cache bounds. A separate non-bare Git directory needs an authoritative `core.worktree` to identify its main checkout; without one, the previous identity is retained. Configure an environment name or use a Git remote name when that checkout path is unavailable.
 
 #### 4.6.3 Fixed skips
 
