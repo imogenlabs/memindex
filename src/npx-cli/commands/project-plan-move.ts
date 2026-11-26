@@ -1,4 +1,4 @@
-import { formatProjectMovePlan, parseProjectMoveArgs, planProjectMove } from './ProjectMovePlan.js';
+import { formatProjectMovePlan, parseProjectMoveArgs, planProjectMove } from '../../services/infrastructure/ProjectMovePlan.js';
 
 try {
   const options = parseProjectMoveArgs(process.argv.slice(2));

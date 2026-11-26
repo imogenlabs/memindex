@@ -71,7 +71,7 @@ describe('read-only session move planning', () => {
     db.close();
     const before = readFileSync(dbPath);
     const entries = readdirSync(root).sort();
-    const cli = resolve('src/services/infrastructure/project-plan-move-cli.ts');
+    const cli = resolve('src/npx-cli/commands/project-plan-move.ts');
     const rulesPath = join(root, 'rules.json');
     writeFileSync(rulesPath, JSON.stringify(rules));
     const beforeRunEntries = readdirSync(root).sort();

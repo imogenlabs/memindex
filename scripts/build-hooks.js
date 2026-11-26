@@ -349,7 +349,7 @@ async function buildHooks() {
     });
 
     await build({
-      entryPoints: ['src/services/infrastructure/project-plan-move-cli.ts'],
+      entryPoints: ['src/npx-cli/commands/project-plan-move.ts'],
       outfile: `${hooksDir}/project-plan-move.cjs`,
       bundle: true, platform: 'node', target: 'node18', format: 'cjs',
       external: ['bun:sqlite'], ...SOURCEMAP_OPTS, logLevel: 'error',

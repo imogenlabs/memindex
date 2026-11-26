@@ -27,7 +27,7 @@ test('the packaged npm CLI runs the bundled read-only planner without an install
   const cli = join(pkg, 'dist', 'npx-cli', 'index.js');
   buildSync({ entryPoints: [resolve('src/npx-cli/index.ts')], outfile: cli,
     bundle: true, platform: 'node', format: 'esm', external: ['bun:sqlite'] });
-  buildSync({ entryPoints: [resolve('src/services/infrastructure/project-plan-move-cli.ts')],
+  buildSync({ entryPoints: [resolve('src/npx-cli/commands/project-plan-move.ts')],
     outfile: join(pkg, 'plugin', 'scripts', 'project-plan-move.cjs'),
     bundle: true, platform: 'node', format: 'cjs', external: ['bun:sqlite'] });
   const before = readFileSync(join(data, 'memindex.db'));
