@@ -107,6 +107,7 @@ These aliases map to an identifier: `claude` to `claude-code`; `t3` and `t3-code
 | `hook` | Run one hook event. | 5.18 |
 | `adopt` | Fold merged or removed git worktrees into the parent project. | 5.19 |
 | `project` | Fold one project into another (`project merge`). | 5.20 |
+| `projects` | Preview whole sessions to move (`projects plan-move`). | 5.20 |
 | `cleanup` | Run the one-time observer-session cleanup. | 5.21 |
 | `sync` | Keep your memory the same on every machine through MemIndex hosting. | 5.32 |
 | `import` | Copy memory from a MemIndex export file or a SQLite memory database. | 5.22 |
@@ -1115,6 +1116,82 @@ npx memindex project merge <from> <into> [--dry-run]
 **Example:** `npx memindex project merge old-folder-name my-app --dry-run`
 
 **Related:** 5.19.
+
+#### Preview a move by session
+
+```sh
+npx memindex projects plan-move --from <project> --to <project> --rules <file> [--min-score N] [--min-share P] [--json]
+```
+
+`project plan-move` is an alias. This is always a dry run: it opens the local
+SQLite database read-only, takes a consistent read snapshot, and reports whole
+sessions. It never contacts a worker or hosting, changes records, queues sync
+work, or updates vectors. There is no apply flag. An unreadable database fails
+without attempting a writable fallback. Set `MEMINDEX_DATA_DIR` to select an
+existing local store; otherwise the normal configured data directory is used.
+No directory or database is created.
+
+Rules are JSON with `target` and optional `source` objects, each containing
+`paths`, `keys`, and `words` arrays. Optional `minScore` and `minShare` set the
+thresholds. No project-specific evidence is built in. Supply at least one
+target signal. Unknown fields, unsupported globs, invalid thresholds and
+unknown options are errors (exit 1).
+
+| Option | Meaning |
+|---|---|
+| `--from`, `--to` | Required, different, literal project keys (including spaces). |
+| `--rules <file>` | Read evidence rules from a JSON file. |
+| `--target-path`, `--source-path` | Repeatable path globs. |
+| `--target-key`, `--source-key` | Repeatable ticket prefixes, such as `BILL` (matches `BILL-123`). |
+| `--target-word`, `--source-word` | Repeatable literal words or phrases. |
+| `--min-score N` | Positive integer; CLI overrides file; default 3. |
+| `--min-share P` | Share between 0.5 (exclusive) and 1; CLI overrides file; default 0.9. |
+| `--json` | Emit the same report as JSON. |
+
+CLI evidence arrays add to file rules; duplicates are removed. Words and
+prefixes match without case and at word boundaries. Paths normalize backslashes
+to slashes and match at a path-segment boundary. `*` matches within a segment,
+`**` across segments, and `?` one non-slash character; matching a directory
+includes its descendants. Braces and character classes are unsupported. Paths
+are case-sensitive. Both stored file lists and paths in prose are examined.
+
+Each distinct ticket key, word rule, or matched path per rule contributes one
+point per session. Repeating a signal across notes, summaries and prompts does
+not add points. This is a heuristic evidence share, not a probability.
+
+- **move:** target score reaches `minScore` and target share reaches
+  `minShare`. Some source evidence is allowed: a session recorded from the
+  source project's folder often mentions it, so the share decides.
+- **stay:** the symmetric source rule succeeds.
+- **undecided:** neither side reaches its score and share (mixed evidence),
+  thin/no evidence, or the session contains records belonging to another
+  project or already merged elsewhere.
+
+Sessions are selected by an exact source key on the parent session or its
+observations/summaries. All content in each selected session is scored together,
+including the initial prompt, later prompts, and summary file lists. Orphan
+content is included as a session requiring review. Note counts mean observations;
+summary and prompt counts are separate. Date ranges span the session and content
+records. Empty sessions are retained for review.
+
+Text output begins with the effective rules and thresholds, then session/note
+totals and a compact list per class with IDs, dates, counts and the strongest
+signals on each side. JSON includes every evidence signal and classification
+reason, and identifies the database used. Neither format truncates the session
+list. Evidence is literal content: treat reports with the same care as notes.
+
+For example, to find sessions recorded under `web-app` that belong to a
+`billing-api` project, using the sample
+[`examples/session-move.json`](examples/session-move.json):
+
+```sh
+npx memindex projects plan-move --from web-app --to billing-api --rules docs/examples/session-move.json
+npx memindex projects plan-move --from web-app --to billing-api --rules docs/examples/session-move.json --json > session-move-plan.json
+```
+
+Run these with a version containing the planner. The report is for review;
+applying a move is a separate change requiring coordinated sync and hosting
+support.
 
 ### 5.21 cleanup
 

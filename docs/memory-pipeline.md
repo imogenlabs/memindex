@@ -1237,6 +1237,13 @@ A project merge does not change `project`. It sets `merged_into_project` on rows
 |---|---|
 | `memindex project merge <from> <into>` | Runs in the worker through `POST /api/projects/merge` (body `from`, `into`, `dryRun`). Localhost only. Sets `merged_into_project = <into>` on observations and session summaries of `<from>`. Then it updates the Chroma metadata of the same rows. A dry run rolls back. |
 
+`memindex projects plan-move --from <project> --to <project> --rules <file>`
+previews whole sessions using configurable path, ticket and word evidence. It
+opens SQLite read-only and writes no records, sync entries or vectors. Mixed or
+thin sessions require review. See [the CLI guide](cli.md#preview-a-move-by-session)
+for rules, counts and the sample rule file. This planner does not use the merge
+mutation above.
+
 The read-key lookup returns every stored key that a read of a project must match:
 
 1. The requested keys.

@@ -348,6 +348,14 @@ async function buildHooks() {
       bundle: true, platform: 'node', format: 'cjs', logLevel: 'error',
     });
 
+    await build({
+      entryPoints: ['src/npx-cli/commands/project-plan-move.ts'],
+      outfile: `${hooksDir}/project-plan-move.cjs`,
+      bundle: true, platform: 'node', target: 'node18', format: 'cjs',
+      external: ['bun:sqlite'], ...SOURCEMAP_OPTS, logLevel: 'error',
+    });
+    assertBundleIntegrity(`${hooksDir}/project-plan-move.cjs`);
+
     console.log(`\n🔧 Building worker service...`);
     await build({
       entryPoints: [WORKER_SERVICE.source],

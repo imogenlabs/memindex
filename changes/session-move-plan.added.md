@@ -1,0 +1,1 @@
+Preview which sessions belong in another project with `memindex projects plan-move`. The report shows evidence and note counts for sessions to move, keep, or review, using your own rules. It opens the local database read-only and moves nothing.

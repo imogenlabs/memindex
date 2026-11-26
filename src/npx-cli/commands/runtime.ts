@@ -250,7 +250,17 @@ export function runAdoptCommand(extraArgs: string[] = []): void {
 }
 
 export function runProjectCommand(extraArgs: string[] = []): void {
+  if (extraArgs[0] === 'plan-move') {
+    runProjectPlanMoveCommand(extraArgs.slice(1));
+    return;
+  }
   spawnBunWorkerCommand('project', extraArgs);
+}
+
+export function runProjectPlanMoveCommand(extraArgs: string[]): void {
+  const script = packagePluginScriptPath('project-plan-move.cjs');
+  if (!existsSync(script)) throw new Error(`Project move planner not found at: ${script}`);
+  spawnPlugin(resolveBunOrExit(), [script, ...extraArgs], process.cwd());
 }
 
 export function runCleanupCommand(extraArgs: string[] = []): void {

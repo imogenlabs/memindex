@@ -59,6 +59,7 @@ ${styleText('bold', 'Runtime Commands')} (requires Bun, delegates to installed p
   ${styleText('cyan', 'npx memindex cleanup [--dry-run]')}    Run one-time v12.4.3 pollution cleanup (or preview counts)
   ${styleText('cyan', 'npx memindex snapshot [list|restore <file-or-latest>]')}   Save, list or restore local memory snapshots
   ${styleText('cyan', 'npx memindex project merge <from> <into> [--dry-run]')}    Fold one project's memory into another (non-destructive, syncs)
+  ${styleText('cyan', 'npx memindex projects plan-move --from <project> --to <project> --rules <file> [--json]')}   Preview sessions to move (always read-only)
   ${styleText('cyan', 'npx memindex import --from <file> [--dry-run]')}   Bring in a MemIndex export file or a SQLite memory database (skips what is already here)
   ${styleText('cyan', 'npx memindex import chats --from <codex|gemini|claude-code> [--dir <folder>] [--since <time>] [--dry-run]')}   Bring past chats from another coding agent in as memory (skips chats already imported)
   ${styleText('cyan', 'npx memindex import reviews --repo <owner/name> [--limit <n>] [--since <date>] [--dry-run]')}   Bring settled GitHub review threads in as decision notes, shown when an agent opens that file
@@ -134,7 +135,7 @@ const HELP_AWARE_COMMANDS = new Set([
   '', 'install', 'update', 'upgrade', 'uninstall', 'remove', 'repair', 'prune',
   'start', 'stop', 'restart', 'status', 'doctor', 'mcp', 'hook',
   'import', 'export', 'snapshot', 'distill', 'adopt', 'cleanup', 'codex',
-  'memory', 'telemetry', 'project', 'server', 'worker', 'transcript',
+  'memory', 'telemetry', 'project', 'projects', 'server', 'worker', 'transcript',
   'kimi', 'antigravity-cli', 'pi', 't3code', 't3-code', 't3',
   'backup', 'restore', 'devin',
 ]);
@@ -365,6 +366,13 @@ async function main(): Promise<void> {
     case 'adopt': {
       const { runAdoptCommand } = await import('./commands/runtime.js');
       runAdoptCommand(args.slice(1));
+      break;
+    }
+
+    case 'projects': {
+      if (args[1] !== 'plan-move') throw new Error('Usage: memindex projects plan-move --from <project> --to <project> --rules <file>');
+      const { runProjectPlanMoveCommand } = await import('./commands/runtime.js');
+      runProjectPlanMoveCommand(args.slice(2));
       break;
     }
 
