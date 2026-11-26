@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'crypto';
 import { existsSync, readdirSync, readFileSync, unlinkSync } from 'fs';
 import { join } from 'path';
 import { resolveDataDir } from './paths.js';
-import { writeJsonFileAtomic } from './atomic-json.js';
+import { readJsonFileWithBom, writeJsonFileAtomic } from './atomic-json.js';
 import { formatHeaderDateTime } from './timeline-formatting.js';
 import { describeDuration } from './observer-health.js';
 import { logger } from '../utils/logger.js';
@@ -92,6 +92,51 @@ export function contextCacheKeys(
 
 export function contextCacheDir(): string {
   return join(resolveDataDir(), 'state', 'context-cache');
+}
+
+function contextProjectCatalogPath(): string {
+  return join(contextCacheDir(), 'project-catalog.json');
+}
+
+function normalizedProjectCatalog(value: unknown): string[] | null {
+  if (!Array.isArray(value) || !value.every(project => typeof project === 'string' && project.trim().length > 0)) return null;
+  return [...new Set(value as string[])].sort();
+}
+
+/** Names only: this list cannot establish whether a checkout path is excluded. */
+export function readContextProjectCatalog(): string[] | null {
+  const filePath = contextProjectCatalogPath();
+  if (!existsSync(filePath)) return null;
+  try {
+    const projects = normalizedProjectCatalog(readJsonFileWithBom<unknown>(filePath));
+    if (projects) return projects;
+    logger.warn('HOOK', 'Stored SessionStart project catalog malformed; asking the worker', { filePath });
+  } catch (error) {
+    logger.warn('HOOK', 'Stored SessionStart project catalog unreadable; asking the worker', { filePath },
+      error instanceof Error ? error : new Error(String(error)));
+  }
+  return null;
+}
+
+export function saveContextProjectCatalog(projects: string[]): void {
+  const sorted = normalizedProjectCatalog(projects);
+  if (!sorted || JSON.stringify(readContextProjectCatalog()) === JSON.stringify(sorted)) return;
+  try {
+    writeJsonFileAtomic(contextProjectCatalogPath(), sorted, { mode: 0o600 });
+  } catch (error) {
+    // The next SessionStart can still ask the live catalog.
+    logger.warn('HOOK', 'Could not save the SessionStart project catalog', {
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
+/** A new project must not stay hidden behind a cached variant of an older list. */
+export function refreshContextProjectCatalog(touchedProjects: string[] | 'all', listProjects: () => string[]): void {
+  const stored = readContextProjectCatalog();
+  if (!stored) return;
+  if (touchedProjects !== 'all' && touchedProjects.every(project => stored.includes(project))) return;
+  saveContextProjectCatalog(listProjects());
 }
 
 export function contextCacheVariantId(keys: ContextCacheKeys): string {

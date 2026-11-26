@@ -6,6 +6,7 @@ import {
   contextCacheVariantId,
   listContextCacheFiles,
   removeContextCache,
+  refreshContextProjectCatalog,
   writeContextCache,
   type ContextCacheKeys,
 } from '../../shared/context-cache.js';
@@ -30,6 +31,7 @@ export interface ContextCacheServiceOptions {
   renderVariant: (keys: ContextCacheKeys) => Promise<ContextVariantRender>;
   expandProjectReadKeys: (projects: string[]) => string[] | Promise<string[]>;
   readFreshness?: (projects: string[]) => string | Promise<string>;
+  listCatalogProjects?: () => string[];
   debounceMs?: number;
   maxVariants?: number;
   /** False keeps the files unservable until setServable(true). Default true. */
@@ -213,6 +215,19 @@ export class ContextCacheService {
 
   private handleInvalidation(invalidation: ContextInvalidation): void {
     this.invalidationGeneration++;
+    if (this.options.listCatalogProjects) {
+      try {
+        refreshContextProjectCatalog(
+          invalidation.scope === 'all' ? 'all' : invalidation.scope.projects,
+          this.options.listCatalogProjects,
+        );
+      } catch (error) {
+        // Catalog maintenance must never fail the write that emitted this event.
+        logger.warn('CONTEXT_CACHE', 'Could not refresh the SessionStart project catalog', {
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
     const removal = invalidation.kind === 'removal';
     if (removal) this.removalGeneration++;
     let matched = 0;

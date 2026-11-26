@@ -196,7 +196,7 @@ function formatObservationsForClaudeMd(observations: ObservationRow[], folderPat
     return '';
   }
 
-  const byDate = groupByDate(observations, obs => obs.created_at);
+  const byDate = groupByDate(observations, obs => obs.created_at, { order: 'desc' });
 
   for (const [day, dayObs] of byDate) {
     lines.push(`### ${day}`);

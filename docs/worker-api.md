@@ -1340,18 +1340,19 @@ All routes in this section fail with 503 (section 3.6) before initialization.
 
 | Name | Type | Required | Default | Constraints |
 |------|------|----------|---------|-------------|
-| offset | integer | No | 0 | 0 or more |
+| offset | integer | No | 0 | 0 to 10000 |
 | limit | integer | No | 20 | 1 to 100 |
 | project | string | No | None | None |
 | platformSource | string | No | None | Section 3.8 |
 
 - **Behavior:**
-  1. The worker applies the filters and returns one page.
+  1. The worker applies the filters and returns one page. When the next page would start past offset 10000, the page has `hasMore: false`, `offsetCapReached: true` and `maxOffset: 10000`.
 - **Output:** `{"items","hasMore","offset","limit"}`. Item columns: `id`, `session_db_id`, `content_session_id`, `project`, `platform_source`, `tool_use_id`, `advisor_model`, `cwd`, `last_user_message`, `transcript_path`, `transcript_byte_offset`, `advice`, `occurred_at_epoch`, `created_at`, `created_at_epoch`.
 - **Errors:**
 
 | Condition | Result |
 |-----------|--------|
+| `offset` above 10000 | 400, "offset must be at most 10000; narrow the listing with filters to reach older rows" |
 | Worker not initialized | 503 |
 
 - **Side effects:** None.
