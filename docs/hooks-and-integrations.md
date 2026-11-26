@@ -681,7 +681,7 @@ Each entry describes one agent. Section 8 gives the install steps. Entry 7.1 des
   4. It edits `~/.codex/config.toml`: sets `[features] hooks = true` and `[plugins."memindex@memindex-local"] enabled = true`. It disables earlier plugin ids and removes a stale `mcp-search` server block.
   5. It removes the MemIndex block from `~/.codex/AGENTS.md` and removes AGENTS-mode context from the Codex transcript watch config.
   6. It checks whether Codex trusts the MemIndex hooks. On a terminal it offers to trust new or changed hooks, with yes selected by default. With `--yes` it trusts them without asking. Without a terminal and without `--yes`, it prints `npx memindex codex trust-hooks` and leaves trust unchanged.
-- **Output:** "Codex CLI: hooks marketplace registered OK".
+- **Output:** "Codex CLI: hooks registered OK — trust them once in interactive codex or with /hooks (codex exec skips untrusted hooks)".
 - **Errors:**
 
 | Condition | Result |
@@ -1308,7 +1308,7 @@ Postconditions: `memindex@memindex` is enabled in the Claude settings. The marke
 
 Preconditions: `~/.codex` exists (detection hint). The `codex` command is version 0.128.0 or later.
 
-1. Run `npx memindex install --ide codex-cli`. The command prints "Codex CLI: hooks marketplace registered OK".
+1. Run `npx memindex install --ide codex-cli`. The command prints "Codex CLI: hooks registered OK — trust them once in interactive codex or with /hooks (codex exec skips untrusted hooks)".
 2. Accept the offer to trust the MemIndex hooks. If you decline, run `npx memindex codex trust-hooks` when you are ready; it shows the hooks that need trust and asks before changing anything. Add `--yes` to skip the question.
 3. Restart your Codex sessions.
 
@@ -1423,7 +1423,7 @@ Postconditions: each provider home holds the MemIndex plugin.
 
 ### 8.15 Install for Grok Bot
 
-Preconditions: the Grok Bot agent data root holds `agents` and `agent-transcripts` folders.
+Preconditions: the Grok Bot agent data root holds `agents` and `agent-transcripts` folders (detection hint: `GROK_BOT_AGENT_DATA` exists, or one of the well-known roots listed above holds both folders).
 
 1. Run `npx memindex install --ide grok-bot`. Set `GROK_BOT_AGENT_DATA` first if the root is in another place.
 2. Read the "Watching:" lines. Each line names one transcript path.

@@ -440,7 +440,7 @@ With `MEMINDEX_CAPTURE_ADVISOR_CALLS` set to `true`, the Stop hook reads the tra
 
 The worker skips an excluded checkout. It removes memory tags from the advice and drops advice that is empty after that. It stores each call once per `toolUseId`. The capture runs in the worker runtime only.
 
-`GET /api/advisor-calls` lists stored calls (`offset` default 0, `limit` default 20, maximum 100, optional `project` and platform filter). `GET /api/advisor-call/:id` returns one call or `404`.
+`GET /api/advisor-calls` lists stored calls (`offset` default 0, at most 10000, `limit` default 20, maximum 100, optional `project` and platform filter). `GET /api/advisor-call/:id` returns one call or `404`.
 
 ### 4.8 Transcript watch
 
