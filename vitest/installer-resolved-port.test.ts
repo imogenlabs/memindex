@@ -73,7 +73,7 @@ it.each([false, true])('install/update reports the resolved listener in every ad
     writeFileSync(state.settingsFile, JSON.stringify({ MEMINDEX_WORKER_HOST: '127.0.0.1', MEMINDEX_WORKER_PORT: '39038' }));
     await runInstallCommand({ ide: 'claude-code', runtime: 'worker', provider: 'claude', model: 'haiku', update });
     expect(state.output).toContain('Spawning worker on port 59346');
-    expect(state.output).toContain(result === 'ready' ? 'Worker ready at http://localhost:59346' : 'Worker starting on port 59346');
+    expect(state.output).toContain(result === 'ready' ? 'Worker ready at http://127.0.0.1:59346' : 'Worker starting on port 59346');
     expect(state.output).toContain('http://127.0.0.1:59346');
     expect(state.output).not.toContain('39038');
   }
