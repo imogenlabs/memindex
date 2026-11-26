@@ -1142,7 +1142,7 @@ unknown options are errors (exit 1).
 | `--from`, `--to` | Required, different, literal project keys (including spaces). |
 | `--rules <file>` | Read evidence rules from a JSON file. |
 | `--target-path`, `--source-path` | Repeatable path globs. |
-| `--target-key`, `--source-key` | Repeatable ticket prefixes, such as `AMEM` (matches `AMEM-123`). |
+| `--target-key`, `--source-key` | Repeatable ticket prefixes, such as `BILL` (matches `BILL-123`). |
 | `--target-word`, `--source-word` | Repeatable literal words or phrases. |
 | `--min-score N` | Positive integer; CLI overrides file; default 3. |
 | `--min-share P` | Share between 0.5 (exclusive) and 1; CLI overrides file; default 0.9. |
