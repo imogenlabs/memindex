@@ -1,0 +1,13 @@
+{
+  "minScore": 3,
+  "minShare": 0.9,
+  "target": {
+    "paths": ["repos/billing-api*", "worktrees/billing-*"],
+    "keys": ["BILL"],
+    "words": ["billing-api", "Stripe webhook"]
+  },
+  "source": {
+    "keys": ["WEB"],
+    "words": ["storefront"]
+  }
+}

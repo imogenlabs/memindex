@@ -1179,12 +1179,13 @@ signals on each side. JSON includes every evidence signal and classification
 reason, and identifies the database used. Neither format truncates the session
 list. Evidence is literal content: treat reports with the same care as notes.
 
-For the owner’s MemIndex notes stored under Eight.ly OS, use the sample
-[`examples/session-move-memindex.json`](examples/session-move-memindex.json):
+For example, to find sessions recorded under `web-app` that belong to a
+`billing-api` project, using the sample
+[`examples/session-move.json`](examples/session-move.json):
 
 ```sh
-npx memindex projects plan-move --from eightly-os --to memindex --rules docs/examples/session-move-memindex.json
-npx memindex projects plan-move --from eightly-os --to memindex --rules docs/examples/session-move-memindex.json --json > session-move-plan.json
+npx memindex projects plan-move --from web-app --to billing-api --rules docs/examples/session-move.json
+npx memindex projects plan-move --from web-app --to billing-api --rules docs/examples/session-move.json --json > session-move-plan.json
 ```
 
 Run these with a version containing the planner. The report is for review;
