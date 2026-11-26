@@ -265,9 +265,9 @@ function classify(content: SessionContent, from: string, rules: ProjectMoveRules
   let classification: MoveClass = 'undecided';
   let reason = 'thin evidence or insufficient share';
   if (foreignScope) reason = 'scope requires review: missing/foreign parent, foreign or merged content, or ambiguous prompts';
+  else if (targetScore >= rules.minScore && targetShare! >= rules.minShare) { classification = 'move'; reason = 'target evidence reaches the share'; }
+  else if (sourceScore >= rules.minScore && 1 - targetShare! >= rules.minShare) { classification = 'stay'; reason = 'source evidence reaches the share'; }
   else if (targetScore >= rules.minScore && sourceScore >= rules.minScore) reason = 'mixed evidence';
-  else if (targetScore >= rules.minScore && targetShare! >= rules.minShare) { classification = 'move'; reason = 'one-sided target evidence'; }
-  else if (sourceScore >= rules.minScore && sourceScore / (targetScore + sourceScore) >= rules.minShare) { classification = 'stay'; reason = 'one-sided source evidence'; }
   const dates = [content.parent, ...content.notes, ...content.summaries, ...content.prompts]
     .flatMap(row => row ? [row.started_at, row.completed_at, row.created_at] : [])
     .filter((value): value is string => typeof value === 'string')
@@ -301,7 +301,7 @@ export function planProjectMove(options: ProjectMoveOptions): ProjectMovePlan {
     totals[session.classification].notes += session.noteCount;
   }
   return { dryRun: true, from: options.from, to: options.to, database: dbPath, rules,
-    decisionRule: 'One point per distinct ticket key, word rule, or path per glob per session. Move/stay needs minScore and minShare; both sides reaching minScore, thin evidence, or conflicting scope are undecided.',
+    decisionRule: 'One point per distinct ticket key, word rule, or path per glob per session. Move/stay needs minScore and minShare; otherwise mixed or thin evidence, or conflicting scope, is undecided.',
     totals, sessions };
 }
 

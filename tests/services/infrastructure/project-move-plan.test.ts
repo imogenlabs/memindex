@@ -65,6 +65,19 @@ describe('read-only session move planning', () => {
     expect(report.sessions.map(s => [s.targetScore, s.classification])).toEqual([[2, 'undecided'], [0, 'undecided']]);
   });
 
+  test('lets the share decide when both sides reach the minimum score', async () => {
+    const { db, dbPath } = fixture();
+    const target = Array.from({ length: 12 }, (_, i) => `CAT-${i + 1}`).join(' ');
+    session(db, 'lopsided', `${target} SRC-1 SRC-2 SRC-3`);
+    session(db, 'even', 'CAT-1 CAT-2 CAT-3 SRC-1 SRC-2 SRC-3');
+    db.close();
+    const { planProjectMove } = await planner();
+    const at = (minShare: number) => planProjectMove({ from: 'source', to: 'target', dbPath, rules: { ...rules, minShare } })
+      .sessions.map(s => [s.sessionId, s.targetScore, s.sourceScore, s.classification]);
+    expect(at(0.8)).toEqual([['lopsided', 12, 3, 'move'], ['even', 3, 3, 'undecided']]);
+    expect(at(0.9)).toEqual([['lopsided', 12, 3, 'undecided'], ['even', 3, 3, 'undecided']]);
+  });
+
   test('opens read-only and leaves database bytes and store entries identical in text and JSON runs', async () => {
     const { db, dbPath, root } = fixture();
     session(db, 'target', 'CAT-1 Catalog /repos/catalog/src/a.ts');

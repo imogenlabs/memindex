@@ -1159,12 +1159,13 @@ Each distinct ticket key, word rule, or matched path per rule contributes one
 point per session. Repeating a signal across notes, summaries and prompts does
 not add points. This is a heuristic evidence share, not a probability.
 
-- **move:** target score reaches `minScore`, target share reaches `minShare`,
-  and source score is below `minScore`.
+- **move:** target score reaches `minScore` and target share reaches
+  `minShare`. Some source evidence is allowed: a session recorded from the
+  source project's folder often mentions it, so the share decides.
 - **stay:** the symmetric source rule succeeds.
-- **undecided:** mixed evidence (both scores reach the minimum), thin/no
-  evidence, neither share reaches the threshold, or the session contains
-  records belonging to another project or already merged elsewhere.
+- **undecided:** neither side reaches its score and share (mixed evidence),
+  thin/no evidence, or the session contains records belonging to another
+  project or already merged elsewhere.
 
 Sessions are selected by an exact source key on the parent session or its
 observations/summaries. All content in each selected session is scored together,
