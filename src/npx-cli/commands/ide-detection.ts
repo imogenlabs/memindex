@@ -8,6 +8,7 @@ import { t3CodeSettingsPath } from '../../services/integrations/T3CodeInstaller.
 import { hermesHome } from '../../services/integrations/HermesInstaller.js';
 import { museSettingsPath } from '../../shared/muse-paths.js';
 import { sanitizeEnv } from '../../supervisor/env-sanitizer.js';
+import { hasAgentsAndTranscripts, wellKnownGrokBotAgentDataDirs } from '../../services/integrations/GrokBotInstaller.js';
 
 export interface IDEInfo {
   id: string;
@@ -51,6 +52,7 @@ function hasVscodeExtension(extensionNameFragment: string): boolean {
 
 export function detectInstalledIDEs(): IDEInfo[] {
   const home = homedir();
+  const grokBotAgentData = process.env.GROK_BOT_AGENT_DATA?.trim();
 
   return [
     {
@@ -116,7 +118,9 @@ export function detectInstalledIDEs(): IDEInfo[] {
     {
       id: 'grok-bot',
       label: 'Grok Bot',
-      detected: existsSync(join(home, '.cursor')),
+      detected: grokBotAgentData
+        ? existsSync(grokBotAgentData)
+        : wellKnownGrokBotAgentDataDirs().some(hasAgentsAndTranscripts),
       hint: 'transcript watch + MCP integration',
     },
     {
