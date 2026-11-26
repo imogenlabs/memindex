@@ -1944,7 +1944,7 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
         startedWorkerPort = port;
         switch (workerStartResult) {
           case 'ready':
-            return `Worker ready at http://${formatHostForUrl(getSetting('MEMINDEX_WORKER_HOST'))}:${port} ${styleText('green', 'OK')}`;
+            return `Worker ready at http://localhost:${port} ${styleText('green', 'OK')}`;
           case 'warming':
             return `Worker starting on port ${port} — finishing in background ${styleText('yellow', '⏳')}`;
           case 'dead': {
