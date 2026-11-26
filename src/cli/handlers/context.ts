@@ -22,7 +22,10 @@ import { MEMORY_PLUGIN_INSTRUCTIONS } from '../../shared/memory-instructions.js'
 import { resolveRuntimeContext, type ServerRuntimeContext } from '../../services/hooks/runtime-selector.js';
 import type { ContextInput } from '../../services/context/types.js';
 import { serverSessionStartBudgetMs } from '../../shared/host-hook-limits.js';
-import { contextCacheKeys, fillContextPlaceholders, readContextCache } from '../../shared/context-cache.js';
+import {
+  contextCacheKeys, fillContextPlaceholders, readContextCache,
+  readContextProjectCatalog, saveContextProjectCatalog,
+} from '../../shared/context-cache.js';
 import { sendBranchToHosting } from '../../shared/event-branch.js';
 import { currentBranch, mergeStateToken } from '../../shared/git-branch.js';
 import { endlessModePointer } from './endless-mode.js';
@@ -111,6 +114,19 @@ async function renderSessionStartFromServer(
   return { model, terminal: terminal ?? model };
 }
 
+function allProjectScope(projects: string[], checkoutProjects: string[]): string[] {
+  return [...new Set(projects.filter(project => !checkoutProjects.includes(project)))].sort().concat(checkoutProjects);
+}
+
+function storedCatalogScope(
+  settings: { MEMINDEX_CONTEXT_PROJECTS?: string; MEMINDEX_EXCLUDED_PROJECTS?: string },
+  checkoutProjects: string[],
+): string[] | null {
+  if (settings.MEMINDEX_CONTEXT_PROJECTS !== 'all' || settings.MEMINDEX_EXCLUDED_PROJECTS?.trim()) return null;
+  const stored = readContextProjectCatalog();
+  return stored ? allProjectScope(stored, checkoutProjects) : null;
+}
+
 export async function resolveSessionStartProjects(
   settings: { MEMINDEX_CONTEXT_PROJECTS?: string; MEMINDEX_EXCLUDED_PROJECTS?: string },
   checkoutProjects: string[],
@@ -125,12 +141,9 @@ export async function resolveSessionStartProjects(
       timeoutMs: 2_000,
     });
     if (isWorkerFallback(catalog) || !Array.isArray(catalog?.projects)) return checkoutProjects;
-    const otherProjects = [...new Set(catalog.projects
-      .filter((project): project is string => typeof project === 'string' && project.length > 0)
-      .filter(project => !checkoutProjects.includes(project)
-        && !isProjectExcluded(project, settings.MEMINDEX_EXCLUDED_PROJECTS ?? '')))]
-      .sort();
-    return [...otherProjects, ...checkoutProjects];
+    const projects = catalog.projects.filter((project): project is string => typeof project === 'string' && project.trim().length > 0);
+    saveContextProjectCatalog(projects);
+    return allProjectScope(projects.filter(project => !isProjectExcluded(project, settings.MEMINDEX_EXCLUDED_PROJECTS ?? '')), checkoutProjects);
   } catch (error) {
     logger.debug('HOOK', 'Project catalog unavailable; using checkout context', {
       error: error instanceof Error ? error.message : String(error),
@@ -183,8 +196,6 @@ export const contextHandler: EventHandler = {
 
     const runtime = resolveRuntimeContext();
     const serverRuntime = runtime.runtime === 'server' ? runtime : null;
-    const scopeProjects = await resolveSessionStartProjects(settings, context.allProjects, runtime.runtime);
-    const projectsQuery = projectsQueryString(scopeProjects);
     const normalizedPlatformSource = input.platform
       ? normalizePlatformSource(input.platform)
       : undefined;
@@ -192,6 +203,52 @@ export const contextHandler: EventHandler = {
       ? `&platformSource=${encodeURIComponent(normalizedPlatformSource!)}`
       : '';
     const showLastMessage = settings.MEMINDEX_CONTEXT_SHOW_LAST_MESSAGE === 'true';
+    const preferLiveContext = showLastMessage
+      || (input.platform === 'claude-code' && input.sessionSource === 'compact');
+    const fallbackSetting = String(settings.MEMINDEX_QUOTA_FALLBACK_PROVIDER ?? '').trim();
+    const providerMap = parseProviderBySource(settings.MEMINDEX_PROVIDER_BY_SOURCE);
+    const usesClaudeCredentials = (settings.MEMINDEX_PROVIDER || 'claude') === 'claude'
+      || fallbackSetting === 'claude' || fallbackSetting === ''
+      || (providerMap.ok && Object.values(providerMap.map).includes('claude'));
+    const staleReason = usesClaudeCredentials ? readStaleMarker() : null;
+    const staleHint = staleReason
+      ? `[memindex] Claude Code OAuth token is stale: ${staleReason}\nRun /login in Claude Code (or \`claude auth login\` in a terminal) to refresh it.`
+      : '';
+    const bodyRoom = CONTEXT_OUTPUT_LIMIT - memoryInstructions.length - (memoryInstructions ? 2 : 0)
+      - staleHint.length - (staleHint ? 2 : 0);
+    const cacheNowEpochMs = Date.now();
+    const mergeToken = branch ? mergeStateToken(cwd) : null;
+    const readCachedVariant = (projects: string[], colors: boolean): string | null => {
+      if (serverRuntime) return null;
+      const keys = contextCacheKeys(projects, platformSourceParam ? normalizedPlatformSource : undefined, colors, cwd, branch, mergeToken);
+      const cached = readContextCache(keys, cacheNowEpochMs);
+      if (!cached) return null;
+      const filled = fillContextPlaceholders(cached.body, cacheNowEpochMs, cached.placeholderNonce, sessionSource);
+      // Try a smaller candidate instead of cutting an all-project block to fit.
+      if (!colors && filled.length > bodyRoom) return null;
+      logger.debug('HOOK', 'SessionStart context served from the context cache', {
+        colors,
+        renderedAgoMs: cacheNowEpochMs - cached.renderedAtEpochMs,
+      });
+      return filled;
+    };
+    const priorScope = serverRuntime ? null : storedCatalogScope(settings, context.allProjects);
+    const storedHit = priorScope && !preferLiveContext ? readCachedVariant(priorScope, false) : null;
+    const scopeProjects = priorScope && storedHit !== null
+      ? priorScope
+      : await resolveSessionStartProjects(settings, context.allProjects, runtime.runtime);
+    // A successful live lookup replaces the stored list. On an outage its old
+    // all-project variant is still tried before the current checkout's variant.
+    const fallbackScope = serverRuntime ? null : storedCatalogScope(settings, context.allProjects);
+    const cacheCandidates = fallbackScope ? [fallbackScope, scopeProjects] : [scopeProjects];
+    const readCachedRender = (colors: boolean): string | null => {
+      for (const projects of cacheCandidates) {
+        const filled = readCachedVariant(projects, colors);
+        if (filled !== null) return filled;
+      }
+      return null;
+    };
+    const projectsQuery = projectsQueryString(scopeProjects);
     const sessionParam = showLastMessage && input.sessionId ? `&sessionId=${encodeURIComponent(input.sessionId)}` : '';
     const apiPath = `/api/context/inject?${projectsQuery}${platformSourceParam}&cwd=${encodeURIComponent(cwd)}${sourceParam}${sessionParam}`;
     const colorApiPath = input.platform === 'claude-code' ? `${apiPath}&colors=true` : apiPath;
@@ -213,21 +270,7 @@ export const contextHandler: EventHandler = {
         )
       : null;
 
-    const cacheNowEpochMs = Date.now();
-    const readCachedRender = (colors: boolean): string | null => {
-      if (serverRuntime) return null;
-      const keys = contextCacheKeys(scopeProjects, platformSourceParam ? normalizedPlatformSource : undefined, colors, cwd, branch, branch ? mergeStateToken(cwd) : null);
-      const cached = readContextCache(keys, cacheNowEpochMs);
-      if (!cached) return null;
-      logger.debug('HOOK', 'SessionStart context served from the context cache', {
-        colors,
-        renderedAgoMs: cacheNowEpochMs - cached.renderedAtEpochMs,
-      });
-      return fillContextPlaceholders(cached.body, cacheNowEpochMs, cached.placeholderNonce, sessionSource);
-    };
-    const preferLiveContext = showLastMessage
-      || (input.platform === 'claude-code' && input.sessionSource === 'compact');
-    const cachedModelContext = preferLiveContext ? null : readCachedRender(false);
+    const cachedModelContext = preferLiveContext ? null : storedHit ?? readCachedRender(false);
 
     const workerOptions = input.platform === 'codex'
       ? { workerStartupTimeoutMs: HOOK_TIMEOUTS.POST_SPAWN_WAIT, timeoutMs: 2_000 }
@@ -263,17 +306,10 @@ export const contextHandler: EventHandler = {
       return emptyResult;
     }
 
-    const fallbackSetting = String(settings.MEMINDEX_QUOTA_FALLBACK_PROVIDER ?? '').trim();
-    const providerMap = parseProviderBySource(settings.MEMINDEX_PROVIDER_BY_SOURCE);
-    const usesClaudeCredentials = (settings.MEMINDEX_PROVIDER || 'claude') === 'claude'
-      || fallbackSetting === 'claude' || fallbackSetting === ''
-      || (providerMap.ok && Object.values(providerMap.map).includes('claude'));
-    const staleReason = usesClaudeCredentials ? readStaleMarker() : null;
-    if (staleReason) {
-      const hint = `[memindex] Claude Code OAuth token is stale: ${staleReason}\nRun /login in Claude Code (or \`claude auth login\` in a terminal) to refresh it.`;
+    if (staleHint) {
       additionalContext = additionalContext
-        ? `${hint}\n\n${additionalContext}`
-        : hint;
+        ? `${staleHint}\n\n${additionalContext}`
+        : staleHint;
     }
 
     let coloredTimeline = '';

@@ -75,7 +75,7 @@ export function resolveGrokBotProject(name: string): string {
   return 'memindex_work_' + (GENERIC_DIRS.has(slug) ? 'root' : slug);
 }
 
-function hasAgentsAndTranscripts(dir: string): boolean {
+export function hasAgentsAndTranscripts(dir: string): boolean {
   return existsSync(path.join(dir, 'agents')) && existsSync(path.join(dir, 'agent-transcripts'));
 }
 

@@ -97,8 +97,9 @@ export interface MarkGenerationFailedInput {
   expectedAttempt?: PostgresObservationGenerationJob;
 }
 
-export async function markGenerationFailed(input: MarkGenerationFailedInput): Promise<void> {
-  await withPostgresTransaction(input.pool, async (client) => {
+/** Returns the persisted status, or null when this attempt no longer owns the row. */
+export async function markGenerationFailed(input: MarkGenerationFailedInput): Promise<'queued' | 'failed' | null> {
+  return await withPostgresTransaction(input.pool, async (client) => {
     const jobsRepo = new PostgresObservationGenerationJobRepository(client);
     const eventsLogRepo = new PostgresObservationGenerationJobEventsRepository(client);
 
@@ -108,11 +109,11 @@ export async function markGenerationFailed(input: MarkGenerationFailedInput): Pr
       teamId: input.job.teamId,
     });
     if (!fresh || fresh.status === 'completed' || fresh.status === 'cancelled') {
-      return;
+      return null;
     }
 
     if (input.expectedAttempt && !ownsProcessingAttempt(fresh, input.expectedAttempt)) {
-      return;
+      return null;
     }
 
     const canRetry = input.retryable && fresh.attempts < fresh.maxAttempts;
@@ -140,6 +141,7 @@ export async function markGenerationFailed(input: MarkGenerationFailedInput): Pr
         workerId: input.workerId ?? null,
       },
     });
+    return target;
   });
 }
 
