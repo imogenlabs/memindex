@@ -217,7 +217,7 @@ export class ProviderObservationGenerator {
             resent: retryable,
           });
         }
-        await markGenerationFailed({
+        const movedTo = await markGenerationFailed({
           pool: this.options.pool,
           job: fresh,
           expectedAttempt: fresh,
@@ -226,6 +226,9 @@ export class ProviderObservationGenerator {
           retryable,
           ...(this.options.workerId !== undefined ? { workerId: this.options.workerId } : {}),
         });
+        // A redelivery of a terminal row returns normally and would make
+        // BullMQ report the failed job as completed instead.
+        if (movedTo === 'failed') job.discard();
       }
       throw error;
     }
