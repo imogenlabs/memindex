@@ -1,7 +1,7 @@
 
 import path from 'path';
 import { homedir, tmpdir } from 'os';
-import { existsSync, readFileSync, mkdirSync, mkdtempSync, lstatSync, readlinkSync, symlinkSync, unlinkSync, copyFileSync, readdirSync } from 'fs';
+import { existsSync, readFileSync, mkdirSync, mkdtempSync, lstatSync, readlinkSync, symlinkSync, unlinkSync, readdirSync } from 'fs';
 import { parseJsonWithBom, writeFileAtomic } from '../../shared/atomic-json.js';
 import { execSync, execFileSync } from 'child_process';
 import { logger } from '../../utils/logger.js';
@@ -387,7 +387,7 @@ function entryExists(entryPath: string): boolean {
 function placeEntry(source: string, entryPath: string, isDirectory: boolean): void {
   if (process.platform === 'win32') {
     if (isDirectory) symlinkSync(source, entryPath, 'junction');
-    else copyFileSync(source, entryPath);
+    else writeFileAtomic(entryPath, readFileSync(source, 'utf-8'));
     return;
   }
   symlinkSync(source, entryPath, isDirectory ? 'dir' : 'file');
