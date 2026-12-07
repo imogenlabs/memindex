@@ -1,7 +1,7 @@
 
 import path from 'path';
 import { homedir, tmpdir } from 'os';
-import { existsSync, readFileSync, mkdirSync, mkdtempSync, readdirSync, lstatSync, readlinkSync, symlinkSync, unlinkSync } from 'fs';
+import { existsSync, readFileSync, mkdirSync, mkdtempSync, lstatSync, readlinkSync, symlinkSync, unlinkSync, copyFileSync, readdirSync } from 'fs';
 import { parseJsonWithBom, writeFileAtomic } from '../../shared/atomic-json.js';
 import { execSync, execFileSync } from 'child_process';
 import { logger } from '../../utils/logger.js';
@@ -74,6 +74,12 @@ const AGENTS_SKILLS_DIR = path.join(homedir(), '.agents', 'skills');
 // Older installs wrote this placeholder; nothing ever replaced it, so the model read
 // "no context" beside the real context the SessionStart hook injects.
 const CONTEXT_PLACEHOLDER_MARKER = 'No context yet. Complete your first session';
+// Names of the entries MemIndex put in ~/.agents/skills, so install, uninstall and a
+// plugin update touch only those and never an owner's own entry of the same name.
+// version-check.js reads the same file.
+const SKILL_LINKS_MANIFEST = path.join(AGENTS_SKILLS_DIR, '.memindex-links.json');
+// Skills that call the worker run ${MEMINDEX_SKILL_DIR}/../worker-request.mjs.
+const SKILL_HELPER = 'worker-request.mjs';
 
 const HOOK_NAME = 'memindex';
 const HOOK_TIMEOUT_SECONDS = ANTIGRAVITY_HOOK_TIMEOUT_MS / 1000;
@@ -327,19 +333,25 @@ function registerAntigravityMcp(): void {
   }
 }
 
+const PLACEHOLDER_BLOCK = /\n?<(memindex|agent-mem)-context>[\s\S]*?<\/\1-context>\n?/g;
+
+// Remove only placeholder blocks; keep anything the owner wrote around them.
+function stripPlaceholderBlocks(filePath: string, deleteWhenEmpty: boolean): boolean {
+  if (!existsSync(filePath)) return false;
+  const content = readFileSync(filePath, 'utf-8');
+  const remaining = content.replace(PLACEHOLDER_BLOCK, block => block.includes(CONTEXT_PLACEHOLDER_MARKER) ? '\n' : block);
+  if (remaining === content) return false;
+  if (deleteWhenEmpty && remaining.trim() === '') unlinkSync(filePath);
+  else writeFileAtomic(filePath, remaining.replace(/^\n+/, ''));
+  return true;
+}
+
 function removeStalePlaceholderContext(): void {
-  if (existsSync(GEMINI_MD_PATH)) {
-    const content = readFileSync(GEMINI_MD_PATH, 'utf-8');
-    const block = /\n?<(memindex|agent-mem)-context>[\s\S]*?<\/\1-context>\n?/;
-    const match = content.match(block);
-    if (match && match[0].includes(CONTEXT_PLACEHOLDER_MARKER)) {
-      writeFileAtomic(GEMINI_MD_PATH, content.replace(block, ''));
-      console.log(`  Removed the empty context placeholder from ${GEMINI_MD_PATH}`);
-    }
+  if (stripPlaceholderBlocks(GEMINI_MD_PATH, false)) {
+    console.log(`  Removed the empty context placeholder from ${GEMINI_MD_PATH}`);
   }
-  if (existsSync(RULES_CONTEXT_PATH) && readFileSync(RULES_CONTEXT_PATH, 'utf-8').includes(CONTEXT_PLACEHOLDER_MARKER)) {
-    unlinkSync(RULES_CONTEXT_PATH);
-    console.log(`  Removed the empty context placeholder ${RULES_CONTEXT_PATH}`);
+  if (stripPlaceholderBlocks(RULES_CONTEXT_PATH, true)) {
+    console.log(`  Removed the empty context placeholder from ${RULES_CONTEXT_PATH}`);
   }
 }
 
@@ -349,16 +361,36 @@ function pluginSkillsDir(): string | null {
   return dir && existsSync(dir) ? dir : null;
 }
 
-// A link we made points at a skill folder inside a MemIndex plugin.
-function isMemIndexSkillLink(linkPath: string): boolean {
+function readSkillLinksManifest(): string[] {
   try {
-    if (!lstatSync(linkPath).isSymbolicLink()) return false;
-    const target = readlinkSync(linkPath);
-    return path.basename(path.dirname(target)) === 'skills'
-      && target.split(path.sep).includes('memindex');
+    const names = JSON.parse(readFileSync(SKILL_LINKS_MANIFEST, 'utf-8'))?.names;
+    return Array.isArray(names) ? names.filter((name): name is string => typeof name === 'string') : [];
   } catch {
-    return false;
+    return [];
   }
+}
+
+function writeSkillLinksManifest(names: string[]): void {
+  if (names.length === 0) {
+    if (existsSync(SKILL_LINKS_MANIFEST)) unlinkSync(SKILL_LINKS_MANIFEST);
+    return;
+  }
+  writeFileAtomic(SKILL_LINKS_MANIFEST, JSON.stringify({ names: [...new Set(names)].sort() }, null, 2) + '\n');
+}
+
+function entryExists(entryPath: string): boolean {
+  try { lstatSync(entryPath); return true; } catch { return false; }
+}
+
+// Windows needs admin rights or Developer Mode for a symlink; a junction (folders)
+// or a copy (the one helper file) needs neither.
+function placeEntry(source: string, entryPath: string, isDirectory: boolean): void {
+  if (process.platform === 'win32') {
+    if (isDirectory) symlinkSync(source, entryPath, 'junction');
+    else copyFileSync(source, entryPath);
+    return;
+  }
+  symlinkSync(source, entryPath, isDirectory ? 'dir' : 'file');
 }
 
 function linkMemIndexSkills(): void {
@@ -368,37 +400,47 @@ function linkMemIndexSkills(): void {
     return;
   }
   mkdirSync(AGENTS_SKILLS_DIR, { recursive: true });
+  const owned = new Set(readSkillLinksManifest());
   let linked = 0;
-  for (const name of readdirSync(skillsDir)) {
+  const entries = readdirSync(skillsDir)
+    .filter(name => existsSync(path.join(skillsDir, name, 'SKILL.md')) || name === SKILL_HELPER);
+  for (const name of entries) {
     const source = path.join(skillsDir, name);
-    if (!existsSync(path.join(source, 'SKILL.md'))) continue;
-    const linkPath = path.join(AGENTS_SKILLS_DIR, name);
-    let present = false;
-    try { lstatSync(linkPath); present = true; } catch { present = false; }
-    if (present) {
-      if (!isMemIndexSkillLink(linkPath)) {
-        console.log(`  Left ${linkPath} alone: it is not a MemIndex link.`);
+    const entryPath = path.join(AGENTS_SKILLS_DIR, name);
+    if (entryExists(entryPath)) {
+      // Adopt an entry that already points exactly here; otherwise only ours may be replaced.
+      let pointsHere = false;
+      try { pointsHere = path.resolve(AGENTS_SKILLS_DIR, readlinkSync(entryPath)) === source; } catch { pointsHere = false; }
+      if (!owned.has(name) && !pointsHere) {
+        console.log(`  Left ${entryPath} alone: MemIndex did not create it.`);
         continue;
       }
-      unlinkSync(linkPath);
+      unlinkSync(entryPath);
     }
-    symlinkSync(source, linkPath, 'dir');
-    linked += 1;
+    placeEntry(source, entryPath, name !== SKILL_HELPER);
+    owned.add(name);
+    if (name !== SKILL_HELPER) linked += 1;
   }
+  writeSkillLinksManifest([...owned]);
   console.log(`  Linked ${linked} MemIndex skill(s) into ${AGENTS_SKILLS_DIR} (they appear under /)`);
 }
 
 function unlinkMemIndexSkills(): number {
-  if (!existsSync(AGENTS_SKILLS_DIR)) return 0;
   let removed = 0;
-  for (const name of readdirSync(AGENTS_SKILLS_DIR)) {
-    const linkPath = path.join(AGENTS_SKILLS_DIR, name);
-    if (isMemIndexSkillLink(linkPath)) {
-      unlinkSync(linkPath);
-      removed += 1;
-    }
+  for (const name of readSkillLinksManifest()) {
+    const entryPath = path.join(AGENTS_SKILLS_DIR, name);
+    if (!entryExists(entryPath)) continue;
+    unlinkSync(entryPath);
+    if (name !== SKILL_HELPER) removed += 1;
   }
+  writeSkillLinksManifest([]);
   return removed;
+}
+
+function countMemIndexSkillLinks(): number {
+  return readSkillLinksManifest()
+    .filter(name => name !== SKILL_HELPER && entryExists(path.join(AGENTS_SKILLS_DIR, name)))
+    .length;
 }
 
 export async function installAntigravityCliHooks(): Promise<number> {
@@ -446,7 +488,8 @@ Next steps:
 
 Context Injection:
   Each new session starts with memory from past sessions, injected by the SessionStart
-  hook, and shows one MemIndex line on screen. MemIndex commands are listed under /.
+  hook (before each model call on Antigravity CLI older than 1.2.7). Antigravity shows
+  no line for it on screen. MemIndex commands are listed under /.
 `);
 
     return 0;
@@ -692,11 +735,10 @@ export function checkAntigravityCliHooksStatus(): number {
 
   console.log(installedEvents.includes('SessionStart')
     ? 'Context: injected at session start by the SessionStart hook'
-    : 'Context: injected before each model call (this agy has no SessionStart hook)');
-  const skillLinks = existsSync(AGENTS_SKILLS_DIR)
-    ? readdirSync(AGENTS_SKILLS_DIR).filter(name => isMemIndexSkillLink(path.join(AGENTS_SKILLS_DIR, name))).length
-    : 0;
-  console.log(`Commands: ${skillLinks} MemIndex skill(s) linked in ${AGENTS_SKILLS_DIR}`);
+    : installedEvents.includes('PreInvocation')
+      ? 'Context: injected before each model call (this agy has no SessionStart hook)'
+      : 'Context: not reaching sessions (no MemIndex context hook installed)');
+  console.log(`Commands: ${countMemIndexSkillLinks()} MemIndex skill(s) linked in ${AGENTS_SKILLS_DIR}`);
 
   console.log('');
   for (const mcpConfigPath of ANTIGRAVITY_MCP_CONFIG_PATHS) {

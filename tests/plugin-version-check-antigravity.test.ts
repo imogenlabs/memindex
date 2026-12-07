@@ -14,6 +14,7 @@ function pluginVersion(base: string, version: string) {
   writeFileSync(join(root, 'package.json'), JSON.stringify({ version }));
   writeFileSync(join(root, '.install-version'), JSON.stringify({ version }));
   writeFileSync(join(root, 'scripts', 'hook-runner.cjs'), '');
+  writeFileSync(join(root, 'scripts', 'mcp-server.cjs'), '');
   mkdirSync(join(root, 'skills', 'mem-search'), { recursive: true });
   writeFileSync(join(root, 'skills', 'mem-search', 'SKILL.md'), '---\nname: mem-search\ndescription: test\n---\n');
   return root;
@@ -37,8 +38,20 @@ describe('plugin update keeps Antigravity pointed at the new version', () => {
       }));
       mkdirSync(join(home, '.agents', 'skills'), { recursive: true });
       symlinkSync(join(oldRoot, 'skills', 'mem-search'), join(home, '.agents', 'skills', 'mem-search'), 'dir');
-      mkdirSync(join(base, 'mine'), { recursive: true });
-      symlinkSync(join(base, 'mine'), join(home, '.agents', 'skills', 'mine'), 'dir');
+      writeFileSync(join(home, '.agents', 'skills', '.memindex-links.json'), JSON.stringify({ names: ['mem-search'] }));
+      // An owner's link into an old MemIndex folder that MemIndex did not create.
+      mkdirSync(join(oldRoot, 'skills', 'pin'), { recursive: true });
+      writeFileSync(join(oldRoot, 'skills', 'pin', 'SKILL.md'), 'x');
+      mkdirSync(join(newRoot, 'skills', 'pin'), { recursive: true });
+      writeFileSync(join(newRoot, 'skills', 'pin', 'SKILL.md'), 'x');
+      symlinkSync(join(oldRoot, 'skills', 'pin'), join(home, '.agents', 'skills', 'pin'), 'dir');
+      mkdirSync(join(home, '.gemini', 'antigravity'), { recursive: true });
+      for (const mcp of [join(home, '.gemini', 'antigravity', 'mcp_config.json'), join(home, '.gemini', 'config', 'mcp_config.json')]) {
+        writeFileSync(mcp, JSON.stringify({ mcpServers: {
+          memindex: { command: '/bin/node', args: [join(oldRoot, 'scripts', 'mcp-server.cjs')] },
+          other: { command: '/bin/node', args: [join(oldRoot, 'scripts', 'mcp-server.cjs')] },
+        } }));
+      }
 
       const result = spawnSync('node', [VERSION_CHECK_SCRIPT], {
         encoding: 'utf-8',
@@ -52,7 +65,12 @@ describe('plugin update keeps Antigravity pointed at the new version', () => {
       expect(hooks.memindex.PostToolUse[0].hooks[0].command).toBe(`/bin/bun ${newRunner} hook antigravity-cli observation`);
       expect(hooks.other.Stop[0].command).toBe(`/bin/bun ${oldRunner} something-else`);
       expect(readlinkSync(join(home, '.agents', 'skills', 'mem-search'))).toBe(join(newRoot, 'skills', 'mem-search'));
-      expect(readlinkSync(join(home, '.agents', 'skills', 'mine'))).toBe(join(base, 'mine'));
+      expect(readlinkSync(join(home, '.agents', 'skills', 'pin'))).toBe(join(oldRoot, 'skills', 'pin'));
+      for (const mcp of [join(home, '.gemini', 'antigravity', 'mcp_config.json'), join(home, '.gemini', 'config', 'mcp_config.json')]) {
+        const servers = JSON.parse(readFileSync(mcp, 'utf-8')).mcpServers;
+        expect(servers.memindex.args).toEqual([join(newRoot, 'scripts', 'mcp-server.cjs')]);
+        expect(servers.other.args).toEqual([join(oldRoot, 'scripts', 'mcp-server.cjs')]);
+      }
     } finally {
       removeTree(base, tmpdir());
     }

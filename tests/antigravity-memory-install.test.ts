@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from 'bun:test';
-import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync, lstatSync, readlinkSync } from 'fs';
+import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync, lstatSync, readlinkSync, symlinkSync } from 'fs';
 import { spawnSync } from 'child_process';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -39,17 +39,22 @@ describe('Antigravity install: no placeholder, MemIndex commands under /', () =>
     for (const script of ['hook-runner.cjs', 'mcp-server.cjs', 'worker-service.cjs']) {
       writeFileSync(join(plugin, 'scripts', script), '');
     }
-    for (const skill of ['mem-search', 'pin']) {
+    for (const skill of ['mem-search', 'pin', 'handoff']) {
       mkdirSync(join(plugin, 'skills', skill), { recursive: true });
       writeFileSync(join(plugin, 'skills', skill, 'SKILL.md'), `---\nname: ${skill}\ndescription: test\n---\n`);
     }
+    writeFileSync(join(plugin, 'skills', 'worker-request.mjs'), '// helper\n');
+    // An owner's own link whose path happens to look like MemIndex's.
+    const ownerSkill = join(root, 'work', 'memindex', 'skills', 'handoff');
+    mkdirSync(ownerSkill, { recursive: true });
     mkdirSync(join(home, '.gemini', 'config'), { recursive: true });
     mkdirSync(join(home, '.agents', 'rules'), { recursive: true });
     mkdirSync(join(home, '.agents', 'skills', 'pin'), { recursive: true });
     writeFileSync(join(home, '.agents', 'skills', 'pin', 'SKILL.md'), 'the owner\'s own skill\n');
     writeFileSync(join(home, '.gemini', 'GEMINI.md'), `# My rules\n\n${PLACEHOLDER}`);
-    writeFileSync(join(home, '.agents', 'rules', 'memindex-context.md'), PLACEHOLDER);
-    return { root, home, plugin };
+    writeFileSync(join(home, '.agents', 'rules', 'memindex-context.md'), `${PLACEHOLDER}\n# My rule\nKeep tabs.\n`);
+    symlinkSync(ownerSkill, join(home, '.agents', 'skills', 'handoff'), 'dir');
+    return { root, home, plugin, ownerSkill };
   }
 
   function run(home: string, plugin: string, fn: 'installAntigravityCliHooks' | 'uninstallAntigravityCliHooks') {
@@ -61,7 +66,7 @@ describe('Antigravity install: no placeholder, MemIndex commands under /', () =>
   }
 
   it('removes the placeholder, links MemIndex skills, leaves the owner\'s own skill, and uninstall removes only its links', () => {
-    const { root, home, plugin } = fakeHome();
+    const { root, home, plugin, ownerSkill } = fakeHome();
     try {
       const install = run(home, plugin, 'installAntigravityCliHooks');
       expect(install.status).toBe(0);
@@ -69,16 +74,24 @@ describe('Antigravity install: no placeholder, MemIndex commands under /', () =>
       const gemini = readFileSync(join(home, '.gemini', 'GEMINI.md'), 'utf-8');
       expect(gemini).toContain('# My rules');
       expect(gemini).not.toContain('No context yet');
-      expect(existsSync(join(home, '.agents', 'rules', 'memindex-context.md'))).toBe(false);
+      const rules = readFileSync(join(home, '.agents', 'rules', 'memindex-context.md'), 'utf-8');
+      expect(rules).not.toContain('No context yet');
+      expect(rules).toContain('# My rule\nKeep tabs.');
 
       const link = join(home, '.agents', 'skills', 'mem-search');
       expect(lstatSync(link).isSymbolicLink()).toBe(true);
       expect(readlinkSync(link)).toBe(join(plugin, 'skills', 'mem-search'));
       expect(lstatSync(join(home, '.agents', 'skills', 'pin')).isSymbolicLink()).toBe(false);
+      expect(readlinkSync(join(home, '.agents', 'skills', 'handoff'))).toBe(ownerSkill);
+      expect(readlinkSync(join(home, '.agents', 'skills', 'worker-request.mjs'))).toBe(join(plugin, 'skills', 'worker-request.mjs'));
+      expect(JSON.parse(readFileSync(join(home, '.agents', 'skills', '.memindex-links.json'), 'utf-8')).names).toEqual(['mem-search', 'worker-request.mjs']);
 
       const uninstall = run(home, plugin, 'uninstallAntigravityCliHooks');
       expect(uninstall.status).toBe(0);
       expect(existsSync(link)).toBe(false);
+      expect(existsSync(join(home, '.agents', 'skills', 'worker-request.mjs'))).toBe(false);
+      expect(existsSync(join(home, '.agents', 'skills', '.memindex-links.json'))).toBe(false);
+      expect(readlinkSync(join(home, '.agents', 'skills', 'handoff'))).toBe(ownerSkill);
       expect(readFileSync(join(home, '.agents', 'skills', 'pin', 'SKILL.md'), 'utf-8')).toBe('the owner\'s own skill\n');
     } finally {
       removeTree(root, tmpdir());

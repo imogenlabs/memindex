@@ -801,7 +801,7 @@ Each entry describes one agent. Section 8 gives the install steps. Entry 7.1 des
   3. It writes the MCP server `memindex` to `~/.gemini/antigravity/mcp_config.json` and `~/.gemini/config/mcp_config.json`.
   4. It writes no context file. The `SessionStart` hook injects context as an `ephemeralMessage` step: agy 1.5.25 drops a SessionStart output that holds a `systemMessage` step, memory included, so no visible start-up line is possible yet. It removes the empty placeholder older installs wrote to `~/.gemini/GEMINI.md` and `~/.agents/rules/memindex-context.md`, and links each MemIndex skill into `~/.agents/skills` so it is listed under `/`.
   5. It refuses to overwrite corrupt JSON. Uninstall removes only MemIndex entries.
-  6. When Claude's plugin manager installs a new MemIndex version, the plugin's Setup step (`version-check.js`) points the `memindex` hooks in `~/.gemini/config/hooks.json` and the MemIndex skill links in `~/.agents/skills` at the new version, so clearing an old version folder does not cut Antigravity off.
+  6. When Claude's plugin manager installs a new MemIndex version, the plugin's Setup step (`version-check.js`) points the `memindex` hooks in `~/.gemini/config/hooks.json`, the `memindex` search server entries in both `mcp_config.json` files and the MemIndex skill links in `~/.agents/skills` (only those named in `~/.agents/skills/.memindex-links.json`) at the new version, so clearing an old version folder does not cut Antigravity off.
 - **Output:** "Antigravity: hooks + MCP installed OK".
 - **Errors:**
 

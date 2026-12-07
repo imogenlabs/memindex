@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 for (const p of ['AGENT_MEM_']) for (const k of Object.keys(process.env)) { const n = 'MEMINDEX_' + k.slice(p.length); if (k.startsWith(p) && process.env[n] === undefined) process.env[n] = process.env[k]; }
 import { spawnSync } from 'child_process';
-import { existsSync, lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, symlinkSync, unlinkSync, writeFileSync } from 'fs';
+import { copyFileSync, existsSync, lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from 'fs';
 import { createRequire } from 'module';
 import { homedir } from 'os';
 import { join, dirname, relative, isAbsolute } from 'path';
@@ -404,51 +404,105 @@ function emitUpgradeHint(message) {
   }
 }
 
-// Antigravity's hooks and MemIndex skill links name one plugin version folder. When
-// Claude's plugin manager installs a new version, point them at it, so an old folder
-// being cleared does not silently cut Antigravity off from memory.
-function repointAntigravity(pluginRoot) {
-  const runner = join(pluginRoot, 'scripts', 'hook-runner.cjs').replace(/\\/g, '/');
-  if (!existsSync(runner) || /\s/.test(runner)) return;
+// Antigravity's hooks, its MemIndex search server entry and the MemIndex skill links
+// name one plugin version folder. When Claude's plugin manager installs a new version,
+// point them at it, so clearing an old folder does not silently cut Antigravity off.
+function writeJsonAtomic(filePath, value) {
+  const temporary = `${filePath}.memindex-${process.pid}.tmp`;
+  writeFileSync(temporary, JSON.stringify(value, null, 2) + '\n');
+  renameSync(temporary, filePath);
+}
+
+function readJsonOrNull(filePath) {
+  if (!existsSync(filePath)) return null;
+  try { return JSON.parse(readFileSync(filePath, 'utf-8')); } catch { return null; }
+}
+
+// agy splits hook commands on spaces; on Windows use the 8.3 short path, as the installer does.
+function spaceFreePath(filePath) {
+  if (!/\s/.test(filePath)) return filePath;
+  if (!IS_WINDOWS) return null;
+  const result = spawnSync('cmd.exe', ['/d', '/s', '/c', `for %I in ("${filePath}") do @echo %~sI`], { encoding: 'utf-8', windowsHide: true });
+  const short = (result.stdout || '').trim().replace(/\\/g, '/');
+  return short && !/\s/.test(short) ? short : null;
+}
+
+function repointAntigravityHooks(pluginRoot) {
   const hooksPath = join(homedir(), '.gemini', 'config', 'hooks.json');
-  if (existsSync(hooksPath)) {
-    let config;
-    try { config = JSON.parse(readFileSync(hooksPath, 'utf-8')); } catch { config = null; }
-    if (config && config.memindex && typeof config.memindex === 'object') {
-      let changed = false;
-      const visit = (value) => {
-        if (Array.isArray(value)) { value.forEach(visit); return; }
-        if (!value || typeof value !== 'object') return;
-        if (typeof value.command === 'string') {
-          const match = value.command.match(/\S*\/scripts\/hook-runner\.cjs/);
-          if (match && match[0] !== runner) {
-            value.command = value.command.replace(match[0], runner);
-            changed = true;
-          }
-        }
-        Object.values(value).forEach(visit);
-      };
-      visit(config.memindex);
-      if (changed) {
-        writeFileSync(hooksPath, JSON.stringify(config, null, 2) + '\n');
-        console.error(`${VERSION_CHECK_LOG_PREFIX} pointed Antigravity's memindex hooks at ${runner}`);
+  const config = readJsonOrNull(hooksPath);
+  if (!config || !config.memindex || typeof config.memindex !== 'object') return;
+  if (!existsSync(join(pluginRoot, 'scripts', 'hook-runner.cjs'))) return;
+  const runner = spaceFreePath(join(pluginRoot, 'scripts', 'hook-runner.cjs').replace(/\\/g, '/'));
+  if (!runner) {
+    console.error(`${VERSION_CHECK_LOG_PREFIX} Antigravity hooks not updated: the plugin path has spaces; run npx memindex install`);
+    return;
+  }
+  let changed = false;
+  const visit = (value) => {
+    if (Array.isArray(value)) { value.forEach(visit); return; }
+    if (!value || typeof value !== 'object') return;
+    if (typeof value.command === 'string') {
+      const match = value.command.match(/\S*[\\/]scripts[\\/]hook-runner\.cjs/);
+      if (match && match[0] !== runner) {
+        value.command = value.command.replace(match[0], runner);
+        changed = true;
       }
     }
+    Object.values(value).forEach(visit);
+  };
+  visit(config.memindex);
+  if (changed) writeJsonAtomic(hooksPath, config);
+}
+
+function repointAntigravityMcp(pluginRoot) {
+  const server = join(pluginRoot, 'scripts', 'mcp-server.cjs');
+  if (!existsSync(server)) return;
+  for (const configPath of [
+    join(homedir(), '.gemini', 'antigravity', 'mcp_config.json'),
+    join(homedir(), '.gemini', 'config', 'mcp_config.json'),
+  ]) {
+    const config = readJsonOrNull(configPath);
+    const entry = config && config.mcpServers && config.mcpServers.memindex;
+    if (!entry || !Array.isArray(entry.args)) continue;
+    const args = entry.args.map((arg) => (typeof arg === 'string' && /[\\/]scripts[\\/]mcp-server\.cjs$/.test(arg) ? server : arg));
+    if (JSON.stringify(args) === JSON.stringify(entry.args)) continue;
+    entry.args = args;
+    writeJsonAtomic(configPath, config);
   }
+}
+
+// Only entries named in the installer's manifest are MemIndex's to replace.
+function repointAntigravitySkills(pluginRoot) {
   const skillsDir = join(homedir(), '.agents', 'skills');
+  const manifest = readJsonOrNull(join(skillsDir, '.memindex-links.json'));
+  const names = manifest && Array.isArray(manifest.names) ? manifest.names : [];
   const newSkills = join(pluginRoot, 'skills');
-  if (!existsSync(skillsDir) || !existsSync(newSkills)) return;
-  for (const name of readdirSync(skillsDir)) {
-    const linkPath = join(skillsDir, name);
+  for (const name of names) {
+    if (typeof name !== 'string') continue;
+    const entryPath = join(skillsDir, name);
+    const source = join(newSkills, name);
+    if (!existsSync(source)) continue;
     try {
-      if (!lstatSync(linkPath).isSymbolicLink()) continue;
-      const target = readlinkSync(linkPath);
-      const ours = dirname(target).split(/[\\/]/).pop() === 'skills' && target.split(/[\\/]/).includes('memindex');
-      const replacement = join(newSkills, name);
-      if (!ours || target === replacement || !existsSync(join(replacement, 'SKILL.md'))) continue;
-      unlinkSync(linkPath);
-      symlinkSync(replacement, linkPath, 'dir');
+      const isLink = lstatSync(entryPath).isSymbolicLink();
+      if (isLink && readlinkSync(entryPath) === source) continue;
+      unlinkSync(entryPath);
+      const isDirectory = name !== 'worker-request.mjs';
+      if (IS_WINDOWS) {
+        if (isDirectory) symlinkSync(source, entryPath, 'junction');
+        else copyFileSync(source, entryPath);
+      } else {
+        symlinkSync(source, entryPath, isDirectory ? 'dir' : 'file');
+      }
     } catch {}
+  }
+}
+
+function repointAntigravity(pluginRoot) {
+  for (const step of [repointAntigravityHooks, repointAntigravityMcp, repointAntigravitySkills]) {
+    try { step(pluginRoot); } catch (err) {
+      const reason = err && err.message ? err.message : String(err);
+      console.error(`${VERSION_CHECK_LOG_PREFIX} Antigravity refresh step failed (${reason}); run npx memindex install`);
+    }
   }
 }
 
