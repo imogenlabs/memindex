@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from 'bun:test';
-import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync, lstatSync, readlinkSync, symlinkSync } from 'fs';
+import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync, lstatSync, readlinkSync, symlinkSync, unlinkSync } from 'fs';
 import { spawnSync } from 'child_process';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -65,7 +65,8 @@ describe('Antigravity install: no placeholder, MemIndex commands under /', () =>
     });
   }
 
-  it('removes the placeholder, links MemIndex skills, leaves the owner\'s own skill, and uninstall removes only its links', () => {
+  // These build real symlinks, which Windows runners cannot make without Developer Mode.
+  it.skipIf(process.platform === 'win32')('removes the placeholder, links MemIndex skills, leaves the owner\'s own skill, and uninstall removes only its links', () => {
     const { root, home, plugin, ownerSkill } = fakeHome();
     try {
       const install = run(home, plugin, 'installAntigravityCliHooks');
@@ -84,11 +85,20 @@ describe('Antigravity install: no placeholder, MemIndex commands under /', () =>
       expect(lstatSync(join(home, '.agents', 'skills', 'pin')).isSymbolicLink()).toBe(false);
       expect(readlinkSync(join(home, '.agents', 'skills', 'handoff'))).toBe(ownerSkill);
       expect(readlinkSync(join(home, '.agents', 'skills', 'worker-request.mjs'))).toBe(join(plugin, 'skills', 'worker-request.mjs'));
-      expect(JSON.parse(readFileSync(join(home, '.agents', 'skills', '.memindex-links.json'), 'utf-8')).names).toEqual(['mem-search', 'worker-request.mjs']);
+      expect(JSON.parse(readFileSync(join(home, '.agents', 'skills', '.memindex-links.json'), 'utf-8')).entries).toEqual({
+        'mem-search': join(plugin, 'skills', 'mem-search'),
+        'worker-request.mjs': join(plugin, 'skills', 'worker-request.mjs'),
+      });
+
+      // The owner swaps one of MemIndex's links for their own; uninstall must leave it.
+      const ownerSearch = join(root, 'mine', 'mem-search');
+      mkdirSync(ownerSearch, { recursive: true });
+      unlinkSync(link);
+      symlinkSync(ownerSearch, link, 'dir');
 
       const uninstall = run(home, plugin, 'uninstallAntigravityCliHooks');
       expect(uninstall.status).toBe(0);
-      expect(existsSync(link)).toBe(false);
+      expect(readlinkSync(link)).toBe(ownerSearch);
       expect(existsSync(join(home, '.agents', 'skills', 'worker-request.mjs'))).toBe(false);
       expect(existsSync(join(home, '.agents', 'skills', '.memindex-links.json'))).toBe(false);
       expect(readlinkSync(join(home, '.agents', 'skills', 'handoff'))).toBe(ownerSkill);

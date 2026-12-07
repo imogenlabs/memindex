@@ -4,6 +4,7 @@ import { homedir, tmpdir } from 'os';
 import { existsSync, readFileSync, mkdirSync, mkdtempSync, lstatSync, readlinkSync, symlinkSync, unlinkSync, readdirSync } from 'fs';
 import { parseJsonWithBom, writeFileAtomic } from '../../shared/atomic-json.js';
 import { execSync, execFileSync } from 'child_process';
+import { createHash } from 'crypto';
 import { logger } from '../../utils/logger.js';
 import {
   getHookScriptAbsolutePath as findWorkerServicePath,
@@ -361,36 +362,69 @@ function pluginSkillsDir(): string | null {
   return dir && existsSync(dir) ? dir : null;
 }
 
-function readSkillLinksManifest(): string[] {
+// The manifest records what MemIndex placed: the link target, or for a copied file a
+// sha256 of its content. An entry is removed or replaced only while it still matches
+// that record, so an owner's replacement is never touched.
+type SkillLinkRecords = Record<string, string>;
+
+function readSkillLinksManifest(): SkillLinkRecords {
   try {
-    const names = JSON.parse(readFileSync(SKILL_LINKS_MANIFEST, 'utf-8'))?.names;
-    return Array.isArray(names) ? names.filter((name): name is string => typeof name === 'string') : [];
+    const manifest = JSON.parse(readFileSync(SKILL_LINKS_MANIFEST, 'utf-8'));
+    const records: SkillLinkRecords = {};
+    if (manifest?.entries && typeof manifest.entries === 'object') {
+      for (const [name, identity] of Object.entries(manifest.entries)) {
+        if (typeof identity === 'string') records[name] = identity;
+      }
+    }
+    return records;
   } catch {
-    return [];
+    return {};
   }
 }
 
-function writeSkillLinksManifest(names: string[]): void {
+function writeSkillLinksManifest(records: SkillLinkRecords): void {
+  const names = Object.keys(records).sort();
   if (names.length === 0) {
     if (existsSync(SKILL_LINKS_MANIFEST)) unlinkSync(SKILL_LINKS_MANIFEST);
     return;
   }
-  writeFileAtomic(SKILL_LINKS_MANIFEST, JSON.stringify({ names: [...new Set(names)].sort() }, null, 2) + '\n');
+  const entries = Object.fromEntries(names.map(name => [name, records[name]]));
+  writeFileAtomic(SKILL_LINKS_MANIFEST, JSON.stringify({ entries }, null, 2) + '\n');
 }
 
 function entryExists(entryPath: string): boolean {
   try { lstatSync(entryPath); return true; } catch { return false; }
 }
 
+function contentIdentity(filePath: string): string {
+  return 'sha256:' + createHash('sha256').update(readFileSync(filePath)).digest('hex');
+}
+
+// What is at entryPath now, in the manifest's terms; null when nothing is there.
+function currentIdentity(entryPath: string): string | null {
+  try {
+    const stat = lstatSync(entryPath);
+    if (stat.isSymbolicLink()) return path.resolve(path.dirname(entryPath), readlinkSync(entryPath));
+    if (stat.isFile()) return contentIdentity(entryPath);
+    return 'other';
+  } catch {
+    return null;
+  }
+}
+
 // Windows needs admin rights or Developer Mode for a symlink; a junction (folders)
-// or a copy (the one helper file) needs neither.
-function placeEntry(source: string, entryPath: string, isDirectory: boolean): void {
+// or a staged copy (the one helper file) needs neither.
+function placeEntry(source: string, entryPath: string, isDirectory: boolean): string {
   if (process.platform === 'win32') {
-    if (isDirectory) symlinkSync(source, entryPath, 'junction');
-    else writeFileAtomic(entryPath, readFileSync(source, 'utf-8'));
-    return;
+    if (isDirectory) {
+      symlinkSync(source, entryPath, 'junction');
+      return path.resolve(source);
+    }
+    writeFileAtomic(entryPath, readFileSync(source, 'utf-8'));
+    return contentIdentity(entryPath);
   }
   symlinkSync(source, entryPath, isDirectory ? 'dir' : 'file');
+  return path.resolve(source);
 }
 
 function linkMemIndexSkills(): void {
@@ -400,46 +434,52 @@ function linkMemIndexSkills(): void {
     return;
   }
   mkdirSync(AGENTS_SKILLS_DIR, { recursive: true });
-  const owned = new Set(readSkillLinksManifest());
+  const records = readSkillLinksManifest();
   let linked = 0;
-  const entries = readdirSync(skillsDir)
+  const names = readdirSync(skillsDir)
     .filter(name => existsSync(path.join(skillsDir, name, 'SKILL.md')) || name === SKILL_HELPER);
-  for (const name of entries) {
+  for (const name of names) {
     const source = path.join(skillsDir, name);
     const entryPath = path.join(AGENTS_SKILLS_DIR, name);
-    if (entryExists(entryPath)) {
-      // Adopt an entry that already points exactly here; otherwise only ours may be replaced.
-      let pointsHere = false;
-      try { pointsHere = path.resolve(AGENTS_SKILLS_DIR, readlinkSync(entryPath)) === source; } catch { pointsHere = false; }
-      if (!owned.has(name) && !pointsHere) {
+    const current = currentIdentity(entryPath);
+    if (current !== null) {
+      const ours = records[name] !== undefined && records[name] === current;
+      if (!ours && current !== path.resolve(source)) {
+        if (records[name] !== undefined) {
+          delete records[name];
+          writeSkillLinksManifest(records);
+        }
         console.log(`  Left ${entryPath} alone: MemIndex did not create it.`);
         continue;
       }
       unlinkSync(entryPath);
     }
-    placeEntry(source, entryPath, name !== SKILL_HELPER);
-    owned.add(name);
+    // Record before placing, so an interrupted install is still undone by uninstall.
+    records[name] = path.resolve(source);
+    writeSkillLinksManifest(records);
+    records[name] = placeEntry(source, entryPath, name !== SKILL_HELPER);
+    writeSkillLinksManifest(records);
     if (name !== SKILL_HELPER) linked += 1;
   }
-  writeSkillLinksManifest([...owned]);
   console.log(`  Linked ${linked} MemIndex skill(s) into ${AGENTS_SKILLS_DIR} (they appear under /)`);
 }
 
 function unlinkMemIndexSkills(): number {
+  const records = readSkillLinksManifest();
   let removed = 0;
-  for (const name of readSkillLinksManifest()) {
+  for (const [name, identity] of Object.entries(records)) {
     const entryPath = path.join(AGENTS_SKILLS_DIR, name);
-    if (!entryExists(entryPath)) continue;
+    if (currentIdentity(entryPath) !== identity) continue;
     unlinkSync(entryPath);
     if (name !== SKILL_HELPER) removed += 1;
   }
-  writeSkillLinksManifest([]);
+  writeSkillLinksManifest({});
   return removed;
 }
 
 function countMemIndexSkillLinks(): number {
-  return readSkillLinksManifest()
-    .filter(name => name !== SKILL_HELPER && entryExists(path.join(AGENTS_SKILLS_DIR, name)))
+  return Object.entries(readSkillLinksManifest())
+    .filter(([name, identity]) => name !== SKILL_HELPER && currentIdentity(path.join(AGENTS_SKILLS_DIR, name)) === identity)
     .length;
 }
 

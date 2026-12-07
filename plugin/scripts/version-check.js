@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 for (const p of ['AGENT_MEM_']) for (const k of Object.keys(process.env)) { const n = 'MEMINDEX_' + k.slice(p.length); if (k.startsWith(p) && process.env[n] === undefined) process.env[n] = process.env[k]; }
 import { spawnSync } from 'child_process';
-import { copyFileSync, existsSync, lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from 'fs';
+import { chmodSync, copyFileSync, existsSync, lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'fs';
+import { createHash } from 'crypto';
 import { createRequire } from 'module';
 import { homedir } from 'os';
-import { join, dirname, relative, isAbsolute } from 'path';
+import { join, dirname, relative, isAbsolute, resolve } from 'path';
 import { fileURLToPath } from 'url';
 
 const IS_WINDOWS = process.platform === 'win32';
@@ -407,10 +408,16 @@ function emitUpgradeHint(message) {
 // Antigravity's hooks, its MemIndex search server entry and the MemIndex skill links
 // name one plugin version folder. When Claude's plugin manager installs a new version,
 // point them at it, so clearing an old folder does not silently cut Antigravity off.
+// Write through a symlinked settings file to its target, and keep the file's permissions.
 function writeJsonAtomic(filePath, value) {
-  const temporary = `${filePath}.memindex-${process.pid}.tmp`;
-  writeFileSync(temporary, JSON.stringify(value, null, 2) + '\n');
-  renameSync(temporary, filePath);
+  let target = filePath;
+  try { target = realpathSync(filePath); } catch {}
+  let mode = null;
+  try { mode = statSync(target).mode & 0o777; } catch {}
+  const temporary = `${target}.memindex-${process.pid}.tmp`;
+  writeFileSync(temporary, JSON.stringify(value, null, 2) + '\n', mode === null ? undefined : { mode });
+  if (mode !== null) chmodSync(temporary, mode);
+  renameSync(temporary, target);
 }
 
 function readJsonOrNull(filePath) {
@@ -471,30 +478,53 @@ function repointAntigravityMcp(pluginRoot) {
   }
 }
 
-// Only entries named in the installer's manifest are MemIndex's to replace.
+function contentIdentity(filePath) {
+  return 'sha256:' + createHash('sha256').update(readFileSync(filePath)).digest('hex');
+}
+
+function currentIdentity(entryPath) {
+  try {
+    const stat = lstatSync(entryPath);
+    if (stat.isSymbolicLink()) return resolve(dirname(entryPath), readlinkSync(entryPath));
+    if (stat.isFile()) return contentIdentity(entryPath);
+    return 'other';
+  } catch {
+    return null;
+  }
+}
+
+// Only entries the installer recorded, and still exactly as it placed them, are
+// MemIndex's to replace; an owner's replacement is left alone.
 function repointAntigravitySkills(pluginRoot) {
   const skillsDir = join(homedir(), '.agents', 'skills');
-  const manifest = readJsonOrNull(join(skillsDir, '.memindex-links.json'));
-  const names = manifest && Array.isArray(manifest.names) ? manifest.names : [];
+  const manifestPath = join(skillsDir, '.memindex-links.json');
+  const manifest = readJsonOrNull(manifestPath);
+  if (!manifest || !manifest.entries || typeof manifest.entries !== 'object') return;
+  const entries = manifest.entries;
   const newSkills = join(pluginRoot, 'skills');
-  for (const name of names) {
-    if (typeof name !== 'string') continue;
+  let changed = false;
+  for (const [name, identity] of Object.entries(entries)) {
     const entryPath = join(skillsDir, name);
     const source = join(newSkills, name);
-    if (!existsSync(source)) continue;
+    if (!existsSync(source) || currentIdentity(entryPath) !== identity) continue;
+    const isDirectory = name !== 'worker-request.mjs';
+    if (!IS_WINDOWS && identity === resolve(source)) continue;
     try {
-      const isLink = lstatSync(entryPath).isSymbolicLink();
-      if (isLink && readlinkSync(entryPath) === source) continue;
       unlinkSync(entryPath);
-      const isDirectory = name !== 'worker-request.mjs';
       if (IS_WINDOWS) {
-        if (isDirectory) symlinkSync(source, entryPath, 'junction');
-        else copyFileSync(source, entryPath);
+        if (isDirectory) { symlinkSync(source, entryPath, 'junction'); entries[name] = resolve(source); }
+        else { copyFileSync(source, entryPath); entries[name] = contentIdentity(entryPath); }
       } else {
         symlinkSync(source, entryPath, isDirectory ? 'dir' : 'file');
+        entries[name] = resolve(source);
       }
-    } catch {}
+      changed = true;
+    } catch (err) {
+      const reason = err && err.message ? err.message : String(err);
+      console.error(`${VERSION_CHECK_LOG_PREFIX} could not relink ${entryPath} (${reason}); run npx memindex install`);
+    }
   }
+  if (changed) writeJsonAtomic(manifestPath, manifest);
 }
 
 function repointAntigravity(pluginRoot) {

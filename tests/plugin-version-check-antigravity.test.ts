@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'bun:test';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, symlinkSync, readlinkSync } from 'fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, symlinkSync, readlinkSync, lstatSync, statSync, chmodSync } from 'fs';
 import { spawnSync } from 'child_process';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -21,7 +21,8 @@ function pluginVersion(base: string, version: string) {
 }
 
 describe('plugin update keeps Antigravity pointed at the new version', () => {
-  it('re-points memindex hook commands and MemIndex skill links, leaving everything else alone', () => {
+  // These build real symlinks, which Windows runners cannot make without Developer Mode.
+  it.skipIf(process.platform === 'win32')('re-points memindex hook commands and MemIndex skill links, leaving everything else alone', () => {
     const base = mkdtempSync(join(tmpdir(), 'vc-agy-'));
     try {
       const home = join(base, 'home');
@@ -38,7 +39,15 @@ describe('plugin update keeps Antigravity pointed at the new version', () => {
       }));
       mkdirSync(join(home, '.agents', 'skills'), { recursive: true });
       symlinkSync(join(oldRoot, 'skills', 'mem-search'), join(home, '.agents', 'skills', 'mem-search'), 'dir');
-      writeFileSync(join(home, '.agents', 'skills', '.memindex-links.json'), JSON.stringify({ names: ['mem-search'] }));
+      writeFileSync(join(home, '.agents', 'skills', '.memindex-links.json'), JSON.stringify({ entries: {
+        'mem-search': join(oldRoot, 'skills', 'mem-search'),
+        // Recorded, but the owner has since replaced it with their own link.
+        'handoff': join(oldRoot, 'skills', 'handoff'),
+      } }));
+      mkdirSync(join(newRoot, 'skills', 'handoff'), { recursive: true });
+      writeFileSync(join(newRoot, 'skills', 'handoff', 'SKILL.md'), 'x');
+      mkdirSync(join(base, 'owner-handoff'), { recursive: true });
+      symlinkSync(join(base, 'owner-handoff'), join(home, '.agents', 'skills', 'handoff'), 'dir');
       // An owner's link into an old MemIndex folder that MemIndex did not create.
       mkdirSync(join(oldRoot, 'skills', 'pin'), { recursive: true });
       writeFileSync(join(oldRoot, 'skills', 'pin', 'SKILL.md'), 'x');
@@ -66,11 +75,39 @@ describe('plugin update keeps Antigravity pointed at the new version', () => {
       expect(hooks.other.Stop[0].command).toBe(`/bin/bun ${oldRunner} something-else`);
       expect(readlinkSync(join(home, '.agents', 'skills', 'mem-search'))).toBe(join(newRoot, 'skills', 'mem-search'));
       expect(readlinkSync(join(home, '.agents', 'skills', 'pin'))).toBe(join(oldRoot, 'skills', 'pin'));
+      expect(readlinkSync(join(home, '.agents', 'skills', 'handoff'))).toBe(join(base, 'owner-handoff'));
+      expect(JSON.parse(readFileSync(join(home, '.agents', 'skills', '.memindex-links.json'), 'utf-8')).entries['mem-search'])
+        .toBe(join(newRoot, 'skills', 'mem-search'));
       for (const mcp of [join(home, '.gemini', 'antigravity', 'mcp_config.json'), join(home, '.gemini', 'config', 'mcp_config.json')]) {
         const servers = JSON.parse(readFileSync(mcp, 'utf-8')).mcpServers;
         expect(servers.memindex.args).toEqual([join(newRoot, 'scripts', 'mcp-server.cjs')]);
         expect(servers.other.args).toEqual([join(oldRoot, 'scripts', 'mcp-server.cjs')]);
       }
+    } finally {
+      removeTree(base, tmpdir());
+    }
+  });
+
+  // These build real symlinks, which Windows runners cannot make without Developer Mode.
+  it.skipIf(process.platform === 'win32')('writes through a symlinked hooks.json and keeps its permissions', () => {
+    const base = mkdtempSync(join(tmpdir(), 'vc-agy-'));
+    try {
+      const home = join(base, 'home');
+      const oldRoot = pluginVersion(base, '1.7.4');
+      const newRoot = pluginVersion(base, '1.8.1');
+      const shared = join(base, 'shared-hooks.json');
+      writeFileSync(shared, JSON.stringify({ memindex: { Stop: [{ type: 'command', command: `/bin/bun ${join(oldRoot, 'scripts', 'hook-runner.cjs')} hook antigravity-cli summarize` }] } }));
+      chmodSync(shared, 0o600);
+      mkdirSync(join(home, '.gemini', 'config'), { recursive: true });
+      symlinkSync(shared, join(home, '.gemini', 'config', 'hooks.json'));
+      const result = spawnSync('node', [VERSION_CHECK_SCRIPT], {
+        encoding: 'utf-8',
+        env: { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_PLUGIN_ROOT: newRoot },
+      });
+      expect(result.status).toBe(0);
+      expect(lstatSync(join(home, '.gemini', 'config', 'hooks.json')).isSymbolicLink()).toBe(true);
+      expect(readFileSync(shared, 'utf-8')).toContain(join(newRoot, 'scripts', 'hook-runner.cjs'));
+      expect(statSync(shared).mode & 0o777).toBe(0o600);
     } finally {
       removeTree(base, tmpdir());
     }
