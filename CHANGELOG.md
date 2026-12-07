@@ -52,11 +52,11 @@
 
 - Tool-use listings now reject invalid or repeated dates instead of silently showing records from every date, and accept ISO dates alongside timestamps.
 
-- Oversized or damaged transcript records no longer grow memory without a limit. They are skipped with a warning so later records can still be saved.
+- Oversized or damaged records in plain `.jsonl` transcripts no longer grow memory without a limit. They are skipped with a warning so later records can still be saved. Compressed `.jsonl.zstd` transcripts are not covered yet.
 
 ### Security
 
-- Checks the bundled file-parsing tool before running it during installation or restart, preventing a replaced executable from being trusted.
+- Installation and restart now check the bundled file-parsing tool's digest before using it. The search server's availability check does not yet verify it.
 
 ## [1.8.1] — Windows keeps saving memory when its port is reserved, and installs use the tested dependencies
 
