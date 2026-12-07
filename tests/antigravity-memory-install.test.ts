@@ -108,6 +108,18 @@ describe('Antigravity install: no placeholder, MemIndex commands under /', () =>
     }
   });
 
+  it.skipIf(process.platform === 'win32')('keeps a placeholder block the owner has written in', () => {
+    const { root, home, plugin } = fakeHome();
+    try {
+      const edited = PLACEHOLDER.replace('</memindex-context>', 'Always run the tests first.\n</memindex-context>');
+      writeFileSync(join(home, '.gemini', 'GEMINI.md'), `# My rules\n\n${edited}`);
+      expect(run(home, plugin, 'installAntigravityCliHooks').status).toBe(0);
+      expect(readFileSync(join(home, '.gemini', 'GEMINI.md'), 'utf-8')).toContain('Always run the tests first.');
+    } finally {
+      removeTree(root, tmpdir());
+    }
+  });
+
   it.skipIf(process.platform === 'win32')('keeps every link and the manifest when the manifest cannot be read', () => {
     const { root, home, plugin } = fakeHome();
     try {

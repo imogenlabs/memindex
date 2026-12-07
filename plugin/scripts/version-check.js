@@ -2,7 +2,7 @@
 for (const p of ['AGENT_MEM_']) for (const k of Object.keys(process.env)) { const n = 'MEMINDEX_' + k.slice(p.length); if (k.startsWith(p) && process.env[n] === undefined) process.env[n] = process.env[k]; }
 import { spawnSync } from 'child_process';
 import { chmodSync, copyFileSync, existsSync, lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'fs';
-import { createHash } from 'crypto';
+import { createHash, randomBytes } from 'crypto';
 import { createRequire } from 'module';
 import { homedir } from 'os';
 import { join, dirname, relative, isAbsolute, resolve, basename } from 'path';
@@ -414,10 +414,15 @@ function writeJsonAtomic(filePath, value) {
   try { target = realpathSync(filePath); } catch {}
   let mode = null;
   try { mode = statSync(target).mode & 0o777; } catch {}
-  const temporary = `${target}.memindex-${process.pid}.tmp`;
-  writeFileSync(temporary, JSON.stringify(value, null, 2) + '\n', mode === null ? undefined : { mode });
-  if (mode !== null) chmodSync(temporary, mode);
-  renameSync(temporary, target);
+  const temporary = `${target}.memindex-${randomBytes(8).toString('hex')}.tmp`;
+  writeFileSync(temporary, JSON.stringify(value, null, 2) + '\n', { flag: 'wx', mode: mode === null ? 0o600 : mode });
+  try {
+    if (mode !== null) chmodSync(temporary, mode);
+    renameSync(temporary, target);
+  } catch (err) {
+    try { unlinkSync(temporary); } catch {}
+    throw err;
+  }
 }
 
 function readJsonOrNull(filePath) {
@@ -505,41 +510,52 @@ function isSkillEntryName(name) {
 function repointAntigravitySkills(pluginRoot) {
   const skillsDir = join(homedir(), '.agents', 'skills');
   const manifestPath = join(skillsDir, '.memindex-links.json');
-  const manifest = readJsonOrNull(manifestPath);
-  if (!manifest || !manifest.entries || typeof manifest.entries !== 'object') return;
-  if (!manifest.pending || typeof manifest.pending !== 'object') manifest.pending = {};
-  const { entries, pending } = manifest;
+  const readManifest = () => {
+    const manifest = readJsonOrNull(manifestPath);
+    if (!manifest || !manifest.entries || typeof manifest.entries !== 'object') return null;
+    if (!manifest.pending || typeof manifest.pending !== 'object') manifest.pending = {};
+    return manifest;
+  };
+  // Re-read before every write and change only this name, so an installer running at
+  // the same time never loses its own entries to this run's older snapshot.
+  const commit = (name, entry, pending) => {
+    const onDisk = readManifest();
+    if (!onDisk) throw new Error('skill link manifest became unreadable');
+    if (entry === undefined) delete onDisk.entries[name]; else onDisk.entries[name] = entry;
+    if (pending === undefined) delete onDisk.pending[name]; else onDisk.pending[name] = pending;
+    writeJsonAtomic(manifestPath, onDisk);
+  };
+  const manifest = readManifest();
+  if (!manifest) return;
   const newSkills = join(pluginRoot, 'skills');
-  for (const name of Object.keys(entries)) {
+  for (const name of Object.keys(manifest.entries)) {
     if (!isSkillEntryName(name)) continue;
     const entryPath = join(skillsDir, name);
     const source = join(newSkills, name);
     if (!existsSync(source)) continue;
-    const isDirectory = name !== 'worker-request.mjs';
-    const target = IS_WINDOWS && !isDirectory ? contentIdentity(source) : resolve(source);
-    const current = currentIdentity(entryPath);
-    if (current === target) {
-      if (entries[name] !== target || pending[name] !== undefined) {
-        entries[name] = target;
-        delete pending[name];
-        writeJsonAtomic(manifestPath, manifest);
-      }
-      continue;
-    }
-    if (current === null || (current !== entries[name] && current !== pending[name])) continue;
-    entries[name] = target;
-    pending[name] = current;
-    writeJsonAtomic(manifestPath, manifest);
     try {
-      unlinkSync(entryPath);
-      if (IS_WINDOWS) {
-        if (isDirectory) symlinkSync(source, entryPath, 'junction');
-        else copyFileSync(source, entryPath);
-      } else {
-        symlinkSync(source, entryPath, isDirectory ? 'dir' : 'file');
+      const recorded = readManifest();
+      if (!recorded || recorded.entries[name] === undefined) continue;
+      const isDirectory = name !== 'worker-request.mjs';
+      const target = IS_WINDOWS && !isDirectory ? contentIdentity(source) : resolve(source);
+      const current = currentIdentity(entryPath);
+      if (current === target) {
+        if (recorded.entries[name] !== target || recorded.pending[name] !== undefined) commit(name, target, undefined);
+        continue;
       }
-      delete pending[name];
-      writeJsonAtomic(manifestPath, manifest);
+      if (current === null || (current !== recorded.entries[name] && current !== recorded.pending[name])) continue;
+      commit(name, target, current);
+      if (IS_WINDOWS && !isDirectory) {
+        // Stage the copy beside it, then swap it in, so an interruption never leaves a
+        // half-written helper at the published path.
+        const staged = `${entryPath}.memindex-${randomBytes(8).toString('hex')}.tmp`;
+        copyFileSync(source, staged);
+        try { renameSync(staged, entryPath); } catch (err) { try { unlinkSync(staged); } catch {} throw err; }
+      } else {
+        unlinkSync(entryPath);
+        symlinkSync(source, entryPath, IS_WINDOWS ? 'junction' : (isDirectory ? 'dir' : 'file'));
+      }
+      commit(name, target, undefined);
     } catch (err) {
       const reason = err && err.message ? err.message : String(err);
       console.error(`${VERSION_CHECK_LOG_PREFIX} could not relink ${entryPath} (${reason}); run npx memindex install`);

@@ -336,11 +336,21 @@ function registerAntigravityMcp(): void {
 
 const PLACEHOLDER_BLOCK = /\n?<(memindex|agent-mem)-context>[\s\S]*?<\/\1-context>\n?/g;
 
+// The exact block older installs wrote: the heading and the one placeholder line,
+// nothing else. A block the owner has added to is left whole.
+function isGeneratedPlaceholder(block: string): boolean {
+  const inner = block.trim().replace(/^<(memindex|agent-mem)-context>/, '').replace(/<\/(memindex|agent-mem)-context>$/, '');
+  const lines = inner.split('\n').map(line => line.trim()).filter(line => line !== '');
+  return lines.length === 2
+    && lines[0] === '# Memory Context from Past Sessions'
+    && lines[1].includes(CONTEXT_PLACEHOLDER_MARKER);
+}
+
 // Remove only placeholder blocks; keep anything the owner wrote around them.
 function stripPlaceholderBlocks(filePath: string, deleteWhenEmpty: boolean): boolean {
   if (!existsSync(filePath)) return false;
   const content = readFileSync(filePath, 'utf-8');
-  const remaining = content.replace(PLACEHOLDER_BLOCK, block => block.includes(CONTEXT_PLACEHOLDER_MARKER) ? '\n' : block);
+  const remaining = content.replace(PLACEHOLDER_BLOCK, block => isGeneratedPlaceholder(block) ? '\n' : block);
   if (remaining === content) return false;
   if (deleteWhenEmpty && remaining.trim() === '') unlinkSync(filePath);
   else writeFileAtomic(filePath, remaining.replace(/^\n+/, ''));
@@ -397,6 +407,27 @@ function readSkillLinksManifest(): SkillLinksManifest | null {
   } catch {
     return null;
   }
+}
+
+// Re-read the manifest and apply only this run's changes to the named entries.
+// Returns false (and writes nothing) when the file on disk cannot be read.
+function commitSkillLinks(
+  names: string[],
+  apply: (onDisk: SkillLinksManifest, name: string) => void,
+): boolean {
+  const onDisk = readSkillLinksManifest();
+  if (!onDisk) return false;
+  for (const name of names) apply(onDisk, name);
+  writeSkillLinksManifest(onDisk);
+  return true;
+}
+
+function setSkillLink(name: string, entry: string | undefined, pending: string | undefined): void {
+  const ok = commitSkillLinks([name], (onDisk) => {
+    if (entry === undefined) delete onDisk.entries[name]; else onDisk.entries[name] = entry;
+    if (pending === undefined) delete onDisk.pending[name]; else onDisk.pending[name] = pending;
+  });
+  if (!ok) throw new Error(`${SKILL_LINKS_MANIFEST} became unreadable during the change`);
 }
 
 function writeSkillLinksManifest(manifest: SkillLinksManifest): void {
@@ -469,25 +500,18 @@ function linkMemIndexSkills(): void {
     const current = currentIdentity(entryPath);
     if (current !== null && current !== target && !isRecorded(manifest, name, current)) {
       if (manifest.entries[name] !== undefined || manifest.pending[name] !== undefined) {
-        delete manifest.entries[name];
-        delete manifest.pending[name];
-        writeSkillLinksManifest(manifest);
+        setSkillLink(name, undefined, undefined);
       }
       console.log(`  Left ${entryPath} alone: MemIndex did not create it.`);
       continue;
     }
     if (current !== target) {
       // Record the new entry (and the one it replaces) before touching the folder.
-      manifest.entries[name] = target;
-      if (current !== null) manifest.pending[name] = current;
-      writeSkillLinksManifest(manifest);
+      setSkillLink(name, target, current ?? undefined);
       if (current !== null) unlinkSync(entryPath);
       placeEntry(source, entryPath, isDirectory);
-      delete manifest.pending[name];
-    } else {
-      manifest.entries[name] = target;
     }
-    writeSkillLinksManifest(manifest);
+    setSkillLink(name, target, undefined);
     if (isDirectory) linked += 1;
   }
   console.log(`  Linked ${linked} MemIndex skill(s) into ${AGENTS_SKILLS_DIR} (they appear under /)`);
@@ -499,14 +523,18 @@ function unlinkMemIndexSkills(): number | null {
   const manifest = readSkillLinksManifest();
   if (!manifest) return null;
   let removed = 0;
-  for (const name of new Set([...Object.keys(manifest.entries), ...Object.keys(manifest.pending)])) {
+  const names = [...new Set([...Object.keys(manifest.entries), ...Object.keys(manifest.pending)])];
+  for (const name of names) {
     const entryPath = path.join(AGENTS_SKILLS_DIR, name);
     const current = currentIdentity(entryPath);
     if (current === null || !isRecorded(manifest, name, current)) continue;
     unlinkSync(entryPath);
     if (name !== SKILL_HELPER) removed += 1;
   }
-  writeSkillLinksManifest({ entries: {}, pending: {} });
+  // Forget only what this run looked at; an entry another writer added meanwhile stays.
+  if (!commitSkillLinks(names, (onDisk, name) => { delete onDisk.entries[name]; delete onDisk.pending[name]; })) {
+    return null;
+  }
   return removed;
 }
 
