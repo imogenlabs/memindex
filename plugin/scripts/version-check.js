@@ -5,7 +5,7 @@ import { chmodSync, copyFileSync, existsSync, lstatSync, readdirSync, readFileSy
 import { createHash } from 'crypto';
 import { createRequire } from 'module';
 import { homedir } from 'os';
-import { join, dirname, relative, isAbsolute, resolve } from 'path';
+import { join, dirname, relative, isAbsolute, resolve, basename } from 'path';
 import { fileURLToPath } from 'url';
 
 const IS_WINDOWS = process.platform === 'win32';
@@ -441,7 +441,8 @@ function repointAntigravityHooks(pluginRoot) {
   if (!existsSync(join(pluginRoot, 'scripts', 'hook-runner.cjs'))) return;
   const runner = spaceFreePath(join(pluginRoot, 'scripts', 'hook-runner.cjs').replace(/\\/g, '/'));
   if (!runner) {
-    console.error(`${VERSION_CHECK_LOG_PREFIX} Antigravity hooks not updated: the plugin path has spaces; run npx memindex install`);
+    // Visible, so nobody clears the old plugin folder believing Antigravity has moved.
+    emitUpgradeHint('memindex: Antigravity hooks still use the previous plugin version (the new path has spaces) - run: npx memindex@latest install');
     return;
   }
   let changed = false;
@@ -493,38 +494,57 @@ function currentIdentity(entryPath) {
   }
 }
 
-// Only entries the installer recorded, and still exactly as it placed them, are
-// MemIndex's to replace; an owner's replacement is left alone.
+function isSkillEntryName(name) {
+  return typeof name === 'string' && name.length > 0 && name !== '.' && name !== '..' && !/[\\/]/.test(name) && basename(name) === name;
+}
+
+// Only entries the installer recorded, and still exactly as recorded, are MemIndex's
+// to replace; an owner's replacement is left alone. Each replacement is recorded
+// (new identity in entries, old one in pending) before the link changes, so a failure
+// part-way is still recognised as MemIndex's by the next refresh, install or uninstall.
 function repointAntigravitySkills(pluginRoot) {
   const skillsDir = join(homedir(), '.agents', 'skills');
   const manifestPath = join(skillsDir, '.memindex-links.json');
   const manifest = readJsonOrNull(manifestPath);
   if (!manifest || !manifest.entries || typeof manifest.entries !== 'object') return;
-  const entries = manifest.entries;
+  if (!manifest.pending || typeof manifest.pending !== 'object') manifest.pending = {};
+  const { entries, pending } = manifest;
   const newSkills = join(pluginRoot, 'skills');
-  let changed = false;
-  for (const [name, identity] of Object.entries(entries)) {
+  for (const name of Object.keys(entries)) {
+    if (!isSkillEntryName(name)) continue;
     const entryPath = join(skillsDir, name);
     const source = join(newSkills, name);
-    if (!existsSync(source) || currentIdentity(entryPath) !== identity) continue;
+    if (!existsSync(source)) continue;
     const isDirectory = name !== 'worker-request.mjs';
-    if (!IS_WINDOWS && identity === resolve(source)) continue;
+    const target = IS_WINDOWS && !isDirectory ? contentIdentity(source) : resolve(source);
+    const current = currentIdentity(entryPath);
+    if (current === target) {
+      if (entries[name] !== target || pending[name] !== undefined) {
+        entries[name] = target;
+        delete pending[name];
+        writeJsonAtomic(manifestPath, manifest);
+      }
+      continue;
+    }
+    if (current === null || (current !== entries[name] && current !== pending[name])) continue;
+    entries[name] = target;
+    pending[name] = current;
+    writeJsonAtomic(manifestPath, manifest);
     try {
       unlinkSync(entryPath);
       if (IS_WINDOWS) {
-        if (isDirectory) { symlinkSync(source, entryPath, 'junction'); entries[name] = resolve(source); }
-        else { copyFileSync(source, entryPath); entries[name] = contentIdentity(entryPath); }
+        if (isDirectory) symlinkSync(source, entryPath, 'junction');
+        else copyFileSync(source, entryPath);
       } else {
         symlinkSync(source, entryPath, isDirectory ? 'dir' : 'file');
-        entries[name] = resolve(source);
       }
-      changed = true;
+      delete pending[name];
+      writeJsonAtomic(manifestPath, manifest);
     } catch (err) {
       const reason = err && err.message ? err.message : String(err);
       console.error(`${VERSION_CHECK_LOG_PREFIX} could not relink ${entryPath} (${reason}); run npx memindex install`);
     }
   }
-  if (changed) writeJsonAtomic(manifestPath, manifest);
 }
 
 function repointAntigravity(pluginRoot) {

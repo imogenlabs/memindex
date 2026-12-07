@@ -364,36 +364,51 @@ function pluginSkillsDir(): string | null {
 
 // The manifest records what MemIndex placed: the link target, or for a copied file a
 // sha256 of its content. An entry is removed or replaced only while it still matches
-// that record, so an owner's replacement is never touched.
+// that record, so an owner's replacement is never touched. While an entry is being
+// replaced, `pending` keeps its previous identity, so an interrupted replacement is
+// still recognised as MemIndex's by the next install, refresh or uninstall.
+// version-check.js reads and writes the same file.
 type SkillLinkRecords = Record<string, string>;
+interface SkillLinksManifest { entries: SkillLinkRecords; pending: SkillLinkRecords }
 
-function readSkillLinksManifest(): SkillLinkRecords {
+// A manifest key must be one plain entry name inside the skills folder.
+function isSkillEntryName(name: string): boolean {
+  return name.length > 0 && name !== '.' && name !== '..' && !/[\\/]/.test(name) && path.basename(name) === name;
+}
+
+function pickRecords(value: unknown): SkillLinkRecords {
+  const records: SkillLinkRecords = {};
+  if (value && typeof value === 'object') {
+    for (const [name, identity] of Object.entries(value as Record<string, unknown>)) {
+      if (typeof identity === 'string' && isSkillEntryName(name)) records[name] = identity;
+    }
+  }
+  return records;
+}
+
+// null when a manifest exists but cannot be read: callers must then leave it and
+// every entry alone rather than treat the install as empty.
+function readSkillLinksManifest(): SkillLinksManifest | null {
+  if (!existsSync(SKILL_LINKS_MANIFEST)) return { entries: {}, pending: {} };
   try {
     const manifest = JSON.parse(readFileSync(SKILL_LINKS_MANIFEST, 'utf-8'));
-    const records: SkillLinkRecords = {};
-    if (manifest?.entries && typeof manifest.entries === 'object') {
-      for (const [name, identity] of Object.entries(manifest.entries)) {
-        if (typeof identity === 'string') records[name] = identity;
-      }
-    }
-    return records;
+    if (!manifest || typeof manifest !== 'object' || typeof manifest.entries !== 'object') return null;
+    return { entries: pickRecords(manifest.entries), pending: pickRecords(manifest.pending) };
   } catch {
-    return {};
+    return null;
   }
 }
 
-function writeSkillLinksManifest(records: SkillLinkRecords): void {
-  const names = Object.keys(records).sort();
-  if (names.length === 0) {
+function writeSkillLinksManifest(manifest: SkillLinksManifest): void {
+  const sorted = (records: SkillLinkRecords) =>
+    Object.fromEntries(Object.keys(records).sort().map(name => [name, records[name]]));
+  if (Object.keys(manifest.entries).length === 0 && Object.keys(manifest.pending).length === 0) {
     if (existsSync(SKILL_LINKS_MANIFEST)) unlinkSync(SKILL_LINKS_MANIFEST);
     return;
   }
-  const entries = Object.fromEntries(names.map(name => [name, records[name]]));
-  writeFileAtomic(SKILL_LINKS_MANIFEST, JSON.stringify({ entries }, null, 2) + '\n');
-}
-
-function entryExists(entryPath: string): boolean {
-  try { lstatSync(entryPath); return true; } catch { return false; }
+  const body: Record<string, SkillLinkRecords> = { entries: sorted(manifest.entries) };
+  if (Object.keys(manifest.pending).length > 0) body.pending = sorted(manifest.pending);
+  writeFileAtomic(SKILL_LINKS_MANIFEST, JSON.stringify(body, null, 2) + '\n');
 }
 
 function contentIdentity(filePath: string): string {
@@ -412,19 +427,23 @@ function currentIdentity(entryPath: string): string | null {
   }
 }
 
+function isRecorded(manifest: SkillLinksManifest, name: string, identity: string): boolean {
+  return manifest.entries[name] === identity || manifest.pending[name] === identity;
+}
+
 // Windows needs admin rights or Developer Mode for a symlink; a junction (folders)
 // or a staged copy (the one helper file) needs neither.
-function placeEntry(source: string, entryPath: string, isDirectory: boolean): string {
+function expectedIdentity(source: string, isDirectory: boolean): string {
+  return process.platform === 'win32' && !isDirectory ? contentIdentity(source) : path.resolve(source);
+}
+
+function placeEntry(source: string, entryPath: string, isDirectory: boolean): void {
   if (process.platform === 'win32') {
-    if (isDirectory) {
-      symlinkSync(source, entryPath, 'junction');
-      return path.resolve(source);
-    }
-    writeFileAtomic(entryPath, readFileSync(source, 'utf-8'));
-    return contentIdentity(entryPath);
+    if (isDirectory) symlinkSync(source, entryPath, 'junction');
+    else writeFileAtomic(entryPath, readFileSync(source, 'utf-8'));
+    return;
   }
   symlinkSync(source, entryPath, isDirectory ? 'dir' : 'file');
-  return path.resolve(source);
 }
 
 function linkMemIndexSkills(): void {
@@ -434,52 +453,72 @@ function linkMemIndexSkills(): void {
     return;
   }
   mkdirSync(AGENTS_SKILLS_DIR, { recursive: true });
-  const records = readSkillLinksManifest();
+  const manifest = readSkillLinksManifest();
+  if (!manifest) {
+    console.log(`  Skill links not changed: ${SKILL_LINKS_MANIFEST} cannot be read. Fix or remove it, then run install again.`);
+    return;
+  }
   let linked = 0;
   const names = readdirSync(skillsDir)
     .filter(name => existsSync(path.join(skillsDir, name, 'SKILL.md')) || name === SKILL_HELPER);
   for (const name of names) {
     const source = path.join(skillsDir, name);
     const entryPath = path.join(AGENTS_SKILLS_DIR, name);
+    const isDirectory = name !== SKILL_HELPER;
+    const target = expectedIdentity(source, isDirectory);
     const current = currentIdentity(entryPath);
-    if (current !== null) {
-      const ours = records[name] !== undefined && records[name] === current;
-      if (!ours && current !== path.resolve(source)) {
-        if (records[name] !== undefined) {
-          delete records[name];
-          writeSkillLinksManifest(records);
-        }
-        console.log(`  Left ${entryPath} alone: MemIndex did not create it.`);
-        continue;
+    if (current !== null && current !== target && !isRecorded(manifest, name, current)) {
+      if (manifest.entries[name] !== undefined || manifest.pending[name] !== undefined) {
+        delete manifest.entries[name];
+        delete manifest.pending[name];
+        writeSkillLinksManifest(manifest);
       }
-      unlinkSync(entryPath);
+      console.log(`  Left ${entryPath} alone: MemIndex did not create it.`);
+      continue;
     }
-    // Record before placing, so an interrupted install is still undone by uninstall.
-    records[name] = path.resolve(source);
-    writeSkillLinksManifest(records);
-    records[name] = placeEntry(source, entryPath, name !== SKILL_HELPER);
-    writeSkillLinksManifest(records);
-    if (name !== SKILL_HELPER) linked += 1;
+    if (current !== target) {
+      // Record the new entry (and the one it replaces) before touching the folder.
+      manifest.entries[name] = target;
+      if (current !== null) manifest.pending[name] = current;
+      writeSkillLinksManifest(manifest);
+      if (current !== null) unlinkSync(entryPath);
+      placeEntry(source, entryPath, isDirectory);
+      delete manifest.pending[name];
+    } else {
+      manifest.entries[name] = target;
+    }
+    writeSkillLinksManifest(manifest);
+    if (isDirectory) linked += 1;
   }
   console.log(`  Linked ${linked} MemIndex skill(s) into ${AGENTS_SKILLS_DIR} (they appear under /)`);
 }
 
-function unlinkMemIndexSkills(): number {
-  const records = readSkillLinksManifest();
+// Returns the number of skill links removed, or null when the manifest cannot be read
+// (then nothing is removed and the manifest is kept for the owner to fix).
+function unlinkMemIndexSkills(): number | null {
+  const manifest = readSkillLinksManifest();
+  if (!manifest) return null;
   let removed = 0;
-  for (const [name, identity] of Object.entries(records)) {
+  for (const name of new Set([...Object.keys(manifest.entries), ...Object.keys(manifest.pending)])) {
     const entryPath = path.join(AGENTS_SKILLS_DIR, name);
-    if (currentIdentity(entryPath) !== identity) continue;
+    const current = currentIdentity(entryPath);
+    if (current === null || !isRecorded(manifest, name, current)) continue;
     unlinkSync(entryPath);
     if (name !== SKILL_HELPER) removed += 1;
   }
-  writeSkillLinksManifest({});
+  writeSkillLinksManifest({ entries: {}, pending: {} });
   return removed;
 }
 
 function countMemIndexSkillLinks(): number {
-  return Object.entries(readSkillLinksManifest())
-    .filter(([name, identity]) => name !== SKILL_HELPER && currentIdentity(path.join(AGENTS_SKILLS_DIR, name)) === identity)
+  const manifest = readSkillLinksManifest();
+  if (!manifest) return 0;
+  return Object.keys(manifest.entries)
+    .filter(name => {
+      if (name === SKILL_HELPER) return false;
+      const current = currentIdentity(path.join(AGENTS_SKILLS_DIR, name));
+      return current !== null && isRecorded(manifest, name, current);
+    })
     .length;
 }
 
@@ -605,6 +644,10 @@ export function uninstallAntigravityCliHooks(): number {
     }
 
     const unlinked = unlinkMemIndexSkills();
+    if (unlinked === null) {
+      console.error(`  MemIndex skill links not removed: ${SKILL_LINKS_MANIFEST} cannot be read. Fix it, then run uninstall again.`);
+      return 1;
+    }
     if (unlinked > 0) {
       console.log(`  Removed ${unlinked} MemIndex skill link(s) from ${AGENTS_SKILLS_DIR}`);
     }

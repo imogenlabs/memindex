@@ -113,6 +113,34 @@ describe('plugin update keeps Antigravity pointed at the new version', () => {
     }
   });
 
+  it.skipIf(process.platform === 'win32')('finishes a relink that an earlier refresh left half done', () => {
+    const base = mkdtempSync(join(tmpdir(), 'vc-agy-'));
+    try {
+      const home = join(base, 'home');
+      const oldRoot = pluginVersion(base, '1.7.4');
+      const newRoot = pluginVersion(base, '1.8.1');
+      const skills = join(home, '.agents', 'skills');
+      mkdirSync(skills, { recursive: true });
+      // The manifest already names the new target, but the link still points at the old one.
+      symlinkSync(join(oldRoot, 'skills', 'mem-search'), join(skills, 'mem-search'), 'dir');
+      writeFileSync(join(skills, '.memindex-links.json'), JSON.stringify({
+        entries: { 'mem-search': join(newRoot, 'skills', 'mem-search') },
+        pending: { 'mem-search': join(oldRoot, 'skills', 'mem-search') },
+      }));
+      const result = spawnSync('node', [VERSION_CHECK_SCRIPT], {
+        encoding: 'utf-8',
+        env: { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_PLUGIN_ROOT: newRoot },
+      });
+      expect(result.status).toBe(0);
+      expect(readlinkSync(join(skills, 'mem-search'))).toBe(join(newRoot, 'skills', 'mem-search'));
+      const manifest = JSON.parse(readFileSync(join(skills, '.memindex-links.json'), 'utf-8'));
+      expect(manifest.entries['mem-search']).toBe(join(newRoot, 'skills', 'mem-search'));
+      expect(manifest.pending['mem-search']).toBeUndefined();
+    } finally {
+      removeTree(base, tmpdir());
+    }
+  });
+
   it('changes nothing when Antigravity has no MemIndex hooks', () => {
     const base = mkdtempSync(join(tmpdir(), 'vc-agy-'));
     try {

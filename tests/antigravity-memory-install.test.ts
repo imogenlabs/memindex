@@ -107,4 +107,36 @@ describe('Antigravity install: no placeholder, MemIndex commands under /', () =>
       removeTree(root, tmpdir());
     }
   });
+
+  it.skipIf(process.platform === 'win32')('keeps every link and the manifest when the manifest cannot be read', () => {
+    const { root, home, plugin } = fakeHome();
+    try {
+      expect(run(home, plugin, 'installAntigravityCliHooks').status).toBe(0);
+      const manifest = join(home, '.agents', 'skills', '.memindex-links.json');
+      writeFileSync(manifest, '{ not json');
+      const uninstall = run(home, plugin, 'uninstallAntigravityCliHooks');
+      expect(uninstall.status).toBe(1);
+      expect(readFileSync(manifest, 'utf-8')).toBe('{ not json');
+      expect(readlinkSync(join(home, '.agents', 'skills', 'mem-search'))).toBe(join(plugin, 'skills', 'mem-search'));
+    } finally {
+      removeTree(root, tmpdir());
+    }
+  });
+
+  it.skipIf(process.platform === 'win32')('never follows a manifest name out of the skills folder', () => {
+    const { root, home, plugin } = fakeHome();
+    try {
+      expect(run(home, plugin, 'installAntigravityCliHooks').status).toBe(0);
+      const outside = join(home, 'outside-link');
+      symlinkSync(join(plugin, 'skills', 'pin'), outside, 'dir');
+      const manifest = join(home, '.agents', 'skills', '.memindex-links.json');
+      const records = JSON.parse(readFileSync(manifest, 'utf-8'));
+      records.entries['../../outside-link'] = join(plugin, 'skills', 'pin');
+      writeFileSync(manifest, JSON.stringify(records));
+      expect(run(home, plugin, 'uninstallAntigravityCliHooks').status).toBe(0);
+      expect(readlinkSync(outside)).toBe(join(plugin, 'skills', 'pin'));
+    } finally {
+      removeTree(root, tmpdir());
+    }
+  });
 });
