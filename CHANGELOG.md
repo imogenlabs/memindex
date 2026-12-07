@@ -2,6 +2,62 @@
 
 ## [Unreleased]
 
+## [1.8.2] — Antigravity commands and safer installs
+
+### Added
+
+- Preview which sessions belong in another project with `memindex projects plan-move`. The report shows evidence and note counts for sessions to move, keep, or review, using your own rules. It opens the local database read-only and moves nothing.
+
+### Fixed
+
+- Advisor history stops paging cleanly at its limit, and oversized page requests no longer slow down other memory reads.
+
+- Keep recent memory from all your projects available when the local worker cannot return its project list.
+
+- Antigravity no longer reads a stale "No context yet" note beside your memory, lists the MemIndex commands (such as /mem-search) under /, and keeps its memory hooks working after MemIndex updates.
+
+- Creating or updating a server API key now rejects options without values instead of saving an unusable key or changing its access unexpectedly.
+
+- Search by meaning now handles bracketed IPv6 addresses in proxy bypass settings, preventing indexing failures while the embedding model downloads.
+
+- Switching to Codex and saving a memory clears an outdated notice that capture is paused for Claude's allowance.
+
+- The container image now uses Debian trixie so current code parser binaries can install and run.
+
+- Older notes with topics stored as plain text now appear in session context when those topics match your context settings.
+
+- Duplicate-review listings now explain when a requested page size is invalid instead of returning an internal error.
+
+- Memory generation jobs that fail permanently stay marked as failed instead of later appearing completed.
+
+- The installer now selects Grok Bot only when its agent data is present, rather than selecting it for everyone who has Cursor installed.
+
+- Successful Codex installation now keeps the hook trust instructions visible, so you can enable memory recording before starting work.
+
+- The installer's "Worker ready" line now shows the address you configured, matching the viewer link printed below it, instead of always saying localhost.
+
+- Knowledge requests now time out when an answer stalls, including during sign-in setup or a session retry. A timed-out corpus stays protected until pending work finishes, so a late write cannot undo a rebuild or deletion.
+
+- OMP now honors your server connection settings when saving and retrieving memory, including project exclusions, skipped tools, and private text.
+
+- The OpenClaw installer leaves unrelated folders and source checkouts untouched when its configured installation path points at them.
+
+- Regenerated project context now lists the newest days first, matching the order of recent activity.
+
+- New sessions and saved notes in linked Git worktrees use the repository's project, including worktrees kept outside the main checkout. Earlier worktree notes remain readable.
+
+- Memory compression processes are now tracked and stopped during shutdown, without blocking other memory capture.
+
+- Sessions started in a system temporary root or a folder directly inside it now save notes under "unknown-project" unless a project name, configured environment, Git repository or MemIndex marker identifies the project. Deeper folders keep their usual names. Read scope is unchanged.
+
+- Tool-use listings now reject invalid or repeated dates instead of silently showing records from every date, and accept ISO dates alongside timestamps.
+
+- Oversized or damaged transcript records no longer grow memory without a limit. They are skipped with a warning so later records can still be saved.
+
+### Security
+
+- Checks the bundled file-parsing tool before running it during installation or restart, preventing a replaced executable from being trusted.
+
 ## [1.8.1] — Windows keeps saving memory when its port is reserved, and installs use the tested dependencies
 
 ### Fixed
