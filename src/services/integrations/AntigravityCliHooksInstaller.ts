@@ -443,7 +443,6 @@ function commitSkillLinks(
   names: string[],
   apply: (onDisk: SkillLinksManifest, name: string) => void,
 ): boolean {
-  mkdirSync(AGENTS_SKILLS_DIR, { recursive: true });
   return withSkillLinksLock(() => {
     const onDisk = readSkillLinksManifest();
     if (!onDisk) return false;
@@ -562,6 +561,8 @@ function unlinkMemIndexSkills(): number | null {
     unlinkSync(entryPath);
     if (name !== SKILL_HELPER) removed += 1;
   }
+  // Nothing recorded: touch nothing, and never create the skills folder.
+  if (names.length === 0) return removed;
   // Forget only what this run looked at; an entry another writer added meanwhile stays.
   if (!commitSkillLinks(names, (onDisk, name) => { delete onDisk.entries[name]; delete onDisk.pending[name]; })) {
     return null;
