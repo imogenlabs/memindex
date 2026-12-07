@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 for (const p of ['AGENT_MEM_']) for (const k of Object.keys(process.env)) { const n = 'MEMINDEX_' + k.slice(p.length); if (k.startsWith(p) && process.env[n] === undefined) process.env[n] = process.env[k]; }
 import { spawnSync } from 'child_process';
-import { chmodSync, copyFileSync, existsSync, lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'fs';
+import { chmodSync, copyFileSync, existsSync, lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, statSync, symlinkSync, unlinkSync, writeFileSync, mkdirSync, rmdirSync } from 'fs';
 import { createHash, randomBytes } from 'crypto';
 import { createRequire } from 'module';
 import { homedir } from 'os';
@@ -518,13 +518,29 @@ function repointAntigravitySkills(pluginRoot) {
   };
   // Re-read before every write and change only this name, so an installer running at
   // the same time never loses its own entries to this run's older snapshot.
-  const commit = (name, entry, pending) => {
+  // Same lock folder as the installer, so their read-change-write steps never overlap.
+  const lockPath = `${manifestPath}.lock`;
+  const withLock = (work) => {
+    const deadline = Date.now() + 5000;
+    for (;;) {
+      try { mkdirSync(lockPath); break; } catch (err) {
+        if (!err || err.code !== 'EEXIST') throw err;
+        try {
+          if (Date.now() - statSync(lockPath).mtimeMs > 30000) { rmdirSync(lockPath); continue; }
+        } catch { continue; }
+        if (Date.now() > deadline) throw new Error('skill link manifest is locked by another MemIndex run');
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+      }
+    }
+    try { return work(); } finally { try { rmdirSync(lockPath); } catch {} }
+  };
+  const commit = (name, entry, pending) => withLock(() => {
     const onDisk = readManifest();
     if (!onDisk) throw new Error('skill link manifest became unreadable');
     if (entry === undefined) delete onDisk.entries[name]; else onDisk.entries[name] = entry;
     if (pending === undefined) delete onDisk.pending[name]; else onDisk.pending[name] = pending;
     writeJsonAtomic(manifestPath, onDisk);
-  };
+  });
   const manifest = readManifest();
   if (!manifest) return;
   const newSkills = join(pluginRoot, 'skills');

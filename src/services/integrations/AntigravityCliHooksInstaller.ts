@@ -1,7 +1,7 @@
 
 import path from 'path';
 import { homedir, tmpdir } from 'os';
-import { existsSync, readFileSync, mkdirSync, mkdtempSync, lstatSync, readlinkSync, symlinkSync, unlinkSync, readdirSync } from 'fs';
+import { existsSync, readFileSync, mkdirSync, mkdtempSync, lstatSync, readlinkSync, symlinkSync, unlinkSync, readdirSync, statSync, rmdirSync } from 'fs';
 import { parseJsonWithBom, writeFileAtomic } from '../../shared/atomic-json.js';
 import { execSync, execFileSync } from 'child_process';
 import { createHash } from 'crypto';
@@ -75,6 +75,7 @@ const AGENTS_SKILLS_DIR = path.join(homedir(), '.agents', 'skills');
 // Older installs wrote this placeholder; nothing ever replaced it, so the model read
 // "no context" beside the real context the SessionStart hook injects.
 const CONTEXT_PLACEHOLDER_MARKER = 'No context yet. Complete your first session';
+const GENERATED_PLACEHOLDER_LINE = '*No context yet. Complete your first session and context will appear here.*';
 // Names of the entries MemIndex put in ~/.agents/skills, so install, uninstall and a
 // plugin update touch only those and never an owner's own entry of the same name.
 // version-check.js reads the same file.
@@ -343,7 +344,7 @@ function isGeneratedPlaceholder(block: string): boolean {
   const lines = inner.split('\n').map(line => line.trim()).filter(line => line !== '');
   return lines.length === 2
     && lines[0] === '# Memory Context from Past Sessions'
-    && lines[1].includes(CONTEXT_PLACEHOLDER_MARKER);
+    && lines[1] === GENERATED_PLACEHOLDER_LINE;
 }
 
 // Remove only placeholder blocks; keep anything the owner wrote around them.
@@ -411,15 +412,45 @@ function readSkillLinksManifest(): SkillLinksManifest | null {
 
 // Re-read the manifest and apply only this run's changes to the named entries.
 // Returns false (and writes nothing) when the file on disk cannot be read.
+// The installer and version-check.js both update the manifest; a lock folder beside it
+// makes each read-change-write happen one at a time. A lock older than 30 seconds is
+// left over from a crashed run and is cleared.
+const SKILL_LINKS_LOCK = `${SKILL_LINKS_MANIFEST}.lock`;
+
+function withSkillLinksLock<T>(work: () => T): T {
+  const deadline = Date.now() + 5000;
+  for (;;) {
+    try {
+      mkdirSync(SKILL_LINKS_LOCK);
+      break;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      try {
+        if (Date.now() - statSync(SKILL_LINKS_LOCK).mtimeMs > 30_000) { rmdirSync(SKILL_LINKS_LOCK); continue; }
+      } catch { continue; }
+      if (Date.now() > deadline) throw new Error(`${SKILL_LINKS_LOCK} is held by another MemIndex run`);
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+    }
+  }
+  try {
+    return work();
+  } finally {
+    try { rmdirSync(SKILL_LINKS_LOCK); } catch {}
+  }
+}
+
 function commitSkillLinks(
   names: string[],
   apply: (onDisk: SkillLinksManifest, name: string) => void,
 ): boolean {
-  const onDisk = readSkillLinksManifest();
-  if (!onDisk) return false;
-  for (const name of names) apply(onDisk, name);
-  writeSkillLinksManifest(onDisk);
-  return true;
+  mkdirSync(AGENTS_SKILLS_DIR, { recursive: true });
+  return withSkillLinksLock(() => {
+    const onDisk = readSkillLinksManifest();
+    if (!onDisk) return false;
+    for (const name of names) apply(onDisk, name);
+    writeSkillLinksManifest(onDisk);
+    return true;
+  });
 }
 
 function setSkillLink(name: string, entry: string | undefined, pending: string | undefined): void {

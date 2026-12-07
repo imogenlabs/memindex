@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from 'bun:test';
-import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync, lstatSync, readlinkSync, symlinkSync, unlinkSync } from 'fs';
+import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync, lstatSync, readlinkSync, symlinkSync, unlinkSync, utimesSync } from 'fs';
 import { spawnSync } from 'child_process';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -115,6 +115,33 @@ describe('Antigravity install: no placeholder, MemIndex commands under /', () =>
       writeFileSync(join(home, '.gemini', 'GEMINI.md'), `# My rules\n\n${edited}`);
       expect(run(home, plugin, 'installAntigravityCliHooks').status).toBe(0);
       expect(readFileSync(join(home, '.gemini', 'GEMINI.md'), 'utf-8')).toContain('Always run the tests first.');
+    } finally {
+      removeTree(root, tmpdir());
+    }
+  });
+
+  it.skipIf(process.platform === 'win32')('keeps a placeholder whose line the owner has extended', () => {
+    const { root, home, plugin } = fakeHome();
+    try {
+      const edited = PLACEHOLDER.replace('will appear here.*', 'will appear here.* Also: use tabs.');
+      writeFileSync(join(home, '.gemini', 'GEMINI.md'), `# My rules\n\n${edited}`);
+      expect(run(home, plugin, 'installAntigravityCliHooks').status).toBe(0);
+      expect(readFileSync(join(home, '.gemini', 'GEMINI.md'), 'utf-8')).toContain('Also: use tabs.');
+    } finally {
+      removeTree(root, tmpdir());
+    }
+  });
+
+  it.skipIf(process.platform === 'win32')('clears a lock left by a crashed run and still links', () => {
+    const { root, home, plugin } = fakeHome();
+    try {
+      const lock = join(home, '.agents', 'skills', '.memindex-links.json.lock');
+      mkdirSync(lock);
+      const old = new Date(Date.now() - 120_000);
+      utimesSync(lock, old, old);
+      expect(run(home, plugin, 'installAntigravityCliHooks').status).toBe(0);
+      expect(existsSync(lock)).toBe(false);
+      expect(readlinkSync(join(home, '.agents', 'skills', 'mem-search'))).toBe(join(plugin, 'skills', 'mem-search'));
     } finally {
       removeTree(root, tmpdir());
     }
