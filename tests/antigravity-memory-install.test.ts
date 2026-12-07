@@ -1,0 +1,87 @@
+import { describe, it, expect, afterEach } from 'bun:test';
+import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync, lstatSync, readlinkSync } from 'fs';
+import { spawnSync } from 'child_process';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import { antigravityCliAdapter } from '../src/cli/adapters/antigravity-cli.js';
+import { setActiveHookType } from '../src/shared/worker-utils.js';
+import { removeTree } from '../src/shared/safe-remove.js';
+
+describe('Antigravity session-start memory uses the step agy delivers', () => {
+  afterEach(() => setActiveHookType(''));
+
+  // Measured on agy 1.5.25: a SessionStart output holding a systemMessage step
+  // (with or without metadata.user_markdown) is dropped whole, memory included,
+  // in both -p and interactive mode; an ephemeralMessage step reaches the model.
+  it('sends SessionStart context as an ephemeralMessage step', () => {
+    setActiveHookType('context');
+    const out = antigravityCliAdapter.formatOutput({
+      hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: 'past context' },
+    });
+    expect(out).toEqual({ injectSteps: [{ ephemeralMessage: 'past context' }] });
+    expect(JSON.stringify(out)).not.toContain('systemMessage');
+  });
+
+  it('shows nothing when a session starts with no memory', () => {
+    setActiveHookType('context');
+    expect(antigravityCliAdapter.formatOutput({ continue: true, suppressOutput: true })).toEqual({});
+  });
+});
+
+describe('Antigravity install: no placeholder, MemIndex commands under /', () => {
+  const PLACEHOLDER = '<memindex-context>\n# Memory Context from Past Sessions\n\n*No context yet. Complete your first session and context will appear here.*\n</memindex-context>\n';
+
+  function fakeHome() {
+    const root = mkdtempSync(join(tmpdir(), 'agy-install-'));
+    const home = join(root, 'home');
+    const plugin = join(root, 'plugin', 'memindex', 'plugin');
+    mkdirSync(join(plugin, 'scripts'), { recursive: true });
+    for (const script of ['hook-runner.cjs', 'mcp-server.cjs', 'worker-service.cjs']) {
+      writeFileSync(join(plugin, 'scripts', script), '');
+    }
+    for (const skill of ['mem-search', 'pin']) {
+      mkdirSync(join(plugin, 'skills', skill), { recursive: true });
+      writeFileSync(join(plugin, 'skills', skill, 'SKILL.md'), `---\nname: ${skill}\ndescription: test\n---\n`);
+    }
+    mkdirSync(join(home, '.gemini', 'config'), { recursive: true });
+    mkdirSync(join(home, '.agents', 'rules'), { recursive: true });
+    mkdirSync(join(home, '.agents', 'skills', 'pin'), { recursive: true });
+    writeFileSync(join(home, '.agents', 'skills', 'pin', 'SKILL.md'), 'the owner\'s own skill\n');
+    writeFileSync(join(home, '.gemini', 'GEMINI.md'), `# My rules\n\n${PLACEHOLDER}`);
+    writeFileSync(join(home, '.agents', 'rules', 'memindex-context.md'), PLACEHOLDER);
+    return { root, home, plugin };
+  }
+
+  function run(home: string, plugin: string, fn: 'installAntigravityCliHooks' | 'uninstallAntigravityCliHooks') {
+    const script = `import { ${fn} } from '${join(process.cwd(), 'src/services/integrations/AntigravityCliHooksInstaller.ts')}';\nprocess.exit(await ${fn}());`;
+    return spawnSync(process.execPath, ['-e', script], {
+      env: { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_PLUGIN_ROOT: plugin, PATH: process.env.PATH },
+      encoding: 'utf-8',
+    });
+  }
+
+  it('removes the placeholder, links MemIndex skills, leaves the owner\'s own skill, and uninstall removes only its links', () => {
+    const { root, home, plugin } = fakeHome();
+    try {
+      const install = run(home, plugin, 'installAntigravityCliHooks');
+      expect(install.status).toBe(0);
+
+      const gemini = readFileSync(join(home, '.gemini', 'GEMINI.md'), 'utf-8');
+      expect(gemini).toContain('# My rules');
+      expect(gemini).not.toContain('No context yet');
+      expect(existsSync(join(home, '.agents', 'rules', 'memindex-context.md'))).toBe(false);
+
+      const link = join(home, '.agents', 'skills', 'mem-search');
+      expect(lstatSync(link).isSymbolicLink()).toBe(true);
+      expect(readlinkSync(link)).toBe(join(plugin, 'skills', 'mem-search'));
+      expect(lstatSync(join(home, '.agents', 'skills', 'pin')).isSymbolicLink()).toBe(false);
+
+      const uninstall = run(home, plugin, 'uninstallAntigravityCliHooks');
+      expect(uninstall.status).toBe(0);
+      expect(existsSync(link)).toBe(false);
+      expect(readFileSync(join(home, '.agents', 'skills', 'pin', 'SKILL.md'), 'utf-8')).toBe('the owner\'s own skill\n');
+    } finally {
+      removeTree(root, tmpdir());
+    }
+  });
+});

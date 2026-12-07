@@ -1702,9 +1702,9 @@ npx memindex antigravity-cli install|status|uninstall
 
 **Behavior:**
 
-1. `install`: merge the hook named `memindex` into `~/.gemini/config/hooks.json` for these events: `SessionStart` (inject context; `PreInvocation` does this on agy older than 1.2.7), `PreInvocation` (record the prompt once per turn), `PostToolUse` and `PostInvocation` (record observations), `Stop` (summarize). It does not register `PreToolUse`, and removes it from older installs without touching hooks that are not MemIndex's. Register the search server in `~/.gemini/antigravity/mcp_config.json` and `~/.gemini/config/mcp_config.json`. Add a memory section to `~/.gemini/GEMINI.md`. Write `~/.agents/rules/memindex-context.md`. Keep other entries in these files.
-2. `status`: report the installed events, the `GEMINI.md` section and the MCP registrations.
-3. `uninstall`: remove the hook, the MCP entries and the added sections. Keep everything else.
+1. `install`: merge the hook named `memindex` into `~/.gemini/config/hooks.json` for these events: `SessionStart` (inject context; `PreInvocation` does this on agy older than 1.2.7), `PreInvocation` (record the prompt once per turn), `PostToolUse` and `PostInvocation` (record observations), `Stop` (summarize). It does not register `PreToolUse`, and removes it from older installs without touching hooks that are not MemIndex's. Register the search server in `~/.gemini/antigravity/mcp_config.json` and `~/.gemini/config/mcp_config.json`. Remove the empty "No context yet" placeholder that older installs wrote to `~/.gemini/GEMINI.md` and `~/.agents/rules/memindex-context.md`. Link each MemIndex skill into `~/.agents/skills` so it is listed under `/`, leaving any entry of the same name that is not a MemIndex link alone. Keep other entries in these files.
+2. `status`: report the installed events, how context is injected, the linked skills and the MCP registrations.
+3. `uninstall`: remove the hook, the MCP entries, the added sections and the skill links it made. Keep everything else.
 
 **Output:** Progress and result lines. `install` ends with `Installation complete!` and next steps.
 

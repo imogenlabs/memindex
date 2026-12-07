@@ -1,7 +1,7 @@
 
 import path from 'path';
 import { homedir, tmpdir } from 'os';
-import { existsSync, readFileSync, mkdirSync, mkdtempSync } from 'fs';
+import { existsSync, readFileSync, mkdirSync, mkdtempSync, readdirSync, lstatSync, readlinkSync, symlinkSync, unlinkSync } from 'fs';
 import { parseJsonWithBom, writeFileAtomic } from '../../shared/atomic-json.js';
 import { execSync, execFileSync } from 'child_process';
 import { logger } from '../../utils/logger.js';
@@ -9,11 +9,11 @@ import {
   getHookScriptAbsolutePath as findWorkerServicePath,
   getBunAbsolutePath as findBunPath,
   getMcpServerAbsolutePath,
+  getPluginRootAbsolutePath,
   PLUGIN_NOT_INSTALLED_HINT,
 } from './install-paths.js';
-import { writeMcpJsonConfig, PLACEHOLDER_CONTEXT } from './McpIntegrations.js';
+import { writeMcpJsonConfig } from './McpIntegrations.js';
 import { readJsonSafe } from '../../utils/json-utils.js';
-import { injectContextIntoMarkdownFile } from '../../utils/context-injection.js';
 import { ANTIGRAVITY_HOOK_TIMEOUT_MS } from '../../shared/host-hook-limits.js';
 import { removeTree } from '../../shared/safe-remove.js';
 
@@ -69,6 +69,11 @@ const ANTIGRAVITY_MCP_CONFIG_PATHS = [
 ];
 
 const RULES_CONTEXT_PATH = path.join(homedir(), '.agents', 'rules', 'memindex-context.md');
+// agy reads global skills from here and lists each one under / by its folder name.
+const AGENTS_SKILLS_DIR = path.join(homedir(), '.agents', 'skills');
+// Older installs wrote this placeholder; nothing ever replaced it, so the model read
+// "no context" beside the real context the SessionStart hook injects.
+const CONTEXT_PLACEHOLDER_MARKER = 'No context yet. Complete your first session';
 
 const HOOK_NAME = 'memindex';
 const HOOK_TIMEOUT_SECONDS = ANTIGRAVITY_HOOK_TIMEOUT_MS / 1000;
@@ -300,37 +305,6 @@ export function mergeHooksIntoConfig(
   return config;
 }
 
-function setupGeminiMdContextSection(): void {
-  const contextTag = '<memindex-context>';
-  const contextEndTag = '</memindex-context>';
-  const placeholder = `${contextTag}
-# Memory Context from Past Sessions
-
-*No context yet. Complete your first session and context will appear here.*
-${contextEndTag}`;
-
-  let content = '';
-  if (existsSync(GEMINI_MD_PATH)) {
-    content = readFileSync(GEMINI_MD_PATH, 'utf-8');
-  }
-
-  if (content.includes(contextTag)) {
-    return;
-  }
-
-  if (content.includes('<agent-mem-context>')) {
-    mkdirSync(GEMINI_CONFIG_DIR, { recursive: true });
-    writeFileAtomic(GEMINI_MD_PATH, content.replace(/<(\/?)agent-mem-context>/g, `<$1memindex-context>`));
-    return;
-  }
-
-  const separator = content.length > 0 && !content.endsWith('\n') ? '\n\n' : content.length > 0 ? '\n' : '';
-  const newContent = content + separator + placeholder + '\n';
-
-  mkdirSync(GEMINI_CONFIG_DIR, { recursive: true });
-  writeFileAtomic(GEMINI_MD_PATH, newContent);
-}
-
 function seedEmptyMcpConfigFile(mcpConfigPath: string): void {
   if (existsSync(mcpConfigPath) && readFileSync(mcpConfigPath, 'utf-8').trim() === '') {
     writeFileAtomic(mcpConfigPath, '{}\n');
@@ -353,9 +327,78 @@ function registerAntigravityMcp(): void {
   }
 }
 
-function setupRulesContextFile(): void {
-  injectContextIntoMarkdownFile(RULES_CONTEXT_PATH, PLACEHOLDER_CONTEXT);
-  console.log(`  Context placeholder written to: ${RULES_CONTEXT_PATH}`);
+function removeStalePlaceholderContext(): void {
+  if (existsSync(GEMINI_MD_PATH)) {
+    const content = readFileSync(GEMINI_MD_PATH, 'utf-8');
+    const block = /\n?<(memindex|agent-mem)-context>[\s\S]*?<\/\1-context>\n?/;
+    const match = content.match(block);
+    if (match && match[0].includes(CONTEXT_PLACEHOLDER_MARKER)) {
+      writeFileAtomic(GEMINI_MD_PATH, content.replace(block, ''));
+      console.log(`  Removed the empty context placeholder from ${GEMINI_MD_PATH}`);
+    }
+  }
+  if (existsSync(RULES_CONTEXT_PATH) && readFileSync(RULES_CONTEXT_PATH, 'utf-8').includes(CONTEXT_PLACEHOLDER_MARKER)) {
+    unlinkSync(RULES_CONTEXT_PATH);
+    console.log(`  Removed the empty context placeholder ${RULES_CONTEXT_PATH}`);
+  }
+}
+
+function pluginSkillsDir(): string | null {
+  const root = getPluginRootAbsolutePath();
+  const dir = root ? path.join(root, 'skills') : null;
+  return dir && existsSync(dir) ? dir : null;
+}
+
+// A link we made points at a skill folder inside a MemIndex plugin.
+function isMemIndexSkillLink(linkPath: string): boolean {
+  try {
+    if (!lstatSync(linkPath).isSymbolicLink()) return false;
+    const target = readlinkSync(linkPath);
+    return path.basename(path.dirname(target)) === 'skills'
+      && target.split(path.sep).includes('memindex');
+  } catch {
+    return false;
+  }
+}
+
+function linkMemIndexSkills(): void {
+  const skillsDir = pluginSkillsDir();
+  if (!skillsDir) {
+    console.log('  MemIndex skills folder not found; no / commands added.');
+    return;
+  }
+  mkdirSync(AGENTS_SKILLS_DIR, { recursive: true });
+  let linked = 0;
+  for (const name of readdirSync(skillsDir)) {
+    const source = path.join(skillsDir, name);
+    if (!existsSync(path.join(source, 'SKILL.md'))) continue;
+    const linkPath = path.join(AGENTS_SKILLS_DIR, name);
+    let present = false;
+    try { lstatSync(linkPath); present = true; } catch { present = false; }
+    if (present) {
+      if (!isMemIndexSkillLink(linkPath)) {
+        console.log(`  Left ${linkPath} alone: it is not a MemIndex link.`);
+        continue;
+      }
+      unlinkSync(linkPath);
+    }
+    symlinkSync(source, linkPath, 'dir');
+    linked += 1;
+  }
+  console.log(`  Linked ${linked} MemIndex skill(s) into ${AGENTS_SKILLS_DIR} (they appear under /)`);
+}
+
+function unlinkMemIndexSkills(): number {
+  if (!existsSync(AGENTS_SKILLS_DIR)) return 0;
+  let removed = 0;
+  for (const name of readdirSync(AGENTS_SKILLS_DIR)) {
+    const linkPath = path.join(AGENTS_SKILLS_DIR, name);
+    if (isMemIndexSkillLink(linkPath)) {
+      unlinkSync(linkPath);
+      removed += 1;
+    }
+  }
+  return removed;
 }
 
 export async function installAntigravityCliHooks(): Promise<number> {
@@ -385,7 +428,8 @@ export async function installAntigravityCliHooks(): Promise<number> {
 
     writeAntigravityHooksAndSetupContext(mergedHooks);
     registerAntigravityMcp();
-    setupRulesContextFile();
+    removeStalePlaceholderContext();
+    linkMemIndexSkills();
 
     console.log(`
 Installation complete!
@@ -401,8 +445,8 @@ Next steps:
   3. Memory will be captured automatically during sessions
 
 Context Injection:
-  Context from past sessions is injected via ${GEMINI_MD_PATH}
-  and ${RULES_CONTEXT_PATH}, and automatically included in Antigravity CLI conversations.
+  Each new session starts with memory from past sessions, injected by the SessionStart
+  hook, and shows one MemIndex line on screen. MemIndex commands are listed under /.
 `);
 
     return 0;
@@ -416,9 +460,6 @@ Context Injection:
 function writeAntigravityHooksAndSetupContext(mergedHooks: AntigravityHooksConfig): void {
   writeAntigravityHooksConfig(mergedHooks);
   console.log(`  Merged hooks into ${GEMINI_HOOKS_CONFIG_PATH}`);
-
-  setupGeminiMdContextSection();
-  console.log(`  Setup context injection in ${GEMINI_MD_PATH}`);
 
   const eventNames = describeAntigravityHooks(mergedHooks).installedEvents;
   console.log(`  Registered ${eventNames.length} hook events:`);
@@ -478,6 +519,11 @@ export function uninstallAntigravityCliHooks(): number {
 
     if (removeContextTagBlock(RULES_CONTEXT_PATH)) {
       console.log(`  Removed context section from ${RULES_CONTEXT_PATH}`);
+    }
+
+    const unlinked = unlinkMemIndexSkills();
+    if (unlinked > 0) {
+      console.log(`  Removed ${unlinked} MemIndex skill link(s) from ${AGENTS_SKILLS_DIR}`);
     }
 
     console.log('\nUninstallation complete!\n');
@@ -644,16 +690,13 @@ export function checkAntigravityCliHooksStatus(): number {
     console.log(`Legacy hooks: ${legacyHandlerCount} pre-#4196 event-keyed memindex hook(s) found. Re-run install to migrate them.\n`);
   }
 
-  if (existsSync(GEMINI_MD_PATH)) {
-    const mdContent = readFileSync(GEMINI_MD_PATH, 'utf-8');
-    if (mdContent.includes('<memindex-context>')) {
-      console.log(`Context (GEMINI.md): Active (${GEMINI_MD_PATH})`);
-    } else {
-      console.log('Context (GEMINI.md): exists but missing memindex section');
-    }
-  } else {
-    console.log('Context (GEMINI.md): No GEMINI.md found');
-  }
+  console.log(installedEvents.includes('SessionStart')
+    ? 'Context: injected at session start by the SessionStart hook'
+    : 'Context: injected before each model call (this agy has no SessionStart hook)');
+  const skillLinks = existsSync(AGENTS_SKILLS_DIR)
+    ? readdirSync(AGENTS_SKILLS_DIR).filter(name => isMemIndexSkillLink(path.join(AGENTS_SKILLS_DIR, name))).length
+    : 0;
+  console.log(`Commands: ${skillLinks} MemIndex skill(s) linked in ${AGENTS_SKILLS_DIR}`);
 
   console.log('');
   for (const mcpConfigPath of ANTIGRAVITY_MCP_CONFIG_PATHS) {

@@ -1,0 +1,79 @@
+import { describe, it, expect } from 'bun:test';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, symlinkSync, readlinkSync } from 'fs';
+import { spawnSync } from 'child_process';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import { removeTree } from '../src/shared/safe-remove.js';
+
+const VERSION_CHECK_SCRIPT = join(import.meta.dir, '..', 'plugin', 'scripts', 'version-check.js');
+
+function pluginVersion(base: string, version: string) {
+  const root = join(base, 'plugins', 'cache', 'memindex', 'memindex', version);
+  mkdirSync(join(root, 'scripts'), { recursive: true });
+  mkdirSync(join(root, 'node_modules'), { recursive: true });
+  writeFileSync(join(root, 'package.json'), JSON.stringify({ version }));
+  writeFileSync(join(root, '.install-version'), JSON.stringify({ version }));
+  writeFileSync(join(root, 'scripts', 'hook-runner.cjs'), '');
+  mkdirSync(join(root, 'skills', 'mem-search'), { recursive: true });
+  writeFileSync(join(root, 'skills', 'mem-search', 'SKILL.md'), '---\nname: mem-search\ndescription: test\n---\n');
+  return root;
+}
+
+describe('plugin update keeps Antigravity pointed at the new version', () => {
+  it('re-points memindex hook commands and MemIndex skill links, leaving everything else alone', () => {
+    const base = mkdtempSync(join(tmpdir(), 'vc-agy-'));
+    try {
+      const home = join(base, 'home');
+      const oldRoot = pluginVersion(base, '1.7.4');
+      const newRoot = pluginVersion(base, '1.8.1');
+      const oldRunner = join(oldRoot, 'scripts', 'hook-runner.cjs');
+      mkdirSync(join(home, '.gemini', 'config'), { recursive: true });
+      writeFileSync(join(home, '.gemini', 'config', 'hooks.json'), JSON.stringify({
+        memindex: {
+          SessionStart: [{ type: 'command', command: `/bin/bun ${oldRunner} hook antigravity-cli context`, timeout: 30 }],
+          PostToolUse: [{ matcher: '*', hooks: [{ type: 'command', command: `/bin/bun ${oldRunner} hook antigravity-cli observation` }] }],
+        },
+        other: { Stop: [{ type: 'command', command: `/bin/bun ${oldRunner} something-else` }] },
+      }));
+      mkdirSync(join(home, '.agents', 'skills'), { recursive: true });
+      symlinkSync(join(oldRoot, 'skills', 'mem-search'), join(home, '.agents', 'skills', 'mem-search'), 'dir');
+      mkdirSync(join(base, 'mine'), { recursive: true });
+      symlinkSync(join(base, 'mine'), join(home, '.agents', 'skills', 'mine'), 'dir');
+
+      const result = spawnSync('node', [VERSION_CHECK_SCRIPT], {
+        encoding: 'utf-8',
+        env: { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_PLUGIN_ROOT: newRoot },
+      });
+      expect(result.status).toBe(0);
+
+      const hooks = JSON.parse(readFileSync(join(home, '.gemini', 'config', 'hooks.json'), 'utf-8'));
+      const newRunner = join(newRoot, 'scripts', 'hook-runner.cjs');
+      expect(hooks.memindex.SessionStart[0].command).toBe(`/bin/bun ${newRunner} hook antigravity-cli context`);
+      expect(hooks.memindex.PostToolUse[0].hooks[0].command).toBe(`/bin/bun ${newRunner} hook antigravity-cli observation`);
+      expect(hooks.other.Stop[0].command).toBe(`/bin/bun ${oldRunner} something-else`);
+      expect(readlinkSync(join(home, '.agents', 'skills', 'mem-search'))).toBe(join(newRoot, 'skills', 'mem-search'));
+      expect(readlinkSync(join(home, '.agents', 'skills', 'mine'))).toBe(join(base, 'mine'));
+    } finally {
+      removeTree(base, tmpdir());
+    }
+  });
+
+  it('changes nothing when Antigravity has no MemIndex hooks', () => {
+    const base = mkdtempSync(join(tmpdir(), 'vc-agy-'));
+    try {
+      const home = join(base, 'home');
+      const newRoot = pluginVersion(base, '1.8.1');
+      mkdirSync(join(home, '.gemini', 'config'), { recursive: true });
+      const untouched = JSON.stringify({ other: { Stop: [{ type: 'command', command: 'x /old/scripts/hook-runner.cjs' }] } });
+      writeFileSync(join(home, '.gemini', 'config', 'hooks.json'), untouched);
+      const result = spawnSync('node', [VERSION_CHECK_SCRIPT], {
+        encoding: 'utf-8',
+        env: { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_PLUGIN_ROOT: newRoot },
+      });
+      expect(result.status).toBe(0);
+      expect(readFileSync(join(home, '.gemini', 'config', 'hooks.json'), 'utf-8')).toBe(untouched);
+    } finally {
+      removeTree(base, tmpdir());
+    }
+  });
+});

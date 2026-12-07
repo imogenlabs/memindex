@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 for (const p of ['AGENT_MEM_']) for (const k of Object.keys(process.env)) { const n = 'MEMINDEX_' + k.slice(p.length); if (k.startsWith(p) && process.env[n] === undefined) process.env[n] = process.env[k]; }
 import { spawnSync } from 'child_process';
-import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'fs';
+import { existsSync, lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, symlinkSync, unlinkSync, writeFileSync } from 'fs';
 import { createRequire } from 'module';
 import { homedir } from 'os';
 import { join, dirname, relative, isAbsolute } from 'path';
@@ -404,6 +404,54 @@ function emitUpgradeHint(message) {
   }
 }
 
+// Antigravity's hooks and MemIndex skill links name one plugin version folder. When
+// Claude's plugin manager installs a new version, point them at it, so an old folder
+// being cleared does not silently cut Antigravity off from memory.
+function repointAntigravity(pluginRoot) {
+  const runner = join(pluginRoot, 'scripts', 'hook-runner.cjs').replace(/\\/g, '/');
+  if (!existsSync(runner) || /\s/.test(runner)) return;
+  const hooksPath = join(homedir(), '.gemini', 'config', 'hooks.json');
+  if (existsSync(hooksPath)) {
+    let config;
+    try { config = JSON.parse(readFileSync(hooksPath, 'utf-8')); } catch { config = null; }
+    if (config && config.memindex && typeof config.memindex === 'object') {
+      let changed = false;
+      const visit = (value) => {
+        if (Array.isArray(value)) { value.forEach(visit); return; }
+        if (!value || typeof value !== 'object') return;
+        if (typeof value.command === 'string') {
+          const match = value.command.match(/\S*\/scripts\/hook-runner\.cjs/);
+          if (match && match[0] !== runner) {
+            value.command = value.command.replace(match[0], runner);
+            changed = true;
+          }
+        }
+        Object.values(value).forEach(visit);
+      };
+      visit(config.memindex);
+      if (changed) {
+        writeFileSync(hooksPath, JSON.stringify(config, null, 2) + '\n');
+        console.error(`${VERSION_CHECK_LOG_PREFIX} pointed Antigravity's memindex hooks at ${runner}`);
+      }
+    }
+  }
+  const skillsDir = join(homedir(), '.agents', 'skills');
+  const newSkills = join(pluginRoot, 'skills');
+  if (!existsSync(skillsDir) || !existsSync(newSkills)) return;
+  for (const name of readdirSync(skillsDir)) {
+    const linkPath = join(skillsDir, name);
+    try {
+      if (!lstatSync(linkPath).isSymbolicLink()) continue;
+      const target = readlinkSync(linkPath);
+      const ours = dirname(target).split(/[\\/]/).pop() === 'skills' && target.split(/[\\/]/).includes('memindex');
+      const replacement = join(newSkills, name);
+      if (!ours || target === replacement || !existsSync(join(replacement, 'SKILL.md'))) continue;
+      unlinkSync(linkPath);
+      symlinkSync(replacement, linkPath, 'dir');
+    } catch {}
+  }
+}
+
 const LEGACY_VERSION_MARKER_RE =
   /^v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 
@@ -425,6 +473,9 @@ function readInstallMarkerVersion(markerPath) {
 try {
   const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf-8'));
   const markerPath = join(ROOT, '.install-version');
+  if (missingDependencies.length === 0) {
+    try { repointAntigravity(ROOT); } catch {}
+  }
   if (missingDependencies.length > 0) {
     // The only state worth a hint: modules are still missing after the install
     // attempt, so the worker would crash. Name them (#3092).
