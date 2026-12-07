@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 for (const p of ['AGENT_MEM_']) for (const k of Object.keys(process.env)) { const n = 'MEMINDEX_' + k.slice(p.length); if (k.startsWith(p) && process.env[n] === undefined) process.env[n] = process.env[k]; }
 import { spawnSync } from 'child_process';
-import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'fs';
+import { chmodSync, copyFileSync, existsSync, lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, statSync, symlinkSync, unlinkSync, writeFileSync, mkdirSync, rmdirSync } from 'fs';
+import { createHash, randomBytes } from 'crypto';
 import { createRequire } from 'module';
 import { homedir } from 'os';
-import { join, dirname, relative, isAbsolute } from 'path';
+import { join, dirname, relative, isAbsolute, resolve, basename } from 'path';
 import { fileURLToPath } from 'url';
 
 const IS_WINDOWS = process.platform === 'win32';
@@ -404,6 +405,189 @@ function emitUpgradeHint(message) {
   }
 }
 
+// Antigravity's hooks, its MemIndex search server entry and the MemIndex skill links
+// name one plugin version folder. When Claude's plugin manager installs a new version,
+// point them at it, so clearing an old folder does not silently cut Antigravity off.
+// Write through a symlinked settings file to its target, and keep the file's permissions.
+function writeJsonAtomic(filePath, value) {
+  let target = filePath;
+  try { target = realpathSync(filePath); } catch {}
+  let mode = null;
+  try { mode = statSync(target).mode & 0o777; } catch {}
+  const temporary = `${target}.memindex-${randomBytes(8).toString('hex')}.tmp`;
+  writeFileSync(temporary, JSON.stringify(value, null, 2) + '\n', { flag: 'wx', mode: mode === null ? 0o600 : mode });
+  try {
+    if (mode !== null) chmodSync(temporary, mode);
+    renameSync(temporary, target);
+  } catch (err) {
+    try { unlinkSync(temporary); } catch {}
+    throw err;
+  }
+}
+
+function readJsonOrNull(filePath) {
+  if (!existsSync(filePath)) return null;
+  try { return JSON.parse(readFileSync(filePath, 'utf-8')); } catch { return null; }
+}
+
+// agy splits hook commands on spaces; on Windows use the 8.3 short path, as the installer does.
+function spaceFreePath(filePath) {
+  if (!/\s/.test(filePath)) return filePath;
+  if (!IS_WINDOWS) return null;
+  const result = spawnSync('cmd.exe', ['/d', '/s', '/c', `for %I in ("${filePath}") do @echo %~sI`], { encoding: 'utf-8', windowsHide: true });
+  const short = (result.stdout || '').trim().replace(/\\/g, '/');
+  return short && !/\s/.test(short) ? short : null;
+}
+
+function repointAntigravityHooks(pluginRoot) {
+  const hooksPath = join(homedir(), '.gemini', 'config', 'hooks.json');
+  const config = readJsonOrNull(hooksPath);
+  if (!config || !config.memindex || typeof config.memindex !== 'object') return;
+  if (!existsSync(join(pluginRoot, 'scripts', 'hook-runner.cjs'))) return;
+  const runner = spaceFreePath(join(pluginRoot, 'scripts', 'hook-runner.cjs').replace(/\\/g, '/'));
+  if (!runner) {
+    // Visible, so nobody clears the old plugin folder believing Antigravity has moved.
+    emitUpgradeHint('memindex: Antigravity hooks still use the previous plugin version (the new path has spaces) - run: npx memindex@latest install');
+    return;
+  }
+  let changed = false;
+  const visit = (value) => {
+    if (Array.isArray(value)) { value.forEach(visit); return; }
+    if (!value || typeof value !== 'object') return;
+    if (typeof value.command === 'string') {
+      const match = value.command.match(/\S*[\\/]scripts[\\/]hook-runner\.cjs/);
+      if (match && match[0] !== runner) {
+        value.command = value.command.replace(match[0], runner);
+        changed = true;
+      }
+    }
+    Object.values(value).forEach(visit);
+  };
+  visit(config.memindex);
+  if (changed) writeJsonAtomic(hooksPath, config);
+}
+
+function repointAntigravityMcp(pluginRoot) {
+  const server = join(pluginRoot, 'scripts', 'mcp-server.cjs');
+  if (!existsSync(server)) return;
+  for (const configPath of [
+    join(homedir(), '.gemini', 'antigravity', 'mcp_config.json'),
+    join(homedir(), '.gemini', 'config', 'mcp_config.json'),
+  ]) {
+    const config = readJsonOrNull(configPath);
+    const entry = config && config.mcpServers && config.mcpServers.memindex;
+    if (!entry || !Array.isArray(entry.args)) continue;
+    const args = entry.args.map((arg) => (typeof arg === 'string' && /[\\/]scripts[\\/]mcp-server\.cjs$/.test(arg) ? server : arg));
+    if (JSON.stringify(args) === JSON.stringify(entry.args)) continue;
+    entry.args = args;
+    writeJsonAtomic(configPath, config);
+  }
+}
+
+function contentIdentity(filePath) {
+  return 'sha256:' + createHash('sha256').update(readFileSync(filePath)).digest('hex');
+}
+
+function currentIdentity(entryPath) {
+  try {
+    const stat = lstatSync(entryPath);
+    if (stat.isSymbolicLink()) return resolve(dirname(entryPath), readlinkSync(entryPath));
+    if (stat.isFile()) return contentIdentity(entryPath);
+    return 'other';
+  } catch {
+    return null;
+  }
+}
+
+function isSkillEntryName(name) {
+  return typeof name === 'string' && name.length > 0 && name !== '.' && name !== '..' && !/[\\/]/.test(name) && basename(name) === name;
+}
+
+// Only entries the installer recorded, and still exactly as recorded, are MemIndex's
+// to replace; an owner's replacement is left alone. Each replacement is recorded
+// (new identity in entries, old one in pending) before the link changes, so a failure
+// part-way is still recognised as MemIndex's by the next refresh, install or uninstall.
+function repointAntigravitySkills(pluginRoot) {
+  const skillsDir = join(homedir(), '.agents', 'skills');
+  const manifestPath = join(skillsDir, '.memindex-links.json');
+  const readManifest = () => {
+    const manifest = readJsonOrNull(manifestPath);
+    if (!manifest || !manifest.entries || typeof manifest.entries !== 'object') return null;
+    if (!manifest.pending || typeof manifest.pending !== 'object') manifest.pending = {};
+    return manifest;
+  };
+  // Re-read before every write and change only this name, so an installer running at
+  // the same time never loses its own entries to this run's older snapshot.
+  // Same lock folder as the installer, so their read-change-write steps never overlap.
+  const lockPath = `${manifestPath}.lock`;
+  const withLock = (work) => {
+    const deadline = Date.now() + 5000;
+    for (;;) {
+      try { mkdirSync(lockPath); break; } catch (err) {
+        if (!err || err.code !== 'EEXIST') throw err;
+        try {
+          if (Date.now() - statSync(lockPath).mtimeMs > 30000) { rmdirSync(lockPath); continue; }
+        } catch { continue; }
+        if (Date.now() > deadline) throw new Error('skill link manifest is locked by another MemIndex run');
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+      }
+    }
+    try { return work(); } finally { try { rmdirSync(lockPath); } catch {} }
+  };
+  const commit = (name, entry, pending) => withLock(() => {
+    const onDisk = readManifest();
+    if (!onDisk) throw new Error('skill link manifest became unreadable');
+    if (entry === undefined) delete onDisk.entries[name]; else onDisk.entries[name] = entry;
+    if (pending === undefined) delete onDisk.pending[name]; else onDisk.pending[name] = pending;
+    writeJsonAtomic(manifestPath, onDisk);
+  });
+  const manifest = readManifest();
+  if (!manifest) return;
+  const newSkills = join(pluginRoot, 'skills');
+  for (const name of Object.keys(manifest.entries)) {
+    if (!isSkillEntryName(name)) continue;
+    const entryPath = join(skillsDir, name);
+    const source = join(newSkills, name);
+    if (!existsSync(source)) continue;
+    try {
+      const recorded = readManifest();
+      if (!recorded || recorded.entries[name] === undefined) continue;
+      const isDirectory = name !== 'worker-request.mjs';
+      const target = IS_WINDOWS && !isDirectory ? contentIdentity(source) : resolve(source);
+      const current = currentIdentity(entryPath);
+      if (current === target) {
+        if (recorded.entries[name] !== target || recorded.pending[name] !== undefined) commit(name, target, undefined);
+        continue;
+      }
+      if (current === null || (current !== recorded.entries[name] && current !== recorded.pending[name])) continue;
+      commit(name, target, current);
+      if (IS_WINDOWS && !isDirectory) {
+        // Stage the copy beside it, then swap it in, so an interruption never leaves a
+        // half-written helper at the published path.
+        const staged = `${entryPath}.memindex-${randomBytes(8).toString('hex')}.tmp`;
+        copyFileSync(source, staged);
+        try { renameSync(staged, entryPath); } catch (err) { try { unlinkSync(staged); } catch {} throw err; }
+      } else {
+        unlinkSync(entryPath);
+        symlinkSync(source, entryPath, IS_WINDOWS ? 'junction' : (isDirectory ? 'dir' : 'file'));
+      }
+      commit(name, target, undefined);
+    } catch (err) {
+      const reason = err && err.message ? err.message : String(err);
+      console.error(`${VERSION_CHECK_LOG_PREFIX} could not relink ${entryPath} (${reason}); run npx memindex install`);
+    }
+  }
+}
+
+function repointAntigravity(pluginRoot) {
+  for (const step of [repointAntigravityHooks, repointAntigravityMcp, repointAntigravitySkills]) {
+    try { step(pluginRoot); } catch (err) {
+      const reason = err && err.message ? err.message : String(err);
+      console.error(`${VERSION_CHECK_LOG_PREFIX} Antigravity refresh step failed (${reason}); run npx memindex install`);
+    }
+  }
+}
+
 const LEGACY_VERSION_MARKER_RE =
   /^v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 
@@ -425,6 +609,9 @@ function readInstallMarkerVersion(markerPath) {
 try {
   const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf-8'));
   const markerPath = join(ROOT, '.install-version');
+  if (missingDependencies.length === 0) {
+    try { repointAntigravity(ROOT); } catch {}
+  }
   if (missingDependencies.length > 0) {
     // The only state worth a hint: modules are still missing after the install
     // attempt, so the worker would crash. Name them (#3092).
