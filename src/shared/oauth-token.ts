@@ -87,12 +87,60 @@ function isExpired(expiresAtMs: number | undefined): boolean {
   return expiresAtMs + EXPIRY_GRACE_MS < Date.now();
 }
 
+function resolveMacOsKeychainAccounts(username?: string): string[] {
+  const candidates: string[] = [];
+  const push = (value: string | undefined) => {
+    if (value && !candidates.includes(value)) candidates.push(value);
+  };
+
+  if (username !== undefined) {
+    push(sanitizeMacOsKeychainAccount(username));
+    push(MACOS_KEYCHAIN_ACCOUNT_FALLBACK);
+    push(username);
+    return candidates;
+  }
+
+  const envUser = process.env.USER?.trim() || undefined;
+  const osUser = userInfo().username;
+  const primaryRaw = envUser || osUser;
+  push(sanitizeMacOsKeychainAccount(primaryRaw));
+  if (osUser && osUser !== primaryRaw) {
+    push(sanitizeMacOsKeychainAccount(osUser));
+  }
+  push(MACOS_KEYCHAIN_ACCOUNT_FALLBACK);
+  push(primaryRaw);
+  push(osUser);
+  return candidates;
+}
+
 export async function readMacOsKeychain(
   serviceName: string,
   execImpl: typeof execFileAsync = execFileAsync,
-  username: string = userInfo().username,
+  username?: string,
 ): Promise<OAuthTokenResult> {
-  const account = sanitizeMacOsKeychainAccount(username);
+  const [primary, ...alternates] = resolveMacOsKeychainAccounts(username);
+  const result = await readMacOsKeychainAccount(serviceName, primary, execImpl, true);
+  if (result.kind === 'present') return result;
+
+  for (const alternate of alternates) {
+    const alternateResult = await readMacOsKeychainAccount(serviceName, alternate, execImpl, false);
+    if (alternateResult.kind === 'present') {
+      logger.info('OAUTH', 'macOS keychain login found under alternate account', {
+        service: serviceName,
+        account: alternate,
+      });
+      return alternateResult;
+    }
+  }
+  return result;
+}
+
+async function readMacOsKeychainAccount(
+  serviceName: string,
+  account: string,
+  execImpl: typeof execFileAsync,
+  logFailure: boolean,
+): Promise<OAuthTokenResult> {
   let stdout: string;
   try {
     ({ stdout } = await execImpl(
@@ -103,16 +151,24 @@ export async function readMacOsKeychain(
   } catch (error) {
     const absent = (failure: unknown): OAuthTokenResult => {
       const err = failure instanceof Error ? failure : new Error(String(failure));
-      logger.warn('OAUTH', 'macOS keychain lookup failed', { service: serviceName, account }, err);
+      if (logFailure) {
+        logger.warn('OAUTH', 'macOS keychain lookup failed', { service: serviceName, account }, err);
+      } else {
+        logger.debug('OAUTH', 'macOS keychain alternate account lookup failed', { service: serviceName, account }, err);
+      }
       return {
         kind: 'absent',
         reason: `macOS keychain lookup failed for service "${serviceName}" (account=${account}): ${err.message}`,
       };
     };
+    const code = (error as { code?: unknown } | null)?.code;
     const stderr = (error as { stderr?: unknown } | null)?.stderr;
     const diagnostic = typeof stderr === 'string' ? stderr : Buffer.isBuffer(stderr) ? stderr.toString('utf8') : '';
     const message = error instanceof Error ? error.message : String(error);
-    if (!/could not be found in the keychain|item not found/i.test(`${diagnostic}\n${message}`)) return absent(error);
+    const isItemNotFound =
+      code === 44 ||
+      /could not be found in the keychain|item not found/i.test(`${diagnostic}\n${message}`);
+    if (!isItemNotFound) return absent(error);
 
     // Desktop workers can inherit a search list that omits the login keychain.
     try {

@@ -472,7 +472,7 @@ describe('readMacOsKeychain with an injected execImpl (#2753)', () => {
     for (const message of ['User interaction is not allowed', 'security timed out']) {
       const execImpl = mock(async () => { throw new Error(message); });
       expect(await readMacOsKeychain('Claude Code-credentials', execImpl as any)).toMatchObject({ kind: 'absent' });
-      expect(execImpl).toHaveBeenCalledTimes(1);
+      expect(execImpl).toHaveBeenCalledTimes(2);
     }
   });
 
@@ -484,7 +484,7 @@ describe('readMacOsKeychain with an injected execImpl (#2753)', () => {
     fs.writeFileSync(join(configDir, '.credentials.json'), JSON.stringify({ claudeAiOauth: { accessToken: token, expiresAt: Date.now() + 60_000 } }));
     const execImpl = mock(async () => { throw new Error('The specified item could not be found in the keychain.'); });
     expect(await readClaudeOAuthToken(execImpl as any)).toMatchObject({ kind: 'present', token, source: 'credentials-file' });
-    expect(execImpl).toHaveBeenCalledTimes(2);
+    expect(execImpl).toHaveBeenCalledTimes(4);
   });
 
   it('the default service name returns absent while a per-config-dir suffixed service name returns present ("default item empty, instance item valid")', async () => {
@@ -519,7 +519,7 @@ describe('readMacOsKeychain with an injected execImpl (#2753)', () => {
       expect(instanceResult.expiresAt).toBe(futureExpiresAt);
     }
 
-    expect(fakeExecImpl).toHaveBeenCalledTimes(3);
+    expect(fakeExecImpl).toHaveBeenCalledTimes(5);
   });
 });
 
@@ -919,7 +919,7 @@ describe('readClaudeOAuthToken (#4348, #4246) — reads the store Claude Code wr
     expect(await readClaudeOAuthToken(execImpl as any)).toMatchObject({
       kind: 'present', token: 'sk-ant-oat01-refreshed-login', source: 'keychain',
     });
-    expect(execImpl).toHaveBeenCalledTimes(4);
+    expect(execImpl).toHaveBeenCalledTimes(6);
   });
 });
 
