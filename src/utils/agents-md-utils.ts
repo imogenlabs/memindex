@@ -2,6 +2,7 @@
 import { existsSync, readFileSync, mkdirSync } from 'fs';
 import { dirname, resolve } from 'path';
 import { replaceTaggedContent } from './claude-md-utils.js';
+import { toBmpSafe } from './bmp-safe.js';
 import { writeFileAtomic } from '../shared/atomic-json.js';
 import { logger } from './logger.js';
 
@@ -22,7 +23,7 @@ export function writeAgentsMd(agentsPath: string, context: string): void {
   }
 
   const contentBlock = `# Memory Context\n\n${context}`;
-  const finalContent = replaceTaggedContent(existingContent, contentBlock);
+  const finalContent = replaceTaggedContent(existingContent, toBmpSafe(contentBlock));
 
   try {
     writeFileAtomic(agentsPath, finalContent);
