@@ -29,7 +29,8 @@ function globToRegex(pattern: string): RegExp {
  * itself, but the regex needs a character after `dir/`. Match the pattern with
  * its trailing `/**` removed against the path as well.
  */
-function matchesGlobPattern(pattern: string, normalizedPath: string, pathBasename: string): boolean {
+function matchesGlobPattern(rawPattern: string, normalizedPath: string, pathBasename: string): boolean {
+  const pattern = rawPattern.replace(/[\\/]+$/, '') || rawPattern;
   const regex = globToRegex(pattern);
   if (regex.test(normalizedPath) || regex.test(pathBasename)) return true;
   if (pattern.replace(/\\/g, '/').endsWith('/**')) {
