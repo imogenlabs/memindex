@@ -1,7 +1,8 @@
+import { removeTree } from '../../shared/safe-remove.js';
 
 import path from 'path';
 import { homedir, tmpdir } from 'os';
-import { existsSync, writeFileSync, readFileSync, unlinkSync, mkdirSync, statSync, utimesSync, copyFileSync, realpathSync } from 'fs';
+import { existsSync, writeFileSync, readFileSync, unlinkSync, mkdirSync, statSync, utimesSync, mkdtempSync, renameSync, realpathSync } from 'fs';
 import { execFileSync, spawnSync } from 'child_process';
 import { spawnHidden } from '../../shared/spawn.js';
 import { logger } from '../../utils/logger.js';
@@ -320,7 +321,19 @@ async function executeCwdRemap(dbPath: string, effectiveDataDir: string, markerP
   for (const { cwd } of cwdRows) byCwd.set(cwd, await classifyCwdForRemap(cwd));
 
   const backup = `${dbPath}.bak-cwd-remap-${Date.now()}`;
-  copyFileSync(dbPath, backup);
+  const staging = mkdtempSync(path.join(effectiveDataDir, '.cwd-remap-'));
+  try {
+    const snapshotPath = path.join(staging, 'snapshot.db');
+    const source = new Database(dbPath, { readonly: true });
+    try { source.query('VACUUM INTO ?').run(snapshotPath); }
+    finally { source.close(); }
+    const snapshot = new Database(snapshotPath, { readonly: true });
+    try {
+      const check = snapshot.query('PRAGMA integrity_check').all() as { integrity_check: string }[];
+      if (check.length !== 1 || check[0].integrity_check !== 'ok') throw new Error('Pre-remap snapshot failed its integrity check');
+    } finally { snapshot.close(); }
+    renameSync(snapshotPath, backup);
+  } finally { removeTree(staging, effectiveDataDir); }
   logger.info('SYSTEM', 'DB backed up before cwd-remap', { backup });
 
   const { applySqliteConnectionPragmas } = require('../sqlite/connection.js') as typeof import('../sqlite/connection.js');
