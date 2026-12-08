@@ -136,6 +136,30 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
 const MAX_INPUT_CHARS = 1024 * 1024;
 export const OVERSIZE_MARKER = "<redacted type='oversize'/>";
 
+const customPatternCache = new Map<string, RegExp | null>();
+const warnedCustomPatterns = new Set<string>();
+
+function warnCustomPatternOnce(key: string, warn: () => void): void {
+  if (warnedCustomPatterns.has(key)) return;
+  warnedCustomPatterns.add(key);
+  warn();
+}
+
+function compileCustomPattern(name: string, source: string): RegExp | null {
+  const cached = customPatternCache.get(source);
+  if (cached !== undefined) return cached;
+  let compiled: RegExp | null = null;
+  try {
+    compiled = new RegExp(source, 'g');
+  } catch (error) {
+    warnCustomPatternOnce(`invalid\0${source}`, () =>
+      logger.warn('REDACT', `custom pattern skipped: invalid regex ("${name}"), so nothing is being redacted for it`, { name },
+        error instanceof Error ? error : new Error(String(error))));
+  }
+  customPatternCache.set(source, compiled);
+  return compiled;
+}
+
 function endOfLastMatch(text: string, marker: RegExp): number {
   let end = 0;
   marker.lastIndex = 0;
@@ -216,14 +240,12 @@ export function redactSensitive(input: string, config: RedactionConfig): Redacti
   const compiledCustom: RedactionPattern[] = [];
   for (const cp of config.customPatterns ?? []) {
     if (!cp.name || cp.name.length === 0) {
-      logger.warn('REDACT', 'custom pattern skipped: missing name', undefined, { pattern: cp });
+      warnCustomPatternOnce(`nameless\0${cp.regex}`, () =>
+        logger.warn('REDACT', 'custom pattern skipped: missing name, so nothing is being redacted for it', undefined, { pattern: cp }));
       continue;
     }
-    try {
-      compiledCustom.push({ name: cp.name, regex: new RegExp(cp.regex, 'g') });
-    } catch (error) {
-      logger.warn('REDACT', 'custom pattern skipped: invalid regex', { name: cp.name }, error instanceof Error ? error : new Error(String(error)));
-    }
+    const regex = compileCustomPattern(cp.name, cp.regex);
+    if (regex) compiledCustom.push({ name: cp.name, regex });
   }
 
   const allPatterns: RedactionPattern[] = [...compiledCustom, ...BUILTIN_REDACTION_PATTERNS];
@@ -446,6 +468,8 @@ export function redactJsonStrings<T>(value: T, config: RedactionConfig = getReda
 }
 
 export function _resetRedactionConfigCache(): void {
+  customPatternCache.clear();
+  warnedCustomPatterns.clear();
   cachedConfig = null;
   cacheStamp = 0;
   lastLoadedConfig = null;
