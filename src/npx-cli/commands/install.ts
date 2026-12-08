@@ -928,7 +928,7 @@ export function writeTrimmedMarketplaceManifest(marketplaceDir: string): void {
   });
   if (shipped.length === manifest.plugins.length) return;
 
-  writeFileSync(manifestPath, `${JSON.stringify({ ...manifest, plugins: shipped }, null, 2)}\n`);
+  writeJsonFileAtomic(manifestPath, { ...manifest, plugins: shipped });
 }
 
 export function writeTrimmedMarketplacePackageJson(packageRoot: string, marketplaceDir: string): void {
@@ -939,7 +939,7 @@ export function writeTrimmedMarketplacePackageJson(packageRoot: string, marketpl
   delete pkg.devDependencies;
   delete pkg.trustedDependencies;
 
-  writeFileSync(join(marketplaceDir, 'package.json'), `${JSON.stringify(pkg, null, 2)}\n`);
+  writeJsonFileAtomic(join(marketplaceDir, 'package.json'), pkg);
 }
 
 export async function copyPluginToCache(version: string): Promise<void> {
