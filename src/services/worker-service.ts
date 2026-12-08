@@ -1501,8 +1501,7 @@ async function main() {
   } catch (error) {
     if (!(error instanceof InvalidWorkerPortError)) throw error;
     if (command === 'start') {
-      console.log(JSON.stringify(buildStatusOutput('error', error.message)));
-      return;
+      exitWithStatus('error', error.message);
     }
     if (command === 'hook') throw error;
     console.error(error.message);
