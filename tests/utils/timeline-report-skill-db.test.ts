@@ -34,6 +34,7 @@ describe('timeline-report skill active database resolution', () => {
     const env: NodeJS.ProcessEnv = { ...process.env };
     delete env.MEMINDEX_WORKER_PORT;
     delete env.MEMINDEX_DATA_DIR;
+    if (envOverrides.HOME) env.USERPROFILE = envOverrides.HOME;
     for (const [k, v] of Object.entries(envOverrides)) {
       if (v === undefined) delete env[k];
       else env[k] = v;

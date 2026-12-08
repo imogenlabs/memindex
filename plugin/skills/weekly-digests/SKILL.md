@@ -31,7 +31,7 @@ If the user wants a single sweeping report, use `timeline-report` instead. This 
 **Resolve the worker port** (do this once, reuse `$WORKER_PORT`):
 
 ```bash
-WORKER_PORT="$(node -e '
+WORKER_INSTALL="$(node -e '
   const fs = require("node:fs"), path = require("node:path");
   const home = require("node:os").homedir();
   const windows = process.platform === "win32";
@@ -63,11 +63,13 @@ WORKER_PORT="$(node -e '
       port = 38700 + (((uid % 100) + 100) % 100);
     }
   }
-  process.stdout.write(String(port || ""));
+  process.stdout.write(String(port || "") + "\n" + dataDir);
 ' 2>/dev/null)"
+WORKER_PORT="${WORKER_INSTALL%%$'\n'*}"
+WORKER_DATA_DIR="${WORKER_INSTALL#*$'\n'}"
 # Set MEMINDEX_SKILL_DIR to the absolute directory containing this SKILL.md.
 # The helper checks the worker's identity before sending the install secret.
-memcurl() { node "${MEMINDEX_SKILL_DIR:?Set the installed skill directory}/../worker-request.mjs" "$@"; }
+memcurl() { MEMINDEX_DATA_DIR="$WORKER_DATA_DIR" node "${MEMINDEX_SKILL_DIR:?Set the installed skill directory}/../worker-request.mjs" "$@"; }
 ```
 
 ## Workflow

@@ -44,10 +44,13 @@ function findBun() {
       return null;
     }
   };
+  const discoveryEnvironment = JSON.stringify([process.env.PATH, process.env.Path, process.env.BUN_INSTALL, process.env.BUN_PATH, process.env.BUN, process.env.SystemRoot, process.env.SYSTEMROOT, process.env.windir, process.env.WINDIR, homedir()]);
   const readCachedBunPath = (cacheFile) => {
     if (!cacheFile) return null;
     try {
-      const cachedPath = readFileSync(cacheFile, 'utf-8').trim();
+      const cached = JSON.parse(readFileSync(cacheFile, 'utf-8'));
+      if (cached.environment !== discoveryEnvironment) return null;
+      const cachedPath = cached.path;
       return cachedPath && notInCwd(cachedPath) && existsSync(cachedPath) ? cachedPath : null;
     } catch {
       return null;
@@ -57,7 +60,7 @@ function findBun() {
     if (!cacheFile) return;
     try {
       mkdirSync(dirname(cacheFile), { recursive: true, mode: 0o700 });
-      writeFileSync(cacheFile, `${resolvedPath}\n`, { mode: 0o600 });
+      writeFileSync(cacheFile, JSON.stringify({ path: resolvedPath, environment: discoveryEnvironment }), { mode: 0o600 });
     } catch {
       // A read-only or unwritable data directory only costs the next where.exe.
     }

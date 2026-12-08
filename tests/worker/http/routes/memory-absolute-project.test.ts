@@ -59,3 +59,28 @@ describe('manual memory absolute project paths', () => {
     expect(explicit.response.project).toBe('org/repo');
   });
 });
+
+it('checks normalized POSIX and Windows paths before saving', async () => {
+  const prior = process.env.MEMINDEX_EXCLUDED_PROJECTS;
+  try {
+    for (const [pattern, project] of [
+      ['/home/u/private/**', '/home/u/public/../private/repo'],
+      ['C:/work/private/**', 'C:\\work\\public\\..\\private\\repo'],
+    ]) {
+      process.env.MEMINDEX_EXCLUDED_PROJECTS = pattern;
+      const result = await save({ text: 'private note', project });
+      expect(result.response).toMatchObject({ skipped: true, reason: 'project_excluded' });
+      expect(result.saved).toHaveLength(0);
+    }
+  } finally {
+    if (prior === undefined) delete process.env.MEMINDEX_EXCLUDED_PROJECTS;
+    else process.env.MEMINDEX_EXCLUDED_PROJECTS = prior;
+  }
+});
+it('normalizes Windows dot components in metadata paths', async () => {
+  for (const project of ['C:\\work\\project-name\\.', 'C:\\work\\other\\..\\project-name\\.']) {
+    const result = await save({ text: 'a note', metadata: { project } });
+    expect(result.response.project).toBe('project-name');
+    expect(JSON.parse(result.saved[0][2].metadata).project).toBe('project-name');
+  }
+});

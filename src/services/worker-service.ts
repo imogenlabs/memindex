@@ -1494,16 +1494,38 @@ async function main() {
     process.exit(0);
   }
 
-  // Offline snapshots must not create worker settings just to dispatch a command.
+  if (command === 'snapshot') {
+    try {
+      const snapshots = new SnapshotService();
+      if (commandArgs.length === 0) {
+        const result = snapshots.takeSnapshot();
+        console.log(`Snapshot saved: ${result.path}`);
+      } else if (commandArgs[0] === 'list' && commandArgs.length === 1) {
+        const files = snapshots.list();
+        console.log(files.length ? files.map(file => file.path).join('\n') : 'No local snapshots yet.');
+      } else if (commandArgs[0] === 'restore' && commandArgs.length === 2) {
+        const result = snapshots.restore(commandArgs[1]);
+        console.log(`Memory restored: ${result.path}`);
+        if (result.previousPath) console.log(`Previous database kept: ${result.previousPath}`);
+      } else {
+        throw new Error('Usage: memindex snapshot [list|restore <file-or-latest>]');
+      }
+      process.exit(0);
+    } catch (error) {
+      console.error(`Snapshot command stopped: ${error instanceof Error ? error.message : String(error)}`);
+      process.exit(1);
+    }
+  }
+
+  // Recording hooks must enqueue before any local network validation.
   let port: number;
   try {
-    port = getWorkerPort({ readOnly: command === 'snapshot' });
+    port = command === 'hook' ? 0 : getWorkerPort();
   } catch (error) {
     if (!(error instanceof InvalidWorkerPortError)) throw error;
     if (command === 'start') {
       exitWithStatus('error', error.message);
     }
-    if (command === 'hook') throw error;
     console.error(error.message);
     process.exit(command === undefined || command === '--daemon' ? WORKER_BOOT_FAILED_EXIT_CODE : 1);
   }
@@ -1900,29 +1922,6 @@ async function main() {
         } else {
           console.error(`The export stopped: ${error instanceof Error ? error.message : String(error)}`);
         }
-        process.exit(1);
-      }
-    }
-
-    case 'snapshot': {
-      try {
-        const snapshots = new SnapshotService();
-        if (commandArgs.length === 0) {
-          const result = snapshots.takeSnapshot();
-          console.log(`Snapshot saved: ${result.path}`);
-        } else if (commandArgs[0] === 'list' && commandArgs.length === 1) {
-          const files = snapshots.list();
-          console.log(files.length ? files.map(file => file.path).join('\n') : 'No local snapshots yet.');
-        } else if (commandArgs[0] === 'restore' && commandArgs.length === 2) {
-          const result = snapshots.restore(commandArgs[1]);
-          console.log(`Memory restored: ${result.path}`);
-          if (result.previousPath) console.log(`Previous database kept: ${result.previousPath}`);
-        } else {
-          throw new Error('Usage: memindex snapshot [list|restore <file-or-latest>]');
-        }
-        process.exit(0);
-      } catch (error) {
-        console.error(`Snapshot command stopped: ${error instanceof Error ? error.message : String(error)}`);
         process.exit(1);
       }
     }

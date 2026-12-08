@@ -1,0 +1,1 @@
+Keep local hook events queued when the worker port is invalid, allow offline snapshot access, use the active data directory for skill authentication, and apply exclusions to normalized project paths. Refresh cached Bun discovery when its environment changes.

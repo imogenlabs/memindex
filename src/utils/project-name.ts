@@ -455,7 +455,7 @@ export async function normalizeExplicitProject(raw: string): Promise<string> {
   const value = raw.trim();
   if (!isAbsoluteFilesystemPath(value)) return value;
   if (process.platform !== 'win32' && (/^[A-Za-z]:[\\/]/.test(value) || /^\\\\/.test(value))) {
-    return path.win32.basename(value) || (value.match(/^([A-Za-z]):/) ? 'drive-' + value[0].toUpperCase() : UNKNOWN_PROJECT_NAME);
+    return path.win32.basename(path.win32.normalize(value)) || (value.match(/^([A-Za-z]):/) ? 'drive-' + value[0].toUpperCase() : UNKNOWN_PROJECT_NAME);
   }
   return (await getProjectWriteContextAsync(value)).primary;
 }

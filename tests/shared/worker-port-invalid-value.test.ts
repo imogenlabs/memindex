@@ -35,7 +35,7 @@ it('reports invalid ports through the real worker command entry point', () => {
   try {
     for (const command of ['stop', 'restart', 'status', 'start']) {
       const child = spawnSync(process.execPath, [resolve('src/services/worker-service.ts'), command], {
-        env: { ...process.env, MEMINDEX_DATA_DIR: root, MEMINDEX_WORKER_PORT: '38701junk' },
+        env: { ...process.env, CLAUDE_CONFIG_DIR: join(root, 'claude'), MEMINDEX_DATA_DIR: root, MEMINDEX_WORKER_PORT: '38701junk' },
         encoding: 'utf8', timeout: 20000,
       });
       if (command === 'start') {

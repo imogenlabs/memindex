@@ -59,13 +59,15 @@ TIMELINE_INSTALL="$(node -e '
     }
   }
   const database = isAbsolute(dataDir) ? path.resolve(dataDir, "memindex.db") : "-";
-  process.stdout.write(String(port || "") + "\n" + database);
+  process.stdout.write(String(port || "") + "\n" + database + "\n" + dataDir);
 ' 2>/dev/null)"
 WORKER_PORT="${TIMELINE_INSTALL%%$'\n'*}"
-TIMELINE_DB_PATH="${TIMELINE_INSTALL#*$'\n'}"
+TIMELINE_PATHS="${TIMELINE_INSTALL#*$'\n'}"
+TIMELINE_DB_PATH="${TIMELINE_PATHS%%$'\n'*}"
+WORKER_DATA_DIR="${TIMELINE_PATHS#*$'\n'}"
 # Set MEMINDEX_SKILL_DIR to the absolute directory containing this SKILL.md.
 # The helper checks the worker's identity before sending the install secret.
-memcurl() { node "${MEMINDEX_SKILL_DIR:?Set the installed skill directory}/../worker-request.mjs" "$@"; }
+memcurl() { MEMINDEX_DATA_DIR="$WORKER_DATA_DIR" node "${MEMINDEX_SKILL_DIR:?Set the installed skill directory}/../worker-request.mjs" "$@"; }
 ```
 
 The worker port comes from `MEMINDEX_WORKER_PORT`, then `settings.json` in `MEMINDEX_DATA_DIR` or `~/.memindex`, then the per-user default (including the saved Windows fallback port). The database comes from `MEMINDEX_DATA_DIR`, then the redirect in `~/.memindex/settings.json`, then `~/.memindex`. The database path is absolute so the report agent does not have to resolve it again in another working directory. If the data directory is relative, `TIMELINE_DB_PATH` is `-`: skip Token Economics. If `WORKER_PORT` is empty (a relative `MEMINDEX_DATA_DIR` and no `MEMINDEX_WORKER_PORT`), ask for the active worker port before fetching the timeline; do not guess another installation.

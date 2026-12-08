@@ -1,3 +1,4 @@
+import path from 'node:path';
 import express, { Request, Response } from 'express';
 import { z } from 'zod';
 import { BaseRouteHandler } from '../BaseRouteHandler.js';
@@ -41,8 +42,12 @@ export class MemoryRoutes extends BaseRouteHandler {
     const excluded = process.env.MEMINDEX_EXCLUDED_PROJECTS
       ?? SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH).MEMINDEX_EXCLUDED_PROJECTS;
     const rawProject = input.project?.trim() || (typeof input.metadata?.project === 'string' ? input.metadata.project.trim() : '');
-    if ((checkout && isProjectExcluded(checkout, excluded))
-      || (rawProject && isAbsoluteFilesystemPath(rawProject) && isProjectExcluded(rawProject, excluded))) {
+    const pathExcluded = (value: string): boolean => {
+      const paths = /^[A-Za-z]:[\\/]|^\\\\/.test(value) ? path.win32 : path.posix;
+      return isProjectExcluded(value, excluded) || isProjectExcluded(paths.normalize(value), excluded);
+    };
+    if ((checkout && pathExcluded(checkout))
+      || (rawProject && isAbsoluteFilesystemPath(rawProject) && pathExcluded(rawProject))) {
       res.json({ success: false, skipped: true, reason: 'project_excluded' });
       return;
     }

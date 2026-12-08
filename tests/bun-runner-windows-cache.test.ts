@@ -35,6 +35,7 @@ describe('bun-runner.js Windows Bun path cache', () => {
     let cachedPath = '';
     let whereCalls = 0;
     const bunPath = 'C:\\scoop\\shims\\bun.exe';
+    const env = { SystemRoot: 'C:\\Windows', PATH: 'C:\\scoop\\shims', BUN_INSTALL: 'old', BUN: 'old-bun' };
     const findBun = loadFindBun({
       IS_WINDOWS: true,
       dirname: win32.dirname,
@@ -49,7 +50,7 @@ describe('bun-runner.js Windows Bun path cache', () => {
       writeFileSync: (_filePath: string, data: string) => { cachedPath = data.trim(); },
       mkdirSync: () => {},
       expandHome: (p: string) => p,
-      process: { env: { SystemRoot: 'C:\\Windows' }, cwd: () => 'C:\\project' },
+      process: { env, cwd: () => 'C:\\project' },
       spawnSync: (() => {
         whereCalls += 1;
         return { status: 0, stdout: `${bunPath}\r\n`, stderr: '' };
@@ -60,5 +61,14 @@ describe('bun-runner.js Windows Bun path cache', () => {
     expect(whereCalls).toBe(1);
     expect(findBun()).toBe(bunPath);
     expect(whereCalls).toBe(1);
+    env.PATH = 'C:\\new';
+    findBun();
+    expect(whereCalls).toBe(2);
+    env.BUN_INSTALL = 'new';
+    findBun();
+    expect(whereCalls).toBe(3);
+    env.BUN = 'new-bun';
+    findBun();
+    expect(whereCalls).toBe(4);
   });
 });
