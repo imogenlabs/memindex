@@ -2260,6 +2260,21 @@ export class ChromaSync {
     targets: MergedIntoProjectTarget[],
     mergedIntoProject: string
   ): Promise<void> {
+    return this.updateProjectMetadataField(targets, 'merged_into_project', mergedIntoProject);
+  }
+
+  async updateProject(
+    targets: MergedIntoProjectTarget[],
+    project: string
+  ): Promise<void> {
+    return this.updateProjectMetadataField(targets, 'project', project);
+  }
+
+  private async updateProjectMetadataField(
+    targets: MergedIntoProjectTarget[],
+    field: 'project' | 'merged_into_project',
+    value: string
+  ): Promise<void> {
     if (targets.length === 0) return;
 
     await this.ensureCollectionExists();
@@ -2285,7 +2300,7 @@ export class ChromaSync {
         const allIds = existing?.ids ?? [];
         const allMetadatas = existing?.metadatas;
         if (allIds.length > 0 && (!Array.isArray(allMetadatas) || allMetadatas.length !== allIds.length)) {
-          throw new Error('Chroma merged-project lookup did not return metadatas for every document ID');
+          throw new Error(`Chroma ${field} lookup did not return metadatas for every document ID`);
         }
         const keep: number[] = [];
         for (let k = 0; k < allIds.length; k++) {
@@ -2298,7 +2313,7 @@ export class ChromaSync {
         keep.forEach(k => {
           const docId = allIds[k];
           const current = allMetadatas?.[k] ?? {};
-          if (current.merged_into_project === mergedIntoProject) {
+          if (current[field] === value) {
             totalAlreadyPatched++;
             return;
           }
@@ -2306,8 +2321,8 @@ export class ChromaSync {
           // Chroma merges metadata keys. A live row sync can finish between
           // this lookup and the update, so sending the old metadata snapshot
           // would roll its title, filters and timestamps back. This operation
-          // owns only the merge target.
-          staleMetadatas.push({ merged_into_project: mergedIntoProject });
+          // owns only the patched project field.
+          staleMetadatas.push({ [field]: value });
         });
         if (staleIds.length === 0) continue;
 
@@ -2320,9 +2335,9 @@ export class ChromaSync {
       }
     }
 
-    logger.info('CHROMA_SYNC', 'merged_into_project metadata patched', {
+    logger.info('CHROMA_SYNC', `${field} metadata patched`, {
       collection: this.collectionName,
-      mergedIntoProject,
+      [field]: value,
       sqliteIdCount: targets.length,
       chromaDocsPatched: totalPatched,
       chromaDocsAlreadyPatched: totalAlreadyPatched

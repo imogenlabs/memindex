@@ -107,7 +107,7 @@ These aliases map to an identifier: `claude` to `claude-code`; `t3` and `t3-code
 | `hook` | Run one hook event. | 5.18 |
 | `adopt` | Fold merged or removed git worktrees into the parent project. | 5.19 |
 | `project` | Fold one project into another (`project merge`). | 5.20 |
-| `projects` | Preview whole sessions to move (`projects plan-move`). | 5.20 |
+| `projects` | Preview and apply session moves between projects (`projects plan-move`, `projects move`). | 5.20 |
 | `cleanup` | Run the one-time observer-session cleanup. | 5.21 |
 | `sync` | Keep your memory the same on every machine through MemIndex hosting. | 5.32 |
 | `import` | Copy memory from a MemIndex export file or a SQLite memory database. | 5.22 |
@@ -1189,9 +1189,26 @@ npx memindex projects plan-move --from web-app --to billing-api --rules docs/exa
 npx memindex projects plan-move --from web-app --to billing-api --rules docs/examples/session-move.json --json > session-move-plan.json
 ```
 
-Run these with a version containing the planner. The report is for review;
-applying a move is a separate change requiring coordinated sync and hosting
-support.
+Run these with a version containing the planner. Review the plan before
+applying it.
+
+#### Apply a session move plan
+
+```sh
+npx memindex projects move --plan <plan.json> [--apply]
+```
+
+`project move` is an alias. Reads a JSON plan from `projects plan-move --json`
+and selects only sessions classified as `move`. Without `--apply`, it performs
+a dry run, prints the observations, summaries, and `sdk_sessions` counts per
+session and in total, and writes nothing. With `--apply`, it moves each
+session in its own transaction (updating observations, summaries, and
+`sdk_sessions`, queuing a `remap_project` sync mutation per session, and
+patching Chroma metadata when enabled), skips sessions no longer in `from`,
+and writes a receipt file (`<plan>.applied-<timestamp>.json`) next to the plan
+so the move can be reversed by swapping `from` and `to`. Runs inside the
+running worker when one answers (`POST /api/projects/move-sessions`), or in
+the CLI process when no worker is listening.
 
 ### 5.21 cleanup
 
