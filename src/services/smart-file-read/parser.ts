@@ -119,6 +119,7 @@ const FUNCTION_INITIALIZERS_QUERY = `
 const QUERIES: Record<string, string> = {
   jsts: `
 (export_statement declaration: (_) @unfold_inner) @unfold_outer
+(ambient_declaration (_) @unfold_inner) @unfold_outer
 [
   (as_expression (expression) @wrapped_initializer)
   (satisfies_expression (expression) @wrapped_initializer)
