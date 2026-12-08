@@ -5,7 +5,7 @@ import { validateBody } from '../middleware/validateBody.js';
 import type { DatabaseManager } from '../../DatabaseManager.js';
 import { saveMemory } from '../../../memory/save-memory.js';
 import { logger } from '../../../../utils/logger.js';
-import { getProjectWriteContextAsync } from '../../../../utils/project-name.js';
+import { getProjectWriteContextAsync, isAbsoluteFilesystemPath, normalizeExplicitProject } from '../../../../utils/project-name.js';
 import { isProjectExcluded } from '../../../../utils/project-filter.js';
 import { SettingsDefaultsManager } from '../../../../shared/SettingsDefaultsManager.js';
 import { USER_SETTINGS_PATH } from '../../../../shared/paths.js';
@@ -38,15 +38,21 @@ export class MemoryRoutes extends BaseRouteHandler {
   private handleSaveMemory = this.wrapHandler(async (req: Request, res: Response): Promise<void> => {
     const { cwd, ...input } = req.body as { cwd?: string; project?: string; branch?: string; metadata?: Record<string, unknown> };
     const checkout = typeof cwd === 'string' && cwd.trim() ? cwd : '';
-    if (checkout) {
-      const excluded = process.env.MEMINDEX_EXCLUDED_PROJECTS
-        ?? SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH).MEMINDEX_EXCLUDED_PROJECTS;
-      if (isProjectExcluded(checkout, excluded)) {
-        res.json({ success: false, skipped: true, reason: 'project_excluded' });
-        return;
+    const excluded = process.env.MEMINDEX_EXCLUDED_PROJECTS
+      ?? SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH).MEMINDEX_EXCLUDED_PROJECTS;
+    const rawProject = input.project?.trim() || (typeof input.metadata?.project === 'string' ? input.metadata.project.trim() : '');
+    if ((checkout && isProjectExcluded(checkout, excluded))
+      || (rawProject && isAbsoluteFilesystemPath(rawProject) && isProjectExcluded(rawProject, excluded))) {
+      res.json({ success: false, skipped: true, reason: 'project_excluded' });
+      return;
+    }
+    if (rawProject && isAbsoluteFilesystemPath(rawProject)) {
+      input.project = await normalizeExplicitProject(rawProject);
+      if (typeof input.metadata?.project === 'string' && isAbsoluteFilesystemPath(input.metadata.project)) {
+        input.metadata = { ...input.metadata, project: input.project };
       }
-      const named = input.project?.trim() || (typeof input.metadata?.project === 'string' && input.metadata.project.trim());
-      if (!named) input.project = (await getProjectWriteContextAsync(checkout)).primary;
+    } else if (checkout && !rawProject) {
+      input.project = (await getProjectWriteContextAsync(checkout)).primary;
     }
     if (!input.branch && checkout) input.branch = noteBranchFor(checkout) ?? undefined;
     const result = saveMemory(this.dbManager, this.defaultProject, input as Parameters<typeof saveMemory>[2]);

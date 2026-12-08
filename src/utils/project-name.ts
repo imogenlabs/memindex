@@ -445,3 +445,17 @@ function getPathProjectContext(cwd: string, expandedCwd: string, repoRoot: strin
 
   return { primary: cwdProjectName, parent: null, isWorktree: false, isSubmodule: false, allProjects: [cwdProjectName], keySource: 'path' };
 }
+
+/** Absolute checkout paths are not project labels, on either supported path syntax. */
+export function isAbsoluteFilesystemPath(value: string): boolean {
+  return /^(\/|[A-Za-z]:[\\/]|\\\\)/.test(value.trim());
+}
+
+export async function normalizeExplicitProject(raw: string): Promise<string> {
+  const value = raw.trim();
+  if (!isAbsoluteFilesystemPath(value)) return value;
+  if (process.platform !== 'win32' && (/^[A-Za-z]:[\\/]/.test(value) || /^\\\\/.test(value))) {
+    return path.win32.basename(value) || (value.match(/^([A-Za-z]):/) ? 'drive-' + value[0].toUpperCase() : UNKNOWN_PROJECT_NAME);
+  }
+  return (await getProjectWriteContextAsync(value)).primary;
+}
