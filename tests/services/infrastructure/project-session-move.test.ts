@@ -581,6 +581,30 @@ describe('projects move (apply step for plan-move)', () => {
     expect(row.project).toBe('proj-a');
   });
 
+  it('moves the search entries of a moved session\'s prompts to the new project', async () => {
+    const { dataDirectory, dbPath } = freshWorkspace();
+    const store = new SessionStore(dbPath);
+    const moved = seedSession(store, { memoryId: 'mem-prompts', project: 'proj-a', obsCount: 1, withSummary: true });
+    store.saveUserPrompt('content-mem-prompts', 2, 'a later request in the moved session', moved.sessionDbId);
+    const kept = seedSession(store, { memoryId: 'mem-prompts-stay', project: 'proj-a', obsCount: 1, withSummary: true });
+    store.saveUserPrompt('content-mem-prompts-stay', 2, 'a request that stays', kept.sessionDbId);
+    const promptRows = store.db.prepare(
+      `SELECT up.id, s.memory_session_id AS mem FROM user_prompts up
+         JOIN sdk_sessions s ON s.content_session_id = up.content_session_id`
+    ).all() as Array<{ id: number; mem: string }>;
+    store.close();
+    for (const row of promptRows) {
+      chromaDocs.set(`prompt_${row.id}`, { sqlite_id: row.id, doc_type: 'user_prompt', project: 'proj-a' });
+    }
+    expect(promptRows.some(row => row.mem === 'mem-prompts')).toBe(true);
+
+    const res = await moveProjectSessions({ from: 'proj-a', to: 'proj-b', sessionIds: ['mem-prompts'], dataDirectory, dryRun: false });
+    expect(res.chromaFailed).toBe(0);
+    for (const row of promptRows) {
+      expect(chromaDocs.get(`prompt_${row.id}`)?.project).toBe(row.mem === 'mem-prompts' ? 'proj-b' : 'proj-a');
+    }
+  });
+
   it('parses CLI args strictly', () => {
     expect(parseProjectMoveApplyArgs(['--plan', 'p.json'])).toEqual({ planPath: 'p.json', apply: false });
     expect(parseProjectMoveApplyArgs(['--plan', 'p.json', '--apply'])).toEqual({ planPath: 'p.json', apply: true });

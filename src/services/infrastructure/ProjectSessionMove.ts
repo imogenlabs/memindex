@@ -191,6 +191,16 @@ export async function moveProjectSessions(opts: {
     const selectSumIds = db.prepare(
       'SELECT id FROM session_summaries WHERE project = ? AND memory_session_id = ?'
     );
+    // Prompts carry no project column; search reads it from their session, so
+    // only their search-index metadata needs the new project.
+    const selectPromptIds = db.prepare(
+      `SELECT up.id FROM user_prompts up
+         JOIN sdk_sessions s ON s.content_session_id = up.content_session_id
+        WHERE s.memory_session_id = ?`
+    );
+    const promptTargets = (memorySessionId: string): MergedIntoProjectTarget[] =>
+      (selectPromptIds.all(memorySessionId) as Array<{ id: number }>)
+        .map(row => ({ docType: 'user_prompt' as const, sqliteId: row.id }));
     const countSdkSessions = db.prepare(
       'SELECT COUNT(*) AS n FROM sdk_sessions WHERE memory_session_id = ? AND project = ?'
     );
@@ -220,6 +230,7 @@ export async function moveProjectSessions(opts: {
             .map(row => ({ docType: 'observation' as const, sqliteId: row.id })),
           ...(selectSumIds.all(to, memorySessionId) as Array<{ id: number }>)
             .map(row => ({ docType: 'session_summary' as const, sqliteId: row.id })),
+          ...promptTargets(memorySessionId),
         ];
         return {
           outcome: {
@@ -276,6 +287,7 @@ export async function moveProjectSessions(opts: {
       const targets: MergedIntoProjectTarget[] = [
         ...obsRows.map(row => ({ docType: 'observation' as const, sqliteId: row.id })),
         ...sumRows.map(row => ({ docType: 'session_summary' as const, sqliteId: row.id })),
+        ...promptTargets(memorySessionId),
       ];
 
       return {

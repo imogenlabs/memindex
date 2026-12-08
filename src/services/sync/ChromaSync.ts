@@ -74,7 +74,7 @@ export interface BackfillKindResult {
 }
 
 export interface MergedIntoProjectTarget {
-  docType: 'observation' | 'session_summary';
+  docType: 'observation' | 'session_summary' | 'user_prompt';
   sqliteId: number;
 }
 
@@ -2283,7 +2283,7 @@ export class ChromaSync {
     let totalPatched = 0;
     let totalAlreadyPatched = 0;
 
-    for (const docType of ['observation', 'session_summary'] as const) {
+    for (const docType of ['observation', 'session_summary', 'user_prompt'] as const) {
       const sqliteIds = targets
         .filter(target => target.docType === docType)
         .map(target => target.sqliteId);
