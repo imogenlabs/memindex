@@ -231,9 +231,16 @@ function normalizeProjectWatermarks(marks: Partial<ProjectWatermarks> | undefine
   return normalized;
 }
 
+// The file the cache was read from. A process that changes its data folder
+// (tests do) must not reuse another folder's state.
+let cachePath: string | null = null;
+
 function load(): Record<string, ProjectWatermarks> {
-  if (cache) return cache;
   const path = statePath();
+  if (cache && cachePath === path) return cache;
+  cache = null;
+  pendingDeletesCache = null;
+  cachePath = path;
   if (!existsSync(path)) {
     cache = createProjectMap();
     pendingDeletesCache = [];
@@ -343,6 +350,7 @@ export const ChromaSyncState = {
     persistPending = false;
     dirtyPath = null;
     cache = null;
+    cachePath = null;
     stateFile = null;
     pendingDeletesCache = null;
     persistBlockedUntil = 0;
