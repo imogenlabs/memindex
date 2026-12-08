@@ -152,10 +152,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { shard: 1, min_tests: 1700 }
-          - { shard: 2, min_tests: 1700 }
-          - { shard: 3, min_tests: 1700 }
-          - { shard: 4, min_tests: 1700 }
+          - { shard: 1, min_tests: 3392 }
+          - { shard: 2, min_tests: 3339 }
+          - { shard: 3, min_tests: 3374 }
+          - { shard: 4, min_tests: 3149 }
     steps:
       - uses: actions/checkout@v7
 
