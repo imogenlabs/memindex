@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import type pg from 'pg';
 import { processGeneratedResponse } from '../../../src/server/generation/processGeneratedResponse.js';
-import type { ObservationGenerationJob } from '../../../src/storage/postgres/observation-generation-jobs.js';
+import type { PostgresObservationGenerationJob as ObservationGenerationJob } from '../../../src/storage/postgres/generation-jobs.js';
 import { ModeManager } from '../../../src/services/domain/ModeManager.js';
 
 function createFakePool(jobRow: Record<string, unknown>) {
