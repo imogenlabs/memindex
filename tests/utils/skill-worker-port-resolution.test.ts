@@ -15,7 +15,7 @@ function resolvePort(skill: string, env: Record<string, string> = {}, files: Rec
       name = name.replace(/^node:/, '');
       if (name === 'path') return path;
       if (name === 'crypto') return crypto;
-      if (name === 'os') return { homedir: () => '/fixture/home' };
+      if (name === 'os') return { homedir: () => '/fixture/home', tmpdir: () => '/fixture/tmp' };
       if (name === 'fs') return { readFileSync: (file: string) => {
         if (files[file] === undefined) throw new Error('not found');
         return files[file];

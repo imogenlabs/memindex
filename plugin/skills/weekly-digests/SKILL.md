@@ -58,8 +58,27 @@ WORKER_INSTALL="$(node -e '
   // The worker and hooks read the port from MEMINDEX_DATA_DIR or ~/.memindex, without the redirect.
   const settingsDir = expandHome(rawEnvDir || defaultDir);
   let port = process.env.MEMINDEX_WORKER_PORT || (isAbsolute(settingsDir) ? readSettings(settingsDir)?.MEMINDEX_WORKER_PORT : null);
-  // Windows ignores the home pin unless the active settings or environment explicitly pin a port.
-  if (windows && isAbsolute(dataDir) && process.env.MEMINDEX_WORKER_PORT === undefined
+  const isIsolatedHome = () => {
+    if (process.env.MEMINDEX_TEST_FORBIDDEN_DATA_DIR) return true;
+    const normalize = (p) => {
+      const absolute = path.resolve(p), missing = [];
+      let current = absolute;
+      for (;;) {
+        try { return path.join(fs.realpathSync.native(current), ...missing.reverse()); }
+        catch {
+          const parent = path.dirname(current);
+          if (parent === current) return absolute;
+          missing.push(path.basename(current));
+          current = parent;
+        }
+      }
+    };
+    const root = normalize(require("node:os").tmpdir());
+    const active = normalize(dataDir);
+    return root !== normalize(home) && (active === root || active.startsWith(root.endsWith(path.sep) ? root : root + path.sep));
+  };
+  // Non-isolated Windows workers ignore the home pin unless active settings or environment pin a port.
+  if (windows && !isIsolatedHome() && isAbsolute(dataDir) && process.env.MEMINDEX_WORKER_PORT === undefined
       && process.env.AGENT_MEM_WORKER_PORT === undefined && readSettings(dataDir)?.MEMINDEX_WORKER_PORT === undefined) port = null;
   if (!port && isAbsolute(dataDir)) {
     if (windows) {

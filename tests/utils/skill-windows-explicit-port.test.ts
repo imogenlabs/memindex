@@ -22,7 +22,7 @@ function resolvePort(skill: string, activeSettings?: object, env: Record<string,
     require(name: string) {
       if (name === 'node:path') return path.win32;
       if (name === 'node:crypto') return crypto;
-      if (name === 'node:os') return { homedir: () => home };
+      if (name === 'node:os') return { homedir: () => home, tmpdir: () => 'C:/fixture/tmp' };
       if (name === 'node:fs') return { readFileSync(file: string) {
         if (!(file in files)) throw new Error('fixture file not found');
         return files[file];
