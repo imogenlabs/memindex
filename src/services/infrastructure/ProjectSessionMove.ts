@@ -222,6 +222,21 @@ export async function moveProjectSessions(opts: {
       const sumRows = selectSumIds.all(from, memorySessionId) as Array<{ id: number }>;
       const sdkCount = (countSdkSessions.get(memorySessionId, from) as { n: number }).n;
 
+      if ((obsRows.length > 0 || sumRows.length > 0 || sdkCount > 0) && (
+        selectObsIds.all(to, memorySessionId).length > 0 ||
+        selectSumIds.all(to, memorySessionId).length > 0 ||
+        (countSdkSessions.get(memorySessionId, to) as { n: number }).n > 0
+      )) {
+        return {
+          outcome: {
+            memorySessionId, status: 'skipped', observations: 0, summaries: 0,
+            sdkSessions: 0, rev: '0',
+            reason: 'session already has destination rows; moving it would not be safely reversible',
+          },
+          targets: [],
+        };
+      }
+
       if (obsRows.length === 0 && sumRows.length === 0 && sdkCount === 0) {
         // Already moved: hand its rows in <to> back as Chroma targets, so running
         // the command again repeats a metadata patch that failed after commit.

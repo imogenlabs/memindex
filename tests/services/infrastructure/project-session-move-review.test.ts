@@ -67,3 +67,17 @@ it('does not patch prompts from a third project when retrying an old plan', asyn
   expect((await f.move(['elsewhere'])).sessions[0].status).toBe('skipped');
   expect(f.docs.get(prompt)?.project).toBe('c');
 });
+
+it('skips a session split across both projects so reversal cannot move pre-existing rows', async () => {
+  const f = fixture();
+  f.session('split');
+  for (const project of ['a', 'b']) {
+    f.store.db.query(`INSERT INTO observations (memory_session_id, project, type, title, created_at, created_at_epoch)
+      VALUES ('split', ?, 'discovery', 'note', '2026-01-01', 1)`).run(project);
+  }
+  const result = await f.move(['split']);
+  expect(result.sessions[0].status).toBe('skipped');
+  expect(result.sessions[0].reason).toContain('destination');
+  expect(f.store.db.query('SELECT project FROM observations ORDER BY id').all()).toEqual([{ project: 'a' }, { project: 'b' }]);
+  expect(f.store.db.query('SELECT * FROM sync_outbox').all()).toHaveLength(0);
+});
