@@ -7,6 +7,7 @@ import { ChromaMcpManager } from '../../../src/services/sync/ChromaMcpManager.js
 import { moveProjectSessions } from '../../../src/services/infrastructure/ProjectSessionMove.js';
 import { removeTree } from '../../../src/shared/safe-remove.js';
 import { computeTitleNormKey, findTier0Canonical } from '../../../src/services/sqlite/dedup-store.js';
+import { ChromaSync } from '../../../src/services/sync/ChromaSync.js';
 
 const cleanups: Array<() => void> = [];
 afterEach(() => { for (const cleanup of cleanups.splice(0).reverse()) cleanup(); });
@@ -129,3 +130,35 @@ for (const legacy of [false, true]) {
     expect(findTier0Canonical(f.store.db, 'b', computeTitleNormKey('b', 'claude', 'A useful note'), 'A useful note')?.id).toBe(row.id);
   });
 }
+
+it('reports patched fragments and already-current documents instead of SQLite target counts', async () => {
+  const f = fixture();
+  const id = f.session('fragments');
+  const prompt = f.prompt(id, 'fragments');
+  const meta = f.docs.get(prompt)!;
+  f.docs.set('fragment-2', { ...meta });
+  f.docs.set('fragment-3', { ...meta });
+  const result = await f.move(['fragments']);
+  expect(result.chromaUpdates).toBe(3);
+  const retry = await f.move(['fragments']);
+  expect(retry.chromaUpdates).toBe(0);
+  expect((retry as any).chromaAlreadyCurrent).toBe(3);
+  f.docs.clear();
+  expect((await f.move(['fragments'])).chromaUpdates).toBe(0);
+});
+
+it('reports the actual failed fragment count and preserves earlier successful patches', async () => {
+  const f = fixture();
+  const id = f.session('failed-fragments');
+  const prompt = f.prompt(id, 'failed-fragments');
+  f.docs.set('fragment-2', { ...f.docs.get(prompt)! });
+  f.docs.set('observation', { sqlite_id: 100, doc_type: 'observation', project: 'a' });
+  let writes = 0;
+  f.beforeUpdate(async () => { if (++writes === 2) throw new Error('patch unavailable'); });
+  const counts = await new ChromaSync('memindex').updateProject([
+    { docType: 'observation', sqliteId: 100 },
+    { docType: 'user_prompt', sqliteId: f.docs.get(prompt)!.sqlite_id },
+  ], 'b');
+  expect(counts).toEqual({ updated: 1, alreadyCurrent: 0, failed: 2 });
+  expect(f.docs.get('observation')?.project).toBe('b');
+});

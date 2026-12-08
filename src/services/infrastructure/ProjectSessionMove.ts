@@ -41,6 +41,7 @@ export interface ProjectSessionMoveResult {
   };
   chromaUpdates: number;
   chromaFailed: number;
+  chromaAlreadyCurrent?: number;
 }
 
 export interface ProjectSessionMoveReceipt {
@@ -368,8 +369,10 @@ async function moveProjectSessionsUnlocked(opts: ProjectSessionMoveOptions): Pro
     SettingsDefaultsManager.loadFromFile(path.join(path.dirname(dbPath), 'settings.json')).MEMINDEX_CHROMA_ENABLED !== 'false'
   ) {
     try {
-      await new ChromaSync('memindex').updateProject(chromaTargets, to);
-      result.chromaUpdates = chromaTargets.length;
+      const counts = await new ChromaSync('memindex').updateProject(chromaTargets, to);
+      result.chromaUpdates = counts.updated;
+      result.chromaAlreadyCurrent = counts.alreadyCurrent;
+      result.chromaFailed = counts.failed;
     } catch (error) {
       result.chromaFailed = chromaTargets.length;
       logger.warn('SYSTEM', 'Project session move committed; Chroma metadata patch failed (run again to retry)', {
