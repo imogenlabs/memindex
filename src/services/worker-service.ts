@@ -865,13 +865,14 @@ export class WorkerService implements WorkerRef {
       // count the health endpoint reports.
       const cloudSyncForPull = this.dbManager.getCloudSync();
       const pullDeviceId = cloudSyncForPull?.status().deviceId ?? '';
-      if (cloudSyncForPull && pullDeviceId !== '') {
+      const pullHubUrl = cloudSyncForPull?.requestHubUrl() ?? null;
+      if (cloudSyncForPull && pullDeviceId !== '' && pullHubUrl) {
         const syncApply = new SyncApply(this.dbManager.getConnection(), {
           deviceId: pullDeviceId,
           chromaSync: this.dbManager.getChromaSync(),
         });
         this.syncClient = new SyncClient(syncApply, {
-          hubUrl: settings.MEMINDEX_CLOUD_SYNC_HUB_URL,
+          hubUrl: pullHubUrl,
           token: settings.MEMINDEX_CLOUD_SYNC_TOKEN,
           userId: settings.MEMINDEX_CLOUD_SYNC_USER_ID,
           deviceId: pullDeviceId,

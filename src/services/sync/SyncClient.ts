@@ -708,6 +708,7 @@ export class SyncClient {
           `${this.hubUrl}/v1/sync/changes?since=${cursor}&limit=${this.pageLimit}`,
           {
             method: 'GET',
+            redirect: 'error',
             headers: this.hubHeaders(),
             // Plain short request — never a held connection (directive #4).
             signal: AbortSignal.timeout(Math.max(1, Math.min(this.requestTimeoutMs, remaining))),
@@ -933,6 +934,7 @@ export class SyncClient {
   private async fetchRealtimeGrant(): Promise<RealtimeGrant> {
     const res = await this.fetchImpl(`${this.hubUrl}/v1/sync/realtime-token`, {
       method: 'POST',
+      redirect: 'error',
       headers: this.hubHeaders(),
       signal: AbortSignal.timeout(this.requestTimeoutMs),
     });
