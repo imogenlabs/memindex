@@ -1,1 +1,0 @@
-Sessions started in a system temporary root or a folder directly inside it now save notes under "unknown-project" unless a project name, configured environment, Git repository or MemIndex marker identifies the project. Deeper folders keep their usual names. Read scope is unchanged.
