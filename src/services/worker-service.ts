@@ -1478,6 +1478,16 @@ function installDaemonErrorHandlers(): void {
   });
 }
 
+function rejectUnknownCliFlags(args: string[], usage: string, booleanFlags: string[], valueFlags: string[] = []): void {
+  for (const arg of args) {
+    if (!arg.startsWith('--') || booleanFlags.includes(arg)) continue;
+    if (valueFlags.some(flag => arg === flag || arg.startsWith(`${flag}=`))) continue;
+    console.error(`Unknown argument: ${arg}`);
+    console.error(usage);
+    process.exit(1);
+  }
+}
+
 async function main() {
   const { command, args: commandArgs } = parseWorkerServiceCommand(process.argv.slice(2));
   // Load the bundle without binding a port or depending on a running worker.
@@ -1773,6 +1783,7 @@ async function main() {
     }
 
     case 'adopt': {
+      rejectUnknownCliFlags(commandArgs, 'Usage: adopt [--dry-run] [--branch <branch>] [--cwd <path>]', ['--dry-run'], ['--branch', '--cwd']);
       const dryRun = process.argv.includes('--dry-run');
       const branchValue = cliFlagValue(process.argv, '--branch');
       if (branchValue === null) {
@@ -1809,6 +1820,7 @@ async function main() {
     }
 
     case 'project': {
+      rejectUnknownCliFlags(commandArgs, 'Usage: project merge <from> <into> [--dry-run]', ['--dry-run']);
       const [projectSubcommand, from, into] = process.argv.slice(3).filter(arg => !arg.startsWith('--'));
       if (projectSubcommand !== 'merge' || !from || !into) {
         console.error('Usage: project merge <from> <into> [--dry-run]');
@@ -1918,6 +1930,7 @@ async function main() {
     }
 
     case 'cleanup': {
+      rejectUnknownCliFlags(commandArgs, 'Usage: cleanup [--dry-run]', ['--dry-run']);
       const dryRun = process.argv.includes('--dry-run');
       const counts = runOneTimeV12_4_3Cleanup(undefined, { dryRun });
       const tag = dryRun ? '(dry-run, no changes made)' : '(applied)';
