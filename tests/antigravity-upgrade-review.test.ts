@@ -67,7 +67,7 @@ function pluginVersion(base: string, version: string) {
   return root;
 }
 
-describe('AMEM-415: old rules-file placeholder cleanup on upgrade', () => {
+describe('Antigravity upgrade: old rules-file placeholder cleanup on upgrade', () => {
   it.skipIf(process.platform === 'win32')('removes the v1.8.1 rules placeholder and deletes the file when nothing else remains', () => {
     for (const tag of ['memindex-context', 'agent-mem-context']) {
       const { root, home, plugin } = fakeInstallHome();
@@ -126,7 +126,7 @@ describe('AMEM-415: old rules-file placeholder cleanup on upgrade', () => {
   });
 });
 
-describe('AMEM-415: stale skill-links lock does not spin forever', () => {
+describe('Antigravity upgrade: stale skill-links lock does not spin forever', () => {
   it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
     'installer and uninstaller stop with a clear error when a stale lock cannot be removed',
     () => {
@@ -198,7 +198,7 @@ describe('AMEM-415: stale skill-links lock does not spin forever', () => {
   );
 });
 
-describe('AMEM-415: missing recorded skill link is recreated on refresh', () => {
+describe('Antigravity upgrade: missing recorded skill link is recreated on refresh', () => {
   it.skipIf(process.platform === 'win32')('recreates a missing skill link left behind by an interrupted refresh (with pending)', () => {
     const base = mkdtempSync(join(tmpdir(), 'vc-amem415-missing-'));
     try {
