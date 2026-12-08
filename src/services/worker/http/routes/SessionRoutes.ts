@@ -696,16 +696,21 @@ export class SessionRoutes extends BaseRouteHandler {
 
     const cleanedPrompt = stripMemoryTags(prompt);
 
+    const eventOccurredAtEpochMs = typeof req.body.eventOccurredAtEpochMs === 'number' && Number.isFinite(req.body.eventOccurredAtEpochMs)
+      ? req.body.eventOccurredAtEpochMs
+      : undefined;
+
     if (!cleanedPrompt || cleanedPrompt.trim() === '') {
+      const anchoredPromptNumber = store.savePrivatePromptTurn(contentSessionId, sessionDbId, eventOccurredAtEpochMs);
       logger.debug('HOOK', 'Session init - prompt entirely private', {
         sessionId: sessionDbId,
-        promptNumber,
+        promptNumber: anchoredPromptNumber,
         originalLength: prompt.length
       });
 
       res.json({
         sessionDbId,
-        promptNumber,
+        promptNumber: anchoredPromptNumber,
         skipped: true,
         reason: 'private'
       });
@@ -728,9 +733,22 @@ export class SessionRoutes extends BaseRouteHandler {
       }
       promptNumber = nativeAnchor.promptNumber;
     }
-    const duplicatePrompt = nativeAnchor
+    let duplicatePrompt = nativeAnchor
       ? (nativeAnchor.duplicate ? { id: nativeAnchor.id, prompt_number: nativeAnchor.promptNumber } : undefined)
       : store.findRecentDuplicateUserPrompt(contentSessionId, cleanedPrompt, USER_PROMPT_DEDUPE_WINDOW_MS, sessionDbId);
+
+    if (!nativeAnchor && duplicatePrompt
+      && store.hasPrivatePromptTurnAfter(sessionDbId, duplicatePrompt.prompt_number)) {
+      const reaskAt = eventOccurredAtEpochMs
+        ?? (typeof req.body.enqueuedAtEpochMs === 'number' && Number.isFinite(req.body.enqueuedAtEpochMs)
+          ? req.body.enqueuedAtEpochMs
+          : undefined);
+      const boundaryAt = store.latestPromptTurnBoundaryAt(sessionDbId);
+      if (typeof reaskAt === 'number' && Number.isFinite(reaskAt) && boundaryAt !== null
+        && reaskAt > boundaryAt) {
+        duplicatePrompt = undefined;
+      }
+    }
 
     if (duplicatePrompt) {
       const activeSession = this.sessionManager.getSession(sessionDbId);

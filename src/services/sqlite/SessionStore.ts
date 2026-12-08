@@ -295,6 +295,32 @@ export class SessionStore {
     this.db.transaction(() => this.ensureCommittedToolUsesTable()).immediate();
     this.migrateToolUsePlatformIdentity();
     this.ensureObservationFileIndex();
+    this.ensurePrivatePromptTurnsTable();
+  }
+
+  /**
+   * v73: the numbering anchor for a fully-private turn. A turn whose whole
+   * prompt is private saves no `user_prompts` row so every reader of that
+   * table never sees it, while tool uses during the private turn resolve to
+   * this anchor and are suppressed. The anchor holds no text: only the fact
+   * that turn N of this session happened at this time and resolves to ''.
+   */
+  private ensurePrivatePromptTurnsTable(): void {
+    this.db.transaction(() => {
+      this.db.run(`CREATE TABLE IF NOT EXISTS private_prompt_turns (
+        session_db_id INTEGER NOT NULL,
+        prompt_number INTEGER NOT NULL,
+        created_at_epoch INTEGER NOT NULL,
+        PRIMARY KEY (session_db_id, prompt_number)
+      )`);
+      this.db.run(`CREATE TRIGGER IF NOT EXISTS forget_private_prompt_turns AFTER DELETE ON sdk_sessions
+        BEGIN
+          DELETE FROM private_prompt_turns WHERE session_db_id = OLD.id;
+        END`);
+      this.db.prepare('INSERT OR IGNORE INTO schema_versions (version, applied_at) VALUES (?, ?)')
+        .run(73, new Date().toISOString());
+      if (readSchemaWriterStamp(this.db) < 73) this.db.run('PRAGMA user_version = 73');
+    }).immediate();
   }
 
   /**
@@ -3196,21 +3222,80 @@ export class SessionStore {
     contentSessionId: string,
     sessionDbId?: number,
     createdAtOrBeforeEpochMs?: number,
+    options: { includePrivateTurns?: boolean } = {},
   ): number {
     const resolvedSessionDbId = this.resolvePromptSessionDbId(contentSessionId, sessionDbId);
     const sessionClause = resolvedSessionDbId !== null ? 'session_db_id = ?' : 'content_session_id = ?';
     const sessionParam = resolvedSessionDbId !== null ? resolvedSessionDbId : contentSessionId;
+    let count: number;
     if (createdAtOrBeforeEpochMs !== undefined) {
       const result = this.db.prepare(`
         SELECT COALESCE(MAX(prompt_number), 0) as count FROM user_prompts WHERE ${sessionClause} AND created_at_epoch <= ?
       `).get(sessionParam, createdAtOrBeforeEpochMs) as { count: number };
-      return result.count;
+      count = result.count;
+    } else {
+      const result = this.db.prepare(`
+        SELECT COALESCE(MAX(prompt_number), 0) as count FROM user_prompts WHERE ${sessionClause}
+      `).get(sessionParam) as { count: number };
+      count = result.count;
     }
+    if (resolvedSessionDbId !== null && options.includePrivateTurns !== false) {
+      const anchored = createdAtOrBeforeEpochMs !== undefined
+        ? this.db.prepare('SELECT COALESCE(MAX(prompt_number), 0) as count FROM private_prompt_turns WHERE session_db_id = ? AND created_at_epoch <= ?')
+          .get(resolvedSessionDbId, createdAtOrBeforeEpochMs)
+        : this.db.prepare('SELECT COALESCE(MAX(prompt_number), 0) as count FROM private_prompt_turns WHERE session_db_id = ?')
+          .get(resolvedSessionDbId);
+      count = Math.max(count, (anchored as { count: number }).count);
+    }
+    return count;
+  }
 
-    const result = this.db.prepare(`
-      SELECT COALESCE(MAX(prompt_number), 0) as count FROM user_prompts WHERE ${sessionClause}
-    `).get(sessionParam) as { count: number };
-    return result.count;
+  /**
+   * Anchor a fully-private turn (v73). Computes the turn's number inside an
+   * immediate transaction, reuses an existing anchor with the same event time
+   * (a hook retry re-sends the same turn), and returns the anchored number.
+   */
+  savePrivatePromptTurn(contentSessionId: string, sessionDbId: number, occurredAtEpochMs: number | null | undefined): number {
+    return this.db.transaction(() => {
+      const at = occurredAtEpochMs !== null && occurredAtEpochMs !== undefined
+        && Number.isSafeInteger(occurredAtEpochMs) && occurredAtEpochMs > 0
+        ? occurredAtEpochMs
+        : Date.now();
+      const reused = this.db.prepare('SELECT prompt_number FROM private_prompt_turns WHERE session_db_id = ? AND created_at_epoch = ?')
+        .get(sessionDbId, at) as { prompt_number: number } | undefined;
+      if (reused) return reused.prompt_number;
+      const promptNumber = this.getPromptNumberFromUserPrompts(contentSessionId, sessionDbId) + 1;
+      this.db.prepare('INSERT OR IGNORE INTO private_prompt_turns(session_db_id, prompt_number, created_at_epoch) VALUES (?, ?, ?)')
+        .run(sessionDbId, promptNumber, at);
+      const row = this.db.prepare('SELECT COALESCE(MAX(prompt_number), 0) as n FROM private_prompt_turns WHERE session_db_id = ?')
+        .get(sessionDbId) as { n: number };
+      return row.n;
+    }).immediate();
+  }
+
+  /**
+   * Whether a private-turn anchor (v73) sits after prompt `promptNumber` in
+   * this session.
+   */
+  hasPrivatePromptTurnAfter(sessionDbId: number, promptNumber: number): boolean {
+    return this.db.prepare('SELECT 1 FROM private_prompt_turns WHERE session_db_id = ? AND prompt_number > ? LIMIT 1')
+      .get(sessionDbId, promptNumber) !== null;
+  }
+
+  /**
+   * The newest turn boundary this session has recorded: the larger of the
+   * newest `user_prompts` row's time and the newest private-turn anchor's
+   * time, or null when the session has neither.
+   */
+  latestPromptTurnBoundaryAt(sessionDbId: number): number | null {
+    const row = this.db.prepare(`
+      SELECT MAX(at) AS at FROM (
+        SELECT MAX(created_at_epoch) AS at FROM user_prompts WHERE session_db_id = ?
+        UNION ALL
+        SELECT MAX(created_at_epoch) AS at FROM private_prompt_turns WHERE session_db_id = ?
+      )
+    `).get(sessionDbId, sessionDbId) as { at: number | null };
+    return row?.at ?? null;
   }
 
   getLatestPromptTextFromUserPrompts(contentSessionId: string, sessionDbId?: number): string | null {
@@ -3408,7 +3493,10 @@ export class SessionStore {
         WHERE session_db_id = ? AND prompt_number = ?
         LIMIT 1
       `).get(resolvedSessionDbId, promptNumber) as { prompt_text: string } | undefined;
-      return result?.prompt_text ?? null;
+      if (result) return result.prompt_text;
+      const anchored = this.db.prepare('SELECT 1 FROM private_prompt_turns WHERE session_db_id = ? AND prompt_number = ?')
+        .get(resolvedSessionDbId, promptNumber);
+      return anchored ? '' : null;
     }
 
     const stmt = this.db.prepare(`
@@ -3419,7 +3507,8 @@ export class SessionStore {
     `);
 
     const result = stmt.get(contentSessionId, promptNumber) as { prompt_text: string } | undefined;
-    return result?.prompt_text ?? null;
+    if (result) return result.prompt_text;
+    return null;
   }
 
   private dedupConfig(): DedupRuntimeConfig & { enabled: boolean; minProjectDocs: number } {

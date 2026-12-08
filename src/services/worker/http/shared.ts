@@ -401,7 +401,12 @@ export async function ingestSummarize(
     }
   }
 
-  const promptNumber = store.getPromptNumberFromUserPrompts(contentSessionId, sessionDbId, payload.enqueuedAtEpochMs);
+  const promptNumber = store.getPromptNumberFromUserPrompts(
+    contentSessionId,
+    sessionDbId,
+    payload.enqueuedAtEpochMs,
+    { includePrivateTurns: payload.enqueuedAtEpochMs !== undefined },
+  );
 
   const privacy = PrivacyCheckValidator.checkUserPromptPrivacy(
     store,
