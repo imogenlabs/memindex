@@ -7,6 +7,8 @@ import { SessionStore } from '../../../../src/services/sqlite/SessionStore.js';
 import { SessionRoutes } from '../../../../src/services/worker/http/routes/SessionRoutes.js';
 import { SessionManager } from '../../../../src/services/worker/SessionManager.js';
 import { ingestObservation, ingestSummarize, setIngestContext } from '../../../../src/services/worker/http/shared.js';
+import { recordSessionPrompt, setSessionInitDependenciesForTesting } from '../../../../src/cli/handlers/session-init.js';
+import type { SettingsDefaults } from '../../../../src/shared/SettingsDefaultsManager.js';
 import { removeTree } from '../../../../src/shared/safe-remove.js';
 
 async function createFixture(contentSessionId: string) {
@@ -93,6 +95,7 @@ async function createFixture(contentSessionId: string) {
   return {
     dir,
     store,
+    manager,
     init,
     observe,
     summarize,
@@ -180,7 +183,7 @@ describe('private prompt turn anchors', () => {
     }
   });
 
-  it('drops a timed summary of a private turn while keeping an untimed summary on the last recorded turn', async () => {
+  it('drops a timed private summary while allowing an explicitly timed earlier public summary', async () => {
     const fixture = await createFixture('anchor-summary');
     const at = Date.now();
     const clock = spyOn(Date, 'now').mockReturnValue(at);
@@ -195,9 +198,100 @@ describe('private prompt turn anchors', () => {
       const during = await summarize('the private reply', at + 15);
       expect(during).toMatchObject({ status: 'skipped', reason: 'private' });
 
-      const untimed = await summarize('the first reply');
-      expect(untimed.status).not.toBe('skipped');
+      const earlier = await summarize('the first reply', at + 5);
+      expect(earlier.status).toBe('accepted');
     } finally {
+      clock.mockRestore();
+      await fixture.close();
+    }
+  });
+});
+
+describe('private boundary review regressions', () => {
+  it('rejects the latest untimed private reply and observation before queueing or storage', async () => {
+    const fixture = await createFixture('untimed-private-reply');
+    try {
+      await fixture.init({ prompt: 'public question' });
+      await fixture.init({ prompt: '<private>private question</private>' });
+      const queue = spyOn(fixture.manager, 'queueSummarize');
+      try {
+        expect(await fixture.summarize('private answer from the transcript watcher')).toEqual({ status: 'skipped', reason: 'private' });
+        expect(await fixture.post('summarize', { contentSessionId: 'untimed-private-reply', platformSource: 'hermes', last_assistant_message: 'private direct answer' })).toMatchObject({ body: { status: 'skipped', reason: 'private' } });
+        expect(queue).not.toHaveBeenCalled();
+        expect(await fixture.observe('untimed-private-tool')).toMatchObject({ status: 'skipped', reason: 'private' });
+        expect(fixture.store.db.query('SELECT COUNT(*) AS n FROM tool_uses').get()).toEqual({ n: 0 });
+      } finally { queue.mockRestore(); }
+    } finally { await fixture.close(); }
+  });
+
+  it('reuses a private native identity after a newer public turn, including after reopening storage', async () => {
+    const fixture = await createFixture('native-private-retry');
+    const at = Date.now();
+    const clock = spyOn(Date, 'now').mockReturnValue(at);
+    try {
+      await fixture.init({ prompt: 'first public', nativePromptId: 'public-one' });
+      clock.mockReturnValue(at + 10);
+      const privateRequest = { prompt: '<private>hidden</private>', nativePromptId: 'private-one' };
+      expect((await fixture.init(privateRequest)).body).toMatchObject({ reason: 'private', promptNumber: 2 });
+      clock.mockReturnValue(at + 20);
+      expect((await fixture.init({ prompt: 'next public', nativePromptId: 'public-two' })).body.promptNumber).toBe(3);
+      clock.mockReturnValue(at + 30);
+      expect((await fixture.init(privateRequest)).body).toMatchObject({ reason: 'private', promptNumber: 2 });
+      const reopened = new SessionStore(join(fixture.dir, 'sessions.sqlite'), { syncOpsEnabled: false });
+      try {
+        const id = reopened.findSessionDbIdByContentSessionId('native-private-retry', 'hermes')!;
+        expect(reopened.savePrivatePromptTurn('native-private-retry', id, undefined, 'private-one')).toBe(2);
+        expect(reopened.getPromptNumberFromUserPrompts('native-private-retry', id)).toBe(3);
+      } finally { reopened.close(); }
+      expect(await fixture.observe('public-after-private-retry')).toMatchObject({ ok: true, sessionDbId: expect.any(Number) });
+      expect(fixture.store.db.query('SELECT COUNT(*) AS n FROM private_prompt_turns').get()).toEqual({ n: 1 });
+      expect(fixture.store.db.query('SELECT COUNT(*) AS n FROM user_prompts').get()).toEqual({ n: 2 });
+    } finally { clock.mockRestore(); await fixture.close(); }
+  });
+
+  it('keeps distinct native private turns separate even with the same event time', async () => {
+    const fixture = await createFixture('same-time-native-private');
+    try {
+      const at = Date.now();
+      expect((await fixture.init({ prompt: '<private>one</private>', nativePromptId: 'one', eventOccurredAtEpochMs: at })).body.promptNumber).toBe(1);
+      expect((await fixture.init({ prompt: '<private>two</private>', nativePromptId: 'two', eventOccurredAtEpochMs: at })).body.promptNumber).toBe(2);
+      expect((await fixture.init({ prompt: '<private>one</private>', nativePromptId: 'one', eventOccurredAtEpochMs: at + 100 })).body.promptNumber).toBe(1);
+    } finally { await fixture.close(); }
+  });
+
+  it('records public re-asks through the real CLI payload and preserves supplied hook times across retries', async () => {
+    const fixture = await createFixture('cli-public-reask');
+    const at = Date.now();
+    const clock = spyOn(Date, 'now').mockReturnValue(at);
+    const replies: any[] = [];
+    const times: unknown[] = [];
+    try {
+      setSessionInitDependenciesForTesting({
+        loadFromFileOnce: () => ({ MEMINDEX_SEMANTIC_INJECT: 'false' }) as unknown as SettingsDefaults,
+        resolveRuntimeContext: () => ({ runtime: 'worker' }),
+        shouldTrackProject: () => true,
+        getSessionInitRequestTimeoutMs: () => 10_000,
+        executeWithWorkerFallback: async (_endpoint, _method, payload) => {
+          times.push((payload as any).eventOccurredAtEpochMs);
+          const result = await fixture.post('init', payload!);
+          replies.push(result.body);
+          return result.body;
+        },
+        isWorkerFallback: () => false,
+      });
+      const input = { sessionId: 'cli-public-reask', cwd: fixture.dir, platform: 'hermes', prompt: 'repeat me' };
+      await recordSessionPrompt(input);
+      clock.mockReturnValue(at + 10);
+      await recordSessionPrompt({ ...input, prompt: '<private>secret</private>' });
+      clock.mockReturnValue(at + 20);
+      await recordSessionPrompt(input);
+      clock.mockReturnValue(at + 30);
+      await recordSessionPrompt({ ...input, spoolAtEpochMs: at + 20 });
+      expect(replies.map(reply => [reply.promptNumber, reply.reason])).toEqual([[1, undefined], [2, 'private'], [3, undefined], [3, 'duplicate']]);
+      expect(times).toEqual([at, at + 10, at + 20, at + 20]);
+      expect(await fixture.observe('cli-public-tool')).toMatchObject({ ok: true, sessionDbId: expect.any(Number) });
+    } finally {
+      setSessionInitDependenciesForTesting();
       clock.mockRestore();
       await fixture.close();
     }

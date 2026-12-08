@@ -321,8 +321,15 @@ export class SessionStore {
         session_db_id INTEGER NOT NULL,
         prompt_number INTEGER NOT NULL,
         created_at_epoch INTEGER NOT NULL,
+        native_prompt_id TEXT,
         PRIMARY KEY (session_db_id, prompt_number)
       )`);
+      const columns = this.db.query('PRAGMA table_info(private_prompt_turns)').all() as TableColumnInfo[];
+      if (!columns.some(column => column.name === 'native_prompt_id')) {
+        this.db.run('ALTER TABLE private_prompt_turns ADD COLUMN native_prompt_id TEXT');
+      }
+      this.db.run(`CREATE UNIQUE INDEX IF NOT EXISTS idx_private_prompt_turns_native_identity
+        ON private_prompt_turns(session_db_id, native_prompt_id) WHERE native_prompt_id IS NOT NULL`);
       this.db.run(`CREATE TRIGGER IF NOT EXISTS forget_private_prompt_turns AFTER DELETE ON sdk_sessions
         BEGIN
           DELETE FROM private_prompt_turns WHERE session_db_id = OLD.id;
@@ -3262,21 +3269,24 @@ export class SessionStore {
 
   /**
    * Anchor a fully-private turn (v73). Computes the turn's number inside an
-   * immediate transaction, reuses an existing anchor with the same event time
-   * (a hook retry re-sends the same turn), and returns the anchored number.
+   * immediate transaction. Native identity takes precedence over event time
+   * so retries reuse their anchor and distinct native turns never collapse.
    */
-  savePrivatePromptTurn(contentSessionId: string, sessionDbId: number, occurredAtEpochMs: number | null | undefined): number {
+  savePrivatePromptTurn(contentSessionId: string, sessionDbId: number, occurredAtEpochMs: number | null | undefined, nativePromptId?: string): number {
     return this.db.transaction(() => {
       const at = occurredAtEpochMs !== null && occurredAtEpochMs !== undefined
         && Number.isSafeInteger(occurredAtEpochMs) && occurredAtEpochMs > 0
         ? occurredAtEpochMs
         : Date.now();
-      const reused = this.db.prepare('SELECT prompt_number FROM private_prompt_turns WHERE session_db_id = ? AND created_at_epoch = ?')
-        .get(sessionDbId, at) as { prompt_number: number } | undefined;
+      const reused = (nativePromptId
+        ? this.db.prepare('SELECT prompt_number FROM private_prompt_turns WHERE session_db_id = ? AND native_prompt_id = ?')
+          .get(sessionDbId, nativePromptId)
+        : this.db.prepare('SELECT prompt_number FROM private_prompt_turns WHERE session_db_id = ? AND created_at_epoch = ? AND native_prompt_id IS NULL')
+          .get(sessionDbId, at)) as { prompt_number: number } | undefined;
       if (reused) return reused.prompt_number;
       const promptNumber = this.getPromptNumberFromUserPrompts(contentSessionId, sessionDbId) + 1;
-      this.db.prepare('INSERT OR IGNORE INTO private_prompt_turns(session_db_id, prompt_number, created_at_epoch) VALUES (?, ?, ?)')
-        .run(sessionDbId, promptNumber, at);
+      this.db.prepare('INSERT INTO private_prompt_turns(session_db_id, prompt_number, created_at_epoch, native_prompt_id) VALUES (?, ?, ?, ?)')
+        .run(sessionDbId, promptNumber, at, nativePromptId ?? null);
       const row = this.db.prepare('SELECT COALESCE(MAX(prompt_number), 0) as n FROM private_prompt_turns WHERE session_db_id = ?')
         .get(sessionDbId) as { n: number };
       return row.n;

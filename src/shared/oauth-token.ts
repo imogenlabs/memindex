@@ -119,7 +119,7 @@ export async function readMacOsKeychain(
   username?: string,
 ): Promise<OAuthTokenResult> {
   const [primary, ...alternates] = resolveMacOsKeychainAccounts(username);
-  const result = await readMacOsKeychainAccount(serviceName, primary, execImpl, true);
+  let result = await readMacOsKeychainAccount(serviceName, primary, execImpl, true);
   if (result.kind === 'present') return result;
 
   for (const alternate of alternates) {
@@ -131,6 +131,7 @@ export async function readMacOsKeychain(
       });
       return alternateResult;
     }
+    if (result.kind === 'absent' && alternateResult.kind === 'expired') result = alternateResult;
   }
   return result;
 }

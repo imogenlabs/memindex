@@ -102,6 +102,7 @@ export const isQwenCodeHookEvent = (
 
 const sessionInit = {
   async run(input: NormalizedHookInput, requireRecordedPrompt: boolean): Promise<HookResult> {
+    const eventOccurredAtEpochMs = input.spoolAtEpochMs ?? Date.now();
     const { sessionId, prompt: rawPrompt, submittedPrompt } = input;
     const cwd = input.cwd ?? process.cwd();  
 
@@ -252,6 +253,7 @@ const sessionInit = {
         platformSource,
         cwd,
         projectKeySource: projectContext.keySource,
+        eventOccurredAtEpochMs,
       },
       workerSessionInitOptions(platformSource, initTimeoutMs),
     );

@@ -1,1 +1,1 @@
-Anchor fully-private prompt turns outside `user_prompts` so tool uses and timed summaries during private turns are suppressed without storing private prompt rows.
+Keep private prompts and their replies out of saved tool activity and summaries, including when prompt delivery is retried.

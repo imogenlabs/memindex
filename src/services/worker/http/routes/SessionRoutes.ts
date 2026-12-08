@@ -700,8 +700,9 @@ export class SessionRoutes extends BaseRouteHandler {
       ? req.body.eventOccurredAtEpochMs
       : undefined;
 
+    const nativePromptId = req.body.nativePromptId as string | undefined;
     if (!cleanedPrompt || cleanedPrompt.trim() === '') {
-      const anchoredPromptNumber = store.savePrivatePromptTurn(contentSessionId, sessionDbId, eventOccurredAtEpochMs);
+      const anchoredPromptNumber = store.savePrivatePromptTurn(contentSessionId, sessionDbId, eventOccurredAtEpochMs, nativePromptId);
       logger.debug('HOOK', 'Session init - prompt entirely private', {
         sessionId: sessionDbId,
         promptNumber: anchoredPromptNumber,
@@ -717,7 +718,6 @@ export class SessionRoutes extends BaseRouteHandler {
       return;
     }
 
-    const nativePromptId = req.body.nativePromptId as string | undefined;
     const normalizedSdkPrompt = cleanedPrompt.startsWith('/') ? cleanedPrompt.substring(1) : cleanedPrompt;
     const sdkPrompt = nativePromptId ? normalizedSdkPrompt || cleanedPrompt : normalizedSdkPrompt;
     let nativeAnchor: { id: number; promptNumber: number; duplicate: boolean } | undefined;

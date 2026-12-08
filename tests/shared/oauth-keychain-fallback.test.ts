@@ -58,7 +58,8 @@ describe('readMacOsKeychain account fallback and exit code 44 retry', () => {
   it('checks $USER before the OS username and falls back to the OS username', async () => {
     const origUser = process.env.USER;
     const osUser = userInfo().username;
-    const envUser = `${osUser}-env-different`;
+    const envUser = sanitizeMacOsKeychainAccount(osUser) === 'fixture-env-user'
+      ? 'fixture-env-user-other' : 'fixture-env-user';
     process.env.USER = envUser;
     try {
       const noLogin = JSON.stringify({ mcpOAuth: {} });
@@ -103,4 +104,20 @@ describe('readMacOsKeychain account fallback and exit code 44 retry', () => {
     expect(calls).toHaveLength(2);
     expect(calls[1]).toContain(join(homedir(), 'Library', 'Keychains', 'login.keychain-db'));
   });
+});
+
+describe('expired alternate logins', () => {
+  for (const login of [
+    { accessToken: 'expired-fixture', expiresAt: Date.now() - 600_000 },
+    { accessToken: 'ended-fixture', loginEnded: 'revoked' },
+  ]) {
+    it(`retains the expired alternate when the primary is absent (${Object.keys(login)[1]})`, async () => {
+      const exec = async (_cmd: string, args: readonly string[]) => ({
+        stdout: JSON.stringify(args[args.indexOf('-a') + 1] === 'claude-code-user'
+          ? { claudeAiOauth: login } : { mcpOAuth: {} }), stderr: '',
+      });
+      const result = await readMacOsKeychain('Claude Code-credentials', exec as any, 'alice');
+      expect(result).toMatchObject({ kind: 'expired', ...('expiresAt' in login ? { expiresAt: login.expiresAt } : { loginEnded: 'revoked' }) });
+    });
+  }
 });
