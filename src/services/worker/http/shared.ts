@@ -229,7 +229,7 @@ export async function ingestObservation(payload: ObservationPayload, handoff: In
     sessionDbId = store.createSDKSession(payload.contentSessionId, project, '', undefined, platformSource);
     if (sessionDbId === 0) return { ok: true, status: 'skipped', reason: 'session_deleted' };
     if (cwd) store.setSessionCwd(sessionDbId, cwd, projectContext?.keySource);
-    promptNumber = store.getPromptNumberFromUserPrompts(payload.contentSessionId, sessionDbId, payload.enqueuedAtEpochMs);
+    promptNumber = store.getPromptNumberFromUserPrompts(payload.contentSessionId, sessionDbId, payload.enqueuedAtEpochMs ?? Number.MAX_SAFE_INTEGER);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (message === 'session_deleted') {

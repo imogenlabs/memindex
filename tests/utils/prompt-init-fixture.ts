@@ -4,7 +4,7 @@ import express from 'express';
 import { SessionStore } from '../../src/services/sqlite/SessionStore.js';
 import { SessionManager } from '../../src/services/worker/SessionManager.js';
 import { SessionRoutes } from '../../src/services/worker/http/routes/SessionRoutes.js';
-import { ingestObservation, ingestSummarize } from '../../src/services/worker/http/shared.js';
+import { ingestObservation, ingestSummarize, setIngestContext } from '../../src/services/worker/http/shared.js';
 
 export async function createPromptInitFixture(contentSessionId: string) {
   const store = new SessionStore(':memory:', { syncOpsEnabled: false });
@@ -30,6 +30,7 @@ export async function createPromptInitFixture(contentSessionId: string) {
     eventBroadcaster: broadcaster as any,
     ensureGeneratorRunning: async () => {},
   };
+  setIngestContext(deps);
   const app = express();
   app.use(express.json());
   routes.setupRoutes(app);
@@ -51,7 +52,7 @@ export async function createPromptInitFixture(contentSessionId: string) {
       contentSessionId, platformSource: 'hermes', toolName: 'Read',
       toolInput: { file_path: 'public.txt' }, toolResponse: 'public response',
       cwd: process.cwd(), toolUseId, enqueuedAtEpochMs,
-    }, deps),
+    }),
     summarize: (enqueuedAtEpochMs: number) => ingestSummarize({
       contentSessionId, platformSource: 'hermes', lastAssistantMessage: 'public reply',
       enqueuedAtEpochMs,

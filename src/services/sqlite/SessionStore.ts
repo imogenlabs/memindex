@@ -3246,24 +3246,27 @@ export class SessionStore {
     const resolvedSessionDbId = this.resolvePromptSessionDbId(contentSessionId, sessionDbId);
     const sessionClause = resolvedSessionDbId !== null ? 'session_db_id = ?' : 'content_session_id = ?';
     const sessionParam = resolvedSessionDbId !== null ? resolvedSessionDbId : contentSessionId;
-    let count: number;
     if (createdAtOrBeforeEpochMs !== undefined) {
+      // Event order selects the active boundary; prompt numbers only allocate identities.
       const result = this.db.prepare(`
-        SELECT COALESCE(MAX(prompt_number), 0) as count FROM user_prompts WHERE ${sessionClause} AND created_at_epoch <= ?
-      `).get(sessionParam, createdAtOrBeforeEpochMs) as { count: number };
-      count = result.count;
-    } else {
-      const result = this.db.prepare(`
-        SELECT COALESCE(MAX(prompt_number), 0) as count FROM user_prompts WHERE ${sessionClause}
-      `).get(sessionParam) as { count: number };
-      count = result.count;
+        SELECT prompt_number FROM (
+          SELECT prompt_number, created_at_epoch FROM user_prompts WHERE ${sessionClause}
+          UNION ALL
+          SELECT prompt_number, created_at_epoch FROM private_prompt_turns
+          WHERE session_db_id = ? AND ?
+        ) WHERE created_at_epoch <= ?
+        ORDER BY created_at_epoch DESC, prompt_number DESC LIMIT 1
+      `).get(sessionParam, resolvedSessionDbId, options.includePrivateTurns !== false ? 1 : 0,
+        createdAtOrBeforeEpochMs) as { prompt_number: number } | null;
+      return result?.prompt_number ?? 0;
     }
+    const result = this.db.prepare(`
+      SELECT COALESCE(MAX(prompt_number), 0) as count FROM user_prompts WHERE ${sessionClause}
+    `).get(sessionParam) as { count: number };
+    let count = result.count;
     if (resolvedSessionDbId !== null && options.includePrivateTurns !== false) {
-      const anchored = createdAtOrBeforeEpochMs !== undefined
-        ? this.db.prepare('SELECT COALESCE(MAX(prompt_number), 0) as count FROM private_prompt_turns WHERE session_db_id = ? AND created_at_epoch <= ?')
-          .get(resolvedSessionDbId, createdAtOrBeforeEpochMs)
-        : this.db.prepare('SELECT COALESCE(MAX(prompt_number), 0) as count FROM private_prompt_turns WHERE session_db_id = ?')
-          .get(resolvedSessionDbId);
+      const anchored = this.db.prepare('SELECT COALESCE(MAX(prompt_number), 0) as count FROM private_prompt_turns WHERE session_db_id = ?')
+        .get(resolvedSessionDbId);
       count = Math.max(count, (anchored as { count: number }).count);
     }
     return count;
