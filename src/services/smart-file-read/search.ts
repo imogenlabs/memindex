@@ -229,7 +229,12 @@ export async function searchCodebase(
 
   const qualifiedRank = (symbol: SymbolMatch): number => matchScore(symbol.symbolName.toLowerCase(),
     parsedFiles.get(symbol.filePath)?.language === "cpp" ? cppQueryParts : queryParts);
-  matchingSymbols.sort((a, b) => (symbolScores.get(b)! - symbolScores.get(a)!) || (qualifiedRank(b) - qualifiedRank(a)));
+  const completeCppMatch = (symbol: SymbolMatch): number => Number(
+    queryLower.includes('::') && parsedFiles.get(symbol.filePath)?.language === 'cpp'
+    && symbol.symbolName.toLowerCase().replace(/::/g, '.') === queryLower.replace(/^::/, '').replace(/::/g, '.')
+  );
+  matchingSymbols.sort((a, b) => completeCppMatch(b) - completeCppMatch(a)
+    || (symbolScores.get(b)! - symbolScores.get(a)!) || (qualifiedRank(b) - qualifiedRank(a)));
 
   const trimmedSymbols = matchingSymbols.slice(0, maxResults);
   const relevantFiles = new Set(trimmedSymbols.map(s => s.filePath));
