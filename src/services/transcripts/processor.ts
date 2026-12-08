@@ -113,6 +113,8 @@ export class TranscriptEventProcessor {
   ) {}
 
   private sessions = new Map<string, SessionState>();
+  // Terminal summary input outlives the evictable idle-session cache.
+  private lastAssistantMessages = new Map<string, string>();
   private sessionCapExceededReported = false;
   private fileContexts = new Set<TranscriptFileContext>();
   private fileSessionKeys = new WeakMap<TranscriptFileContext, Set<string>>();
@@ -178,6 +180,7 @@ export class TranscriptEventProcessor {
     session = {
       sessionId,
       platformSource: normalizePlatformSource(watch.name),
+      lastAssistantMessage: this.lastAssistantMessages.get(key),
       ...(this.subagentSessionKeys.has(key) ? { isSubagent: true } : {}),
     };
     this.sessions.set(key, session);
@@ -358,6 +361,7 @@ export class TranscriptEventProcessor {
         }
         case 'assistant_message':
           session.lastAssistantMessage = this.resolveMessageText(fields.message) ?? session.lastAssistantMessage;
+          if (session.lastAssistantMessage !== undefined) this.lastAssistantMessages.set(sessionKey, session.lastAssistantMessage);
           break;
         case 'tool_use':
           await this.handleToolUse(session, watch, fields, file);
@@ -616,6 +620,7 @@ export class TranscriptEventProcessor {
     session.pendingTools?.clear();
     const key = this.getSessionKey(watch, session.sessionId);
     this.sessions.delete(key);
+    this.lastAssistantMessages.delete(key);
   }
 
   private async queueSummary(session: SessionState): Promise<void> {
