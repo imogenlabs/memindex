@@ -16,7 +16,7 @@ import { updateSettingsDocument } from '../../shared/settings-document.js';
 import { loadMemIndexEnv, saveMemIndexEnv } from '../../shared/EnvManager.js';
 import { getInstalledPluginPath } from '../../services/integrations/OpenCodeInstaller.js';
 import { ensureWorkerStarted, getLastWorkerBootFailure, type WorkerStartResult } from '../../services/worker-spawner.js';
-import { formatHostForUrl, resolveWorkerScript } from '../../shared/worker-utils.js';
+import { formatHostForUrl, resolveWorkerScript, parseWorkerPortValue, InvalidWorkerPortError } from '../../shared/worker-utils.js';
 import {
   ensureBun,
   ensureUv,
@@ -304,7 +304,7 @@ async function resolveClaudeAutoMemoryChoice(
   return choice;
 }
 
-export function makeIDETask(ideId: string, summary: InstallSummary, dshProfile?: string): TaskDescriptor | null {
+export function makeIDETask(ideId: string, summary: InstallSummary, dshProfile?: string, refreshOpenCodeOnly = false): TaskDescriptor | null {
   const recordFailure = (label: string, output: string) => {
     installerError(ErrorSeverity.FAIL_LOUD_PER_IDE, {
       component: label,
@@ -437,10 +437,16 @@ export function makeIDETask(ideId: string, summary: InstallSummary, dshProfile?:
           message('Loading OpenCode installer…');
           const {
             installOpenCodeIntegration,
+            installOpenCodePlugin,
             getOpenCodeAgentsMdPath,
             OPENCODE_MCP_REGISTRATION_INCOMPLETE,
             OPENCODE_OLD_CONTEXT_BLOCK_LEFT,
           } = await import('../../services/integrations/OpenCodeInstaller.js');
+          if (refreshOpenCodeOnly) {
+            const { result, output } = await bufferConsole(async () => installOpenCodePlugin(undefined, { refreshOnly: true }));
+            if (result !== 0) recordFailure('OpenCode: plugin refresh failed', output);
+            return result === 0 ? 'OpenCode: plugin refreshed' : 'OpenCode: plugin refresh failed';
+          }
           message('Installing OpenCode plugin…');
           const { result, output } = await bufferConsole(() => installOpenCodeIntegration());
           if (result === OPENCODE_MCP_REGISTRATION_INCOMPLETE) {
@@ -694,10 +700,10 @@ export function resolveUnconfiguredUpdateIDEs(): string[] {
   return selected;
 }
 
-async function setupIDEs(selectedIDEs: string[], summary: InstallSummary, dshProfile?: string): Promise<string[]> {
+async function setupIDEs(selectedIDEs: string[], summary: InstallSummary, dshProfile?: string, refreshOpenCodeOnly = false): Promise<string[]> {
   const tasks: TaskDescriptor[] = [];
   for (const ideId of selectedIDEs) {
-    const taskDescriptor = makeIDETask(ideId, summary, dshProfile);
+    const taskDescriptor = makeIDETask(ideId, summary, dshProfile, refreshOpenCodeOnly);
     if (taskDescriptor) tasks.push(taskDescriptor);
   }
 
@@ -763,7 +769,9 @@ export function applyClaudeCodePathSetupIfNeeded(): void {
     }
   }
 
-  if (binPathLiterals.some((literal) => existing.includes(literal))) {
+  const activePathEntries = existing.split('\n').filter(line => !line.trimStart().startsWith('#') && /(?:^|\s)(?:export\s+)?PATH=|^\s*set\s+-gx\s+PATH\s/.test(line))
+    .flatMap(line => line.replace(/^.*?PATH(?:=|\s+)/, '').split(/[:\s"']+/));
+  if (binPathLiterals.some(literal => activePathEntries.some(entry => entry.replace(/\/+$/, '') === literal))) {
     log.info(`Claude Code PATH already configured in ${configFile}`);
   } else {
     try {
@@ -1408,6 +1416,7 @@ export async function overwriteWithWorkerStopped(
   overwrite: () => Promise<void>,
   deps: WorkerStopDeps = {},
 ): Promise<void> {
+  if (parseWorkerPortValue(port) === null) throw new InvalidWorkerPortError('MEMINDEX_WORKER_PORT must be a whole number from 1 to 65535');
   let releaseSpawnLock = await holdSpawnLock(0);
   if (!releaseSpawnLock) {
     log.info('Waiting for another memindex launcher to finish starting the worker…');
@@ -1444,6 +1453,7 @@ export async function requireWorkerStopped(
   summary: InstallSummary,
   deps: WorkerStopDeps = {},
 ): Promise<void> {
+  if (parseWorkerPortValue(port) === null) throw new InvalidWorkerPortError('MEMINDEX_WORKER_PORT must be a whole number from 1 to 65535');
   const stopWorker = deps.stopWorker ?? shutdownWorkerAndWait;
   if (isWorkerAutostartDisabled({ MEMINDEX_WORKER_AUTOSTART: getSetting('MEMINDEX_WORKER_AUTOSTART') })) {
     if (phase === 'pre-overwrite') {
@@ -1671,6 +1681,9 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
     if (requested !== null) requireSupportedRuntime([canonicalIntegrationId(options.ide)], requested);
   }
 
+  if (parseWorkerPortValue(getSetting('MEMINDEX_WORKER_PORT')) === null) {
+    throw new InvalidWorkerPortError('MEMINDEX_WORKER_PORT must be a whole number from 1 to 65535');
+  }
   const installStartedAt = Date.now();
   const version = readPluginVersion();
   const marketplaceDir = marketplaceDirectory();
@@ -1733,6 +1746,7 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
   stripLegacyMemIndexAlias();
 
   let selectedIDEs: string[];
+  let refreshOpenCodeOnly = false;
   if (options.ide) {
     const ideId = canonicalIntegrationId(options.ide);
     selectedIDEs = [ideId];
@@ -1746,6 +1760,7 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
   } else if (options.update && (alreadyInstalled || options.providerSource === 'persisted')) {
     // With no recorded agents, refresh the shared plugin and any existing OpenCode copy.
     selectedIDEs = resolveUnconfiguredUpdateIDEs();
+    refreshOpenCodeOnly = true;
   } else if (isInteractive) {
     selectedIDEs = await promptForIDESelection();
   } else {
@@ -1753,6 +1768,12 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
   }
 
   const selectedRuntime = await promptRuntime(options, selectedIDEs);
+
+  // Provision and verify required runtimes while the current worker still serves.
+  const preflightBun = await ensureBun(summary);
+  const preflightUv = await ensureUv(summary);
+  installedBunVersion = preflightBun.version;
+  installedUvVersion = preflightUv.version;
 
   let workerStartResult: WorkerStartResult = 'dead';
   let startedWorkerPort: number | undefined;
@@ -1872,7 +1893,7 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
     hookScriptPath: join(needsMarketplace ? join(marketplaceDir, 'plugin') : pluginCacheDirectory(version), 'scripts', 'hook-runner.cjs'),
   });
 
-  const failedIDEs = await setupIDEs(selectedIDEs, summary, options.dshProfile);
+  const failedIDEs = await setupIDEs(selectedIDEs, summary, options.dshProfile, refreshOpenCodeOnly);
 
   const codexSelected = selectedIDEs.includes('codex-cli');
   const existingCodex = alreadyInstalled && existsSync(join(homedir(), '.codex', 'config.toml'));

@@ -37,3 +37,12 @@ describe('installer waits out the worker shutdown budget', () => {
     expect(withoutPid.remediation).toContain('npx memindex update');
   });
 });
+
+it('refuses non-decimal ports before stopping any working worker', async () => {
+  let stopped = false;
+  await expect(requireWorkerStopped('+38701', 'pre-overwrite', createInstallSummary(), {
+    stopWorker: async () => { stopped = true; return { stopped: true, workerWasRunning: true }; },
+    readOwnedWorker: () => null,
+  })).rejects.toThrow('MEMINDEX_WORKER_PORT');
+  expect(stopped).toBe(false);
+});

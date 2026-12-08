@@ -249,13 +249,14 @@ export function findBuiltPluginPath(): string | null {
   return null;
 }
 
-export function installOpenCodePlugin(version: OpenCodeVersion | null = detectOpenCodeVersion()): number {
+export function installOpenCodePlugin(version: OpenCodeVersion | null = detectOpenCodeVersion(), options: { refreshOnly?: boolean } = {}): number {
   if (version && compareOpenCodeVersions(version, OPENCODE_MIN_SUPPORTED_VERSION) < 0) {
     console.warn(
       `  OpenCode ${version.join('.')} cannot load the memindex plugin; it needs OpenCode ${OPENCODE_MIN_SUPPORTED_VERSION.join('.')} or later. Update OpenCode, then restart it.`,
     );
   }
 
+  if (options.refreshOnly && !existsSync(getInstalledPluginPath())) return 0;
   const builtPluginPath = findBuiltPluginPath();
   if (!builtPluginPath) {
     console.error('Could not find built OpenCode plugin bundle.');
@@ -275,6 +276,7 @@ export function installOpenCodePlugin(version: OpenCodeVersion | null = detectOp
     console.log(`  Plugin installed to: ${destinationPath}`);
     logger.info('OPENCODE', 'Plugin installed', { destination: destinationPath });
 
+    if (options.refreshOnly) return 0;
     const registerResult = registerOpenCodePluginInConfig(openCodePluginApiFor(version));
     if (registerResult !== 0) {
       return registerResult;

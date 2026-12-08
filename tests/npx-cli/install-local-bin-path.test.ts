@@ -55,6 +55,12 @@ describe.skipIf(process.platform === 'win32')('install ~/.local/bin PATH spellin
     return existsSync(zshrcPath) ? readFileSync(zshrcPath, 'utf-8') : null;
   }
 
+  it('adds an entry when an rc entry only shares the directory prefix', () => {
+    const initial = 'export PATH=~/.local/bin-tools:$PATH\n';
+    const result = runPathSetup({ pathEnv: '/usr/bin:/bin', zshrcContent: initial });
+    expect(result).toContain('export PATH="$HOME/.local/bin:$PATH"');
+  });
+
   it('recognizes a trailing-slash ~/.local/bin/ entry in PATH', () => {
     const result = runPathSetup({ pathEnv: '__HOME__/.local/bin/:/usr/bin:/bin' });
     expect(result).toBeNull();
