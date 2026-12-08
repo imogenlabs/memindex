@@ -188,7 +188,7 @@ const refusedWorker = (async () => {
   throw err;
 }) as unknown as typeof import('../../../src/shared/worker-utils.js').workerHttpRequest;
 
-describe('projects move (AMEM-412 apply step)', () => {
+describe('projects move (apply step for plan-move)', () => {
   it('dry run writes nothing to sqlite, sync_outbox, chroma, or disk and prints "Nothing was written"', async () => {
     const { root, dataDirectory, dbPath } = freshWorkspace();
     const store = new SessionStore(dbPath);
