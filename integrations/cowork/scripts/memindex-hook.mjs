@@ -21,7 +21,7 @@ const HTTP_TIMEOUT_MS = { fast: 3000, normal: 3000, context: 5000 };
 function loadConfig() {
   let file = {};
   try {
-    file = JSON.parse(readFileSync(join(PLUGIN_ROOT, 'config.json'), 'utf8'));
+    file = JSON.parse(readFileSync(join(PLUGIN_ROOT, 'config.json'), 'utf8').replace(/^\uFEFF/, ''));
   } catch { }
   let local = {};
   try {
