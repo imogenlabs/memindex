@@ -81,3 +81,24 @@ it('skips a session split across both projects so reversal cannot move pre-exist
   expect(f.store.db.query('SELECT project FROM observations ORDER BY id').all()).toEqual([{ project: 'a' }, { project: 'b' }]);
   expect(f.store.db.query('SELECT * FROM sync_outbox').all()).toHaveLength(0);
 });
+
+it('keeps search at the final SQLite project when a reversal overlaps a paused patch', async () => {
+  const f = fixture();
+  const id = f.session('overlap');
+  const prompt = f.prompt(id, 'overlap');
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  let first = true;
+  f.beforeUpdate(async () => {
+    if (first) { first = false; entered.resolve(); await release.promise; }
+  });
+  const forward = f.move(['overlap']);
+  await entered.promise;
+  const reverse = f.move(['overlap'], 'b', 'a');
+  // Allow the reverse lookup to run if move operations are not serialized.
+  await new Promise(resolve => setImmediate(resolve));
+  release.resolve();
+  await Promise.all([forward, reverse]);
+  expect(f.store.db.query('SELECT project FROM sdk_sessions WHERE id = ?').get(id)).toEqual({ project: 'a' });
+  expect(f.docs.get(prompt)?.project).toBe('a');
+});

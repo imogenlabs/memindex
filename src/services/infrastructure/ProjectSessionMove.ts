@@ -134,13 +134,34 @@ export function loadMovePlanFile(planPath: string): ParsedMovePlan {
   return { from, to, sessionIds };
 }
 
-export async function moveProjectSessions(opts: {
+interface ProjectSessionMoveOptions {
   from: string;
   to: string;
   sessionIds: string[];
   dataDirectory?: string;
   dryRun?: boolean;
-}): Promise<ProjectSessionMoveResult> {
+}
+
+// Own SQLite changes and the dependent Chroma read/patch as one operation.
+// A reversal must not overtake the search patch of an earlier move.
+const moveTails = new Map<string, Promise<void>>();
+
+export async function moveProjectSessions(opts: ProjectSessionMoveOptions): Promise<ProjectSessionMoveResult> {
+  const key = path.resolve(opts.dataDirectory ? path.join(opts.dataDirectory, 'memindex.db') : resolveDbPath());
+  const previous = moveTails.get(key) ?? Promise.resolve();
+  let release!: () => void;
+  const tail = new Promise<void>(resolve => { release = resolve; });
+  moveTails.set(key, tail);
+  await previous;
+  try {
+    return await moveProjectSessionsUnlocked(opts);
+  } finally {
+    release();
+    if (moveTails.get(key) === tail) moveTails.delete(key);
+  }
+}
+
+async function moveProjectSessionsUnlocked(opts: ProjectSessionMoveOptions): Promise<ProjectSessionMoveResult> {
   // Preserve literal project spellings — never trim from/to.
   const { from, to } = validateMoveProjects(opts.from, opts.to);
   if (!Array.isArray(opts.sessionIds)) {
