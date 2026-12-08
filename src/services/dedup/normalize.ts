@@ -37,7 +37,7 @@ export function exactTitleMatch(a: string | null | undefined, b: string | null |
   const identity = exactTitleIdentity(a);
   if (!identity || identity !== exactTitleIdentity(b)) return false;
   const identifiers = (value: string | null | undefined): Array<[number, string]> => {
-    const canonical = (value ?? '').normalize('NFC').toLowerCase();
+    const canonical = (value ?? '').normalize('NFC').toLowerCase().replace(/^(?:\s*>+\s+)+/, '');
     const found: Array<[number, string]> = [];
     const words = (text: string): number => normalizeTitle(text).split(' ').filter(Boolean).length;
     let previousEnd = 0;
