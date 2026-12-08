@@ -81,7 +81,15 @@ function parseEnvFile(content: string): Record<string, string> {
   return parseEnv(stripUtf8Bom(content)) as Record<string, string>;
 }
 
-function serializeEnvFile(env: Record<string, string>): string {
+function quoteEnvValue(key: string, value: string): string {
+  if (!/[\s#='"]/.test(value)) return value;
+  if (!value.includes("'")) return `'${value}'`;
+  if (!value.includes('"')) return `"${value}"`;
+  logger.warn('ENV', 'A credential value holds both quote characters; writing it double-quoted as before', { key });
+  return `"${value}"`;
+}
+
+export function serializeEnvFile(env: Record<string, string>): string {
   const lines: string[] = [
     '# memindex credentials',
     '# This file stores keys and gateway settings for the memindex memory agent',
@@ -91,8 +99,7 @@ function serializeEnvFile(env: Record<string, string>): string {
 
   for (const [key, value] of Object.entries(env)) {
     if (value) {
-      const needsQuotes = /[\s#=]/.test(value);
-      lines.push(`${key}=${needsQuotes ? `"${value}"` : value}`);
+      lines.push(`${key}=${quoteEnvValue(key, value)}`);
     }
   }
 
