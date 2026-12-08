@@ -235,6 +235,13 @@ export async function buildIsolatedEnvWithFreshOAuth(
     return isolatedEnv;
   }
 
+  const settings = SettingsDefaultsManager.loadFromFile(paths.settings());
+  const credentialProfile = resolveClaudeCredentialProfile(settings.MEMINDEX_CLAUDE_CONFIG_DIR);
+  const childConfigDir = isolatedEnv.CLAUDE_CONFIG_DIR ?? DEFAULT_CLAUDE_CONFIG_DIR;
+  // An explicit CLAUDE_CONFIG_DIR selects a different Keychain profile even at the default path.
+  const childUsesCredentialStore = credentialProfile.configDir.normalize('NFC') === childConfigDir.normalize('NFC')
+    && credentialProfile.explicitConfigDir === Boolean(isolatedEnv.CLAUDE_CONFIG_DIR);
+
   let result: OAuthTokenResult;
   try {
     result = await readClaudeOAuthToken();
@@ -251,7 +258,7 @@ export async function buildIsolatedEnvWithFreshOAuth(
 
   switch (result.kind) {
     case 'present':
-      if (result.source !== 'env-fallback' && isNearExpiry(result.expiresAt)) {
+      if (result.source !== 'env-fallback' && isNearExpiry(result.expiresAt) && childUsesCredentialStore) {
         logger.info('OAUTH', 'Stored Claude Code login is about to be refreshed; leaving it to the CLI', {
           source: result.source,
           expiresAt: result.expiresAt,

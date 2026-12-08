@@ -95,7 +95,7 @@ function createFakePool(jobRow: Record<string, unknown>) {
     if (/INSERT\s+INTO\s+usage_events/i.test(trimmed) && params) {
       // params: [id, teamId, projectId, kind, quantity, metadataJson, recordedAt]
       // or [teamId, projectId, kind, quantity, ...] — locate kind and quantity by type
-      const kindIdx = params.findIndex(p => p === 'tokens' || p === 'observations');
+      const kindIdx = params.findIndex(p => p === 'tokens' || p === 'observation');
       if (kindIdx >= 0) {
         usageInserts.push({ kind: String(params[kindIdx]), quantity: Number(params[kindIdx + 1]) });
       }
