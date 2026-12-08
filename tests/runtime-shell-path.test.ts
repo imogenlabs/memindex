@@ -42,3 +42,13 @@ it.skipIf(process.platform === 'win32')('keeps an equivalent HOME entry already 
     expect(readFileSync(join(root, '.zshrc'), 'utf8')).toBe(rc);
   } finally { removeTree(root, tmpdir()); }
 });
+
+it.skipIf(process.platform !== 'darwin')('uses an existing Bash login file instead of creating one that hides it', () => {
+  const root = mkdtempSync(join(tmpdir(), 'runtime-bash-login-'));
+  try {
+    writeFileSync(join(root, '.profile'), 'export EDITOR=vi\n');
+    (runtime as any).configureRuntimeShellPath('bun', join(root, 'tools', 'bin', 'bun'), { HOME: root, SHELL: '/bin/bash', PATH: '/usr/bin' });
+    expect(existsSync(join(root, '.bash_profile'))).toBe(false);
+    expect(readFileSync(join(root, '.profile'), 'utf8')).toContain(join(root, 'tools', 'bin'));
+  } finally { removeTree(root, tmpdir()); }
+});

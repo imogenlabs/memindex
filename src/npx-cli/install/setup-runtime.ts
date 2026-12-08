@@ -94,7 +94,10 @@ export function configureRuntimeShellPath(tool: RuntimeTool, executable: string,
   const fish = (env.SHELL ?? '').includes('fish');
   const profile = fish ? join(env.XDG_CONFIG_HOME || join(home, '.config'), 'fish', 'config.fish')
     : (env.SHELL ?? '').includes('zsh') ? join(env.ZDOTDIR || home, '.zshrc')
-    : process.platform === 'darwin' ? join(home, '.bash_profile') : join(home, '.bashrc');
+    : process.platform === 'darwin'
+      // Bash login shells read only the first of these that exists; never create one that hides another.
+      ? (['.bash_profile', '.bash_login', '.profile'].map(name => join(home, name)).find(file => existsSync(file)) ?? join(home, '.bash_profile'))
+      : join(home, '.bashrc');
   const quoted = "'" + bin.replace(/'/g, "'\\''") + "'";
   const line = fish ? `fish_add_path ${quoted}` : `export PATH=${quoted}:"$PATH"`;
   try {

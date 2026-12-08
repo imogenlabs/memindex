@@ -6,7 +6,7 @@ import type { RuntimeReleaseAssetDownload } from '../src/npx-cli/install/setup-r
 import { describe, it, expect, beforeEach, afterEach, spyOn } from 'bun:test';
 import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, existsSync, readdirSync, statSync } from 'fs';
 import { createHash } from 'crypto';
-import { join, dirname } from 'path';
+import { basename, join, dirname } from 'path';
 import { tmpdir } from 'os';
 import { gzipSync, deflateRawSync, crc32 } from 'zlib';
 import { removeTree } from '../src/shared/safe-remove.js';
@@ -191,7 +191,7 @@ describe('verified runtime release installation', () => {
     const fs = await import('fs');
     const originalRename = fs.renameSync;
     const rename = spyOn(fs, 'renameSync').mockImplementation((from, to) => {
-      if (to === join(root, 'uv') && String(from).endsWith('/uv')) throw new Error('primary move failed');
+      if (to === join(root, 'uv') && basename(String(from)) === 'uv') throw new Error('primary move failed');
       originalRename(from, to);
     });
     try {

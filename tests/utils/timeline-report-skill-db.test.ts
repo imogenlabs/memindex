@@ -65,6 +65,18 @@ describe('timeline-report skill active database resolution', () => {
     expect(dbPath).toBe(resolve(redirected, 'memindex.db'));
   });
 
+  it('reads the worker port where the worker does and honours legacy data-folder keys', () => {
+    const home = join(root, 'legacy-home');
+    const active = join(root, 'legacy-active');
+    mkdirSync(join(home, '.memindex'), { recursive: true });
+    mkdirSync(active, { recursive: true });
+    writeFileSync(join(home, '.memindex', 'settings.json'), JSON.stringify({ AGENT_MEM_DATA_DIR: active, MEMINDEX_WORKER_PORT: '51234' }));
+    writeFileSync(join(active, 'settings.json'), JSON.stringify({ MEMINDEX_WORKER_PORT: '49999' }));
+    const { port, dbPath } = runResolve({ HOME: home });
+    expect(dbPath).toBe(resolve(active, 'memindex.db'));
+    expect(port).toBe('51234');
+  });
+
   it('returns "-" for TIMELINE_DB_PATH when MEMINDEX_DATA_DIR is relative', () => {
     const { dbPath } = runResolve({ HOME: join(root, 'home'), MEMINDEX_DATA_DIR: 'relative/data' });
     expect(dbPath).toBe('-');

@@ -35,8 +35,14 @@ TIMELINE_INSTALL="$(node -e '
     try {
       const doc = JSON.parse(fs.readFileSync(path.join(dir, "settings.json"), "utf8").replace(/^\uFEFF/, ""));
       const env = doc?.env;
-      return env && typeof env === "object" && !Array.isArray(env)
-        && Object.keys(env).some(key => key.startsWith("MEMINDEX_")) ? env : doc;
+      const known = (key) => key.startsWith("MEMINDEX_") || key.startsWith("AGENT_MEM_");
+      const raw = env && typeof env === "object" && !Array.isArray(env)
+        && Object.keys(env).some(known) ? env : doc;
+      const out = { ...raw };
+      for (const key of Object.keys(raw || {})) {
+        if (key.startsWith("AGENT_MEM_") && out["MEMINDEX_" + key.slice(10)] === undefined) out["MEMINDEX_" + key.slice(10)] = raw[key];
+      }
+      return out;
     } catch { return null; }
   };
   const defaultDir = path.join(home, ".memindex");
@@ -44,7 +50,9 @@ TIMELINE_INSTALL="$(node -e '
   const configured = readSettings(defaultDir)?.MEMINDEX_DATA_DIR;
   const dataDir = expandHome(rawEnvDir || (typeof configured === "string" && configured) || defaultDir);
   const isAbsolute = (p) => windows ? path.win32.isAbsolute(p) : path.isAbsolute(p);
-  let port = process.env.MEMINDEX_WORKER_PORT || (isAbsolute(dataDir) ? readSettings(dataDir)?.MEMINDEX_WORKER_PORT : null);
+  // The worker and hooks read the port from MEMINDEX_DATA_DIR or ~/.memindex, without the redirect.
+  const settingsDir = expandHome(rawEnvDir || defaultDir);
+  let port = process.env.MEMINDEX_WORKER_PORT || (isAbsolute(settingsDir) ? readSettings(settingsDir)?.MEMINDEX_WORKER_PORT : null);
   if (!port && isAbsolute(dataDir)) {
     if (windows) {
       const digest = require("node:crypto").createHash("sha256").update(path.win32.resolve(home).toLowerCase()).digest();
