@@ -7,7 +7,7 @@ import { pathToFileURL } from 'url';
 import type { Database } from 'bun:sqlite';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { formatHostForUrl, getWorkerPort, getWorkerHost, fetchWithTimeout, isWorkerScriptOutsideRoot, resolvePluginRoot, resolveWorkerScriptPath } from '../shared/worker-utils.js';
+import { formatHostForUrl, InvalidWorkerPortError, getWorkerPort, getWorkerHost, fetchWithTimeout, isWorkerScriptOutsideRoot, resolvePluginRoot, resolveWorkerScriptPath } from '../shared/worker-utils.js';
 import { getCurrentWorkerPid, stopForeignWorker, stopStaleUnlabelledWorker, verifyRestartedWorker } from './restart-verify.js';
 import { runShutdownSequence, type WorkerShutdownReason } from './worker-shutdown.js';
 import { SnapshotService, acquireSnapshotLifecycleLock } from './infrastructure/SnapshotService.js';
@@ -1495,7 +1495,19 @@ async function main() {
   }
 
   // Offline snapshots must not create worker settings just to dispatch a command.
-  let port = getWorkerPort({ readOnly: command === 'snapshot' });
+  let port: number;
+  try {
+    port = getWorkerPort({ readOnly: command === 'snapshot' });
+  } catch (error) {
+    if (!(error instanceof InvalidWorkerPortError)) throw error;
+    if (command === 'start') {
+      console.log(JSON.stringify(buildStatusOutput('error', error.message)));
+      return;
+    }
+    if (command === 'hook') throw error;
+    console.error(error.message);
+    process.exit(command === undefined || command === '--daemon' ? WORKER_BOOT_FAILED_EXIT_CODE : 1);
+  }
 
   function exitWithStatus(status: 'ready' | 'error', message?: string): never {
     const output = process.env.MEMINDEX_CODEX_HOOK === '1'

@@ -381,13 +381,29 @@ function readSettingsBackedTimeout(
   return defaultValue;
 }
 
+export class InvalidWorkerPortError extends Error {
+  override name = 'InvalidWorkerPortError';
+}
+
+export function parseWorkerPortValue(raw: unknown): number | null {
+  if (typeof raw !== 'string' && typeof raw !== 'number') return null;
+  const text = String(raw).trim();
+  if (!/^\d+$/.test(text)) return null;
+  const port = Number(text);
+  return Number.isInteger(port) && port >= 1 && port <= 65535 ? port : null;
+}
+
 export function getWorkerPort(options: { readOnly?: boolean } = {}): number {
   if (process.platform === 'win32' && !isIsolatedHome() && !hasExplicitWorkerPort()) return defaultWorkerPort();
   if (!options.readOnly && cachedPort !== null) {
     return cachedPort;
   }
 
-  const configured = parseInt(getWorkerSettings(options).MEMINDEX_WORKER_PORT, 10);
+  const rawPort = getWorkerSettings(options).MEMINDEX_WORKER_PORT;
+  const configured = parseWorkerPortValue(rawPort);
+  if (configured === null) {
+    throw new InvalidWorkerPortError('MEMINDEX_WORKER_PORT must be a whole number from 1 to 65535');
+  }
   // Settings copied from a real install (or an older build) can still name the user's port.
   const port = configured === userWorkerPort() && isIsolatedHome() ? isolatedWorkerPort(resolveDataDir()) : configured;
   if (!options.readOnly) cachedPort = port;
