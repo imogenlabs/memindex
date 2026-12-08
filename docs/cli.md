@@ -1204,11 +1204,28 @@ a dry run, prints the observations, summaries, and `sdk_sessions` counts per
 session and in total, and writes nothing. With `--apply`, it moves each
 session in its own transaction (updating observations, summaries, and
 `sdk_sessions`, queuing a `remap_project` sync mutation per session, and
-patching Chroma metadata when enabled), skips sessions no longer in `from`,
-and writes a receipt file (`<plan>.applied-<timestamp>.json`) next to the plan
-so the move can be reversed by swapping `from` and `to`. Runs inside the
-running worker when one answers (`POST /api/projects/move-sessions`), or in
-the CLI process when no worker is listening.
+patching search metadata when enabled). It skips sessions no longer in `from`
+and sessions that already have rows in both projects. Active sessions must end
+before they can move. The command reserves a receipt file
+(`<plan>.applied-<timestamp>.json`) next to the plan before applying. To reverse
+a move, use the receipt as a new plan and swap its `from` and `to` values.
+It runs inside the worker when one answers, or in the CLI process when no
+worker is listening.
+
+Keep the original receipt if search patching fails, and rerun the same plan
+to retry the patch. Sessions already moved are reported as skipped on retry;
+their original move results are recovered in the new receipt. Use the original
+receipt, or a recovered receipt that still marks those sessions as `move`,
+to reverse the move.
+
+An error can leave a partial move: earlier sessions may have committed before
+a later session failed. Their search entries are patched and their receipt is
+written before the failure is reported. If a worker response times out or the
+receipt cannot be written, rerun the same plan from a writable directory to
+recover the committed results. An empty reserved receipt is not a completed
+receipt. Inspect the affected sessions before constructing a reverse plan;
+blindly swapping the original plan can include sessions that were already in
+the destination and were never moved by that run.
 
 ### 5.21 cleanup
 
