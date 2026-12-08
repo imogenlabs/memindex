@@ -129,7 +129,11 @@ export class SnapshotService {
     this.directory = join(this.dataDir, 'snapshots');
     const settings = SettingsDefaultsManager.loadFromFile(join(this.dataDir, 'settings.json'), true, { readOnly: true });
     this.enabled = options.enabled ?? settings.MEMINDEX_SNAPSHOT_ENABLED !== 'false';
-    this.intervalMs = positive(options.intervalHours ?? Number(settings.MEMINDEX_SNAPSHOT_INTERVAL_HOURS), 24) * 3_600_000;
+    const configuredInterval = positive(Number(settings.MEMINDEX_SNAPSHOT_INTERVAL_HOURS), 24);
+    if (configuredInterval < 1 && options.intervalHours === undefined) {
+      logger.warn('DB', 'Snapshot interval is below one hour; using one hour to limit full database copies');
+    }
+    this.intervalMs = positive(options.intervalHours ?? Math.max(1, configuredInterval), 24) * 3_600_000;
     this.keep = Math.max(1, Math.floor(positive(options.keep ?? Number(settings.MEMINDEX_SNAPSHOT_KEEP), 7)));
   }
 
