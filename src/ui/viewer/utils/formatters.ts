@@ -1,4 +1,4 @@
-import { epochMs } from '../../epoch-ms.js';
+import { epochMs } from './epoch-ms.js';
 
 export function formatDate(epoch: number): string {
   return new Date(epochMs(epoch)).toLocaleString();
