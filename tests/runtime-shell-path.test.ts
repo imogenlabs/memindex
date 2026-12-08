@@ -17,10 +17,13 @@ it.skipIf(process.platform === 'win32')('makes installed runtimes available to n
     const rc = readFileSync(join(root, '.zshrc'), 'utf8');
     expect(rc.split('\n').filter(line => line.includes('export PATH='))).toHaveLength(1);
     expect(rc).toContain(bin);
-    const { spawnSync } = require('node:child_process');
-    const child = spawnSync('/bin/zsh', ['-c', 'source "$HOME/.zshrc"; print -r -- "$PATH"'], { env, encoding: 'utf8' });
-    expect(child.status).toBe(0);
-    expect(child.stdout.trim().split(':')).toContain(bin);
+    // Load the written profile in a real zsh where one is installed (Linux CI images have none).
+    if (existsSync('/bin/zsh')) {
+      const { spawnSync } = require('node:child_process');
+      const child = spawnSync('/bin/zsh', ['-c', 'source "$HOME/.zshrc"; print -r -- "$PATH"'], { env, encoding: 'utf8' });
+      expect(child.status).toBe(0);
+      expect(child.stdout.trim().split(':')).toContain(bin);
+    }
     const otherHome = join(root, 'optout');
     mkdirSync(otherHome);
     configure('uv', join(bin, 'uv'), { ...env, HOME: otherHome, UV_NO_MODIFY_PATH: '1' });
