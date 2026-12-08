@@ -167,11 +167,16 @@ export class AuthRepository {
     return row ? mapApiKeyRow(row) : null;
   }
 
+  // Salted hashes are not deterministic per raw key, so verification narrows
+  // candidates by the non-secret prefix before slow scrypt comparison. LIMIT 8
+  // keeps per-request derivation work bounded when rows share a prefix,
+  // matching the Postgres lookup.
   listActiveApiKeysByPrefix(prefix: string): ApiKey[] {
     const rows = this.db.prepare(`
       SELECT * FROM api_keys
       WHERE status = 'active' AND prefix = ?
       ORDER BY created_at_epoch DESC
+      LIMIT 8
     `).all(prefix) as ApiKeyRow[];
     return rows.map(mapApiKeyRow);
   }
