@@ -35,6 +35,42 @@ function findBun() {
   const cwdNorm = normalizeForCwdCompare(process.cwd());
   const notInCwd = line => normalizeForCwdCompare(dirname(line)) !== cwdNorm;
 
+  const bunPathCacheFile = () => {
+    try {
+      const rawDataDir = process.env.MEMINDEX_DATA_DIR;
+      const dataDir = rawDataDir ? expandHome(rawDataDir) : join(homedir(), '.memindex');
+      return join(dataDir, 'run', 'bun-path');
+    } catch {
+      return null;
+    }
+  };
+  const readCachedBunPath = (cacheFile) => {
+    if (!cacheFile) return null;
+    try {
+      const cachedPath = readFileSync(cacheFile, 'utf-8').trim();
+      return cachedPath && notInCwd(cachedPath) && existsSync(cachedPath) ? cachedPath : null;
+    } catch {
+      return null;
+    }
+  };
+  const writeCachedBunPath = (cacheFile, resolvedPath) => {
+    if (!cacheFile) return;
+    try {
+      mkdirSync(dirname(cacheFile), { recursive: true, mode: 0o700 });
+      writeFileSync(cacheFile, `${resolvedPath}\n`, { mode: 0o600 });
+    } catch {
+      // A read-only or unwritable data directory only costs the next where.exe.
+    }
+  };
+
+  const cacheFile = IS_WINDOWS ? bunPathCacheFile() : null;
+  if (cacheFile) {
+    const cachedBunPath = readCachedBunPath(cacheFile);
+    if (cachedBunPath) {
+      return cachedBunPath;
+    }
+  }
+
   const pathCheck = IS_WINDOWS
     ? spawnSync(whereExe, ['bun'], {
         encoding: 'utf-8',
@@ -68,10 +104,12 @@ function findBun() {
         : [];
       const bunExePath = firstInstallPaths.find(line => line.toLowerCase().endsWith('bun.exe'));
       if (bunExePath) {
+        writeCachedBunPath(cacheFile, bunExePath);
         return bunExePath;
       }
       const bunCmdPath = firstInstallPaths.find(line => line.toLowerCase().endsWith('bun.cmd'));
       if (bunCmdPath) {
+        writeCachedBunPath(cacheFile, bunCmdPath);
         return bunCmdPath;
       }
       // The official installer ships bun.exe only (no bun.cmd shim). Return
@@ -80,6 +118,7 @@ function findBun() {
       // cmd.exe drops entirely when it exceeds ~8191 chars (issue #3196).
       const firstWherePath = bunPaths.find(Boolean);
       if (firstWherePath) {
+        writeCachedBunPath(cacheFile, firstWherePath);
         return firstWherePath;
       }
       // Every where hit was garbled or stale (#4694): fall through to the
