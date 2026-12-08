@@ -2876,14 +2876,16 @@ export class SessionStore {
     contentSessionId: string,
     promptText: string,
     windowMs: number,
-    sessionDbId?: number
+    sessionDbId?: number,
+    occurredAtEpochMs?: number,
   ): LatestPromptResult | undefined {
     return findRecentDuplicateUserPromptRecord(
       this.db,
       contentSessionId,
       normalizeStoredPromptText(promptText),
       windowMs,
-      this.resolvePromptSessionDbId(contentSessionId, sessionDbId) ?? undefined
+      this.resolvePromptSessionDbId(contentSessionId, sessionDbId) ?? undefined,
+      occurredAtEpochMs,
     );
   }
 
@@ -3465,9 +3467,11 @@ export class SessionStore {
     return mutation;
   }
 
-  saveUserPrompt(contentSessionId: string, promptNumber: number, promptText: string, sessionDbId?: number, nativePromptId?: string, nativePromptHash?: string): number {
+  saveUserPrompt(contentSessionId: string, promptNumber: number, promptText: string, sessionDbId?: number, nativePromptId?: string, nativePromptHash?: string, occurredAtEpochMs?: number): number {
     // Same clock as private-turn anchors, so turn boundaries compare like with like.
-    const nowEpoch = Date.now();
+    const nowEpoch = occurredAtEpochMs !== undefined && Number.isSafeInteger(occurredAtEpochMs)
+      && occurredAtEpochMs > 0 && occurredAtEpochMs <= 8_640_000_000_000_000
+      ? occurredAtEpochMs : Date.now();
     const now = new Date(nowEpoch);
     const storedPromptText = normalizeStoredPromptText(promptText);
     const resolvedSessionDbId = this.resolvePromptSessionDbId(contentSessionId, sessionDbId);
@@ -3482,7 +3486,7 @@ export class SessionStore {
     return result.lastInsertRowid as number;
   }
 
-  saveNativeUserPrompt(contentSessionId: string, sessionDbId: number, nativePromptId: string, promptText: string, identityPromptText = promptText): {
+  saveNativeUserPrompt(contentSessionId: string, sessionDbId: number, nativePromptId: string, promptText: string, identityPromptText = promptText, occurredAtEpochMs?: number): {
     id: number; promptNumber: number; duplicate: boolean;
   } {
     if (!nativePromptId || nativePromptId.length > 256 || /[\s\x00-\x1f\x7f]/.test(nativePromptId)) {
@@ -3500,7 +3504,7 @@ export class SessionStore {
       }
       const promptNumber = this.getPromptNumberFromUserPrompts(contentSessionId, sessionDbId) + 1;
       this.reopenCompletedSession(sessionDbId);
-      const id = this.saveUserPrompt(contentSessionId, promptNumber, text, sessionDbId, nativePromptId, promptHash);
+      const id = this.saveUserPrompt(contentSessionId, promptNumber, text, sessionDbId, nativePromptId, promptHash, occurredAtEpochMs);
       return { id, promptNumber, duplicate: false };
     }).immediate();
   }

@@ -696,7 +696,9 @@ export class SessionRoutes extends BaseRouteHandler {
 
     const cleanedPrompt = stripMemoryTags(prompt);
 
-    const eventOccurredAtEpochMs = typeof req.body.eventOccurredAtEpochMs === 'number' && Number.isFinite(req.body.eventOccurredAtEpochMs)
+    const eventOccurredAtEpochMs = typeof req.body.eventOccurredAtEpochMs === 'number'
+      && Number.isSafeInteger(req.body.eventOccurredAtEpochMs) && req.body.eventOccurredAtEpochMs > 0
+      && req.body.eventOccurredAtEpochMs <= 8_640_000_000_000_000
       ? req.body.eventOccurredAtEpochMs
       : undefined;
 
@@ -723,7 +725,7 @@ export class SessionRoutes extends BaseRouteHandler {
     let nativeAnchor: { id: number; promptNumber: number; duplicate: boolean } | undefined;
     if (nativePromptId) {
       try {
-        nativeAnchor = store.saveNativeUserPrompt(contentSessionId, sessionDbId, nativePromptId, cleanedPrompt, rawPrompt || MEDIA_PROMPT_PLACEHOLDER);
+        nativeAnchor = store.saveNativeUserPrompt(contentSessionId, sessionDbId, nativePromptId, cleanedPrompt, rawPrompt || MEDIA_PROMPT_PLACEHOLDER, eventOccurredAtEpochMs);
       } catch (error) {
         if (error instanceof Error && error.message === 'Native prompt identity was reused with different text') {
           res.status(409).json({ error: error.message });
@@ -735,7 +737,7 @@ export class SessionRoutes extends BaseRouteHandler {
     }
     let duplicatePrompt = nativeAnchor
       ? (nativeAnchor.duplicate ? { id: nativeAnchor.id, prompt_number: nativeAnchor.promptNumber } : undefined)
-      : store.findRecentDuplicateUserPrompt(contentSessionId, cleanedPrompt, USER_PROMPT_DEDUPE_WINDOW_MS, sessionDbId);
+      : store.findRecentDuplicateUserPrompt(contentSessionId, cleanedPrompt, USER_PROMPT_DEDUPE_WINDOW_MS, sessionDbId, eventOccurredAtEpochMs);
 
     if (!nativeAnchor && duplicatePrompt
       && store.hasPrivatePromptTurnAfter(sessionDbId, duplicatePrompt.prompt_number)) {
@@ -781,7 +783,7 @@ export class SessionRoutes extends BaseRouteHandler {
       savedUserPromptId = nativeAnchor.id;
     } else {
       store.reopenCompletedSession(sessionDbId);
-      savedUserPromptId = store.saveUserPrompt(contentSessionId, promptNumber, cleanedPrompt, sessionDbId);
+      savedUserPromptId = store.saveUserPrompt(contentSessionId, promptNumber, cleanedPrompt, sessionDbId, undefined, undefined, eventOccurredAtEpochMs);
     }
 
     // Fire-and-forget cloud sync nudge, beside the write itself so every
