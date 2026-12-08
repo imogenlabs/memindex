@@ -1769,12 +1769,6 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
 
   const selectedRuntime = await promptRuntime(options, selectedIDEs);
 
-  // Provision and verify required runtimes while the current worker still serves.
-  const preflightBun = await ensureBun(summary);
-  const preflightUv = await ensureUv(summary);
-  installedBunVersion = preflightBun.version;
-  installedUvVersion = preflightUv.version;
-
   let workerStartResult: WorkerStartResult = 'dead';
   let startedWorkerPort: number | undefined;
   let marketplaceDependenciesInstalled = false;
