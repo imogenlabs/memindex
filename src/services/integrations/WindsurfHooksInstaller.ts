@@ -124,6 +124,26 @@ function buildHookCommand(bunPath: string, workerServicePath: string, eventName:
   return `${callOperator}"${bunPath}" "${workerServicePath}" hook windsurf ${hookCommand}`;
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/**
+ * hooks.json belongs to the user and other tools write to it, so a shape the
+ * merge cannot read is refused instead of rewritten.
+ */
+function assertMergeableHooksJson(parsed: unknown): asserts parsed is WindsurfHooksJson {
+  if (!isPlainObject(parsed)) throw new Error('top-level value is not an object');
+  if (parsed.hooks === undefined || parsed.hooks === null) return;
+  if (!isPlainObject(parsed.hooks)) throw new Error('"hooks" is not an object');
+  for (const eventName of WINDSURF_HOOK_EVENTS) {
+    const entries = parsed.hooks[eventName];
+    if (entries !== undefined && !Array.isArray(entries)) {
+      throw new Error(`"hooks.${eventName}" is not an array`);
+    }
+  }
+}
+
 function mergeAndWriteHooksJson(
   bunPath: string,
   workerServicePath: string,
@@ -134,16 +154,14 @@ function mergeAndWriteHooksJson(
   if (existsSync(WINDSURF_HOOKS_JSON_PATH)) {
     try {
       existingConfig = parseJsonWithBom<WindsurfHooksJson>(readFileSync(WINDSURF_HOOKS_JSON_PATH, 'utf-8'));
+      assertMergeableHooksJson(existingConfig);
       if (!existingConfig.hooks) {
         existingConfig.hooks = {};
       }
     } catch (error) {
-      if (error instanceof Error) {
-        logger.error('WORKER', 'Corrupt hooks.json, refusing to overwrite', { path: WINDSURF_HOOKS_JSON_PATH }, error);
-      } else {
-        logger.error('WORKER', 'Corrupt hooks.json, refusing to overwrite', { path: WINDSURF_HOOKS_JSON_PATH }, new Error(String(error)));
-      }
-      throw new Error(`Corrupt hooks.json at ${WINDSURF_HOOKS_JSON_PATH}, refusing to overwrite`);
+      const cause = error instanceof Error ? error : new Error(String(error));
+      logger.error('WORKER', 'Corrupt hooks.json, refusing to overwrite', { path: WINDSURF_HOOKS_JSON_PATH }, cause);
+      throw new Error(`Corrupt hooks.json at ${WINDSURF_HOOKS_JSON_PATH}, refusing to overwrite (${cause.message})`);
     }
   }
 
