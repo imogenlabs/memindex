@@ -232,7 +232,14 @@ export class ProviderObservationGenerator {
           if (!(error instanceof Error)) throw new UnrecoverableError(String(error));
           // BullMQ also recognizes this name as unrecoverable. Keep the original
           // error instance, classification, cause, and stack for callers.
-          error.name = 'UnrecoverableError';
+          try { error.name = 'UnrecoverableError'; } catch { /* read-only name */ }
+          if (error.name !== 'UnrecoverableError') {
+            // The provider's error cannot be renamed; wrap it so the job
+            // still fails without retries.
+            const unrecoverable = new UnrecoverableError(error.message);
+            (unrecoverable as Error & { cause?: unknown }).cause = error;
+            throw unrecoverable;
+          }
         }
       }
       throw error;
