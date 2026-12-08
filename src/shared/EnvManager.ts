@@ -82,11 +82,10 @@ function parseEnvFile(content: string): Record<string, string> {
 }
 
 function quoteEnvValue(key: string, value: string): string {
-  if (!/[\s#='"]/.test(value)) return value;
-  if (!value.includes("'")) return `'${value}'`;
-  if (!value.includes('"')) return `"${value}"`;
-  logger.warn('ENV', 'A credential value holds both quote characters; writing it double-quoted as before', { key });
-  return `"${value}"`;
+  for (const candidate of [value, `'${value}'`, `"${value}"`]) {
+    if (parseEnv(`VALUE=${candidate}\n`).VALUE === value) return candidate;
+  }
+  throw new Error(`Cannot preserve the value of ${key} in the env file`);
 }
 
 export function serializeEnvFile(env: Record<string, string>): string {
