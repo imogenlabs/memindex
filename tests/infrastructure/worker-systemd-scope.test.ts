@@ -9,7 +9,7 @@ test('a Linux session scope launches the shared worker in its own scope', () => 
   expect(fallback.command).toBe('/runtime/bun');
 });
 
-test('a failed scope probe falls back while a successful probe permits launch', () => {
+test.skipIf(process.platform === 'win32')('a failed scope probe falls back while a successful probe permits launch', () => {
   expect(canStartProcessInOwnUserScope(process.execPath, process.env, '/usr/bin/false')).toBe(false);
   expect(canStartProcessInOwnUserScope(process.execPath, process.env, '/usr/bin/true')).toBe(true);
 });

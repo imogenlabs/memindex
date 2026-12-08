@@ -14,6 +14,9 @@ test('verified adopted rows do not trigger another vector read on every start', 
   const repository = join(directory, 'parent');
   const dataDirectory = join(directory, 'data');
   mkdirSync(repository); mkdirSync(dataDirectory);
+  const gitLocation = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES'];
+  const savedGit = Object.fromEntries(gitLocation.map(name => [name, process.env[name]]));
+  for (const name of gitLocation) delete process.env[name];
   execFileSync('git', ['init', '-q', repository]);
   const saved = process.env.MEMINDEX_DATA_DIR;
   process.env.MEMINDEX_DATA_DIR = dataDirectory;
@@ -38,6 +41,7 @@ test('verified adopted rows do not trigger another vector read on every start', 
     expect(reads).toBe(1);
   } finally {
     transport.mockRestore(); store.close(); ChromaSyncState.resetCacheForTests();
+    for (const name of gitLocation) { if (savedGit[name] === undefined) delete process.env[name]; else process.env[name] = savedGit[name]; }
     if (saved === undefined) delete process.env.MEMINDEX_DATA_DIR; else process.env.MEMINDEX_DATA_DIR = saved;
     removeTree(directory, tmpdir());
   }
