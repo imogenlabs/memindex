@@ -30,7 +30,8 @@ function globToRegex(pattern: string): RegExp {
  * its trailing `/**` removed against the path as well.
  */
 function matchesGlobPattern(rawPattern: string, normalizedPath: string, pathBasename: string): boolean {
-  const pattern = rawPattern.replace(/[\\/]+$/, '') || rawPattern;
+  const pattern = /^[a-z]:[\\/]$/i.test(rawPattern)
+    ? rawPattern : rawPattern.replace(/[\\/]+$/, '') || rawPattern;
   const regex = globToRegex(pattern);
   if (regex.test(normalizedPath) || regex.test(pathBasename)) return true;
   if (pattern.replace(/\\/g, '/').endsWith('/**')) {
