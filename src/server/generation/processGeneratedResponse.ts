@@ -416,9 +416,13 @@ async function persistGeneratedObservations(
   });
   // Terminal replays also return completed. Meter only the transaction that
   // changed the job, after commit so failed usage storage cannot lose notes.
-  if (completedNow && outcome.kind === 'completed' && process.env.MEMINDEX_USAGE_METERING === '1') {
+  // The monthly token cap reads the `tokens` rows written here, so a cap counts
+  // them even when general metering is off.
+  const meteringOn = process.env.MEMINDEX_USAGE_METERING === '1';
+  const tokenCapSet = Number(process.env.MEMINDEX_MONTHLY_TOKEN_CAP ?? '0') > 0;
+  if (completedNow && outcome.kind === 'completed' && (meteringOn || tokenCapSet)) {
     try {
-      await recordUsageMetering(input, outcome.observations.length);
+      await recordUsageMetering(input, meteringOn ? outcome.observations.length : 0);
     } catch (usageError) {
       logger.warn('SYSTEM', 'usage metering record failed (post-commit)', {
         jobId: input.job.id,
