@@ -71,7 +71,7 @@ PORT="${WORKER_INSTALL%%$'\n'*}"
 WORKER_DATA_DIR="${WORKER_INSTALL#*$'\n'}"
 # Set MEMINDEX_SKILL_DIR to the absolute directory containing this SKILL.md.
 # The helper checks the worker's identity before sending the install secret.
-memcurl() { MEMINDEX_DATA_DIR="$WORKER_DATA_DIR" node "${MEMINDEX_SKILL_DIR:?Set the installed skill directory}/../worker-request.mjs" "$@"; }
+memcurl() { env ${WORKER_DATA_DIR:+MEMINDEX_DATA_DIR="$WORKER_DATA_DIR"} node "${MEMINDEX_SKILL_DIR:?Set the installed skill directory}/../worker-request.mjs" "$@"; }
 memcurl "http://127.0.0.1:${PORT}/api/sync/status"
 ```
 
