@@ -342,21 +342,29 @@ export function uninstallWindsurfHooks(): number {
 
 function removeMemIndexHookEntries(): void {
   const parsed = parseJsonWithBom<Partial<WindsurfHooksJson>>(readFileSync(WINDSURF_HOOKS_JSON_PATH, 'utf-8'));
-  const config: WindsurfHooksJson = { hooks: parsed.hooks ?? {} };
+  // Uninstalling MemIndex must preserve every top-level key it does not own
+  // and refuse unreadable shapes instead of coercing them to `{}`.
+  if (!isPlainObject(parsed)) throw new Error('hooks.json is not an object we can edit');
+  if (parsed.hooks !== undefined && parsed.hooks !== null && !isPlainObject(parsed.hooks)) {
+    throw new Error('"hooks" in hooks.json is not an object we can edit');
+  }
+  const config: Record<string, unknown> = { ...parsed };
+  const hooks = { ...(parsed.hooks ?? {}) } as Record<string, unknown>;
 
   for (const eventName of WINDSURF_HOOK_EVENTS) {
-    const eventHooks = config.hooks[eventName] ?? [];
-    if (eventHooks.length > 0) {
-      config.hooks[eventName] = eventHooks.filter(
-        (hook) => !isMemIndexHookCommand(hook.command),
-      );
-      if (config.hooks[eventName].length === 0) {
-        delete config.hooks[eventName];
-      }
-    }
+    const eventHooks = hooks[eventName];
+    if (!Array.isArray(eventHooks) || eventHooks.length === 0) continue;
+    const kept = eventHooks.filter(
+      (hook) => !isMemIndexHookCommand((hook as Partial<WindsurfHookEntry> | null)?.command ?? ''),
+    );
+    if (kept.length === 0) delete hooks[eventName];
+    else hooks[eventName] = kept;
   }
 
-  if (Object.keys(config.hooks).length === 0) {
+  if (Object.keys(hooks).length === 0) delete config.hooks;
+  else config.hooks = hooks;
+
+  if (Object.keys(config).length === 0) {
     unlinkSync(WINDSURF_HOOKS_JSON_PATH);
     console.log(`  Removed hooks.json (no hooks remaining)`);
   } else {
