@@ -405,6 +405,7 @@ export async function ingestSummarize(
     contentSessionId,
     sessionDbId,
     payload.enqueuedAtEpochMs,
+    { includePrivateTurns: payload.enqueuedAtEpochMs !== undefined },
   );
 
   const privacy = PrivacyCheckValidator.checkUserPromptPrivacy(
