@@ -25,7 +25,7 @@ function loadConfig() {
   } catch { }
   let local = {};
   try {
-    local = JSON.parse(readFileSync(join(process.env.HOME || '', '.memindex', 'settings.json'), 'utf8'));
+    local = JSON.parse(readFileSync(join(process.env.HOME || '', '.memindex', 'settings.json'), 'utf8').replace(/^\uFEFF/, ''));
   } catch { }
   const pick = (...vals) => vals.find(v => typeof v === 'string' && v.trim())?.trim() || '';
   const cfg = {
