@@ -117,6 +117,15 @@ echo "$parent_project"
     echo "Timeline fetch returned an empty body." >&2
     exit 1
   fi
+  if ! node -e '
+    const body = require("node:fs").readFileSync(process.argv[1], "utf8");
+    try {
+      if (Array.isArray(JSON.parse(body)?.content)) process.exit(1);
+    } catch {} // A Markdown timeline is not JSON.
+  ' "$timeline_tmp"; then
+    echo "Timeline fetch returned an initialization response instead of Markdown." >&2
+    exit 1
+  fi
   if [ -d .scratch/memindex-timeline.md ]; then
     echo "Cannot save the timeline because .scratch/memindex-timeline.md is a directory." >&2
     exit 1
