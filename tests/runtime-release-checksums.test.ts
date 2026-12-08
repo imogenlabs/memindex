@@ -151,15 +151,62 @@ describe('verified runtime release installation', () => {
   function serving(asset: string, archive = archiveFor(asset), checksums = `${sha256(archive)}  ${asset}\n`) {
     const downloads: string[] = [];
     const download: RuntimeReleaseAssetDownload = async (url, timeoutMs) => {
+      if (url.startsWith('https://api.github.com/')) return Buffer.from(JSON.stringify({ tag_name: 'fixture-release' }));
       downloads.push(url);
       expect(timeoutMs).toBeGreaterThan(0);
-      const base = `https://github.com/${asset.startsWith('bun-') ? 'oven-sh/bun' : 'astral-sh/uv'}/releases/latest/download/`;
+      const base = `https://github.com/${asset.startsWith('bun-') ? 'oven-sh/bun' : 'astral-sh/uv'}/releases/download/fixture-release/`;
       if (url === `${base}${asset}`) return archive;
       if (url === `${base}${asset.startsWith('bun-') ? 'SHASUMS256.txt' : `${asset}.sha256`}`) return Buffer.from(checksums);
       throw new Error(`Unexpected download: ${url}`);
     };
     return { download, downloads };
   }
+
+  it('pins metadata, checksum and archive requests to one release', async () => {
+    const asset = 'uv-x86_64-unknown-linux-gnu.tar.gz';
+    const archive = archiveFor(asset);
+    const urls: string[] = [];
+    await installRuntimeRelease('uv', join(root, 'uv'), async (url: string) => {
+      urls.push(url);
+      if (url === 'https://api.github.com/repos/astral-sh/uv/releases/latest') return Buffer.from(JSON.stringify({ tag_name: '0.9.0' }));
+      if (url === 'https://github.com/astral-sh/uv/releases/download/0.9.0/' + asset + '.sha256') return Buffer.from(`${sha256(archive)}  ${asset}\n`);
+      if (url === 'https://github.com/astral-sh/uv/releases/download/0.9.0/' + asset) return archive;
+      throw new Error('Unpinned request: ' + url);
+    }, 'linux', 'x64', 'glibc', runs);
+    expect(urls).toHaveLength(3);
+  });
+
+  it('leaves an existing uvx untouched when uv is a directory', async () => {
+    const asset = 'uv-x86_64-unknown-linux-gnu.tar.gz';
+    mkdirSync(join(root, 'uv'));
+    writeFileSync(join(root, 'uvx'), 'old uvx');
+    await expect(installRuntimeRelease('uv', join(root, 'uv'), serving(asset).download, 'linux', 'x64', 'glibc', runs)).rejects.toThrow();
+    expect(readFileSync(join(root, 'uvx'), 'utf8')).toBe('old uvx');
+  });
+
+  it('restores uvx when the primary rename fails after destination checks', async () => {
+    const asset = 'uv-x86_64-unknown-linux-gnu.tar.gz';
+    writeFileSync(join(root, 'uvx'), 'old uvx');
+    writeFileSync(join(root, 'uv'), 'old uv');
+    const fs = await import('fs');
+    const originalRename = fs.renameSync;
+    const rename = spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+      if (to === join(root, 'uv') && String(from).endsWith('/uv')) throw new Error('primary move failed');
+      originalRename(from, to);
+    });
+    try {
+      await expect(installRuntimeRelease('uv', join(root, 'uv'), serving(asset).download, 'linux', 'x64', 'glibc', runs)).rejects.toThrow('primary move failed');
+      expect(readFileSync(join(root, 'uvx'), 'utf8')).toBe('old uvx');
+      expect(readFileSync(join(root, 'uv'), 'utf8')).toBe('old uv');
+    } finally { rename.mockRestore(); }
+  });
+
+  it('selects uv installation settings without writing to a Chroma discovery override', () => {
+    writeFileSync(join(root, 'uvx'), 'standalone uvx');
+    expect((runtime as any).uvInstallPath({ MEMINDEX_CHROMA_UVX_PATH: join(root, 'uvx'), UV_INSTALL_DIR: join(root, 'owned') })).toBe(join(root, 'owned', IS_WINDOWS ? 'uv.exe' : 'uv'));
+    expect(uvCommonPaths({ UV_UNMANAGED_INSTALL: join(root, 'unmanaged') })).toContain(join(root, 'unmanaged', IS_WINDOWS ? 'uv.exe' : 'uv'));
+    expect((runtime as any).uvInstallPath({ UV_UNMANAGED_INSTALL: join(root, 'unmanaged') })).toBe(join(root, 'unmanaged', IS_WINDOWS ? 'uv.exe' : 'uv'));
+  });
 
   it.each(platforms)('selects and installs verified assets for %s-%s (%s)', async (platform, arch, libc, bunAsset, uvAsset) => {
     for (const [tool, asset] of [['bun', bunAsset], ['uv', uvAsset]] as const) {
@@ -256,6 +303,7 @@ describe('verified runtime release installation', () => {
     const asset = runtimeReleaseAsset(tool, 'linux', 'x64', 'glibc');
     for (const failArchive of [false, true]) {
       const download: RuntimeReleaseAssetDownload = async url => {
+        if (url.startsWith('https://api.github.com/')) return Buffer.from(JSON.stringify({ tag_name: 'fixture-release' }));
         if (failArchive && url.endsWith(tool === 'bun' ? 'SHASUMS256.txt' : '.sha256')) {
           return Buffer.from(`${sha256(archiveFor(asset))}  ${asset}\n`);
         }
@@ -342,12 +390,13 @@ describe('verified runtime release installation', () => {
   describe('only installs a build that runs here', () => {
     const bunX64 = 'bun-linux-x64.zip';
     const bunBaseline = 'bun-linux-x64-baseline.zip';
-    const base = 'https://github.com/oven-sh/bun/releases/latest/download/';
+    const base = 'https://github.com/oven-sh/bun/releases/download/fixture-release/';
 
     function servingBun(assets: Record<string, Buffer>, checksums?: string) {
       const downloads: string[] = [];
       const shasums = checksums ?? Object.entries(assets).map(([name, archive]) => `${sha256(archive)}  ${name}`).join('\n') + '\n';
       const download: RuntimeReleaseAssetDownload = async url => {
+        if (url.startsWith('https://api.github.com/')) return Buffer.from(JSON.stringify({ tag_name: 'fixture-release' }));
         downloads.push(url.slice(base.length));
         if (url === `${base}SHASUMS256.txt`) return Buffer.from(shasums);
         const name = url.slice(base.length);
@@ -490,7 +539,7 @@ describe('verified runtime release installation', () => {
       const actualSpawnSync = childProcess.spawnSync;
       mock.module('child_process', () => ({
         ...childProcess,
-        spawnSync: (command, ...args) => command === 'ldd'
+        spawnSync: (command, ...args) => command === 'sysctl' ? { stdout: '0', stderr: '', status: 0 } : command === 'ldd'
           ? { stdout: 'ldd (GNU libc) 2.40', stderr: '', status: 0 }
           : actualSpawnSync(command, ...args),
       }));
@@ -503,6 +552,7 @@ describe('verified runtime release installation', () => {
       }));
       globalThis.fetch = async (url, options) => {
         if (options.signal !== undefined) throw new Error('Expected no download timeout when the override is zero');
+        if (String(url).startsWith('https://api.github.com/')) return Response.json({ tag_name: 'fixture-release' });
         return new Response(
           String(url).endsWith(${JSON.stringify(tool === 'bun' ? 'SHASUMS256.txt' : '.sha256')})
             ? ${JSON.stringify(`${'0'.repeat(64)}  ${asset}\n`)}
@@ -518,6 +568,7 @@ describe('verified runtime release installation', () => {
         ...process.env,
         MEMINDEX_DATA_DIR: join(root, 'data'),
         MEMINDEX_INSTALL_TIMEOUT_MS: '0',
+        HTTPS_PROXY: '', https_proxy: '', HTTP_PROXY: '', http_proxy: '', ALL_PROXY: '', all_proxy: '',
         MEMINDEX_CHROMA_EMBEDDING_FUNCTION: 'chroma',
         UV_INSTALL_DIR: join(root, 'bin'),
       },

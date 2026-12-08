@@ -1,10 +1,11 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from 'fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync, lstatSync, unlinkSync } from 'fs';
 import { execFile, spawnSync } from 'child_process';
 import { createHash } from 'crypto';
 import { gunzipSync, inflateRawSync } from 'zlib';
 import { removeTree } from '../../shared/safe-remove.js';
 import { createRequire } from 'module';
-import { dirname, join } from 'path';
+import { dirname, join, delimiter } from 'path';
+import { homedir } from 'os';
 import { classifyError, ErrorSeverity } from './error-taxonomy.js';
 import { installerError, type InstallSummary } from './error-reporter.js';
 import { USER_SETTINGS_PATH } from '../../shared/paths.js';
@@ -73,7 +74,45 @@ function builtInSearchApplies(): boolean {
 
 export function uvCommonPaths(env: NodeJS.ProcessEnv = process.env): string[] {
   const binName = IS_WINDOWS ? 'uv.exe' : 'uv';
-  return getUvxBinDirs({ env }).map(dir => join(dir, binName));
+  const discoveryEnv = env.UV_UNMANAGED_INSTALL ? { ...env, UV_INSTALL_DIR: env.UV_UNMANAGED_INSTALL } : env;
+  return getUvxBinDirs({ env: discoveryEnv }).map(dir => join(dir, binName));
+}
+
+/** Discovery overrides never authorize writes to the Chroma executable. */
+export function uvInstallPath(env: NodeJS.ProcessEnv = process.env): string {
+  const destinationEnv: NodeJS.ProcessEnv = { ...env, MEMINDEX_CHROMA_UVX_PATH: undefined };
+  if (env.UV_UNMANAGED_INSTALL) destinationEnv.UV_INSTALL_DIR = env.UV_UNMANAGED_INSTALL;
+  return join(getUvxBinDirs({ env: destinationEnv })[0], IS_WINDOWS ? 'uv.exe' : 'uv');
+}
+
+/** Restore shell access previously provided by the vendor installers. */
+export function configureRuntimeShellPath(tool: RuntimeTool, executable: string, env: NodeJS.ProcessEnv = process.env): void {
+  if (IS_WINDOWS || (tool === 'uv' && (env.UV_NO_MODIFY_PATH || env.UV_UNMANAGED_INSTALL))) return;
+  const bin = dirname(executable);
+  if ((env.PATH ?? '').split(delimiter).some(entry => entry.replace(/\/+$/, '') === bin)) return;
+  const home = env.HOME || homedir();
+  const fish = (env.SHELL ?? '').includes('fish');
+  const profile = fish ? join(env.XDG_CONFIG_HOME || join(home, '.config'), 'fish', 'config.fish')
+    : (env.SHELL ?? '').includes('zsh') ? join(env.ZDOTDIR || home, '.zshrc')
+    : process.platform === 'darwin' ? join(home, '.bash_profile') : join(home, '.bashrc');
+  const quoted = "'" + bin.replace(/'/g, "'\\''") + "'";
+  const line = fish ? `fish_add_path ${quoted}` : `export PATH=${quoted}:"$PATH"`;
+  try {
+    const previous = existsSync(profile) ? readFileSync(profile, 'utf8') : '';
+    const literals = [bin, ...(bin.startsWith(home + '/') ? ['$HOME' + bin.slice(home.length), '${HOME}' + bin.slice(home.length), '~' + bin.slice(home.length)] : [])];
+    const configured = previous.split('\n').filter(entry => !entry.trimStart().startsWith('#') && /PATH=|fish_add_path|set\s+-gx\s+PATH/.test(entry))
+      .some(entry => entry.trim() === line || literals.some(literal => {
+        const escaped = literal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        return new RegExp(`(?:^|[=:\"'\\s])${escaped}/?(?=[:\"'\\s]|$)`).test(entry);
+      }));
+    if (!configured) {
+      mkdirSync(dirname(profile), { recursive: true });
+      writeFileSync(profile, previous + (previous.endsWith('\n') ? '' : '\n') + line + '\n');
+    }
+    console.log(`Installed ${tool} at ${executable}. New shells load its PATH from ${profile}.`);
+  } catch {
+    console.warn(`Installed ${tool} at ${executable}. Add its directory to PATH: ${line}`);
+  }
 }
 
 interface MarkerSchema {
@@ -248,7 +287,19 @@ export function parseRuntimeChecksum(checksums: string, assetName: string): stri
   return matches[0];
 }
 
-async function downloadRuntimeAsset(url: string, timeoutMs: number): Promise<Buffer> {
+export async function downloadRuntimeAsset(url: string, timeoutMs: number, env: NodeJS.ProcessEnv = process.env): Promise<Buffer> {
+  // curl retains the proxy and bypass behavior of the former vendor installers,
+  // including Node versions whose fetch does not use environment proxies.
+  if (['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'ALL_PROXY', 'all_proxy'].some(key => env[key])) {
+    return new Promise((resolve, reject) => {
+      execFile(IS_WINDOWS ? 'curl.exe' : 'curl', ['--disable', '--fail', '--silent', '--show-error', '--location',
+        '--proto', '=http,https', '--proto-redir', '=http,https',
+        ...(timeoutMs === 0 ? [] : ['--max-time', String(timeoutMs / 1000)]), url], {
+        encoding: 'buffer', timeout: timeoutMs, maxBuffer: 256 * 1024 * 1024,
+        env: { ...env, http_proxy: env.http_proxy ?? env.HTTP_PROXY }, windowsHide: true,
+      }, (error, stdout) => error ? reject(error) : resolve(stdout));
+    });
+  }
   const signal = timeoutMs === 0 ? undefined : AbortSignal.timeout(timeoutMs);
   const response = await fetch(url, { signal, redirect: 'follow' });
   if (!response.ok) throw new Error(`GET ${url} answered HTTP ${response.status}`);
@@ -366,13 +417,17 @@ export async function installRuntimeRelease(
   const assetNames = tool === 'bun' && assetArch === 'x64'
     ? [assetName, runtimeReleaseAsset(tool, platform, assetArch, libc, true)]
     : [assetName];
-  const baseUrl = `https://github.com/${tool === 'bun' ? 'oven-sh/bun' : 'astral-sh/uv'}/releases/latest/download`;
+  const repository = tool === 'bun' ? 'oven-sh/bun' : 'astral-sh/uv';
   const deadline = INSTALL_TIMEOUT_MS === 0 ? undefined : Date.now() + INSTALL_TIMEOUT_MS;
-  const download = (name: string): Promise<Buffer> => {
+  const request = (url: string): Promise<Buffer> => {
     const remainingMs = deadline === undefined ? 0 : deadline - Date.now();
     if (deadline !== undefined && remainingMs <= 0) throw new Error(`${tool} release download timed out`);
-    return downloadReleaseAsset(`${baseUrl}/${name}`, remainingMs);
+    return downloadReleaseAsset(url, remainingMs);
   };
+  const release = JSON.parse((await request(`https://api.github.com/repos/${repository}/releases/latest`)).toString('utf8'));
+  if (typeof release.tag_name !== 'string' || !/^[A-Za-z0-9._-]+$/.test(release.tag_name)) throw new Error(`Invalid ${tool} release tag`);
+  const baseUrl = `https://github.com/${repository}/releases/download/${release.tag_name}`;
+  const download = (name: string): Promise<Buffer> => request(`${baseUrl}/${name}`);
   const checksums = (await download(tool === 'bun' ? 'SHASUMS256.txt' : `${assetName}.sha256`)).toString('utf8');
   const suffix = platform === 'win32' ? '.exe' : '';
   const binaries = tool === 'bun' ? [`bun${suffix}`] : [`uv${suffix}`, `uvx${suffix}`];
@@ -400,11 +455,32 @@ export async function installRuntimeRelease(
         notRunnable.push(name);
         continue;
       }
-      // Install the primary executable last, after its optional companion.
-      for (const binary of [...binaries].reverse()) {
-        if (extracted.has(binary)) {
-          renameSync(join(stagingDir, binary), binary === binaries[0] ? executablePath : join(binDir, binary));
+      const destinations = [...binaries].reverse().filter(binary => extracted.has(binary)).map(binary => ({
+        binary, target: binary === binaries[0] ? executablePath : join(binDir, binary),
+      }));
+      for (const { target } of destinations) {
+        try {
+          if (!lstatSync(target).isFile()) throw new Error(`Runtime destination is not a regular file: ${target}`);
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
         }
+      }
+      const installed: string[] = [];
+      const backups: Array<{ target: string; backup: string }> = [];
+      try {
+        for (const { binary, target } of destinations) {
+          if (existsSync(target)) {
+            const backup = join(stagingDir, `${binary}.previous`);
+            renameSync(target, backup);
+            backups.push({ target, backup });
+          }
+          renameSync(join(stagingDir, binary), target);
+          installed.push(target);
+        }
+      } catch (error) {
+        for (const target of installed.reverse()) unlinkSync(target);
+        for (const { target, backup } of backups.reverse()) renameSync(backup, target);
+        throw error;
       }
       return;
     } finally {
@@ -417,7 +493,9 @@ export async function installRuntimeRelease(
 }
 
 async function runBunInstaller(): Promise<void> {
-  await installRuntimeRelease('bun', bunCommonPaths()[0]);
+  const executable = bunCommonPaths()[0];
+  await installRuntimeRelease('bun', executable);
+  configureRuntimeShellPath('bun', executable);
 
   if (!isBunInstalled()) {
     throw new Error(
@@ -442,7 +520,9 @@ async function installBun(): Promise<void> {
 }
 
 async function runUvInstaller(): Promise<void> {
-  await installRuntimeRelease('uv', uvCommonPaths()[0]);
+  const executable = uvInstallPath();
+  await installRuntimeRelease('uv', executable);
+  configureRuntimeShellPath('uv', executable);
 
   if (!isUvInstalled()) {
     throw new Error(
