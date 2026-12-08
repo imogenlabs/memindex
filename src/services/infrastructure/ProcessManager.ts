@@ -552,7 +552,7 @@ export function canStartProcessInOwnUserScope(
   systemdRunPath: string = SYSTEMD_RUN_PATH,
   timeoutMs: number = SYSTEMD_RUN_PROBE_TIMEOUT_MS
 ): boolean {
-  const probeCommand = [systemdRunPath, '--user', '--scope', '--collect', '--quiet', '--', runtimePath, '--version'];
+  const probeCommand = [systemdRunPath, '--user', '--scope', '--collect', '--quiet', '--expand-environment=no', '--', runtimePath, '--version'];
   let result: ReturnType<typeof spawnSync>;
   try {
     result = spawnSync(probeCommand[0], probeCommand.slice(1), { encoding: 'utf-8', timeout: timeoutMs, env });
@@ -600,8 +600,11 @@ export function buildDetachedWorkerDaemonSpawn(
 ): DetachedWorkerDaemonSpawn {
   const useSetsid = platform !== 'win32' && setsidAvailable;
   const runtimeArgs = [BUN_NO_AUTO_INSTALL_FLAG, scriptPath, '--daemon'];
+  // The probe verifies support for this option; older systemd falls back to
+  // a direct launch. Ordinary paths need no expansion control.
+  const literalPathArgs = runtimePath.includes('$') || scriptPath.includes('$') ? ['--expand-environment=no'] : [];
   const launch = platform === 'linux' && callerInUserManagerScope
-    ? [SYSTEMD_RUN_PATH, '--user', '--scope', '--collect', '--', runtimePath, ...runtimeArgs]
+    ? [SYSTEMD_RUN_PATH, '--user', '--scope', '--collect', ...literalPathArgs, '--', runtimePath, ...runtimeArgs]
     : [runtimePath, ...runtimeArgs];
   return {
     command: useSetsid ? SETSID_PATH : launch[0],
