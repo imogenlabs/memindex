@@ -727,8 +727,9 @@ export class DataRoutes extends BaseRouteHandler {
     }
     const { from, to, sessionIds, dryRun } = req.body as z.infer<typeof projectMoveSessionsSchema>;
     const moveResult = await moveProjectSessions({ from, to, sessionIds, dryRun: dryRun ?? true });
-    if (!dryRun && moveResult.totals.sessionsMoved > 0) {
+    if (!moveResult.dryRun && moveResult.totals.sessionsMoved > 0) {
       emitContextInvalidation('all', 'project-session-move', 'removal');
+      this.dbManager.getCloudSync()?.notify();
     }
     res.json(moveResult);
   });
