@@ -1,5 +1,6 @@
 import { createHash } from 'crypto';
 import { ChromaSyncState } from '../sync/ChromaSyncState.js';
+import { ChromaMcpManager } from '../sync/ChromaMcpManager.js';
 
 import path from 'path';
 import { existsSync, realpathSync, statSync } from 'fs';
@@ -433,16 +434,21 @@ export async function adoptMergedWorktrees(opts: {
   // the SQLite file identity so replacing it cannot reuse an old verification.
   const databaseIdentity = statSync(dbPath);
   const chromaSettings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH, true, { readOnly: true });
+  const chromaEnabled = SettingsDefaultsManager.loadFromFile(path.join(dataDirectory, 'settings.json')).MEMINDEX_CHROMA_ENABLED !== 'false';
+  const chromaManager = chromaEnabled ? ChromaMcpManager.getInstance() : null;
+  const liveChromaScope = chromaManager?.getTargetScope?.();
   const verificationScope = JSON.stringify([
     realpathSync(dbPath), databaseIdentity.dev, databaseIdentity.ino,
-    paths.chroma(),
-    chromaSettings.MEMINDEX_CHROMA_MODE,
-    chromaSettings.MEMINDEX_CHROMA_HOST,
-    chromaSettings.MEMINDEX_CHROMA_PORT,
-    chromaSettings.MEMINDEX_CHROMA_SSL,
-    chromaSettings.MEMINDEX_CHROMA_TENANT,
-    chromaSettings.MEMINDEX_CHROMA_DATABASE,
-    chromaSettings.MEMINDEX_CHROMA_EMBEDDING_FUNCTION,
+    liveChromaScope ?? [
+      paths.chroma(),
+      chromaSettings.MEMINDEX_CHROMA_MODE,
+      chromaSettings.MEMINDEX_CHROMA_HOST,
+      chromaSettings.MEMINDEX_CHROMA_PORT,
+      chromaSettings.MEMINDEX_CHROMA_SSL,
+      chromaSettings.MEMINDEX_CHROMA_TENANT,
+      chromaSettings.MEMINDEX_CHROMA_DATABASE,
+      chromaSettings.MEMINDEX_CHROMA_EMBEDDING_FUNCTION,
+    ],
   ]);
 
   let db: import('bun:sqlite').Database | null = null;
@@ -610,7 +616,7 @@ export async function adoptMergedWorktrees(opts: {
     adoptedAfter &&
     // Equal digests: every adopted row is one a full Chroma read already covered.
     adoptedAfter.digest !== verifiedDigest &&
-    SettingsDefaultsManager.loadFromFile(path.join(dataDirectory, 'settings.json')).MEMINDEX_CHROMA_ENABLED !== 'false'
+    chromaEnabled
   ) {
     // The rows adopted before this run are the verified set: only this run's
     // rows are new to Chroma. Otherwise some adopted row was never covered (a
@@ -651,7 +657,8 @@ export async function adoptMergedWorktrees(opts: {
     // A run that adopts rows records nothing: backfill may still be writing
     // their documents, so the next start reads once and records then.
     const adoptedNothing = adoptedAfter.digest === adoptedBefore;
-    if (patched && readsEveryAdoptedRow && adoptedNothing) {
+    if (patched && readsEveryAdoptedRow && adoptedNothing
+      && liveChromaScope === chromaManager?.getTargetScope?.()) {
       ChromaSyncState.markMergedPatchVerified(parentProject, adoptedAfter.digest);
     }
   }
