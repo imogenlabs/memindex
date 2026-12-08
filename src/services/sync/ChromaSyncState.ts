@@ -238,6 +238,17 @@ let cachePath: string | null = null;
 function load(): Record<string, ProjectWatermarks> {
   const path = statePath();
   if (cache && cachePath === path) return cache;
+  if (cache && cachePath && (persistPending || pendingDeletesPersistFailed || pendingGapsPersistFailed)) {
+    // Keep the old snapshot and destination intact if saving fails. A caller
+    // can retry the folder switch once the old checkpoint is writable again.
+    persistOrThrow(cachePath);
+    if (coalesceTimer) clearTimeout(coalesceTimer);
+    coalesceTimer = null;
+    persistPending = false;
+    dirtyPath = null;
+    pendingDeletesPersistFailed = false;
+    pendingGapsPersistFailed = false;
+  }
   cache = null;
   pendingDeletesCache = null;
   cachePath = path;
