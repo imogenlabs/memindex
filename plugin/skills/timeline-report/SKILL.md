@@ -22,16 +22,47 @@ Use when users ask for:
 
 The memindex worker must be running. The project must have memindex observations recorded.
 
-**Resolve the worker port** (do this once at the start and reuse `$WORKER_PORT` in every curl call below):
+**Resolve the worker port and active database** (do this once at the start and reuse `$WORKER_PORT` and `$TIMELINE_DB_PATH` below):
 
 ```bash
-WORKER_PORT="${MEMINDEX_WORKER_PORT:-$(node -e "const fs=require('fs'),p=require('path'),os=require('os');const uid=(typeof process.getuid==='function'?process.getuid():77);const fallback=String(38700+(uid%100));try{const s=JSON.parse(fs.readFileSync(p.join(os.homedir(),'.memindex','settings.json'),'utf-8'));process.stdout.write(String(s.MEMINDEX_WORKER_PORT||fallback));}catch{process.stdout.write(fallback);}" 2>/dev/null)}"
+TIMELINE_INSTALL="$(node -e '
+  const fs = require("node:fs"), path = require("node:path");
+  const home = require("node:os").homedir();
+  const windows = process.platform === "win32";
+  const expandHome = (p) => p === "~" ? home : (p.startsWith("~/") || (windows && p.startsWith("~\\"))) ? path.join(home, p.slice(2)) : p;
+  const isAbsolute = (p) => windows ? path.win32.isAbsolute(p) : path.isAbsolute(p);
+  const readSettings = (dir) => {
+    try {
+      const doc = JSON.parse(fs.readFileSync(path.join(dir, "settings.json"), "utf8").replace(/^\uFEFF/, ""));
+      const env = doc?.env;
+      return env && typeof env === "object" && !Array.isArray(env)
+        && Object.keys(env).some(key => key.startsWith("MEMINDEX_")) ? env : doc;
+    } catch { return null; }
+  };
+  const defaultDir = path.join(home, ".memindex");
+  const rawEnvDir = process.env.MEMINDEX_DATA_DIR;
+  const portDir = expandHome(rawEnvDir || defaultDir);
+  let port = process.env.MEMINDEX_WORKER_PORT;
+  if (!port && isAbsolute(portDir)) {
+    port = readSettings(portDir)?.MEMINDEX_WORKER_PORT;
+    if (!port) {
+      const uid = typeof process.getuid === "function" ? process.getuid() : 77;
+      port = 38700 + (((uid % 100) + 100) % 100);
+    }
+  }
+  const configured = readSettings(defaultDir)?.MEMINDEX_DATA_DIR;
+  const dataDir = expandHome(rawEnvDir || (typeof configured === "string" && configured) || defaultDir);
+  const database = isAbsolute(dataDir) ? path.resolve(dataDir, "memindex.db") : "-";
+  process.stdout.write(String(port || "") + "\n" + database);
+' 2>/dev/null)"
+WORKER_PORT="${TIMELINE_INSTALL%%$'\n'*}"
+TIMELINE_DB_PATH="${TIMELINE_INSTALL#*$'\n'}"
 # Set MEMINDEX_SKILL_DIR to the absolute directory containing this SKILL.md.
 # The helper checks the worker's identity before sending the install secret.
 memcurl() { node "${MEMINDEX_SKILL_DIR:?Set the installed skill directory}/../worker-request.mjs" "$@"; }
 ```
 
-This honors `MEMINDEX_WORKER_PORT` env, then `~/.memindex/settings.json`, then falls back to the per-UID default `38700 + (uid % 100)` — matching how the worker itself picks its port. Required for multi-account setups (#2101) and any user who has overridden the default port (#2103).
+The worker port comes from `MEMINDEX_WORKER_PORT`, then `settings.json` in `MEMINDEX_DATA_DIR` or `~/.memindex`, then the per-UID default `38700 + (uid % 100)`. The database comes from `MEMINDEX_DATA_DIR`, then the redirect in `~/.memindex/settings.json`, then `~/.memindex`. The database path is absolute so the report agent does not have to resolve it again in another working directory. If the data directory is relative, `TIMELINE_DB_PATH` is `-`: skip Token Economics. If `WORKER_PORT` is empty (a relative `MEMINDEX_DATA_DIR` and no `MEMINDEX_WORKER_PORT`), ask for the active worker port before fetching the timeline; do not guess another installation.
 
 ## Workflow
 
@@ -87,14 +118,14 @@ Wait for user confirmation before continuing if the timeline exceeds 100K tokens
 
 ### Step 4: Analyze with a Subagent
 
-Deploy an Agent (using the Task tool) with the full timeline and the following analysis prompt. Pass the ENTIRE timeline as context to the agent. The agent should also be instructed to query the SQLite database at `~/.memindex/memindex.db` for the Token Economics section.
+Deploy an Agent (using the Task tool) with the full timeline and the following analysis prompt. Pass the ENTIRE timeline as context to the agent. For Token Economics, replace `[TIMELINE_DB_PATH]` in the prompt with the exact absolute path resolved above. If that path is `-` or that database is missing or unreadable, mark those metrics unavailable; do not fall back to another database.
 
 **Agent prompt:**
 
 ```
 You are a technical historian analyzing a software project's complete development timeline from memindex's persistent memory system. The timeline below contains every observation, session boundary, and summary recorded across the project's entire history.
 
-You also have access to the memindex SQLite database at ~/.memindex/memindex.db. Use it to run queries for the Token Economics & Memory ROI section. The database has an "observations" table with columns: id, memory_session_id, project, text, type, title, subtitle, facts, narrative, concepts, files_read, files_modified, prompt_number, discovery_tokens, created_at, created_at_epoch, content_hash, generated_by_model, relevance_count, merged_into_project, agent_type, agent_id, metadata.
+The SQLite database for this report is [TIMELINE_DB_PATH]. Use it to run queries for the Token Economics & Memory ROI section. The database has an "observations" table with columns: id, memory_session_id, project, text, type, title, subtitle, facts, narrative, concepts, files_read, files_modified, prompt_number, discovery_tokens, created_at, created_at_epoch, content_hash, generated_by_model, relevance_count, merged_into_project, agent_type, agent_id, metadata.
 
 Write a comprehensive narrative report titled "Journey Into [PROJECT_NAME]" that covers:
 
@@ -115,7 +146,7 @@ Write a comprehensive narrative report titled "Journey Into [PROJECT_NAME]" that
 7. **Memory and Continuity** -- How did persistent memory (memindex itself, if applicable) affect the development process? Look for documented examples of recalled context from prior sessions; distinguish those examples from assumptions about time or work avoided.
 
 8. **Token Economics & Estimated Memory Value** -- Compare recorded work tokens and estimated read tokens without claiming measured savings:
-   - Query the database directly for these metrics using `sqlite3 ~/.memindex/memindex.db`
+   - Query the database directly for these metrics using `sqlite3 -readonly "$TIMELINE_DB_PATH"`; set `TIMELINE_DB_PATH` to the supplied absolute path using shell-safe quoting before running the command
    - Count total discovery_tokens across all observations (recorded work tokens, not a measured bill)
    - Count sessions that had context injection available (sessions after the first)
    - Calculate the compression ratio: average discovery_tokens vs average read_tokens per observation
