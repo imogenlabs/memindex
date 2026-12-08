@@ -140,6 +140,7 @@ interface ProjectSessionMoveOptions {
   sessionIds: string[];
   dataDirectory?: string;
   dryRun?: boolean;
+  beforeApply?: () => void;
 }
 
 // Own SQLite changes and the dependent Chroma read/patch as one operation.
@@ -154,6 +155,7 @@ export async function moveProjectSessions(opts: ProjectSessionMoveOptions): Prom
   moveTails.set(key, tail);
   await previous;
   try {
+    if (opts.dryRun === false) opts.beforeApply?.();
     return await moveProjectSessionsUnlocked(opts);
   } finally {
     release();

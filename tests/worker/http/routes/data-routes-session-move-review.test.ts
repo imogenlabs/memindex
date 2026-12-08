@@ -60,3 +60,14 @@ it('invalidates context and wakes cloud sync only after a committed move', async
   expect(f.invalidations).toHaveLength(1);
   expect(f.notifications()).toBe(1);
 });
+
+it('refuses to move a selected active session before any project writes', async () => {
+  const f = fixture();
+  f.active();
+  const result = await f.post({ from: 'a', to: 'b', sessionIds: ['memory'], dryRun: false });
+  expect(result.status).toBe(409);
+  expect(result.body.error).toContain('active');
+  expect(f.store.db.query('SELECT project FROM sdk_sessions').all()).toEqual([{ project: 'a' }]);
+  expect(f.notifications()).toBe(0);
+  expect(f.invalidations).toEqual([]);
+});

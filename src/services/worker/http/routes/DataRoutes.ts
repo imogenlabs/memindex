@@ -726,7 +726,17 @@ export class DataRoutes extends BaseRouteHandler {
       return;
     }
     const { from, to, sessionIds, dryRun } = req.body as z.infer<typeof projectMoveSessionsSchema>;
-    const moveResult = await moveProjectSessions({ from, to, sessionIds, dryRun: dryRun ?? true });
+    const moveResult = await moveProjectSessions({
+      from, to, sessionIds, dryRun: dryRun ?? true,
+      beforeApply: () => {
+        const sessions = this.dbManager.getSessionStore().db.prepare(
+          'SELECT id FROM sdk_sessions WHERE project = ? AND memory_session_id IN (SELECT value FROM json_each(?))'
+        ).all(from, JSON.stringify(sessionIds)) as Array<{ id: number }>;
+        if (sessions.some(session => this.sessionManager.getSession(session.id))) {
+          throw new AppError('A selected session is still active; move it after it ends', 409);
+        }
+      },
+    });
     if (!moveResult.dryRun && moveResult.totals.sessionsMoved > 0) {
       emitContextInvalidation('all', 'project-session-move', 'removal');
       this.dbManager.getCloudSync()?.notify();
