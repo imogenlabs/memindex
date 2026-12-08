@@ -3466,8 +3466,9 @@ export class SessionStore {
   }
 
   saveUserPrompt(contentSessionId: string, promptNumber: number, promptText: string, sessionDbId?: number, nativePromptId?: string, nativePromptHash?: string): number {
-    const now = new Date();
-    const nowEpoch = now.getTime();
+    // Same clock as private-turn anchors, so turn boundaries compare like with like.
+    const nowEpoch = Date.now();
+    const now = new Date(nowEpoch);
     const storedPromptText = normalizeStoredPromptText(promptText);
     const resolvedSessionDbId = this.resolvePromptSessionDbId(contentSessionId, sessionDbId);
 
