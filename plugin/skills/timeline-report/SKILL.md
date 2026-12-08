@@ -52,7 +52,7 @@ TIMELINE_INSTALL="$(node -e '
   const isAbsolute = (p) => windows ? path.win32.isAbsolute(p) : path.isAbsolute(p);
   // The worker and hooks read the port from MEMINDEX_DATA_DIR or ~/.memindex, without the redirect.
   const settingsDir = expandHome(rawEnvDir || defaultDir);
-  let port = process.env.MEMINDEX_WORKER_PORT || (isAbsolute(settingsDir) ? readSettings(settingsDir)?.MEMINDEX_WORKER_PORT : null);
+  let port = (process.env.MEMINDEX_WORKER_PORT ?? process.env.AGENT_MEM_WORKER_PORT) || (isAbsolute(settingsDir) ? readSettings(settingsDir)?.MEMINDEX_WORKER_PORT : null);
   // Windows ignores the home pin unless the active settings or environment explicitly pin a port.
   if (windows && isAbsolute(dataDir) && process.env.MEMINDEX_WORKER_PORT === undefined
       && process.env.AGENT_MEM_WORKER_PORT === undefined && readSettings(dataDir)?.MEMINDEX_WORKER_PORT === undefined) port = null;
