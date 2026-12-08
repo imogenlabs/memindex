@@ -669,6 +669,8 @@ export class CloudSync {
     if (this.hubUrlRefusal) {
       this.lastError = this.hubUrlRefusal;
       this.hubStatus.error = this.hubUrlRefusal;
+      this.failingSinceAt = Date.now();
+      this.writeHealth(true);
       logger.warn('CLOUD_SYNC', this.hubUrlRefusal);
     }
   }
