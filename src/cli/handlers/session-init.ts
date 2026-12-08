@@ -412,11 +412,12 @@ async function readWorkerSemanticContext(
     logger.warn('HOOK', 'session-init: skipping semantic injection because the prompt budget is spent', { project, remainingMs: timeoutMs });
     return '';
   }
+  const semanticOptions = workerSessionInitOptions(platformSource, timeoutMs);
   const result = await dependencies.executeWithWorkerFallback<SemanticContextResponse>(
     '/api/context/semantic',
     'POST',
-    { q: prompt, project, projects: allProjects, limit: settings.MEMINDEX_SEMANTIC_INJECT_LIMIT || '5', format: settings.MEMINDEX_SEMANTIC_INJECT_FORMAT, platformSource },
-    workerSessionInitOptions(platformSource, timeoutMs),
+    { q: prompt, project, projects: allProjects, limit: settings.MEMINDEX_SEMANTIC_INJECT_LIMIT || '5', format: settings.MEMINDEX_SEMANTIC_INJECT_FORMAT, platformSource, budgetMs: semanticOptions.timeoutMs ?? timeoutMs },
+    semanticOptions,
   );
   if (dependencies.isWorkerFallback(result) || !result?.context) return '';
   logger.debug('HOOK', `Semantic injection: ${result.count} matches for prompt`, { project, count: result.count });

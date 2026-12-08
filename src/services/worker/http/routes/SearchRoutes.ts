@@ -1,3 +1,4 @@
+import { HOOK_TIMEOUTS } from '../../../../shared/hook-constants.js';
 
 import express, { Request, Response } from 'express';
 import * as fs from 'fs';
@@ -91,6 +92,9 @@ How it works: \`/how-it-works\`
 This message disappears once the first observation lands.
 `;
 
+// Keep time for keyword lookup, formatting and delivery before the hook stops waiting.
+const SEMANTIC_FALLBACK_RESERVE_MS = 500;
+
 const semanticContextSchema = z.object({
   q: z.string().optional(),
   project: z.string().optional(),
@@ -100,6 +104,7 @@ const semanticContextSchema = z.object({
   platformSource: z.string().optional(),
   platform_source: z.string().optional(),
   cwd: z.string().optional(),
+  budgetMs: z.number().int().nonnegative().max(HOOK_TIMEOUTS.SESSION_INIT_REQUEST).optional(),
 }).passthrough();
 
 export class SearchRoutes extends BaseRouteHandler {
@@ -527,6 +532,7 @@ export class SearchRoutes extends BaseRouteHandler {
   }
 
   private handleSemanticContext = this.wrapHandler(async (req: Request, res: Response): Promise<void> => {
+    const receivedAt = Date.now();
     const query = SearchRoutes.firstString(req.body?.q) ?? SearchRoutes.firstString(req.query.q) ?? '';
     let project = SearchRoutes.firstString(req.body?.project) ?? SearchRoutes.firstString(req.query.project);
     let projects = SearchRoutes.parseProjectsParam(req.body?.projects ?? req.query.projects);
@@ -561,7 +567,7 @@ export class SearchRoutes extends BaseRouteHandler {
 
     let result: any;
     try {
-      result = await this.searchManager.search({
+      const searchArgs = {
         query,
         type: indexOnly ? 'observations' : ['observations', 'sessions', 'prompts'],
         project,
@@ -569,7 +575,13 @@ export class SearchRoutes extends BaseRouteHandler {
         limit: String(limit),
         format: 'json',
         ...(platformSource ? { platformSource } : {}),
-      });
+      };
+      result = req.body.budgetMs === undefined
+        ? await this.searchManager.search(searchArgs)
+        : await this.searchManager.search(searchArgs, undefined, {
+            recencyWindow: true,
+            chromaDeadlineMs: receivedAt + req.body.budgetMs - SEMANTIC_FALLBACK_RESERVE_MS,
+          });
     } catch (error) {
       const normalizedError = error instanceof Error ? error : new Error(String(error));
       logger.error('HTTP', 'Semantic context query failed', { query, project, platformSource }, normalizedError);

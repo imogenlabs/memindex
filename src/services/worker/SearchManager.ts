@@ -3,7 +3,7 @@ import { SessionSearch } from '../sqlite/SessionSearch.js';
 import { SessionStore } from '../sqlite/SessionStore.js';
 import type { ContextReadWorkerClient } from '../context/ContextReadWorkerClient.js';
 import { ChromaSync, type ChromaQueryProgress } from '../sync/ChromaSync.js';
-import { CHROMA_SEARCH_BUDGET_MS } from '../sync/chroma-search-budget.js';
+import { CHROMA_SEARCH_BUDGET_MS, withinSearchBudget } from '../sync/chroma-search-budget.js';
 import { FormattingService, singleLineTitle } from './FormattingService.js';
 import { TimelineService } from './TimelineService.js';
 import type { TimelineItem } from './TimelineService.js';
@@ -384,9 +384,14 @@ export class SearchManager {
     };
   }
 
-  async search(args: any, telemetryOut?: SearchTelemetryEnvelope): Promise<any> {
+  async search(args: any, telemetryOut?: SearchTelemetryEnvelope,
+    { recencyWindow = false, chromaDeadlineMs }: { recencyWindow?: boolean; chromaDeadlineMs?: number } = {}
+  ): Promise<any> {
     const normalized = this.normalizeParams(args);
     const { query, type, obs_type, concepts, files, format, branch, ...options } = normalized;
+    if (recencyWindow && !options.dateRange && this.searchRecencyWindowMs > 0) {
+      options.dateRange = { start: Date.now() - this.searchRecencyWindowMs };
+    }
     const projectReadKeys = projectReadKeysFor(this.sessionStore, options.project, options.projects);
     const rankByCurrentBranch = typeof branch === 'string' && branch !== '' && !options.orderBy && workerBranchMemoryEnabled();
     const page = { offset: Number(options.offset ?? 0) || 0, limit: Number(options.limit ?? SEARCH_CONSTANTS.DEFAULT_LIMIT) || SEARCH_CONSTANTS.DEFAULT_LIMIT };
@@ -444,7 +449,9 @@ export class SearchManager {
       const candidateOptions = { ...options, offset: 0, limit: limit === undefined ? undefined : offset + limit };
 
       try {
-        chromaResult = await this.orchestrator.searchChroma({
+        const deadline = chromaDeadlineMs === undefined ? undefined
+          : Math.min(chromaDeadlineMs, Date.now() + CHROMA_SEARCH_BUDGET_MS);
+        chromaResult = await withinSearchBudget(() => this.orchestrator.searchChroma({
           ...candidateOptions,
           // The strategy resolves stored project keys itself; do not expand
           // the already-resolved candidateOptions.projects a second time.
@@ -457,7 +464,7 @@ export class SearchManager {
           orderBy: options.orderBy ?? 'relevance',
           // Omitted-limit JSON searches historically expose the ranked window.
           limit: candidateOptions.limit ?? SEARCH_CONSTANTS.CHROMA_BATCH_SIZE,
-        });
+        }, deadline), deadline);
       } catch (chromaError) {
         const errorObject = chromaError instanceof Error ? chromaError : new Error(String(chromaError));
         chromaFailureReason = {
