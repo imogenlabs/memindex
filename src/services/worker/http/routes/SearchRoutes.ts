@@ -104,7 +104,7 @@ const semanticContextSchema = z.object({
   platformSource: z.string().optional(),
   platform_source: z.string().optional(),
   cwd: z.string().optional(),
-  budgetMs: z.number().int().nonnegative().max(HOOK_TIMEOUTS.SESSION_INIT_REQUEST).optional(),
+  budgetMs: z.number().int().nonnegative().max(HOOK_TIMEOUTS.SESSION_INIT_REQUEST_MAX).optional(),
 }).passthrough();
 
 export class SearchRoutes extends BaseRouteHandler {
