@@ -228,7 +228,12 @@ export class ProviderObservationGenerator {
         });
         // A redelivery of a terminal row returns normally and would make
         // BullMQ report the failed job as completed instead.
-        if (movedTo === 'failed') job.discard();
+        if (movedTo === 'failed') {
+          if (!(error instanceof Error)) throw new UnrecoverableError(String(error));
+          // BullMQ also recognizes this name as unrecoverable. Keep the original
+          // error instance, classification, cause, and stack for callers.
+          error.name = 'UnrecoverableError';
+        }
       }
       throw error;
     }
