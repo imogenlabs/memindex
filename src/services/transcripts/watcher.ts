@@ -682,10 +682,15 @@ export class TranscriptWatcher {
     // the forward-slash form is still the one older tailer-map keys use.
     const slashChanged = resolvePath(watchRoot, name).replace(/\\/g, '/');
     const nativeChanged = expandHomePath(resolvePath(watchRoot, name));
+    // Literal relative targets retain their checkpoint key from startup.
+    const literalKey = expandHomePath(resolvedPath);
+    const matchesLiteral = !this.hasGlob(resolvedPath) && resolvePath(literalKey) === nativeChanged;
     const changed = this.tailers.has(nativeChanged)
       ? nativeChanged
       : this.tailers.has(slashChanged)
         ? slashChanged
+        : matchesLiteral && this.tailers.has(literalKey)
+          ? literalKey
         : nativeChanged;
     const existingTailer = this.tailers.get(changed);
     if (existingTailer) {
@@ -698,7 +703,8 @@ export class TranscriptWatcher {
       existingTailer.poke();
       return;
     }
-    if (this.startingTailers.has(nativeChanged) || this.startingTailers.has(slashChanged)) return;
+    if (this.startingTailers.has(nativeChanged) || this.startingTailers.has(slashChanged)
+      || (matchesLiteral && this.startingTailers.has(literalKey))) return;
     if (!this.touchesLiteralPrefix(nativeChanged, resolvedPath)) return;
 
     if (!this.hasGlob(resolvedPath)) {
