@@ -39,5 +39,5 @@ export function resetTemperatureRejectionsForTesting(): void {
 export function isTemperatureRejection(text: string): boolean {
   const lower = text.toLowerCase();
   if (!lower.includes('temperature')) return false;
-  return /non-default temperature|does not support (?:a )?temperature|temperature (?:is )?not supported|unsupported temperature|temperature.*(?:must be|only).*(?:default|1(?:\.0)?)|fixed temperature|does(?: not|n't) support (?:parameters: )?[\[{][^\]}]*'temperature'/.test(lower);
+  return /non-default temperature|does not support (?:a )?temperature|temperature (?:is )?not supported|unsupported temperature|unsupported parameter: ["']temperature["']|temperature.*(?:must be|only).*(?:default|1(?:\.0)?)|fixed temperature|does(?: not|n't) support (?:parameters: )?[\[{][^\]}]*'temperature'/.test(lower);
 }
