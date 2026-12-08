@@ -606,8 +606,15 @@ function countMemIndexSkillLinks(): number {
   return Object.keys(manifest.entries)
     .filter(name => {
       if (name === SKILL_HELPER) return false;
-      const current = currentIdentity(path.join(AGENTS_SKILLS_DIR, name));
-      return current !== null && isRecorded(manifest, name, current);
+      const entryPath = path.join(AGENTS_SKILLS_DIR, name);
+      try {
+        const current = currentIdentity(entryPath);
+        return current !== null && isRecorded(manifest, name, current);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        console.log(`  Could not verify skill ${entryPath}: ${message}`);
+        return false;
+      }
     })
     .length;
 }

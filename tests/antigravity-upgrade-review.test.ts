@@ -13,6 +13,8 @@ import {
 import { spawnSync } from 'child_process';
 import { tmpdir } from 'os';
 import { join } from 'path';
+import { pathToFileURL } from 'url';
+import { createHash } from 'crypto';
 import { removeTree } from '../src/shared/safe-remove.js';
 
 const VERSION_CHECK_SCRIPT = join(import.meta.dir, '..', 'plugin', 'scripts', 'version-check.js');
@@ -294,7 +296,8 @@ function runRecoveryScenario(runtime: 'refresh' | 'installer' | 'uninstall', sce
     Object.defineProperty(process, 'platform', { value: 'win32' });
     fs.lstatSync = function(file, ...args) {
       if (file === entry && scenario.startsWith('unreadable:')) {
-        throw Object.assign(new Error('cannot inspect owner helper'), { code: scenario.split(':')[1] });
+        const code = scenario.split(':')[1];
+        throw Object.assign(new Error('injected ' + code + ': cannot inspect owner helper'), { code });
       }
       return original.lstatSync(file, ...args);
     };
@@ -336,8 +339,8 @@ function runRecoveryScenario(runtime: 'refresh' | 'installer' | 'uninstall', sce
     syncBuiltinESMExports();
     ${runtime !== 'refresh' ? `const { mock } = await import('bun:test'); mock.module('fs', () => fs);` : ''}
     ${runtime === 'refresh'
-      ? `await import(${JSON.stringify(VERSION_CHECK_SCRIPT)});`
-      : `const installer = await import(${JSON.stringify(join(process.cwd(), 'src/services/integrations/AntigravityCliHooksInstaller.ts'))}); await installer.${runtime === 'uninstall' ? 'uninstallAntigravityCliHooks' : 'installAntigravityCliHooks'}();`}
+      ? `await import(${JSON.stringify(pathToFileURL(VERSION_CHECK_SCRIPT).href)});`
+      : `const installer = await import(${JSON.stringify(pathToFileURL(join(process.cwd(), 'src/services/integrations/AntigravityCliHooksInstaller.ts')).href)}); process.exit(await installer.${runtime === 'uninstall' ? 'uninstallAntigravityCliHooks' : 'installAntigravityCliHooks'}());`}
   `;
   const result = spawnSync(runtime === 'refresh' ? 'node' : process.execPath,
     ['--input-type=module', '-e', driver], {
@@ -364,7 +367,9 @@ describe('Antigravity recorded helper recovery respects ownership', () => {
         const fixture = runRecoveryScenario(runtime, `unreadable:${code}`);
         try {
           expect(fixture.result.error).toBeUndefined();
-          expect(fixture.result.status).toBe(0);
+          expect(fixture.result.status).toBe(runtime === 'installer' ? 1 : 0);
+          expect(fixture.result.stderr).toContain(`injected ${code}: cannot inspect owner helper`);
+          expect(fixture.result.stderr).toContain(runtime === 'installer' ? 'Installation failed:' : 'could not relink');
           expect(readFileSync(fixture.entry, 'utf-8')).toBe('// owner helper\n');
           expect(JSON.parse(readFileSync(fixture.manifest, 'utf-8'))).toEqual(fixture.original);
           expect(existsSync(fixture.publication)).toBe(false);
@@ -376,7 +381,8 @@ describe('Antigravity recorded helper recovery respects ownership', () => {
       const fixture = runRecoveryScenario(runtime, 'owner-appears');
       try {
         expect(fixture.result.error).toBeUndefined();
-        expect(fixture.result.status).toBe(0);
+        expect(fixture.result.status).toBe(runtime === 'installer' ? 1 : 0);
+        expect(fixture.result.stderr).toContain('EEXIST');
         expect(readFileSync(fixture.entry, 'utf-8')).toBe('// owner helper\n');
         expect(readFileSync(fixture.publication, 'utf-8')).toBe('true');
       } finally { removeTree(fixture.base, tmpdir()); }
@@ -395,5 +401,57 @@ describe('Antigravity recorded helper recovery respects ownership', () => {
         } finally { removeTree(fixture.base, tmpdir()); }
       });
     }
+  }
+});
+
+describe('Antigravity status tolerates unreadable recorded skills', () => {
+  for (const code of ['EACCES', 'EPERM', 'EIO']) {
+    it(`reports the unverifiable entry and continues counting skills and reporting MCP (${code})`, () => {
+      const { root, home, plugin } = fakeInstallHome();
+      try {
+        writeFileSync(join(home, '.gemini', 'config', 'hooks.json'), '{}');
+        const mcpPaths = ['config', 'antigravity'].map(dir => join(home, '.gemini', dir, 'mcp_config.json'));
+        for (const config of mcpPaths) {
+          mkdirSync(join(config, '..'), { recursive: true });
+          writeFileSync(config, JSON.stringify({ mcpServers: { memindex: {} } }));
+        }
+        const skills = join(home, '.agents', 'skills');
+        const unreadable = join(skills, 'unreadable-skill');
+        const healthy = join(skills, 'healthy-skill');
+        writeFileSync(unreadable, 'owner content');
+        writeFileSync(healthy, 'healthy content');
+        const manifestPath = join(skills, '.memindex-links.json');
+        const manifest = JSON.stringify({ entries: {
+          'unreadable-skill': 'previously-recorded-identity',
+          'healthy-skill': 'sha256:' + createHash('sha256').update('healthy content').digest('hex'),
+        } });
+        writeFileSync(manifestPath, manifest);
+        const driver = `
+          import fs from 'node:fs';
+          const originalRead = fs.readFileSync;
+          fs.readFileSync = function(file, ...args) {
+            if (file === ${JSON.stringify(unreadable)}) {
+              throw Object.assign(new Error('injected ${code}: cannot read recorded skill'), { code: '${code}' });
+            }
+            return originalRead(file, ...args);
+          };
+          const { mock } = await import('bun:test');
+          mock.module('fs', () => fs);
+          const { handleAntigravityCliCommand } = await import(${JSON.stringify(pathToFileURL(join(process.cwd(), 'src/services/integrations/AntigravityCliHooksInstaller.ts')).href)});
+          process.exit(await handleAntigravityCliCommand('status', []));
+        `;
+        const result = spawnSync(process.execPath, ['--input-type=module', '-e', driver], {
+          env: { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_PLUGIN_ROOT: plugin },
+          encoding: 'utf-8', timeout: 10_000,
+        });
+        expect(result.error).toBeUndefined();
+        expect(result.status).toBe(0);
+        expect(result.stdout).toContain(`Could not verify skill ${unreadable}: injected ${code}`);
+        expect(result.stdout).toContain('Commands: 1 MemIndex skill(s) linked');
+        for (const config of mcpPaths) expect(result.stdout).toContain(`MCP config (${config}): memindex registered`);
+        expect(readFileSync(unreadable, 'utf-8')).toBe('owner content');
+        expect(readFileSync(manifestPath, 'utf-8')).toBe(manifest);
+      } finally { removeTree(root, tmpdir()); }
+    });
   }
 });
