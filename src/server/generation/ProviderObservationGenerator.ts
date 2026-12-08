@@ -238,6 +238,7 @@ export class ProviderObservationGenerator {
             // still fails without retries.
             const unrecoverable = new UnrecoverableError(error.message);
             (unrecoverable as Error & { cause?: unknown }).cause = error;
+            if (error.stack) unrecoverable.stack = error.stack;
             throw unrecoverable;
           }
         }
