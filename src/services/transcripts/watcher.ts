@@ -715,7 +715,7 @@ export class TranscriptWatcher {
       }
       try {
         if (statSync(nativeChanged).isDirectory()) {
-          for (const entry of readdirSync(nativeChanged)) {
+          for (const entry of readdirSync(nativeChanged, { recursive: true, encoding: 'utf8' })) {
             const candidate = expandHomePath(join(nativeChanged, entry));
             if (candidate !== resolvedTarget && !this.isTranscriptFilePath(entry)) continue;
             if (!this.touchesLiteralPrefix(candidate, resolvedPath)) continue;
