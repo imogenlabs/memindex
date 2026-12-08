@@ -1,10 +1,11 @@
 import { afterEach, expect, it, spyOn } from 'bun:test';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import * as fs from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { SessionStore } from '../../../src/services/sqlite/SessionStore.js';
 import { ChromaMcpManager } from '../../../src/services/sync/ChromaMcpManager.js';
-import { moveProjectSessions } from '../../../src/services/infrastructure/ProjectSessionMove.js';
+import { loadMovePlanFile, moveProjectSessions, runProjectMoveSessionsCommand } from '../../../src/services/infrastructure/ProjectSessionMove.js';
 import { removeTree } from '../../../src/shared/safe-remove.js';
 import { computeTitleNormKey, findTier0Canonical } from '../../../src/services/sqlite/dedup-store.js';
 import { ChromaSync } from '../../../src/services/sync/ChromaSync.js';
@@ -161,4 +162,84 @@ it('reports the actual failed fragment count and preserves earlier successful pa
   ], 'b');
   expect(counts).toEqual({ updated: 1, alreadyCurrent: 0, failed: 2 });
   expect(f.docs.get('observation')?.project).toBe('b');
+});
+
+function plan(root: string, sessionIds: string[]) {
+  const file = path.join(root, 'plan.json');
+  writeFileSync(file, JSON.stringify({ from: 'a', to: 'b', sessions: sessionIds.map(memorySessionId => ({ memorySessionId, classification: 'move' })) }));
+  return file;
+}
+
+const refusedWorker = (async () => { throw Object.assign(new Error('connection refused'), { code: 'ECONNREFUSED' }); }) as any;
+
+it('rejects oversized session identities before applying any plan entry', () => {
+  const f = fixture();
+  const file = plan(f.root, ['valid', 'é'.repeat(2049)]);
+  expect(() => loadMovePlanFile(file)).toThrow('4096');
+});
+
+it('checks the receipt destination before sending an apply request', async () => {
+  const f = fixture();
+  f.session('preflight');
+  const file = plan(f.root, ['preflight']);
+  let requested = false;
+  chmodSync(f.root, 0o500);
+  try {
+    await expect(runProjectMoveSessionsCommand({ planPath: file, apply: true, dataDirectory: f.root },
+      (async () => { requested = true; return new Response('{}'); }) as any)).rejects.toThrow();
+    expect(requested).toBe(false);
+    expect(f.store.db.query('SELECT project FROM sdk_sessions').get()).toEqual({ project: 'a' });
+  } finally { chmodSync(f.root, 0o700); }
+});
+
+it('recovers the original moved sessions after a worker commits but its response times out', async () => {
+  const f = fixture();
+  f.session('timeout');
+  const file = plan(f.root, ['timeout']);
+  const timedOut = (async () => {
+    await f.move(['timeout']);
+    throw Object.assign(new Error('timeout after commit'), { name: 'TimeoutError' });
+  }) as any;
+  await expect(runProjectMoveSessionsCommand({ planPath: file, apply: true, dataDirectory: f.root }, timedOut)).rejects.toThrow('timeout');
+  const worker = (async () => new Response(JSON.stringify(await f.move(['timeout'])))) as any;
+  const recovered = await runProjectMoveSessionsCommand({ planPath: file, apply: true, dataDirectory: f.root }, worker);
+  expect(recovered.sessions[0].status).toBe('skipped');
+  const receipt = JSON.parse(readFileSync(recovered.receiptPath!, 'utf8'));
+  expect(receipt.sessions[0]).toMatchObject({ memorySessionId: 'timeout', classification: 'move', status: 'moved' });
+  expect(receipt.totals.sessionsMoved).toBe(1);
+});
+
+it('patches and receipts committed sessions before reporting a later transaction failure', async () => {
+  const f = fixture();
+  const good = f.session('good');
+  const goodPrompt = f.prompt(good, 'good');
+  f.session('bad');
+  f.store.db.exec(`CREATE TRIGGER refuse_bad BEFORE UPDATE OF project ON sdk_sessions
+    WHEN OLD.memory_session_id = 'bad' BEGIN SELECT RAISE(ABORT, 'blocked session'); END`);
+  const file = plan(f.root, ['good', 'bad']);
+  await expect(runProjectMoveSessionsCommand({ planPath: file, apply: true, dataDirectory: f.root }, refusedWorker)).rejects.toThrow('blocked session');
+  const receipts = readdirSync(f.root).filter(name => name.includes('.applied-'));
+  expect(receipts).toHaveLength(1);
+  const receipt = JSON.parse(readFileSync(path.join(f.root, receipts[0]), 'utf8'));
+  expect(receipt.sessions).toContainEqual(expect.objectContaining({ memorySessionId: 'good', classification: 'move' }));
+  expect(receipt.error).toContain('blocked session');
+  expect(f.docs.get(goodPrompt)?.project).toBe('b');
+  expect(f.store.db.query("SELECT project FROM sdk_sessions WHERE memory_session_id = 'bad'").get()).toEqual({ project: 'a' });
+});
+
+it('recovers completed outcomes after the final receipt write fails', async () => {
+  const f = fixture();
+  f.session('receipt-failure');
+  const file = plan(f.root, ['receipt-failure']);
+  const original = fs.writeFileSync;
+  const write = spyOn(fs, 'writeFileSync').mockImplementation(((target: any, contents: any, ...args: any[]) => {
+    if (String(contents).includes('"appliedAt"')) throw new Error('receipt write failed');
+    return (original as any)(target, contents, ...args);
+  }) as any);
+  try {
+    await expect(runProjectMoveSessionsCommand({ planPath: file, apply: true, dataDirectory: f.root }, refusedWorker)).rejects.toThrow('receipt write failed');
+  } finally { write.mockRestore(); }
+  const retry = await runProjectMoveSessionsCommand({ planPath: file, apply: true, dataDirectory: f.root }, refusedWorker);
+  const receipt = JSON.parse(readFileSync(retry.receiptPath!, 'utf8'));
+  expect(receipt.sessions[0]).toMatchObject({ memorySessionId: 'receipt-failure', classification: 'move', status: 'moved' });
 });

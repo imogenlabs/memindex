@@ -1,5 +1,5 @@
 import path from 'path';
-import { existsSync, readFileSync, writeFileSync } from 'fs';
+import { closeSync, existsSync, fsyncSync, openSync, readFileSync, writeFileSync } from 'fs';
 import { parseArgs } from 'node:util';
 import { logger } from '../../utils/logger.js';
 import { ChromaSync, type MergedIntoProjectTarget } from '../sync/ChromaSync.js';
@@ -42,6 +42,9 @@ export interface ProjectSessionMoveResult {
   chromaUpdates: number;
   chromaFailed: number;
   chromaAlreadyCurrent?: number;
+  /** Durable original outcomes used to recover a reversal receipt on retry. */
+  receiptSessions?: SessionMoveOutcome[];
+  error?: string;
 }
 
 export interface ProjectSessionMoveReceipt {
@@ -53,6 +56,7 @@ export interface ProjectSessionMoveReceipt {
   totals: ProjectSessionMoveResult['totals'];
   chromaUpdates: number;
   chromaFailed: number;
+  error?: string;
   sessions: Array<{
     memorySessionId: string;
     classification: 'move' | 'skipped';
@@ -127,6 +131,9 @@ export function loadMovePlanFile(planPath: string): ParsedMovePlan {
     if (typeof session.memorySessionId !== 'string' || !session.memorySessionId.trim()) {
       throw new Error('Move plan entry with classification "move" is missing a valid memorySessionId');
     }
+    if (Buffer.byteLength(session.memorySessionId, 'utf8') > 4096) {
+      throw new Error('Move plan memorySessionId exceeds 4096 UTF-8 bytes');
+    }
     if (!seen.has(session.memorySessionId)) {
       seen.add(session.memorySessionId);
       sessionIds.push(session.memorySessionId);
@@ -179,6 +186,9 @@ async function moveProjectSessionsUnlocked(opts: ProjectSessionMoveOptions): Pro
     if (typeof id !== 'string' || !id.trim()) {
       throw new Error('projects move sessionIds must contain non-empty strings');
     }
+    if (Buffer.byteLength(id, 'utf8') > 4096) {
+      throw new Error('projects move memorySessionId exceeds 4096 UTF-8 bytes');
+    }
     if (!seen.has(id)) {
       seen.add(id);
       dedupedIds.push(id);
@@ -209,6 +219,16 @@ async function moveProjectSessionsUnlocked(opts: ProjectSessionMoveOptions): Pro
   const chromaTargets: MergedIntoProjectTarget[] = [];
   const db = openConfiguredSqliteDatabase(dbPath);
   try {
+    if (!dryRun) {
+      // Persist each outcome in the SAME transaction as its moved rows. A lost
+      // HTTP response or failed receipt write can then be recovered by retry.
+      db.exec(`CREATE TABLE IF NOT EXISTS project_session_move_receipts (
+        from_project TEXT NOT NULL, to_project TEXT NOT NULL,
+        memory_session_id TEXT NOT NULL, outcome TEXT NOT NULL,
+        PRIMARY KEY (from_project, to_project, memory_session_id)
+      )`);
+      result.receiptSessions = [];
+    }
     const syncLanePresent = hasSyncLane(db);
     const selectObsIds = db.prepare(
       'SELECT id FROM observations WHERE project = ? AND memory_session_id = ?'
@@ -332,22 +352,40 @@ async function moveProjectSessionsUnlocked(opts: ProjectSessionMoveOptions): Pro
         ...promptTargets(memorySessionId),
       ];
 
-      return {
-        outcome: {
-          memorySessionId,
-          status: 'moved',
-          observations: obsMoved,
-          summaries: sumMoved,
-          sdkSessions: sdkCount,
-          rev,
-        },
-        targets,
+      const outcome: SessionMoveOutcome = {
+        memorySessionId,
+        status: 'moved',
+        observations: obsMoved,
+        summaries: sumMoved,
+        sdkSessions: sdkCount,
+        rev,
       };
+      db.prepare(`INSERT OR REPLACE INTO project_session_move_receipts
+        (from_project, to_project, memory_session_id, outcome) VALUES (?, ?, ?, ?)`)
+        .run(from, to, memorySessionId, JSON.stringify(outcome));
+      return { outcome, targets };
     });
 
     for (const memorySessionId of dedupedIds) {
-      const { outcome, targets } = processSession(memorySessionId);
+      let processed: ReturnType<typeof processSession>;
+      try {
+        processed = processSession(memorySessionId);
+      } catch (error) {
+        result.error = `Session ${memorySessionId}: ${error instanceof Error ? error.message : String(error)}`;
+        break;
+      }
+      const { outcome, targets } = processed;
       result.sessions.push(outcome);
+      if (result.receiptSessions) {
+        const inDestination = (countSdkSessions.get(memorySessionId, to) as { n: number }).n > 0 ||
+          selectObsIds.all(to, memorySessionId).length > 0 || selectSumIds.all(to, memorySessionId).length > 0;
+        const saved = outcome.status === 'skipped' && outcome.reason === 'already moved / not found' && inDestination
+          ? db.prepare(`SELECT outcome FROM project_session_move_receipts
+              WHERE from_project = ? AND to_project = ? AND memory_session_id = ?`)
+            .get(from, to, memorySessionId) as { outcome: string } | undefined
+          : undefined;
+        result.receiptSessions.push(saved ? JSON.parse(saved.outcome) : outcome);
+      }
       if (outcome.status === 'skipped') {
         result.totals.sessionsSkipped++;
         for (const target of targets) chromaTargets.push(target);
@@ -404,19 +442,29 @@ function writeMoveReceipt(
   planPath: string,
   result: ProjectSessionMoveResult,
   ranIn: 'worker' | 'cli',
-  appliedAt: Date
+  appliedAt: Date,
+  receiptFd: number,
 ): string {
   const receiptPath = buildMoveReceiptPath(planPath, appliedAt);
+  const sessions = result.receiptSessions ?? result.sessions;
+  const moved = sessions.filter(session => session.status === 'moved');
   const receipt: ProjectSessionMoveReceipt = {
     appliedAt: appliedAt.toISOString(),
     planFile: path.resolve(planPath),
     from: result.from,
     to: result.to,
     ranIn,
-    totals: result.totals,
+    totals: {
+      sessionsMoved: moved.length,
+      sessionsSkipped: sessions.length - moved.length,
+      observations: moved.reduce((total, session) => total + session.observations, 0),
+      summaries: moved.reduce((total, session) => total + session.summaries, 0),
+      sdkSessions: moved.reduce((total, session) => total + session.sdkSessions, 0),
+    },
     chromaUpdates: result.chromaUpdates,
     chromaFailed: result.chromaFailed,
-    sessions: result.sessions.map(session => ({
+    ...(result.error ? { error: result.error } : {}),
+    sessions: sessions.map(session => ({
       memorySessionId: session.memorySessionId,
       classification: session.status === 'moved' ? 'move' : 'skipped',
       status: session.status === 'moved' ? 'moved' : 'skipped',
@@ -427,7 +475,8 @@ function writeMoveReceipt(
       ...(session.reason ? { reason: session.reason } : {}),
     })),
   };
-  writeFileSync(receiptPath, JSON.stringify(receipt, null, 2) + '\n', 'utf8');
+  writeFileSync(receiptFd, JSON.stringify(receipt, null, 2) + '\n', 'utf8');
+  fsyncSync(receiptFd);
   return receiptPath;
 }
 
@@ -443,55 +492,73 @@ export async function runProjectMoveSessionsCommand(
 ): Promise<ProjectSessionMoveCommandResult> {
   const plan = loadMovePlanFile(opts.planPath);
   const dryRun = !(opts.apply ?? false);
+  let appliedAt = new Date();
+  // Reserve the output before any request can commit a move. Keep the open
+  // descriptor so directory permissions changing later cannot lose the result.
+  let receiptFd: number | undefined;
+  while (!dryRun && receiptFd === undefined) {
+    try {
+      receiptFd = openSync(buildMoveReceiptPath(opts.planPath, appliedAt), 'wx', 0o600);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      appliedAt = new Date(appliedAt.getTime() + 1);
+    }
+  }
 
-  let response: Response | null = null;
   try {
-    response = await requestWorker('/api/projects/move-sessions', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
+    let response: Response | null = null;
+    try {
+      response = await requestWorker('/api/projects/move-sessions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          from: plan.from,
+          to: plan.to,
+          sessionIds: plan.sessionIds,
+          dryRun,
+        }),
+        timeoutMs: WORKER_MOVE_TIMEOUT_MS,
+      });
+    } catch (error: unknown) {
+      // A timeout or reset can follow an accepted POST. The worker still owns
+      // that move; only a refused connection proves no request reached it.
+      if (!isConnectionRefusedError(error)) throw error;
+      logger.info('SYSTEM', 'Worker connection refused; running the project session move in this process', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+
+    let result: ProjectSessionMoveResult;
+    let ranIn: 'worker' | 'cli';
+
+    if (response && response.status !== 404) {
+      const body = await response.text();
+      if (!response.ok) {
+        throw new Error(`The worker refused the project session move (HTTP ${response.status}): ${body}`);
+      }
+      result = JSON.parse(body) as ProjectSessionMoveResult;
+      ranIn = 'worker';
+    } else {
+      result = await moveProjectSessions({
         from: plan.from,
         to: plan.to,
         sessionIds: plan.sessionIds,
         dryRun,
-      }),
-      timeoutMs: WORKER_MOVE_TIMEOUT_MS,
-    });
-  } catch (error: unknown) {
-    // A timeout or reset can follow an accepted POST. The worker still owns
-    // that move; only a refused connection proves no request reached it.
-    if (!isConnectionRefusedError(error)) throw error;
-    logger.info('SYSTEM', 'Worker connection refused; running the project session move in this process', {
-      error: error instanceof Error ? error.message : String(error),
-    });
-  }
-
-  let result: ProjectSessionMoveResult;
-  let ranIn: 'worker' | 'cli';
-
-  if (response && response.status !== 404) {
-    const body = await response.text();
-    if (!response.ok) {
-      throw new Error(`The worker refused the project session move (HTTP ${response.status}): ${body}`);
+        dataDirectory: opts.dataDirectory,
+      });
+      ranIn = 'cli';
     }
-    result = JSON.parse(body) as ProjectSessionMoveResult;
-    ranIn = 'worker';
-  } else {
-    result = await moveProjectSessions({
-      from: plan.from,
-      to: plan.to,
-      sessionIds: plan.sessionIds,
-      dryRun,
-      dataDirectory: opts.dataDirectory,
-    });
-    ranIn = 'cli';
-  }
 
-  if (!dryRun) {
-    const receiptPath = writeMoveReceipt(opts.planPath, result, ranIn, new Date());
-    return { ...result, ranIn, receiptPath };
+    if (!dryRun) {
+      const receiptPath = writeMoveReceipt(opts.planPath, result, ranIn, appliedAt, receiptFd!);
+      if (result.error) throw new Error(`${result.error}. Receipt: ${receiptPath}`);
+      return { ...result, ranIn, receiptPath };
+    }
+    if (result.error) throw new Error(result.error);
+    return { ...result, ranIn };
+  } finally {
+    if (receiptFd !== undefined) closeSync(receiptFd);
   }
-  return { ...result, ranIn };
 }
 
 export function formatProjectSessionMoveResult(result: ProjectSessionMoveCommandResult): string {
