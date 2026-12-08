@@ -26,11 +26,11 @@ The memindex worker must be running. The project must have memindex observations
 
 ```bash
 TIMELINE_INSTALL="$(node -e '
+
   const fs = require("node:fs"), path = require("node:path");
   const home = require("node:os").homedir();
   const windows = process.platform === "win32";
   const expandHome = (p) => p === "~" ? home : (p.startsWith("~/") || (windows && p.startsWith("~\\"))) ? path.join(home, p.slice(2)) : p;
-  const isAbsolute = (p) => windows ? path.win32.isAbsolute(p) : path.isAbsolute(p);
   const readSettings = (dir) => {
     try {
       const doc = JSON.parse(fs.readFileSync(path.join(dir, "settings.json"), "utf8").replace(/^\uFEFF/, ""));
@@ -41,17 +41,23 @@ TIMELINE_INSTALL="$(node -e '
   };
   const defaultDir = path.join(home, ".memindex");
   const rawEnvDir = process.env.MEMINDEX_DATA_DIR;
-  const portDir = expandHome(rawEnvDir || defaultDir);
-  let port = process.env.MEMINDEX_WORKER_PORT;
-  if (!port && isAbsolute(portDir)) {
-    port = readSettings(portDir)?.MEMINDEX_WORKER_PORT;
-    if (!port) {
+  const configured = readSettings(defaultDir)?.MEMINDEX_DATA_DIR;
+  const dataDir = expandHome(rawEnvDir || (typeof configured === "string" && configured) || defaultDir);
+  const isAbsolute = (p) => windows ? path.win32.isAbsolute(p) : path.isAbsolute(p);
+  let port = process.env.MEMINDEX_WORKER_PORT || (isAbsolute(dataDir) ? readSettings(dataDir)?.MEMINDEX_WORKER_PORT : null);
+  if (!port && isAbsolute(dataDir)) {
+    if (windows) {
+      const digest = require("node:crypto").createHash("sha256").update(path.win32.resolve(home).toLowerCase()).digest();
+      port = 39000 + digest.readUInt32BE(0) % 500;
+      try {
+        const saved = JSON.parse(fs.readFileSync(path.join(dataDir, "state", "worker-port.json"), "utf8").replace(/^\uFEFF/, ""));
+        if (saved.defaultPort === port && Number.isInteger(saved.port) && saved.port >= 49000 && saved.port <= 65535) port = saved.port;
+      } catch {}
+    } else {
       const uid = typeof process.getuid === "function" ? process.getuid() : 77;
       port = 38700 + (((uid % 100) + 100) % 100);
     }
   }
-  const configured = readSettings(defaultDir)?.MEMINDEX_DATA_DIR;
-  const dataDir = expandHome(rawEnvDir || (typeof configured === "string" && configured) || defaultDir);
   const database = isAbsolute(dataDir) ? path.resolve(dataDir, "memindex.db") : "-";
   process.stdout.write(String(port || "") + "\n" + database);
 ' 2>/dev/null)"
@@ -62,7 +68,7 @@ TIMELINE_DB_PATH="${TIMELINE_INSTALL#*$'\n'}"
 memcurl() { node "${MEMINDEX_SKILL_DIR:?Set the installed skill directory}/../worker-request.mjs" "$@"; }
 ```
 
-The worker port comes from `MEMINDEX_WORKER_PORT`, then `settings.json` in `MEMINDEX_DATA_DIR` or `~/.memindex`, then the per-UID default `38700 + (uid % 100)`. The database comes from `MEMINDEX_DATA_DIR`, then the redirect in `~/.memindex/settings.json`, then `~/.memindex`. The database path is absolute so the report agent does not have to resolve it again in another working directory. If the data directory is relative, `TIMELINE_DB_PATH` is `-`: skip Token Economics. If `WORKER_PORT` is empty (a relative `MEMINDEX_DATA_DIR` and no `MEMINDEX_WORKER_PORT`), ask for the active worker port before fetching the timeline; do not guess another installation.
+The worker port comes from `MEMINDEX_WORKER_PORT`, then `settings.json` in `MEMINDEX_DATA_DIR` or `~/.memindex`, then the per-user default (including the saved Windows fallback port). The database comes from `MEMINDEX_DATA_DIR`, then the redirect in `~/.memindex/settings.json`, then `~/.memindex`. The database path is absolute so the report agent does not have to resolve it again in another working directory. If the data directory is relative, `TIMELINE_DB_PATH` is `-`: skip Token Economics. If `WORKER_PORT` is empty (a relative `MEMINDEX_DATA_DIR` and no `MEMINDEX_WORKER_PORT`), ask for the active worker port before fetching the timeline; do not guess another installation.
 
 ## Workflow
 

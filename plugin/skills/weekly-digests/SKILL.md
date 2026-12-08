@@ -31,7 +31,40 @@ If the user wants a single sweeping report, use `timeline-report` instead. This 
 **Resolve the worker port** (do this once, reuse `$WORKER_PORT`):
 
 ```bash
-WORKER_PORT="${MEMINDEX_WORKER_PORT:-$(node -e "const fs=require('fs'),p=require('path'),os=require('os');const uid=(typeof process.getuid==='function'?process.getuid():77);const fallback=String(38700+(uid%100));try{const s=JSON.parse(fs.readFileSync(p.join(os.homedir(),'.memindex','settings.json'),'utf-8'));process.stdout.write(String(s.MEMINDEX_WORKER_PORT||fallback));}catch{process.stdout.write(fallback);}" 2>/dev/null)}"
+WORKER_PORT="$(node -e '
+  const fs = require("node:fs"), path = require("node:path");
+  const home = require("node:os").homedir();
+  const windows = process.platform === "win32";
+  const expandHome = (p) => p === "~" ? home : (p.startsWith("~/") || (windows && p.startsWith("~\\"))) ? path.join(home, p.slice(2)) : p;
+  const readSettings = (dir) => {
+    try {
+      const doc = JSON.parse(fs.readFileSync(path.join(dir, "settings.json"), "utf8").replace(/^\uFEFF/, ""));
+      const env = doc?.env;
+      return env && typeof env === "object" && !Array.isArray(env)
+        && Object.keys(env).some(key => key.startsWith("MEMINDEX_")) ? env : doc;
+    } catch { return null; }
+  };
+  const defaultDir = path.join(home, ".memindex");
+  const rawEnvDir = process.env.MEMINDEX_DATA_DIR;
+  const configured = readSettings(defaultDir)?.MEMINDEX_DATA_DIR;
+  const dataDir = expandHome(rawEnvDir || (typeof configured === "string" && configured) || defaultDir);
+  const isAbsolute = (p) => windows ? path.win32.isAbsolute(p) : path.isAbsolute(p);
+  let port = process.env.MEMINDEX_WORKER_PORT || (isAbsolute(dataDir) ? readSettings(dataDir)?.MEMINDEX_WORKER_PORT : null);
+  if (!port && isAbsolute(dataDir)) {
+    if (windows) {
+      const digest = require("node:crypto").createHash("sha256").update(path.win32.resolve(home).toLowerCase()).digest();
+      port = 39000 + digest.readUInt32BE(0) % 500;
+      try {
+        const saved = JSON.parse(fs.readFileSync(path.join(dataDir, "state", "worker-port.json"), "utf8").replace(/^\uFEFF/, ""));
+        if (saved.defaultPort === port && Number.isInteger(saved.port) && saved.port >= 49000 && saved.port <= 65535) port = saved.port;
+      } catch {}
+    } else {
+      const uid = typeof process.getuid === "function" ? process.getuid() : 77;
+      port = 38700 + (((uid % 100) + 100) % 100);
+    }
+  }
+  process.stdout.write(String(port || ""));
+' 2>/dev/null)"
 # Set MEMINDEX_SKILL_DIR to the absolute directory containing this SKILL.md.
 # The helper checks the worker's identity before sending the install secret.
 memcurl() { node "${MEMINDEX_SKILL_DIR:?Set the installed skill directory}/../worker-request.mjs" "$@"; }
