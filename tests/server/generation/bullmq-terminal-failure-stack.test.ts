@@ -63,5 +63,6 @@ function readOnlyNameErrorWithStack(): Error {
     expect(job.opts.attempts).toBe(3);
     expect(transitions).toEqual(['failed']);
     expect(failure.stack).toContain('providerFrame');
+    expect(job.stacktrace.join('\n')).toContain('providerFrame');
   });
 }
