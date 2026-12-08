@@ -269,6 +269,10 @@ export function runProjectPlanMoveCommand(extraArgs: string[]): void {
 
 export function runProjectMoveCommand(extraArgs: string[] = []): void {
   const args = extraArgs.map((arg, index) => {
+    if ((extraArgs[index - 1] === '--plan' && !arg.trim()) ||
+        (arg.startsWith('--plan=') && !arg.slice('--plan='.length).trim())) {
+      throw new Error('Usage: memindex projects move --plan <plan.json> [--apply]');
+    }
     if (extraArgs[index - 1] === '--plan' && !arg.startsWith('--')) return resolve(process.cwd(), expandHome(arg));
     if (arg.startsWith('--plan=')) return `--plan=${resolve(process.cwd(), expandHome(arg.slice('--plan='.length)))}`;
     return arg;
