@@ -935,9 +935,10 @@ export class SearchManager {
       results = retrieved.observations;
     } else {
       try {
+        const projects = projectReadKeysFor(this.sessionStore, options.project, options.projects);
         results = this.contextReader
-          ? await this.contextReader.searchObservations(query, { ...options, limit: options.limit || limit })
-          : this.sessionSearch.searchObservations(query, { ...options, limit: options.limit || limit });
+          ? await this.contextReader.searchObservations(query, { ...options, projects, limit: options.limit || limit })
+          : this.sessionSearch.searchObservations(query, { ...options, projects, limit: options.limit || limit });
       } catch (ftsError) {
         logger.warn('SEARCH', 'FTS fallback failed for observations', {}, ftsError instanceof Error ? ftsError : undefined);
       }
