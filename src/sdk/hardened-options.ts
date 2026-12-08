@@ -40,6 +40,11 @@ export const OBSERVER_DISALLOWED_TOOLS = [
   'ListAgents',
 ] as const;
 
+export const SDK_SESSION_TITLES: Record<HardenedSdkOptionsInput['source'], string> = {
+  Observer: 'memindex observer',
+  KnowledgeAgent: 'memindex knowledge agent',
+};
+
 export interface HardenedSdkOptionsInput {
   source: 'Observer' | 'KnowledgeAgent';
   omitThinking?: boolean;
@@ -83,6 +88,7 @@ export function buildHardenedSdkOptions(input: HardenedSdkOptionsInput): Options
     cwd: input.cwd ?? ensureObserverSessionsDir(),
     env: input.env,
     pathToClaudeCodeExecutable: input.pathToClaudeCodeExecutable,
+    title: SDK_SESSION_TITLES[input.source],
     ...(input.abortController ? { abortController: input.abortController } : {}),
     ...(input.resume ? { resume: input.resume } : {}),
     ...(input.spawnClaudeCodeProcess ? { spawnClaudeCodeProcess: input.spawnClaudeCodeProcess } : {}),
