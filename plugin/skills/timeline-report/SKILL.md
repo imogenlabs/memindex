@@ -46,7 +46,7 @@ TIMELINE_INSTALL="$(node -e '
     } catch { return null; }
   };
   const defaultDir = path.join(home, ".memindex");
-  const rawEnvDir = process.env.MEMINDEX_DATA_DIR;
+  const rawEnvDir = process.env.MEMINDEX_DATA_DIR ?? process.env.AGENT_MEM_DATA_DIR;
   const configured = readSettings(defaultDir)?.MEMINDEX_DATA_DIR;
   const dataDir = expandHome(rawEnvDir || (typeof configured === "string" && configured) || defaultDir);
   const isAbsolute = (p) => windows ? path.win32.isAbsolute(p) : path.isAbsolute(p);
