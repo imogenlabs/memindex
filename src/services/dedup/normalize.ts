@@ -42,13 +42,13 @@ export function exactTitleMatch(a: string | null | undefined, b: string | null |
     const words = (text: string): number => normalizeTitle(text).split(' ').filter(Boolean).length;
     let previousEnd = 0;
     let wordOffset = 0;
-    for (const match of canonical.matchAll(/[\p{L}\p{N}\p{M}._/\\:@#=<>+~-]+/gu)) {
+    for (const match of canonical.matchAll(/!==?|[\p{L}\p{N}\p{M}._/\\:@#=<>+~-]+/gu)) {
       wordOffset += words(canonical.slice(previousEnd, match.index));
       const position = wordOffset;
       wordOffset += words(match[0]);
       previousEnd = match.index + match[0].length;
       const token = /^(?:\.+)$|[/\\]\.+$/u.test(match[0]) ? match[0] : match[0].replace(/\.+$/u, '');
-      if (/^\.+$/u.test(token) || /[/\\]/.test(token) || (
+      if (/^(?:\.+|[<>=]+|!==?)$/u.test(token) || /[/\\]/.test(token) || (
         /[\p{L}\p{N}]/u.test(token) && (
           /[._@#=<>+~]/.test(token)
           || /[\p{L}\p{N}\p{M}]:+[\p{L}\p{N}\p{M}]/u.test(token)
