@@ -1,3 +1,4 @@
+import { isLoopbackHostname } from '../../shared/worker-url.js';
 // SyncClient — the pull loop of the two-lane sync (plan Phase 3 task 3).
 // Polls GET {hubUrl}/v1/sync/changes with the stored cursor and feeds pages
 // to SyncApply.applyOps, which advances the cursor in the same transaction as
@@ -177,6 +178,18 @@ interface PhoenixFrame {
   payload?: unknown;
   ref?: unknown;
   join_ref?: unknown;
+}
+
+export function isAcceptableRealtimeUrl(raw: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return false;
+  }
+  if (url.protocol === 'wss:') return true;
+  if (url.protocol === 'ws:') return isLoopbackHostname(url.hostname);
+  return false;
 }
 
 export interface SyncClientOptions {
@@ -951,7 +964,7 @@ export class SyncClient {
     if (
       typeof accessToken !== 'string' || accessToken === ''
       || typeof expiresAt !== 'number' || !Number.isFinite(expiresAt)
-      || typeof realtimeUrl !== 'string' || !/^wss?:\/\//i.test(realtimeUrl)
+      || typeof realtimeUrl !== 'string' || !isAcceptableRealtimeUrl(realtimeUrl)
       || typeof apikey !== 'string' || apikey === ''
       || typeof topic !== 'string' || topic === ''
     ) {
