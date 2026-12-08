@@ -42,7 +42,7 @@ import {
   resolveConversationMaxChars,
   windowAwareConversationMaxChars,
 } from '../../shared/observer-recycle.js';
-import { resolveContextWindowTokens, observationFieldMaxChars } from './context-window.js';
+import { resolveContextWindowTokens, observationFieldMaxChars, resolveObserverMaxOutputTokens } from './context-window.js';
 import { recycleObserverConversation, loadSessionStartContext, openObserverGeneration, observesBarePrompts } from './session/recycle-conversation.js';
 import { MAX_CONSECUTIVE_SDK_STREAM_EXITS, ObserverResponsePacer, RESPONSE_STALL_MS } from './session/response-pacer.js';
 import { recordObserverFailure } from '../../shared/observer-health.js';
@@ -786,6 +786,10 @@ export class ClaudeProvider {
     }
   }
 
+  private fieldCompressionMaxOutputTokens(): number {
+    return resolveObserverMaxOutputTokens();
+  }
+
   private async compressField(
     text: string,
     budgetChars: number,
@@ -898,6 +902,7 @@ export class ClaudeProvider {
               fieldMaxChars,
               resolveFieldOptimizeTimeoutMs,
               session.observerContextWindowTokens,
+              () => this.fieldCompressionMaxOutputTokens(),
             )
           : { toolInput: message.tool_input, toolOutput: message.tool_response };
 
