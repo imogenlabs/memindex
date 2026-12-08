@@ -210,6 +210,12 @@ export function buildIsolatedEnv(includeCredentials: boolean = true): Record<str
   return isolatedEnv;
 }
 
+const STORED_LOGIN_REFRESH_MARGIN_MS = 15 * 60_000;
+
+function isNearExpiry(expiresAt: number | undefined): boolean {
+  return expiresAt !== undefined && expiresAt - STORED_LOGIN_REFRESH_MARGIN_MS <= Date.now();
+}
+
 export async function buildIsolatedEnvWithFreshOAuth(
   includeCredentials: boolean = true,
   { onUnusableLogin }: { onUnusableLogin?: (reason: string) => void } = {},
@@ -245,6 +251,14 @@ export async function buildIsolatedEnvWithFreshOAuth(
 
   switch (result.kind) {
     case 'present':
+      if (result.source !== 'env-fallback' && isNearExpiry(result.expiresAt)) {
+        logger.info('OAUTH', 'Stored Claude Code login is about to be refreshed; leaving it to the CLI', {
+          source: result.source,
+          expiresAt: result.expiresAt,
+        });
+        clearStaleMarker();
+        break;
+      }
       isolatedEnv.CLAUDE_CODE_OAUTH_TOKEN = result.token;
       logger.info('OAUTH', 'Injected fresh CLAUDE_CODE_OAUTH_TOKEN at spawn-time', {
         source: result.source,
