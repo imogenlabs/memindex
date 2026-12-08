@@ -576,11 +576,12 @@ export class SearchRoutes extends BaseRouteHandler {
         format: 'json',
         ...(platformSource ? { platformSource } : {}),
       };
-      result = req.body.budgetMs === undefined
+      const budgetMs = req.body?.budgetMs;
+      result = budgetMs === undefined
         ? await this.searchManager.search(searchArgs)
         : await this.searchManager.search(searchArgs, undefined, {
             recencyWindow: true,
-            chromaDeadlineMs: receivedAt + req.body.budgetMs - SEMANTIC_FALLBACK_RESERVE_MS,
+            chromaDeadlineMs: receivedAt + budgetMs - SEMANTIC_FALLBACK_RESERVE_MS,
           });
     } catch (error) {
       const normalizedError = error instanceof Error ? error : new Error(String(error));
