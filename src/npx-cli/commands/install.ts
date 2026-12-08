@@ -725,7 +725,7 @@ function detectShellConfigFile(): { path: string; shell: 'zsh' | 'bash' | 'fish'
   return { path: join(home, '.bashrc'), shell: 'bash' };
 }
 
-function applyClaudeCodePathSetupIfNeeded(): void {
+export function applyClaudeCodePathSetupIfNeeded(): void {
   const home = homedir();
   const claudeBinDir = join(home, '.local', 'bin');
   const claudeBinary = join(claudeBinDir, 'claude');
@@ -733,14 +733,13 @@ function applyClaudeCodePathSetupIfNeeded(): void {
   if (!existsSync(claudeBinary)) return;
 
   const currentPath = process.env.PATH ?? '';
-  const pathEntries = currentPath.split(':');
-  if (pathEntries.includes(claudeBinDir)) return;
+  if (currentPath.split(':').some((entry) => entry.replace(/\/+$/, '') === claudeBinDir)) return;
 
   const { path: configFile, shell } = detectShellConfigFile();
-  const binPathLiteral = '$HOME/.local/bin';
+  const binPathLiterals = [claudeBinDir, '$HOME/.local/bin', '${HOME}/.local/bin', '~/.local/bin'];
   const exportLine = shell === 'fish'
     ? `set -gx PATH ${claudeBinDir} $PATH`
-    : `export PATH="${binPathLiteral}:$PATH"`;
+    : `export PATH="$HOME/.local/bin:$PATH"`;
 
   let existing = '';
   if (existsSync(configFile)) {
@@ -756,7 +755,7 @@ function applyClaudeCodePathSetupIfNeeded(): void {
     }
   }
 
-  if (existing.includes(claudeBinDir) || existing.includes(binPathLiteral)) {
+  if (binPathLiterals.some((literal) => existing.includes(literal))) {
     log.info(`Claude Code PATH already configured in ${configFile}`);
   } else {
     try {
