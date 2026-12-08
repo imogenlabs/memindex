@@ -678,8 +678,10 @@ export class TranscriptWatcher {
     name: string | null
   ): void {
     if (!name) return;
+    // resolvePath returns an absolute path, so expandHomePath leaves it as is;
+    // the forward-slash form is still the one older tailer-map keys use.
+    const slashChanged = resolvePath(watchRoot, name).replace(/\\/g, '/');
     const nativeChanged = expandHomePath(resolvePath(watchRoot, name));
-    const slashChanged = nativeChanged.replace(/\\/g, '/');
     const changed = this.tailers.has(nativeChanged)
       ? nativeChanged
       : this.tailers.has(slashChanged)
