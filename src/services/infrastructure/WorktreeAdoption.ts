@@ -2,14 +2,14 @@ import { createHash } from 'crypto';
 import { ChromaSyncState } from '../sync/ChromaSyncState.js';
 
 import path from 'path';
-import { existsSync, realpathSync } from 'fs';
+import { existsSync, realpathSync, statSync } from 'fs';
 import { gitRun } from '../../utils/git-run.js';
 import { logger } from '../../utils/logger.js';
 import { getPathModeProjectContextAsync, getProjectContextAsync } from '../../utils/project-name.js';
 import { bareRepositoryProjectName } from '../../utils/worktree.js';
 import { ChromaSync, MergedIntoProjectTarget } from '../sync/ChromaSync.js';
 import { emitRemapProject, hasSyncLane } from '../sync/remap-outbox.js';
-import { paths } from '../../shared/paths.js';
+import { paths, USER_SETTINGS_PATH } from '../../shared/paths.js';
 import { SettingsDefaultsManager } from '../../shared/SettingsDefaultsManager.js';
 import { openConfiguredSqliteDatabase } from '../sqlite/connection.js';
 
@@ -335,18 +335,19 @@ export async function hasProvenAncestry(mainRepo: string, worktreeHead: string, 
 interface AdoptedRows {
   observations: number[];
   summaries: number[];
-  /** Names this exact set of rows; any row added or removed changes it. */
+  /** Names this set of rows in the SQLite database and vector collection verified. */
   digest: string;
 }
 
 /** Every row adopted into the parent project so far, whatever adopted it. */
-function readAdoptedRows(db: import('bun:sqlite').Database, parentProject: string): AdoptedRows {
+function readAdoptedRows(db: import('bun:sqlite').Database, parentProject: string, scope: string): AdoptedRows {
   const adoptedIds = (table: 'observations' | 'session_summaries'): number[] =>
     (db.prepare(`SELECT id FROM ${table} WHERE merged_into_project = ? ORDER BY id`)
       .all(parentProject) as Array<{ id: number }>).map(row => row.id);
   const observations = adoptedIds('observations');
   const summaries = adoptedIds('session_summaries');
   const digest = createHash('sha256')
+    .update(scope)
     .update(`observations:${observations.join(',')};session_summaries:${summaries.join(',')}`)
     .digest('hex');
   return { observations, summaries, digest };
@@ -426,6 +427,24 @@ export async function adoptMergedWorktrees(opts: {
   let adoptedBefore: string | null = null;
   let adoptedAfter: AdoptedRows | null = null;
 
+  // Checkpoints live in process-wide sync state, but callers can explicitly
+  // adopt a different SQLite folder. Identical IDs there are not verified by a
+  // read of this folder, nor by a read of a different Chroma database. Include
+  // the SQLite file identity so replacing it cannot reuse an old verification.
+  const databaseIdentity = statSync(dbPath);
+  const chromaSettings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH, true, { readOnly: true });
+  const verificationScope = JSON.stringify([
+    realpathSync(dbPath), databaseIdentity.dev, databaseIdentity.ino,
+    paths.chroma(),
+    chromaSettings.MEMINDEX_CHROMA_MODE,
+    chromaSettings.MEMINDEX_CHROMA_HOST,
+    chromaSettings.MEMINDEX_CHROMA_PORT,
+    chromaSettings.MEMINDEX_CHROMA_SSL,
+    chromaSettings.MEMINDEX_CHROMA_TENANT,
+    chromaSettings.MEMINDEX_CHROMA_DATABASE,
+    chromaSettings.MEMINDEX_CHROMA_EMBEDDING_FUNCTION,
+  ]);
+
   let db: import('bun:sqlite').Database | null = null;
   try {
     db = openConfiguredSqliteDatabase(dbPath);
@@ -449,7 +468,7 @@ export async function adoptMergedWorktrees(opts: {
     }
     const writerEvidence = readWriterEvidence(db, obsColumns, sumColumns);
 
-    adoptedBefore = readAdoptedRows(db, parentProject).digest;
+    adoptedBefore = readAdoptedRows(db, parentProject, verificationScope).digest;
 
     // Only the rows this run adopts. Rows adopted earlier are covered by the
     // digest check after the transaction, not by reading them at every start.
@@ -581,7 +600,7 @@ export async function adoptMergedWorktrees(opts: {
         throw err;
       }
     }
-    if (!dryRun) adoptedAfter = readAdoptedRows(db, parentProject);
+    if (!dryRun) adoptedAfter = readAdoptedRows(db, parentProject, verificationScope);
   } finally {
     db?.close();
   }
