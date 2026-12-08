@@ -1221,9 +1221,18 @@ to reverse the move.
 An error can leave a partial move: earlier sessions may have committed before
 a later session failed. Their search entries are patched and their receipt is
 written before the failure is reported. If a worker response times out or the
-receipt cannot be written, rerun the same plan from a writable directory to
-recover the committed results. An empty reserved receipt is not a completed
-receipt. Inspect the affected sessions before constructing a reverse plan;
+receipt cannot be written, copy the unchanged plan to a writable filesystem
+and rerun with `--plan` pointing to that copy and `--apply`. For example,
+replace `/writable` below with a directory on a filesystem with space available:
+
+```sh
+cp session-move-plan.json /writable/session-move-plan.json
+npx memindex projects move --plan /writable/session-move-plan.json --apply
+```
+
+Recovery identifies the move by its source and destination project keys and
+selected session IDs, not the plan filename. An empty reserved receipt is not
+a completed receipt. Inspect the affected sessions before constructing a reverse plan;
 blindly swapping the original plan can include sessions that were already in
 the destination and were never moved by that run.
 
