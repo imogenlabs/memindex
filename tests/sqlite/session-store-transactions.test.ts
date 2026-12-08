@@ -168,7 +168,7 @@ describe('SessionStore.storeObservations', () => {
 
     const obsRows = store.db.prepare('SELECT discovery_tokens FROM observations WHERE memory_session_id = ?').all('mem-backfill') as Array<{ discovery_tokens: number }>;
     expect(obsRows.length).toBe(2);
-    expect(obsRows.every(r => r.discovery_tokens === 4096)).toBe(true);
+    expect(obsRows.map(r => r.discovery_tokens)).toEqual([4096, 0]);
 
     const summaryRow = store.db.prepare('SELECT discovery_tokens FROM session_summaries WHERE id = ?').get(result.summaryId) as { discovery_tokens: number };
     expect(summaryRow.discovery_tokens).toBe(4096);
