@@ -2,6 +2,8 @@ import { createConnection } from 'node:net';
 import { isConnectionRefusedError } from '../../shared/connection-errors.js';
 import { getOrCreateWorkerSecret, verifyWorkerIdentity, withWorkerAuth } from '../../shared/worker-auth.js';
 import { readOwnedWorkerPidInfo, signalOwnedWorker, verifyWorkerPidFileOwnership, type PidInfo } from '../../supervisor/process-registry.js';
+import { TERMINATE_THEN_FORCE_KILL_WAIT_MS } from '../../supervisor/shutdown.js';
+import { getPlatformTimeout } from '../infrastructure/ProcessManager.js';
 
 export type ShutdownBlocker =
   | { kind: 'worker-still-running'; pid: number | null }
@@ -27,6 +29,18 @@ const SHUTDOWN_REQUEST_TIMEOUT_MS = 5000;
 const HEALTH_PID_TIMEOUT_MS = 2000;
 const PORT_PROBE_TIMEOUT_MS = 3000;
 const POLL_INTERVAL_MS = 500;
+const TELEMETRY_SHUTDOWN_FLUSH_TIMEOUT_MS = 3000;
+const WORKER_GRACEFUL_SHUTDOWN_DEADLINE_BASE_MS = 10000;
+
+/**
+ * Bound matching the worker's own shutdown sequence: telemetry flush (3s),
+ * graceful drain deadline (10s / 20s on Windows), force-stop + supervisor
+ * cascade (2 * 6s), plus one poll interval (0.5s) = 25.5s (35.5s on Windows).
+ */
+export const WORKER_EXIT_WAIT_MS = TELEMETRY_SHUTDOWN_FLUSH_TIMEOUT_MS
+  + getPlatformTimeout(WORKER_GRACEFUL_SHUTDOWN_DEADLINE_BASE_MS)
+  + 2 * TERMINATE_THEN_FORCE_KILL_WAIT_MS
+  + POLL_INTERVAL_MS;
 
 export function probeLoopbackPort(port: number, timeoutMs: number): Promise<PortProbeResult> {
   return new Promise((resolve) => {

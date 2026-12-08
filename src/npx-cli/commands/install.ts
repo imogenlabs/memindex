@@ -162,7 +162,7 @@ import {
 import { describePrunedVersion, prunePluginCacheSafely } from '../utils/prune-cache.js';
 import { readJsonSafe } from '../../utils/json-utils.js';
 import { readFlatSettings } from '../utils/settings.js';
-import { shutdownWorkerAndWait, type ShutdownBlocker } from '../../services/install/shutdown-helper.js';
+import { shutdownWorkerAndWait, WORKER_EXIT_WAIT_MS, type ShutdownBlocker } from '../../services/install/shutdown-helper.js';
 import { holdSpawnLock, SPAWN_LOCK_STALE_MS } from '../../shared/worker-spawn-gate.js';
 import { readOwnedWorkerPidInfo, type PidInfo } from '../../supervisor/process-registry.js';
 import { isWorkerAutostartDisabled } from '../../shared/worker-autostart.js';
@@ -1354,6 +1354,8 @@ export interface InstallOptions {
   serverUrl?: string;
 }
 
+const WORKER_EXIT_WAIT_SECONDS = WORKER_EXIT_WAIT_MS / 1000;
+
 export function workerShutdownFailure(
   blocker: ShutdownBlocker,
   port: number | string,
@@ -1377,15 +1379,15 @@ export function workerShutdownFailure(
       if (blocker.pid === null) {
         return {
           severity: ErrorSeverity.ABORT,
-          cause: 'The running memindex worker accepted the shutdown request but was still serving after 10 seconds.',
-          remediation: 'Run `npx memindex stop`, verify it exits, then run `npx memindex install` again.',
+          cause: `The running memindex worker accepted the shutdown request but was still serving after ${WORKER_EXIT_WAIT_SECONDS} seconds.`,
+          remediation: 'Run `npx memindex stop`, verify it exits, rerun the command you were running (`npx memindex update` for an update), then run `npx memindex start` if no worker answers.',
         };
       }
       const killCommand = process.platform === 'win32' ? `taskkill /PID ${blocker.pid} /F` : `kill ${blocker.pid}`;
       return {
         severity: ErrorSeverity.ABORT,
-        cause: `The memindex worker (PID ${blocker.pid}) did not stop within 10 seconds.`,
-        remediation: `Run \`npx memindex stop\`, or end PID ${blocker.pid} (\`${killCommand}\`), then run \`npx memindex install\` again.`,
+        cause: `The memindex worker (PID ${blocker.pid}) did not stop within ${WORKER_EXIT_WAIT_SECONDS} seconds.`,
+        remediation: `Run \`npx memindex stop\`, or end PID ${blocker.pid} (\`${killCommand}\`), rerun the command you were running (\`npx memindex update\` for an update), then run \`npx memindex start\` if no worker answers.`,
       };
     }
   }
@@ -1467,7 +1469,7 @@ export async function requireWorkerStopped(
   spinner?.start(action);
 
   try {
-    const result = await stopWorker(port, 10000);
+    const result = await stopWorker(port, WORKER_EXIT_WAIT_MS);
     if (!result.stopped) {
       const failure = workerShutdownFailure(result.blocker, port);
       if (failure.severity === ErrorSeverity.ABORT) {
