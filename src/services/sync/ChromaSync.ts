@@ -2300,7 +2300,7 @@ export class ChromaSync {
         const allIds = existing?.ids ?? [];
         const allMetadatas = existing?.metadatas;
         if (allIds.length > 0 && (!Array.isArray(allMetadatas) || allMetadatas.length !== allIds.length)) {
-          throw new Error(`Chroma ${field} lookup did not return metadatas for every document ID`);
+          throw new Error(`Chroma ${field === 'merged_into_project' ? 'merged-project' : 'project'} lookup did not return metadatas for every document ID`);
         }
         const keep: number[] = [];
         for (let k = 0; k < allIds.length; k++) {
