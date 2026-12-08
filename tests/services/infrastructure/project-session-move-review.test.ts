@@ -102,3 +102,15 @@ it('keeps search at the final SQLite project when a reversal overlaps a paused p
   expect(f.store.db.query('SELECT project FROM sdk_sessions WHERE id = ?').get(id)).toEqual({ project: 'a' });
   expect(f.docs.get(prompt)?.project).toBe('a');
 });
+
+it('queues a session remap even when a registered session has only prompts', async () => {
+  const f = fixture();
+  const id = f.session('prompt-only');
+  f.prompt(id, 'prompt-only');
+  const result = await f.move(['prompt-only']);
+  const rows = f.store.db.query('SELECT CAST(rev AS TEXT) AS rev, body FROM sync_outbox').all() as Array<{ rev: string; body: string }>;
+  expect(rows).toHaveLength(1);
+  expect(rows[0].rev).toBe('1');
+  expect(JSON.parse(rows[0].body)).toEqual({ op: 'remap_project', where: { project: 'a', memory_session_id: 'prompt-only' }, fields: { project: 'b' } });
+  expect(result.sessions[0].rev).toBe('1');
+});

@@ -306,7 +306,8 @@ async function moveProjectSessionsUnlocked(opts: ProjectSessionMoveOptions): Pro
         const remap = emitRemapProject(
           db,
           { project: from, memory_session_id: memorySessionId },
-          { project: to }
+          { project: to },
+          sdkCount > 0,
         );
         obsMoved = remap.observations;
         sumMoved = remap.summaries;

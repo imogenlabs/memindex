@@ -116,7 +116,8 @@ function buildWhere(where: RemapWhere): { sql: string; params: string[] } {
 export function emitRemapProject(
   db: Database,
   where: RemapWhere,
-  fields: RemapFields
+  fields: RemapFields,
+  includeSession = false,
 ): RemapResult {
   const setClauses: string[] = [];
   const setParams: string[] = [];
@@ -144,7 +145,7 @@ export function emitRemapProject(
     ).get(...whereParams) as { n: number }).n;
   }
   const matched = counts.observations + counts.session_summaries;
-  if (matched === 0) {
+  if (matched === 0 && !includeSession) {
     return { observations: 0, summaries: 0, rev: '0' };
   }
 
