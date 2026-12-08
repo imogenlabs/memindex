@@ -434,8 +434,10 @@ async function readStoredClaudeCredential(
 ): Promise<OAuthTokenResult> {
   if (process.platform === 'darwin') {
     const keychainResult = await readMacOsKeychain(deriveMacKeychainServiceName(profile), execImpl);
-    if (keychainResult.kind !== 'absent') return keychainResult;
+    if (keychainResult.kind === 'present') return keychainResult;
     const fileResult = readClaudeCredentialsFile(profile.configDir);
+    if (fileResult.kind === 'present') return fileResult;
+    if (keychainResult.kind === 'expired') return keychainResult;
     if (fileResult.kind !== 'absent') return fileResult;
     return { kind: 'absent', reason: `${keychainResult.reason}; ${fileResult.reason}` };
   }
