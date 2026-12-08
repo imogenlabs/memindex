@@ -195,11 +195,11 @@ export async function moveProjectSessions(opts: {
     // only their search-index metadata needs the new project.
     const selectPromptIds = db.prepare(
       `SELECT up.id FROM user_prompts up
-         JOIN sdk_sessions s ON s.content_session_id = up.content_session_id
-        WHERE s.memory_session_id = ?`
+         JOIN sdk_sessions s ON s.id = up.session_db_id
+        WHERE s.memory_session_id = ? AND s.project = ?`
     );
     const promptTargets = (memorySessionId: string): MergedIntoProjectTarget[] =>
-      (selectPromptIds.all(memorySessionId) as Array<{ id: number }>)
+      (selectPromptIds.all(memorySessionId, to) as Array<{ id: number }>)
         .map(row => ({ docType: 'user_prompt' as const, sqliteId: row.id }));
     const countSdkSessions = db.prepare(
       'SELECT COUNT(*) AS n FROM sdk_sessions WHERE memory_session_id = ? AND project = ?'

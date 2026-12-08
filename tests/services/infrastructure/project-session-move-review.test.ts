@@ -1,0 +1,69 @@
+import { afterEach, expect, it, spyOn } from 'bun:test';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { SessionStore } from '../../../src/services/sqlite/SessionStore.js';
+import { ChromaMcpManager } from '../../../src/services/sync/ChromaMcpManager.js';
+import { moveProjectSessions } from '../../../src/services/infrastructure/ProjectSessionMove.js';
+import { removeTree } from '../../../src/shared/safe-remove.js';
+
+const cleanups: Array<() => void> = [];
+afterEach(() => { for (const cleanup of cleanups.splice(0).reverse()) cleanup(); });
+
+function fixture() {
+  const root = mkdtempSync(path.join(tmpdir(), 'move-review-'));
+  cleanups.push(() => removeTree(root, tmpdir()));
+  writeFileSync(path.join(root, 'settings.json'), JSON.stringify({ MEMINDEX_CHROMA_ENABLED: 'true' }));
+  const store = new SessionStore(path.join(root, 'memindex.db'));
+  cleanups.push(() => store.close());
+  const docs = new Map<string, { sqlite_id: number; doc_type: string; project: string }>();
+  let beforeUpdate: (() => Promise<void>) | undefined;
+  const spy = spyOn(ChromaMcpManager, 'getInstance').mockReturnValue({
+    callTool: async (tool: string, args: any) => {
+      if (tool === 'chroma_get_documents') {
+        const selected = [...docs].filter(([, meta]) => args.where.sqlite_id.$in.includes(meta.sqlite_id));
+        return { ids: selected.map(([id]) => id), metadatas: selected.map(([, meta]) => ({ ...meta })) };
+      }
+      if (tool === 'chroma_update_documents') {
+        await beforeUpdate?.();
+        args.ids.forEach((id: string, i: number) => docs.set(id, { ...docs.get(id)!, ...args.metadatas[i] }));
+      }
+      return {};
+    },
+  } as any);
+  cleanups.push(() => spy.mockRestore());
+  function session(memoryId: string, project = 'a', contentId = memoryId, platform = 'claude') {
+    const id = store.createSDKSession(contentId, project, 'prompt', undefined, platform);
+    store.ensureMemorySessionIdRegistered(id, memoryId);
+    return id;
+  }
+  function prompt(sessionId: number, contentId: string, project = 'a') {
+    const row = store.db.query(`INSERT INTO user_prompts
+      (session_db_id, content_session_id, prompt_number, prompt_text, created_at, created_at_epoch)
+      VALUES (?, ?, 1, 'hello', '2026-01-01', 1) RETURNING id`).get(sessionId, contentId) as { id: number };
+    docs.set(`prompt_${row.id}`, { sqlite_id: row.id, doc_type: 'user_prompt', project });
+    return `prompt_${row.id}`;
+  }
+  const move = (sessionIds: string[], from = 'a', to = 'b') =>
+    moveProjectSessions({ from, to, sessionIds, dryRun: false, dataDirectory: root });
+  return { root, store, docs, session, prompt, move, beforeUpdate: (fn: () => Promise<void>) => { beforeUpdate = fn; } };
+}
+
+it('moves only prompts linked to the selected canonical session across platforms', async () => {
+  const f = fixture();
+  const selected = f.session('selected', 'a', 'shared', 'claude');
+  const other = f.session('other', 'a', 'shared', 'codex');
+  const selectedPrompt = f.prompt(selected, 'shared');
+  const otherPrompt = f.prompt(other, 'shared');
+  await f.move(['selected']);
+  expect(f.docs.get(selectedPrompt)?.project).toBe('b');
+  expect(f.docs.get(otherPrompt)?.project).toBe('a');
+});
+
+it('does not patch prompts from a third project when retrying an old plan', async () => {
+  const f = fixture();
+  const id = f.session('elsewhere', 'c');
+  const prompt = f.prompt(id, 'elsewhere', 'c');
+  expect((await f.move(['elsewhere'])).sessions[0].status).toBe('skipped');
+  expect(f.docs.get(prompt)?.project).toBe('c');
+});
