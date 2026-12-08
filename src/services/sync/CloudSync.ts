@@ -1465,16 +1465,25 @@ export class CloudSync {
     }
   }
 
+  private currentPushEpoch(): string | null {
+    const row = this.db.query("SELECT v FROM sync_state WHERE k = 'epoch'").get() as { v: string } | null;
+    return row?.v ?? null;
+  }
+
   /** POST one batch to the hub and stamp/delete on ack. */
   private async sendOps(ops: WireOp[]): Promise<void> {
     let remaining = ops;
     for (;;) {
       try {
+        const acknowledgementEpoch = this.currentPushEpoch();
         const response = await this.pushOps(remaining);
         // stop() while the POST was in flight: the DB may already be closing, so
         // skip the stamp. The hub dedupes on (origin_device, kind, origin_id,
         // rev), so re-pushing these ops on next start is harmless.
         if (this.stopped) return;
+        if (this.currentPushEpoch() !== acknowledgementEpoch) {
+          throw new Error('Sync history changed during push; keeping the batch pending');
+        }
         this.validatePushResponse(response, remaining);
         this.stampAcked(response.acked, remaining);
         this.ackedOpsThisFlush += response.acked.length;
