@@ -21,8 +21,13 @@ function fixture() {
   cleanups.push(() => store.close());
   const docs = new Map<string, { sqlite_id: number; doc_type: string; project: string }>();
   let beforeUpdate: (() => Promise<void>) | undefined;
+  let beforeAdd: (() => Promise<void>) | undefined;
   const spy = spyOn(ChromaMcpManager, 'getInstance').mockReturnValue({
     callTool: async (tool: string, args: any) => {
+      if (tool === 'chroma_add_documents') {
+        await beforeAdd?.();
+        args.ids.forEach((id: string, i: number) => docs.set(id, { ...args.metadatas[i] }));
+      }
       if (tool === 'chroma_get_documents') {
         const selected = [...docs].filter(([, meta]) => args.where.sqlite_id.$in.includes(meta.sqlite_id));
         return { ids: selected.map(([id]) => id), metadatas: selected.map(([, meta]) => ({ ...meta })) };
@@ -49,7 +54,9 @@ function fixture() {
   }
   const move = (sessionIds: string[], from = 'a', to = 'b') =>
     moveProjectSessions({ from, to, sessionIds, dryRun: false, dataDirectory: root });
-  return { root, store, docs, session, prompt, move, beforeUpdate: (fn: () => Promise<void>) => { beforeUpdate = fn; } };
+  return { root, store, docs, session, prompt, move,
+    beforeUpdate: (fn: () => Promise<void>) => { beforeUpdate = fn; },
+    beforeAdd: (fn: () => Promise<void>) => { beforeAdd = fn; } };
 }
 
 it('moves only prompts linked to the selected canonical session across platforms', async () => {
@@ -242,4 +249,21 @@ it('recovers completed outcomes after the final receipt write fails', async () =
   const retry = await runProjectMoveSessionsCommand({ planPath: file, apply: true, dataDirectory: f.root }, refusedWorker);
   const receipt = JSON.parse(readFileSync(retry.receiptPath!, 'utf8'));
   expect(receipt.sessions[0]).toMatchObject({ memorySessionId: 'receipt-failure', classification: 'move', status: 'moved' });
+});
+
+it('orders project patches after an older row sync so it cannot restore the source project', async () => {
+  const f = fixture();
+  const id = f.session('backfill-race');
+  const prompt = f.prompt(id, 'backfill-race');
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  f.beforeAdd(async () => { entered.resolve(); await release.promise; });
+  const sync = new ChromaSync('memindex').syncUserPrompt(f.docs.get(prompt)!.sqlite_id,
+    'backfill-race', 'a', 'hello', 1, 1);
+  await entered.promise;
+  const move = f.move(['backfill-race']);
+  await new Promise(resolve => setImmediate(resolve));
+  release.resolve();
+  await Promise.all([sync, move]);
+  expect(f.docs.get(prompt)?.project).toBe('b');
 });

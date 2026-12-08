@@ -406,8 +406,15 @@ async function moveProjectSessionsUnlocked(opts: ProjectSessionMoveOptions): Pro
     chromaTargets.length > 0 &&
     SettingsDefaultsManager.loadFromFile(path.join(path.dirname(dbPath), 'settings.json')).MEMINDEX_CHROMA_ENABLED !== 'false'
   ) {
+    const currentDb = openConfiguredSqliteDatabase(dbPath);
     try {
-      const counts = await new ChromaSync('memindex').updateProject(chromaTargets, to);
+      const counts = await new ChromaSync('memindex').updateProject(chromaTargets, to, target => {
+        const row = target.docType === 'user_prompt'
+          ? currentDb.prepare(`SELECT s.project FROM user_prompts up
+              JOIN sdk_sessions s ON s.id = up.session_db_id WHERE up.id = ?`).get(target.sqliteId)
+          : currentDb.prepare(`SELECT project FROM ${target.docType === 'observation' ? 'observations' : 'session_summaries'} WHERE id = ?`).get(target.sqliteId);
+        return (row as { project: string } | undefined)?.project;
+      });
       result.chromaUpdates = counts.updated;
       result.chromaAlreadyCurrent = counts.alreadyCurrent;
       result.chromaFailed = counts.failed;
@@ -418,6 +425,8 @@ async function moveProjectSessionsUnlocked(opts: ProjectSessionMoveOptions): Pro
         to,
         error: error instanceof Error ? error.message : String(error),
       });
+    } finally {
+      currentDb.close();
     }
   }
 

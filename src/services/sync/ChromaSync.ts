@@ -2265,15 +2265,17 @@ export class ChromaSync {
 
   async updateProject(
     targets: MergedIntoProjectTarget[],
-    project: string
+    project: string,
+    loadProject?: (target: MergedIntoProjectTarget) => string | undefined,
   ): Promise<{ updated: number; alreadyCurrent: number; failed: number }> {
-    return this.updateProjectMetadataField(targets, 'project', project);
+    return this.updateProjectMetadataField(targets, 'project', project, loadProject);
   }
 
   private async updateProjectMetadataField(
     targets: MergedIntoProjectTarget[],
     field: 'project' | 'merged_into_project',
-    value: string
+    value: string,
+    loadProject?: (target: MergedIntoProjectTarget) => string | undefined,
   ): Promise<{ updated: number; alreadyCurrent: number; failed: number }> {
     if (targets.length === 0) return { updated: 0, alreadyCurrent: 0, failed: 0 };
 
@@ -2285,16 +2287,24 @@ export class ChromaSync {
     let totalFailed = 0;
 
     for (const docType of ['observation', 'session_summary', 'user_prompt'] as const) {
-      const sqliteIds = targets
+      const sqliteIds = [...new Set(targets
         .filter(target => target.docType === docType)
-        .map(target => target.sqliteId);
+        .map(target => target.sqliteId))].sort((a, b) => a - b);
 
       for (let i = 0; i < sqliteIds.length; i += this.BATCH_SIZE) {
         const idBatch = sqliteIds.slice(i, i + this.BATCH_SIZE);
         // A failed lookup leaves the number of indexed fragments unknown.
         // Count unresolved targets until the lookup supplies document IDs.
         let failedCount = idBatch.length;
+        const releases: Array<() => void> = [];
         try {
+          // Share ownership with live sync, backfill and deletion. Take locks
+          // in ID order so overlapping batches cannot deadlock.
+          if (field === 'project') {
+            for (const id of idBatch) releases.push(await this.acquireRowWriter(DOC_TYPE_ROW_KIND[docType], id));
+          }
+          const projects = loadProject ? new Map(idBatch.map(sqliteId =>
+            [sqliteId, loadProject({ docType, sqliteId })])) : undefined;
 
           const existing = await chromaMcp.callTool('chroma_get_documents', {
             collection_name: this.collectionName,
@@ -2318,7 +2328,9 @@ export class ChromaSync {
           keep.forEach(k => {
             const docId = allIds[k];
             const current = allMetadatas?.[k] ?? {};
-            if (current[field] === value) {
+            const wanted = projects ? projects.get(Number(current.sqlite_id)) : value;
+            if (wanted === undefined) return; // Row was deleted while waiting.
+            if (current[field] === wanted) {
               totalAlreadyPatched++;
               return;
             }
@@ -2327,7 +2339,7 @@ export class ChromaSync {
             // this lookup and the update, so sending the old metadata snapshot
             // would roll its title, filters and timestamps back. This operation
             // owns only the patched project field.
-            staleMetadatas.push({ [field]: value });
+            staleMetadatas.push({ [field]: wanted });
           });
           if (staleIds.length === 0) continue;
           failedCount = staleIds.length;
@@ -2342,6 +2354,8 @@ export class ChromaSync {
           if (field === 'merged_into_project') throw error;
           totalFailed += failedCount;
           logger.warn('CHROMA_SYNC', 'Project metadata patch failed', { error: String(error), failedCount });
+        } finally {
+          for (const release of releases.reverse()) release();
         }
       }
     }
