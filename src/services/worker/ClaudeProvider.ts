@@ -213,6 +213,9 @@ export function computeFullContextTokens(
   );
 }
 
+/** Model name the Claude Code CLI puts on assistant messages it writes itself, such as an API error notice. */
+const SYNTHETIC_ASSISTANT_MODEL = '<synthetic>';
+
 export class ClaudeProvider {
   private dbManager: DatabaseManager;
   private sessionManager: SessionManager;
@@ -764,6 +767,7 @@ export class ClaudeProvider {
       let completed = false;
       for await (const message of result) {
         if (message.type === 'assistant') {
+          if ((message as any).message.model === SYNTHETIC_ASSISTANT_MODEL) continue;
           const content = (message as any).message.content;
           out += Array.isArray(content)
             ? content.filter((c: any) => c.type === 'text').map((c: any) => c.text).join('\n')
