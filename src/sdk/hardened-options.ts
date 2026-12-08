@@ -61,6 +61,27 @@ export interface HardenedSdkOptionsInput {
   spawnClaudeCodeProcess?: Options['spawnClaudeCodeProcess'];
 }
 
+function normalizeModelForThinking(model: string): string {
+  return model.trim().replace(/(?:\[1m\])+$/i, '').trim().toLowerCase();
+}
+
+function shouldPinHaikuThinking(model: string, env: NodeJS.ProcessEnv): boolean {
+  // Gateways can map Claude model names to upstreams that reject disabled thinking.
+  if (env.ANTHROPIC_BASE_URL && !/^https:\/\/api\.anthropic\.com\/?$/i.test(env.ANTHROPIC_BASE_URL)) {
+    return false;
+  }
+  const cloudFlags = [env.CLAUDE_CODE_USE_BEDROCK, env.CLAUDE_CODE_USE_VERTEX, env.CLAUDE_CODE_USE_FOUNDRY];
+  if (cloudFlags.some(value => value && !/^(?:0|false)$/i.test(value.trim()))) return false;
+
+  const requested = normalizeModelForThinking(model);
+  // --model haiku uses the main model override. SMALL_FAST_MODEL is for helpers.
+  const haiku = requested === 'haiku'
+    ? normalizeModelForThinking(env.ANTHROPIC_DEFAULT_HAIKU_MODEL ?? 'haiku')
+    : requested;
+  // A dated Haiku 5.5 snapshot takes the same request shape as the alias.
+  return haiku === 'haiku' || /^claude-haiku-5-5(?:-\d{8})?$/.test(haiku);
+}
+
 export function buildHardenedSdkOptions(input: HardenedSdkOptionsInput): Options {
   const canUseTool: Options['canUseTool'] = async (toolName, toolInput) => {
     recordObserverToolAttempt({
@@ -83,6 +104,8 @@ export function buildHardenedSdkOptions(input: HardenedSdkOptionsInput): Options
     };
   };
 
+  const thinking = input.source === 'Observer' && !input.omitThinking ? { type: 'disabled' as const } : undefined;
+  const pinHaikuThinking = thinking && shouldPinHaikuThinking(input.model, input.env);
   return {
     model: input.model,
     cwd: input.cwd ?? ensureObserverSessionsDir(),
@@ -92,7 +115,10 @@ export function buildHardenedSdkOptions(input: HardenedSdkOptionsInput): Options
     ...(input.abortController ? { abortController: input.abortController } : {}),
     ...(input.resume ? { resume: input.resume } : {}),
     ...(input.spawnClaudeCodeProcess ? { spawnClaudeCodeProcess: input.spawnClaudeCodeProcess } : {}),
-    ...(input.source === 'Observer' && !input.omitThinking ? { thinking: { type: 'disabled' as const } } : {}),
+    ...(thinking ? { thinking } : {}),
+    ...(pinHaikuThinking ? { settings: JSON.stringify({ env: {
+      CLAUDE_CODE_DISABLE_THINKING: '1', CLAUDE_CODE_EXTRA_BODY: JSON.stringify({ thinking }),
+    } }) } : {}),
 
     tools: [],
     allowedTools: [],

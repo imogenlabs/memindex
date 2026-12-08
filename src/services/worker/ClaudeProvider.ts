@@ -753,7 +753,7 @@ export class ClaudeProvider {
             contentSessionId: context.contentSessionId,
             project: context.project,
             model: modelId,
-            env: isolatedEnv,
+            env: { ...isolatedEnv, DISABLE_PROMPT_CACHING: '1' },
             pathToClaudeCodeExecutable: claudePath,
             abortController: controller,
             omitThinking: context.omitThinking,
