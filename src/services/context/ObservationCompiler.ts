@@ -408,7 +408,7 @@ export function buildTimeline(
     || (typeof a.id === 'number' && typeof b.id === 'number' ? a.id - b.id : 0));
   const timeline: TimelineItem[] = [
     ...oldestFirst.map(obs => ({ type: 'observation' as const, data: obs })),
-    ...summaries.map(summary => ({ type: 'summary' as const, data: summary }))
+    ...[...summaries].reverse().map(summary => ({ type: 'summary' as const, data: summary }))
   ];
 
   timeline.sort((a, b) => {
