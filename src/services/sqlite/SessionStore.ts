@@ -296,6 +296,7 @@ export class SessionStore {
     this.db.transaction(() => this.ensureCommittedToolUsesTable()).immediate();
     this.migrateToolUsePlatformIdentity();
     this.ensureObservationFileIndex();
+    this.ensureObservationsTypeCheckRemoved();
   }
 
   /**
@@ -1203,6 +1204,50 @@ export class SessionStore {
     `);
 
     this.db.prepare('INSERT OR IGNORE INTO schema_versions (version, applied_at) VALUES (?, ?)').run(4, new Date().toISOString());
+  }
+
+  /** Rebuild legacy type checks while preserving live columns, indexes and triggers. */
+  private ensureObservationsTypeCheckRemoved(): void {
+    if (this.db.query('SELECT 1 FROM schema_versions WHERE version = 73').get()) return;
+
+    const row = this.db
+      .query<{ sql: string }, []>("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'observations'")
+      .get();
+    const legacyCheck = /\s*CHECK\s*\(\s*type\s+IN\s*\([^)]*\)\s*\)/i;
+    if (!row?.sql || !legacyCheck.test(row.sql)) {
+      this.db.prepare('INSERT OR IGNORE INTO schema_versions (version, applied_at) VALUES (?, ?)').run(73, new Date().toISOString());
+      this.db.run('PRAGMA user_version = 73');
+      return;
+    }
+
+    const newDdl = row.sql
+      .replace(/^CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?["`\[]?observations["`\]]?/i, 'CREATE TABLE observations_new')
+      .replace(legacyCheck, '');
+    const columns = this.db.query('PRAGMA table_info(observations)').all() as { name: string }[];
+    const columnList = columns.map((column) => `"${column.name.replace(/"/g, '""')}"`).join(', ');
+    const dependentSql = this.db
+      .query<{ sql: string }, []>(
+        "SELECT sql FROM sqlite_master WHERE type IN ('index', 'trigger') AND tbl_name = 'observations' AND sql IS NOT NULL",
+      )
+      .all()
+      .map((entry) => entry.sql);
+
+    const foreignKeys = this.db.query('PRAGMA foreign_keys').get() as { foreign_keys: number };
+    this.db.run('PRAGMA foreign_keys = OFF');
+    try {
+      this.db.transaction(() => {
+        this.db.run(newDdl);
+        this.db.run(`INSERT INTO observations_new (${columnList}) SELECT ${columnList} FROM observations`);
+        this.db.run('DROP TABLE observations');
+        this.db.run('ALTER TABLE observations_new RENAME TO observations');
+        for (const sql of dependentSql) this.db.run(sql);
+        this.db.prepare('INSERT OR IGNORE INTO schema_versions (version, applied_at) VALUES (?, ?)').run(73, new Date().toISOString());
+        this.db.run('PRAGMA user_version = 73');
+      }).immediate();
+    } finally {
+      this.db.run(`PRAGMA foreign_keys = ${foreignKeys.foreign_keys ? 'ON' : 'OFF'}`);
+    }
+    logger.debug('DB', 'Removed legacy CHECK constraint from observations.type');
   }
 
   private ensureWorkerPortColumn(): void {
