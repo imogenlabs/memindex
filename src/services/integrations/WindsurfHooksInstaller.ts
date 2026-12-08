@@ -7,6 +7,8 @@ import { logger } from '../../utils/logger.js';
 import { getProjectContext } from '../../utils/project-name.js';
 import { formatHostForUrl, getWorkerHost, getWorkerPort } from '../../shared/worker-utils.js';
 import { parseJsonWithBom, writeJsonFileAtomic } from '../../shared/atomic-json.js';
+import { retainTextHeadTail } from '../../shared/text-truncation.js';
+import { toBmpSafe } from '../../utils/bmp-safe.js';
 import { verifiedWorkerAuth, WorkerIdentityError } from '../../shared/worker-auth.js';
 import { DATA_DIR } from '../../shared/paths.js';
 import { getBunAbsolutePath as findBunPath, getHookScriptAbsolutePath as findWorkerServicePath } from './install-paths.js';
@@ -34,6 +36,9 @@ const WINDSURF_HOOKS_DIR = path.join(homedir(), '.codeium', 'windsurf');
 const WINDSURF_HOOKS_JSON_PATH = path.join(WINDSURF_HOOKS_DIR, 'hooks.json');
 
 const WINDSURF_CONTEXT_CHAR_LIMIT = 6000;
+
+/** Kept inside the cap, so a truncated file is still at most WINDSURF_CONTEXT_CHAR_LIMIT characters. */
+const WINDSURF_TRUNCATION_NOTE = '\n\n*[Truncated — use MCP search for full history]*\n';
 
 const WINDSURF_REGISTRY_FILE = path.join(DATA_DIR, 'windsurf-projects.json');
 
@@ -91,15 +96,15 @@ export function writeWindsurfContextFile(workspacePath: string, context: string)
 
 The following context is from memindex, a persistent memory system that tracks your coding sessions.
 
-${context}
+${toBmpSafe(context)}
 
 ---
 *Auto-updated by memindex after each session. Use MCP search tools for detailed queries.*
 `;
 
   if (content.length > WINDSURF_CONTEXT_CHAR_LIMIT) {
-    content = content.slice(0, WINDSURF_CONTEXT_CHAR_LIMIT - 50) +
-      '\n\n*[Truncated — use MCP search for full history]*\n';
+    const room = WINDSURF_CONTEXT_CHAR_LIMIT - WINDSURF_TRUNCATION_NOTE.length;
+    content = retainTextHeadTail(content, room, 0).head + WINDSURF_TRUNCATION_NOTE;
   }
 
   writeContextFileSafely(rulesFile, content, workspacePath);
