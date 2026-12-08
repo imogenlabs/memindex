@@ -47,6 +47,8 @@ export interface ProviderQueryResult {
   tokensUsed?: number;
   inputTokens?: number;
   outputTokens?: number;
+  cachedInputTokens?: number;
+  cacheWriteInputTokens?: number;
   costUsd?: number;
   servedModel?: string;
   finishReason?: string;
