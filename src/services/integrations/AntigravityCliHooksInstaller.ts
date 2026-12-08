@@ -337,14 +337,26 @@ function registerAntigravityMcp(): void {
 
 const PLACEHOLDER_BLOCK = /\n?<(memindex|agent-mem)-context>[\s\S]*?<\/\1-context>\n?/g;
 
-// The exact block older installs wrote: the heading and the one placeholder line,
+const GENERATED_PLACEHOLDERS: readonly (readonly string[])[] = [
+  [
+    '# Memory Context from Past Sessions',
+    GENERATED_PLACEHOLDER_LINE,
+  ],
+  [
+    '# memindex: Cross-Session Memory',
+    GENERATED_PLACEHOLDER_LINE,
+    "Use memindex's MCP search tools for manual memory queries.",
+  ],
+];
+
+// The exact blocks older installs wrote (GEMINI.md and rules/memindex-context.md),
 // nothing else. A block the owner has added to is left whole.
 function isGeneratedPlaceholder(block: string): boolean {
   const inner = block.trim().replace(/^<(memindex|agent-mem)-context>/, '').replace(/<\/(memindex|agent-mem)-context>$/, '');
   const lines = inner.split('\n').map(line => line.trim()).filter(line => line !== '');
-  return lines.length === 2
-    && lines[0] === '# Memory Context from Past Sessions'
-    && lines[1] === GENERATED_PLACEHOLDER_LINE;
+  return GENERATED_PLACEHOLDERS.some(
+    expected => lines.length === expected.length && expected.every((line, i) => lines[i] === line),
+  );
 }
 
 // Remove only placeholder blocks; keep anything the owner wrote around them.
@@ -419,6 +431,7 @@ const SKILL_LINKS_LOCK = `${SKILL_LINKS_MANIFEST}.lock`;
 
 function withSkillLinksLock<T>(work: () => T): T {
   const deadline = Date.now() + 5000;
+  let lastStaleError: NodeJS.ErrnoException | null = null;
   for (;;) {
     try {
       mkdirSync(SKILL_LINKS_LOCK);
@@ -426,9 +439,23 @@ function withSkillLinksLock<T>(work: () => T): T {
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
       try {
-        if (Date.now() - statSync(SKILL_LINKS_LOCK).mtimeMs > 30_000) { rmdirSync(SKILL_LINKS_LOCK); continue; }
-      } catch { continue; }
-      if (Date.now() > deadline) throw new Error(`${SKILL_LINKS_LOCK} is held by another MemIndex run`);
+        if (Date.now() - statSync(SKILL_LINKS_LOCK).mtimeMs > 30_000) {
+          rmdirSync(SKILL_LINKS_LOCK);
+        }
+        lastStaleError = null;
+      } catch (staleError) {
+        const err = staleError as NodeJS.ErrnoException;
+        if (err.code !== 'ENOENT' && err.code !== 'EBUSY') {
+          throw new Error(`Cannot clear stale lock ${SKILL_LINKS_LOCK}: ${err.code || err.message}`);
+        }
+        lastStaleError = err.code === 'EBUSY' ? err : null;
+      }
+      if (Date.now() > deadline) {
+        if (lastStaleError) {
+          throw new Error(`Cannot clear stale lock ${SKILL_LINKS_LOCK}: ${lastStaleError.code || lastStaleError.message}`);
+        }
+        throw new Error(`${SKILL_LINKS_LOCK} is held by another MemIndex run`);
+      }
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
     }
   }

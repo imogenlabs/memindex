@@ -522,13 +522,28 @@ function repointAntigravitySkills(pluginRoot) {
   const lockPath = `${manifestPath}.lock`;
   const withLock = (work) => {
     const deadline = Date.now() + 5000;
+    let lastStaleError = null;
     for (;;) {
       try { mkdirSync(lockPath); break; } catch (err) {
         if (!err || err.code !== 'EEXIST') throw err;
         try {
-          if (Date.now() - statSync(lockPath).mtimeMs > 30000) { rmdirSync(lockPath); continue; }
-        } catch { continue; }
-        if (Date.now() > deadline) throw new Error('skill link manifest is locked by another MemIndex run');
+          if (Date.now() - statSync(lockPath).mtimeMs > 30000) {
+            rmdirSync(lockPath);
+          }
+          lastStaleError = null;
+        } catch (staleErr) {
+          const code = staleErr && staleErr.code;
+          if (code !== 'ENOENT' && code !== 'EBUSY') {
+            throw new Error(`Cannot clear stale lock ${lockPath}: ${code || (staleErr && staleErr.message) || String(staleErr)}`);
+          }
+          lastStaleError = code === 'EBUSY' ? staleErr : null;
+        }
+        if (Date.now() > deadline) {
+          if (lastStaleError) {
+            throw new Error(`Cannot clear stale lock ${lockPath}: ${lastStaleError.code || lastStaleError.message}`);
+          }
+          throw new Error(`${lockPath} is held by another MemIndex run`);
+        }
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
       }
     }
@@ -559,8 +574,8 @@ function repointAntigravitySkills(pluginRoot) {
         if (recorded.entries[name] !== target || recorded.pending[name] !== undefined) commit(name, target, undefined);
         continue;
       }
-      if (current === null || (current !== recorded.entries[name] && current !== recorded.pending[name])) continue;
-      commit(name, target, current);
+      if (current !== null && current !== recorded.entries[name] && current !== recorded.pending[name]) continue;
+      commit(name, target, current !== null ? current : recorded.pending[name]);
       if (IS_WINDOWS && !isDirectory) {
         // Stage the copy beside it, then swap it in, so an interruption never leaves a
         // half-written helper at the published path.
@@ -568,7 +583,7 @@ function repointAntigravitySkills(pluginRoot) {
         copyFileSync(source, staged);
         try { renameSync(staged, entryPath); } catch (err) { try { unlinkSync(staged); } catch {} throw err; }
       } else {
-        unlinkSync(entryPath);
+        if (current !== null) unlinkSync(entryPath);
         symlinkSync(source, entryPath, IS_WINDOWS ? 'junction' : (isDirectory ? 'dir' : 'file'));
       }
       commit(name, target, undefined);
