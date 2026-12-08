@@ -1,10 +1,10 @@
 
 import path from 'path';
 import { homedir, tmpdir } from 'os';
-import { existsSync, readFileSync, mkdirSync, mkdtempSync, lstatSync, readlinkSync, symlinkSync, unlinkSync, readdirSync, statSync, rmdirSync } from 'fs';
+import { existsSync, readFileSync, mkdirSync, mkdtempSync, linkSync, lstatSync, readlinkSync, symlinkSync, unlinkSync, readdirSync, statSync, rmdirSync } from 'fs';
 import { parseJsonWithBom, writeFileAtomic } from '../../shared/atomic-json.js';
 import { execSync, execFileSync } from 'child_process';
-import { createHash } from 'crypto';
+import { createHash, randomBytes } from 'crypto';
 import { logger } from '../../utils/logger.js';
 import {
   getHookScriptAbsolutePath as findWorkerServicePath,
@@ -422,11 +422,9 @@ function readSkillLinksManifest(): SkillLinksManifest | null {
   }
 }
 
-// Re-read the manifest and apply only this run's changes to the named entries.
-// Returns false (and writes nothing) when the file on disk cannot be read.
 // The installer and version-check.js both update the manifest; a lock folder beside it
-// makes each read-change-write happen one at a time. A lock older than 30 seconds is
-// left over from a crashed run and is cleared.
+// serializes inspection, publication/removal, and recording. A lock older than
+// 30 seconds is left over from a crashed run and is cleared.
 const SKILL_LINKS_LOCK = `${SKILL_LINKS_MANIFEST}.lock`;
 
 function withSkillLinksLock<T>(work: () => T): T {
@@ -466,25 +464,11 @@ function withSkillLinksLock<T>(work: () => T): T {
   }
 }
 
-function commitSkillLinks(
-  names: string[],
-  apply: (onDisk: SkillLinksManifest, name: string) => void,
-): boolean {
-  return withSkillLinksLock(() => {
-    const onDisk = readSkillLinksManifest();
-    if (!onDisk) return false;
-    for (const name of names) apply(onDisk, name);
-    writeSkillLinksManifest(onDisk);
-    return true;
-  });
-}
-
-function setSkillLink(name: string, entry: string | undefined, pending: string | undefined): void {
-  const ok = commitSkillLinks([name], (onDisk) => {
-    if (entry === undefined) delete onDisk.entries[name]; else onDisk.entries[name] = entry;
-    if (pending === undefined) delete onDisk.pending[name]; else onDisk.pending[name] = pending;
-  });
-  if (!ok) throw new Error(`${SKILL_LINKS_MANIFEST} became unreadable during the change`);
+// The caller holds the lock until the entry and its final record are published.
+function setSkillLink(onDisk: SkillLinksManifest, name: string, entry: string | undefined, pending: string | undefined): void {
+  if (entry === undefined) delete onDisk.entries[name]; else onDisk.entries[name] = entry;
+  if (pending === undefined) delete onDisk.pending[name]; else onDisk.pending[name] = pending;
+  writeSkillLinksManifest(onDisk);
 }
 
 function writeSkillLinksManifest(manifest: SkillLinksManifest): void {
@@ -503,15 +487,17 @@ function contentIdentity(filePath: string): string {
   return 'sha256:' + createHash('sha256').update(readFileSync(filePath)).digest('hex');
 }
 
-// What is at entryPath now, in the manifest's terms; null when nothing is there.
+// null means truly absent; inspection errors must leave the entry and record alone.
 function currentIdentity(entryPath: string): string | null {
   try {
     const stat = lstatSync(entryPath);
     if (stat.isSymbolicLink()) return path.resolve(path.dirname(entryPath), readlinkSync(entryPath));
     if (stat.isFile()) return contentIdentity(entryPath);
     return 'other';
-  } catch {
-    return null;
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT' || code === 'ENOTDIR') return null;
+    throw error;
   }
 }
 
@@ -528,7 +514,14 @@ function expectedIdentity(source: string, isDirectory: boolean): string {
 function placeEntry(source: string, entryPath: string, isDirectory: boolean): void {
   if (process.platform === 'win32') {
     if (isDirectory) symlinkSync(source, entryPath, 'junction');
-    else writeFileAtomic(entryPath, readFileSync(source, 'utf-8'));
+    else {
+      const staged = `${entryPath}.memindex-${randomBytes(8).toString('hex')}.tmp`;
+      try {
+        writeFileAtomic(staged, readFileSync(source, 'utf-8'));
+        // Publish complete bytes without replacing a file that appeared meanwhile.
+        linkSync(staged, entryPath);
+      } finally { try { unlinkSync(staged); } catch {} }
+    }
     return;
   }
   symlinkSync(source, entryPath, isDirectory ? 'dir' : 'file');
@@ -550,26 +543,32 @@ function linkMemIndexSkills(): void {
   const names = readdirSync(skillsDir)
     .filter(name => existsSync(path.join(skillsDir, name, 'SKILL.md')) || name === SKILL_HELPER);
   for (const name of names) {
-    const source = path.join(skillsDir, name);
-    const entryPath = path.join(AGENTS_SKILLS_DIR, name);
-    const isDirectory = name !== SKILL_HELPER;
-    const target = expectedIdentity(source, isDirectory);
-    const current = currentIdentity(entryPath);
-    if (current !== null && current !== target && !isRecorded(manifest, name, current)) {
-      if (manifest.entries[name] !== undefined || manifest.pending[name] !== undefined) {
-        setSkillLink(name, undefined, undefined);
+    withSkillLinksLock(() => {
+      const recorded = readSkillLinksManifest();
+      if (!recorded) throw new Error(`${SKILL_LINKS_MANIFEST} became unreadable during the change`);
+      // A prior uninstall or another plugin root may have revoked this snapshot.
+      if (recorded.entries[name] !== manifest.entries[name] || recorded.pending[name] !== manifest.pending[name]) return;
+      const source = path.join(skillsDir, name);
+      const entryPath = path.join(AGENTS_SKILLS_DIR, name);
+      const isDirectory = name !== SKILL_HELPER;
+      const target = expectedIdentity(source, isDirectory);
+      const current = currentIdentity(entryPath);
+      if (current !== null && current !== target && !isRecorded(recorded, name, current)) {
+        if (recorded.entries[name] !== undefined || recorded.pending[name] !== undefined) {
+          setSkillLink(recorded, name, undefined, undefined);
+        }
+        console.log(`  Left ${entryPath} alone: MemIndex did not create it.`);
+        return;
       }
-      console.log(`  Left ${entryPath} alone: MemIndex did not create it.`);
-      continue;
-    }
-    if (current !== target) {
-      // Record the new entry (and the one it replaces) before touching the folder.
-      setSkillLink(name, target, current ?? undefined);
-      if (current !== null) unlinkSync(entryPath);
-      placeEntry(source, entryPath, isDirectory);
-    }
-    setSkillLink(name, target, undefined);
-    if (isDirectory) linked += 1;
+      if (current !== target) {
+        // Record the new entry (and the one it replaces) before touching the folder.
+        setSkillLink(recorded, name, target, current ?? undefined);
+        if (current !== null) unlinkSync(entryPath);
+        placeEntry(source, entryPath, isDirectory);
+      }
+      setSkillLink(recorded, name, target, undefined);
+      if (isDirectory) linked += 1;
+    });
   }
   console.log(`  Linked ${linked} MemIndex skill(s) into ${AGENTS_SKILLS_DIR} (they appear under /)`);
 }
@@ -579,22 +578,26 @@ function linkMemIndexSkills(): void {
 function unlinkMemIndexSkills(): number | null {
   const manifest = readSkillLinksManifest();
   if (!manifest) return null;
-  let removed = 0;
-  const names = [...new Set([...Object.keys(manifest.entries), ...Object.keys(manifest.pending)])];
-  for (const name of names) {
-    const entryPath = path.join(AGENTS_SKILLS_DIR, name);
-    const current = currentIdentity(entryPath);
-    if (current === null || !isRecorded(manifest, name, current)) continue;
-    unlinkSync(entryPath);
-    if (name !== SKILL_HELPER) removed += 1;
-  }
   // Nothing recorded: touch nothing, and never create the skills folder.
-  if (names.length === 0) return removed;
-  // Forget only what this run looked at; an entry another writer added meanwhile stays.
-  if (!commitSkillLinks(names, (onDisk, name) => { delete onDisk.entries[name]; delete onDisk.pending[name]; })) {
-    return null;
-  }
-  return removed;
+  if (Object.keys(manifest.entries).length === 0 && Object.keys(manifest.pending).length === 0) return 0;
+  return withSkillLinksLock(() => {
+    const recorded = readSkillLinksManifest();
+    if (!recorded) return null;
+    let removed = 0;
+    const names = [...new Set([...Object.keys(recorded.entries), ...Object.keys(recorded.pending)])];
+    for (const name of names) {
+      const entryPath = path.join(AGENTS_SKILLS_DIR, name);
+      const current = currentIdentity(entryPath);
+      if (current !== null && isRecorded(recorded, name, current)) {
+        unlinkSync(entryPath);
+        if (name !== SKILL_HELPER) removed += 1;
+      }
+      delete recorded.entries[name];
+      delete recorded.pending[name];
+    }
+    writeSkillLinksManifest(recorded);
+    return removed;
+  });
 }
 
 function countMemIndexSkillLinks(): number {

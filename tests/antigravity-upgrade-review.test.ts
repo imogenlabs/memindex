@@ -263,3 +263,137 @@ describe('Antigravity upgrade: missing recorded skill link is recreated on refre
     }
   });
 });
+
+// Inject filesystem races in an isolated process, leaving the real publication and
+// manifest operations intact. Simulate Windows to exercise its helper-copy path.
+function runRecoveryScenario(runtime: 'refresh' | 'installer' | 'uninstall', scenario: string) {
+  const base = mkdtempSync(join(tmpdir(), 'agy-recovery-race-'));
+  const home = join(base, 'home');
+  const oldRoot = pluginVersion(base, 'old');
+  const plugin = pluginVersion(base, 'new');
+  writeFileSync(join(plugin, 'skills', 'worker-request.mjs'), '// new helper\n');
+  const skills = join(home, '.agents', 'skills');
+  mkdirSync(skills, { recursive: true });
+  const entry = join(skills, 'worker-request.mjs');
+  const manifest = join(skills, '.memindex-links.json');
+  const lock = `${manifest}.lock`;
+  const original = { entries: { 'worker-request.mjs': join(oldRoot, 'skills', 'worker-request.mjs') } };
+  writeFileSync(manifest, JSON.stringify(original));
+  if (scenario.startsWith('unreadable:')) writeFileSync(entry, '// owner helper\n');
+  const driver = `
+    import fs from 'node:fs';
+    import { syncBuiltinESMExports } from 'node:module';
+    import { createHash } from 'node:crypto';
+    const entry = ${JSON.stringify(entry)};
+    const manifest = ${JSON.stringify(manifest)};
+    const lock = ${JSON.stringify(lock)};
+    const scenario = ${JSON.stringify(scenario)};
+    const original = { ...fs };
+    // Limit the installer fixture to the recorded helper.
+    original.unlinkSync(${JSON.stringify(join(plugin, 'skills', 'mem-search', 'SKILL.md'))});
+    Object.defineProperty(process, 'platform', { value: 'win32' });
+    fs.lstatSync = function(file, ...args) {
+      if (file === entry && scenario.startsWith('unreadable:')) {
+        throw Object.assign(new Error('cannot inspect owner helper'), { code: scenario.split(':')[1] });
+      }
+      return original.lstatSync(file, ...args);
+    };
+    let revoked = false;
+    fs.mkdirSync = function(file, ...args) {
+      if (file === lock && scenario === 'refresh-before-uninstall-lock' && !revoked) {
+        revoked = true;
+        original.writeFileSync(entry, '// new helper\\n');
+        const identity = 'sha256:' + createHash('sha256').update('// new helper\\n').digest('hex');
+        original.writeFileSync(manifest, JSON.stringify({ entries: { 'worker-request.mjs': identity } }));
+      }
+      if (file === lock && scenario === 'revoke:another-refresh' && !revoked) {
+        revoked = true;
+        original.writeFileSync(manifest, JSON.stringify({ entries: { 'worker-request.mjs': 'another-plugin-root' } }));
+      }
+      return original.mkdirSync(file, ...args);
+    };
+    fs.rmdirSync = function(file, ...args) {
+      const result = original.rmdirSync(file, ...args);
+      if (file === lock && scenario === 'revoke:uninstall' && !revoked) {
+        revoked = true;
+        // A successful uninstall immediately after this writer releases its lock.
+        if (original.existsSync(entry)) original.unlinkSync(entry);
+        if (original.existsSync(manifest)) original.unlinkSync(manifest);
+      }
+      return result;
+    };
+    for (const method of ['copyFileSync', 'renameSync', 'linkSync', 'symlinkSync']) {
+      fs[method] = function(source, destination, ...args) {
+        if (destination === entry) {
+          original.writeFileSync(${JSON.stringify(join(base, 'publication'))}, String(original.existsSync(lock)));
+          if (scenario === 'owner-appears' && !original.existsSync(entry)) {
+            original.writeFileSync(entry, '// owner helper\\n');
+          }
+        }
+        return original[method](source, destination, ...args);
+      };
+    }
+    syncBuiltinESMExports();
+    ${runtime !== 'refresh' ? `const { mock } = await import('bun:test'); mock.module('fs', () => fs);` : ''}
+    ${runtime === 'refresh'
+      ? `await import(${JSON.stringify(VERSION_CHECK_SCRIPT)});`
+      : `const installer = await import(${JSON.stringify(join(process.cwd(), 'src/services/integrations/AntigravityCliHooksInstaller.ts'))}); await installer.${runtime === 'uninstall' ? 'uninstallAntigravityCliHooks' : 'installAntigravityCliHooks'}();`}
+  `;
+  const result = spawnSync(runtime === 'refresh' ? 'node' : process.execPath,
+    ['--input-type=module', '-e', driver], {
+      env: { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_PLUGIN_ROOT: plugin },
+      encoding: 'utf-8', timeout: 10_000,
+    });
+  return { base, entry, manifest, original, result, publication: join(base, 'publication') };
+}
+
+describe('Antigravity recorded helper recovery respects ownership', () => {
+  it('uninstall removes a recovery completed before it acquires the manifest lock', () => {
+    const fixture = runRecoveryScenario('uninstall', 'refresh-before-uninstall-lock');
+    try {
+      expect(fixture.result.error).toBeUndefined();
+      expect(fixture.result.status).toBe(0);
+      expect(existsSync(fixture.entry)).toBe(false);
+      expect(existsSync(fixture.manifest)).toBe(false);
+    } finally { removeTree(fixture.base, tmpdir()); }
+  });
+
+  for (const runtime of ['refresh', 'installer'] as const) {
+    for (const code of ['EACCES', 'EPERM', 'EIO']) {
+      it(`${runtime} keeps an unreadable recorded helper and its record (${code})`, () => {
+        const fixture = runRecoveryScenario(runtime, `unreadable:${code}`);
+        try {
+          expect(fixture.result.error).toBeUndefined();
+          expect(fixture.result.status).toBe(0);
+          expect(readFileSync(fixture.entry, 'utf-8')).toBe('// owner helper\n');
+          expect(JSON.parse(readFileSync(fixture.manifest, 'utf-8'))).toEqual(fixture.original);
+          expect(existsSync(fixture.publication)).toBe(false);
+        } finally { removeTree(fixture.base, tmpdir()); }
+      });
+    }
+
+    it(`${runtime} does not replace an owner helper appearing immediately before publication`, () => {
+      const fixture = runRecoveryScenario(runtime, 'owner-appears');
+      try {
+        expect(fixture.result.error).toBeUndefined();
+        expect(fixture.result.status).toBe(0);
+        expect(readFileSync(fixture.entry, 'utf-8')).toBe('// owner helper\n');
+        expect(readFileSync(fixture.publication, 'utf-8')).toBe('true');
+      } finally { removeTree(fixture.base, tmpdir()); }
+    });
+
+    for (const revoker of ['uninstall', 'another-refresh']) {
+      it(`${runtime} lets ${revoker} revoke the record without recovery undoing it`, () => {
+        const fixture = runRecoveryScenario(runtime, `revoke:${revoker}`);
+        try {
+          expect(fixture.result.error).toBeUndefined();
+          expect(fixture.result.status).toBe(0);
+          expect(existsSync(fixture.entry)).toBe(false);
+          if (revoker === 'another-refresh') expect(existsSync(fixture.publication)).toBe(false);
+          if (revoker === 'uninstall') expect(existsSync(fixture.manifest)).toBe(false);
+          else expect(JSON.parse(readFileSync(fixture.manifest, 'utf-8')).entries['worker-request.mjs']).toBe('another-plugin-root');
+        } finally { removeTree(fixture.base, tmpdir()); }
+      });
+    }
+  }
+});
