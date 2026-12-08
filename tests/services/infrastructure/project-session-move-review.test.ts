@@ -6,6 +6,7 @@ import { SessionStore } from '../../../src/services/sqlite/SessionStore.js';
 import { ChromaMcpManager } from '../../../src/services/sync/ChromaMcpManager.js';
 import { moveProjectSessions } from '../../../src/services/infrastructure/ProjectSessionMove.js';
 import { removeTree } from '../../../src/shared/safe-remove.js';
+import { computeTitleNormKey, findTier0Canonical } from '../../../src/services/sqlite/dedup-store.js';
 
 const cleanups: Array<() => void> = [];
 afterEach(() => { for (const cleanup of cleanups.splice(0).reverse()) cleanup(); });
@@ -114,3 +115,17 @@ it('queues a session remap even when a registered session has only prompts', asy
   expect(JSON.parse(rows[0].body)).toEqual({ op: 'remap_project', where: { project: 'a', memory_session_id: 'prompt-only' }, fields: { project: 'b' } });
   expect(result.sessions[0].rev).toBe('1');
 });
+
+for (const legacy of [false, true]) {
+  it(`refreshes destination title dedup keys on the ${legacy ? 'legacy' : 'sync'} move path`, async () => {
+    const f = fixture();
+    f.session('dedup');
+    const key = computeTitleNormKey('a', 'claude', 'A useful note');
+    const row = f.store.db.query(`INSERT INTO observations
+      (memory_session_id, project, type, title, title_norm_key, created_at, created_at_epoch)
+      VALUES ('dedup', 'a', 'discovery', 'A useful note', ?, '2026-01-01', 1) RETURNING id`).get(key) as { id: number };
+    if (legacy) f.store.db.exec('DROP TABLE sync_outbox');
+    await f.move(['dedup']);
+    expect(findTier0Canonical(f.store.db, 'b', computeTitleNormKey('b', 'claude', 'A useful note'), 'A useful note')?.id).toBe(row.id);
+  });
+}

@@ -9,6 +9,7 @@ import { SettingsDefaultsManager } from '../../shared/SettingsDefaultsManager.js
 import { workerHttpRequest } from '../../shared/worker-utils.js';
 import { isConnectionRefusedError } from '../../shared/connection-errors.js';
 import { openConfiguredSqliteDatabase } from '../sqlite/connection.js';
+import { refreshTitleNormKeys } from '../sqlite/dedup-store.js';
 
 export interface ParsedMovePlan {
   from: string;
@@ -314,6 +315,7 @@ async function moveProjectSessionsUnlocked(opts: ProjectSessionMoveOptions): Pro
         rev = remap.rev;
       } else {
         if (obsRows.length > 0) legacyUpdateObs.run(to, from, memorySessionId);
+        refreshTitleNormKeys(db, obsRows.map(row => row.id));
         if (sumRows.length > 0) legacyUpdateSum.run(to, from, memorySessionId);
         obsMoved = obsRows.length;
         sumMoved = sumRows.length;
