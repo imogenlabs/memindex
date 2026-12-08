@@ -1,4 +1,5 @@
 import path from 'path';
+import { createHash } from 'node:crypto';
 import { closeSync, existsSync, fsyncSync, openSync, readFileSync, writeFileSync } from 'fs';
 import { parseArgs } from 'node:util';
 import { logger } from '../../utils/logger.js';
@@ -195,6 +196,11 @@ async function moveProjectSessionsUnlocked(opts: ProjectSessionMoveOptions): Pro
     }
   }
 
+  // A retry may use a copied plan, but a different session selection must not
+  // inherit another move's reversal entries. Normalize order and duplicates.
+  const operationId = createHash('sha256')
+    .update(JSON.stringify([from, to, [...dedupedIds].sort()])).digest('hex');
+
   const dbPath = opts.dataDirectory ? path.join(opts.dataDirectory, 'memindex.db') : resolveDbPath();
   if (!existsSync(dbPath)) {
     throw new Error(`No memindex database at ${dbPath}`);
@@ -222,10 +228,9 @@ async function moveProjectSessionsUnlocked(opts: ProjectSessionMoveOptions): Pro
     if (!dryRun) {
       // Persist each outcome in the SAME transaction as its moved rows. A lost
       // HTTP response or failed receipt write can then be recovered by retry.
-      db.exec(`CREATE TABLE IF NOT EXISTS project_session_move_receipts (
-        from_project TEXT NOT NULL, to_project TEXT NOT NULL,
-        memory_session_id TEXT NOT NULL, outcome TEXT NOT NULL,
-        PRIMARY KEY (from_project, to_project, memory_session_id)
+      db.exec(`CREATE TABLE IF NOT EXISTS project_session_move_operation_receipts (
+        operation_id TEXT NOT NULL, memory_session_id TEXT NOT NULL,
+        outcome TEXT NOT NULL, PRIMARY KEY (operation_id, memory_session_id)
       )`);
       result.receiptSessions = [];
     }
@@ -360,9 +365,9 @@ async function moveProjectSessionsUnlocked(opts: ProjectSessionMoveOptions): Pro
         sdkSessions: sdkCount,
         rev,
       };
-      db.prepare(`INSERT OR REPLACE INTO project_session_move_receipts
-        (from_project, to_project, memory_session_id, outcome) VALUES (?, ?, ?, ?)`)
-        .run(from, to, memorySessionId, JSON.stringify(outcome));
+      db.prepare(`INSERT OR REPLACE INTO project_session_move_operation_receipts
+        (operation_id, memory_session_id, outcome) VALUES (?, ?, ?)`)
+        .run(operationId, memorySessionId, JSON.stringify(outcome));
       return { outcome, targets };
     });
 
@@ -380,9 +385,9 @@ async function moveProjectSessionsUnlocked(opts: ProjectSessionMoveOptions): Pro
         const inDestination = (countSdkSessions.get(memorySessionId, to) as { n: number }).n > 0 ||
           selectObsIds.all(to, memorySessionId).length > 0 || selectSumIds.all(to, memorySessionId).length > 0;
         const saved = outcome.status === 'skipped' && outcome.reason === 'already moved / not found' && inDestination
-          ? db.prepare(`SELECT outcome FROM project_session_move_receipts
-              WHERE from_project = ? AND to_project = ? AND memory_session_id = ?`)
-            .get(from, to, memorySessionId) as { outcome: string } | undefined
+          ? db.prepare(`SELECT outcome FROM project_session_move_operation_receipts
+              WHERE operation_id = ? AND memory_session_id = ?`)
+            .get(operationId, memorySessionId) as { outcome: string } | undefined
           : undefined;
         result.receiptSessions.push(saved ? JSON.parse(saved.outcome) : outcome);
       }
