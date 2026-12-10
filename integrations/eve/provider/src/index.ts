@@ -12,6 +12,7 @@
 
 import { redactCredentialAssignments, redactJsonStrings, redactSensitive } from "../../../../src/utils/redaction-core.ts";
 import { stripBalancedMemoryTags } from "../../../../src/utils/memory-tags.ts";
+import { isLoopbackHostname } from "../../../../src/shared/worker-url.ts";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import type {
@@ -132,6 +133,10 @@ function resolveOptions(options: MemIndexOptions): ResolvedOptions {
     );
   }
   const baseUrl = (options.baseUrl ?? MEMINDEX_DEFAULT_BASE_URL).replace(/\/+$/, "");
+  const endpoint = new URL(baseUrl);
+  if (endpoint.protocol !== "https:" && !(endpoint.protocol === "http:" && isLoopbackHostname(endpoint.hostname))) {
+    throw new Error("memindex: baseUrl must use HTTPS except for loopback HTTP.");
+  }
   return {
     apiKey,
     project,

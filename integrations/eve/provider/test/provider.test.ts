@@ -294,6 +294,15 @@ test("refuses to start without an API key", () => {
   assert.throws(() => memindex({ apiKey: "  " }), /MEMINDEX_API_KEY/);
 });
 
+test("bearer credentials require HTTPS except on loopback (4867594296)", () => {
+  for (const origin of ["http://memory.example", "http://192.0.2.1", "ftp://memory.example", "http://localhost.example"]) {
+    assert.throws(() => memindex({ apiKey: "fixture", baseUrl: origin }), /HTTPS/);
+  }
+  for (const origin of [baseUrl, "http://localhost:38701", "http://[::1]:38701", "https://memory.example"]) {
+    assert.doesNotThrow(() => memindex({ apiKey: "fixture", baseUrl: origin }));
+  }
+});
+
 test("a fixed project the ingest endpoint would reject fails at startup while capture is on", () => {
   assert.throws(() => memindex({ apiKey: "k", project: "my agent" }), /cannot receive captured turns/);
   assert.doesNotThrow(() => memindex({ apiKey: "k", project: "my agent", capture: false }));
