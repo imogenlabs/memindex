@@ -18,8 +18,8 @@ name: PR Agent
 # /improve comment counts only from an owner, member or collaborator. (The PR
 # author's association is not used: GitHub reports it inconsistently on
 # private repos, which silently skipped automatic reviews.) The org runner group
-# also refuses public repositories, so a public copy of this repo can never
-# reach our runners.
+# also restricts access, but the hosted fork check enforces this before
+# scheduling, independently of runner-group settings.
 
 on:
   pull_request_target:
@@ -32,7 +32,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  pr-agent:
+  # issue_comment does not include the PR's head repository. Resolve it before
+  # any job can reach the runner that holds the owner's ChatGPT login.
+  fork-check:
     if: >-
       (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (
       github.event.sender.type != 'Bot' && (
@@ -42,6 +44,28 @@ jobs:
          (startsWith(github.event.comment.body, '/review') || startsWith(github.event.comment.body, '/improve')) &&
          contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association))
       ))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      head-repository: ${{ steps.pull-request.outputs.repository }}
+    steps:
+      - uses: actions/github-script@v9
+        id: pull-request
+        with:
+          script: |
+            const pull_number = context.payload.pull_request?.number || context.payload.issue.number;
+            const { data } = await github.rest.pulls.get({ ...context.repo, pull_number });
+            core.setOutput('repository', data.head.repo?.full_name || '');
+
+  pr-agent:
+    needs: fork-check
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (
+        needs.fork-check.outputs.head-repository == github.repository
+      )
     runs-on: [self-hosted, pr-review]
     timeout-minutes: 30
     permissions:
