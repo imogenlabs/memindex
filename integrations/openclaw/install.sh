@@ -961,8 +961,9 @@ configure_memory_slot() {
     if (!config.plugins.slots) config.plugins.slots = {};
     if (!config.plugins.entries) config.plugins.entries = {};
 
-    // Set memory slot to memindex
-    config.plugins.slots.memory = 'memindex';
+    // Remember who owned the memory slot before install takes it; uninstall
+    // restores it instead of leaving the slot permanently reassigned.
+    const previousMemorySlot = config.plugins.slots.memory;
 
     // Ensure memindex entry exists and is enabled
     if (!config.plugins.entries['memindex']) {
@@ -983,6 +984,21 @@ configure_memory_slot() {
         }
       }
     }
+
+    // Written only when another plugin really owned the slot (fresh installs
+    // keep the plain config shape) and never overwritten (a reinstall cannot
+    // erase the original owner). previousMemorySlot is declared in
+    // openclaw.plugin.json configSchema, which rejects undeclared keys.
+    const displacedAnotherOwner = typeof previousMemorySlot === 'string'
+      && previousMemorySlot.length > 0 && previousMemorySlot !== 'memindex';
+    if (displacedAnotherOwner) {
+      const entryConfig = config.plugins.entries['memindex'].config
+        || (config.plugins.entries['memindex'].config = {});
+      if (entryConfig.previousMemorySlot === undefined) {
+        entryConfig.previousMemorySlot = previousMemorySlot;
+      }
+    }
+    config.plugins.slots.memory = 'memindex';
 
     fs.writeFileSync(configPath, JSON.stringify(config, null, 2));
   "
