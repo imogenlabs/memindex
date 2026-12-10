@@ -18,9 +18,13 @@ test('injects a valid near-expiry Linux libsecret login that the child cannot re
   writeFileSync(settings, JSON.stringify({ MEMINDEX_CLAUDE_CONFIG_DIR: join(dir, 'profile') }));
   const settingsSpy = spyOn(paths, 'settings').mockReturnValue(settings);
   const dataSpy = spyOn(paths, 'dataDir').mockReturnValue(dir);
-  const login = spyOn(oauth, 'readClaudeOAuthToken').mockResolvedValue({
-    kind: 'present', token: 'fixture-libsecret-login', source: 'keychain', expiresAt: Date.now() + 300_000,
-  });
+  const loginResult = await oauth.readLinuxLibsecret((async () => ({
+    stdout: JSON.stringify({ claudeAiOauth: {
+      accessToken: 'fixture-libsecret-login', expiresAt: Date.now() + 300_000,
+    } }),
+    stderr: '',
+  })) as Parameters<typeof oauth.readLinuxLibsecret>[0]);
+  const login = spyOn(oauth, 'readClaudeOAuthToken').mockResolvedValue(loginResult);
   try {
     for (const key of keys) delete process.env[key];
     process.env.MEMINDEX_ENV_FILE = join(dir, 'missing.env');

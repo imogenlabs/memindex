@@ -53,7 +53,7 @@ export function deriveMacKeychainServiceName(profile: ClaudeCredentialProfile): 
 const EXPIRY_GRACE_MS = 60_000;
 
 export type OAuthTokenResult =
-  | { kind: 'present'; token: string; source: 'keychain' | 'env-fallback' | 'credentials-file'; expiresAt?: number }
+  | { kind: 'present'; token: string; source: 'keychain' | 'env-fallback' | 'credentials-file'; expiresAt?: number; requiresTokenInjection?: boolean }
   | { kind: 'expired'; reason: string; expiresAt?: number; loginEnded?: string }
   | { kind: 'absent'; reason: string };
 
@@ -294,7 +294,9 @@ export async function readLinuxLibsecret(
   if (!raw) {
     return { kind: 'absent', reason: 'Linux libsecret returned empty value for "Claude Code-credentials"' };
   }
-  return parseKeychainPayload(raw);
+  const result = parseKeychainPayload(raw);
+  // Claude Code reads its credentials file on Linux, never this legacy store.
+  return result.kind === 'present' ? { ...result, requiresTokenInjection: true } : result;
 }
 
 export function readClaudeCredentialsFile(configDir: string): OAuthTokenResult {
