@@ -1781,6 +1781,12 @@ async function main() {
       break;
     }
 
+    case 'devin': {
+      const { handleDevinCommand } = await import('./integrations/DevinHooksInstaller.js');
+      process.exit(await handleDevinCommand(process.argv[3], process.argv.slice(4)));
+      break;
+    }
+
     case 'muse': {
       const museResult = await handleMuseCommand(process.argv[3], process.argv.slice(4));
       process.exit(museResult);
@@ -1799,7 +1805,7 @@ async function main() {
       const event = process.argv[4];
       if (!platform || !event) {
         console.error('Usage: memindex hook <platform> <event>');
-        console.error('Platforms: claude-code, codex, cursor, grok, kimi, muse, copilot-cli, windsurf, antigravity-cli, raw');
+        console.error('Platforms: claude-code, codex, cursor, grok, kimi, devin, muse, copilot-cli, windsurf, antigravity-cli, raw');
         console.error('Events: context, session-init, observation, summarize, user-message');
         process.exit(1);
       }
