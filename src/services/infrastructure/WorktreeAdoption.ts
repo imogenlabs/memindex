@@ -1,13 +1,16 @@
+import { createHash } from 'crypto';
+import { ChromaSyncState } from '../sync/ChromaSyncState.js';
+import { ChromaMcpManager } from '../sync/ChromaMcpManager.js';
 
 import path from 'path';
-import { existsSync, realpathSync } from 'fs';
+import { existsSync, realpathSync, statSync } from 'fs';
 import { gitRun } from '../../utils/git-run.js';
 import { logger } from '../../utils/logger.js';
 import { getPathModeProjectContextAsync, getProjectContextAsync } from '../../utils/project-name.js';
 import { bareRepositoryProjectName } from '../../utils/worktree.js';
 import { ChromaSync, MergedIntoProjectTarget } from '../sync/ChromaSync.js';
 import { emitRemapProject, hasSyncLane } from '../sync/remap-outbox.js';
-import { paths } from '../../shared/paths.js';
+import { paths, USER_SETTINGS_PATH } from '../../shared/paths.js';
 import { SettingsDefaultsManager } from '../../shared/SettingsDefaultsManager.js';
 import { openConfiguredSqliteDatabase } from '../sqlite/connection.js';
 
@@ -330,6 +333,27 @@ export async function hasProvenAncestry(mainRepo: string, worktreeHead: string, 
   return false;
 }
 
+interface AdoptedRows {
+  observations: number[];
+  summaries: number[];
+  /** Names this set of rows in the SQLite database and vector collection verified. */
+  digest: string;
+}
+
+/** Every row adopted into the parent project so far, whatever adopted it. */
+function readAdoptedRows(db: import('bun:sqlite').Database, parentProject: string, scope: string): AdoptedRows {
+  const adoptedIds = (table: 'observations' | 'session_summaries'): number[] =>
+    (db.prepare(`SELECT id FROM ${table} WHERE merged_into_project = ? ORDER BY id`)
+      .all(parentProject) as Array<{ id: number }>).map(row => row.id);
+  const observations = adoptedIds('observations');
+  const summaries = adoptedIds('session_summaries');
+  const digest = createHash('sha256')
+    .update(scope)
+    .update(`observations:${observations.join(',')};session_summaries:${summaries.join(',')}`)
+    .digest('hex');
+  return { observations, summaries, digest };
+}
+
 export async function adoptMergedWorktrees(opts: {
   repoPath?: string;
   dataDirectory?: string;
@@ -401,6 +425,31 @@ export async function adoptMergedWorktrees(opts: {
     .filter((b): b is string => b !== null);
 
   const adoptedChromaTargets: MergedIntoProjectTarget[] = [];
+  let adoptedBefore: string | null = null;
+  let adoptedAfter: AdoptedRows | null = null;
+
+  // Checkpoints live in process-wide sync state, but callers can explicitly
+  // adopt a different SQLite folder. Identical IDs there are not verified by a
+  // read of this folder, nor by a read of a different Chroma database. Include
+  // the SQLite file identity so replacing it cannot reuse an old verification.
+  const databaseIdentity = statSync(dbPath);
+  const chromaSettings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH, true, { readOnly: true });
+  const chromaEnabled = SettingsDefaultsManager.loadFromFile(path.join(dataDirectory, 'settings.json')).MEMINDEX_CHROMA_ENABLED !== 'false';
+  const chromaManager = chromaEnabled ? ChromaMcpManager.getInstance() : null;
+  const liveChromaScope = chromaManager?.getTargetScope?.();
+  const verificationScope = JSON.stringify([
+    realpathSync(dbPath), databaseIdentity.dev, databaseIdentity.ino,
+    liveChromaScope ?? [
+      paths.chroma(),
+      chromaSettings.MEMINDEX_CHROMA_MODE,
+      chromaSettings.MEMINDEX_CHROMA_HOST,
+      chromaSettings.MEMINDEX_CHROMA_PORT,
+      chromaSettings.MEMINDEX_CHROMA_SSL,
+      chromaSettings.MEMINDEX_CHROMA_TENANT,
+      chromaSettings.MEMINDEX_CHROMA_DATABASE,
+      chromaSettings.MEMINDEX_CHROMA_EMBEDDING_FUNCTION,
+    ],
+  ]);
 
   let db: import('bun:sqlite').Database | null = null;
   try {
@@ -425,15 +474,15 @@ export async function adoptMergedWorktrees(opts: {
     }
     const writerEvidence = readWriterEvidence(db, obsColumns, sumColumns);
 
+    adoptedBefore = readAdoptedRows(db, parentProject, verificationScope).digest;
+
+    // Only the rows this run adopts. Rows adopted earlier are covered by the
+    // digest check after the transaction, not by reading them at every start.
     const selectObsForPatch = db.prepare(
-      `SELECT id FROM observations
-       WHERE project = ?
-         AND (merged_into_project IS NULL OR merged_into_project = ?)`
+      'SELECT id FROM observations WHERE project = ? AND merged_into_project IS NULL'
     );
     const selectSumForPatch = db.prepare(
-      `SELECT id FROM session_summaries
-       WHERE project = ?
-         AND (merged_into_project IS NULL OR merged_into_project = ?)`
+      'SELECT id FROM session_summaries WHERE project = ? AND merged_into_project IS NULL'
     );
     const updateObs = db.prepare(
       'UPDATE observations SET merged_into_project = ? WHERE project = ? AND merged_into_project IS NULL'
@@ -451,14 +500,8 @@ export async function adoptMergedWorktrees(opts: {
     const syncLane = hasSyncLane(db);
 
     const adoptWorktreeInTransaction = (worktreeProject: string) => {
-      const rows = selectObsForPatch.all(
-        worktreeProject,
-        parentProject
-      ) as Array<{ id: number }>;
-      const summaryRows = selectSumForPatch.all(
-        worktreeProject,
-        parentProject
-      ) as Array<{ id: number }>;
+      const rows = selectObsForPatch.all(worktreeProject) as Array<{ id: number }>;
+      const summaryRows = selectSumForPatch.all(worktreeProject) as Array<{ id: number }>;
 
       let obsChanges: number;
       let sumChanges: number;
@@ -506,8 +549,8 @@ export async function adoptMergedWorktrees(opts: {
         for (const checkout of submoduleCheckouts) {
           for (const key of (await getPathModeProjectContextAsync(checkout)).allProjects) liveWorktreeProjects.add(key);
         }
-        orphanProjects = await listOrphanProjectKeys(db, parentProject, liveWorktreeProjects, true, writerEvidence);
-        result.orphanedWorktrees = await listOrphanProjectKeys(db, parentProject, liveWorktreeProjects, false, writerEvidence);
+        orphanProjects = await listOrphanProjectKeys(db, parentProject, liveWorktreeProjects, false, writerEvidence);
+        result.orphanedWorktrees = orphanProjects;
       }
     }
 
@@ -563,35 +606,60 @@ export async function adoptMergedWorktrees(opts: {
         throw err;
       }
     }
+    if (!dryRun) adoptedAfter = readAdoptedRows(db, parentProject, verificationScope);
   } finally {
     db?.close();
   }
 
+  const verifiedDigest = ChromaSyncState.getMergedPatchVerified(parentProject);
   if (
-    !dryRun &&
-    adoptedChromaTargets.length > 0 &&
-    SettingsDefaultsManager.loadFromFile(path.join(dataDirectory, 'settings.json')).MEMINDEX_CHROMA_ENABLED !== 'false'
+    adoptedAfter &&
+    // Equal digests: every adopted row is one a full Chroma read already covered.
+    adoptedAfter.digest !== verifiedDigest &&
+    chromaEnabled
   ) {
-    const chromaSync = new ChromaSync('memindex');
-    try {
-      await chromaSync.updateMergedIntoProject(adoptedChromaTargets, parentProject);
-      result.chromaUpdates = adoptedChromaTargets.length;
-    } catch (err) {
-      if (err instanceof Error) {
-        logger.error(
-          'SYSTEM',
-          'Worktree adoption Chroma patch failed (SQL already committed)',
-          { parentProject, sqliteIdCount: adoptedChromaTargets.length },
-          err
-        );
-      } else {
-        logger.error(
-          'SYSTEM',
-          'Worktree adoption Chroma patch failed (SQL already committed)',
-          { parentProject, sqliteIdCount: adoptedChromaTargets.length, error: String(err) }
-        );
+    // The rows adopted before this run are the verified set: only this run's
+    // rows are new to Chroma. Otherwise some adopted row was never covered (a
+    // failed or interrupted patch, a `--branch` run, another process, a remap
+    // from sync), so read them all.
+    const readsEveryAdoptedRow = verifiedDigest !== adoptedBefore;
+    const chromaTargets: MergedIntoProjectTarget[] = readsEveryAdoptedRow
+      ? [
+          ...adoptedAfter.observations.map(sqliteId => ({ docType: 'observation' as const, sqliteId })),
+          ...adoptedAfter.summaries.map(sqliteId => ({ docType: 'session_summary' as const, sqliteId })),
+        ]
+      : adoptedChromaTargets;
+    let patched = true;
+    if (chromaTargets.length > 0) {
+      const chromaSync = new ChromaSync('memindex');
+      try {
+        await chromaSync.updateMergedIntoProject(chromaTargets, parentProject);
+        result.chromaUpdates = chromaTargets.length;
+      } catch (err) {
+        patched = false;
+        if (err instanceof Error) {
+          logger.error(
+            'SYSTEM',
+            'Worktree adoption Chroma patch failed (SQL already committed)',
+            { parentProject, sqliteIdCount: chromaTargets.length },
+            err
+          );
+        } else {
+          logger.error(
+            'SYSTEM',
+            'Worktree adoption Chroma patch failed (SQL already committed)',
+            { parentProject, sqliteIdCount: chromaTargets.length, error: String(err) }
+          );
+        }
+        result.chromaFailed = chromaTargets.length;
       }
-      result.chromaFailed = adoptedChromaTargets.length;
+    }
+    // A run that adopts rows records nothing: backfill may still be writing
+    // their documents, so the next start reads once and records then.
+    const adoptedNothing = adoptedAfter.digest === adoptedBefore;
+    if (patched && readsEveryAdoptedRow && adoptedNothing
+      && liveChromaScope === chromaManager?.getTargetScope?.()) {
+      ChromaSyncState.markMergedPatchVerified(parentProject, adoptedAfter.digest);
     }
   }
 

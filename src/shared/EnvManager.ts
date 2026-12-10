@@ -81,7 +81,14 @@ function parseEnvFile(content: string): Record<string, string> {
   return parseEnv(stripUtf8Bom(content)) as Record<string, string>;
 }
 
-function serializeEnvFile(env: Record<string, string>): string {
+function quoteEnvValue(key: string, value: string): string {
+  for (const candidate of [value, `'${value}'`, `"${value}"`]) {
+    if (parseEnv(`VALUE=${candidate}\n`).VALUE === value) return candidate;
+  }
+  throw new Error(`Cannot preserve the value of ${key} in the env file`);
+}
+
+export function serializeEnvFile(env: Record<string, string>): string {
   const lines: string[] = [
     '# memindex credentials',
     '# This file stores keys and gateway settings for the memindex memory agent',
@@ -91,8 +98,7 @@ function serializeEnvFile(env: Record<string, string>): string {
 
   for (const [key, value] of Object.entries(env)) {
     if (value) {
-      const needsQuotes = /[\s#=]/.test(value);
-      lines.push(`${key}=${needsQuotes ? `"${value}"` : value}`);
+      lines.push(`${key}=${quoteEnvValue(key, value)}`);
     }
   }
 

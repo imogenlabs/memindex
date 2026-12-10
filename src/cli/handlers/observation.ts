@@ -1,3 +1,4 @@
+import { isShellCommandSkipped } from '../../shared/shell-command-skip.js';
 import type { EventHandler, NormalizedHookInput, HookResult } from '../types.js';
 import { spoolHookEvent } from '../spool-hook-event.js';
 import { logger } from '../../utils/logger.js';
@@ -74,6 +75,9 @@ export const observationHandler: EventHandler = {
     if (runtime.runtime === 'server') {
       if (isToolSkipped(toolName, loadFromFileOnce().MEMINDEX_SKIP_TOOLS, input.nativeToolName)) {
         logger.debug('HOOK', 'Server runtime: tool excluded by MEMINDEX_SKIP_TOOLS', { toolName });
+        return { continue: true, suppressOutput: true, exitCode: HOOK_EXIT_CODES.SUCCESS };
+      }
+      if (isShellCommandSkipped(toolName, toolInput, loadFromFileOnce())) {
         return { continue: true, suppressOutput: true, exitCode: HOOK_EXIT_CODES.SUCCESS };
       }
       const event: ServerRecordEventRequest = {

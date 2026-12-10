@@ -36,7 +36,7 @@ export class ChromaSearchStrategy {
     };
   }
 
-  async search(options: StrategySearchOptions): Promise<StrategySearchResult> {
+  async search(options: StrategySearchOptions, deadlineMs?: number): Promise<StrategySearchResult> {
     const {
       query,
       searchType = 'all',
@@ -71,7 +71,7 @@ export class ChromaSearchStrategy {
       obsType, concepts, files, orderBy, limit, offset, project,
       projects: readKeys.length > 0 ? readKeys : undefined,
       platformSource, dateRange, ignoreDefaultRecencyWindow
-    });
+    }, deadlineMs);
   }
 
   private async executeChromaSearch(
@@ -92,7 +92,8 @@ export class ChromaSearchStrategy {
       platformSource?: string;
       dateRange?: DateRange;
       ignoreDefaultRecencyWindow: boolean;
-    }
+    },
+    deadlineMs?: number
   ): Promise<StrategySearchResult> {
     const offset = Number(options.offset);
     const limit = Number(options.limit);
@@ -108,7 +109,7 @@ export class ChromaSearchStrategy {
     const acceptsDate = this.recencyFilter(options.dateRange, options.ignoreDefaultRecencyWindow);
     let results: SearchResults = { observations: [], sessions: [], prompts: [] };
     let budgetReached = false;
-    const deadline = Date.now() + CHROMA_SEARCH_BUDGET_MS;
+    const deadline = Math.min(deadlineMs ?? Infinity, Date.now() + CHROMA_SEARCH_BUDGET_MS);
     const sqlOptions = {
       orderBy: options.orderBy,
       project: options.project,

@@ -1,3 +1,4 @@
+import { endpointRejectsTemperature, isTemperatureRejection, rememberEndpointRejectsTemperature } from './reasoning-budget.js';
 import { iterateByteStream, readSseEvents } from '../../shared/sse-reader.js';
 import { fetchStreamWithIdleTimeout } from '../../shared/worker-utils.js';
 import { isMaxCompletionTokensCompatibilityError } from '../../shared/openrouter-token-compatibility.js';
@@ -221,6 +222,12 @@ async function readBodyText(chunks: AsyncIterable<Uint8Array>, maxBytes: number)
 
 export async function sendChatCompletion(request: ChatCompletionRequest): Promise<ChatCompletionExchange> {
   let sentBody = endpointRefusesReasoningFields(request.url, request.body) ? withoutReasoningFields(request.body) : request.body;
+  const model = typeof request.body.model === 'string' ? request.body.model : '';
+  const omitTemperature = (): void => {
+    const { temperature: _ignoredTemperature, ...remaining } = sentBody;
+    sentBody = remaining;
+  };
+  if (endpointRejectsTemperature(request.url, model)) omitTemperature();
   const bodiesFor = (base: Record<string, unknown>): Array<Record<string, unknown>> => {
     const { max_tokens: _ignoredCap, ...bodyWithoutCap } = base;
     return [
@@ -250,6 +257,14 @@ export async function sendChatCompletion(request: ChatCompletionRequest): Promis
     if (streamThisSend && isStreamingFieldRefusal(opened.status, bodyText)) {
       rememberEndpointRefusesStreaming(request, opened.status, bodyText);
       streamThisSend = false;
+      bodyIndex--;
+      continue;
+    }
+
+    if ((opened.status === 400 || opened.status === 422) && 'temperature' in sentBody && isTemperatureRejection(bodyText)) {
+      rememberEndpointRejectsTemperature(request.url, model);
+      omitTemperature();
+      bodies = bodiesFor(sentBody);
       bodyIndex--;
       continue;
     }

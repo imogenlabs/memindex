@@ -1,3 +1,4 @@
+import { isShellCommandSkipped } from '../../../shared/shell-command-skip.js';
 import { isPrivatePrompt } from '../../../shared/advisor-transcript.js';
 
 import { logger } from '../../../utils/logger.js';
@@ -44,36 +45,6 @@ const HERMES_FILTER_TOOL_NAMES = new Map([
   ['terminal', 'Bash'], ['read_file', 'Read'], ['write_file', 'Write'], ['patch', 'Edit'],
 ]);
 
-const bashPatternCache = new Map<string, RegExp | null>();
-
-function getBashSkipPattern(pattern: string): RegExp | null {
-  const cached = bashPatternCache.get(pattern);
-  if (cached !== undefined) return cached;
-
-  let compiled: RegExp | null = null;
-  try {
-    compiled = new RegExp(pattern);
-  } catch (error) {
-    logger.warn('INGEST', 'Invalid MEMINDEX_SKIP_BASH_PATTERNS regex — ignoring', {
-      pattern,
-      error: error instanceof Error ? error.message : String(error),
-    });
-  }
-  bashPatternCache.set(pattern, compiled);
-  return compiled;
-}
-
-function shellCommandOf(toolName: string, toolInput: unknown): string {
-  if (!toolInput || typeof toolInput !== 'object') return '';
-  const input = toolInput as { command?: unknown; cmd?: unknown; CommandLine?: unknown };
-  const command =
-    toolName === 'exec_command' ? input.cmd
-    : toolName === 'run_command' ? input.CommandLine
-    : toolName === 'Bash' || toolName === 'PowerShell' ? input.command
-    : undefined;
-  return typeof command === 'string' ? command : '';
-}
-
 export function isToolUseExcludedNow(
   row: { tool_name: string; tool_input: string | null; cwd: string | null; agent_id: string | null; agent_type: string | null },
   settings: SettingsDefaults,
@@ -89,9 +60,7 @@ export function isToolUseExcludedNow(
   } catch {
     return false;
   }
-  const command = shellCommandOf(row.tool_name, toolInput);
-  const pattern = command ? getBashSkipPattern(skipBashPatterns) : null;
-  return pattern !== null && pattern.test(command);
+  return isShellCommandSkipped(row.tool_name, toolInput, settings);
 }
 
 export function setIngestContext(next: IngestContext): void {
@@ -194,13 +163,8 @@ export async function ingestObservation(payload: ObservationPayload, handoff: In
     return { ok: true, status: 'skipped', reason: 'tool_excluded' };
   }
 
-  const skipBashPatterns = settings.MEMINDEX_SKIP_BASH_PATTERNS.trim();
-  const command = skipBashPatterns ? shellCommandOf(filterToolName, payload.toolInput) : '';
-  if (command) {
-    const pattern = getBashSkipPattern(skipBashPatterns);
-    if (pattern && pattern.test(command)) {
-      return { ok: true, status: 'skipped', reason: 'bash_pattern_excluded' };
-    }
+  if (isShellCommandSkipped(filterToolName, payload.toolInput, settings)) {
+    return { ok: true, status: 'skipped', reason: 'bash_pattern_excluded' };
   }
 
   const agentSkip = shouldSkipAgentObservation(payload.agentId, payload.agentType, settings);

@@ -42,7 +42,7 @@ import {
   resolveConversationMaxChars,
   windowAwareConversationMaxChars,
 } from '../../shared/observer-recycle.js';
-import { resolveContextWindowTokens, observationFieldMaxChars } from './context-window.js';
+import { resolveContextWindowTokens, observationFieldMaxChars, resolveObserverMaxOutputTokens } from './context-window.js';
 import { recycleObserverConversation, loadSessionStartContext, openObserverGeneration, observesBarePrompts } from './session/recycle-conversation.js';
 import { MAX_CONSECUTIVE_SDK_STREAM_EXITS, ObserverResponsePacer, RESPONSE_STALL_MS } from './session/response-pacer.js';
 import { recordObserverFailure } from '../../shared/observer-health.js';
@@ -212,6 +212,9 @@ export function computeFullContextTokens(
     (usage.cache_read_input_tokens || 0)
   );
 }
+
+/** Model name the Claude Code CLI puts on assistant messages it writes itself, such as an API error notice. */
+const SYNTHETIC_ASSISTANT_MODEL = '<synthetic>';
 
 export class ClaudeProvider {
   private dbManager: DatabaseManager;
@@ -750,7 +753,7 @@ export class ClaudeProvider {
             contentSessionId: context.contentSessionId,
             project: context.project,
             model: modelId,
-            env: isolatedEnv,
+            env: { ...isolatedEnv, DISABLE_PROMPT_CACHING: '1' },
             pathToClaudeCodeExecutable: claudePath,
             abortController: controller,
             omitThinking: context.omitThinking,
@@ -764,6 +767,7 @@ export class ClaudeProvider {
       let completed = false;
       for await (const message of result) {
         if (message.type === 'assistant') {
+          if ((message as any).message.model === SYNTHETIC_ASSISTANT_MODEL) continue;
           const content = (message as any).message.content;
           out += Array.isArray(content)
             ? content.filter((c: any) => c.type === 'text').map((c: any) => c.text).join('\n')
@@ -784,6 +788,10 @@ export class ClaudeProvider {
     } finally {
       for (const source of signals) source.removeEventListener('abort', abort);
     }
+  }
+
+  private fieldCompressionMaxOutputTokens(): number {
+    return resolveObserverMaxOutputTokens();
   }
 
   private async compressField(
@@ -898,6 +906,7 @@ export class ClaudeProvider {
               fieldMaxChars,
               resolveFieldOptimizeTimeoutMs,
               session.observerContextWindowTokens,
+              () => this.fieldCompressionMaxOutputTokens(),
             )
           : { toolInput: message.tool_input, toolOutput: message.tool_response };
 

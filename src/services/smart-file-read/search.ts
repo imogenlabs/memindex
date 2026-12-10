@@ -121,6 +121,7 @@ export async function searchCodebase(
   const maxResults = options.maxResults || 20;
   const queryLower = query.toLowerCase();
   const queryParts = queryLower.split(/[\s_\-./]+/).filter(p => p.length > 0);
+  const cppQueryParts = queryParts.flatMap(part => part.split("::")).filter(Boolean);
 
   const filesToParse: Array<{ absolutePath: string; relativePath: string; content: string }> = [];
 
@@ -153,6 +154,7 @@ export async function searchCodebase(
     const pathMatch = matchScore(relPath.toLowerCase(), queryParts);
     let fileHasMatch = pathMatch > 0;
     const fileSymbolMatches: SymbolMatch[] = [];
+    const symbolQueryParts = parsed.language === "cpp" ? cppQueryParts : queryParts;
 
     const checkSymbols = (symbols: typeof parsed.symbols, parent?: string) => {
       for (const sym of symbols) {
@@ -175,7 +177,7 @@ export async function searchCodebase(
         const ownNameScore = rubyQualifiedQuery
           ? (sym.kind === 'method' ? qualifiedRubyScore
             : matchScore(qualifiedName.toLowerCase(), [queryLower]))
-          : matchScore(sym.name.toLowerCase(), queryParts);
+          : matchScore(sym.name.toLowerCase(), symbolQueryParts);
         const nameScore = parsed.language === "go" && sym.kind === "method"
           ? scoreGoMethodName(qualifiedName.toLowerCase(), queryLower, queryParts)
           : ownNameScore || (qualifiedName.toLowerCase() === queryLower ? 10 : 0);
@@ -225,8 +227,14 @@ export async function searchCodebase(
     }
   }
 
-  const qualifiedRank = (symbol: SymbolMatch): number => matchScore(symbol.symbolName.toLowerCase(), queryParts);
-  matchingSymbols.sort((a, b) => (symbolScores.get(b)! - symbolScores.get(a)!) || (qualifiedRank(b) - qualifiedRank(a)));
+  const qualifiedRank = (symbol: SymbolMatch): number => matchScore(symbol.symbolName.toLowerCase(),
+    parsedFiles.get(symbol.filePath)?.language === "cpp" ? cppQueryParts : queryParts);
+  const completeCppMatch = (symbol: SymbolMatch): number => Number(
+    queryLower.includes('::') && parsedFiles.get(symbol.filePath)?.language === 'cpp'
+    && symbol.symbolName.toLowerCase().replace(/::/g, '.') === queryLower.replace(/^::/, '').replace(/::/g, '.')
+  );
+  matchingSymbols.sort((a, b) => completeCppMatch(b) - completeCppMatch(a)
+    || (symbolScores.get(b)! - symbolScores.get(a)!) || (qualifiedRank(b) - qualifiedRank(a)));
 
   const trimmedSymbols = matchingSymbols.slice(0, maxResults);
   const relevantFiles = new Set(trimmedSymbols.map(s => s.filePath));
