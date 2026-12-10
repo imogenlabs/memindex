@@ -71,6 +71,7 @@ ${styleText('bold', 'Runtime Commands')} (requires Bun, delegates to installed p
   ${styleText('cyan', 'npx memindex memory ingest [--source <dir> | --all] [--dry-run] [--require-cwd]')}   Import Claude Code auto-memory notes as observations
   ${styleText('cyan', 'npx memindex transcript import [--since <time>] [--until <time>] [--project-dir <folder>] [--dry-run]')}   Replay Claude Code transcripts into memory (skips what is already stored)
   ${styleText('cyan', 'npx memindex antigravity-cli install|status|uninstall')}   Manage Antigravity CLI hooks + MCP config
+  ${styleText('cyan', 'npx memindex gemini install|status|uninstall')}   Manage Gemini CLI capture hooks
   ${styleText('cyan', 'npx memindex kimi install|status|uninstall')}   Manage Kimi Code CLI hooks + MCP config
   ${styleText('cyan', 'npx memindex grok install|status|uninstall')}   Manage Grok Build hooks + MCP config
   ${styleText('cyan', 'npx memindex muse install|status|uninstall')}   Manage Muse Code hooks + MCP config
@@ -286,6 +287,12 @@ async function main(): Promise<void> {
       if (typeof exitCode === 'number') {
         process.exit(exitCode);
       }
+      break;
+    }
+
+    case 'gemini': {
+      const { handleGeminiCommand } = await import('../services/integrations/GeminiHooksInstaller.js');
+      process.exitCode = await handleGeminiCommand(args[1]?.toLowerCase());
       break;
     }
 

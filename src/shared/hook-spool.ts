@@ -1,5 +1,5 @@
 import { readdir, readFile, rename, unlink } from 'fs/promises';
-import { createHash } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 import { existsSync, readdirSync, readFileSync, renameSync, unlinkSync } from 'fs';
 import { dirname, join, resolve } from 'path';
 import { WINDOWS_RENAME_RETRY_CODES } from './atomic-json.js';
@@ -235,7 +235,12 @@ export class HookSpool {
   ): string {
     return writePrivateSpoolJson(entry => {
       const normalizedPayload = entry.payload;
-      let entryPath = join(this.directory, `${kind}-${hookSpoolKeyFor(kind, normalizedPayload)}.json`);
+      // Gemini supplies no call ID. Each live delivery is distinct, even if its
+      // arguments/result match an earlier call; retain identity only in the spool filename.
+      const liveGeminiEvent = normalizedPayload.platformSource === 'gemini'
+        && kind === 'observation' && !('toolUseId' in normalizedPayload && normalizedPayload.toolUseId);
+      const deliverySuffix = liveGeminiEvent ? `-${randomUUID()}` : '';
+      let entryPath = join(this.directory, `${kind}-${hookSpoolKeyFor(kind, normalizedPayload)}${deliverySuffix}.json`);
       const toolUseId = (normalizedPayload as { toolUseId?: unknown }).toolUseId;
       if (typeof toolUseId === 'string' && FILENAME_SAFE_TOOL_USE_ID.test(toolUseId)) {
         const legacyPath = join(this.directory, `${kind}-${toolUseId}.json`);
