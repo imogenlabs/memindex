@@ -124,7 +124,8 @@ describe('compressed snapshot storage', () => {
 
 describe('snapshot disk space', () => {
   it('skips below one snapshot plus 1 GB, logs the reason, and records it for doctor', () => {
-    const service = new SnapshotService({ dataDir });
+    // Isolate the full-copy budget from compression of retained older copies.
+    const service = new SnapshotService({ dataDir, keep: 1 });
     const first = service.takeSnapshot();
     const before = readFileSync(first.path);
     const available = statSync(join(dataDir, 'memindex.db')).size + 1_000_000_000 - 1;

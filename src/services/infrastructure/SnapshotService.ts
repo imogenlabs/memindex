@@ -221,10 +221,15 @@ export class SnapshotService {
     if (!Number.isFinite(availableBytes) || space.bavail < 0 || space.bsize <= 0) {
       throw new Error('Could not check free disk space before taking a snapshot.');
     }
-    const requiredBytes = snapshotBytes + SNAPSHOT_SPACE_RESERVE;
+    // Rotation keeps the new full copy and one gzip staging file at once.
+    // Include a small expansion allowance for incompressible gzip input.
+    const compressionBytes = Math.max(0, ...this.list().slice(0, this.keep - 1)
+      .filter(old => !old.path.endsWith('.gz')).map(old => lstatSync(old.path).size));
+    const stagingBytes = compressionBytes ? compressionBytes + Math.ceil(compressionBytes / 1000) + 64 : 0;
+    const requiredBytes = snapshotBytes + stagingBytes + SNAPSHOT_SPACE_RESERVE;
     const skipStatus = join(this.dataDir, 'snapshot-skip.json');
     if (availableBytes < requiredBytes) {
-      const reason = `Snapshot skipped: not enough free disk space (${availableBytes} bytes free; need ${requiredBytes} bytes for one snapshot plus 1 GB). Free some space; the next scheduled snapshot will try again.`;
+      const reason = `Snapshot skipped: not enough free disk space (${availableBytes} bytes free; need ${requiredBytes} bytes for the snapshot, compression and 1 GB of free space). Free some space; the next scheduled snapshot will try again.`;
       logger.warn('DB', reason);
       writeJsonFileAtomic(skipStatus, { skippedAt: new Date().toISOString(), reason, availableBytes, requiredBytes }, { mode: 0o600 });
       throw new SnapshotSkippedError(reason);
