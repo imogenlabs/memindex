@@ -60,4 +60,10 @@ describe('smart unfold takes only comment `#` lines above a symbol', () => {
     expect(unfoldSymbol(jsMarker, 'marker.js', 'target'))
       .toBe('// 📍 marker.js L3-6\n/**\n * Docs.\n */\nfunction target() { return 2; }');
   }, 120000);
+
+  test('nested block comments in Rust keep the outer doc comment intact', () => {
+    const rs = '/**\n * Outer docs.\n * /* Inner note. */\n * More docs.\n */\nfn target() {}\n';
+    expect(unfoldSymbol(rs, 'target.rs', 'target'))
+      .toBe('// 📍 target.rs L1-6\n/**\n * Outer docs.\n * /* Inner note. */\n * More docs.\n */\nfn target() {}');
+  }, 120000);
 });
