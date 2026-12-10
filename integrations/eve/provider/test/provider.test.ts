@@ -432,6 +432,28 @@ test("read-only recall needs no writable session and missing projects stay isola
   assert.equal(sessionRequests.length, 1, "remember must still require write authorization");
 });
 
+test("explicit memory tools filter private regions and quoted credentials too", async () => {
+  const provider = memindex({ apiKey: "k", baseUrl });
+  const tools = await toolsOf(provider);
+  const text = 'public <private>hidden <private>inner</private> confidential</private> password="demo;toolSecret"';
+  await tools.search.execute({ query: text }, callContext);
+  await tools.remember.execute({ text, title: text }, callContext);
+  assert.doesNotMatch(JSON.stringify(calls), /hidden|inner|confidential|demo|toolSecret/);
+  assert.match(JSON.stringify(calls), /public/);
+  const before = calls.length;
+  await tools.search.execute({ query: "<private>nothing public</private>" }, callContext);
+  assert.equal(calls.length, before, "no empty private-only search");
+  await assert.rejects(tools.remember.execute({ text: "<private>nothing public</private>" }, callContext), /no text remains/i);
+  assert.equal(calls.length, before, "no private-only note is sent");
+});
+
+test("escaped private tags with multiline attributes are removed before sending", async () => {
+  const provider = memindex({ apiKey: "k", baseUrl });
+  const text = 'public &lt;private\n data-owner="fixture"&gt;confidential&lt;/private&gt; kept';
+  await provider.recall["turn.started"](turnContext(text));
+  assert.equal(callNamed("context").arguments.query, "public kept");
+});
+
 test("recall searches only the scope's own project by default and wraps results as escaped data", async () => {
   const provider = memindex({ apiKey: "secret-key", baseUrl });
   const result = await provider.recall["turn.started"](turnContext("what tea do I like?"));

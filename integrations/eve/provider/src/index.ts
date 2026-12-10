@@ -1025,6 +1025,8 @@ export function memindex(options: MemIndexOptions): MemoryProvider {
           limit: z.number().int().min(1).max(SEARCH_LIMIT_MAX).optional(),
         }),
         async execute({ query, limit }, call) {
+          query = redactSecrets(stripPrivacyRegions(query)).trim();
+          if (!query) return { results: "No searchable text remains after privacy filtering." };
           const config = await resolveScope.read(scope, context.session.id, call.abortSignal);
           if (!config) return { results: NO_SCOPED_MEMORY };
           const text = await callTool(
@@ -1082,6 +1084,9 @@ export function memindex(options: MemIndexOptions): MemoryProvider {
           title: z.string().min(1).max(SAVE_TITLE_MAX_CHARACTERS).optional(),
         }),
         async execute({ text, title }, call) {
+          text = redactSecrets(stripPrivacyRegions(text)).trim();
+          title = title === undefined ? undefined : redactSecrets(stripPrivacyRegions(title)).trim();
+          if (!text) throw new Error("memindex: no text remains after privacy filtering.");
           const config = await resolveScope.write(scope, context.session.id, call.abortSignal);
           const saved = await callTool(
             config,

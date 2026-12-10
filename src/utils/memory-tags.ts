@@ -21,7 +21,7 @@ export function stripBalancedMemoryTags(input: string, options: { escaped?: bool
   total: number;
 } {
   // Decode only privacy-tag delimiters; preserve ordinary escaped text outside them.
-  if (options.escaped) input = input.replace(/&lt;(\/?private\b.*?)&gt;/gi, (_, tag: string) => `<${tag}>`);
+  if (options.escaped) input = input.replace(/&lt;(\/?private\b.*?)&gt;/gis, (_, tag: string) => `<${tag}>`);
   const counts: Record<TagName, number> = Object.fromEntries(
     TAG_NAMES.map(name => [name, 0])
   ) as Record<TagName, number>;
@@ -100,4 +100,3 @@ export function stripBalancedMemoryTags(input: string, options: { escaped?: bool
   out += input.slice(cursor);
   return { text: out, counts, total };
 }
-
