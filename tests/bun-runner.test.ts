@@ -331,6 +331,7 @@ describe('bun-runner.js spawn: no cmd.exe for .exe targets (#3196)', () => {
         encoding: 'utf-8',
         windowsHide: true,
       });
+      if (res.status !== 0) console.error('DIAG bun-runner', JSON.stringify({ status: res.status, stderr: res.stderr, stdout: res.stdout, error: String(res.error ?? '') }));
       expect(res.status).toBe(0);
       expect(res.stderr).not.toContain('moduleSuffixes');
       const reported = JSON.parse(res.stdout.trim().split('\n').pop() as string);
