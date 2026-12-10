@@ -2,6 +2,298 @@
 
 ## [Unreleased]
 
+## [1.8.3] — Upstream fixes and improvements
+
+### Added
+
+- Devin CLI and Devin Desktop can now keep prompts and tool activity in MemIndex, bring project history into new sessions, and search earlier work. Install with `npx memindex install --ide devin`.
+
+- eve agents can recall and record memory through MemIndex hosting, with separate memory for each caller and no automatic retry of failed recording requests.
+
+- MemIndex can now remember your Gemini CLI prompts and tool calls, summarize sessions, and bring saved project context into new sessions. Use `npx memindex gemini install` to connect it, with status and uninstall commands that preserve your other Gemini settings.
+
+- Added `npx memindex projects move --plan <plan.json> [--apply]` to preview or apply a session move plan, updating local memory, cloud sync, and search metadata while saving a reversible receipt.
+
+### Changed
+
+- Hook stdin readers now skip intermediate JSON parse attempts on chunks that cannot finish a JSON object or array, avoiding quadratic overhead on large tool results.
+
+- Memory snapshots now keep three copies by default, compress older copies, and keep the newest ready for fast restore. Your chosen keep count stays the same. When there is too little free disk space, snapshots are skipped and doctor explains why.
+
+- Memory tag stripping now scans closing delimiters lazily instead of allocating a per-character lookup table.
+
+### Fixed
+
+- Adopting worktrees now opens the selected search backend first, avoiding unnecessary Python startup when using built-in search.
+
+- Worker startup avoids repeatedly checking memories whose project adoption is already verified.
+
+- Avoid repeating memory verification after search first connects during worktree adoption.
+
+- `AGENTS.md` context updates now use the shared atomic writer with exclusive random temp files instead of a predictable `.tmp` sibling path.
+
+- `AGENTS.md` context updates now sanitize astral emoji code points with `toBmpSafe`, matching every other context-file writer.
+
+- Upgrading the Antigravity CLI integration now removes the old empty memory placeholder from `~/.agents/rules/memindex-context.md`, stops with an error instead of waiting forever if a stale skill-link lock cannot be cleared, and restores any MemIndex skill link that went missing during an interrupted update.
+
+  Antigravity CLI status now reports skills it cannot verify and continues showing the remaining skills and MCP registrations.
+
+- Antigravity CLI hook installation on Windows now resolves 8.3 short paths through PowerShell and an environment variable instead of `cmd.exe`, so paths containing `%VAR%` sequences are not expanded.
+
+- The Windows hook runner now caches the resolved Bun path under `~/.memindex/run/bun-path` so subsequent hooks avoid running `where.exe` on every invocation.
+
+- The hook runner now strips a leading UTF-8 BOM when reading Claude Code's `settings.json`, matching the worker's plugin-disabled check on Windows.
+
+- File-based search lookups now honor `isFolder=false` passed as a query string instead of treating the non-empty string as truthy.
+
+- Oversized observation field condensation on the Claude observer now respects the configured observer output-token cap.
+
+- Standalone Claude observer prompts now ignore synthetic CLI error notices so they are not treated as model output.
+
+- The Cowork hook now strips a leading UTF-8 BOM before parsing `config.json` so Windows-edited configuration files load normally.
+
+- The Cowork hook now strips a leading UTF-8 BOM before parsing `~/.memindex/settings.json` so Windows-edited settings files still load pairing credentials.
+
+- The Cowork hook now resolves `~/.memindex/settings.json` using the same home-directory fallback as the spool instead of reading a relative `.memindex/settings.json` when `HOME` is unset.
+
+- Code search and reading retain the full names of C++ conversion operators.
+
+- C++ code search recognizes names qualified with namespaces and classes.
+
+- Exact-title deduplication now distinguishes comparison operators (`<`, `>`, `==`, `!=`, `!==`) so opposite conditions are not merged.
+
+- Devin installation, updates, status and removal now accept commented configuration files and preserve comments on your other settings.
+
+- The Devin session check now uses the supported search tools for local and hosted memory.
+
+- Devin now respects tool exclusions written with Devin’s native tool names.
+
+- Devin capture and worker startup keep working after updates replace an older cached installation.
+
+- Devin recognizes Bun on Windows regardless of executable-name capitalization, preventing duplicate hooks and allowing clean removal.
+
+- Credential `.env` serialization now chooses a quote style not contained in the value so secrets containing double quotes round-trip cleanly.
+
+- Importing `memindex/eve` works without installing its optional peers. Creating a provider loads them and explains which package to install if one is missing.
+
+- The memory feed shows project-relative file paths on Windows.
+
+- Folder context refreshes now request explicit chronological order (`orderBy=date_desc`) so they stay on SQLite without hitting Chroma.
+
+- Folder exclusion and skeleton denylist settings now work when saved as JSON arrays in `settings.json` as well as JSON-encoded strings.
+
+- Gemini CLI hook setup, status and removal now accept commented settings and preserve comments on your other settings.
+
+- Gemini hooks now share a request deadline below the host timeout, leaving time to save hosted captures for retry when a server is slow.
+
+- Gemini install and uninstall help now show usage without changing your settings.
+
+- The Gemini verification guide now shows how to use one test memory folder and worker port for the worker, Gemini and verification commands.
+
+- Gemini CLI now respects tool exclusions written with Gemini’s native tool names.
+
+- The Gemini setup guide now explains when prompts need the local worker and how hosted capture retries during outages.
+
+- Gemini CLI capture keeps working after updates replace an older cached installation.
+
+- Haiku memory processing honors disabled thinking without changing gateway settings.
+
+- Removing or replacing MemIndex hooks now preserves comments on neighboring user hooks and settings, including when a managed entry appears first.
+
+- Compatibility retries against older hosting servers now share the original request timeout, leaving hooks time to save captures for retry.
+
+- Long-running memory workers release idle transcript state while retaining unfinished tool calls.
+
+- Imported memories remain eligible for search indexing when an initial write fails.
+
+- The installer now writes the trimmed marketplace manifest and `package.json` atomically so an interrupted install never leaves half-written JSON files behind.
+
+- The installer now recognizes `${HOME}/.local/bin`, `~/.local/bin`, and trailing-slash `PATH` entries so it does not append duplicate `PATH` exports to shell rc files.
+
+- The installer now waits for the worker's full shutdown window (25.5 seconds on macOS/Linux, 35.5 seconds on Windows) instead of aborting after 10 seconds during an update.
+
+- Hook installers on macOS and Linux now resolve the real Bun runtime behind a PATH-only version-manager shim (such as mise, asdf, or proto) instead of falling back to a bare `bun` command.
+
+- Invalid worker ports now produce a clear setup error instead of silently disabling memory capture or connecting to a different port.
+
+- Older memories retain their correct dates in context, prompts, and knowledge collections.
+
+- Keep using valid Linux logins until they expire when the observer cannot refresh them itself.
+
+- The Linux memory worker can outlive the terminal session that started it.
+
+- Find Claude logins across macOS Keychain accounts, retry missing items in the login keychain, and keep expired-login warnings when no usable login is found.
+
+- Maintenance commands stop on mistyped options before changing memory.
+
+- Saving a note with a checkout path now uses its project name and honors project exclusions.
+
+- Importing memory from a project subfolder or linked checkout finds the main project’s notes.
+
+- Mode prompt templates no longer put bold field labels inside title, subtitle, and narrative placeholders so observers stop echoing `**title**:` into stored observations.
+
+- Reading a code symbol preserves its declaration and stops before neighboring code.
+
+- Let Claude Code refresh a login that is about to expire when the note writer uses the same login profile. Keep passing the current login when notes use a separate profile, so saving notes continues until it expires.
+
+- Observer audit logs now truncate tool inputs by UTF-8 byte budget on a whole code-point boundary instead of UTF-16 code units.
+
+- Memory processing reports cached input tokens separately from new input.
+
+- Remembered any displaced OpenClaw `plugins.slots.memory` owner during installation and restored it on uninstall instead of leaving the memory slot empty.
+
+- The OpenClaw installer now leaves an existing destination folder untouched if it cannot read that folder's contents.
+
+- Classify OpenRouter HTTP 200 error envelopes using their numeric `error.code` (such as 429 or 5xx) while keeping billed output-parse failures non-retryable.
+
+- The Pi extension no longer replays a failed turn summary when later lifecycle events fire.
+
+- Honor project exclusions when checkout paths end with a trailing slash.
+
+- Project exclusion patterns ending in a trailing slash now match the corresponding project directory.
+
+- Single-character `?` project exclusion globs now match full Unicode code points (including astral emoji) instead of single UTF-16 code units.
+
+- The safety copy made before project remapping includes all committed memories.
+
+- Prompt recall leaves time for recent project-scoped keyword results when semantic search is slow.
+
+- Memory processing retries compatible model endpoints that refuse a custom temperature.
+
+- Handle unsupported temperature errors in quoted provider responses without disabling valid temperatures after a range error or stalling on large error messages.
+
+- Normal observer replies mentioning a session limit or credits in prose no longer trigger a false quota cooldown.
+
+- Memory recall shows when each note was originally created, including older records.
+
+- Compile custom redaction patterns once and warn only once per invalid or unnamed pattern instead of repeating warnings on every captured field.
+
+- Keep private turns out of memory when restored public prompts share the same turn number.
+
+- Internal Observer and KnowledgeAgent Claude sessions now set a fixed title so the CLI skips an extra title-generation request per session.
+
+- `/api/search/by-file` now honors `orderBy=date_asc` when sorting results and grouping day headings.
+
+- Date-ordered search results now only group adjacent rows under the same file heading so revisited files stay in chronological order.
+
+- Rebuilding search skips duplicate insert attempts and avoids reprocessing unchanged memory text.
+
+- Filtering searches by `obs_type` now scopes results to observations instead of also returning unrelated session summaries and prompts.
+
+- `/api/search/observations` now resolves merged project read keys on the SQLite fallback path so observations from merged source projects are included.
+
+- Search results stay newest first when keyword matches fill a partial page.
+
+- Session summary search now strips the observation-only `concepts` filter instead of failing with a SQL column error.
+
+- Selected memories sort by their actual creation dates, including older records.
+
+- Allow memory recall requests that supply their query in the URL without a request body.
+
+- `ServerJobQueue.remove()` now reports whether BullMQ actually removed the job or kept it locked by an active worker.
+
+- Rejected invalid `since` dates on `/v1/jobs` with a `400 INVALID_DATE` error instead of silently dropping the filter.
+
+- Enforced `MEMINDEX_MONTHLY_REQUEST_CAP` even when `MEMINDEX_USAGE_METERING=1` is not separately enabled, by recording request usage rows whenever a monthly request cap is active.
+
+- Strip NUL bytes from agent event payloads and metadata before tag stripping and Postgres `jsonb` storage, reject colliding keys and out-of-range epochs, and return HTTP 400 `InvalidData` for Postgres class-22 data exceptions instead of 500.
+
+- Delay rate-limited server observation generation jobs by the provider's `Retry-After` wait (capped at 60 seconds) before redelivery instead of burning attempts inside the rate-limit window.
+
+- Rate-limited observation generation jobs now persist their capped provider retry deadline in Postgres `next_attempt_at`, and HTTP 400 responses for SQLSTATE class-22 data exceptions no longer return raw exception text.
+
+- Shell command exclusions also apply when memory is captured directly by the server.
+
+- SessionStart timelines now list observations from the same turn oldest first instead of newest first.
+
+- Session summaries appear oldest first when they share a timeline time.
+
+- Attribute a turn's discovery tokens to its first stored observation and zero to subsequent observations in the same turn so token totals are not multiplied across rows.
+
+- Memory reporting and sync skills now find the configured worker on Windows and in custom data directories.
+
+- Smart file unfold now locates the actual opening `/*` of preceding block comments so bare globs like `src/*.c` stay inside the comment and code-bearing openers starting with `*` stay out.
+
+- Keep C/C++ preprocessor directives, shebangs, and JavaScript private fields out of `smart_unfold` output while still unfolding real `#` comments and block comments.
+
+- Fixed smart unfold block-comment scanning to track nested `/* ... */` delimiters in languages that support nested block comments (Rust, Swift, Kotlin, Scala).
+
+- Fixed smart unfold block-comment scanning so `/*` inside an earlier string literal cannot overwrite the actual comment opener and pull unrelated code into the unfolded symbol.
+
+- Snapshots now reserve space for temporary compression files before starting, so rotating older copies cannot consume the remaining free disk space.
+
+- Hand-edited backup settings cannot trigger full memory copies more than once an hour.
+
+- Code reading retains operator and special method names in Ruby, Swift, and Scala.
+
+- Reading previously stored SQLite agent events no longer fails when a legacy row has an `occurred_at_epoch` above the JavaScript Date ceiling, while new writes still reject out-of-range timestamps.
+
+- Restarting the worker preserves accepted summaries from imported chats with repeated prompt numbers, using the same privacy boundary as the original capture.
+
+- Memories stay queued if cloud history changes while an upload is in flight.
+
+- Telemetry opt-out changes now take effect immediately on the next check instead of waiting for a 30-second cache to expire.
+
+- The timeline-report skill now resolves the active MemIndex database from `MEMINDEX_DATA_DIR` or `~/.memindex/settings.json` and opens it with `sqlite3 -readonly` instead of hardcoding `~/.memindex/memindex.db`.
+
+- Backward JSONL transcript parsing now skips non-object JSON lines (`null`, primitives, and arrays) instead of crashing callers expecting an object entry.
+
+- Release old transcript replies from memory when their files retire, and bound replies retained for later summaries.
+
+- Retiring many transcript files no longer repeatedly scans every other file, keeping memory capture responsive during cleanup.
+
+- Transcript summaries retain the final reply when one file retires while another file begins processing the same session.
+
+- Bounded transcript tail reads now complete across short reads and avoid trailing null bytes if the file shrinks.
+
+- Transcript resumption and start-time detection now strip a leading UTF-8 BOM before parsing the first JSONL record.
+
+- Transcript directory watches now match Windows path separators and inspect changed paths directly instead of rescanning every session directory on each write.
+
+- Smart file read now checks whether the tree-sitter binary actually exists on Windows instead of assuming any path is executable.
+
+- Validate worker ports before stopping a working installation. Refresh existing OpenCode plugins without changing tool registration during legacy updates, and match complete shell PATH entries.
+
+- Running `npx memindex update` on an install without saved IDE selections now also refreshes an already-installed OpenCode plugin copy.
+
+- Download runtime checksums and archives from one release, preserve proxy settings, keep failed upgrades from replacing existing binaries, and restore shell access to installed runtimes. Keep Chroma discovery overrides separate from uv installation destinations.
+
+- The memory viewer shows the correct dates for older records.
+
+- The weekly-digests skill now stages fetched timelines to a temporary file so a failed or empty fetch does not overwrite a previously saved timeline.
+
+- Windsurf context files now convert non-BMP characters safely and truncate on whole code point boundaries so emoji are never split into replacement characters.
+
+- Windsurf hook installation now refuses malformed `hooks.json` files instead of silently dropping registered hooks.
+
+- Uninstalling Windsurf hooks now preserves other top-level settings in `hooks.json` and leaves unreadable files untouched.
+
+- Keep local hook events queued when the worker port is invalid, allow offline snapshot access, use the active data directory for skill authentication, and apply exclusions to normalized project paths. Refresh cached Bun discovery when its environment changes.
+
+- Memories from merged worktrees stay searchable when switching data folders or search databases.
+
+- Code search retains function names through parentheses and TypeScript expression wrappers.
+
+### Security
+
+- Memory sync refuses insecure remote addresses and redirects while keeping unsent memories queued locally.
+
+- cross-spawn is updated to 7.1.2, closing three Windows advisories: two command-injection issues and one argument-injection issue.
+
+- Record token usage for the hosted server's monthly token cap even when general usage metering is turned off.
+
+- Keep private prompts and their replies out of saved tool activity and summaries, including when prompt delivery is retried.
+
+- Live memory sync requires an encrypted connection to remote servers.
+
+- Accept custom redaction patterns saved directly as a JSON array in settings.json in addition to a JSON string.
+
+- The browser opener now accepts only valid web links.
+
+- Bound SQLite API-key prefix lookups to at most 8 candidates per request, matching Postgres to limit per-request password hashing work.
+
+- Automatic Bun and uv setup now verifies downloaded files against vendor checksums before opening or installing them.
+
 ## [1.8.2] — Antigravity commands and safer installs
 
 ### Added

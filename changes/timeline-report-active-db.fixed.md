@@ -1,1 +1,0 @@
-The timeline-report skill now resolves the active MemIndex database from `MEMINDEX_DATA_DIR` or `~/.memindex/settings.json` and opens it with `sqlite3 -readonly` instead of hardcoding `~/.memindex/memindex.db`.
