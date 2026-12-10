@@ -298,11 +298,12 @@ function forgetDescriptor(fd: number, entry: { target: unknown } | undefined): v
 function refuseHomeWrite(name: string, target: unknown): void {
   const raw = pathOf(typeof target === 'number' ? descriptorPaths.get(target)?.target : target);
   if (raw === undefined) return;
-  const path = resolve(raw);
+  // Judge where the write really lands. The path as written can differ only by a symlink
+  // (macOS reaches its temp folder through /var -> /private/var), and the homes and roots
+  // below include their resolved forms, so a symlink escape is still caught here.
   const physical = canonicalTarget(isAbsolute(raw) ? raw : process.cwd() + sep + raw);
-  if (![path, physical].some(candidate =>
-    protectedHomes.some(home => candidate === home || isInside(candidate, home)) &&
-    !homeWriteRoots.some(root => candidate === root || isInside(candidate, root)))) return;
+  if (!protectedHomes.some(home => physical === home || isInside(physical, home)) ||
+    homeWriteRoots.some(root => physical === root || isInside(physical, root))) return;
   const message = `A test tried to write to the real home: ${name}(${raw}). Use a temporary HOME.`;
   blockedWrites.push(new Error(message).stack ?? message);
   throw new Error(message);

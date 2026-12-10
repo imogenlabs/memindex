@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { removeTree } from '../../src/shared/safe-remove.js';
@@ -67,4 +67,35 @@ test('a finished close never forgets a newer open that reused its descriptor num
   try {
     expect(run.stdout, run.stderr).toContain('GUARD-OK');
   } finally { removeTree(run.root, tmpdir()); }
+});
+
+test('a checkout inside HOME is writable when HOME is reached through a symlink (macOS /var)', () => {
+  const real = mkdtempSync(join(tmpdir(), 'home-guard-link-'));
+  const link = `${real}-alias`;
+  symlinkSync(real, link);
+  try {
+    const home = join(link, 'account');
+    const checkout = join(home, 'work', 'checkout');
+    for (const dir of [join(checkout, 'tests'), join(checkout, 'src/shared'), join(home, '.claude')]) mkdirSync(dir, { recursive: true });
+    writeFileSync(join(checkout, 'tests', 'preload.ts'), readFileSync(join(import.meta.dir, '../preload.ts')));
+    writeFileSync(join(checkout, 'src/shared/claude-fallback-readiness-override.ts'),
+      readFileSync(join(import.meta.dir, '../../src/shared/claude-fallback-readiness-override.ts')));
+    const env = { ...process.env, HOME: home, USERPROFILE: home, TMPDIR: join(link, 'tmp'), BUN_RUNTIME_TRANSPILER_CACHE_PATH: '0' };
+    for (const name of ['MEMINDEX_TEST_FORBIDDEN_HOME', 'MEMINDEX_TEST_FORBIDDEN_DATA_DIR', 'MEMINDEX_DATA_DIR', 'AGENT_MEM_DATA_DIR', 'RUNNER_TEMP', 'RUNNER_TOOL_CACHE', 'TMP', 'TEMP']) delete env[name];
+    mkdirSync(join(link, 'tmp'));
+    const child = Bun.spawnSync([process.execPath, '-e', `
+      import assert from 'node:assert/strict';
+      import fs from 'node:fs';
+      import { join } from 'node:path';
+      await import(${JSON.stringify(join(checkout, 'tests', 'preload.ts'))});
+      fs.mkdirSync(join(${JSON.stringify(checkout)}, '.agents', 'deep'), { recursive: true });
+      fs.writeFileSync(join(${JSON.stringify(checkout)}, '.agents', 'fixture'), 'allowed');
+      assert.throws(() => fs.writeFileSync(join(${JSON.stringify(home)}, '.claude', 'settings'), 'changed'), /test tried to write.*real home/);
+      console.log('GUARD-OK');
+    `], { cwd: checkout, env, stdout: 'pipe', stderr: 'pipe', timeout: 10_000 });
+    expect(child.stdout.toString(), child.stderr.toString()).toContain('GUARD-OK');
+  } finally {
+    removeTree(real, tmpdir());
+    rmSync(link, { force: true });
+  }
 });
