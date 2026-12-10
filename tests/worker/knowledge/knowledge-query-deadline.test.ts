@@ -6,7 +6,8 @@ import { removeTree } from '../../../src/shared/safe-remove.js';
 
 // Isolate SDK mocks and the corpus store from other suites and host credentials.
 const fixture = String.raw`
-  import { mock } from 'bun:test';
+  import { jest, mock } from 'bun:test';
+  import { setImmediate as nextTurn } from 'node:timers/promises';
   let scenario = '';
   let calls = [];
   const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -54,6 +55,9 @@ const fixture = String.raw`
   const { CorpusStore } = await import('./src/services/worker/knowledge/CorpusStore.ts');
   const store = new CorpusStore();
   const agent = new KnowledgeAgent(store, {}, { absoluteCapMs: 150 });
+  // Advance the deadline clock only after asynchronous setup has had a turn.
+  // Runner scheduling must not consume the retry's remaining SDK allowance.
+  jest.useFakeTimers({ now: 1_700_000_000_000 });
   const outcomes = [];
   for (scenario of ['query', 'prime', 'chatty', 'silent-success', 'reprime-prime', 'reprime-retry', 'caller-abort', 'lookup', 'oauth', 'setup-abort']) {
     calls = [];
@@ -69,15 +73,23 @@ const fixture = String.raw`
       ? agent.prime(corpus, { abortController: controller })
       : agent.query(corpus, 'Question?', { abortController: controller });
     let guard;
-    const outcome = await Promise.race([
+    const pending = Promise.race([
       call.then(result => ({ state: 'success', result }), error => ({ state: 'error', code: error.code,
         status: error.statusCode, callerReason: error === reason })),
       new Promise(resolve => { guard = setTimeout(() => resolve({ state: 'hung' }), 450); }),
     ]);
+    let settled = false;
+    void pending.then(() => { settled = true; });
+    while (!settled) {
+      await nextTurn();
+      jest.advanceTimersByTime(1);
+    }
+    const outcome = await pending;
     clearTimeout(guard);
     outcomes.push({ scenario, ...outcome, elapsed: Date.now() - started, calls: calls.slice(),
       callerAborted: controller.signal.aborted, memorySession: corpus.session_id, diskSession: store.read(corpus.name).session_id });
   }
+  jest.useRealTimers();
   console.log(JSON.stringify(outcomes));
   process.exit(0);
 `;
@@ -116,6 +128,9 @@ describe('knowledge call deadlines', () => {
       expect(outcome.diskSession).toBe(expectedSession);
       if (scenario === 'lookup' || scenario === 'oauth') expect(outcome.calls).toHaveLength(0);
       else expect(outcome.calls.at(-1).aborted).toBe(true);
+      if (scenario === 'reprime-retry') {
+        expect(outcome.calls.map((call: any) => call.resume)).toEqual(['old-session', null, 'primed-session']);
+      }
       if (scenario.startsWith('reprime')) expect(outcome.elapsed).toBeLessThan(220);
     });
   }
