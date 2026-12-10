@@ -46,6 +46,7 @@ import { writeLinesToResponse } from '../../../shared/stream-lines.js';
 import { laneForSourceType, type ServerGenerationJobKind } from '../../jobs/types.js';
 import type { ObservationGenerationJobSourceType } from '../../../storage/postgres/generation-jobs.js';
 import { normalizePlatformSource, normalizePlatformSourceOrNull } from '../../../shared/platform-source.js';
+import { resolveDateBound } from '../../../shared/date-bounds.js';
 import { branchOfMetadata, normalizeBranch } from '../../../shared/branch-name.js';
 import { hostedProjectName } from '../../../shared/hosted-project-name.js';
 import { CONTEXT_BRANCH_BONUS, SEARCH_BRANCH_BONUS, rankByBranch } from '../../../shared/branch-rank.js';
@@ -2029,11 +2030,7 @@ export function parseGenericJobListingQuery(req: Request): {
   const limit = clampInt(req.query.limit, JOB_LIST_DEFAULT_LIMIT, 1, JOB_LIST_MAX_LIMIT);
   const offset = parseJobListOffset(req.query.offset);
   const sinceRaw = typeof req.query.since === 'string' ? req.query.since.trim() : '';
-  let since: Date | null = null;
-  if (sinceRaw) {
-    const parsed = new Date(sinceRaw);
-    if (!Number.isNaN(parsed.getTime())) since = parsed;
-  }
+  const since = sinceRaw ? new Date(resolveDateBound(sinceRaw, 'start')) : null;
   return { status, sourceType, limit, offset, since };
 }
 
