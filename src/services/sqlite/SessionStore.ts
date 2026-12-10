@@ -202,6 +202,16 @@ function importedRowProjects(row: { project: string; merged_into_project?: strin
     ? [row.project, row.merged_into_project] : [row.project];
 }
 
+/**
+ * One observer turn's discovery tokens across the rows it inserted. Readers sum
+ * discovery_tokens per observation, so giving each row the whole turn counts the
+ * turn once per row. The first row carries the turn and the others carry 0.
+ */
+export function splitTurnDiscoveryTokens(turnTokens: number, rowCount: number): number[] {
+  if (rowCount <= 0) return [];
+  return Array.from({ length: rowCount }, (_, index) => (index === 0 ? turnTokens : 0));
+}
+
 export class SessionStore {
   public db: Database;
   private readonly syncOpsEnabled: boolean;
@@ -295,6 +305,39 @@ export class SessionStore {
     this.db.transaction(() => this.ensureCommittedToolUsesTable()).immediate();
     this.migrateToolUsePlatformIdentity();
     this.ensureObservationFileIndex();
+    this.ensurePrivatePromptTurnsTable();
+  }
+
+  /**
+   * v73: the numbering anchor for a fully-private turn. A turn whose whole
+   * prompt is private saves no `user_prompts` row so every reader of that
+   * table never sees it, while tool uses during the private turn resolve to
+   * this anchor and are suppressed. The anchor holds no text: only the fact
+   * that turn N of this session happened at this time and resolves to ''.
+   */
+  private ensurePrivatePromptTurnsTable(): void {
+    this.db.transaction(() => {
+      this.db.run(`CREATE TABLE IF NOT EXISTS private_prompt_turns (
+        session_db_id INTEGER NOT NULL,
+        prompt_number INTEGER NOT NULL,
+        created_at_epoch INTEGER NOT NULL,
+        native_prompt_id TEXT,
+        PRIMARY KEY (session_db_id, prompt_number)
+      )`);
+      const columns = this.db.query('PRAGMA table_info(private_prompt_turns)').all() as TableColumnInfo[];
+      if (!columns.some(column => column.name === 'native_prompt_id')) {
+        this.db.run('ALTER TABLE private_prompt_turns ADD COLUMN native_prompt_id TEXT');
+      }
+      this.db.run(`CREATE UNIQUE INDEX IF NOT EXISTS idx_private_prompt_turns_native_identity
+        ON private_prompt_turns(session_db_id, native_prompt_id) WHERE native_prompt_id IS NOT NULL`);
+      this.db.run(`CREATE TRIGGER IF NOT EXISTS forget_private_prompt_turns AFTER DELETE ON sdk_sessions
+        BEGIN
+          DELETE FROM private_prompt_turns WHERE session_db_id = OLD.id;
+        END`);
+      this.db.prepare('INSERT OR IGNORE INTO schema_versions (version, applied_at) VALUES (?, ?)')
+        .run(73, new Date().toISOString());
+      if (readSchemaWriterStamp(this.db) < 73) this.db.run('PRAGMA user_version = 73');
+    }).immediate();
   }
 
   /**
@@ -2833,14 +2876,16 @@ export class SessionStore {
     contentSessionId: string,
     promptText: string,
     windowMs: number,
-    sessionDbId?: number
+    sessionDbId?: number,
+    occurredAtEpochMs?: number,
   ): LatestPromptResult | undefined {
     return findRecentDuplicateUserPromptRecord(
       this.db,
       contentSessionId,
       normalizeStoredPromptText(promptText),
       windowMs,
-      this.resolvePromptSessionDbId(contentSessionId, sessionDbId) ?? undefined
+      this.resolvePromptSessionDbId(contentSessionId, sessionDbId) ?? undefined,
+      occurredAtEpochMs,
     );
   }
 
@@ -3196,21 +3241,86 @@ export class SessionStore {
     contentSessionId: string,
     sessionDbId?: number,
     createdAtOrBeforeEpochMs?: number,
+    options: { includePrivateTurns?: boolean } = {},
   ): number {
     const resolvedSessionDbId = this.resolvePromptSessionDbId(contentSessionId, sessionDbId);
     const sessionClause = resolvedSessionDbId !== null ? 'session_db_id = ?' : 'content_session_id = ?';
     const sessionParam = resolvedSessionDbId !== null ? resolvedSessionDbId : contentSessionId;
     if (createdAtOrBeforeEpochMs !== undefined) {
+      // Event order selects the active boundary; prompt numbers only allocate identities.
       const result = this.db.prepare(`
-        SELECT COALESCE(MAX(prompt_number), 0) as count FROM user_prompts WHERE ${sessionClause} AND created_at_epoch <= ?
-      `).get(sessionParam, createdAtOrBeforeEpochMs) as { count: number };
-      return result.count;
+        SELECT prompt_number FROM (
+          SELECT prompt_number, created_at_epoch FROM user_prompts WHERE ${sessionClause}
+          UNION ALL
+          SELECT prompt_number, created_at_epoch FROM private_prompt_turns
+          WHERE session_db_id = ? AND ?
+        ) WHERE created_at_epoch <= ?
+        ORDER BY created_at_epoch DESC, prompt_number DESC LIMIT 1
+      `).get(sessionParam, resolvedSessionDbId, options.includePrivateTurns !== false ? 1 : 0,
+        createdAtOrBeforeEpochMs) as { prompt_number: number } | null;
+      return result?.prompt_number ?? 0;
     }
-
     const result = this.db.prepare(`
       SELECT COALESCE(MAX(prompt_number), 0) as count FROM user_prompts WHERE ${sessionClause}
     `).get(sessionParam) as { count: number };
-    return result.count;
+    let count = result.count;
+    if (resolvedSessionDbId !== null && options.includePrivateTurns !== false) {
+      const anchored = this.db.prepare('SELECT COALESCE(MAX(prompt_number), 0) as count FROM private_prompt_turns WHERE session_db_id = ?')
+        .get(resolvedSessionDbId);
+      count = Math.max(count, (anchored as { count: number }).count);
+    }
+    return count;
+  }
+
+  /**
+   * Anchor a fully-private turn (v73). Computes the turn's number inside an
+   * immediate transaction. Native identity takes precedence over event time
+   * so retries reuse their anchor and distinct native turns never collapse.
+   */
+  savePrivatePromptTurn(contentSessionId: string, sessionDbId: number, occurredAtEpochMs: number | null | undefined, nativePromptId?: string): number {
+    return this.db.transaction(() => {
+      const at = occurredAtEpochMs !== null && occurredAtEpochMs !== undefined
+        && Number.isSafeInteger(occurredAtEpochMs) && occurredAtEpochMs > 0
+        ? occurredAtEpochMs
+        : Date.now();
+      const reused = (nativePromptId
+        ? this.db.prepare('SELECT prompt_number FROM private_prompt_turns WHERE session_db_id = ? AND native_prompt_id = ?')
+          .get(sessionDbId, nativePromptId)
+        : this.db.prepare('SELECT prompt_number FROM private_prompt_turns WHERE session_db_id = ? AND created_at_epoch = ? AND native_prompt_id IS NULL')
+          .get(sessionDbId, at)) as { prompt_number: number } | undefined;
+      if (reused) return reused.prompt_number;
+      const promptNumber = this.getPromptNumberFromUserPrompts(contentSessionId, sessionDbId) + 1;
+      this.db.prepare('INSERT INTO private_prompt_turns(session_db_id, prompt_number, created_at_epoch, native_prompt_id) VALUES (?, ?, ?, ?)')
+        .run(sessionDbId, promptNumber, at, nativePromptId ?? null);
+      const row = this.db.prepare('SELECT COALESCE(MAX(prompt_number), 0) as n FROM private_prompt_turns WHERE session_db_id = ?')
+        .get(sessionDbId) as { n: number };
+      return row.n;
+    }).immediate();
+  }
+
+  /**
+   * Whether a private-turn anchor (v73) sits after prompt `promptNumber` in
+   * this session.
+   */
+  hasPrivatePromptTurnAfter(sessionDbId: number, promptNumber: number): boolean {
+    return this.db.prepare('SELECT 1 FROM private_prompt_turns WHERE session_db_id = ? AND prompt_number > ? LIMIT 1')
+      .get(sessionDbId, promptNumber) !== null;
+  }
+
+  /**
+   * The newest turn boundary this session has recorded: the larger of the
+   * newest `user_prompts` row's time and the newest private-turn anchor's
+   * time, or null when the session has neither.
+   */
+  latestPromptTurnBoundaryAt(sessionDbId: number): number | null {
+    const row = this.db.prepare(`
+      SELECT MAX(at) AS at FROM (
+        SELECT MAX(created_at_epoch) AS at FROM user_prompts WHERE session_db_id = ?
+        UNION ALL
+        SELECT MAX(created_at_epoch) AS at FROM private_prompt_turns WHERE session_db_id = ?
+      )
+    `).get(sessionDbId, sessionDbId) as { at: number | null };
+    return row?.at ?? null;
   }
 
   getLatestPromptTextFromUserPrompts(contentSessionId: string, sessionDbId?: number): string | null {
@@ -3360,9 +3470,12 @@ export class SessionStore {
     return mutation;
   }
 
-  saveUserPrompt(contentSessionId: string, promptNumber: number, promptText: string, sessionDbId?: number, nativePromptId?: string, nativePromptHash?: string): number {
-    const now = new Date();
-    const nowEpoch = now.getTime();
+  saveUserPrompt(contentSessionId: string, promptNumber: number, promptText: string, sessionDbId?: number, nativePromptId?: string, nativePromptHash?: string, occurredAtEpochMs?: number): number {
+    // Same clock as private-turn anchors, so turn boundaries compare like with like.
+    const nowEpoch = occurredAtEpochMs !== undefined && Number.isSafeInteger(occurredAtEpochMs)
+      && occurredAtEpochMs > 0 && occurredAtEpochMs <= 8_640_000_000_000_000
+      ? occurredAtEpochMs : Date.now();
+    const now = new Date(nowEpoch);
     const storedPromptText = normalizeStoredPromptText(promptText);
     const resolvedSessionDbId = this.resolvePromptSessionDbId(contentSessionId, sessionDbId);
 
@@ -3376,7 +3489,7 @@ export class SessionStore {
     return result.lastInsertRowid as number;
   }
 
-  saveNativeUserPrompt(contentSessionId: string, sessionDbId: number, nativePromptId: string, promptText: string, identityPromptText = promptText): {
+  saveNativeUserPrompt(contentSessionId: string, sessionDbId: number, nativePromptId: string, promptText: string, identityPromptText = promptText, occurredAtEpochMs?: number): {
     id: number; promptNumber: number; duplicate: boolean;
   } {
     if (!nativePromptId || nativePromptId.length > 256 || /[\s\x00-\x1f\x7f]/.test(nativePromptId)) {
@@ -3394,7 +3507,7 @@ export class SessionStore {
       }
       const promptNumber = this.getPromptNumberFromUserPrompts(contentSessionId, sessionDbId) + 1;
       this.reopenCompletedSession(sessionDbId);
-      const id = this.saveUserPrompt(contentSessionId, promptNumber, text, sessionDbId, nativePromptId, promptHash);
+      const id = this.saveUserPrompt(contentSessionId, promptNumber, text, sessionDbId, nativePromptId, promptHash, occurredAtEpochMs);
       return { id, promptNumber, duplicate: false };
     }).immediate();
   }
@@ -3408,7 +3521,10 @@ export class SessionStore {
         WHERE session_db_id = ? AND prompt_number = ?
         LIMIT 1
       `).get(resolvedSessionDbId, promptNumber) as { prompt_text: string } | undefined;
-      return result?.prompt_text ?? null;
+      if (result) return result.prompt_text;
+      const anchored = this.db.prepare('SELECT 1 FROM private_prompt_turns WHERE session_db_id = ? AND prompt_number = ?')
+        .get(resolvedSessionDbId, promptNumber);
+      return anchored ? '' : null;
     }
 
     const stmt = this.db.prepare(`
@@ -3419,7 +3535,8 @@ export class SessionStore {
     `);
 
     const result = stmt.get(contentSessionId, promptNumber) as { prompt_text: string } | undefined;
-    return result?.prompt_text ?? null;
+    if (result) return result.prompt_text;
+    return null;
   }
 
   private dedupConfig(): DedupRuntimeConfig & { enabled: boolean; minProjectDocs: number } {
@@ -3765,6 +3882,12 @@ export class SessionStore {
         mergedIntoExisting.push(false);
       }
 
+      if (insertedObservationIds.length > 1) {
+        const shareStmt = this.cachedStatement('UPDATE observations SET discovery_tokens = ? WHERE id = ?');
+        const shares = splitTurnDiscoveryTokens(discoveryTokens, insertedObservationIds.length);
+        insertedObservationIds.forEach((id, index) => shareStmt.run(shares[index], id));
+      }
+
       let summaryId: number | null = null;
       if (summary) {
         const rolledUp = rollupObservationFileLists(observations);
@@ -3814,8 +3937,12 @@ export class SessionStore {
       const observationStmt = this.cachedStatement(`UPDATE observations SET discovery_tokens = ?,
         synced_at = CASE WHEN discovery_tokens IS NOT ? THEN NULL ELSE synced_at END
         WHERE id = ? AND discovery_tokens IS NOT ? RETURNING project, merged_into_project`);
-      for (const id of observationIds) {
-        const changed = observationStmt.all(discoveryTokens, discoveryTokens, id, discoveryTokens) as Array<{ project: string; merged_into_project: string | null }>;
+      const existsStmt = this.cachedStatement('SELECT 1 FROM observations WHERE id = ?');
+      const turnRows = [...new Set(observationIds)].filter(id => existsStmt.get(id) != null);
+      const shares = splitTurnDiscoveryTokens(discoveryTokens, turnRows.length);
+      for (const [index, id] of turnRows.entries()) {
+        const share = shares[index];
+        const changed = observationStmt.all(share, share, id, share) as Array<{ project: string; merged_into_project: string | null }>;
         for (const row of changed) for (const project of importedRowProjects(row)) projects.add(project);
       }
       if (summaryId !== null) {

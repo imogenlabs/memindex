@@ -10,9 +10,10 @@ export function findRecentDuplicateUserPrompt(
   contentSessionId: string,
   promptText: string,
   windowMs: number,
-  sessionDbId?: number
+  sessionDbId?: number,
+  occurredAtEpochMs = Date.now(),
 ): LatestPromptResult | undefined {
-  const cutoffEpoch = Date.now() - windowMs;
+  const cutoffEpoch = occurredAtEpochMs - windowMs;
   const whereClause = sessionDbId !== undefined ? 'up.session_db_id = ?' : 'up.content_session_id = ?';
   const sessionParam = sessionDbId ?? contentSessionId;
   const stmt = db.prepare(`
