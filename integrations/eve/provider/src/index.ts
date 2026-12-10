@@ -10,6 +10,7 @@
  * project routing path used by the other MemIndex integrations.
  */
 
+import { redactJsonStrings, redactSensitive } from "../../../../src/utils/redaction-core.ts";
 import { stripBalancedMemoryTags } from "../../../../src/utils/memory-tags.ts";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
@@ -470,11 +471,13 @@ function redactUriCredentials(text: string): string {
 }
 
 function redactSecrets(text: string): string {
-  let out = text;
+  // Shared built-ins also cover credential families newer than the hosted client copy.
+  let out = text.replace(/<redacted type='[^']*'\/>/g, REDACTED);
   for (const pattern of SECRET_PATTERNS) out = out.replace(pattern, REDACTED);
   out = redactUriCredentials(out);
   out = out.replace(COOKIE_RE, `$1$2${REDACTED}`);
-  return out.replace(KEYVALUE_RE, `$1${REDACTED}`);
+  out = out.replace(KEYVALUE_RE, `$1${REDACTED}`);
+  return redactSensitive(out, { enabled: true }).redacted.replace(/<redacted type='[^']*'\/>/g, REDACTED);
 }
 
 // ---------- privacy tags ----------
@@ -485,16 +488,17 @@ function stripPrivacyRegions(text: string): string {
   return stripBalancedMemoryTags(text, { escaped: true, failClosed: true }).text.replace(STRIP_TAGS_RE, '');
 }
 
-/**
- * Cowork's clean() without its truncation: a non-string value is serialized to
- * JSON first, so every nested string is scanned, privacy-tagged regions are
- * removed, and the redacted text is what is sent. Runs before the size checks,
- * so a cut can never split a secret or a private region and leave part of it
- * readable.
- */
+/** Filter decoded string leaves before JSON escaping can hide quote boundaries. */
 function redactedField(value: unknown): unknown {
   if (value == null) return value;
-  return redactSecrets(stripPrivacyRegions(typeof value === "string" ? value : JSON.stringify(value)));
+  if (typeof value === "string") return redactSecrets(stripPrivacyRegions(value));
+  const redacted = redactJsonStrings(value, { enabled: true });
+  return JSON.stringify(redacted, (key, node) => {
+    if (typeof node !== "string") return node;
+    const clean = redactSecrets(stripPrivacyRegions(node));
+    // Pair structured credential/header names with their decoded values too.
+    return redactSecrets(`${key}=${clean}`).slice(key.length + 1);
+  });
 }
 
 // Cowork's never-send list (ALWAYS_SKIP in integrations/cowork/scripts/memindex-hook.mjs): the

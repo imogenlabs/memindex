@@ -258,6 +258,20 @@ test("escaped and mixed nested privacy blocks never leave any turn field (486759
   }
 });
 
+test("quoted assignments in nested tool strings are redacted before JSON encoding (4867533875)", async () => {
+  const provider = memindex({ apiKey: "k", baseUrl });
+  const password = "exampleQuotedPassword";
+  await capture(provider, completedContext("run fixture", [{
+    id: "quoted", name: "bash",
+    input: { commands: [`password="${password}"`, `api_key='${password}'`] },
+    output: { type: "json", value: { result: { command: `password="${password}"` } } },
+  }]));
+  assert.ok(!JSON.stringify(sentEnvelopes()).includes(password));
+  const event = sentEnvelopes().find(event => event.event === "observation")!;
+  assert.equal(JSON.parse(event.payload.tool_input).commands.length, 2);
+  assert.match(event.payload.tool_response, /result/);
+});
+
 test("refuses to start without an API key", () => {
   assert.throws(() => memindex({ apiKey: undefined }), /MEMINDEX_API_KEY/);
   assert.throws(() => memindex({ apiKey: "  " }), /MEMINDEX_API_KEY/);
