@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it, spyOn } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -13,6 +13,15 @@ const tokenPayload = (accessToken: string, expiresAt: number) => JSON.stringify(
 });
 
 describe('expired alternate keychain and profile credentials precedence', () => {
+  let configOverride: string | undefined;
+  beforeEach(() => {
+    configOverride = process.env.MEMINDEX_CLAUDE_CONFIG_DIR;
+    delete process.env.MEMINDEX_CLAUDE_CONFIG_DIR;
+  });
+  afterEach(() => {
+    if (configOverride === undefined) delete process.env.MEMINDEX_CLAUDE_CONFIG_DIR;
+    else process.env.MEMINDEX_CLAUDE_CONFIG_DIR = configOverride;
+  });
   for (const file of ['usable', 'absent', 'expired', 'malformed'] as const) {
     it(`checks the ${file} profile file before returning an expired alternate login`, async () => {
       const dir = mkdtempSync(join(tmpdir(), 'oauth-expired-file-'));
