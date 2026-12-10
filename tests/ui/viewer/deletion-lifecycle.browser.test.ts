@@ -142,7 +142,7 @@ for(const scenario of ['item','recreated-visible','recreated-session','late-dele
         if(url.pathname==='/result'){finish(await request.json());return new Response('received')}
         return Response.json({});
       }});
-      child=Bun.spawn([chrome!,'--headless','--no-sandbox','--disable-gpu','--disable-background-networking',
+      child=Bun.spawn([chrome!,'--headless','--use-mock-keychain','--no-sandbox','--disable-gpu','--disable-background-networking',
         '--disable-background-timer-throttling','--disable-renderer-backgrounding',
         '--no-first-run',`--user-data-dir=${join(owned,'browser')}`,`${server.url.href}#worker-secret=${fixtureSecret}`],{stdout:'ignore',stderr:'ignore'});
       await Promise.race([ready,new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(Error('Viewer did not become ready')),30000)})]);
