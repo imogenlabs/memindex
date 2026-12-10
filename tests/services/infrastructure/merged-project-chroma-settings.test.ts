@@ -49,7 +49,7 @@ const targetProject = 'parent-repo';
 // Each case creates a real Git worktree and SQLite store; the re-enable case
 // also runs adoption/merge twice. Allow that setup on a busy runner while
 // keeping a bounded guard for an operation that never completes.
-const SETTINGS_CASE_TIMEOUT_MS = 10_000;
+const SETTINGS_CASE_TIMEOUT_MS = 30_000;
 let tempRoot: string | undefined;
 let savedChromaEnabled: string | undefined;
 

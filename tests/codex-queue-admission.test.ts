@@ -129,24 +129,24 @@ native('Codex pool admission deadlines and accounting (native local client)', ()
     expect(receipt.results.map((result: any) => result.status)).toEqual(['fulfilled', 'rejected']);
     expect(receipt.results.map((result: any) => result.spent)).toEqual([1, 0]);
     expect(receipt.starts.map((start: any) => start.prompt)).toEqual(['0']);
-  });
+  }, DRIVER_TIMEOUT_MS + 1000);
   it('still times out and accounts for a genuinely slow active request', () => {
     const receipt = run('active-deadline');
     expect(receipt.results[0]).toMatchObject({ status: 'rejected', code: 'deadline_exceeded', spent: 1 });
     expect(receipt.starts).toHaveLength(1);
     expect(receipt.exits[0].signal).toBe('SIGTERM');
-  });
+  }, DRIVER_TIMEOUT_MS + 1000);
   it('closes active and queued work without charging the unadmitted job', () => {
     const receipt = run('shutdown');
     expect(receipt.results.map((result: any) => result.status)).toEqual(['rejected', 'rejected']);
     expect(receipt.results[1].spent).toBe(0);
     expect(receipt.starts).toHaveLength(1);
-  });
+  }, DRIVER_TIMEOUT_MS + 1000);
   it('retains one refusal retry and charges only the completed send', () => {
     const receipt = run('retry');
     expect(receipt.results[0]).toMatchObject({ status: 'fulfilled', spent: 1 });
     expect(receipt.exits.map((exit: any) => exit.code)).toEqual([75, 0]);
-  });
+  }, DRIVER_TIMEOUT_MS + 1000);
   it('exercises the actual production provider method with the native local client', () => {
     const receipt = run('provider');
     expect(receipt.results.map((result: any) => result.status)).toEqual(Array(4).fill('fulfilled'));
