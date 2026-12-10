@@ -334,6 +334,12 @@ test("a fixed project the ingest endpoint would reject fails at startup while ca
   assert.doesNotThrow(() => memindex({ apiKey: "k", project: "my agent", capture: false }));
 });
 
+test("fixed project names must survive hosted routing unchanged (4867594289)", () => {
+  assert.throws(() => memindex({ apiKey: "k", project: "team/notes", capture: false }), /project.*routing/);
+  assert.throws(() => memindex({ apiKey: "k", project: "/notes", capture: false }), /project.*routing/);
+  assert.doesNotThrow(() => memindex({ apiKey: "k", project: "my agent", capture: false }));
+});
+
 test("recall searches only the scope's own project by default and wraps results as escaped data", async () => {
   const provider = memindex({ apiKey: "secret-key", baseUrl });
   const result = await provider.recall["turn.started"](turnContext("what tea do I like?"));

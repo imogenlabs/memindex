@@ -13,6 +13,7 @@
 import { redactCredentialAssignments, redactJsonStrings, redactSensitive } from "../../../../src/utils/redaction-core.ts";
 import { stripBalancedMemoryTags } from "../../../../src/utils/memory-tags.ts";
 import { isLoopbackHostname } from "../../../../src/shared/worker-url.ts";
+import { hostedProjectName } from "../../../../src/shared/hosted-project-name.ts";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import type {
@@ -126,6 +127,9 @@ function resolveOptions(options: MemIndexOptions): ResolvedOptions {
   const project = options.project?.trim();
   if (options.project !== undefined && !project) {
     throw new Error("memindex: project must be a non-empty string when set.");
+  }
+  if (project && hostedProjectName(project) !== project) {
+    throw new Error("memindex: project must be preserved unchanged by hosted routing; use a name without '/'.");
   }
   const capture = options.capture ?? true;
   if (capture && project && !INGEST_PROJECT_PATTERN.test(project)) {
