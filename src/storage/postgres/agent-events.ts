@@ -6,6 +6,7 @@ import {
   deterministicKey,
   newId,
   queryOne,
+  stripNul,
   toEpoch,
   toJsonObject
 } from './utils.js';
@@ -71,7 +72,10 @@ export class PostgresAgentEventsRepository {
     }
     const idempotencyKey = buildAgentEventIdempotencyKey(input);
     const platformSource = normalizePlatformSourceOrNull(input.platformSource);
-    const sanitized = sanitizePostgresContent({ payload: input.payload ?? {}, metadata: input.metadata ?? {} });
+    const sanitized = sanitizePostgresContent({
+      payload: stripNul(input.payload ?? {}),
+      metadata: stripNul(input.metadata ?? {}),
+    });
     const row = await queryOne<AgentEventRow>(
       this.client,
       `
