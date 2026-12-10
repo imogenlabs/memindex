@@ -81,7 +81,7 @@ An agent runs a hook as an operating-system command. The command form is:
 node scripts/bun-runner.js scripts/worker-service.cjs hook <platform> <event>
 ```
 
-The form `npx memindex hook <platform> <event>` is also accepted. The `<platform>` value selects an adapter. The adapter ids are `claude-code`, `codex`, `cursor`, `kimi`, `grok`, `muse`, `windsurf`, `antigravity-cli` and `raw`. An unknown platform uses `raw`. These aliases map to one id: `claude` to `claude-code`, `t3` and `t3-code` to `t3code`, `pi-mono` to `pi`, `deepseek-harness` to `dsh`.
+The form `npx memindex hook <platform> <event>` is also accepted. The `<platform>` value selects an adapter. The adapter ids are `claude-code`, `codex`, `cursor`, `kimi`, `grok`, `muse`, `gemini`, `windsurf`, `antigravity-cli` and `raw`. An unknown platform uses `raw`. These aliases map to one id: `claude` to `claude-code`, `t3` and `t3-code` to `t3code`, `pi-mono` to `pi`, `deepseek-harness` to `dsh`.
 
 ### 4.2 Pipeline
 
@@ -1765,3 +1765,9 @@ The folder `plugin/modes` holds 31 mode files: `code`, `code--chill` and 29 lang
 | 9 | `plugin/skills/*/SKILL.md` and their scripts |
 | 10 | `plugin/modes/*.json`, `src/services/domain/ModeManager.ts` |
 
+
+### Gemini CLI capture
+
+Use `npx memindex gemini install|status|uninstall` to manage the five named capture hooks in `$GEMINI_CLI_HOME/.gemini/settings.json` (default `~/.gemini/settings.json`). The hooks run the installed `hook-runner.cjs` with platform `gemini`: SessionStart → context, BeforeAgent → session-init, AfterTool → observation, AfterAgent → summarize, SessionEnd → session-end. Each has a thirty-second host timeout. Install is repeatable and preserves unrelated settings and hooks; uninstall removes only owned entries. General uninstall performs the same cleanup.
+
+The adapter maps native tool names, prompt text, final responses, and session identity into the shared pipeline. Failed tools carry an error marker; recursive MemIndex recall is filtered. Gemini provides no native tool-call identifier, so each live observation and summary gets its own spool filename without manufacturing a tool receipt ID. Existing spool replay keeps that filename stable. Prompts require the worker; other capture events spool locally. See [Gemini CLI setup](public/gemini-cli/setup.mdx).
