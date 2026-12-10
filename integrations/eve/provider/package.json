@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "bun test test/",
+    "test": "cd ../../.. && bun test integrations/eve/provider/test/",
     "build:types": "tsc src/index.ts --declaration --emitDeclarationOnly --outDir types --module NodeNext --moduleResolution NodeNext --target ES2023 --strict --skipLibCheck --types node",
     "check:types": "npm run build:types && git diff --exit-code -- types"
   },
