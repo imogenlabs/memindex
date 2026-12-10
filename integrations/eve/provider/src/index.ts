@@ -10,7 +10,7 @@
  * project routing path used by the other MemIndex integrations.
  */
 
-import { redactJsonStrings, redactSensitive } from "../../../../src/utils/redaction-core.ts";
+import { redactCredentialAssignments, redactJsonStrings, redactSensitive } from "../../../../src/utils/redaction-core.ts";
 import { stripBalancedMemoryTags } from "../../../../src/utils/memory-tags.ts";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
@@ -397,14 +397,9 @@ async function recalledMessage(
 // anything secret-shaped before the envelope exists. eve agents run bash in a
 // sandbox, so env dumps, tokens and connection strings land in tool results.
 //
-// Copied from the Cowork hosted client, integrations/cowork/scripts/memindex-hook.mjs ("secret
-// redaction": SECRET_PATTERNS, KEYVALUE_RE, COOKIE_RE, URI_RE and
-// redactSecrets), which also sends captured events to hosting and mirrors the
-// worker's src/utils/redaction.ts. Change both copies together. Not imported
-// from src/utils/redaction.ts: that module loads the local worker's logger,
-// settings file and data-directory paths, which an eve deployment does not
-// have, and its `.js` import specifiers do not resolve under the provider's
-// `node --experimental-strip-types` tests.
+// Reuse the worker's pure redaction engine and decoded-JSON traversal, with
+// the hosted client's broader vendor patterns retained for compatibility.
+// The shared engine has no settings or local-worker filesystem dependencies.
 const REDACTED = "[memindex-redacted]";
 function webhookHost(host: string): string {
   const caseInsensitive = host.replace(/\\.|[a-z]/g, (c) => (c.length === 1 ? `[${c}${c.toUpperCase()}]` : c));
@@ -453,8 +448,6 @@ const SECRET_PATTERNS: RegExp[] = [
   new RegExp(String.raw`(?<=${webhookHost(String.raw`hooks\.slack\.com`)}\/(?:services|workflows|triggers)\/T[A-Z0-9]+\/[A-Z0-9]+\/(?:[0-9]+\/)?)[A-Za-z0-9]{20,}(?!\w)`, "g"), // Slack incoming/workflow/trigger webhooks
   new RegExp(String.raw`(?<=${webhookHost(String.raw`(?:(?:ptb|canary)\.)?discord(?:app)?\.com`)}\/api\/(?:v\d+\/)?webhooks\/[0-9]{17,20}\/)[A-Za-z0-9_-]{60,}(?![\w-])`, "g"), // Discord incoming webhooks
 ];
-// `password: …` / `api_key=…` assignments: keep the key, redact the whole value.
-const KEYVALUE_RE = /((?:api[_-]?key|apikey|access[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|auth[_-]?token|token|credentials?|private[_-]?key)["']?[ \t]*[:=][ \t]*["']?)(?!\[memindex-redacted\])[^\n\r"'`,;&]+/gi;
 // Cookie/Set-Cookie and Authorization header values, whatever the scheme.
 const COOKIE_RE = /\b((?:set-)?cookie|(?:proxy-)?authorization)(["']?\s*[:=]\s*["']?)(?!\[memindex-redacted\])[^\n\r"']{4,}/gi;
 // scheme://user:password@host: keep scheme and host, redact the whole userinfo.
@@ -472,11 +465,11 @@ function redactUriCredentials(text: string): string {
 
 function redactSecrets(text: string): string {
   // Shared built-ins also cover credential families newer than the hosted client copy.
-  let out = text.replace(/<redacted type='[^']*'\/>/g, REDACTED);
+  let out = redactCredentialAssignments(text, REDACTED).replace(/<redacted type='[^']*'\/>/g, REDACTED);
   for (const pattern of SECRET_PATTERNS) out = out.replace(pattern, REDACTED);
   out = redactUriCredentials(out);
   out = out.replace(COOKIE_RE, `$1$2${REDACTED}`);
-  out = out.replace(KEYVALUE_RE, `$1${REDACTED}`);
+  out = redactCredentialAssignments(out, REDACTED);
   return redactSensitive(out, { enabled: true }).redacted.replace(/<redacted type='[^']*'\/>/g, REDACTED);
 }
 
@@ -497,7 +490,8 @@ function redactedField(value: unknown): unknown {
     if (typeof node !== "string") return node;
     const clean = redactSecrets(stripPrivacyRegions(node));
     // Pair structured credential/header names with their decoded values too.
-    return redactSecrets(`${key}=${clean}`).slice(key.length + 1);
+    const paired = JSON.parse(redactCredentialAssignments(`${key}=${JSON.stringify(clean)}`, REDACTED).slice(key.length + 1)) as string;
+    return redactSecrets(`${key}=${paired}`).slice(key.length + 1);
   });
 }
 

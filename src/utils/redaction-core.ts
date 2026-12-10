@@ -355,3 +355,46 @@ export function resetRedactionPatternCache(): void {
   customPatternCache.clear();
   warnedCustomPatterns.clear();
 }
+
+// Hosted clients also redact short assignments. Scan quoted values as a whole,
+// including JSON-escaped quote delimiters, before vendor patterns split them.
+const CREDENTIAL_ASSIGNMENT = /((?:api[_-]?key|apikey|access[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|auth[_-]?token|token|credentials?|private[_-]?key)(?:\\*["'])?[ \t]*[:=][ \t]*)/gi;
+export function redactCredentialAssignments(text: string, marker: string): string {
+  CREDENTIAL_ASSIGNMENT.lastIndex = 0;
+  let out = '';
+  let cursor = 0;
+  for (;;) {
+    const match = CREDENTIAL_ASSIGNMENT.exec(text);
+    if (!match) break;
+    const start = match.index + match[0].length;
+    let quoteAt = start;
+    while (text[quoteAt] === '\\') quoteAt += 1;
+    const quote = text[quoteAt];
+    let end = start;
+    let delimiter = '';
+    if (quote === '"' || quote === "'") {
+      delimiter = text.slice(start, quoteAt + 1);
+      end = quoteAt + 1;
+      const escapes = quoteAt - start;
+      while (end < text.length) {
+        const runStart = end;
+        while (text[end] === '\\') end += 1;
+        const run = end - runStart;
+        if (text[end] === quote && run % (2 * (escapes + 1)) === escapes) {
+          end += 1;
+          break;
+        }
+        // An escaped quote/backslash in a raw quoted string is part of its value.
+        if (end < text.length) end += 1;
+      }
+      out += text.slice(cursor, start) + delimiter + marker;
+      if (text.slice(end - delimiter.length, end) === delimiter) out += delimiter;
+    } else {
+      while (end < text.length && !'\n\r"\'`,;&'.includes(text[end]!)) end += 1;
+      out += text.slice(cursor, start) + (end === start ? '' : marker);
+    }
+    cursor = end;
+    CREDENTIAL_ASSIGNMENT.lastIndex = end;
+  }
+  return out + text.slice(cursor);
+}

@@ -272,6 +272,23 @@ test("quoted assignments in nested tool strings are redacted before JSON encodin
   assert.match(event.payload.tool_response, /result/);
 });
 
+test("quoted credentials are removed through their closing quote in text and JSON (4867594307)", async () => {
+  const provider = memindex({ apiKey: "k", baseUrl });
+  const secret = 'demo,start;middle&tail\\"last';
+  const assignment = `password="${secret}"`;
+  const text = `safe ${assignment} kept`;
+  const encoded = JSON.stringify({ command: assignment, api_key: "demo,start;middle&tail" });
+  await provider.recall["turn.started"](turnContext(text));
+  assert.equal(callNamed("context").arguments.query, 'safe password="[memindex-redacted]" kept');
+  await capture(provider, completedContext(text, [{
+    id: "punctuation", name: "bash", input: { command: assignment, api_key: "demo,start;middle&tail" },
+    output: { type: "text", value: encoded },
+  }]));
+  const sent = JSON.stringify(sentEnvelopes());
+  for (const fragment of ["demo", "start", "middle", "tail", "last"]) assert.ok(!sent.includes(fragment), fragment);
+  assert.match(sent, /kept/);
+});
+
 test("refuses to start without an API key", () => {
   assert.throws(() => memindex({ apiKey: undefined }), /MEMINDEX_API_KEY/);
   assert.throws(() => memindex({ apiKey: "  " }), /MEMINDEX_API_KEY/);
