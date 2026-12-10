@@ -3,6 +3,12 @@ import { basename } from 'path';
 import { expandHome } from '../shared/expand-home.js';
 import { logger } from './logger.js';
 
+function normalizeDirectoryPath(value: string): string {
+  const normalized = value.replace(/\\/g, '/');
+  if (/^[a-z]:\/+$/i.test(normalized)) return normalized.slice(0, 3);
+  return normalized.replace(/\/+$/, '') || (normalized.startsWith('/') ? '/' : normalized);
+}
+
 function globToRegex(pattern: string): RegExp {
   let expanded = expandHome(pattern.replace(/\\/g, '/'));
 
@@ -30,8 +36,7 @@ function globToRegex(pattern: string): RegExp {
  * its trailing `/**` removed against the path as well.
  */
 function matchesGlobPattern(rawPattern: string, normalizedPath: string, pathBasename: string): boolean {
-  const pattern = /^[a-z]:[\\/]$/i.test(rawPattern)
-    ? rawPattern : rawPattern.replace(/[\\/]+$/, '') || rawPattern;
+  const pattern = normalizeDirectoryPath(rawPattern);
   const regex = globToRegex(pattern);
   if (regex.test(normalizedPath) || regex.test(pathBasename)) return true;
   if (pattern.replace(/\\/g, '/').endsWith('/**')) {
@@ -42,7 +47,7 @@ function matchesGlobPattern(rawPattern: string, normalizedPath: string, pathBase
 
 export function matchesAnyGlob(folderPath: string, patterns: string[]): boolean {
   if (!patterns.length) return false;
-  const normalizedPath = folderPath.replace(/\\/g, '/');
+  const normalizedPath = normalizeDirectoryPath(folderPath);
   const pathBasename = basename(normalizedPath);
   for (const rawPattern of patterns) {
     const pattern = rawPattern.trim();
@@ -64,7 +69,7 @@ export function isProjectExcluded(projectPath: string, exclusionPatterns: string
     return false;
   }
 
-  const normalizedProjectPath = projectPath.replace(/\\/g, '/');
+  const normalizedProjectPath = normalizeDirectoryPath(projectPath);
   const projectBasename = basename(normalizedProjectPath);
 
   const patternList = exclusionPatterns

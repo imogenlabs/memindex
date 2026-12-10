@@ -212,7 +212,8 @@ export async function ingestObservation(payload: ObservationPayload, handoff: In
     promptNumber,
     'observation',
     sessionDbId,
-    { tool_name: payload.toolName }
+    { tool_name: payload.toolName },
+    payload.enqueuedAtEpochMs ?? Number.MAX_SAFE_INTEGER
   );
   if (!privacy.allow) {
     return { ok: true, status: 'skipped', reason: 'private' };
@@ -377,7 +378,9 @@ export async function ingestSummarize(
     contentSessionId,
     promptNumber,
     'summarize',
-    sessionDbId
+    sessionDbId,
+    undefined,
+    payload.enqueuedAtEpochMs
   );
   if (!privacy.allow) {
     return { status: 'skipped', reason: 'private' };

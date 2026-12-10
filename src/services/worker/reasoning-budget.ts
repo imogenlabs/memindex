@@ -37,7 +37,15 @@ export function resetTemperatureRejectionsForTesting(): void {
  * fields, such as ['top_p'], does not match.
  */
 export function isTemperatureRejection(text: string): boolean {
+  try {
+    const body = JSON.parse(text);
+    if (typeof body?.error?.message === 'string') text = body.error.message;
+  } catch { /* Plain-text error bodies are also supported. */ }
   const lower = text.toLowerCase();
-  if (!lower.includes('temperature')) return false;
-  return /non-default temperature|does not support (?:a )?temperature|temperature (?:is )?not supported|unsupported temperature|unsupported parameter: ["']temperature["']|temperature.*(?:must be|only).*(?:default|1(?:\.0)?)|fixed temperature|does(?: not|n't) support (?:parameters: )?[\[{][^\]}]*'temperature'/.test(lower);
+  const temperatureAt = lower.indexOf('temperature');
+  if (temperatureAt === -1) return false;
+  if (/non-default temperature|does not support (?:a )?temperature|temperature (?:is )?not supported|unsupported temperature|unsupported parameter: ["']temperature["']|fixed temperature|does(?: not|n't) support (?:parameters: )?[\[{][^\]}\r\n]{0,256}["']temperature["']/.test(lower)) return true;
+  // Fixed phrases keep this linear even for repetitive bodies at the read cap.
+  // Requiring the value immediately after the refusal excludes permitted ranges.
+  return /\b(?:must be(?: set to)?|only(?: supports?)?)\s+(?:(?:the|its)\s+)?(?:default\b|1(?:\.0)?(?![\d.]))/.test(lower.slice(temperatureAt));
 }

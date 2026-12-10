@@ -436,7 +436,16 @@ export async function adoptMergedWorktrees(opts: {
   const chromaSettings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH, true, { readOnly: true });
   const chromaEnabled = SettingsDefaultsManager.loadFromFile(path.join(dataDirectory, 'settings.json')).MEMINDEX_CHROMA_ENABLED !== 'false';
   const chromaManager = chromaEnabled ? ChromaMcpManager.getInstance() : null;
-  const liveChromaScope = chromaManager?.getTargetScope?.();
+  let liveChromaScope = chromaManager?.getTargetScope?.();
+  if (!dryRun && liveChromaScope === null) {
+    try {
+      await chromaManager!.ensureConnected();
+      liveChromaScope = chromaManager!.getTargetScope();
+    } catch {
+      // Keep SQLite adoption available when search is unavailable. The patch
+      // below reports any connection failure and leaves verification unset.
+    }
+  }
   const verificationScope = JSON.stringify([
     realpathSync(dbPath), databaseIdentity.dev, databaseIdentity.ino,
     liveChromaScope ?? [
