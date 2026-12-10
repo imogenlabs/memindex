@@ -11,7 +11,7 @@
 
 ## 1. Purpose and scope
 
-This document describes how MemIndex connects to coding agents. It covers the 10 hook events, the hook spool, the 21 supported agent integrations, the plugin skills and the plugin modes. It gives install procedures for each integration. It does not describe the worker HTTP routes, the settings list or the MCP tools in full. See [worker-api.md](worker-api.md), [settings.md](settings.md) and [mcp-tools.md](mcp-tools.md).
+This document describes how MemIndex connects to coding agents. It covers the 10 hook events, the hook spool, the supported agent integrations, the plugin skills and the plugin modes. It gives install procedures for each integration. It does not describe the worker HTTP routes, the settings list or the MCP tools in full. See [worker-api.md](worker-api.md), [settings.md](settings.md) and [mcp-tools.md](mcp-tools.md).
 
 ## 2. Terms used in this document
 
@@ -40,7 +40,7 @@ This document describes how MemIndex connects to coding agents. It covers the 10
 
 ## 3. Comparison of integrations
 
-Install command form: `npx memindex install --ide <id>`. Valid ids: `claude-code`, `cursor`, `grok`, `grok-bot`, `opencode`, `openclaw`, `omp`, `hermes`, `pi`, `dsh`, `windsurf`, `codex-cli`, `t3code` (aliases `t3`, `t3-code`), `kimi`, `copilot-cli`, `antigravity`, `goose`, `roo-code`, `warp`.
+Install command form: `npx memindex install --ide <id>`. Valid ids: `claude-code`, `cursor`, `grok`, `grok-bot`, `opencode`, `openclaw`, `omp`, `hermes`, `pi`, `dsh`, `windsurf`, `codex-cli`, `t3code` (aliases `t3`, `t3-code`), `kimi`, `devin`, `copilot-cli`, `antigravity`, `goose`, `roo-code`, `warp`.
 
 | Integration | Install id | Capture | Recall | Installer file written |
 |---|---|---|---|---|
@@ -49,6 +49,7 @@ Install command form: `npx memindex install --ide <id>`. Valid ids: `claude-code
 | Cursor | `cursor` | Hooks (5 events) | `context` hook, optional rules file, MCP | `~/.cursor/hooks.json`, `~/.cursor/mcp.json` |
 | Windsurf | `windsurf` | Hooks (5 events) | Rules file snapshot | `~/.codeium/windsurf/hooks.json` |
 | Kimi | `kimi` | Hooks (7 rules) | Prompt-time context, MCP | `$KIMI_CODE_HOME/config.toml` |
+| [Devin](public/devin-integration.mdx) | `devin` | Lifecycle hooks (6 events) | Session-start and post-compaction context, MCP | `~/.config/devin/config.json`, `~/.config/devin/mcp_config.json` |
 | Muse Code | `muse` | Hooks (5 events; live session unverified) | Session-start context, MCP | `$XDG_CONFIG_HOME/muse/settings.json` or `~/.config/muse/settings.json` |
 | Antigravity | `antigravity` | Hooks (5 events) | Live step injection, MCP | `~/.gemini/config/hooks.json` |
 | OpenCode | `opencode` | Plugin (tool, prompt, summary) | System prompt injection, search tool, MCP | `plugins/memindex.js`, `opencode.json` |
@@ -81,7 +82,7 @@ An agent runs a hook as an operating-system command. The command form is:
 node scripts/bun-runner.js scripts/worker-service.cjs hook <platform> <event>
 ```
 
-The form `npx memindex hook <platform> <event>` is also accepted. The `<platform>` value selects an adapter. The adapter ids are `claude-code`, `codex`, `cursor`, `kimi`, `grok`, `muse`, `windsurf`, `antigravity-cli` and `raw`. An unknown platform uses `raw`. These aliases map to one id: `claude` to `claude-code`, `t3` and `t3-code` to `t3code`, `pi-mono` to `pi`, `deepseek-harness` to `dsh`.
+The form `npx memindex hook <platform> <event>` is also accepted. The `<platform>` value selects an adapter. The adapter ids are `claude-code`, `codex`, `cursor`, `kimi`, `grok`, `devin`, `muse`, `windsurf`, `antigravity-cli` and `raw`. An unknown platform uses `raw`. These aliases map to one id: `claude` to `claude-code`, `t3` and `t3-code` to `t3code`, `pi-mono` to `pi`, `deepseek-harness` to `dsh`.
 
 ### 4.2 Pipeline
 

@@ -6,6 +6,7 @@ import { join } from 'path';
 import { IS_WINDOWS } from '../utils/paths.js';
 import { t3CodeSettingsPath } from '../../services/integrations/T3CodeInstaller.js';
 import { hermesHome } from '../../services/integrations/HermesInstaller.js';
+import { devinConfigPath } from '../../services/integrations/DevinHooksInstaller.js';
 import { museSettingsPath } from '../../shared/muse-paths.js';
 import { sanitizeEnv } from '../../supervisor/env-sanitizer.js';
 import { hasAgentsAndTranscripts, wellKnownGrokBotAgentDataDirs } from '../../services/integrations/GrokBotInstaller.js';
@@ -95,6 +96,12 @@ export function detectInstalledIDEs(): IDEInfo[] {
       id: 'kimi',
       label: 'Kimi Code',
       detected: existsSync(join(home, '.kimi-code')) || isCommandInPath('kimi'),
+      hint: 'hooks + MCP integration',
+    },
+    {
+      id: 'devin',
+      label: 'Devin',
+      detected: existsSync(devinConfigPath()) || isCommandInPath('devin'),
       hint: 'hooks + MCP integration',
     },
     {

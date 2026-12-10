@@ -72,6 +72,7 @@ ${styleText('bold', 'Runtime Commands')} (requires Bun, delegates to installed p
   ${styleText('cyan', 'npx memindex antigravity-cli install|status|uninstall')}   Manage Antigravity CLI hooks + MCP config
   ${styleText('cyan', 'npx memindex kimi install|status|uninstall')}   Manage Kimi Code CLI hooks + MCP config
   ${styleText('cyan', 'npx memindex grok install|status|uninstall')}   Manage Grok Build hooks + MCP config
+  ${styleText('cyan', 'npx memindex devin install|status|uninstall')}   Manage Devin hooks + MCP config
   ${styleText('cyan', 'npx memindex muse install|status|uninstall')}   Manage Muse Code hooks + MCP config
   ${styleText('cyan', 'npx memindex copilot-cli install|status|uninstall')}   Manage Copilot CLI hooks
   ${styleText('cyan', 'npx memindex t3code status|uninstall [--settings <path>]')}   Inspect or disable T3 Code provider plugins
@@ -79,7 +80,7 @@ ${styleText('bold', 'Runtime Commands')} (requires Bun, delegates to installed p
 
 ${styleText('bold', 'IDE Identifiers')}:
   claude-code, cursor, grok, grok-bot, opencode, openclaw, omp, hermes, pi, dsh,
-  windsurf, codex-cli, t3code (aliases: t3, t3-code), kimi, muse, copilot-cli, antigravity, goose,
+  windsurf, codex-cli, t3code (aliases: t3, t3-code), kimi, devin, muse, copilot-cli, antigravity, goose,
   roo-code, warp
 `);
 }
@@ -303,6 +304,12 @@ async function main(): Promise<void> {
       if (typeof exitCode === 'number') {
         process.exit(exitCode);
       }
+      break;
+    }
+
+    case 'devin': {
+      const { handleDevinCommand } = await import('../services/integrations/DevinHooksInstaller.js');
+      process.exitCode = await handleDevinCommand(args[1]?.toLowerCase(), args.slice(2));
       break;
     }
 

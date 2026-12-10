@@ -1,0 +1,77 @@
+---
+title: "Devin Setup"
+description: "Keep Devin's project history in MemIndex across sessions"
+---
+
+# Devin Setup
+
+Bring what Devin learned into your next session. MemIndex captures prompts and tool activity from Devin CLI and Devin Desktop, supplies earlier project notes at session start, and adds memory search tools.
+
+## Install
+
+With Node.js installed, run:
+
+```bash
+npx memindex install --ide devin
+```
+
+This sets up MemIndex, installs Devin's hooks, and registers its memory search server. Existing Devin settings, other hooks, and other search servers stay in place. Running the installer again replaces MemIndex's entries without adding duplicates.
+
+If MemIndex is already installed, manage the integration directly:
+
+```bash
+npx memindex devin install
+npx memindex devin status
+npx memindex devin uninstall
+```
+
+Hooks are merged into `~/.config/devin/config.json`. Search is registered as `memindex` in the sibling `mcp_config.json`. On Windows these files live under `%APPDATA%\devin`. Before changing an existing hooks file, MemIndex makes a private backup beside it. The direct status command checks the complete set of capture hooks; use `/mcp` in Devin to check search.
+
+Start a new Devin session after installation. Run `/hooks` to confirm the hooks loaded and `/mcp` or `devin mcp list` to confirm the `memindex` search server is available.
+
+## Check a session
+
+1. Open Devin in a project and ask it to inspect a file or run a command.
+2. Let the turn finish, then open the MemIndex viewer with `npx memindex viewer`. Check for observations in that project with source `devin`.
+3. Ask Devin to search earlier work using `mem_search`, then follow relevant results with `timeline` and `get_observations`.
+4. Start a new Devin session in the same project and check that earlier notes appear in context.
+
+Automatic notes need a working observation provider. Follow the [provider settings reference](../settings.md) if the viewer has no observations. The integration uses the same runtime as your other agents, including MemIndex hosting when configured. Devin itself is not an observation provider.
+
+The automated tests cover captured hook payloads, installer preservation, event forwarding, cached context, and an unavailable worker. An authenticated Devin session still needs the check above; no real account is used in those tests.
+
+## What gets captured
+
+| Devin event | MemIndex action |
+|---|---|
+| `SessionStart` | Starts the worker and returns earlier project notes. |
+| `PostCompaction` | Supplies project notes again after compaction. |
+| `UserPromptSubmit` | Records the prompt and starts or updates the session. |
+| `PostToolUse` | Records the tool's input and result. |
+| `Stop` | Requests a summary from Devin's last assistant message. |
+| `SessionEnd` | Records the end of the session. |
+
+Devin supplies the project folder through `DEVIN_PROJECT_DIR`. MemIndex uses it when the hook payload has no `cwd`, so activity goes to the project Devin is working in. Tool names such as `exec`, `read`, `edit`, and `write` map to MemIndex's shared `Bash`, `Read`, `Edit`, and `Write` names. Other names pass through.
+
+No `PreToolUse` hook is installed. Capture hooks continue successfully when the worker is unavailable; tool activity is queued locally for the worker to pick up later. Prompt recording and fresh context need an available runtime. Cached context can still be returned during an outage.
+
+## Troubleshooting
+
+If hooks are missing, run `npx memindex devin install` again, restart Devin, and check `/hooks`.
+
+If the worker is unavailable, run:
+
+```bash
+npx memindex doctor
+npx memindex restart
+```
+
+If observations appear under a different project, check `DEVIN_PROJECT_DIR` in the hook environment. If no notes appear, confirm the worker and observation provider are configured before repeating the session check.
+
+## Uninstall
+
+```bash
+npx memindex devin uninstall
+```
+
+This removes MemIndex's hooks and search registration while preserving your other Devin configuration and stored memories. Restart Devin to apply the change.
