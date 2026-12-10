@@ -140,6 +140,8 @@
 
 - Memory processing reports cached input tokens separately from new input.
 
+- Remembered any displaced OpenClaw `plugins.slots.memory` owner during installation and restored it on uninstall instead of leaving the memory slot empty.
+
 - The OpenClaw installer now leaves an existing destination folder untouched if it cannot read that folder's contents.
 
 - Classify OpenRouter HTTP 200 error envelopes using their numeric `error.code` (such as 429 or 5xx) while keeping billed output-parse failures non-retryable.
@@ -190,6 +192,10 @@
 
 - `ServerJobQueue.remove()` now reports whether BullMQ actually removed the job or kept it locked by an active worker.
 
+- Rejected invalid `since` dates on `/v1/jobs` with a `400 INVALID_DATE` error instead of silently dropping the filter.
+
+- Enforced `MEMINDEX_MONTHLY_REQUEST_CAP` even when `MEMINDEX_USAGE_METERING=1` is not separately enabled, by recording request usage rows whenever a monthly request cap is active.
+
 - Strip NUL bytes from agent event payloads and metadata before tag stripping and Postgres `jsonb` storage, reject colliding keys and out-of-range epochs, and return HTTP 400 `InvalidData` for Postgres class-22 data exceptions instead of 500.
 
 - Delay rate-limited server observation generation jobs by the provider's `Retry-After` wait (capped at 60 seconds) before redelivery instead of burning attempts inside the rate-limit window.
@@ -209,6 +215,10 @@
 - Smart file unfold now locates the actual opening `/*` of preceding block comments so bare globs like `src/*.c` stay inside the comment and code-bearing openers starting with `*` stay out.
 
 - Keep C/C++ preprocessor directives, shebangs, and JavaScript private fields out of `smart_unfold` output while still unfolding real `#` comments and block comments.
+
+- Fixed smart unfold block-comment scanning to track nested `/* ... */` delimiters in languages that support nested block comments (Rust, Swift, Kotlin, Scala).
+
+- Fixed smart unfold block-comment scanning so `/*` inside an earlier string literal cannot overwrite the actual comment opener and pull unrelated code into the unfolded symbol.
 
 - Snapshots now reserve space for temporary compression files before starting, so rotating older copies cannot consume the remaining free disk space.
 
