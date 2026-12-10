@@ -1,17 +1,9 @@
 name: CI
 
 on:
-  # Text-only changes skip this; docs-check.yml runs the text guards for them.
+  # Text-only pushes skip this; docs-check.yml runs the text guards for them.
+  # Always report CI result on pull requests, including text-only changes.
   pull_request:
-    paths-ignore:
-      - README.md
-      - AGENTS.md
-      - CLAUDE.md
-      - CODE_OF_CONDUCT.md
-      - CONTRIBUTING.md
-      - SECURITY.md
-      - SUPPORT.md
-      - 'docs/**'
   push:
     branches: [main]
     tags: ['v*']
@@ -27,7 +19,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -52,6 +44,8 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '20'
+          cache: npm
+          cache-dependency-path: package-lock.json
 
       - name: Pull requests carry source, not built plugin files or changelog edits
         run: |
@@ -180,6 +174,8 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '20'
+          cache: npm
+          cache-dependency-path: package-lock.json
 
       - name: Install Bun (worker runtime + test runner)
         run: |
@@ -255,6 +251,8 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '20'
+          cache: npm
+          cache-dependency-path: package-lock.json
 
       - name: Install Bun (worker runtime + test runner)
         run: |
@@ -339,16 +337,22 @@ jobs:
         run: node scripts/coverage-check.cjs --self-test
 
   macos:
-    name: tests on macOS
+    name: tests on macOS (shard ${{ matrix.shard }}/2)
     if: (github.event.repository.private != true || github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (github.event.repository.private != true || vars.MEMINDEX_MACOS_RUNNER == 'true')
     runs-on: ${{ github.event.repository.private == true && fromJSON('["self-hosted","macOS"]') || 'macos-latest' }}
     timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v7
         with:
           node-version: '20'
+          cache: npm
+          cache-dependency-path: package-lock.json
 
       - name: Install Bun (worker runtime + test runner)
         run: |
@@ -391,8 +395,9 @@ jobs:
           kill $SMOKE 2>/dev/null || true
           head -c 2000 "$RUNNER_TEMP/smoke.txt"
 
-      - name: Test
-        run: bun test tests --timeout 30000
+      - name: Test (shard ${{ matrix.shard }} of 2)
+        shell: bash
+        run: bun test tests --shard=${{ matrix.shard }}/2 --timeout 30000 --coverage --coverage-reporter=lcov --coverage-dir=.coverage-ci/macos-shard-${{ matrix.shard }} 2>&1 | tee "$RUNNER_TEMP/bun-test.log"
 
   chroma-recycle-gate:
     name: chroma round-trip · worker-recycle orphan gate
@@ -416,6 +421,8 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '20'
+          cache: npm
+          cache-dependency-path: package-lock.json
 
       - name: Install Bun (worker runtime + test runner)
         run: |
@@ -473,6 +480,8 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '20'
+          cache: npm
+          cache-dependency-path: package-lock.json
 
       - name: Install Bun (worker runtime + test runner)
         run: |
@@ -481,6 +490,12 @@ jobs:
 
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
+
+      - name: Cache plugin dependency downloads
+        uses: actions/cache@v6
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('plugin/bun.lock', 'plugin/package.json', '.github/tool-versions.env') }}
 
       - name: Verify plugin lockfile is in sync (frozen-lockfile drift check)
         working-directory: plugin
@@ -491,3 +506,20 @@ jobs:
 
       - name: Clean-room dependency closure smoke
         run: npm run smoke:clean-room
+
+  ci-result:
+    name: CI result
+    needs: [build, test, server, coverage, macos, chroma-recycle-gate, clean-room-deps]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check every required job
+        env:
+          NEEDS_FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+        run: |
+          if [ "$NEEDS_FAILED" = "true" ]; then
+            echo "::error::A required CI job failed or was cancelled."
+            exit 1
+          fi
+          echo "All required CI jobs succeeded or were skipped by design."

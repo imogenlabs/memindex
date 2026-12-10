@@ -5,8 +5,8 @@
 | Document | ci.md |
 | Audience | Developer |
 | Topic type | Reference |
-| Applies to | MemIndex built from the source commit 5ba69b03 |
-| Verified against | 5ba69b03 |
+| Applies to | MemIndex source CI |
+| Verified against | `.github/workflows/ci.yml` |
 | Status | Current |
 
 ## 1. Purpose and scope
@@ -17,31 +17,43 @@ This document lists the jobs that `.github/workflows/ci.yml` runs and the rule f
 
 | Term | Meaning |
 |---|---|
-| Shard | One of four parts of the test suite. `bun test --shard` splits the test files. |
+| Shard | One part of the test suite. `bun test --shard` splits the test files: four ways on Linux, two on macOS. |
 | Floor | The lowest number of tests that a shard MUST run. |
 
 The full definitions are in [glossary.md](glossary.md).
 
 ## 3. Jobs
 
-The workflow runs on pull requests and pushes to `main`, except for the text-only paths listed in the workflow. It also runs on `v*` release tags and supports manual dispatch. The separate `Windows` workflow runs on pushes to `main`, `v*` tags, and manual dispatch. The release gate requires both workflows to succeed for the exact commit being released; see [Versioning and releases](versioning.md).
+The workflow runs on every pull request, including text-only changes, so the required `CI result` check always reports a result. Pushes to `main` skip the text-only paths listed in the workflow; the separate `Docs check` workflow runs the text guards for those changes. CI also runs on `v*` release tags and supports manual dispatch. The separate `Windows` workflow runs on pushes to `main`, `v*` tags, and manual dispatch. The release gate requires both workflows to succeed for the exact commit being released; see [Versioning and releases](versioning.md).
+
+Pull request concurrency is keyed on the PR number. A new run for the same PR cancels its older run. Other events use a unique run ID and disable cancellation, so pushes to `main`, release tags, and manual runs never cancel one another.
 
 | Job | What it checks |
 |---|---|
 | typecheck · build · bundle-size | The project compiles, bundles stay inside their limits, and the Cowork and eve hosted API mock suites pass. The eve provider also typechecks, verifies its declaration file, and tests the packaged npm export. |
 | test suite (shard 1/4 to 4/4) | The unit and integration tests, split four ways. |
+| hosted server (Postgres) | Server typecheck, build, and tests against a disposable Postgres service. |
 | coverage floor gate | Coverage floors. See [coverage-gate.md](coverage-gate.md). |
-| tests on macOS | The full suite on a Mac runner. |
+| tests on macOS (shard 1/2 to 2/2) | The suite split between two parallel Mac jobs, using the Linux shards' timeout and coverage flags. |
 | chroma round-trip · worker-recycle orphan gate | A Chroma round trip works. Recycling the worker leaves no orphan process. |
 | clean-room dependency closure smoke | The package works with only the dependencies that it declares. |
+| CI result | One final check that waits for all the jobs above and fails if any failed or were cancelled. |
 
 The first job also refuses a pull request that changes a built file under `plugin/` or edits `CHANGELOG.md`. See section 5.
 
+Configure `CI result` as the single required CI check for `main`, rather than requiring individual matrix check names. Its job uses `if: always()` and explicitly needs `build`, `test`, `server`, `coverage`, `macos`, `chroma-recycle-gate`, and `clean-room-deps`. A matrix need waits for all its shards. Skips are accepted: the private-repository fork guard can skip all seven jobs, the private macOS opt-in can skip macOS, and coverage skips when its prerequisites do not succeed. A failed or cancelled prerequisite still fails `CI result` through its direct need, even when coverage is skipped. The final check always runs on `ubuntu-latest` and does not check out PR code.
+
+Both test matrices set `fail-fast: false`, so a failing shard does not cancel its siblings. Public CI uses two macOS jobs per run, within the five-job macOS concurrency limit; GitHub queues jobs across concurrent runs when runner limits are reached.
+
+Jobs that install npm dependencies use `actions/setup-node`'s npm download cache, keyed on `package-lock.json`. This also caches downloads for the existing pinned Bun installation; each job still runs `npm ci`. The clean-room job separately caches Bun's plugin dependency downloads by platform, architecture, plugin lockfile, plugin manifest, and tool pins. No dependency versions change, and caches do not replace frozen-lockfile or clean-room checks.
+
 ## 4. Shard floors
 
-1. Each shard MUST run at least `min_tests` tests. The value is in the workflow file.
+1. Each Linux shard MUST run at least `min_tests` tests. The value is in the workflow file: 1700 for each of the four shards.
 2. A floor sits about 5% under the count that CI measured.
-3. A change that adds or removes test files moves the shard boundaries. Measure all four shards and reset the four floors together.
+3. A change that adds or removes test files moves the shard boundaries. Measure all four Linux shards and reset the four floors together.
+
+macOS has no minimum-test floor; splitting it into two shards does not introduce one. Its coverage output is separate from the Linux coverage collected by the coverage gate.
 
 ## 5. Built plugin files and the changelog
 
@@ -69,7 +81,7 @@ the real bundles.
 Except for the authenticated PR-Agent reviewer described below, every job that
 previously used self-hosted Linux labels keeps those exact labels
 while the repository is private and selects `ubuntu-latest` when it is public.
-The macOS job similarly selects `[self-hosted, macOS]` or `macos-latest`.
+The macOS shards similarly select `[self-hosted, macOS]` or `macos-latest`.
 `MEMINDEX_MACOS_RUNNER=true` is required only for the private repository's Mac;
 public CI always enables the hosted macOS job. Jobs already using GitHub-hosted
 Ubuntu or Windows runners keep their existing runners.
