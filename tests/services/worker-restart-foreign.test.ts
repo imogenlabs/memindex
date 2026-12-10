@@ -4,8 +4,11 @@ import { mkdtempSync, rmSync } from 'fs';
 import { homedir, tmpdir } from 'os';
 import { join } from 'path';
 import { stopForeignWorker, stopStaleUnlabelledWorker } from '../../src/services/restart-verify.js';
+import { removeTree } from '../../src/shared/safe-remove.js';
 
 let root: string;
+let fixtureHome: string;
+let previousHome: string | undefined;
 let child: ChildProcess | null = null;
 
 // Stands in for a stray worker: answers /api/health on a free port, naming its folder if it has one.
@@ -27,11 +30,18 @@ async function startWorkerLookalike(dataDir: string | undefined, version = '0.0.
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'restart-foreign-'));
+  // The persistent-folder case needs a disposable home outside the OS temp root.
+  fixtureHome = mkdtempSync(join(import.meta.dir, '../..', '.restart-home-'));
+  previousHome = process.env.HOME;
+  process.env.HOME = fixtureHome;
 });
 
 afterEach(() => {
   if (child && child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
   child = null;
+  if (previousHome === undefined) delete process.env.HOME;
+  else process.env.HOME = previousHome;
+  removeTree(fixtureHome, join(import.meta.dir, '../..'));
   rmSync(root, { recursive: true, force: true });
 });
 

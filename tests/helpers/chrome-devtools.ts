@@ -70,7 +70,7 @@ export function launchChrome(pageUrl: string, options: {
 } = {}): OwnedChrome {
   if (!chromeExecutablePath) throw new Error('Chrome is not installed');
   const profileDirectory = mkdtempSync(join(tmpdir(), options.profilePrefix ?? 'memindex-browser-'));
-  const child = Bun.spawn([chromeExecutablePath, '--headless', '--no-sandbox', '--disable-gpu',
+  const child = Bun.spawn([chromeExecutablePath, '--headless', '--use-mock-keychain', '--no-sandbox', '--disable-gpu',
     '--disable-background-networking', '--no-first-run', ...(options.extraFlags ?? []),
     ...(options.remoteDebugging ? ['--remote-debugging-port=0'] : []),
     `--user-data-dir=${profileDirectory}`, pageUrl], { stdout: 'ignore', stderr: 'ignore' });

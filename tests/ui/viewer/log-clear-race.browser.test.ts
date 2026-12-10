@@ -23,7 +23,7 @@ function compileFixture(source: string): string {
 }
 
 function spawnChrome(profile: string, url: string) {
-  return Bun.spawn([chrome!, '--headless', '--no-sandbox', '--disable-gpu', '--disable-background-networking',
+  return Bun.spawn([chrome!, '--headless', '--use-mock-keychain', '--no-sandbox', '--disable-gpu', '--disable-background-networking',
     '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--no-first-run',
     `--user-data-dir=${profile}`, `${url}#worker-secret=${fixtureSecret}`], { stdout: 'ignore', stderr: 'ignore' });
 }

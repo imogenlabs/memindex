@@ -112,7 +112,7 @@ for (const scenario of ['held', 'failed'] as const) {
       return new Response('<div id="root"></div><script src="/fixture.js"></script>', { headers: { 'Content-Type': 'text/html' } });
     } });
     const profile = mkdtempSync(join(tmpdir(), 'memindex-settings-load-gate-'));
-    const child = Bun.spawn([chrome!, '--headless', '--no-sandbox', '--disable-gpu', '--disable-background-networking',
+    const child = Bun.spawn([chrome!, '--headless', '--use-mock-keychain', '--no-sandbox', '--disable-gpu', '--disable-background-networking',
       '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--no-first-run',
       `--user-data-dir=${profile}`, `${server.url.href}#worker-secret=${fixtureSecret}`], { stdout: 'ignore', stderr: 'ignore' });
     let timeout: ReturnType<typeof setTimeout> | undefined;
