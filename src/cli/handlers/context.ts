@@ -21,7 +21,7 @@ import { normalizePlatformSource } from '../../shared/platform-source.js';
 import { MEMORY_PLUGIN_INSTRUCTIONS } from '../../shared/memory-instructions.js';
 import { resolveRuntimeContext, type ServerRuntimeContext } from '../../services/hooks/runtime-selector.js';
 import type { ContextInput } from '../../services/context/types.js';
-import { serverSessionStartBudgetMs } from '../../shared/host-hook-limits.js';
+import { geminiHookDeadline, serverSessionStartBudgetMs } from '../../shared/host-hook-limits.js';
 import {
   contextCacheKeys, fillContextPlaceholders, readContextCache,
   readContextProjectCatalog, saveContextProjectCatalog,
@@ -101,6 +101,7 @@ async function renderSessionStartFromServer(
   withColoredTerminalRender: boolean,
   modeId: string,
   host: string | undefined,
+  deadline?: number,
 ): Promise<{ model: string; terminal: string }> {
   const [{ generateServerSessionStartContext }, { ModeManager }] = await Promise.all([
     import('../../services/context/ContextBuilder.js'),
@@ -109,7 +110,7 @@ async function renderSessionStartFromServer(
   ModeManager.getInstance().loadMode(modeId);
   const { model, terminal } = await generateServerSessionStartContext(runtime, contextInput, {
     withTerminalRender: withColoredTerminalRender,
-    timeoutMs: serverSessionStartBudgetMs(host),
+    timeoutMs: Math.min(serverSessionStartBudgetMs(host), deadline === undefined ? Infinity : Math.max(1, deadline - Date.now())),
   });
   return { model, terminal: terminal ?? model };
 }
@@ -131,14 +132,16 @@ export async function resolveSessionStartProjects(
   settings: { MEMINDEX_CONTEXT_PROJECTS?: string; MEMINDEX_EXCLUDED_PROJECTS?: string },
   checkoutProjects: string[],
   runtime: 'worker' | 'server',
+  deadline?: number,
 ): Promise<string[]> {
   if (settings.MEMINDEX_CONTEXT_PROJECTS !== 'all' || runtime === 'server') return checkoutProjects;
   // The catalog has names only, so it cannot enforce path-based exclusions.
   if (/[\\/]/.test(settings.MEMINDEX_EXCLUDED_PROJECTS ?? '')) return checkoutProjects;
   try {
     const catalog = await executeWithWorkerFallback<{ projects?: unknown }>('/api/projects', 'GET', undefined, {
-      workerStartupTimeoutMs: HOOK_TIMEOUTS.POST_SPAWN_WAIT,
-      timeoutMs: 2_000,
+      workerStartupTimeoutMs: Math.min(HOOK_TIMEOUTS.POST_SPAWN_WAIT, deadline === undefined ? Infinity : Math.max(0, deadline - Date.now())),
+      timeoutMs: Math.min(2_000, deadline === undefined ? Infinity : Math.max(1, deadline - Date.now())),
+      ...(deadline === undefined ? {} : { deadlineEpochMs: deadline }),
     });
     if (isWorkerFallback(catalog) || !Array.isArray(catalog?.projects)) return checkoutProjects;
     const projects = catalog.projects.filter((project): project is string => typeof project === 'string' && project.trim().length > 0);
@@ -154,6 +157,7 @@ export async function resolveSessionStartProjects(
 
 export const contextHandler: EventHandler = {
   async execute(input: NormalizedHookInput): Promise<HookResult> {
+    const deadline = geminiHookDeadline(input);
     // Devin drops context replies that name a different lifecycle event.
     const hookEventName = input.platform === 'devin' && input.hookEventName === 'PostCompaction'
       ? 'PostCompaction' : 'SessionStart';
@@ -239,7 +243,7 @@ export const contextHandler: EventHandler = {
     const storedHit = priorScope && !preferLiveContext ? readCachedVariant(priorScope, false) : null;
     const scopeProjects = priorScope && storedHit !== null
       ? priorScope
-      : await resolveSessionStartProjects(settings, context.allProjects, runtime.runtime);
+      : await resolveSessionStartProjects(settings, context.allProjects, runtime.runtime, deadline);
     // A successful live lookup replaces the stored list. On an outage its old
     // all-project variant is still tried before the current checkout's variant.
     const fallbackScope = serverRuntime ? null : storedCatalogScope(settings, context.allProjects);
@@ -270,6 +274,7 @@ export const contextHandler: EventHandler = {
           showTerminalOutput && input.platform === 'claude-code',
           settings.MEMINDEX_MODE,
           input.platform,
+          deadline,
         )
       : null;
 
@@ -277,7 +282,11 @@ export const contextHandler: EventHandler = {
 
     const workerOptions = input.platform === 'codex'
       ? { workerStartupTimeoutMs: HOOK_TIMEOUTS.POST_SPAWN_WAIT, timeoutMs: 2_000 }
-      : undefined;
+      : deadline === undefined ? undefined : {
+          deadlineEpochMs: deadline,
+          workerStartupTimeoutMs: Math.min(HOOK_TIMEOUTS.POST_SPAWN_WAIT, Math.max(0, deadline - Date.now())),
+          timeoutMs: Math.max(1, deadline - Date.now()),
+        };
     let workerOutageNotice: string | null = null;
     let contextResult = serverRender
       ? serverRender.model

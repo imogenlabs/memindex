@@ -18,3 +18,9 @@ export function serverSessionStartBudgetMs(host: string | undefined): number {
   const limitMs = SESSION_START_HOOK_LIMIT_MS[host];
   return Math.max(1_000, Math.min(clientDefaultMs, limitMs - hookProcessOverheadMs()));
 }
+
+/** One request budget per Gemini invocation, leaving time to persist held work. */
+export function geminiHookDeadline(input: { platform?: string; hookDeadlineEpochMs?: number }): number | undefined {
+  if (input.platform !== 'gemini') return undefined;
+  return input.hookDeadlineEpochMs ??= Date.now() + serverSessionStartBudgetMs('gemini');
+}

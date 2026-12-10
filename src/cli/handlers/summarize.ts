@@ -1,5 +1,6 @@
 import type { EventHandler, NormalizedHookInput, HookResult } from '../types.js';
 import { spoolHookEvent } from '../spool-hook-event.js';
+import { geminiHookDeadline } from '../../shared/host-hook-limits.js';
 import { logger } from '../../utils/logger.js';
 import { extractLastAssistantTurn, extractLastAssistantModel } from '../../shared/transcript-parser.js';
 import { randomUUID } from 'crypto';
@@ -64,15 +65,17 @@ async function summarizeViaServer(
   runtime: ServerRuntimeContext,
   request: ServerSummaryRequest,
   onProgress: (progress: ServerSummaryRequest) => void,
+  deadline?: number,
 ): Promise<HookResult> {
-  await sendSummaryToServer(runtime.client, request, undefined, onProgress);
+  await sendSummaryToServer(runtime.client, request, deadline === undefined ? undefined : () => ({ timeoutMs: Math.max(1, deadline - Date.now()) }), onProgress);
   logger.debug('HOOK', 'Summary request queued via server');
-  await drainServerOutbox(runtime.client, serverOutboxFor(runtime));
+  await drainServerOutbox(runtime.client, serverOutboxFor(runtime), deadline === undefined ? undefined : { budgetMs: Math.max(0, Math.min(1500, deadline - Date.now())) });
   return { continue: true, suppressOutput: true, exitCode: HOOK_EXIT_CODES.SUCCESS };
 }
 
 export const summarizeHandler: EventHandler = {
   async execute(input: NormalizedHookInput): Promise<HookResult> {
+    const deadline = geminiHookDeadline(input);
     if (input.cwd && !shouldTrackProject(input.cwd)) {
       return { continue: true, suppressOutput: true, exitCode: HOOK_EXIT_CODES.SUCCESS };
     }
@@ -175,7 +178,7 @@ export const summarizeHandler: EventHandler = {
       };
       let progress = request;
       try {
-        return await summarizeViaServer(runtime, request, done => { progress = done; });
+        return await summarizeViaServer(runtime, request, done => { progress = done; }, deadline);
       } catch (error: unknown) {
         if (shouldHoldForServer(error)) {
           logServerFallback(error.kind, { status: error.status, message: error.message, route: '/v1/sessions/end', held: true });

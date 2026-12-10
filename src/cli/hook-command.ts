@@ -23,6 +23,7 @@ import { captureCliEvent } from '../services/telemetry/cli-telemetry.js';
 import { settleHookSpoolNudges } from './spool-hook-event.js';
 import { canonicalIntegrationId } from '../shared/integration-id.js';
 import { logger } from '../utils/logger.js';
+import { geminiHookDeadline } from '../shared/host-hook-limits.js';
 
 export interface HookCommandOptions {
   skipExit?: boolean;
@@ -55,11 +56,13 @@ async function executeHookPipeline(
   platform: string,
   options: HookCommandOptions
 ): Promise<number> {
+  const hookDeadlineEpochMs = geminiHookDeadline({ platform });
   const rawInput = await readJsonFromStdin({ safetyTimeoutMs: options.stdinSafetyTimeoutMs });
   const inputs = adapter.normalizeInputs?.(rawInput) ?? [adapter.normalizeInput(rawInput)];
   let result: HookResult = { continue: true, suppressOutput: true };
   for (const input of inputs) {
     input.platform = platform;
+    if (hookDeadlineEpochMs !== undefined) input.hookDeadlineEpochMs = hookDeadlineEpochMs;
     result = await handler.execute(input);
   }
 
