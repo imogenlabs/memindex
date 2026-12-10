@@ -1,0 +1,1 @@
+Strip NUL bytes from agent event payloads and metadata before tag stripping and Postgres `jsonb` storage, reject colliding keys and out-of-range epochs, and return HTTP 400 `InvalidData` for Postgres class-22 data exceptions instead of 500.

@@ -43,6 +43,7 @@ import { isContextOverflowObserverOutput } from '../../sdk/output-classifier.js'
 import { namesPeriodRateLimit } from '../../shared/period-rate-limit.js';
 
 interface UpstreamErrorEnvelope {
+  code?: unknown;
   message?: unknown;
   metadata?: unknown;
 }
@@ -71,6 +72,29 @@ function parseUpstreamErrorEnvelope(bodyText: string): UpstreamErrorEnvelope | n
   } catch {
   }
   return null;
+}
+
+/**
+ * litellm's words when it could not parse the downstream model's response.
+ * The model ran and was billed; only its output was lost.
+ */
+const UPSTREAM_OUTPUT_FAILURE_MARKERS = ['unable to get json', 'expecting value'];
+
+/**
+ * The status to classify by. Once OpenRouter has accepted a request the HTTP
+ * status is already 200, so a later failure (a rate limit, an overloaded
+ * upstream) arrives as an error envelope in the body whose numeric `error.code`
+ * is the real status. A litellm output failure keeps its 200 whatever its code
+ * (OpenRouter reports an invalid upstream response as a 502): promoting it to
+ * a 5xx would resend it and pay twice.
+ */
+function effectiveStatus(status: number | undefined, envelope: UpstreamErrorEnvelope | null, lowerBody: string): number | undefined {
+  const code = envelope?.code;
+  if (UPSTREAM_OUTPUT_FAILURE_MARKERS.some(marker => lowerBody.includes(marker))) return status;
+  if (status !== undefined && status >= 200 && status < 300 && typeof code === 'number' && code >= 400 && code < 600) {
+    return code;
+  }
+  return status;
 }
 
 const MODEL_UNAVAILABLE_MARKERS = [
@@ -104,12 +128,12 @@ export function classifyOpenRouterError(input: {
   requestId?: string;
   requestUrl?: string;
 }): ClassifiedProviderError {
-  const status = input.status;
   const body = input.bodyText ?? '';
   const lower = body.toLowerCase();
   const headers = input.headers;
   const retryAfterMs = parseRetryAfterMs(headers?.get('retry-after') ?? null);
   const envelope = parseUpstreamErrorEnvelope(body);
+  const status = effectiveStatus(input.status, envelope, lower);
 
   const upstreamMessage = envelope && typeof envelope.message === 'string' && envelope.message
     ? envelope.message
@@ -207,7 +231,7 @@ export function classifyOpenRouterError(input: {
     );
   }
 
-  if (lower.includes('unable to get json') || lower.includes('expecting value')) {
+  if (UPSTREAM_OUTPUT_FAILURE_MARKERS.some(marker => lower.includes(marker))) {
     return new ClassifiedProviderError(
       describe('upstream output failure'),
       { kind: 'unrecoverable', paidSendOutcome: 'output_failure', cause: input.cause, ...detail },
