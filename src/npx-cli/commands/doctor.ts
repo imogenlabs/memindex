@@ -361,9 +361,25 @@ export function marketplaceManifestCheck(marketplaceDir: string): CheckResult {
       };
 }
 
+export function snapshotCheck(dataDir: string): CheckResult {
+  const name = 'Memory snapshots';
+  const file = join(dataDir, 'snapshot-skip.json');
+  try {
+    const status = JSON.parse(readFileSync(file, 'utf8'));
+    if (typeof status?.reason !== 'string' || typeof status?.skippedAt !== 'string') throw new Error('Invalid snapshot status');
+    return { name, status: 'warn', detail: `${status.skippedAt}: ${status.reason}`, required: false };
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      return { name, status: 'ok', detail: 'No low-space skips recorded.', required: false };
+    }
+    return { name, status: 'warn', detail: `Could not read snapshot status at ${file}.`, required: false };
+  }
+}
+
 export async function runDoctorCommand(): Promise<number> {
   const checks: CheckResult[] = [];
   const dataDir = resolveDataDir();
+  checks.push(snapshotCheck(dataDir));
 
   const bunVersion = probeVersion('bun');
   checks.push({

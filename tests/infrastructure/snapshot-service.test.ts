@@ -134,11 +134,11 @@ describe('local memory snapshots', () => {
     const latest = service.takeSnapshot();
 
     expect(existsSync(oldest)).toBe(false);
-    expect(existsSync(newer)).toBe(true);
+    expect(existsSync(`${newer}.gz`)).toBe(true);
     expect(readFileSync(join(directory, 'notes.db'), 'utf8')).toBe('keep unrelated database');
     expect(readFileSync(join(directory, 'memindex-not-a-timestamp.db'), 'utf8')).toBe('keep unknown file');
     expect(existsSync(join(directory, 'memindex-2020-01-03T00-00-00-000Z.db'))).toBe(true);
-    expect(service.list().map(snapshot => snapshot.path)).toEqual([latest.path, newer]);
+    expect(service.list().map(snapshot => snapshot.path)).toEqual([latest.path, `${newer}.gz`]);
   });
 
   it('refuses restore when the worker PID is alive without changing either database', () => {
@@ -692,7 +692,7 @@ describe('local memory snapshots', () => {
     await service.stop();
 
     expect(service.list().length).toBeGreaterThanOrEqual(2);
-    expect(service.list().map(snapshot => snapshot.path)).toContain(first);
+    expect(service.list().map(snapshot => snapshot.path)).toContain(`${first}.gz`);
   });
 
   it('does not keep an otherwise finished process alive for its next scheduled snapshot', async () => {

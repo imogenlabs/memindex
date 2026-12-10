@@ -664,7 +664,8 @@ The default data folder is `~/.memindex`. The environment variable `MEMINDEX_DAT
 | `observer-sessions/` | Working folder of the observer. | Not user data. |
 | `observer-audit.log` | Denied observer tool calls. | Safe to delete. |
 | `backups/` | Pre-import database copies. | Keep until the import is verified. |
-| `snapshots/` | Automatic local database snapshots. | Keeps the newest seven by default. |
+| `snapshots/` | Automatic local database snapshots. | Keeps the newest three by default; older copies are compressed. |
+| `snapshot-skip.json` | Last snapshot skipped for low disk space, shown by doctor. | Cleared after a successful snapshot. |
 | `worker-secret` | Write authorization secret. Mode 0600. The worker creates a new one if missing. | Do not copy to another machine. |
 | `worker.pid`, `spawn.lock`, `supervisor.json`, `.worker-clean-shutdown` | Process state. | Delete only while the worker is stopped. |
 | `worker-standby.json`, `worker-standby-attempt.json`, `worker-standby-failure.json` | Standby state. | Delete only while the worker is stopped. |
@@ -687,13 +688,15 @@ The default data folder is `~/.memindex`. The environment variable `MEMINDEX_DAT
 
 ### 9.3 Local database snapshots
 
-The worker saves a consistent database snapshot every 24 hours and keeps the newest seven in `<data folder>/snapshots/`. It also saves one at startup if the newest snapshot is older than the interval. Copying and checking automatic snapshots runs in a separate process so the worker can keep serving requests. SQLite checks each snapshot before it is kept, even while the worker is writing memories. The data folder follows `MEMINDEX_DATA_DIR` as described above.
+The worker saves a consistent database snapshot every 24 hours and keeps the newest three by default in `<data folder>/snapshots/`. It also saves one at startup if the newest snapshot is older than the interval. Copying and checking automatic snapshots runs in a separate process so the worker can keep serving requests. SQLite checks each snapshot before it is kept, even while the worker is writing memories. The data folder follows `MEMINDEX_DATA_DIR` as described above.
 
 Run `npx memindex snapshot` to save one now, or `npx memindex snapshot list` to see the saved files. To restore, stop the worker with `npx memindex stop`, then run `npx memindex snapshot restore latest` or `npx memindex snapshot restore <file>`. Restore refuses while the worker runs and waits up to 15 seconds for its database to finish closing. It checks the snapshot and keeps the replaced database as `memindex.db.before-restore-<timestamp>` so you can recover it. Restore clears cached context and resets semantic search; startup rebuilds the search index from the restored memories. If the search service is unavailable, the reset remains pending until it can complete.
 
 With cloud sync configured, run `npx memindex start` after restoring. Before accepting new notes, startup recovers cloud history, including notes this device uploaded after the snapshot, later edits, and deletions. Existing notes keep their ownership, and new notes cannot reuse their published identities. Restore does not roll back the cloud or other devices. Keep this device's original sync settings and account credentials. If cloud access fails or the credentials are missing, startup reports the problem and leaves new writes paused; restore cloud access and start MemIndex again to resume recovery. Notes that were never uploaded and are absent from the snapshot remain only in the preserved previous database.
 
-Set `MEMINDEX_SNAPSHOT_ENABLED` to `false` to turn off automatic snapshots. `MEMINDEX_SNAPSHOT_INTERVAL_HOURS` sets the interval (default `24`), and `MEMINDEX_SNAPSHOT_KEEP` sets how many snapshots to keep (default `7`). Snapshots contain the local SQLite database only. Keep a separate backup of settings, credentials and other files using section 10.6, and copy backups to another device to protect against disk loss.
+Set `MEMINDEX_SNAPSHOT_ENABLED` to `false` to turn off automatic snapshots. `MEMINDEX_SNAPSHOT_INTERVAL_HOURS` sets the interval (default `24`), and `MEMINDEX_SNAPSHOT_KEEP` sets how many snapshots to keep (default `3`). Your saved keep value is preserved. The newest snapshot stays a plain SQLite `.db` file for fast restore. Each new snapshot compresses older kept snapshots to `.db.gz`; restore accepts either format.
+
+Before copying, MemIndex checks for enough free disk space for one snapshot plus 1 GB (1,000,000,000 bytes). If space is below that amount, it skips the snapshot, logs the reason, and shows the warning in `npx memindex doctor`. Free some space; the next scheduled snapshot tries again. A successful snapshot clears the warning. Snapshots contain the local SQLite database only. Keep a separate backup of settings, credentials and other files using section 10.6, and copy backups to another device to protect against disk loss.
 
 ## 10. Procedures
 

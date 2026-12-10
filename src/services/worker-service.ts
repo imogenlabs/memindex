@@ -10,7 +10,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { formatHostForUrl, InvalidWorkerPortError, getWorkerPort, getWorkerHost, fetchWithTimeout, isWorkerScriptOutsideRoot, resolvePluginRoot, resolveWorkerScriptPath } from '../shared/worker-utils.js';
 import { getCurrentWorkerPid, stopForeignWorker, stopStaleUnlabelledWorker, verifyRestartedWorker } from './restart-verify.js';
 import { runShutdownSequence, type WorkerShutdownReason } from './worker-shutdown.js';
-import { SnapshotService, acquireSnapshotLifecycleLock } from './infrastructure/SnapshotService.js';
+import { SnapshotService, SnapshotSkippedError, acquireSnapshotLifecycleLock } from './infrastructure/SnapshotService.js';
 import { DATA_DIR, DB_PATH, USER_SETTINGS_PATH, ensurePrivateDir, paths } from '../shared/paths.js';
 import { parseRetentionDays } from '../shared/retention-days.js';
 import { isHookStdoutClosed } from '../shared/hook-io.js';
@@ -1495,6 +1495,16 @@ function rejectUnknownCliFlags(args: string[], usage: string, booleanFlags: stri
 
 async function main() {
   const { command, args: commandArgs } = parseWorkerServiceCommand(process.argv.slice(2));
+  if (command === 'snapshot-stream') {
+    try {
+      const { streamSnapshot } = await import('./infrastructure/snapshot-stream.js');
+      await streamSnapshot(commandArgs[0], commandArgs[1], commandArgs[2]);
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : String(error));
+      process.exitCode = 1;
+    }
+    return;
+  }
   // Load the bundle without binding a port or depending on a running worker.
   if (command === '--version') {
     console.log(packageVersion);
@@ -1514,7 +1524,7 @@ async function main() {
     try {
       const snapshots = new SnapshotService();
       if (commandArgs.length === 0) {
-        const result = snapshots.takeSnapshot();
+        const result = await snapshots.takeSnapshotAsync();
         console.log(`Snapshot saved: ${result.path}`);
       } else if (commandArgs[0] === 'list' && commandArgs.length === 1) {
         const files = snapshots.list();
@@ -1528,6 +1538,10 @@ async function main() {
       }
       process.exit(0);
     } catch (error) {
+      if (error instanceof SnapshotSkippedError) {
+        console.log(error.message);
+        process.exit(0);
+      }
       console.error(`Snapshot command stopped: ${error instanceof Error ? error.message : String(error)}`);
       process.exit(1);
     }

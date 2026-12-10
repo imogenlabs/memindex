@@ -1,9 +1,9 @@
 import { Database } from 'bun:sqlite';
-import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync } from 'fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, statfsSync, unlinkSync } from 'fs';
 import { join, resolve } from 'path';
 import { randomUUID } from 'crypto';
 import { fileURLToPath } from 'url';
-import type { ChildProcess } from 'child_process';
+import { spawnSync, type ChildProcess } from 'child_process';
 import { resolveDataDir, DB_FILENAME } from '../../shared/paths.js';
 import { SettingsDefaultsManager } from '../../shared/SettingsDefaultsManager.js';
 import { spawnHidden } from '../../shared/spawn.js';
@@ -15,10 +15,30 @@ import { markSnapshotSyncRecovery } from '../sync/SnapshotSyncRecovery.js';
 import { logger } from '../../utils/logger.js';
 import { sanitizeEnv } from '../../supervisor/env-sanitizer.js';
 import { LATEST_SCHEMA_VERSION, readSchemaWriterStamp } from '../sqlite/connection.js';
+import { streamSnapshot } from './snapshot-stream.js';
 
 const MAIN_TABLES = ['sdk_sessions', 'observations', 'session_summaries', 'user_prompts'] as const;
-const SNAPSHOT_NAME = /^memindex-(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z)\.db$/;
+const SNAPSHOT_NAME = /^memindex-(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z)\.db(?:\.gz)?$/;
 const MAX_TIMER_MS = 2_147_483_647;
+const SNAPSHOT_SPACE_RESERVE = 1_000_000_000;
+
+export class SnapshotSkippedError extends Error {}
+
+function snapshotCommand(args: string[]): string[] {
+  const script = fileURLToPath(import.meta.url);
+  const worker = script.endsWith('.ts')
+    ? fileURLToPath(new URL('../worker-service.ts', import.meta.url))
+    : script;
+  return /[\\/](?:\$bunfs|~BUN)[\\/]/.test(script) ? args : [worker, ...args];
+}
+
+function transformSnapshot(mode: 'gzip' | 'gunzip', source: string, target: string): void {
+  const result = spawnSync(process.execPath, snapshotCommand(['snapshot-stream', mode, source, target]), {
+    env: sanitizeEnv(process.env), stdio: ['ignore', 'ignore', 'pipe'], encoding: 'utf8', windowsHide: true,
+  });
+  if (result.error) throw result.error;
+  if (result.status !== 0) throw new Error(`Snapshot compression failed: ${result.stderr.trim()}`);
+}
 
 export interface SnapshotOptions {
   dataDir?: string;
@@ -31,6 +51,8 @@ export interface LocalSnapshot {
   path: string;
   timestamp: string;
 }
+
+type SavedSnapshot = { path: string; counts: Record<string, number> };
 
 function timestamp(epoch = Date.now()): string {
   return new Date(epoch).toISOString().replace(/[:.]/g, '-');
@@ -134,7 +156,7 @@ export class SnapshotService {
       logger.warn('DB', 'Snapshot interval is below one hour; using one hour to limit full database copies');
     }
     this.intervalMs = positive(options.intervalHours ?? Math.max(1, configuredInterval), 24) * 3_600_000;
-    this.keep = Math.max(1, Math.floor(positive(options.keep ?? Number(settings.MEMINDEX_SNAPSHOT_KEEP), 7)));
+    this.keep = Math.max(1, Math.floor(positive(options.keep ?? Number(settings.MEMINDEX_SNAPSHOT_KEEP), 3)));
   }
 
   list(): LocalSnapshot[] {
@@ -148,16 +170,65 @@ export class SnapshotService {
     }).sort((a, b) => b.timestamp.localeCompare(a.timestamp));
   }
 
-  takeSnapshot(): { path: string; counts: Record<string, number> } {
+  takeSnapshot(): SavedSnapshot {
     const release = acquireSnapshotLifecycleLock(this.dataDir);
+    const job = this.saveSnapshot();
     try {
-      return this.saveSnapshot();
+      let step = job.next();
+      while (!step.done) {
+        transformSnapshot('gzip', ...step.value);
+        step = job.next();
+      }
+      return step.value;
+    } catch (error) {
+      job.throw(error);
+      throw error;
     } finally {
       release();
     }
   }
 
-  private saveSnapshot(): { path: string; counts: Record<string, number> } {
+  // The scheduled child streams directly so stopping it stops compression too.
+  async takeSnapshotAsync(): Promise<SavedSnapshot> {
+    const release = acquireSnapshotLifecycleLock(this.dataDir);
+    const job = this.saveSnapshot();
+    try {
+      let step = job.next();
+      while (!step.done) {
+        await streamSnapshot('gzip', ...step.value);
+        step = job.next();
+      }
+      return step.value;
+    } catch (error) {
+      job.throw(error);
+      throw error;
+    } finally {
+      release();
+    }
+  }
+
+  private *saveSnapshot(): Generator<[string, string], SavedSnapshot> {
+    const db = new Database(this.dbPath, { readonly: true });
+    let snapshotBytes: number;
+    try {
+      // page_count includes committed WAL growth that stat(database) misses.
+      const { page_count } = db.query('PRAGMA page_count').get() as { page_count: number };
+      const { page_size } = db.query('PRAGMA page_size').get() as { page_size: number };
+      snapshotBytes = page_count * page_size;
+    } finally { db.close(); }
+    const space = statfsSync(this.dataDir);
+    const availableBytes = space.bavail * space.bsize;
+    if (!Number.isFinite(availableBytes) || space.bavail < 0 || space.bsize <= 0) {
+      throw new Error('Could not check free disk space before taking a snapshot.');
+    }
+    const requiredBytes = snapshotBytes + SNAPSHOT_SPACE_RESERVE;
+    const skipStatus = join(this.dataDir, 'snapshot-skip.json');
+    if (availableBytes < requiredBytes) {
+      const reason = `Snapshot skipped: not enough free disk space (${availableBytes} bytes free; need ${requiredBytes} bytes for one snapshot plus 1 GB). Free some space; the next scheduled snapshot will try again.`;
+      logger.warn('DB', reason);
+      writeJsonFileAtomic(skipStatus, { skippedAt: new Date().toISOString(), reason, availableBytes, requiredBytes }, { mode: 0o600 });
+      throw new SnapshotSkippedError(reason);
+    }
     mkdirSync(this.directory, { recursive: true, mode: 0o700 });
     const jobId = process.env.MEMINDEX_SNAPSHOT_JOB_ID;
     const token = jobId && /^[0-9a-f-]{36}$/.test(jobId) ? jobId : randomUUID();
@@ -168,10 +239,25 @@ export class SnapshotService {
       vacuumInto(this.dbPath, partial);
       const counts = verifySnapshot(partial);
       let epoch = Date.now();
-      while (existsSync(join(this.directory, `memindex-${timestamp(epoch)}.db`))) epoch++;
+      while (['.db', '.db.gz'].some(extension => existsSync(join(this.directory, `memindex-${timestamp(epoch)}${extension}`)))) epoch++;
       const file = join(this.directory, `memindex-${timestamp(epoch)}.db`);
+      // Finish rotation before publishing the new plain copy. A stopped job
+      // leaves the previous snapshot usable and never publishes a second one.
+      for (const old of this.list().slice(0, this.keep - 1)) {
+        if (old.path.endsWith('.gz')) continue;
+        const compressed = old.path + '.gz';
+        const staging = `${partial}.gz`;
+        try {
+          yield [old.path, staging];
+          renameSync(staging, compressed);
+          unlinkSync(old.path);
+        } finally {
+          if (existsSync(staging)) unlinkSync(staging);
+        }
+      }
       renameSync(partial, file);
       for (const old of this.list().slice(this.keep)) unlinkSync(old.path);
+      if (existsSync(skipStatus)) unlinkSync(skipStatus);
       logger.info('DB', 'Memory snapshot saved', { path: file, counts });
       return { path: file, counts };
     } finally {
@@ -211,17 +297,25 @@ export class SnapshotService {
 
   private restoreSnapshot(fileOrLatest: string): { path: string; previousPath: string | null } {
     this.assertWorkerStopped();
-    const source = fileOrLatest === 'latest' ? this.list()[0]?.path : resolve(fileOrLatest);
+    let source = fileOrLatest === 'latest' ? this.list()[0]?.path : resolve(fileOrLatest);
     if (!source) throw new Error('No local snapshots are available.');
+    // A path printed before rotation still identifies the same local snapshot.
+    if (!existsSync(source) && this.list().some(snapshot => snapshot.path === source + '.gz')) source += '.gz';
     if (resolve(source) === this.dbPath || !lstatSync(source).isFile()) {
       throw new Error('Choose a snapshot file, rather than the current database.');
     }
-    const counts = verifySnapshot(source);
     mkdirSync(this.dataDir, { recursive: true, mode: 0o700 });
     const partial = join(this.dataDir, `.restore-${randomUUID()}.partial`);
     const moved: [string, string][] = [];
     try {
-      vacuumInto(source, partial);
+      let counts: Record<string, number>;
+      if (source.endsWith('.gz')) {
+        transformSnapshot('gunzip', source, partial);
+        counts = verifySnapshot(partial);
+      } else {
+        counts = verifySnapshot(source);
+        vacuumInto(source, partial);
+      }
       verifySnapshot(partial, counts);
       const settings = SettingsDefaultsManager.loadFromFile(join(this.dataDir, 'settings.json'), true, { readOnly: true });
       if (settings.MEMINDEX_CLOUD_SYNC_DEVICE_ID || settings.MEMINDEX_CLOUD_SYNC_TOKEN) {
@@ -308,17 +402,12 @@ export class SnapshotService {
   private takeSnapshotInChild(): Promise<void> {
     // In source runs this module lives under infrastructure/. In the packaged
     // worker it is bundled into the very entrypoint that handles snapshot CLI.
-    const script = fileURLToPath(import.meta.url);
-    const worker = script.endsWith('.ts')
-      ? fileURLToPath(new URL('../worker-service.ts', import.meta.url))
-      : script;
-    const compiled = /[\\/](?:\$bunfs|~BUN)[\\/]/.test(script);
     // The parent owns this exact staging path, including when SQLite is killed
     // before the child's finally block runs. Other jobs' files stay untouched.
     const jobId = randomUUID();
     const partial = join(this.directory, `.snapshot-${jobId}.partial`);
     return new Promise((resolve, reject) => {
-      const child = spawnHidden(process.execPath, compiled ? ['snapshot'] : [worker, 'snapshot'], {
+      const child = spawnHidden(process.execPath, snapshotCommand(['snapshot']), {
         env: { ...sanitizeEnv(process.env), MEMINDEX_DATA_DIR: this.dataDir, MEMINDEX_SNAPSHOT_KEEP: String(this.keep), MEMINDEX_SNAPSHOT_JOB_ID: jobId },
         stdio: ['ignore', 'ignore', 'pipe'],
       });
@@ -329,7 +418,9 @@ export class SnapshotService {
       child.once('close', code => {
         if (this.snapshotChild === child) this.snapshotChild = null;
         try {
-          if (existsSync(partial)) unlinkSync(partial);
+          for (const file of [partial, partial + '.gz']) {
+            if (existsSync(file)) unlinkSync(file);
+          }
         } catch (error) {
           reject(error);
           return;
