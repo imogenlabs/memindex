@@ -38,6 +38,8 @@ jobs:
 
       - shell: pwsh
         run: |
+          # Tests run with a disposable home, so name the installed Bun explicitly for the runner.
+          $env:BUN_INSTALL = Join-Path $env:USERPROFILE '.bun'
           $bun = Join-Path $env:USERPROFILE '.bun\\bin\\bun.exe'
           & $bun test tests/bun-runner.test.ts tests/scripts/mirror-dir.test.ts tests/scripts/worker-logs.test.ts tests/antigravity-cli-compat.test.ts
 
