@@ -35,6 +35,45 @@ function findBun() {
   const cwdNorm = normalizeForCwdCompare(process.cwd());
   const notInCwd = line => normalizeForCwdCompare(dirname(line)) !== cwdNorm;
 
+  const bunPathCacheFile = () => {
+    try {
+      const rawDataDir = process.env.MEMINDEX_DATA_DIR;
+      const dataDir = rawDataDir ? expandHome(rawDataDir) : join(homedir(), '.memindex');
+      return join(dataDir, 'run', 'bun-path');
+    } catch {
+      return null;
+    }
+  };
+  const discoveryEnvironment = JSON.stringify([process.env.PATH, process.env.Path, process.env.BUN_INSTALL, process.env.BUN_PATH, process.env.BUN, process.env.SystemRoot, process.env.SYSTEMROOT, process.env.windir, process.env.WINDIR, homedir()]);
+  const readCachedBunPath = (cacheFile) => {
+    if (!cacheFile) return null;
+    try {
+      const cached = JSON.parse(readFileSync(cacheFile, 'utf-8'));
+      if (cached.environment !== discoveryEnvironment) return null;
+      const cachedPath = cached.path;
+      return cachedPath && notInCwd(cachedPath) && existsSync(cachedPath) ? cachedPath : null;
+    } catch {
+      return null;
+    }
+  };
+  const writeCachedBunPath = (cacheFile, resolvedPath) => {
+    if (!cacheFile) return;
+    try {
+      mkdirSync(dirname(cacheFile), { recursive: true, mode: 0o700 });
+      writeFileSync(cacheFile, JSON.stringify({ path: resolvedPath, environment: discoveryEnvironment }), { mode: 0o600 });
+    } catch {
+      // A read-only or unwritable data directory only costs the next where.exe.
+    }
+  };
+
+  const cacheFile = IS_WINDOWS ? bunPathCacheFile() : null;
+  if (cacheFile) {
+    const cachedBunPath = readCachedBunPath(cacheFile);
+    if (cachedBunPath) {
+      return cachedBunPath;
+    }
+  }
+
   const pathCheck = IS_WINDOWS
     ? spawnSync(whereExe, ['bun'], {
         encoding: 'utf-8',
@@ -68,10 +107,12 @@ function findBun() {
         : [];
       const bunExePath = firstInstallPaths.find(line => line.toLowerCase().endsWith('bun.exe'));
       if (bunExePath) {
+        writeCachedBunPath(cacheFile, bunExePath);
         return bunExePath;
       }
       const bunCmdPath = firstInstallPaths.find(line => line.toLowerCase().endsWith('bun.cmd'));
       if (bunCmdPath) {
+        writeCachedBunPath(cacheFile, bunCmdPath);
         return bunCmdPath;
       }
       // The official installer ships bun.exe only (no bun.cmd shim). Return
@@ -80,6 +121,7 @@ function findBun() {
       // cmd.exe drops entirely when it exceeds ~8191 chars (issue #3196).
       const firstWherePath = bunPaths.find(Boolean);
       if (firstWherePath) {
+        writeCachedBunPath(cacheFile, firstWherePath);
         return firstWherePath;
       }
       // Every where hit was garbled or stale (#4694): fall through to the
@@ -131,7 +173,10 @@ function isPluginDisabledInClaudeSettings() {
     const configDir = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude');
     const settingsPath = join(configDir, 'settings.json');
     if (!existsSync(settingsPath)) return false;
-    const settings = JSON.parse(readFileSync(settingsPath, 'utf-8'));
+    // Strip a UTF-8 BOM, as the worker's own plugin-state reader does for the
+    // same file: a settings.json saved by Notepad or PowerShell starts with
+    // one, and this runner must reach the same answer as the worker.
+    const settings = JSON.parse(readFileSync(settingsPath, 'utf-8').replace(/^\uFEFF/, ''));
     // No optional chaining (?.) here: this launcher must parse on the oldest
     // Node that any host might invoke it with. Some Claude Code installs run
     // hooks under a bundled pre-ES2020 Node whose ESM loader throws
@@ -193,7 +238,9 @@ function collectStdin(input = process.stdin, options = {}) {
       chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
       // Codex can keep stdin open after delivering the complete hook object.
       // Other commands retain their EOF framing.
-      if (options.json) {
+      // Only attempt early parse when the chunk can end a JSON object, avoiding
+      // quadratic re-parsing on large multi-chunk tool payloads.
+      if (options.json && chunk.toString('utf8').trimEnd().endsWith('}')) {
         const data = buffered();
         try {
           const value = JSON.parse(data.toString('utf8').trim());

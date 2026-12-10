@@ -33,10 +33,75 @@ capture and sync. The user writes the token into
 Resolve the worker port and query the always-registered status route:
 
 ```bash
-PORT="${MEMINDEX_WORKER_PORT:-$(node -e "const fs=require('fs'),p=require('path'),os=require('os');const uid=(typeof process.getuid==='function'?process.getuid():77);const fallback=String(38700+(uid%100));try{const s=JSON.parse(fs.readFileSync(p.join(os.homedir(),'.memindex','settings.json'),'utf-8'));process.stdout.write(String(s.MEMINDEX_WORKER_PORT||fallback));}catch{process.stdout.write(fallback);}" 2>/dev/null)}"
+WORKER_INSTALL="$(node -e '
+  const fs = require("node:fs"), path = require("node:path");
+  const home = require("node:os").homedir();
+  const windows = process.platform === "win32";
+  const expandHome = (p) => p === "~" ? home : (p.startsWith("~/") || (windows && p.startsWith("~\\"))) ? path.join(home, p.slice(2)) : p;
+  const readSettings = (dir) => {
+    try {
+      const doc = JSON.parse(fs.readFileSync(path.join(dir, "settings.json"), "utf8").replace(/^\uFEFF/, ""));
+      const env = doc?.env;
+      const known = (key) => key.startsWith("MEMINDEX_") || key.startsWith("AGENT_MEM_");
+      const raw = env && typeof env === "object" && !Array.isArray(env)
+        && Object.keys(env).some(known) ? env : doc;
+      const out = { ...raw };
+      for (const key of Object.keys(raw || {})) {
+        if (key.startsWith("AGENT_MEM_") && out["MEMINDEX_" + key.slice(10)] === undefined) out["MEMINDEX_" + key.slice(10)] = raw[key];
+      }
+      return out;
+    } catch { return null; }
+  };
+  const defaultDir = path.join(home, ".memindex");
+  const rawEnvDir = process.env.MEMINDEX_DATA_DIR;
+  const configured = readSettings(defaultDir)?.MEMINDEX_DATA_DIR;
+  const dataDir = expandHome(rawEnvDir || (typeof configured === "string" && configured) || defaultDir);
+  const isAbsolute = (p) => windows ? path.win32.isAbsolute(p) : path.isAbsolute(p);
+  // The worker and hooks read the port from MEMINDEX_DATA_DIR or ~/.memindex, without the redirect.
+  const settingsDir = expandHome(rawEnvDir || defaultDir);
+  let port = process.env.MEMINDEX_WORKER_PORT || (isAbsolute(settingsDir) ? readSettings(settingsDir)?.MEMINDEX_WORKER_PORT : null);
+  const isIsolatedHome = () => {
+    if (process.env.MEMINDEX_TEST_FORBIDDEN_DATA_DIR) return true;
+    const normalize = (p) => {
+      const absolute = path.resolve(p), missing = [];
+      let current = absolute;
+      for (;;) {
+        try { return path.join(fs.realpathSync.native(current), ...missing.reverse()); }
+        catch {
+          const parent = path.dirname(current);
+          if (parent === current) return absolute;
+          missing.push(path.basename(current));
+          current = parent;
+        }
+      }
+    };
+    const root = normalize(require("node:os").tmpdir());
+    const active = normalize(dataDir);
+    return root !== normalize(home) && (active === root || active.startsWith(root.endsWith(path.sep) ? root : root + path.sep));
+  };
+  // Non-isolated Windows workers ignore the home pin unless active settings or environment pin a port.
+  if (windows && !isIsolatedHome() && isAbsolute(dataDir) && process.env.MEMINDEX_WORKER_PORT === undefined
+      && process.env.AGENT_MEM_WORKER_PORT === undefined && readSettings(dataDir)?.MEMINDEX_WORKER_PORT === undefined) port = null;
+  if (!port && isAbsolute(dataDir)) {
+    if (windows) {
+      const digest = require("node:crypto").createHash("sha256").update(path.win32.resolve(home).toLowerCase()).digest();
+      port = 39000 + digest.readUInt32BE(0) % 500;
+      try {
+        const saved = JSON.parse(fs.readFileSync(path.join(dataDir, "state", "worker-port.json"), "utf8").replace(/^\uFEFF/, ""));
+        if (saved.defaultPort === port && Number.isInteger(saved.port) && saved.port >= 49000 && saved.port <= 65535) port = saved.port;
+      } catch {}
+    } else {
+      const uid = typeof process.getuid === "function" ? process.getuid() : 77;
+      port = 38700 + (((uid % 100) + 100) % 100);
+    }
+  }
+  process.stdout.write(String(port || "") + "\n" + dataDir);
+' 2>/dev/null)"
+PORT="${WORKER_INSTALL%%$'\n'*}"
+WORKER_DATA_DIR="${WORKER_INSTALL#*$'\n'}"
 # Set MEMINDEX_SKILL_DIR to the absolute directory containing this SKILL.md.
 # The helper checks the worker's identity before sending the install secret.
-memcurl() { node "${MEMINDEX_SKILL_DIR:?Set the installed skill directory}/../worker-request.mjs" "$@"; }
+memcurl() { env ${WORKER_DATA_DIR:+MEMINDEX_DATA_DIR="$WORKER_DATA_DIR"} node "${MEMINDEX_SKILL_DIR:?Set the installed skill directory}/../worker-request.mjs" "$@"; }
 memcurl "http://127.0.0.1:${PORT}/api/sync/status"
 ```
 

@@ -27,6 +27,7 @@ const SHUTDOWN_REQUEST_TIMEOUT_MS = 5000;
 const HEALTH_PID_TIMEOUT_MS = 2000;
 const PORT_PROBE_TIMEOUT_MS = 3000;
 const POLL_INTERVAL_MS = 500;
+export { WORKER_EXIT_WAIT_MS } from './shutdown-budget.js';
 
 export function probeLoopbackPort(port: number, timeoutMs: number): Promise<PortProbeResult> {
   return new Promise((resolve) => {

@@ -6,6 +6,10 @@ import { killProcessTree, collectDescendantIdentities } from '../shared/kill-pro
 
 const PID_FILE = paths.workerPid();
 
+const GRACE_WINDOW_AFTER_SIGTERM_MS = 5000;
+const WAIT_AFTER_SIGKILL_MS = 1000;
+export const TERMINATE_THEN_FORCE_KILL_WAIT_MS = GRACE_WINDOW_AFTER_SIGTERM_MS + WAIT_AFTER_SIGKILL_MS;
+
 export interface ShutdownCascadeOptions {
   registry: ProcessRegistry;
   currentPid?: number;
@@ -52,7 +56,7 @@ export async function runShutdownCascade(options: ShutdownCascadeOptions): Promi
     }
   }
 
-  await waitForExit(childRecords, 5000);
+  await waitForExit(childRecords, GRACE_WINDOW_AFTER_SIGTERM_MS);
 
   const survivors = childRecords.filter(record =>
     isPidAlive(record.pid) ||
@@ -92,7 +96,7 @@ export async function runShutdownCascade(options: ShutdownCascadeOptions): Promi
     }
   }
 
-  await waitForExit(survivors, 1000);
+  await waitForExit(survivors, WAIT_AFTER_SIGKILL_MS);
 
   for (const record of childRecords) {
     options.registry.unregister(record.id);

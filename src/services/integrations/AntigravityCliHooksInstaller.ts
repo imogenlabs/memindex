@@ -3,7 +3,7 @@ import path from 'path';
 import { homedir, tmpdir } from 'os';
 import { existsSync, readFileSync, mkdirSync, mkdtempSync, linkSync, lstatSync, readlinkSync, symlinkSync, unlinkSync, readdirSync, statSync, rmdirSync } from 'fs';
 import { parseJsonWithBom, writeFileAtomic } from '../../shared/atomic-json.js';
-import { execSync, execFileSync } from 'child_process';
+import { execFileSync } from 'child_process';
 import { createHash, randomBytes } from 'crypto';
 import { logger } from '../../utils/logger.js';
 import {
@@ -124,6 +124,44 @@ function detectAntigravityCliVersion(): string | undefined {
   }
 }
 
+function windowsPowerShellPath(): string {
+  const systemRoot = process.env.SystemRoot ?? process.env.SYSTEMROOT ?? process.env.windir;
+  return systemRoot
+    ? `${systemRoot}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`
+    : 'powershell.exe';
+}
+
+type ShortPathRunner = (
+  cmd: string,
+  args: string[],
+  opts: { encoding: 'utf-8'; env: NodeJS.ProcessEnv; stdio: ['pipe', 'pipe', 'ignore']; windowsHide: true },
+) => string;
+
+export function windowsShortPath(
+  filePath: string,
+  run: ShortPathRunner = (cmd, args, opts) => execFileSync(cmd, args, opts),
+): string | null {
+  try {
+    const shortPath = run(
+      windowsPowerShellPath(),
+      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command',
+        '(New-Object -ComObject Scripting.FileSystemObject).GetFile($env:MEMINDEX_ANTIGRAVITY_PATH).ShortPath'],
+      {
+        encoding: 'utf-8',
+        env: { ...process.env, MEMINDEX_ANTIGRAVITY_PATH: filePath },
+        stdio: ['pipe', 'pipe', 'ignore'],
+        windowsHide: true,
+      },
+    ).trim();
+    return shortPath || null;
+  } catch (error) {
+    if (error instanceof Error) {
+      logger.error('WORKER', 'Failed to resolve Windows 8.3 short path', { path: filePath }, error);
+    }
+    return null;
+  }
+}
+
 export function toSpaceFreePath(filePath: string): string {
   if (!filePath.includes(' ')) return filePath;
   if (process.platform !== 'win32') {
@@ -134,17 +172,8 @@ export function toSpaceFreePath(filePath: string): string {
     );
     return filePath;
   }
-  try {
-    const shortPath = execSync(
-      `for %I in ("${filePath}") do @echo %~sI`,
-      { shell: 'cmd.exe', encoding: 'utf-8', stdio: ['pipe', 'pipe', 'ignore'] },
-    ).trim();
-    if (shortPath && !shortPath.includes(' ')) return shortPath;
-  } catch (error) {
-    if (error instanceof Error) {
-      logger.error('WORKER', 'Failed to resolve Windows 8.3 short path', { path: filePath }, error);
-    }
-  }
+  const shortPath = windowsShortPath(filePath);
+  if (shortPath && !shortPath.includes(' ')) return shortPath;
   console.warn(
     `  WARNING: Antigravity CLI hook path contains spaces and 8.3 short-path\n` +
     `  resolution failed: ${filePath}\n` +

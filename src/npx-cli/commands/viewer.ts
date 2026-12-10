@@ -1,3 +1,4 @@
+import { isSafeBrowserUrl } from '../utils/browser-url.js';
 import { spawn } from 'child_process';
 import { styleText } from 'node:util';
 import { authenticatedViewerUrl, verifyWorkerIdentity } from '../../shared/worker-auth.js';
@@ -21,6 +22,7 @@ export function openInBrowser(
   waitMs = OPENER_WAIT_MS,
   opener: { command: string; args: string[] } = openerFor(process.platform, url),
 ): Promise<boolean> {
+  if (!isSafeBrowserUrl(url)) return Promise.resolve(false);
   return new Promise((resolve) => {
     const { command, args } = opener;
     try {

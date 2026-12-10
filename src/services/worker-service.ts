@@ -7,7 +7,7 @@ import { pathToFileURL } from 'url';
 import type { Database } from 'bun:sqlite';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { formatHostForUrl, getWorkerPort, getWorkerHost, fetchWithTimeout, isWorkerScriptOutsideRoot, resolvePluginRoot, resolveWorkerScriptPath } from '../shared/worker-utils.js';
+import { formatHostForUrl, InvalidWorkerPortError, getWorkerPort, getWorkerHost, fetchWithTimeout, isWorkerScriptOutsideRoot, resolvePluginRoot, resolveWorkerScriptPath } from '../shared/worker-utils.js';
 import { getCurrentWorkerPid, stopForeignWorker, stopStaleUnlabelledWorker, verifyRestartedWorker } from './restart-verify.js';
 import { runShutdownSequence, type WorkerShutdownReason } from './worker-shutdown.js';
 import { SnapshotService, acquireSnapshotLifecycleLock } from './infrastructure/SnapshotService.js';
@@ -1505,8 +1505,41 @@ async function main() {
     process.exit(0);
   }
 
-  // Offline snapshots must not create worker settings just to dispatch a command.
-  let port = getWorkerPort({ readOnly: command === 'snapshot' });
+  if (command === 'snapshot') {
+    try {
+      const snapshots = new SnapshotService();
+      if (commandArgs.length === 0) {
+        const result = snapshots.takeSnapshot();
+        console.log(`Snapshot saved: ${result.path}`);
+      } else if (commandArgs[0] === 'list' && commandArgs.length === 1) {
+        const files = snapshots.list();
+        console.log(files.length ? files.map(file => file.path).join('\n') : 'No local snapshots yet.');
+      } else if (commandArgs[0] === 'restore' && commandArgs.length === 2) {
+        const result = snapshots.restore(commandArgs[1]);
+        console.log(`Memory restored: ${result.path}`);
+        if (result.previousPath) console.log(`Previous database kept: ${result.previousPath}`);
+      } else {
+        throw new Error('Usage: memindex snapshot [list|restore <file-or-latest>]');
+      }
+      process.exit(0);
+    } catch (error) {
+      console.error(`Snapshot command stopped: ${error instanceof Error ? error.message : String(error)}`);
+      process.exit(1);
+    }
+  }
+
+  // Recording hooks must enqueue before any local network validation.
+  let port: number;
+  try {
+    port = command === 'hook' ? 0 : getWorkerPort();
+  } catch (error) {
+    if (!(error instanceof InvalidWorkerPortError)) throw error;
+    if (command === 'start') {
+      exitWithStatus('error', error.message);
+    }
+    console.error(error.message);
+    process.exit(command === undefined || command === '--daemon' ? WORKER_BOOT_FAILED_EXIT_CODE : 1);
+  }
 
   function exitWithStatus(status: 'ready' | 'error', message?: string): never {
     const output = process.env.MEMINDEX_CODEX_HOOK === '1'
@@ -1902,29 +1935,6 @@ async function main() {
         } else {
           console.error(`The export stopped: ${error instanceof Error ? error.message : String(error)}`);
         }
-        process.exit(1);
-      }
-    }
-
-    case 'snapshot': {
-      try {
-        const snapshots = new SnapshotService();
-        if (commandArgs.length === 0) {
-          const result = snapshots.takeSnapshot();
-          console.log(`Snapshot saved: ${result.path}`);
-        } else if (commandArgs[0] === 'list' && commandArgs.length === 1) {
-          const files = snapshots.list();
-          console.log(files.length ? files.map(file => file.path).join('\n') : 'No local snapshots yet.');
-        } else if (commandArgs[0] === 'restore' && commandArgs.length === 2) {
-          const result = snapshots.restore(commandArgs[1]);
-          console.log(`Memory restored: ${result.path}`);
-          if (result.previousPath) console.log(`Previous database kept: ${result.previousPath}`);
-        } else {
-          throw new Error('Usage: memindex snapshot [list|restore <file-or-latest>]');
-        }
-        process.exit(0);
-      } catch (error) {
-        console.error(`Snapshot command stopped: ${error instanceof Error ? error.message : String(error)}`);
         process.exit(1);
       }
     }

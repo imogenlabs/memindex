@@ -7,7 +7,8 @@ import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
 const PLUGIN_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const SPOOL_DIR = join(homedir(), '.memindex');
+const HOME_DIR = process.env.HOME || homedir();
+const SPOOL_DIR = join(HOME_DIR, '.memindex');
 const SPOOL = join(SPOOL_DIR, 'cowork-spool.jsonl');
 const SPOOL_MAX = 200;
 const SPOOL_MAX_BYTES = 1024 * 1024;
@@ -21,11 +22,11 @@ const HTTP_TIMEOUT_MS = { fast: 3000, normal: 3000, context: 5000 };
 function loadConfig() {
   let file = {};
   try {
-    file = JSON.parse(readFileSync(join(PLUGIN_ROOT, 'config.json'), 'utf8'));
+    file = JSON.parse(readFileSync(join(PLUGIN_ROOT, 'config.json'), 'utf8').replace(/^\uFEFF/, ''));
   } catch { }
   let local = {};
   try {
-    local = JSON.parse(readFileSync(join(process.env.HOME || '', '.memindex', 'settings.json'), 'utf8'));
+    local = JSON.parse(readFileSync(join(HOME_DIR, '.memindex', 'settings.json'), 'utf8').replace(/^\uFEFF/, ''));
   } catch { }
   const pick = (...vals) => vals.find(v => typeof v === 'string' && v.trim())?.trim() || '';
   const cfg = {

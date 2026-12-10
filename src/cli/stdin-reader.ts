@@ -33,6 +33,15 @@ function tryParseJson(input: string): { success: true; value: unknown } | { succ
   }
 }
 
+function mayBeCompleteJson(input: string): boolean {
+  for (let i = input.length - 1; i >= 0; i--) {
+    const char = input[i];
+    if (char === ' ' || char === '\n' || char === '\r' || char === '\t') continue;
+    return char === '}' || char === ']';
+  }
+  return false;
+}
+
 export const SAFETY_TIMEOUT_MS = 30000;
 
 export interface ReadJsonFromStdinOptions {
@@ -102,9 +111,9 @@ export async function readJsonFromStdin(options: ReadJsonFromStdinOptions = {}):
     const onData = (chunk: Buffer | string) => {
       input += chunk;
 
-      if (tryResolveWithJson()) {
-        return;
-      }
+      // EOF and the safety timeout still parse whatever arrived, so other
+      // JSON values are read as before; only the early resolve is gated.
+      if (mayBeCompleteJson(input)) tryResolveWithJson();
     };
 
     const onEnd = () => {

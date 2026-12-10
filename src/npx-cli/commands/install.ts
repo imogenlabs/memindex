@@ -14,8 +14,9 @@ import { SettingsDefaultsManager, type SettingsDefaults } from '../../shared/Set
 import { USER_SETTINGS_PATH } from '../../shared/paths.js';
 import { updateSettingsDocument } from '../../shared/settings-document.js';
 import { loadMemIndexEnv, saveMemIndexEnv } from '../../shared/EnvManager.js';
+import { getInstalledPluginPath } from '../../services/integrations/OpenCodeInstaller.js';
 import { ensureWorkerStarted, getLastWorkerBootFailure, type WorkerStartResult } from '../../services/worker-spawner.js';
-import { formatHostForUrl, resolveWorkerScript } from '../../shared/worker-utils.js';
+import { formatHostForUrl, resolveWorkerScript, parseWorkerPortValue, InvalidWorkerPortError } from '../../shared/worker-utils.js';
 import {
   ensureBun,
   ensureUv,
@@ -162,6 +163,7 @@ import { describePrunedVersion, prunePluginCacheSafely } from '../utils/prune-ca
 import { readJsonSafe } from '../../utils/json-utils.js';
 import { readFlatSettings } from '../utils/settings.js';
 import { shutdownWorkerAndWait, type ShutdownBlocker } from '../../services/install/shutdown-helper.js';
+import { WORKER_EXIT_WAIT_MS } from '../../services/install/shutdown-budget.js';
 import { holdSpawnLock, SPAWN_LOCK_STALE_MS } from '../../shared/worker-spawn-gate.js';
 import { readOwnedWorkerPidInfo, type PidInfo } from '../../supervisor/process-registry.js';
 import { isWorkerAutostartDisabled } from '../../shared/worker-autostart.js';
@@ -302,7 +304,7 @@ async function resolveClaudeAutoMemoryChoice(
   return choice;
 }
 
-export function makeIDETask(ideId: string, summary: InstallSummary, dshProfile?: string): TaskDescriptor | null {
+export function makeIDETask(ideId: string, summary: InstallSummary, dshProfile?: string, refreshOpenCodeOnly = false): TaskDescriptor | null {
   const recordFailure = (label: string, output: string) => {
     installerError(ErrorSeverity.FAIL_LOUD_PER_IDE, {
       component: label,
@@ -435,10 +437,16 @@ export function makeIDETask(ideId: string, summary: InstallSummary, dshProfile?:
           message('Loading OpenCode installer…');
           const {
             installOpenCodeIntegration,
+            installOpenCodePlugin,
             getOpenCodeAgentsMdPath,
             OPENCODE_MCP_REGISTRATION_INCOMPLETE,
             OPENCODE_OLD_CONTEXT_BLOCK_LEFT,
           } = await import('../../services/integrations/OpenCodeInstaller.js');
+          if (refreshOpenCodeOnly) {
+            const { result, output } = await bufferConsole(async () => installOpenCodePlugin(undefined, { refreshOnly: true }));
+            if (result !== 0) recordFailure('OpenCode: plugin refresh failed', output);
+            return result === 0 ? 'OpenCode: plugin refreshed' : 'OpenCode: plugin refresh failed';
+          }
           message('Installing OpenCode plugin…');
           const { result, output } = await bufferConsole(() => installOpenCodeIntegration());
           if (result === OPENCODE_MCP_REGISTRATION_INCOMPLETE) {
@@ -686,10 +694,16 @@ export function makeIDETask(ideId: string, summary: InstallSummary, dshProfile?:
   }
 }
 
-async function setupIDEs(selectedIDEs: string[], summary: InstallSummary, dshProfile?: string): Promise<string[]> {
+export function resolveUnconfiguredUpdateIDEs(): string[] {
+  const selected = ['claude-code'];
+  if (existsSync(getInstalledPluginPath())) selected.push('opencode');
+  return selected;
+}
+
+async function setupIDEs(selectedIDEs: string[], summary: InstallSummary, dshProfile?: string, refreshOpenCodeOnly = false): Promise<string[]> {
   const tasks: TaskDescriptor[] = [];
   for (const ideId of selectedIDEs) {
-    const taskDescriptor = makeIDETask(ideId, summary, dshProfile);
+    const taskDescriptor = makeIDETask(ideId, summary, dshProfile, refreshOpenCodeOnly);
     if (taskDescriptor) tasks.push(taskDescriptor);
   }
 
@@ -725,7 +739,7 @@ function detectShellConfigFile(): { path: string; shell: 'zsh' | 'bash' | 'fish'
   return { path: join(home, '.bashrc'), shell: 'bash' };
 }
 
-function applyClaudeCodePathSetupIfNeeded(): void {
+export function applyClaudeCodePathSetupIfNeeded(): void {
   const home = homedir();
   const claudeBinDir = join(home, '.local', 'bin');
   const claudeBinary = join(claudeBinDir, 'claude');
@@ -733,14 +747,13 @@ function applyClaudeCodePathSetupIfNeeded(): void {
   if (!existsSync(claudeBinary)) return;
 
   const currentPath = process.env.PATH ?? '';
-  const pathEntries = currentPath.split(':');
-  if (pathEntries.includes(claudeBinDir)) return;
+  if (currentPath.split(':').some((entry) => entry.replace(/\/+$/, '') === claudeBinDir)) return;
 
   const { path: configFile, shell } = detectShellConfigFile();
-  const binPathLiteral = '$HOME/.local/bin';
+  const binPathLiterals = [claudeBinDir, '$HOME/.local/bin', '${HOME}/.local/bin', '~/.local/bin'];
   const exportLine = shell === 'fish'
     ? `set -gx PATH ${claudeBinDir} $PATH`
-    : `export PATH="${binPathLiteral}:$PATH"`;
+    : `export PATH="$HOME/.local/bin:$PATH"`;
 
   let existing = '';
   if (existsSync(configFile)) {
@@ -756,7 +769,9 @@ function applyClaudeCodePathSetupIfNeeded(): void {
     }
   }
 
-  if (existing.includes(claudeBinDir) || existing.includes(binPathLiteral)) {
+  const activePathEntries = existing.split('\n').filter(line => !line.trimStart().startsWith('#') && /(?:^|\s)(?:export\s+)?PATH=|^\s*set\s+-gx\s+PATH\s/.test(line))
+    .flatMap(line => line.replace(/^.*?PATH(?:=|\s+)/, '').split(/[:\s"']+/));
+  if (binPathLiterals.some(literal => activePathEntries.some(entry => entry.replace(/\/+$/, '') === literal))) {
     log.info(`Claude Code PATH already configured in ${configFile}`);
   } else {
     try {
@@ -928,7 +943,7 @@ export function writeTrimmedMarketplaceManifest(marketplaceDir: string): void {
   });
   if (shipped.length === manifest.plugins.length) return;
 
-  writeFileSync(manifestPath, `${JSON.stringify({ ...manifest, plugins: shipped }, null, 2)}\n`);
+  writeJsonFileAtomic(manifestPath, { ...manifest, plugins: shipped });
 }
 
 export function writeTrimmedMarketplacePackageJson(packageRoot: string, marketplaceDir: string): void {
@@ -939,7 +954,7 @@ export function writeTrimmedMarketplacePackageJson(packageRoot: string, marketpl
   delete pkg.devDependencies;
   delete pkg.trustedDependencies;
 
-  writeFileSync(join(marketplaceDir, 'package.json'), `${JSON.stringify(pkg, null, 2)}\n`);
+  writeJsonFileAtomic(join(marketplaceDir, 'package.json'), pkg);
 }
 
 export async function copyPluginToCache(version: string): Promise<void> {
@@ -1348,6 +1363,8 @@ export interface InstallOptions {
   serverUrl?: string;
 }
 
+const WORKER_EXIT_WAIT_SECONDS = WORKER_EXIT_WAIT_MS / 1000;
+
 export function workerShutdownFailure(
   blocker: ShutdownBlocker,
   port: number | string,
@@ -1371,15 +1388,15 @@ export function workerShutdownFailure(
       if (blocker.pid === null) {
         return {
           severity: ErrorSeverity.ABORT,
-          cause: 'The running memindex worker accepted the shutdown request but was still serving after 10 seconds.',
-          remediation: 'Run `npx memindex stop`, verify it exits, then run `npx memindex install` again.',
+          cause: `The running memindex worker accepted the shutdown request but was still serving after ${WORKER_EXIT_WAIT_SECONDS} seconds.`,
+          remediation: 'Run `npx memindex stop`, verify it exits, rerun the command you were running (`npx memindex update` for an update), then run `npx memindex start` if no worker answers.',
         };
       }
       const killCommand = process.platform === 'win32' ? `taskkill /PID ${blocker.pid} /F` : `kill ${blocker.pid}`;
       return {
         severity: ErrorSeverity.ABORT,
-        cause: `The memindex worker (PID ${blocker.pid}) did not stop within 10 seconds.`,
-        remediation: `Run \`npx memindex stop\`, or end PID ${blocker.pid} (\`${killCommand}\`), then run \`npx memindex install\` again.`,
+        cause: `The memindex worker (PID ${blocker.pid}) did not stop within ${WORKER_EXIT_WAIT_SECONDS} seconds.`,
+        remediation: `Run \`npx memindex stop\`, or end PID ${blocker.pid} (\`${killCommand}\`), rerun the command you were running (\`npx memindex update\` for an update), then run \`npx memindex start\` if no worker answers.`,
       };
     }
   }
@@ -1399,6 +1416,7 @@ export async function overwriteWithWorkerStopped(
   overwrite: () => Promise<void>,
   deps: WorkerStopDeps = {},
 ): Promise<void> {
+  if (parseWorkerPortValue(port) === null) throw new InvalidWorkerPortError('MEMINDEX_WORKER_PORT must be a whole number from 1 to 65535');
   let releaseSpawnLock = await holdSpawnLock(0);
   if (!releaseSpawnLock) {
     log.info('Waiting for another memindex launcher to finish starting the worker…');
@@ -1435,6 +1453,7 @@ export async function requireWorkerStopped(
   summary: InstallSummary,
   deps: WorkerStopDeps = {},
 ): Promise<void> {
+  if (parseWorkerPortValue(port) === null) throw new InvalidWorkerPortError('MEMINDEX_WORKER_PORT must be a whole number from 1 to 65535');
   const stopWorker = deps.stopWorker ?? shutdownWorkerAndWait;
   if (isWorkerAutostartDisabled({ MEMINDEX_WORKER_AUTOSTART: getSetting('MEMINDEX_WORKER_AUTOSTART') })) {
     if (phase === 'pre-overwrite') {
@@ -1461,7 +1480,7 @@ export async function requireWorkerStopped(
   spinner?.start(action);
 
   try {
-    const result = await stopWorker(port, 10000);
+    const result = await stopWorker(port, WORKER_EXIT_WAIT_MS);
     if (!result.stopped) {
       const failure = workerShutdownFailure(result.blocker, port);
       if (failure.severity === ErrorSeverity.ABORT) {
@@ -1662,6 +1681,9 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
     if (requested !== null) requireSupportedRuntime([canonicalIntegrationId(options.ide)], requested);
   }
 
+  if (parseWorkerPortValue(getSetting('MEMINDEX_WORKER_PORT')) === null) {
+    throw new InvalidWorkerPortError('MEMINDEX_WORKER_PORT must be a whole number from 1 to 65535');
+  }
   const installStartedAt = Date.now();
   const version = readPluginVersion();
   const marketplaceDir = marketplaceDirectory();
@@ -1724,6 +1746,7 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
   stripLegacyMemIndexAlias();
 
   let selectedIDEs: string[];
+  let refreshOpenCodeOnly = false;
   if (options.ide) {
     const ideId = canonicalIntegrationId(options.ide);
     selectedIDEs = [ideId];
@@ -1735,9 +1758,9 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
       process.exit(1);
     }
   } else if (options.update && (alreadyInstalled || options.providerSource === 'persisted')) {
-    // Legacy installs did not save agent selections; refresh the shared plugin
-    // without opting into other agents detected on the machine.
-    selectedIDEs = ['claude-code'];
+    // With no recorded agents, refresh the shared plugin and any existing OpenCode copy.
+    selectedIDEs = resolveUnconfiguredUpdateIDEs();
+    refreshOpenCodeOnly = true;
   } else if (isInteractive) {
     selectedIDEs = await promptForIDESelection();
   } else {
@@ -1864,7 +1887,7 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
     hookScriptPath: join(needsMarketplace ? join(marketplaceDir, 'plugin') : pluginCacheDirectory(version), 'scripts', 'hook-runner.cjs'),
   });
 
-  const failedIDEs = await setupIDEs(selectedIDEs, summary, options.dshProfile);
+  const failedIDEs = await setupIDEs(selectedIDEs, summary, options.dshProfile, refreshOpenCodeOnly);
 
   const codexSelected = selectedIDEs.includes('codex-cli');
   const existingCodex = alreadyInstalled && existsSync(join(homedir(), '.codex', 'config.toml'));
