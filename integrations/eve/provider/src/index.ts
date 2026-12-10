@@ -518,7 +518,7 @@ function redactSecrets(text: string): string {
 // Hosted requests fail closed for an unfinished privacy region as well.
 const STRIP_TAGS_RE = /<(memindex[_-](?:context|recall))\b[^>]*>[\s\S]*?<\/\1>/gi;
 function stripPrivacyRegions(text: string): string {
-  return stripBalancedMemoryTags(text, { escaped: true, failClosed: true }).text.replace(STRIP_TAGS_RE, '');
+  return stripBalancedMemoryTags(text, { escaped: true, failClosed: true, anyCase: true }).text.replace(STRIP_TAGS_RE, '');
 }
 
 /** Filter decoded string leaves before JSON escaping can hide quote boundaries. */
