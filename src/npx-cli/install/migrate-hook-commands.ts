@@ -43,7 +43,11 @@ export function migrateInstalledHookCommands(options: MigrationOptions): string[
     if (powershell && (!powershellTokens || !/^&\s+(?:'(?:[^']|'')*'\s*){5}$/.test(text))) return text;
     try { argv = powershellTokens ? powershellTokens.map(token => token.slice(1, -1).replaceAll("''", "'")) : parse(text.replace(/^&\s+/, '')); } catch { return text; }
     if (argv[0] === 'env' && typeof argv[1] === 'string' && argv[1].startsWith('MEMINDEX_DATA_DIR=')) argv = argv.slice(2);
-    const workerStart = platform === 'kimi' && argv.length === 3 && argv[2] === 'start';
+    if (platform === 'devin') {
+      if (argv.at(-1) !== '--memindex-devin-hook') return text;
+      argv = argv.slice(0, -1);
+    }
+    const workerStart = (platform === 'kimi' || platform === 'devin') && argv.length === 3 && argv[2] === 'start';
     if (argv.some(value => typeof value !== 'string') || !/(?:^|[\\/])bun(?:\.exe)?$/.test(argv[0] as string)
       || (!workerStart && (argv.length !== 5 || argv[2] !== 'hook' || argv[3] !== platform || !/^[a-z][a-z-]*$/.test(argv[4] as string)))) return text;
     const script = argv[1] as string;
@@ -109,6 +113,10 @@ export function migrateInstalledHookCommands(options: MigrationOptions): string[
   });
   update(join(home, '.gemini', 'config', 'hooks.json'), value => entries(value.memindex, 'antigravity-cli', true));
   update(join(env.GEMINI_CLI_HOME?.trim() ? resolve(env.GEMINI_CLI_HOME.trim()) : home, '.gemini', 'settings.json'), value => entries(value.hooks, 'gemini'));
+  const devinDir = process.platform === 'win32'
+    ? join(env.APPDATA || join(home, 'AppData', 'Roaming'), 'devin')
+    : join(home, '.config', 'devin');
+  update(join(devinDir, 'config.json'), value => entries(value.hooks, 'devin'));
 
   const kimi = join(env.KIMI_CODE_HOME || join(home, '.kimi-code'), 'config.toml');
   if (existsSync(kimi)) {
