@@ -250,7 +250,7 @@ export class ChromaMcpManager {
     return ChromaMcpManager.instance;
   }
 
-  private async ensureConnected(): Promise<void> {
+  async ensureConnected(): Promise<void> {
     await this.waitForUnexpectedCloseCleanup();
 
     if (this.connected && this.client) {

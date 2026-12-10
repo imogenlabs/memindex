@@ -264,7 +264,9 @@ export async function buildIsolatedEnvWithFreshOAuth(
 
   switch (result.kind) {
     case 'present':
-      if (result.source !== 'env-fallback' && isNearExpiry(result.expiresAt) && childUsesCredentialStore) {
+      // Store readers identify logins the child cannot refresh itself (libsecret).
+      const childCanReadLogin = result.source !== 'env-fallback' && !result.requiresTokenInjection;
+      if (childCanReadLogin && isNearExpiry(result.expiresAt) && childUsesCredentialStore) {
         logger.info('OAUTH', 'Stored Claude Code login is about to be refreshed; leaving it to the CLI', {
           source: result.source,
           expiresAt: result.expiresAt,

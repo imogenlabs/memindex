@@ -58,9 +58,9 @@ export class ActiveServerGenerationWorkerManager implements ServerGenerationWork
   start(): void {
     if (this.started) return;
     const generator = this.generator;
-    const dispatcher = async (job: Job<ServerGenerationJobPayload>) => {
+    const dispatcher = async (job: Job<ServerGenerationJobPayload>, token?: string) => {
       try {
-        return await generator!.process(job);
+        return await generator!.process(job, token);
       } catch (error) {
         logger.warn('SYSTEM', 'observation generator failed', {
           jobId: job.id,

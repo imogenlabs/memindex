@@ -74,7 +74,7 @@ export interface BackfillKindResult {
 }
 
 export interface MergedIntoProjectTarget {
-  docType: 'observation' | 'session_summary';
+  docType: 'observation' | 'session_summary' | 'user_prompt';
   sqliteId: number;
 }
 
@@ -1361,6 +1361,8 @@ export class ChromaSync {
         project
       });
 
+      // Keep older indexed prompts retryable even if collection setup throws.
+      ChromaSyncState.markPending(project, 'prompts', [promptId]);
       const written = await this.addDocuments([document]);
       if (written === 1) {
         ChromaSyncState.clearPending(project, 'prompts', [promptId]);
@@ -2343,72 +2345,113 @@ export class ChromaSync {
     targets: MergedIntoProjectTarget[],
     mergedIntoProject: string
   ): Promise<void> {
-    if (targets.length === 0) return;
+    await this.updateProjectMetadataField(targets, 'merged_into_project', mergedIntoProject);
+  }
+
+  async updateProject(
+    targets: MergedIntoProjectTarget[],
+    project: string,
+    loadProject?: (target: MergedIntoProjectTarget) => string | undefined,
+  ): Promise<{ updated: number; alreadyCurrent: number; failed: number }> {
+    return this.updateProjectMetadataField(targets, 'project', project, loadProject);
+  }
+
+  private async updateProjectMetadataField(
+    targets: MergedIntoProjectTarget[],
+    field: 'project' | 'merged_into_project',
+    value: string,
+    loadProject?: (target: MergedIntoProjectTarget) => string | undefined,
+  ): Promise<{ updated: number; alreadyCurrent: number; failed: number }> {
+    if (targets.length === 0) return { updated: 0, alreadyCurrent: 0, failed: 0 };
 
     await this.ensureCollectionExists();
     const chromaMcp = ChromaMcpManager.getInstance();
 
     let totalPatched = 0;
     let totalAlreadyPatched = 0;
+    let totalFailed = 0;
 
-    for (const docType of ['observation', 'session_summary'] as const) {
-      const sqliteIds = targets
+    for (const docType of ['observation', 'session_summary', 'user_prompt'] as const) {
+      const sqliteIds = [...new Set(targets
         .filter(target => target.docType === docType)
-        .map(target => target.sqliteId);
+        .map(target => target.sqliteId))].sort((a, b) => a - b);
 
       for (let i = 0; i < sqliteIds.length; i += this.BATCH_SIZE) {
         const idBatch = sqliteIds.slice(i, i + this.BATCH_SIZE);
-
-        const existing = await chromaMcp.callTool('chroma_get_documents', {
-          collection_name: this.collectionName,
-          where: { sqlite_id: { $in: idBatch } },
-          include: ['metadatas']
-        }) as { ids?: string[]; metadatas?: Array<Record<string, any> | null> };
-
-        const allIds = existing?.ids ?? [];
-        const allMetadatas = existing?.metadatas;
-        if (allIds.length > 0 && (!Array.isArray(allMetadatas) || allMetadatas.length !== allIds.length)) {
-          throw new Error('Chroma merged-project lookup did not return metadatas for every document ID');
-        }
-        const keep: number[] = [];
-        for (let k = 0; k < allIds.length; k++) {
-          if (allMetadatas?.[k]?.doc_type === docType) keep.push(k);
-        }
-        if (keep.length === 0) continue;
-
-        const staleIds: string[] = [];
-        const staleMetadatas: Array<Record<string, any>> = [];
-        keep.forEach(k => {
-          const docId = allIds[k];
-          const current = allMetadatas?.[k] ?? {};
-          if (current.merged_into_project === mergedIntoProject) {
-            totalAlreadyPatched++;
-            return;
+        // A failed lookup leaves the number of indexed fragments unknown.
+        // Count unresolved targets until the lookup supplies document IDs.
+        let failedCount = idBatch.length;
+        const releases: Array<() => void> = [];
+        try {
+          // Share ownership with live sync, backfill and deletion. Take locks
+          // in ID order so overlapping batches cannot deadlock.
+          if (field === 'project') {
+            for (const id of idBatch) releases.push(await this.acquireRowWriter(DOC_TYPE_ROW_KIND[docType], id));
           }
-          staleIds.push(docId);
-          // Chroma merges metadata keys. A live row sync can finish between
-          // this lookup and the update, so sending the old metadata snapshot
-          // would roll its title, filters and timestamps back. This operation
-          // owns only the merge target.
-          staleMetadatas.push({ merged_into_project: mergedIntoProject });
-        });
-        if (staleIds.length === 0) continue;
+          const projects = loadProject ? new Map(idBatch.map(sqliteId =>
+            [sqliteId, loadProject({ docType, sqliteId })])) : undefined;
 
-        await chromaMcp.callTool('chroma_update_documents', {
-          collection_name: this.collectionName,
-          ids: staleIds,
-          metadatas: staleMetadatas
-        });
-        totalPatched += staleIds.length;
+          const existing = await chromaMcp.callTool('chroma_get_documents', {
+            collection_name: this.collectionName,
+            where: { sqlite_id: { $in: idBatch } },
+            include: ['metadatas']
+          }) as { ids?: string[]; metadatas?: Array<Record<string, any> | null> };
+
+          const allIds = existing?.ids ?? [];
+          const allMetadatas = existing?.metadatas;
+          if (allIds.length > 0 && (!Array.isArray(allMetadatas) || allMetadatas.length !== allIds.length)) {
+            throw new Error(`Chroma ${field === 'merged_into_project' ? 'merged-project' : 'project'} lookup did not return metadatas for every document ID`);
+          }
+          const keep: number[] = [];
+          for (let k = 0; k < allIds.length; k++) {
+            if (allMetadatas?.[k]?.doc_type === docType) keep.push(k);
+          }
+          if (keep.length === 0) continue;
+
+          const staleIds: string[] = [];
+          const staleMetadatas: Array<Record<string, any>> = [];
+          keep.forEach(k => {
+            const docId = allIds[k];
+            const current = allMetadatas?.[k] ?? {};
+            const wanted = projects ? projects.get(Number(current.sqlite_id)) : value;
+            if (wanted === undefined) return; // Row was deleted while waiting.
+            if (current[field] === wanted) {
+              totalAlreadyPatched++;
+              return;
+            }
+            staleIds.push(docId);
+            // Chroma merges metadata keys. A live row sync can finish between
+            // this lookup and the update, so sending the old metadata snapshot
+            // would roll its title, filters and timestamps back. This operation
+            // owns only the patched project field.
+            staleMetadatas.push({ [field]: wanted });
+          });
+          if (staleIds.length === 0) continue;
+          failedCount = staleIds.length;
+
+          await chromaMcp.callTool('chroma_update_documents', {
+            collection_name: this.collectionName,
+            ids: staleIds,
+            metadatas: staleMetadatas
+          });
+          totalPatched += staleIds.length;
+        } catch (error) {
+          if (field === 'merged_into_project') throw error;
+          totalFailed += failedCount;
+          logger.warn('CHROMA_SYNC', 'Project metadata patch failed', { error: String(error), failedCount });
+        } finally {
+          for (const release of releases.reverse()) release();
+        }
       }
     }
 
-    logger.info('CHROMA_SYNC', 'merged_into_project metadata patched', {
+    logger.info('CHROMA_SYNC', `${field} metadata patched`, {
       collection: this.collectionName,
-      mergedIntoProject,
+      [field]: value,
       sqliteIdCount: targets.length,
       chromaDocsPatched: totalPatched,
       chromaDocsAlreadyPatched: totalAlreadyPatched
     });
+    return { updated: totalPatched, alreadyCurrent: totalAlreadyPatched, failed: totalFailed };
   }
 }

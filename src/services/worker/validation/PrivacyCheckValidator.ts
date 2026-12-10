@@ -12,9 +12,10 @@ export class PrivacyCheckValidator {
     promptNumber: number,
     operationType: 'observation' | 'summarize',
     sessionDbId: number,
-    additionalContext?: Record<string, any>
+    additionalContext?: Record<string, any>,
+    createdAtOrBeforeEpochMs?: number
   ): PromptPrivacyDecision {
-    const userPrompt = store.getUserPrompt(contentSessionId, promptNumber, sessionDbId);
+    const userPrompt = store.getUserPrompt(contentSessionId, promptNumber, sessionDbId, createdAtOrBeforeEpochMs);
 
     if (userPrompt === null) {
       logger.warn(

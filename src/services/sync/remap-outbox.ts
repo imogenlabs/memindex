@@ -28,6 +28,7 @@
 import type { Database } from 'bun:sqlite';
 import { randomUUID } from 'crypto';
 import { logger } from '../../utils/logger.js';
+import { refreshTitleNormKeys } from '../sqlite/dedup-store.js';
 import {
   compareCanonicalDecimals,
   incrementCanonicalDecimal,
@@ -116,7 +117,8 @@ function buildWhere(where: RemapWhere): { sql: string; params: string[] } {
 export function emitRemapProject(
   db: Database,
   where: RemapWhere,
-  fields: RemapFields
+  fields: RemapFields,
+  includeSession = false,
 ): RemapResult {
   const setClauses: string[] = [];
   const setParams: string[] = [];
@@ -144,7 +146,7 @@ export function emitRemapProject(
     ).get(...whereParams) as { n: number }).n;
   }
   const matched = counts.observations + counts.session_summaries;
-  if (matched === 0) {
+  if (matched === 0 && !includeSession) {
     return { observations: 0, summaries: 0, rev: '0' };
   }
 
@@ -168,6 +170,9 @@ export function emitRemapProject(
   };
   validateCanonicalMutation(mutation);
 
+  const observationIds = fields.project === undefined ? [] :
+    (db.prepare(`SELECT id FROM observations WHERE ${whereSql}`).all(...whereParams) as Array<{ id: number }>).map(row => row.id);
+
   for (const table of REMAP_TABLES) {
     if (counts[table] === 0) continue;
     db.prepare(`
@@ -178,6 +183,8 @@ export function emitRemapProject(
       WHERE ${whereSql}
     `).run(...setParams, rev, ...whereParams);
   }
+
+  refreshTitleNormKeys(db, observationIds);
 
   const opUuid = randomUUID();
   db.prepare(`

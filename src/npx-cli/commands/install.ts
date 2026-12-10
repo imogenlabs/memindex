@@ -413,6 +413,22 @@ export function makeIDETask(ideId: string, summary: InstallSummary, dshProfile?:
       };
     }
 
+    case 'devin': {
+      return {
+        title: 'Devin: installing hooks + MCP',
+        task: async (message) => {
+          message('Installing Devin hooks + MCP…');
+          const { handleDevinCommand } = await import('../../services/integrations/DevinHooksInstaller.js');
+          const { result, output } = await bufferConsole(async () => handleDevinCommand('install', []));
+          if (result !== 0) {
+            recordFailure('Devin: hooks + MCP installation failed', output);
+            return `Devin: hooks + MCP installation failed ${styleText('red', 'FAIL')}`;
+          }
+          return `Devin: hooks + MCP installed ${styleText('green', 'OK')}`;
+        },
+      };
+    }
+
     case 'muse': {
       return {
         title: 'Muse Code: installing hooks + MCP',

@@ -198,7 +198,7 @@ export const summarizeHandler: EventHandler = {
       }
     }
 
-    if (input.platform === 'claude-code') turnId ??= randomUUID();
+    if (input.platform === 'claude-code' || input.platform === 'gemini') turnId ??= randomUUID();
     const capturePath = spoolHookEvent('summarize', {
       contentSessionId: sessionId,
       platformSource,

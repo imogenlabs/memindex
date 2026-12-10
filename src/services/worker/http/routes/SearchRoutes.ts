@@ -105,7 +105,7 @@ const semanticContextSchema = z.object({
   platform_source: z.string().optional(),
   cwd: z.string().optional(),
   budgetMs: z.number().int().nonnegative().max(HOOK_TIMEOUTS.SESSION_INIT_REQUEST_MAX).optional(),
-}).passthrough();
+}).passthrough().default({});
 
 export class SearchRoutes extends BaseRouteHandler {
   private progressiveSearch?: ProgressiveMemorySearch;
