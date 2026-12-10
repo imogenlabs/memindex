@@ -105,7 +105,7 @@ export class SessionManager {
         || !isObserverEnabled(settings) || isSummaryDisabled(settings)
         || (cwd && isProjectExcluded(cwd, settings.MEMINDEX_EXCLUDED_PROJECTS))
         || !PrivacyCheckValidator.checkUserPromptPrivacy(store, row.content_session_id,
-          message.prompt_number ?? 0, 'summarize', job.session_db_id).allow) {
+          message.prompt_number ?? 0, 'summarize', job.session_db_id, undefined, job.enqueued_at).allow) {
         jobs.complete(job.job_key, 'discarded');
         continue;
       }

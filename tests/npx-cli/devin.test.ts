@@ -12,7 +12,7 @@ afterEach(() => {
   for (const fixture of fixtures.splice(0)) removeTree(fixture, tmpdir());
 });
 
-function fixture() {
+export function fixture() {
   const root = mkdtempSync(join(tmpdir(), 'memindex-devin-cli-'));
   fixtures.push(root);
   const home = join(root, 'home');
@@ -23,11 +23,13 @@ function fixture() {
   for (const script of ['worker-service.cjs', 'hook-runner.cjs', 'mcp-server.cjs']) {
     writeFileSync(join(pluginRoot, 'scripts', script), 'throw new Error("installer fixture must not execute runtime");\n');
   }
-  const config = join(home, '.config', 'devin');
+  const appData = join(root, 'appdata');
+  const config = process.platform === 'win32' ? join(appData, 'devin') : join(home, '.config', 'devin');
   const env = sanitizeEnv({
     ...process.env,
     HOME: home,
     USERPROFILE: home,
+    APPDATA: appData,
     CLAUDE_CONFIG_DIR: join(root, 'claude-config'),
     XDG_CONFIG_HOME: join(root, 'xdg'),
     MEMINDEX_DATA_DIR: join(root, 'memory'),

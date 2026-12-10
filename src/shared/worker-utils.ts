@@ -1970,6 +1970,7 @@ export function isWorkerFallback<T>(result: WorkerCallResult<T>): result is Work
 export interface WorkerFallbackOptions {
   timeoutMs?: number;
   workerStartupTimeoutMs?: number;
+  deadlineEpochMs?: number;
 }
 
 export async function executeWithWorkerFallback<T = unknown>(
@@ -1979,9 +1980,12 @@ export async function executeWithWorkerFallback<T = unknown>(
   options: WorkerFallbackOptions = {},
 ): Promise<WorkerCallResult<T>> {
   const startedAt = Date.now();
+  const remaining = () => options.deadlineEpochMs === undefined ? Infinity : options.deadlineEpochMs - Date.now();
+  const exhausted = (): WorkerFallback => ({ continue: true, reason: 'worker_budget_exhausted', [WORKER_FALLBACK_BRAND]: true });
+  if (remaining() < MIN_WORKER_BUDGET_MS) return exhausted();
   const boundedStartup = options.workerStartupTimeoutMs !== undefined;
   const alive = boundedStartup
-    ? await ensureWorkerReadyWithin(options.workerStartupTimeoutMs!)
+    ? await ensureWorkerReadyWithin(Math.min(options.workerStartupTimeoutMs!, remaining()))
     : await ensureWorkerAliveOnce(options.timeoutMs);
   if (!alive) {
     if (isWorkerAutostartDisabled(loadFromFileOnce())) {
@@ -1993,10 +1997,11 @@ export async function executeWithWorkerFallback<T = unknown>(
     return { continue: true, reason: 'worker_unreachable', [WORKER_FALLBACK_BRAND]: true };
   }
 
+  if (remaining() < MIN_WORKER_BUDGET_MS) return exhausted();
   const identityTimeoutMs = options.timeoutMs === undefined
     ? HEALTH_CHECK_TIMEOUT_MS
     : Math.max(1, Math.min(HEALTH_CHECK_TIMEOUT_MS, options.timeoutMs - (Date.now() - startedAt)));
-  if (await readForeignWorkerDataDir(identityTimeoutMs) !== null) {
+  if (await readForeignWorkerDataDir(Math.min(identityTimeoutMs, remaining())) !== null) {
     await recordWorkerUnreachable();
     return { continue: true, reason: 'worker_foreign_data_dir', [WORKER_FALLBACK_BRAND]: true };
   }
@@ -2007,9 +2012,9 @@ export async function executeWithWorkerFallback<T = unknown>(
     init.body = JSON.stringify(body);
   }
   if (options.timeoutMs !== undefined) {
-    const requestTimeoutMs = boundedStartup
+    const requestTimeoutMs = Math.min(remaining(), boundedStartup
       ? options.timeoutMs
-      : options.timeoutMs - (Date.now() - startedAt);
+      : options.timeoutMs - (Date.now() - startedAt));
     if (requestTimeoutMs < MIN_WORKER_BUDGET_MS) {
       logger.debug('SYSTEM', 'Hook budget spent before the worker request; skipping it', { url });
       if (!boundedStartup) {

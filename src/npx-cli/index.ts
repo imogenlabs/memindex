@@ -140,7 +140,7 @@ const HELP_AWARE_COMMANDS = new Set([
   'import', 'export', 'snapshot', 'distill', 'adopt', 'cleanup', 'codex',
   'memory', 'telemetry', 'project', 'projects', 'server', 'worker', 'transcript',
   'kimi', 'antigravity-cli', 'pi', 't3code', 't3-code', 't3',
-  'backup', 'restore', 'devin',
+  'backup', 'restore', 'devin', 'gemini',
 ]);
 
 async function main(): Promise<void> {

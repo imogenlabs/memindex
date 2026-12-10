@@ -39,6 +39,7 @@ export const geminiAdapter: PlatformAdapter = {
       hookEventName: text(r.hook_event_name),
       prompt: submittedPrompt(r.prompt),
       toolName,
+      nativeToolName: text(r.tool_name),
       toolInput: r.tool_input,
       // AfterTool fires for failed calls too, with the failure in `error`; mark it
       // so a failed replace or read is not recorded as file evidence.

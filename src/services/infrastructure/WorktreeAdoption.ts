@@ -439,7 +439,7 @@ export async function adoptMergedWorktrees(opts: {
   let liveChromaScope = chromaManager?.getTargetScope?.();
   if (!dryRun && liveChromaScope === null) {
     try {
-      await chromaManager!.ensureConnected();
+      if (!chromaManager!.usesBuiltInSearch()) await chromaManager!.ensureConnected();
       liveChromaScope = chromaManager!.getTargetScope();
     } catch {
       // Keep SQLite adoption available when search is unavailable. The patch

@@ -43,7 +43,8 @@ describe('Devin lifecycle through the real hook pipeline', () => {
     expect(first.code).toBe(0);
     expect(first.entries.map(entry => entry.payload)).toEqual([
       { contentSessionId: 'devin-session', platformSource: 'devin', cwd: f.project, toolName: 'Bash',
-        toolInput: { command: 'pwd' }, toolResponse: { success: true, output: 'ok' }, toolUseId: 'exec:1#hash' },
+        toolInput: { command: 'pwd' }, toolResponse: { success: true, output: 'ok' }, toolUseId: 'exec:1#hash',
+        nativeToolName: 'exec' },
     ]);
     expect(f.run(payload).entries).toHaveLength(1);
   });

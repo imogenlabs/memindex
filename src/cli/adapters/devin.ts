@@ -56,6 +56,7 @@ export const devinAdapter: PlatformAdapter = {
       cwd,
       prompt: stringOrUndefined(r.prompt),
       toolName,
+      nativeToolName: rawToolName,
       // Devin's file tools already send `file_path` (captured read/edit payloads
       // in tests/fixtures/hosts/devin-hooks.json), so the input passes through.
       toolInput: r.tool_input,

@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { parse, quote } from 'shell-quote';
 import { writeFileAtomic, writeJsonFileAtomic } from '../../shared/atomic-json.js';
+import { parseCommentedJson, writeCommentedJsonFileAtomic } from '../../shared/commented-json.js';
 import { toSpaceFreePath } from '../../services/integrations/AntigravityCliHooksInstaller.js';
 
 interface MigrationOptions {
@@ -43,8 +44,12 @@ export function migrateInstalledHookCommands(options: MigrationOptions): string[
     if (powershell && (!powershellTokens || !/^&\s+(?:'(?:[^']|'')*'\s*){5}$/.test(text))) return text;
     try { argv = powershellTokens ? powershellTokens.map(token => token.slice(1, -1).replaceAll("''", "'")) : parse(text.replace(/^&\s+/, '')); } catch { return text; }
     if (argv[0] === 'env' && typeof argv[1] === 'string' && argv[1].startsWith('MEMINDEX_DATA_DIR=')) argv = argv.slice(2);
-    const workerStart = platform === 'kimi' && argv.length === 3 && argv[2] === 'start';
-    if (argv.some(value => typeof value !== 'string') || !/(?:^|[\\/])bun(?:\.exe)?$/.test(argv[0] as string)
+    if (platform === 'devin') {
+      if (argv.at(-1) !== '--memindex-devin-hook') return text;
+      argv = argv.slice(0, -1);
+    }
+    const workerStart = (platform === 'kimi' || platform === 'devin') && argv.length === 3 && argv[2] === 'start';
+    if (argv.some(value => typeof value !== 'string') || !/(?:^|[\\/])bun(?:\.exe)?$/i.test(argv[0] as string)
       || (!workerStart && (argv.length !== 5 || argv[2] !== 'hook' || argv[3] !== platform || !/^[a-z][a-z-]*$/.test(argv[4] as string)))) return text;
     const script = argv[1] as string;
     if (!/[\\/](?:worker-service|hook-runner)\.cjs$/.test(script)) return text;
@@ -64,7 +69,7 @@ export function migrateInstalledHookCommands(options: MigrationOptions): string[
   };
   const read = (file: string): Document | undefined => {
     if (!existsSync(file)) return;
-    try { const value = JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, '')); return object(value) ? value : undefined; }
+    try { const value = parseCommentedJson(readFileSync(file, 'utf8')); return object(value) ? value : undefined; }
     catch { return; }
   };
   // A file this user may not change (an administrator's Cursor hooks, a read-only mount) is
@@ -81,7 +86,7 @@ export function migrateInstalledHookCommands(options: MigrationOptions): string[
     if (!value) return;
     const before = JSON.stringify(value);
     edit(value);
-    if (JSON.stringify(value) !== before && write(file, () => writeJsonFileAtomic(file, value))) changed.push(file);
+    if (JSON.stringify(value) !== before && write(file, () => writeCommentedJsonFileAtomic(file, value))) changed.push(file);
   };
   const entries = (value: unknown, platform: string, namespaceOwned = false): void => {
     if (Array.isArray(value)) for (const entry of value) entries(entry, platform, namespaceOwned);
@@ -108,6 +113,11 @@ export function migrateInstalledHookCommands(options: MigrationOptions): string[
     if (value.memindexManaged === 'memindex-grok-build') entries(value.hooks, 'grok');
   });
   update(join(home, '.gemini', 'config', 'hooks.json'), value => entries(value.memindex, 'antigravity-cli', true));
+  update(join(env.GEMINI_CLI_HOME?.trim() ? resolve(env.GEMINI_CLI_HOME.trim()) : home, '.gemini', 'settings.json'), value => entries(value.hooks, 'gemini'));
+  const devinDir = process.platform === 'win32'
+    ? join(env.APPDATA || join(home, 'AppData', 'Roaming'), 'devin')
+    : join(home, '.config', 'devin');
+  update(join(devinDir, 'config.json'), value => entries(value.hooks, 'devin'));
 
   const kimi = join(env.KIMI_CODE_HOME || join(home, '.kimi-code'), 'config.toml');
   if (existsSync(kimi)) {

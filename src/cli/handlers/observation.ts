@@ -1,6 +1,7 @@
 import { isShellCommandSkipped } from '../../shared/shell-command-skip.js';
 import type { EventHandler, NormalizedHookInput, HookResult } from '../types.js';
 import { spoolHookEvent } from '../spool-hook-event.js';
+import { geminiHookDeadline } from '../../shared/host-hook-limits.js';
 import { logger } from '../../utils/logger.js';
 import { HOOK_EXIT_CODES } from '../../shared/hook-constants.js';
 import { shouldTrackProject } from '../../shared/should-track-project.js';
@@ -35,6 +36,7 @@ function spoolObservation(input: NormalizedHookInput, platformSource: string): H
 
 export const observationHandler: EventHandler = {
   async execute(input: NormalizedHookInput): Promise<HookResult> {
+    const deadline = geminiHookDeadline(input);
     const { sessionId, cwd, toolName, toolInput, toolResponse } = input;
     const platformSource = normalizePlatformSource(input.platform);
 
@@ -100,9 +102,10 @@ export const observationHandler: EventHandler = {
         ...hookEventBranch(cwd),
       };
       try {
-        await runtime.client.recordEvent(event, input.platform === 'codex' ? { timeoutMs: SERVER_OBSERVATION_TIMEOUT_MS } : undefined);
+        await runtime.client.recordEvent(event, input.platform === 'codex' ? { timeoutMs: SERVER_OBSERVATION_TIMEOUT_MS }
+          : deadline === undefined ? undefined : { timeoutMs: Math.max(1, deadline - Date.now()) });
         logger.debug('HOOK', 'Observation sent successfully via server', { toolName });
-        await drainServerOutbox(runtime.client, serverOutboxFor(runtime));
+        await drainServerOutbox(runtime.client, serverOutboxFor(runtime), deadline === undefined ? undefined : { budgetMs: Math.max(0, Math.min(1500, deadline - Date.now())) });
         return { continue: true, suppressOutput: true };
       } catch (error: unknown) {
         if (shouldHoldForServer(error)) {

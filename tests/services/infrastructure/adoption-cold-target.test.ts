@@ -26,6 +26,7 @@ test('connects a cold vector target before hashing adopted rows so the next star
   let reads = 0;
   let scope: string | null = null;
   const transport = spyOn(ChromaMcpManager, 'getInstance').mockReturnValue({
+    usesBuiltInSearch: () => false,
     getTargetScope: () => scope,
     ensureConnected: async () => { scope = 'connected-database'; },
     callTool: async (name: string) => {

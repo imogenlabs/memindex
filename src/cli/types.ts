@@ -23,6 +23,7 @@ export interface NormalizedHookInput {
   submittedPrompt?: string | null;
   agentType?: string;    
   spoolAtEpochMs?: number;
+  hookDeadlineEpochMs?: number;
 }
 
 export interface HookResult {
