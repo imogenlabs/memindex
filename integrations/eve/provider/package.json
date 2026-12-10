@@ -1,0 +1,21 @@
+{
+  "name": "memindex-eve-provider-dev",
+  "private": true,
+  "description": "Dev harness for the memindex/eve export. Published as part of the root memindex package; this package.json only installs eve for typecheck and tests.",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "cd ../../.. && bun test integrations/eve/provider/test/",
+    "build:types": "node ../../../scripts/build-eve-types.mjs",
+    "check:types": "npm run build:types && git diff --exit-code -- types"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "eve": "0.84.0",
+    "typescript": "^5.9.0",
+    "zod": "^4.4.3"
+  },
+  "overrides": {
+    "undici": "8.12.4"
+  }
+}

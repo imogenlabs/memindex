@@ -65,6 +65,7 @@ forceBuiltInVectorSearchForTesting(false);
 
 afterAll(() => {
   forceBuiltInVectorSearchForTesting(null);
+  ChromaSyncState.resetCacheForTests();
   mock.module('../../../src/services/sync/ChromaMcpManager.js', () => realChromaMcpManagerSnapshot);
 });
 

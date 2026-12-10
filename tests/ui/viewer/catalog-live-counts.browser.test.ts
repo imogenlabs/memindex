@@ -157,7 +157,7 @@ for (const scenario of ['stale', 'fresh', 'placeholder', 'removed', 'overlap', '
       return new Response('<div id="root"></div><script src="/fixture.js"></script>',{headers:{'Content-Type':'text/html'}});
     }});
     const profile=mkdtempSync(join(tmpdir(),'memindex-catalog-count-'));
-    const child=Bun.spawn([chrome!,'--headless','--no-sandbox','--disable-gpu','--disable-background-networking',
+    const child=Bun.spawn([chrome!,'--headless','--use-mock-keychain','--no-sandbox','--disable-gpu','--disable-background-networking',
       '--disable-background-timer-throttling','--disable-renderer-backgrounding',
       '--no-first-run',`--user-data-dir=${profile}`,server.url.href],{stdout:'ignore',stderr:'ignore'});
     let timer:ReturnType<typeof setTimeout>|undefined;

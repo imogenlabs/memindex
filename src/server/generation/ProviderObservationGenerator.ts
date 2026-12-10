@@ -220,6 +220,9 @@ export class ProviderObservationGenerator {
             resent: retryable,
           });
         }
+        const retryAfterDelayMs = classified?.retryAfterMs !== undefined
+          ? Math.min(classified.retryAfterMs, SERVER_MAX_RETRY_AFTER_MS)
+          : undefined;
         const movedTo = await markGenerationFailed({
           pool: this.options.pool,
           job: fresh,
@@ -227,6 +230,7 @@ export class ProviderObservationGenerator {
           reason: error instanceof Error ? error.message : String(error),
           classification: classified?.kind ?? 'unknown',
           retryable,
+          ...(retryAfterDelayMs !== undefined ? { retryDelayMs: retryAfterDelayMs } : {}),
           ...(this.options.workerId !== undefined ? { workerId: this.options.workerId } : {}),
         });
         // A redelivery of a terminal row returns normally and would make
@@ -249,10 +253,9 @@ export class ProviderObservationGenerator {
         // queue's own backoff (5s, then 10s) does not read that, so a wait
         // longer than 15s spent every attempt inside the window. Delay the
         // job by the wait asked for; DelayedError tells BullMQ it was moved.
-        if (movedTo === 'queued' && classified?.retryAfterMs !== undefined) {
-          const delayMs = Math.min(classified.retryAfterMs, SERVER_MAX_RETRY_AFTER_MS);
-          await job.moveToDelayed(Date.now() + delayMs, token);
-          throw new DelayedError(`${classified.message}; retrying in ${delayMs}ms`);
+        if (movedTo === 'queued' && retryAfterDelayMs !== undefined) {
+          await job.moveToDelayed(Date.now() + retryAfterDelayMs, token);
+          throw new DelayedError(`${classified!.message}; retrying in ${retryAfterDelayMs}ms`);
         }
       }
       throw error;

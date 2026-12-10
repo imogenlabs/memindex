@@ -1626,7 +1626,7 @@ export class ServerV1PostgresRoutes implements RouteHandler {
     }
     if (isPostgresDataException(error)) {
       logger.warn('SYSTEM', `${action} rejected: invalid data`, { error: message, code: (error as { code: string }).code });
-      res.status(400).json({ error: 'InvalidData', message });
+      res.status(400).json({ error: 'InvalidData', message: 'Invalid data' });
       return;
     }
     logger.error('SYSTEM', `${action} failed`, { error: message });

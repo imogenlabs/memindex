@@ -1,6 +1,6 @@
 name: Docs check
 
-# Runs instead of CI when a change touches only text files (ci.yml skips those).
+# Runs text guards for text changes, including text-only pushes skipped by CI.
 # The two guards that read text files still run, on a GitHub-hosted runner.
 on:
   pull_request:

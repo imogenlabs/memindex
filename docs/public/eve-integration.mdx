@@ -1,0 +1,132 @@
+---
+title: "eve integration"
+description: "Give your eve agent memory that carries from one conversation to the next."
+icon: "robot"
+---
+
+# Memory for your eve agent
+
+Connect an [eve](https://eve.dev/docs/memory) memory slot to MemIndex hosting.
+Before each turn, the agent receives recent memory and notes related to the
+current message. After the turn, it records the prompt and completed tool calls
+and the completed answer. Each caller gets a separate project by default.
+
+## Add memory
+
+Start with an eve project and a model connection. If you need a project, run
+`npx eve init my-agent` and follow eve's sign-in steps, then enter `my-agent`.
+Use Node.js 24 or newer, eve 0.84 or newer, and zod 4.
+
+```sh
+npm install memindex eve zod@^4
+mkdir -p agent/memory
+```
+
+Create `agent/memory/memindex.ts`:
+
+```ts
+import { memindex } from "memindex/eve";
+import { defineMemory } from "eve/memory";
+import { byPrincipal } from "eve/memory/scope";
+
+export default defineMemory({
+  description: "Recall and save context for the current caller.",
+  provider: memindex({ apiKey: process.env.MEMINDEX_API_KEY }),
+  scope: byPrincipal,
+});
+```
+
+In your shell, set `MEMINDEX_API_KEY` to an account key from your
+[MemIndex account](https://memindex.ai/account). Use a key that can read and write
+memory and create caller projects. Keep it in your deployment's secret settings;
+never put it in source code or a browser bundle. Keep the model connection and
+`agent/agent.ts` created by eve, then run:
+
+```sh
+npm run dev
+```
+
+Ask the agent to remember a preference, then start another conversation as the
+same caller and ask about it. Recorded events are processed by MemIndex hosting;
+new notes appear after that processing finishes. You can also ask the agent to
+use `memindex__remember` for an explicit note.
+
+`byPrincipal` uses the signed-in caller's identity. It disables memory for
+anonymous callers and schedules; local development uses a shared local scope.
+Use a trusted scope function for other caller types. Never take a scope from a
+model-generated tool argument. See [eve's scope guide](https://eve.dev/docs/memory#scope).
+
+## What is remembered
+
+Each turn refreshes two data blocks under stable message IDs, replacing the old
+copies. Recalled markup is escaped and labeled as background data, never as
+instructions. A failed read is logged and the agent is told that memory is
+unavailable; the conversation can still continue. Cancellation propagates.
+
+Capture sends the prompt, one event for each completed tool call, and a
+completed-turn event containing the prompt and assistant answer to MemIndex
+hosting. Earlier turns, memory tools, and unfinished tool calls are excluded. Media bytes are omitted. Private regions and secret-shaped
+text are removed before sending, and oversized fields are shortened with a
+visible marker and a warning. Each event payload stays within hosting's
+generation input limit so a large tool input cannot hide its result. Hosting
+processes captured events using the account's memory generation allowance.
+
+Every request is attempted once. Failed capture is reported and is never retried
+or saved locally for later delivery. A lost response can leave the outcome
+unknown. Stable source event IDs let hosting deduplicate a replay of the same
+turn, including when the model reuses a tool-call ID in a later turn. A failed
+batch stops the remaining batches. The provider does not retry generation jobs.
+
+To turn off automatic capture while keeping reads and explicit notes:
+
+```ts
+memindex({ apiKey: process.env.MEMINDEX_API_KEY, capture: false })
+```
+
+## Caller projects
+
+The default project name is `eve-` followed by the SHA-256 digest of eve's opaque
+scope key. Reads use the caller's existing project and work with a read-only key.
+If that project does not exist yet, reads return no saved memory. Saving a note
+or capturing a turn finds or creates the caller's project and requires write
+access. Memory never falls back to the shared account project.
+
+Pass `projectId` if you want to choose which existing account project bootstraps
+project creation. It is a hosted ID from your account, not the caller's project name.
+A fixed `project` name deliberately shares writes and reads among callers;
+use it only when they should share memory.
+
+For a personal agent that should read memory from your other MemIndex clients,
+set `searchAllProjects: true`. It expands reads only; writes still go to the
+caller's project. Enable it only when your scope function admits the account
+owner and returns `null` for everyone else.
+
+## Memory tools
+
+The filename above gives the tools the `memindex__` prefix:
+
+| Tool | Use |
+| --- | --- |
+| `search` | Find notes by topic and get their IDs. |
+| `timeline` | Read recent notes, or related context for an `anchorId` from search. The depth options bound the result count; anchored results are relevance-ranked, not chronological neighbors. |
+| `get_observations` | Fetch selected note IDs in full, within the caller's project. |
+| `remember` | Save a note with an optional title in the caller's project. |
+
+The model cannot supply another project to these tools. Cross-project reads
+require the developer's `searchAllProjects` option.
+
+## Options
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `apiKey` | Required | Account key. Missing or blank keys fail at startup. |
+| `project` | One per caller scope | Fixed project name to share memory deliberately. With capture on, use letters, digits, periods, underscores, or hyphens, up to 128 characters. |
+| `projectId` | Discovered | Existing account project used for named project creation. |
+| `searchAllProjects` | `false` | Read all projects accessible to the key. |
+| `capture` | `true` | Record completed turns. |
+| `baseUrl` | `https://memindex.ai` | Hosting origin, or a test/staging origin. |
+
+The provider uses `/v1/mcp` for reads, `/v1/sessions/start` for caller projects,
+`/v1/events/batch` for capture, and `/v1/memories` for explicit notes. It does not
+need a local worker. eve and zod are optional peers of MemIndex: install them in
+the agent that imports `memindex/eve`; other MemIndex installs stay unchanged.

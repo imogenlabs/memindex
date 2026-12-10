@@ -60,7 +60,7 @@ if (process.env.CI && !chrome) throw new Error('CI requires Chrome for savings w
   let child: ReturnType<typeof Bun.spawn> | undefined;
   let timeout: ReturnType<typeof setTimeout> | undefined;
   try {
-    child = Bun.spawn([chrome!, '--headless', '--no-sandbox', '--disable-gpu', '--disable-background-networking',
+    child = Bun.spawn([chrome!, '--headless', '--use-mock-keychain', '--no-sandbox', '--disable-gpu', '--disable-background-networking',
       '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--no-first-run',
       `--user-data-dir=${profile}`, server.url.href], { stdout: 'ignore', stderr: 'ignore' });
     const value = await Promise.race([result, new Promise(resolve => { timeout = setTimeout(() => resolve({ failure: 'Browser timed out' }), 20000); })]);

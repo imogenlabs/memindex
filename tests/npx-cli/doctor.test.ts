@@ -5,6 +5,7 @@ import { join } from 'path';
 
 import { legacyAliasCheck, probeChromaDiagnostics, probeWorkerHealth, treeSitterCliCheck } from '../../src/npx-cli/commands/doctor.js';
 import { answeringWorkerChallenge } from '../helpers/worker-identity.js';
+import { removeTree } from '../../src/shared/safe-remove.js';
 
 const WORKER_URL = 'http://127.0.0.1:38777';
 const OVERRIDES = ['onnxruntime>=1.20', 'protobuf<7', 'chromadb==1.5.9'];
@@ -188,6 +189,8 @@ describe.skipIf(process.platform === 'win32')('npx doctor tree-sitter CLI row', 
 
 describe('npx doctor worker data folder', () => {
   let root: string;
+  let fixtureHome: string;
+  let previousHome: string | undefined;
   let healthSpy: ReturnType<typeof spyOn>;
 
   function workerReportingHealth(body: Record<string, unknown>): void {
@@ -196,11 +199,19 @@ describe('npx doctor worker data folder', () => {
 
   beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), 'doctor-data-dir-'));
+    // This fixture distinguishes a persistent home from the OS temp directory.
+    // Give it a disposable home outside tmpdir without consulting the account home.
+    fixtureHome = mkdtempSync(join(process.cwd(), '.doctor-home-'));
+    previousHome = process.env.HOME;
+    process.env.HOME = fixtureHome;
     healthSpy = spyOn(globalThis, 'fetch');
   });
 
   afterEach(() => {
     healthSpy.mockRestore();
+    if (previousHome === undefined) delete process.env.HOME;
+    else process.env.HOME = previousHome;
+    removeTree(fixtureHome, process.cwd());
     rmSync(root, { recursive: true, force: true });
   });
 
