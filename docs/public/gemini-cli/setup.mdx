@@ -33,7 +33,7 @@ This command sets up capture and session context. MCP search tools have their ow
 
 Memory uses Gemini's session identity and project folder, labeled with platform `gemini`. Project exclusions and privacy settings apply through MemIndex's shared capture pipeline. Captured text goes to your configured memory provider; saved memory follows your existing sync settings.
 
-Hooks let Gemini continue when the worker is unavailable. Each hook has a thirty-second timeout. Tool results, summaries, and completion events use MemIndex's local spool while the worker is unavailable. Prompts need a reachable worker to be recorded. Gemini supplies no tool-call identifier, so repeated live calls are kept separately and externally redelivered events may be captured again.
+Hooks let Gemini continue when the worker is unavailable. Each hook has a thirty-second timeout. Tool results, summaries, and completion events use MemIndex's local spool while the worker is unavailable. With worker runtime, prompts need a reachable worker to be recorded. With server runtime, prompts go directly to hosting when `MEMINDEX_SERVER_URL`, `MEMINDEX_SERVER_API_KEY`, and `MEMINDEX_SERVER_PROJECT_ID` are all set; no local worker is needed. If that server is unreachable, captures are held locally for retry. Missing server settings fall back to worker runtime. Gemini supplies no tool-call identifier, so repeated live calls are kept separately and externally redelivered events may be captured again.
 
 ## Verify
 
