@@ -24,12 +24,13 @@ jobs:
   rebuild:
     name: rebuild plugin/ from the merged source
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, linux, x64, t320, docker-build, visual-baselines]
+    runs-on: ${{ github.event.repository.private == true && fromJSON('["self-hosted","linux","x64","t320","docker-build","visual-baselines"]') || 'ubuntu-latest' }}
     timeout-minutes: 20
     permissions:
       contents: write
     steps:
       - name: Give the workspace back to the runner user
+        if: runner.environment == 'self-hosted'
         run: |
           if [ -d "$GITHUB_WORKSPACE" ]; then
             docker run --rm -v "$GITHUB_WORKSPACE:/w" alpine:3 chown -R "$(id -u):$(id -g)" /w
@@ -43,7 +44,7 @@ jobs:
 
       - name: Install Bun (build and test runner)
         run: |
-          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/bun" bun@$(sed -n 's/^BUN_VERSION=//p' .github/tool-versions.env)
+          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/bun" "bun@$(sed -n 's/^BUN_VERSION=//p' .github/tool-versions.env)"
           echo "$RUNNER_TEMP/bun/node_modules/.bin" >> "$GITHUB_PATH"
 
       - name: Install dependencies
