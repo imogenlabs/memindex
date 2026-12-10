@@ -103,7 +103,7 @@ export function isMemIndexDevinCommand(hook: DevinHookCommand): boolean {
   const match = OWN_COMMAND.exec(hook.command);
   if (!match) return false;
   const decode = (value: string) => process.platform === 'win32' ? value : value.replace(/\\(["\\$`])/g, '$1');
-  return /(?:^|[\\/])bun(?:\.exe)?$/.test(decode(match[1]))
+  return /(?:^|[\\/])bun(?:\.exe)?$/i.test(decode(match[1]))
     && /[\\/]scripts[\\/](?:worker-service|hook-runner)\.cjs$/.test(decode(match[2]));
 }
 

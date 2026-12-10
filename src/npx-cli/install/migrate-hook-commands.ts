@@ -49,7 +49,7 @@ export function migrateInstalledHookCommands(options: MigrationOptions): string[
       argv = argv.slice(0, -1);
     }
     const workerStart = (platform === 'kimi' || platform === 'devin') && argv.length === 3 && argv[2] === 'start';
-    if (argv.some(value => typeof value !== 'string') || !/(?:^|[\\/])bun(?:\.exe)?$/.test(argv[0] as string)
+    if (argv.some(value => typeof value !== 'string') || !/(?:^|[\\/])bun(?:\.exe)?$/i.test(argv[0] as string)
       || (!workerStart && (argv.length !== 5 || argv[2] !== 'hook' || argv[3] !== platform || !/^[a-z][a-z-]*$/.test(argv[4] as string)))) return text;
     const script = argv[1] as string;
     if (!/[\\/](?:worker-service|hook-runner)\.cjs$/.test(script)) return text;
