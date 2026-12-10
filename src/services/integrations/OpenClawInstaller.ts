@@ -147,7 +147,7 @@ function registerPluginInOpenClawConfig(
   if (!config.plugins.slots) config.plugins.slots = {};
   if (!config.plugins.entries) config.plugins.entries = {};
 
-  config.plugins.slots.memory = 'memindex';
+  const previousMemorySlot = config.plugins.slots.memory;
 
   if (!config.plugins.entries['memindex']) {
     config.plugins.entries['memindex'] = {
@@ -169,6 +169,18 @@ function registerPluginInOpenClawConfig(
     if (existingPluginConfig.syncMemoryFile === undefined) existingPluginConfig.syncMemoryFile = syncMemoryFile;
   }
 
+  // Remember a displaced memory-slot owner so uninstall can hand the slot back.
+  // Written only when another plugin really owned it, so a fresh install keeps
+  // the plain config shape, and never overwritten, so a reinstall (which finds
+  // memindex already in the slot) cannot erase the original owner.
+  const entryConfig = config.plugins.entries['memindex'].config;
+  const displacedAnotherOwner =
+    typeof previousMemorySlot === 'string' && previousMemorySlot.length > 0 && previousMemorySlot !== 'memindex';
+  if (displacedAnotherOwner && entryConfig.previousMemorySlot === undefined) {
+    entryConfig.previousMemorySlot = previousMemorySlot;
+  }
+  config.plugins.slots.memory = 'memindex';
+
   writeOpenClawConfig(config);
 }
 
@@ -177,13 +189,18 @@ function unregisterPluginFromOpenClawConfig(): void {
   if (!existsSync(configFilePath)) return;
 
   const config = readOpenClawConfig();
+  const previousMemorySlot = config.plugins?.entries?.['memindex']?.config?.previousMemorySlot;
 
   if (config.plugins?.entries?.['memindex']) {
     delete config.plugins.entries['memindex'];
   }
 
   if (config.plugins?.slots?.memory === 'memindex') {
-    delete config.plugins.slots.memory;
+    if (typeof previousMemorySlot === 'string' && previousMemorySlot.length > 0 && previousMemorySlot !== 'memindex') {
+      config.plugins.slots.memory = previousMemorySlot;
+    } else {
+      delete config.plugins.slots.memory;
+    }
   }
 
   writeOpenClawConfig(config);

@@ -761,6 +761,7 @@ function isHashComment(trimmed: string, row: number, language: string): boolean 
 }
 
 const DECORATOR_LANGUAGES = new Set(["python", "javascript", "typescript", "tsx"]);
+const NESTED_BLOCK_COMMENT_LANGUAGES = new Set(["rust", "swift", "kotlin", "scala"]);
 
 function findCommentAbove(lines: string[], startRow: number, language: string): string | undefined {
   const commentLines: string[] = [];
@@ -1758,17 +1759,47 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
       // block opened after code on the same line (including `*p; /* note`)
       // stops the scan below that line.
       const findBlockCommentOpener = (closeLine: number): { line: number; hasLeadingCode: boolean } | null => {
+        const nests = NESTED_BLOCK_COMMENT_LANGUAGES.has(file.language);
         let open: { line: number; hasLeadingCode: boolean } | null = null;
-        for (let j = closeLine - 1; j >= 0; j--) {
+        let quote: string | null = null;
+        let commentDepth = 0;
+        let commentStart: { line: number; hasLeadingCode: boolean } | null = null;
+        for (let j = 0; j <= closeLine; j++) {
           const line = lines[j];
-          if (line.trimStart().startsWith("//")) continue;
-          const closeIdx = line.lastIndexOf("*/");
-          const searchFrom = closeIdx === -1 ? 0 : closeIdx + 2;
-          const openIdx = line.indexOf("/*", searchFrom);
-          if (openIdx !== -1) {
-            open = { line: j, hasLeadingCode: line.slice(0, openIdx).trim().length > 0 };
+          if (quote && quote !== "`") quote = null;
+          for (let k = 0; k < line.length; k++) {
+            const ch = line[k];
+            if (commentDepth > 0) {
+              if (nests && ch === "/" && line[k + 1] === "*") {
+                commentDepth++;
+                k++;
+              } else if (ch === "*" && line[k + 1] === "/") {
+                commentDepth--;
+                if (commentDepth === 0) {
+                  if (j === closeLine) open = commentStart;
+                  commentStart = null;
+                }
+                k++;
+              }
+              continue;
+            }
+            if (quote) {
+              if (ch === "\\") { k++; continue; }
+              if (ch === quote) quote = null;
+              continue;
+            }
+            if (ch === "/" && line[k + 1] === "/") break;
+            if (ch === "#" && HASH_COMMENT_LANGUAGES.has(file.language)) break;
+            if (ch === "/" && line[k + 1] === "*") {
+              commentDepth = 1;
+              commentStart = { line: j, hasLeadingCode: line.slice(0, k).trim().length > 0 };
+              k++;
+              continue;
+            }
+            if (ch === '"' || ch === "`" || (ch === "'" && file.language !== "rust")) {
+              quote = ch;
+            }
           }
-          if (closeIdx !== -1) break;
         }
         return open;
       };
