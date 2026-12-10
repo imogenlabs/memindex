@@ -118,7 +118,21 @@ export class TranscriptEventProcessor {
   private sessionCapExceededReported = false;
   private fileContexts = new Set<TranscriptFileContext>();
   private fileSessionKeys = new WeakMap<TranscriptFileContext, Set<string>>();
-  registerFileContext(file: TranscriptFileContext): void { this.fileContexts.add(file); }
+  private sessionFileOwners = new Map<string, Set<TranscriptFileContext>>();
+  registerFileContext(file: TranscriptFileContext): void {
+    if (this.fileContexts.has(file)) return;
+    this.fileContexts.add(file);
+    for (const key of Object.keys(file.pendingTools ?? {})) this.rememberFileSession(file, key);
+  }
+
+  private rememberFileSession(file: TranscriptFileContext, key: string): void {
+    const keys = this.fileSessionKeys.get(file) ?? new Set<string>();
+    keys.add(key);
+    this.fileSessionKeys.set(file, keys);
+    const owners = this.sessionFileOwners.get(key) ?? new Set<TranscriptFileContext>();
+    owners.add(file);
+    this.sessionFileOwners.set(key, owners);
+  }
 
   private pendingToolOwners = new WeakMap<PendingTool, TranscriptFileContext>();
   private subagentSessionKeys = new Set<string>();
@@ -139,8 +153,10 @@ export class TranscriptEventProcessor {
       for (const [id, tool] of tools ?? []) {
         if (this.pendingToolOwners.get(tool) === file) tools!.delete(id);
       }
-      const stillOwned = [...this.fileContexts].some(other => other !== file && this.sessionKeysOf(other).has(key));
-      if (!stillOwned) {
+      const owners = this.sessionFileOwners.get(key);
+      owners?.delete(file);
+      if (!owners?.size) {
+        this.sessionFileOwners.delete(key);
         this.lastAssistantMessages.delete(key);
         const session = this.sessions.get(key);
         if (session) session.lastAssistantMessage = undefined;
@@ -310,9 +326,7 @@ export class TranscriptEventProcessor {
     const sessionKey = this.getSessionKey(watch, sessionId);
     if (file) {
       (file.sessions ??= new Map()).set(sessionId, session.platformSource);
-      const keys = this.fileSessionKeys.get(file) ?? new Set<string>();
-      keys.add(sessionKey);
-      this.fileSessionKeys.set(file, keys);
+      this.rememberFileSession(file, sessionKey);
     }
     if (file?.pendingTools?.[sessionKey]) {
       session.pendingTools ??= new Map();
