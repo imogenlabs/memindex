@@ -86,14 +86,13 @@ memindex({ apiKey: process.env.MEMINDEX_API_KEY, capture: false })
 ## Caller projects
 
 The default project name is `eve-` followed by the SHA-256 digest of eve's opaque
-scope key. The provider discovers an account project, then uses hosting's named
-session-start path to find or create the caller's project. Every read, detail
-fetch, note, and captured event uses the returned project ID. If the key cannot
-create an isolated project, memory reports an error instead of falling back to
-the shared account project.
+scope key. Reads use the caller's existing project and work with a read-only key.
+If that project does not exist yet, reads return no saved memory. Saving a note
+or capturing a turn finds or creates the caller's project and requires write
+access. Memory never falls back to the shared account project.
 
 Pass `projectId` if you want to choose which existing account project bootstraps
-that lookup. It is a hosted ID from your account, not the caller's project name.
+project creation. It is a hosted ID from your account, not the caller's project name.
 A fixed `project` name deliberately shares writes and reads among callers;
 use it only when they should share memory.
 

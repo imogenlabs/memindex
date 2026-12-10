@@ -6,8 +6,8 @@
  * escaped data blocks with stable message IDs. Captures the completed turn
  * through /v1/events/batch after removing privacy regions and secrets. Every
  * request is attempted once; stable source event IDs let hosting deduplicate
- * replays. Caller projects are resolved by /v1/sessions/start, the same named
- * project routing path used by the other MemIndex integrations.
+ * replays. Reads discover existing caller projects; writes resolve them through
+ * /v1/sessions/start, the named routing path used by the other integrations.
  */
 
 import { redactCredentialAssignments, redactJsonStrings, redactSensitive } from "../../../../src/utils/redaction-core.ts";
@@ -295,10 +295,20 @@ async function callTool(config: ResolvedOptions, name: HostedTool, args: Record<
   }
 }
 
-/** Resolve real hosted project IDs. Session-start is the server's atomic find-or-create-by-name path. */
+/** Read existing caller projects without writes; session-start atomically resolves write projects. */
+const NO_SCOPED_MEMORY = "No saved memory for this caller project.";
+
 function scopedOptions(config: ResolvedOptions) {
+  const read = async (scope: MemoryScope, _sessionId: string, signal?: AbortSignal): Promise<ResolvedOptions | undefined> => {
+    if (config.searchAllProjects) return config;
+    const { projects } = JSON.parse(await callMcp(config, "projects", {}, signal)) as {
+      projects: Array<{ id: string; name: string }>;
+    };
+    const project = projects.find(project => project.name === projectForScope(scope, config.project));
+    return project ? { ...config, project: project.id } : undefined;
+  };
   const sessions = new Map<string, Promise<ResolvedOptions>>();
-  return (scope: MemoryScope, sessionId: string, signal?: AbortSignal): Promise<ResolvedOptions> => {
+  const write = (scope: MemoryScope, sessionId: string, signal?: AbortSignal): Promise<ResolvedOptions> => {
     const name = projectForScope(scope, config.project);
     const key = JSON.stringify([name, sessionId]);
     const existing = sessions.get(key);
@@ -333,6 +343,7 @@ function scopedOptions(config: ResolvedOptions) {
     void pending.catch(() => { if (sessions.get(key) === pending) sessions.delete(key); });
     return pending;
   };
+  return { read, write };
 }
 
 type HistoryMessage = MemoryTurnStartedContext["messages"][number];
@@ -963,7 +974,8 @@ export function memindex(options: MemIndexOptions): MemoryProvider {
     async "turn.started"(context: MemoryTurnStartedContext) {
       // Resolve within recalledMessage so setup failures are visible without blocking the agent turn.
       const read = async (name: HostedTool, args: Record<string, unknown>, signal: AbortSignal) => {
-        const config = await resolveScope(context.memory.scope, context.session.id, signal);
+        const config = await resolveScope.read(context.memory.scope, context.session.id, signal);
+        if (!config) return NO_SCOPED_MEMORY;
         return callTool(config, name, { ...args, ...readScope(config, context.memory.scope) }, signal);
       };
       // The search query is the newest user text, cut to the server's 500-character
@@ -1013,7 +1025,8 @@ export function memindex(options: MemIndexOptions): MemoryProvider {
           limit: z.number().int().min(1).max(SEARCH_LIMIT_MAX).optional(),
         }),
         async execute({ query, limit }, call) {
-          const config = await resolveScope(scope, context.session.id, call.abortSignal);
+          const config = await resolveScope.read(scope, context.session.id, call.abortSignal);
+          if (!config) return { results: NO_SCOPED_MEMORY };
           const text = await callTool(
             config,
             "memory_search",
@@ -1032,7 +1045,8 @@ export function memindex(options: MemIndexOptions): MemoryProvider {
           depthAfter: z.number().int().min(0).max(TIMELINE_DEPTH_MAX).optional(),
         }),
         async execute({ anchorId, depthBefore, depthAfter }, call) {
-          const config = await resolveScope(scope, context.session.id, call.abortSignal);
+          const config = await resolveScope.read(scope, context.session.id, call.abortSignal);
+          if (!config) return { results: NO_SCOPED_MEMORY };
           const text = await callTool(
             config,
             "timeline",
@@ -1054,7 +1068,8 @@ export function memindex(options: MemIndexOptions): MemoryProvider {
           ids: z.array(z.string().regex(OBSERVATION_ID_PATTERN)).min(1).max(GET_OBSERVATIONS_IDS_MAX),
         }),
         async execute({ ids }, call) {
-          const config = await resolveScope(scope, context.session.id, call.abortSignal);
+          const config = await resolveScope.read(scope, context.session.id, call.abortSignal);
+          if (!config) return { results: NO_SCOPED_MEMORY };
           const text = await callTool(config, "get_observations", { ids, ...readScope(config, scope) }, call.abortSignal);
           return { results: text };
         },
@@ -1067,7 +1082,7 @@ export function memindex(options: MemIndexOptions): MemoryProvider {
           title: z.string().min(1).max(SAVE_TITLE_MAX_CHARACTERS).optional(),
         }),
         async execute({ text, title }, call) {
-          const config = await resolveScope(scope, context.session.id, call.abortSignal);
+          const config = await resolveScope.write(scope, context.session.id, call.abortSignal);
           const saved = await callTool(
             config,
             "save_memory",
@@ -1090,7 +1105,7 @@ export function memindex(options: MemIndexOptions): MemoryProvider {
     recall,
     capture: {
       async "turn.completed"(context) {
-        const config = await resolveScope(context.memory.scope, context.session.id, context.abortSignal);
+        const config = await resolveScope.write(context.memory.scope, context.session.id, context.abortSignal);
         await sendTurn(config, context);
       },
     },

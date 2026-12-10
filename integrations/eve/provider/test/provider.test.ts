@@ -28,6 +28,9 @@ let baseUrl = "";
 const sessionRequests: Array<Record<string, any>> = [];
 const callerProjects = new Map<string, string>();
 let refuseIsolation = false;
+let denySessionWrites = false;
+let failProjectDiscovery = false;
+let availableProjects: Array<{ id: string; name: string }> | undefined;
 
 const server = createServer((req: IncomingMessage, res: ServerResponse) => {
   const chunks: Buffer[] = [];
@@ -62,6 +65,11 @@ const server = createServer((req: IncomingMessage, res: ServerResponse) => {
     if (req.url === "/v1/sessions/start") {
       const body = JSON.parse(raw.toString("utf8"));
       sessionRequests.push(body);
+      if (denySessionWrites) {
+        res.writeHead(403, { "content-type": "text/plain" });
+        res.end("memory.write required");
+        return;
+      }
       if (!callerProjects.has(body.metadata.project)) callerProjects.set(body.metadata.project, `caller-project-${callerProjects.size + 1}`);
       res.writeHead(201, { "content-type": "application/json" });
       res.end(JSON.stringify({ session: { id: "hosted-session", projectId: refuseIsolation ? "account-default" : callerProjects.get(body.metadata.project) } }));
@@ -76,7 +84,14 @@ const server = createServer((req: IncomingMessage, res: ServerResponse) => {
       arguments: rpc.params.arguments,
     };
     if (call.name === "projects") {
-      sseText(res, JSON.stringify({ projects: [{ id: "account-default", name: "default" }] }));
+      if (failProjectDiscovery) { res.writeHead(503); res.end("unavailable"); return; }
+      sseText(res, JSON.stringify({ projects: availableProjects ?? [
+        { id: "account-default", name: "default" },
+        ...(!refuseIsolation ? [
+          { id: scopeProject, name: scopeName },
+          ...[...callerProjects].filter(([name]) => name !== scopeName).map(([name, id]) => ({ id, name })),
+        ] : []),
+      ] }));
       return;
     }
     calls.push(call);
@@ -108,6 +123,9 @@ beforeEach(() => {
   sessionRequests.length = 0;
   callerProjects.clear();
   refuseIsolation = false;
+  denySessionWrites = false;
+  failProjectDiscovery = false;
+  availableProjects = undefined;
   reply = (call, res) => {
     if (call.name === "remember") { res.writeHead(201, { "content-type": "application/json" }); res.end(JSON.stringify({ memory: { id: "saved-note", ...call.arguments } })); return; }
     sseText(res, "### [observation:abc] Prefers <tea>\nProject: p");
@@ -383,6 +401,35 @@ test("an empty-query turn replaces prior recall in Eve's reducer (4867594331)", 
   const current = accumulate(previous as never, { cleared: null, result: second, scope: scope.key, turnId: "second" }, normalize(second));
   assert.doesNotMatch(JSON.stringify(current), /previous tea topic/);
   assert.equal(calls.filter(call => call.name === "context").length, searches, "no empty search should be sent");
+});
+
+test("read-only recall needs no writable session and missing projects stay isolated (4867594335)", async () => {
+  denySessionWrites = true;
+  availableProjects = [{ id: "account-default", name: "default" }, { id: "existing-id", name: "existing" }];
+  const all = memindex({ apiKey: "read-only", baseUrl, capture: false, searchAllProjects: true });
+  const first = await quietly(() => all.recall["turn.started"](turnContext("tea")));
+  assert.ok(first!.messages.every(message => !message.content.includes('unavailable="true"')));
+  assert.equal(sessionRequests.length, 0);
+  const scoped = memindex({ apiKey: "read-only", baseUrl, project: "existing", capture: false });
+  calls.length = 0;
+  await scoped.recall["turn.started"](turnContext("tea"));
+  const tools = await toolsOf(scoped);
+  await tools.search.execute({ query: "tea" }, callContext);
+  await tools.timeline.execute({}, callContext);
+  await tools.get_observations.execute({ ids: ["note"] }, callContext);
+  assert.ok(calls.length >= 5);
+  for (const call of calls) assert.equal(call.arguments.projectId, "existing-id");
+  assert.equal(sessionRequests.length, 0);
+  const missing = memindex({ apiKey: "read-only", baseUrl, project: "absent", capture: false });
+  calls.length = 0;
+  const empty = await missing.recall["turn.started"](turnContext("tea"));
+  assert.ok(empty!.messages.every(message => /No saved memory/.test(message.content)));
+  const missingTools = await toolsOf(missing);
+  assert.match(JSON.stringify(await missingTools.search.execute({ query: "tea" }, callContext)), /No saved memory/);
+  assert.equal(calls.length, 0, "no seed or account-wide fallback for a missing caller project");
+  assert.equal(sessionRequests.length, 0);
+  await assert.rejects(tools.remember.execute({ text: "note" }, callContext), /memory.write required/);
+  assert.equal(sessionRequests.length, 1, "remember must still require write authorization");
 });
 
 test("recall searches only the scope's own project by default and wraps results as escaped data", async () => {
@@ -1211,6 +1258,11 @@ test("with capture: false there is no capture handler and nothing reaches ingest
 test("two callers get distinct hosted project IDs on reads, saves, fetches and capture", async () => {
   const provider = memindex({ apiKey: "test-only", baseUrl });
   const other = { ...scope, key: "v1:another-caller", value: "user-2" };
+  availableProjects = [
+    { id: "account-default", name: "default" },
+    { id: scopeProject, name: scopeName },
+    { id: "caller-project-2", name: `eve-${createHash("sha256").update(other.key).digest("hex")}` },
+  ];
   for (const [index, memoryScope] of [scope, other].entries()) {
     calls.length = 0;
     await provider.recall["turn.started"](turnContext("hello", { memoryScope }));
@@ -1233,7 +1285,7 @@ test("a project-limited key that cannot create caller projects fails closed", as
   const provider = memindex({ apiKey: "test-only", baseUrl });
   await quietly(async () => {
     const result = await provider.recall["turn.started"](turnContext("hello"));
-    assert.ok(result!.messages.every(message => message.content.includes('unavailable="true"')));
+    assert.ok(result!.messages.every(message => message.content.includes("No saved memory for this caller project")));
     await assert.rejects(capture(provider, completedContext("hello", [])), /could not be isolated/);
   });
   assert.equal(calls.length, 0, "no fallback to the shared account project");
@@ -1291,12 +1343,12 @@ test("a tool-less turn records its cleaned prompt and assistant answer exactly o
 });
 
 test("memory tools are available during a hosting outage and fail only when called", async () => {
-  refuseIsolation = true;
+  failProjectDiscovery = true;
   const provider = memindex({ apiKey: "test-only", baseUrl });
   const tools = await toolsOf(provider);
   assert.equal(typeof tools.search.execute, "function");
   assert.equal(sessionRequests.length, 0, "loading tool definitions must not make network requests");
-  await assert.rejects(tools.search.execute({ query: "tea" }, callContext), /could not be isolated/);
+  await assert.rejects(tools.search.execute({ query: "tea" }, callContext), /HTTP 503/);
 });
 
 test("large tool input keeps its outcome inside hosting's generation payload limit", async () => {
