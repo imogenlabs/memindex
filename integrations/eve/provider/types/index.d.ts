@@ -6,8 +6,8 @@
  * escaped data blocks with stable message IDs. Captures the completed turn
  * through /v1/events/batch after removing privacy regions and secrets. Every
  * request is attempted once; stable source event IDs let hosting deduplicate
- * replays. Caller projects are resolved by /v1/sessions/start, the same named
- * project routing path used by the other MemIndex integrations.
+ * replays. Reads discover existing caller projects; writes resolve them through
+ * /v1/sessions/start, the named routing path used by the other integrations.
  */
 import type { MemoryProvider, MemoryScope } from "eve/memory";
 export declare const MEMINDEX_DEFAULT_BASE_URL = "https://memindex.ai";

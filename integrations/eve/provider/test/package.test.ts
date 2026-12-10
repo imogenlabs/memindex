@@ -17,6 +17,14 @@ test("the published provider export has optional peers and stays out of ordinary
   expect(pkg.dependencies.zod).toBeUndefined();
 });
 
+test("the provider declaration command checks shared code and keeps the published types current", () => {
+  const root = resolve(import.meta.dir, "../../../..");
+  const result = spawnSync("npm", ["run", "check:types", "--prefix", "integrations/eve/provider"], {
+    cwd: root, encoding: "utf8", env: { ...process.env, npm_config_cache: join(root, ".scratch/npm-cache") },
+  });
+  expect(result.status, result.stdout + result.stderr).toBe(0);
+});
+
 
 test("the built npm package exposes the provider and types with consumer-supplied peers", () => {
   const root = resolve(import.meta.dir, "../../../..");
