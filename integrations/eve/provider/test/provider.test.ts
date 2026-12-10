@@ -371,6 +371,20 @@ test("serialized field budgets retain the longest escaped prefix (4867594322)", 
   assert.ok(keptEmoji.endsWith("😀"));
 });
 
+test("an empty-query turn replaces prior recall in Eve's reducer (4867594331)", async () => {
+  const { accumulate } = await import("../node_modules/eve/dist/src/reactions/kinds/memory.js");
+  const provider = memindex({ apiKey: "k", baseUrl });
+  reply = (call, res) => sseText(res, call.name === "context" ? "previous tea topic" : "recent fixture");
+  const first = await provider.recall["turn.started"](turnContext("tea"));
+  const normalize = (result: any) => result.messages.map((message: any) => ({ content: message.content, itemKey: message.id }));
+  const previous = accumulate(null, { cleared: null, result: first, scope: scope.key, turnId: "first" }, normalize(first));
+  const searches = calls.filter(call => call.name === "context").length;
+  const second = await provider.recall["turn.started"](turnContext("", { sequence: 2 }));
+  const current = accumulate(previous as never, { cleared: null, result: second, scope: scope.key, turnId: "second" }, normalize(second));
+  assert.doesNotMatch(JSON.stringify(current), /previous tea topic/);
+  assert.equal(calls.filter(call => call.name === "context").length, searches, "no empty search should be sent");
+});
+
 test("recall searches only the scope's own project by default and wraps results as escaped data", async () => {
   const provider = memindex({ apiKey: "secret-key", baseUrl });
   const result = await provider.recall["turn.started"](turnContext("what tea do I like?"));
@@ -452,7 +466,8 @@ test("a turn with no user text runs no search but still gets session context", a
   const provider = memindex({ apiKey: "k", baseUrl });
   const result = await provider.recall["turn.started"](turnContext("   "));
   assert.deepEqual(calls.map((call) => call.name), ["recent"]);
-  assert.deepEqual(result!.messages.map((message) => message.id), ["memindex-session-context"]);
+  assert.deepEqual(result!.messages.map((message) => message.id), ["memindex-session-context", "memindex-recall"]);
+  assert.match(result!.messages[1]!.content, /No searchable user text/);
 });
 
 // A turn's input as eve 0.84.0 and 1.0.0-rc.9 hand it to memory: the trailing

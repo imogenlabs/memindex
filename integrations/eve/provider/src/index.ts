@@ -995,7 +995,7 @@ export function memindex(options: MemIndexOptions): MemoryProvider {
               signal => read("dumb_search", { query }, signal),
               context,
             )
-          : null,
+          : { id: RECALL_MESSAGE_ID, content: "<memindex_recall>No searchable user text this turn.</memindex_recall>" },
       ]);
       return { messages: reads.filter((message) => message !== null) };
     },
