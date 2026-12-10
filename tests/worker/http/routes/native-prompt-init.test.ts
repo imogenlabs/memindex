@@ -116,7 +116,7 @@ describe('native prompt init HTTP contract', () => {
       expect(other.body.sessionDbId).not.toBe(first.body.sessionDbId);
       const privateTurn = await init({ ...base, prompt: '<private>hidden</private>', nativePromptId: 'private-turn' });
       expect(privateTurn.body.reason).toBe('private');
-      expect(store.getPromptNumberFromUserPrompts('real-session', first.body.sessionDbId)).toBe(2);
+      expect(store.getPromptNumberFromUserPrompts('real-session', first.body.sessionDbId)).toBe(3);
       const longPrompt = 'x'.repeat(270_000);
       expect((await init({ ...base, nativePromptId: 'long-ask', prompt: longPrompt + 'first' })).status).toBe(200);
       expect((await init({ ...base, nativePromptId: 'long-ask', prompt: longPrompt + 'different' })).status).toBe(409);

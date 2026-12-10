@@ -85,12 +85,37 @@ export interface TranscriptFileContext {
 
 const MAX_REMEMBERED_SUBAGENT_SESSIONS = 4096;
 
+const MAX_REMEMBERED_TRANSCRIPT_SESSIONS = 4096;
+
+export function evictIdleSessions<T extends { pendingTools?: { size: number } }>(
+  sessions: Map<string, T>,
+  max: number,
+  keepKey?: string,
+): number {
+  let evicted = 0;
+  for (const [key, session] of sessions) {
+    if (sessions.size <= max) break;
+    if (key === keepKey) continue;
+    if ((session.pendingTools?.size ?? 0) === 0) {
+      sessions.delete(key);
+      evicted++;
+    }
+  }
+  return evicted;
+}
+
 const MAX_PENDING_TOOLS_PER_FILE = 64;
 
 export class TranscriptEventProcessor {
-  constructor(private observationTransport: TranscriptObservationTransport = 'in-process') {}
+  constructor(
+    private observationTransport: TranscriptObservationTransport = 'in-process',
+    private maxRememberedTranscriptSessions: number = MAX_REMEMBERED_TRANSCRIPT_SESSIONS,
+  ) {}
 
   private sessions = new Map<string, SessionState>();
+  // Terminal summary input outlives the evictable idle-session cache.
+  private lastAssistantMessages = new Map<string, string>();
+  private sessionCapExceededReported = false;
   private fileContexts = new Set<TranscriptFileContext>();
   private fileSessionKeys = new WeakMap<TranscriptFileContext, Set<string>>();
   registerFileContext(file: TranscriptFileContext): void { this.fileContexts.add(file); }
@@ -146,15 +171,35 @@ export class TranscriptEventProcessor {
   private getOrCreateSession(watch: WatchTarget, sessionId: string): SessionState {
     const key = this.getSessionKey(watch, sessionId);
     let session = this.sessions.get(key);
-    if (!session) {
-      session = {
-        sessionId,
-        platformSource: normalizePlatformSource(watch.name),
-        ...(this.subagentSessionKeys.has(key) ? { isSubagent: true } : {}),
-      };
+    if (session) {
+      // Move it to the end so eviction goes by last use, not creation.
+      this.sessions.delete(key);
       this.sessions.set(key, session);
+      return session;
     }
+    session = {
+      sessionId,
+      platformSource: normalizePlatformSource(watch.name),
+      lastAssistantMessage: this.lastAssistantMessages.get(key),
+      ...(this.subagentSessionKeys.has(key) ? { isSubagent: true } : {}),
+    };
+    this.sessions.set(key, session);
+    this.enforceSessionCap(key);
     return session;
+  }
+
+  private enforceSessionCap(keepKey: string): void {
+    const cap = this.maxRememberedTranscriptSessions;
+    const evicted = evictIdleSessions(this.sessions, cap, keepKey);
+    if (evicted > 0) {
+      logger.debug('TRANSCRIPT', 'Evicted idle transcript sessions over cap', { evicted, cap, remaining: this.sessions.size });
+    }
+    if (this.sessions.size <= cap) {
+      this.sessionCapExceededReported = false;
+    } else if (!this.sessionCapExceededReported) {
+      this.sessionCapExceededReported = true;
+      logger.warn('TRANSCRIPT', 'Transcript sessions over cap: every older session has a pending tool, none evicted', { cap, remaining: this.sessions.size });
+    }
   }
 
   private rememberSubagentSession(key: string): void {
@@ -316,6 +361,7 @@ export class TranscriptEventProcessor {
         }
         case 'assistant_message':
           session.lastAssistantMessage = this.resolveMessageText(fields.message) ?? session.lastAssistantMessage;
+          if (session.lastAssistantMessage !== undefined) this.lastAssistantMessages.set(sessionKey, session.lastAssistantMessage);
           break;
         case 'tool_use':
           await this.handleToolUse(session, watch, fields, file);
@@ -574,6 +620,7 @@ export class TranscriptEventProcessor {
     session.pendingTools?.clear();
     const key = this.getSessionKey(watch, session.sessionId);
     this.sessions.delete(key);
+    this.lastAssistantMessages.delete(key);
   }
 
   private async queueSummary(session: SessionState): Promise<void> {

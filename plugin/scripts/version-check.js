@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 for (const p of ['AGENT_MEM_']) for (const k of Object.keys(process.env)) { const n = 'MEMINDEX_' + k.slice(p.length); if (k.startsWith(p) && process.env[n] === undefined) process.env[n] = process.env[k]; }
 import { spawnSync } from 'child_process';
-import { chmodSync, copyFileSync, existsSync, lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, statSync, symlinkSync, unlinkSync, writeFileSync, mkdirSync, rmdirSync } from 'fs';
+import { chmodSync, copyFileSync, existsSync, linkSync, lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, statSync, symlinkSync, unlinkSync, writeFileSync, mkdirSync, rmdirSync } from 'fs';
 import { createHash, randomBytes } from 'crypto';
 import { createRequire } from 'module';
 import { homedir } from 'os';
@@ -494,8 +494,9 @@ function currentIdentity(entryPath) {
     if (stat.isSymbolicLink()) return resolve(dirname(entryPath), readlinkSync(entryPath));
     if (stat.isFile()) return contentIdentity(entryPath);
     return 'other';
-  } catch {
-    return null;
+  } catch (err) {
+    if (err && (err.code === 'ENOENT' || err.code === 'ENOTDIR')) return null;
+    throw err;
   }
 }
 
@@ -522,25 +523,39 @@ function repointAntigravitySkills(pluginRoot) {
   const lockPath = `${manifestPath}.lock`;
   const withLock = (work) => {
     const deadline = Date.now() + 5000;
+    let lastStaleError = null;
     for (;;) {
       try { mkdirSync(lockPath); break; } catch (err) {
         if (!err || err.code !== 'EEXIST') throw err;
         try {
-          if (Date.now() - statSync(lockPath).mtimeMs > 30000) { rmdirSync(lockPath); continue; }
-        } catch { continue; }
-        if (Date.now() > deadline) throw new Error('skill link manifest is locked by another MemIndex run');
+          if (Date.now() - statSync(lockPath).mtimeMs > 30000) {
+            rmdirSync(lockPath);
+          }
+          lastStaleError = null;
+        } catch (staleErr) {
+          const code = staleErr && staleErr.code;
+          if (code !== 'ENOENT' && code !== 'EBUSY') {
+            throw new Error(`Cannot clear stale lock ${lockPath}: ${code || (staleErr && staleErr.message) || String(staleErr)}`);
+          }
+          lastStaleError = code === 'EBUSY' ? staleErr : null;
+        }
+        if (Date.now() > deadline) {
+          if (lastStaleError) {
+            throw new Error(`Cannot clear stale lock ${lockPath}: ${lastStaleError.code || lastStaleError.message}`);
+          }
+          throw new Error(`${lockPath} is held by another MemIndex run`);
+        }
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
       }
     }
     try { return work(); } finally { try { rmdirSync(lockPath); } catch {} }
   };
-  const commit = (name, entry, pending) => withLock(() => {
-    const onDisk = readManifest();
-    if (!onDisk) throw new Error('skill link manifest became unreadable');
+  // Called only while holding the lock, through publication and the final record.
+  const commit = (onDisk, name, entry, pending) => {
     if (entry === undefined) delete onDisk.entries[name]; else onDisk.entries[name] = entry;
     if (pending === undefined) delete onDisk.pending[name]; else onDisk.pending[name] = pending;
     writeJsonAtomic(manifestPath, onDisk);
-  });
+  };
   const manifest = readManifest();
   if (!manifest) return;
   const newSkills = join(pluginRoot, 'skills');
@@ -550,28 +565,37 @@ function repointAntigravitySkills(pluginRoot) {
     const source = join(newSkills, name);
     if (!existsSync(source)) continue;
     try {
-      const recorded = readManifest();
-      if (!recorded || recorded.entries[name] === undefined) continue;
-      const isDirectory = name !== 'worker-request.mjs';
-      const target = IS_WINDOWS && !isDirectory ? contentIdentity(source) : resolve(source);
-      const current = currentIdentity(entryPath);
-      if (current === target) {
-        if (recorded.entries[name] !== target || recorded.pending[name] !== undefined) commit(name, target, undefined);
-        continue;
-      }
-      if (current === null || (current !== recorded.entries[name] && current !== recorded.pending[name])) continue;
-      commit(name, target, current);
-      if (IS_WINDOWS && !isDirectory) {
-        // Stage the copy beside it, then swap it in, so an interruption never leaves a
-        // half-written helper at the published path.
-        const staged = `${entryPath}.memindex-${randomBytes(8).toString('hex')}.tmp`;
-        copyFileSync(source, staged);
-        try { renameSync(staged, entryPath); } catch (err) { try { unlinkSync(staged); } catch {} throw err; }
-      } else {
-        unlinkSync(entryPath);
-        symlinkSync(source, entryPath, IS_WINDOWS ? 'junction' : (isDirectory ? 'dir' : 'file'));
-      }
-      commit(name, target, undefined);
+      withLock(() => {
+        const recorded = readManifest();
+        if (!recorded || recorded.entries[name] === undefined ||
+            recorded.entries[name] !== manifest.entries[name] ||
+            recorded.pending[name] !== manifest.pending[name]) return;
+        const isDirectory = name !== 'worker-request.mjs';
+        const target = IS_WINDOWS && !isDirectory ? contentIdentity(source) : resolve(source);
+        const current = currentIdentity(entryPath);
+        if (current === target) {
+          if (recorded.entries[name] !== target || recorded.pending[name] !== undefined) commit(recorded, name, target, undefined);
+          return;
+        }
+        if (current !== null && current !== recorded.entries[name] && current !== recorded.pending[name]) return;
+        commit(recorded, name, target, current !== null ? current : recorded.pending[name]);
+        if (IS_WINDOWS && !isDirectory) {
+          // Stage the copy beside it, then swap it in, so an interruption never leaves a
+          // half-written helper at the published path.
+          const staged = `${entryPath}.memindex-${randomBytes(8).toString('hex')}.tmp`;
+          copyFileSync(source, staged);
+          try {
+            // A missing helper may have been reclaimed since inspection. A hard
+            // link publishes the complete staged file without replacing that owner.
+            if (current === null) linkSync(staged, entryPath);
+            else renameSync(staged, entryPath);
+          } finally { try { unlinkSync(staged); } catch {} }
+        } else {
+          if (current !== null) unlinkSync(entryPath);
+          symlinkSync(source, entryPath, IS_WINDOWS ? 'junction' : (isDirectory ? 'dir' : 'file'));
+        }
+        commit(recorded, name, target, undefined);
+      });
     } catch (err) {
       const reason = err && err.message ? err.message : String(err);
       console.error(`${VERSION_CHECK_LOG_PREFIX} could not relink ${entryPath} (${reason}); run npx memindex install`);

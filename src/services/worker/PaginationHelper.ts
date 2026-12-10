@@ -16,11 +16,9 @@ export class PaginationHelper {
 
   private stripProjectPath(filePath: string, projectName: string): string {
     const leaf = projectName.includes('/') ? projectName.split('/').pop()! : projectName;
-    const marker = `/${leaf}/`;
-    const index = filePath.indexOf(marker);
-
-    if (index !== -1) {
-      return filePath.substring(index + marker.length);
+    for (const marker of [`/${leaf}/`, `\\${leaf}\\`]) {
+      const index = filePath.indexOf(marker);
+      if (index !== -1) return filePath.substring(index + marker.length);
     }
 
     return filePath;

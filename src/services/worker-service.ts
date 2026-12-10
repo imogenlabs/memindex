@@ -870,13 +870,14 @@ export class WorkerService implements WorkerRef {
       // count the health endpoint reports.
       const cloudSyncForPull = this.dbManager.getCloudSync();
       const pullDeviceId = cloudSyncForPull?.status().deviceId ?? '';
-      if (cloudSyncForPull && pullDeviceId !== '') {
+      const pullHubUrl = cloudSyncForPull?.requestHubUrl() ?? null;
+      if (cloudSyncForPull && pullDeviceId !== '' && pullHubUrl) {
         const syncApply = new SyncApply(this.dbManager.getConnection(), {
           deviceId: pullDeviceId,
           chromaSync: this.dbManager.getChromaSync(),
         });
         this.syncClient = new SyncClient(syncApply, {
-          hubUrl: settings.MEMINDEX_CLOUD_SYNC_HUB_URL,
+          hubUrl: pullHubUrl,
           token: settings.MEMINDEX_CLOUD_SYNC_TOKEN,
           userId: settings.MEMINDEX_CLOUD_SYNC_USER_ID,
           deviceId: pullDeviceId,
@@ -1482,6 +1483,16 @@ function installDaemonErrorHandlers(): void {
   });
 }
 
+function rejectUnknownCliFlags(args: string[], usage: string, booleanFlags: string[], valueFlags: string[] = []): void {
+  for (const arg of args) {
+    if (!arg.startsWith('--') || booleanFlags.includes(arg)) continue;
+    if (valueFlags.some(flag => arg === flag || arg.startsWith(`${flag}=`))) continue;
+    console.error(`Unknown argument: ${arg}`);
+    console.error(usage);
+    process.exit(1);
+  }
+}
+
 async function main() {
   const { command, args: commandArgs } = parseWorkerServiceCommand(process.argv.slice(2));
   // Load the bundle without binding a port or depending on a running worker.
@@ -1777,6 +1788,7 @@ async function main() {
     }
 
     case 'adopt': {
+      rejectUnknownCliFlags(commandArgs, 'Usage: adopt [--dry-run] [--branch <branch>] [--cwd <path>]', ['--dry-run'], ['--branch', '--cwd']);
       const dryRun = process.argv.includes('--dry-run');
       const branchValue = cliFlagValue(process.argv, '--branch');
       if (branchValue === null) {
@@ -1826,6 +1838,7 @@ async function main() {
           process.exit(1);
         }
       }
+      rejectUnknownCliFlags(commandArgs, 'Usage: project merge <from> <into> [--dry-run]', ['--dry-run']);
       const [projectSubcommand, from, into] = process.argv.slice(3).filter(arg => !arg.startsWith('--'));
       if (projectSubcommand !== 'merge' || !from || !into) {
         console.error('Usage: project merge <from> <into> [--dry-run] | projects move --plan <plan.json> [--apply]');
@@ -1935,6 +1948,7 @@ async function main() {
     }
 
     case 'cleanup': {
+      rejectUnknownCliFlags(commandArgs, 'Usage: cleanup [--dry-run]', ['--dry-run']);
       const dryRun = process.argv.includes('--dry-run');
       const counts = runOneTimeV12_4_3Cleanup(undefined, { dryRun });
       const tag = dryRun ? '(dry-run, no changes made)' : '(applied)';

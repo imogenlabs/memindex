@@ -588,7 +588,9 @@ is_replaceable_memindex_plugin_dir() {
   local dir="$1"
   [[ -e "$dir" ]] || return 0
   [[ -d "$dir" ]] || return 1
-  [[ -z "$(ls -A "$dir" 2>/dev/null)" ]] && return 0
+  local entries
+  entries="$(ls -A "$dir" 2>/dev/null)" || return 1
+  [[ -z "$entries" ]] && return 0
   [[ -f "${dir}/openclaw.plugin.json" ]] || return 1
   INSTALLER_PLUGIN_MANIFEST="${dir}/openclaw.plugin.json" node -e "
     const manifest = JSON.parse(require('fs').readFileSync(process.env.INSTALLER_PLUGIN_MANIFEST, 'utf8'));

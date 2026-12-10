@@ -27,7 +27,7 @@ import { removeTreeAsync } from '../../shared/safe-remove.js';
 import { ChromaMemoryWatchdog, parseChromaMemoryLimitBytes } from './chroma-memory-cap.js';
 import { usesBuiltInVectorSearch } from './native-vector/backend.js';
 import { releaseEmbedder } from './native-vector/embedder.js';
-import { NativeVectorStore } from './native-vector/store.js';
+import { NativeVectorStore, vectorDbPath } from './native-vector/store.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -197,6 +197,12 @@ export class ChromaMcpManager {
   private static memoryReaderForTesting: ((rootPid: number) => Promise<number | null>) | null = null;
   private readonly memoryWatchdog: ChromaMemoryWatchdog | null;
   private builtIn: { store: NativeVectorStore | null } | null = null;
+  private targetScope: string | null = null;
+
+  /** The database actually held by the current connection, not reloaded settings. */
+  getTargetScope(): string | null {
+    return this.connected || this.builtIn?.store ? this.targetScope : null;
+  }
 
   private constructor() {
     const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
@@ -435,6 +441,7 @@ export class ChromaMcpManager {
     }
 
     this.connected = true;
+    this.targetScope = JSON.stringify([localChromaDataDir, commandArgs]);
     this.registerManagedProcess();
     clearDependencyStatus('chroma');
     this.memoryWatchdog?.start();
@@ -1177,9 +1184,12 @@ export class ChromaMcpManager {
   }
 
   private get builtInStore(): NativeVectorStore | null {
-    this.builtIn ??= {
-      store: usesBuiltInVectorSearch(SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH)) ? new NativeVectorStore() : null,
-    };
+    if (!this.builtIn) {
+      const dbPath = vectorDbPath();
+      const store = usesBuiltInVectorSearch(SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH)) ? new NativeVectorStore(dbPath) : null;
+      this.builtIn = { store };
+      if (store) this.targetScope = JSON.stringify(['built-in', dbPath]);
+    }
     return this.builtIn.store;
   }
 

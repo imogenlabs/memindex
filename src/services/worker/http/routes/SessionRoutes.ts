@@ -696,29 +696,36 @@ export class SessionRoutes extends BaseRouteHandler {
 
     const cleanedPrompt = stripMemoryTags(prompt);
 
+    const eventOccurredAtEpochMs = typeof req.body.eventOccurredAtEpochMs === 'number'
+      && Number.isSafeInteger(req.body.eventOccurredAtEpochMs) && req.body.eventOccurredAtEpochMs > 0
+      && req.body.eventOccurredAtEpochMs <= 8_640_000_000_000_000
+      ? req.body.eventOccurredAtEpochMs
+      : undefined;
+
+    const nativePromptId = req.body.nativePromptId as string | undefined;
     if (!cleanedPrompt || cleanedPrompt.trim() === '') {
+      const anchoredPromptNumber = store.savePrivatePromptTurn(contentSessionId, sessionDbId, eventOccurredAtEpochMs, nativePromptId);
       logger.debug('HOOK', 'Session init - prompt entirely private', {
         sessionId: sessionDbId,
-        promptNumber,
+        promptNumber: anchoredPromptNumber,
         originalLength: prompt.length
       });
 
       res.json({
         sessionDbId,
-        promptNumber,
+        promptNumber: anchoredPromptNumber,
         skipped: true,
         reason: 'private'
       });
       return;
     }
 
-    const nativePromptId = req.body.nativePromptId as string | undefined;
     const normalizedSdkPrompt = cleanedPrompt.startsWith('/') ? cleanedPrompt.substring(1) : cleanedPrompt;
     const sdkPrompt = nativePromptId ? normalizedSdkPrompt || cleanedPrompt : normalizedSdkPrompt;
     let nativeAnchor: { id: number; promptNumber: number; duplicate: boolean } | undefined;
     if (nativePromptId) {
       try {
-        nativeAnchor = store.saveNativeUserPrompt(contentSessionId, sessionDbId, nativePromptId, cleanedPrompt, rawPrompt || MEDIA_PROMPT_PLACEHOLDER);
+        nativeAnchor = store.saveNativeUserPrompt(contentSessionId, sessionDbId, nativePromptId, cleanedPrompt, rawPrompt || MEDIA_PROMPT_PLACEHOLDER, eventOccurredAtEpochMs);
       } catch (error) {
         if (error instanceof Error && error.message === 'Native prompt identity was reused with different text') {
           res.status(409).json({ error: error.message });
@@ -728,9 +735,22 @@ export class SessionRoutes extends BaseRouteHandler {
       }
       promptNumber = nativeAnchor.promptNumber;
     }
-    const duplicatePrompt = nativeAnchor
+    let duplicatePrompt = nativeAnchor
       ? (nativeAnchor.duplicate ? { id: nativeAnchor.id, prompt_number: nativeAnchor.promptNumber } : undefined)
-      : store.findRecentDuplicateUserPrompt(contentSessionId, cleanedPrompt, USER_PROMPT_DEDUPE_WINDOW_MS, sessionDbId);
+      : store.findRecentDuplicateUserPrompt(contentSessionId, cleanedPrompt, USER_PROMPT_DEDUPE_WINDOW_MS, sessionDbId, eventOccurredAtEpochMs);
+
+    if (!nativeAnchor && duplicatePrompt
+      && store.hasPrivatePromptTurnAfter(sessionDbId, duplicatePrompt.prompt_number)) {
+      const reaskAt = eventOccurredAtEpochMs
+        ?? (typeof req.body.enqueuedAtEpochMs === 'number' && Number.isFinite(req.body.enqueuedAtEpochMs)
+          ? req.body.enqueuedAtEpochMs
+          : undefined);
+      const boundaryAt = store.latestPromptTurnBoundaryAt(sessionDbId);
+      if (typeof reaskAt === 'number' && Number.isFinite(reaskAt) && boundaryAt !== null
+        && reaskAt > boundaryAt) {
+        duplicatePrompt = undefined;
+      }
+    }
 
     if (duplicatePrompt) {
       const activeSession = this.sessionManager.getSession(sessionDbId);
@@ -763,7 +783,7 @@ export class SessionRoutes extends BaseRouteHandler {
       savedUserPromptId = nativeAnchor.id;
     } else {
       store.reopenCompletedSession(sessionDbId);
-      savedUserPromptId = store.saveUserPrompt(contentSessionId, promptNumber, cleanedPrompt, sessionDbId);
+      savedUserPromptId = store.saveUserPrompt(contentSessionId, promptNumber, cleanedPrompt, sessionDbId, undefined, undefined, eventOccurredAtEpochMs);
     }
 
     // Fire-and-forget cloud sync nudge, beside the write itself so every

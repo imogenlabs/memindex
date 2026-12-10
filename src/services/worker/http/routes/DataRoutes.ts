@@ -154,6 +154,9 @@ const SEARCH_INDEX_CATCH_UP_ATTEMPTS = 10;
 const SEARCH_INDEX_CATCH_UP_DELAY_MS = 60_000;
 
 export class DataRoutes extends BaseRouteHandler {
+  // SQLite commits before the checkpoint. Keep unscheduled work for an import retry.
+  private readonly importChromaJobs: Array<() => Promise<void>> = [];
+  private readonly importChromaPending = new Map<string, { observations: number[]; summaries: number[]; prompts: number[] }>();
   private chromaCleanupTail: Promise<void> = Promise.resolve();
   constructor(
     private paginationHelper: PaginationHelper,
@@ -750,7 +753,13 @@ export class DataRoutes extends BaseRouteHandler {
     const store = this.dbManager.getSessionStore();
     const importer = new MemoryRowImporter(store);
     const chromaSync = this.dbManager.getChromaSync();
-    const chromaJobs: Array<() => Promise<void>> = [];
+    const chromaJobs = this.importChromaJobs;
+    const pending = this.importChromaPending;
+    const notePending = (project: string, kind: 'observations' | 'summaries' | 'prompts', id: number): void => {
+      let ids = pending.get(project);
+      if (!ids) { ids = { observations: [], summaries: [], prompts: [] }; pending.set(project, ids); }
+      ids[kind].push(id);
+    };
 
     importer.importSessions(sessions);
     importer.importSummaries(summaries);
@@ -764,7 +773,7 @@ export class DataRoutes extends BaseRouteHandler {
           try { return JSON.parse(val); } catch { return []; }
         };
 
-        const syncOne = async ({ id, obs }: { id: number; obs: any }) => {
+        const syncOne = async ({ id, obs }: { id: number; obs: any }, project: string) => {
           // Index the canonical string columns SQLite actually saved, including
           // accepted numeric/boolean legacy values coerced by its TEXT affinity.
           const lists = store.db.prepare('SELECT text, facts, concepts FROM observations WHERE id = ?')
@@ -797,7 +806,7 @@ export class DataRoutes extends BaseRouteHandler {
           await chromaSync.syncObservation(
             id,
             obs.memory_session_id,
-            obs.project,
+            project,
             parsedObs,
             obs.prompt_number || 0,
             obs.created_at_epoch,
@@ -807,19 +816,17 @@ export class DataRoutes extends BaseRouteHandler {
           });
         };
 
-        for (const row of importedObservations) chromaJobs.push(() => syncOne(row));
+        for (const row of importedObservations) {
+          const saved = store.db.query('SELECT project FROM observations WHERE id = ?').get(row.id) as { project: string };
+          notePending(saved.project, 'observations', row.id);
+          chromaJobs.push(() => syncOne(row, saved.project));
+        }
       }
     }
 
     importer.importPrompts(prompts);
 
     if (chromaSync) {
-      const pending = new Map<string, { summaries: number[]; prompts: number[] }>();
-      const notePending = (project: string, kind: 'summaries' | 'prompts', id: number): void => {
-        let ids = pending.get(project);
-        if (!ids) { ids = { summaries: [], prompts: [] }; pending.set(project, ids); }
-        ids[kind].push(id);
-      };
       // Read committed SQLite values, including TEXT affinity and the local
       // session chosen during restore. Exported row/session IDs are not local IDs.
       const loadSummary = (id: number): StoredSummary | undefined => store.db.query(`
@@ -867,14 +874,17 @@ export class DataRoutes extends BaseRouteHandler {
       }
       // Persist each project's batch once, not once per imported row.
       for (const [project, ids] of pending) {
+        if (ids.observations.length) ChromaSyncState.markPending(project, 'observations', ids.observations);
         if (ids.summaries.length) ChromaSyncState.markPending(project, 'summaries', ids.summaries);
         if (ids.prompts.length) ChromaSyncState.markPending(project, 'prompts', ids.prompts);
       }
       // Share the observation import's existing bound across all three kinds.
       const CHROMA_SYNC_CONCURRENCY = 8;
+      const scheduledJobs = chromaJobs.splice(0);
+      pending.clear();
       void (async () => {
-        for (let i = 0; i < chromaJobs.length; i += CHROMA_SYNC_CONCURRENCY) {
-          await Promise.all(chromaJobs.slice(i, i + CHROMA_SYNC_CONCURRENCY).map(job => job()));
+        for (let i = 0; i < scheduledJobs.length; i += CHROMA_SYNC_CONCURRENCY) {
+          await Promise.all(scheduledJobs.slice(i, i + CHROMA_SYNC_CONCURRENCY).map(job => job()));
         }
       })().catch(err => logger.error('CHROMA', 'Import ChromaDB batch sync failed', {}, err as Error));
     }
