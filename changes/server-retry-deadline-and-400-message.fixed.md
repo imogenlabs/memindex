@@ -1,1 +1,0 @@
-Rate-limited observation generation jobs now persist their capped provider retry deadline in Postgres `next_attempt_at`, and HTTP 400 responses for SQLSTATE class-22 data exceptions no longer return raw exception text.

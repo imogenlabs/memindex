@@ -1,1 +1,0 @@
-Memory snapshots now keep three copies by default, compress older copies, and keep the newest ready for fast restore. Your chosen keep count stays the same. When there is too little free disk space, snapshots are skipped and doctor explains why.
