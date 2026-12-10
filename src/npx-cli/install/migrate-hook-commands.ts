@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { parse, quote } from 'shell-quote';
 import { writeFileAtomic, writeJsonFileAtomic } from '../../shared/atomic-json.js';
+import { parseCommentedJson, writeCommentedJsonFileAtomic } from '../../shared/commented-json.js';
 import { toSpaceFreePath } from '../../services/integrations/AntigravityCliHooksInstaller.js';
 
 interface MigrationOptions {
@@ -68,7 +69,7 @@ export function migrateInstalledHookCommands(options: MigrationOptions): string[
   };
   const read = (file: string): Document | undefined => {
     if (!existsSync(file)) return;
-    try { const value = JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, '')); return object(value) ? value : undefined; }
+    try { const value = parseCommentedJson(readFileSync(file, 'utf8')); return object(value) ? value : undefined; }
     catch { return; }
   };
   // A file this user may not change (an administrator's Cursor hooks, a read-only mount) is
@@ -85,7 +86,7 @@ export function migrateInstalledHookCommands(options: MigrationOptions): string[
     if (!value) return;
     const before = JSON.stringify(value);
     edit(value);
-    if (JSON.stringify(value) !== before && write(file, () => writeJsonFileAtomic(file, value))) changed.push(file);
+    if (JSON.stringify(value) !== before && write(file, () => writeCommentedJsonFileAtomic(file, value))) changed.push(file);
   };
   const entries = (value: unknown, platform: string, namespaceOwned = false): void => {
     if (Array.isArray(value)) for (const entry of value) entries(entry, platform, namespaceOwned);

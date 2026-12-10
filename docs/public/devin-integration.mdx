@@ -75,3 +75,7 @@ npx memindex devin uninstall
 ```
 
 This removes MemIndex's hooks and search registration while preserving your other Devin configuration and stored memories. Restart Devin to apply the change.
+
+Configuration files may contain `//` or `/* ... */` comments. Installing,
+updating, and removing MemIndex edits the managed settings while preserving
+comments on your other settings. Malformed configuration is left untouched.
