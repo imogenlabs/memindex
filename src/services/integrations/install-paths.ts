@@ -2,7 +2,7 @@ import path from 'path';
 import { existsSync } from 'fs';
 import { MARKETPLACE_ROOT, devSourceFromCwdEnabled } from '../../shared/paths.js';
 import { lookupWindowsCommand } from '../../shared/spawn.js';
-import { bunCommonPaths, isExecutableFile } from '../../npx-cli/install/tool-path.js';
+import { bunCommonPaths, isExecutableFile, spawnVersionProbe } from '../../npx-cli/install/tool-path.js';
 import { cacheWorkerScriptCandidates, pluginRootOfWorkerScript, sortPluginRootsByVersion } from '../../shared/worker-script-resolution.js';
 import { findMissingPluginDependencies } from '../../shared/plugin-dependency-closure.js';
 
@@ -66,16 +66,33 @@ export function getHookScriptAbsolutePath(): string | null {
   return resolvePluginScript('hook-runner.cjs');
 }
 
-export function getBunAbsolutePath(): string {
+/**
+ * The runtime behind a `bun` on PATH, as Bun reports it. A version-manager
+ * shim (mise, asdf, proto) is runnable from the installer's shell but not from
+ * a host with a minimal PATH, so the shim itself is not baked.
+ */
+function bunRuntimeOnPath(): string | null {
+  try {
+    const result = spawnVersionProbe('bun', ['-e', 'process.stdout.write(process.execPath)']);
+    const runtime = result.status === 0 ? result.stdout.trim() : '';
+    return path.isAbsolute(runtime) && isExecutableFile(runtime) ? runtime : null;
+  } catch {
+    return null;
+  }
+}
+
+export function getBunAbsolutePath(commonPaths: string[] = bunCommonPaths()): string {
   const pathResolvedBun = process.platform === 'win32'
     ? lookupWindowsCommand('bun')
     : null;
   const candidates = [
     ...(pathResolvedBun?.toLowerCase().endsWith('.exe') ? [pathResolvedBun] : []),
-    ...bunCommonPaths(),
+    ...commonPaths,
   ];
 
-  return candidates.find(isExecutableFile) ?? 'bun';
+  return candidates.find(isExecutableFile)
+    ?? (process.platform === 'win32' ? null : bunRuntimeOnPath())
+    ?? 'bun';
 }
 
 export function getNodeAbsolutePath(): string {

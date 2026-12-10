@@ -7,6 +7,8 @@ import { logger } from '../../utils/logger.js';
 import { getProjectContext } from '../../utils/project-name.js';
 import { formatHostForUrl, getWorkerHost, getWorkerPort } from '../../shared/worker-utils.js';
 import { parseJsonWithBom, writeJsonFileAtomic } from '../../shared/atomic-json.js';
+import { retainTextHeadTail } from '../../shared/text-truncation.js';
+import { toBmpSafe } from '../../utils/bmp-safe.js';
 import { verifiedWorkerAuth, WorkerIdentityError } from '../../shared/worker-auth.js';
 import { DATA_DIR } from '../../shared/paths.js';
 import { getBunAbsolutePath as findBunPath, getHookScriptAbsolutePath as findWorkerServicePath } from './install-paths.js';
@@ -34,6 +36,9 @@ const WINDSURF_HOOKS_DIR = path.join(homedir(), '.codeium', 'windsurf');
 const WINDSURF_HOOKS_JSON_PATH = path.join(WINDSURF_HOOKS_DIR, 'hooks.json');
 
 const WINDSURF_CONTEXT_CHAR_LIMIT = 6000;
+
+/** Kept inside the cap, so a truncated file is still at most WINDSURF_CONTEXT_CHAR_LIMIT characters. */
+const WINDSURF_TRUNCATION_NOTE = '\n\n*[Truncated — use MCP search for full history]*\n';
 
 const WINDSURF_REGISTRY_FILE = path.join(DATA_DIR, 'windsurf-projects.json');
 
@@ -91,15 +96,15 @@ export function writeWindsurfContextFile(workspacePath: string, context: string)
 
 The following context is from memindex, a persistent memory system that tracks your coding sessions.
 
-${context}
+${toBmpSafe(context)}
 
 ---
 *Auto-updated by memindex after each session. Use MCP search tools for detailed queries.*
 `;
 
   if (content.length > WINDSURF_CONTEXT_CHAR_LIMIT) {
-    content = content.slice(0, WINDSURF_CONTEXT_CHAR_LIMIT - 50) +
-      '\n\n*[Truncated — use MCP search for full history]*\n';
+    const room = WINDSURF_CONTEXT_CHAR_LIMIT - WINDSURF_TRUNCATION_NOTE.length;
+    content = retainTextHeadTail(content, room, 0).head + WINDSURF_TRUNCATION_NOTE;
   }
 
   writeContextFileSafely(rulesFile, content, workspacePath);
@@ -124,6 +129,26 @@ function buildHookCommand(bunPath: string, workerServicePath: string, eventName:
   return `${callOperator}"${bunPath}" "${workerServicePath}" hook windsurf ${hookCommand}`;
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/**
+ * hooks.json belongs to the user and other tools write to it, so a shape the
+ * merge cannot read is refused instead of rewritten.
+ */
+function assertMergeableHooksJson(parsed: unknown): asserts parsed is WindsurfHooksJson {
+  if (!isPlainObject(parsed)) throw new Error('top-level value is not an object');
+  if (parsed.hooks === undefined || parsed.hooks === null) return;
+  if (!isPlainObject(parsed.hooks)) throw new Error('"hooks" is not an object');
+  for (const eventName of WINDSURF_HOOK_EVENTS) {
+    const entries = parsed.hooks[eventName];
+    if (entries !== undefined && !Array.isArray(entries)) {
+      throw new Error(`"hooks.${eventName}" is not an array`);
+    }
+  }
+}
+
 function mergeAndWriteHooksJson(
   bunPath: string,
   workerServicePath: string,
@@ -134,16 +159,14 @@ function mergeAndWriteHooksJson(
   if (existsSync(WINDSURF_HOOKS_JSON_PATH)) {
     try {
       existingConfig = parseJsonWithBom<WindsurfHooksJson>(readFileSync(WINDSURF_HOOKS_JSON_PATH, 'utf-8'));
+      assertMergeableHooksJson(existingConfig);
       if (!existingConfig.hooks) {
         existingConfig.hooks = {};
       }
     } catch (error) {
-      if (error instanceof Error) {
-        logger.error('WORKER', 'Corrupt hooks.json, refusing to overwrite', { path: WINDSURF_HOOKS_JSON_PATH }, error);
-      } else {
-        logger.error('WORKER', 'Corrupt hooks.json, refusing to overwrite', { path: WINDSURF_HOOKS_JSON_PATH }, new Error(String(error)));
-      }
-      throw new Error(`Corrupt hooks.json at ${WINDSURF_HOOKS_JSON_PATH}, refusing to overwrite`);
+      const cause = error instanceof Error ? error : new Error(String(error));
+      logger.error('WORKER', 'Corrupt hooks.json, refusing to overwrite', { path: WINDSURF_HOOKS_JSON_PATH }, cause);
+      throw new Error(`Corrupt hooks.json at ${WINDSURF_HOOKS_JSON_PATH}, refusing to overwrite (${cause.message})`);
     }
   }
 
@@ -324,21 +347,29 @@ export function uninstallWindsurfHooks(): number {
 
 function removeMemIndexHookEntries(): void {
   const parsed = parseJsonWithBom<Partial<WindsurfHooksJson>>(readFileSync(WINDSURF_HOOKS_JSON_PATH, 'utf-8'));
-  const config: WindsurfHooksJson = { hooks: parsed.hooks ?? {} };
+  // Uninstalling MemIndex must preserve every top-level key it does not own
+  // and refuse unreadable shapes instead of coercing them to `{}`.
+  if (!isPlainObject(parsed)) throw new Error('hooks.json is not an object we can edit');
+  if (parsed.hooks !== undefined && parsed.hooks !== null && !isPlainObject(parsed.hooks)) {
+    throw new Error('"hooks" in hooks.json is not an object we can edit');
+  }
+  const config: Record<string, unknown> = { ...parsed };
+  const hooks = { ...(parsed.hooks ?? {}) } as Record<string, unknown>;
 
   for (const eventName of WINDSURF_HOOK_EVENTS) {
-    const eventHooks = config.hooks[eventName] ?? [];
-    if (eventHooks.length > 0) {
-      config.hooks[eventName] = eventHooks.filter(
-        (hook) => !isMemIndexHookCommand(hook.command),
-      );
-      if (config.hooks[eventName].length === 0) {
-        delete config.hooks[eventName];
-      }
-    }
+    const eventHooks = hooks[eventName];
+    if (!Array.isArray(eventHooks) || eventHooks.length === 0) continue;
+    const kept = eventHooks.filter(
+      (hook) => !isMemIndexHookCommand((hook as Partial<WindsurfHookEntry> | null)?.command ?? ''),
+    );
+    if (kept.length === 0) delete hooks[eventName];
+    else hooks[eventName] = kept;
   }
 
-  if (Object.keys(config.hooks).length === 0) {
+  if (Object.keys(hooks).length === 0) delete config.hooks;
+  else config.hooks = hooks;
+
+  if (Object.keys(config).length === 0) {
     unlinkSync(WINDSURF_HOOKS_JSON_PATH);
     console.log(`  Removed hooks.json (no hooks remaining)`);
   } else {

@@ -1,10 +1,10 @@
 
 import path from 'path';
 import { homedir, tmpdir } from 'os';
-import { existsSync, readFileSync, mkdirSync, mkdtempSync, lstatSync, readlinkSync, symlinkSync, unlinkSync, readdirSync, statSync, rmdirSync } from 'fs';
+import { existsSync, readFileSync, mkdirSync, mkdtempSync, linkSync, lstatSync, readlinkSync, symlinkSync, unlinkSync, readdirSync, statSync, rmdirSync } from 'fs';
 import { parseJsonWithBom, writeFileAtomic } from '../../shared/atomic-json.js';
-import { execSync, execFileSync } from 'child_process';
-import { createHash } from 'crypto';
+import { execFileSync } from 'child_process';
+import { createHash, randomBytes } from 'crypto';
 import { logger } from '../../utils/logger.js';
 import {
   getHookScriptAbsolutePath as findWorkerServicePath,
@@ -124,6 +124,44 @@ function detectAntigravityCliVersion(): string | undefined {
   }
 }
 
+function windowsPowerShellPath(): string {
+  const systemRoot = process.env.SystemRoot ?? process.env.SYSTEMROOT ?? process.env.windir;
+  return systemRoot
+    ? `${systemRoot}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`
+    : 'powershell.exe';
+}
+
+type ShortPathRunner = (
+  cmd: string,
+  args: string[],
+  opts: { encoding: 'utf-8'; env: NodeJS.ProcessEnv; stdio: ['pipe', 'pipe', 'ignore']; windowsHide: true },
+) => string;
+
+export function windowsShortPath(
+  filePath: string,
+  run: ShortPathRunner = (cmd, args, opts) => execFileSync(cmd, args, opts),
+): string | null {
+  try {
+    const shortPath = run(
+      windowsPowerShellPath(),
+      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command',
+        '(New-Object -ComObject Scripting.FileSystemObject).GetFile($env:MEMINDEX_ANTIGRAVITY_PATH).ShortPath'],
+      {
+        encoding: 'utf-8',
+        env: { ...process.env, MEMINDEX_ANTIGRAVITY_PATH: filePath },
+        stdio: ['pipe', 'pipe', 'ignore'],
+        windowsHide: true,
+      },
+    ).trim();
+    return shortPath || null;
+  } catch (error) {
+    if (error instanceof Error) {
+      logger.error('WORKER', 'Failed to resolve Windows 8.3 short path', { path: filePath }, error);
+    }
+    return null;
+  }
+}
+
 export function toSpaceFreePath(filePath: string): string {
   if (!filePath.includes(' ')) return filePath;
   if (process.platform !== 'win32') {
@@ -134,17 +172,8 @@ export function toSpaceFreePath(filePath: string): string {
     );
     return filePath;
   }
-  try {
-    const shortPath = execSync(
-      `for %I in ("${filePath}") do @echo %~sI`,
-      { shell: 'cmd.exe', encoding: 'utf-8', stdio: ['pipe', 'pipe', 'ignore'] },
-    ).trim();
-    if (shortPath && !shortPath.includes(' ')) return shortPath;
-  } catch (error) {
-    if (error instanceof Error) {
-      logger.error('WORKER', 'Failed to resolve Windows 8.3 short path', { path: filePath }, error);
-    }
-  }
+  const shortPath = windowsShortPath(filePath);
+  if (shortPath && !shortPath.includes(' ')) return shortPath;
   console.warn(
     `  WARNING: Antigravity CLI hook path contains spaces and 8.3 short-path\n` +
     `  resolution failed: ${filePath}\n` +
@@ -337,14 +366,26 @@ function registerAntigravityMcp(): void {
 
 const PLACEHOLDER_BLOCK = /\n?<(memindex|agent-mem)-context>[\s\S]*?<\/\1-context>\n?/g;
 
-// The exact block older installs wrote: the heading and the one placeholder line,
+const GENERATED_PLACEHOLDERS: readonly (readonly string[])[] = [
+  [
+    '# Memory Context from Past Sessions',
+    GENERATED_PLACEHOLDER_LINE,
+  ],
+  [
+    '# memindex: Cross-Session Memory',
+    GENERATED_PLACEHOLDER_LINE,
+    "Use memindex's MCP search tools for manual memory queries.",
+  ],
+];
+
+// The exact blocks older installs wrote (GEMINI.md and rules/memindex-context.md),
 // nothing else. A block the owner has added to is left whole.
 function isGeneratedPlaceholder(block: string): boolean {
   const inner = block.trim().replace(/^<(memindex|agent-mem)-context>/, '').replace(/<\/(memindex|agent-mem)-context>$/, '');
   const lines = inner.split('\n').map(line => line.trim()).filter(line => line !== '');
-  return lines.length === 2
-    && lines[0] === '# Memory Context from Past Sessions'
-    && lines[1] === GENERATED_PLACEHOLDER_LINE;
+  return GENERATED_PLACEHOLDERS.some(
+    expected => lines.length === expected.length && expected.every((line, i) => lines[i] === line),
+  );
 }
 
 // Remove only placeholder blocks; keep anything the owner wrote around them.
@@ -410,15 +451,14 @@ function readSkillLinksManifest(): SkillLinksManifest | null {
   }
 }
 
-// Re-read the manifest and apply only this run's changes to the named entries.
-// Returns false (and writes nothing) when the file on disk cannot be read.
 // The installer and version-check.js both update the manifest; a lock folder beside it
-// makes each read-change-write happen one at a time. A lock older than 30 seconds is
-// left over from a crashed run and is cleared.
+// serializes inspection, publication/removal, and recording. A lock older than
+// 30 seconds is left over from a crashed run and is cleared.
 const SKILL_LINKS_LOCK = `${SKILL_LINKS_MANIFEST}.lock`;
 
 function withSkillLinksLock<T>(work: () => T): T {
   const deadline = Date.now() + 5000;
+  let lastStaleError: NodeJS.ErrnoException | null = null;
   for (;;) {
     try {
       mkdirSync(SKILL_LINKS_LOCK);
@@ -426,9 +466,23 @@ function withSkillLinksLock<T>(work: () => T): T {
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
       try {
-        if (Date.now() - statSync(SKILL_LINKS_LOCK).mtimeMs > 30_000) { rmdirSync(SKILL_LINKS_LOCK); continue; }
-      } catch { continue; }
-      if (Date.now() > deadline) throw new Error(`${SKILL_LINKS_LOCK} is held by another MemIndex run`);
+        if (Date.now() - statSync(SKILL_LINKS_LOCK).mtimeMs > 30_000) {
+          rmdirSync(SKILL_LINKS_LOCK);
+        }
+        lastStaleError = null;
+      } catch (staleError) {
+        const err = staleError as NodeJS.ErrnoException;
+        if (err.code !== 'ENOENT' && err.code !== 'EBUSY') {
+          throw new Error(`Cannot clear stale lock ${SKILL_LINKS_LOCK}: ${err.code || err.message}`);
+        }
+        lastStaleError = err.code === 'EBUSY' ? err : null;
+      }
+      if (Date.now() > deadline) {
+        if (lastStaleError) {
+          throw new Error(`Cannot clear stale lock ${SKILL_LINKS_LOCK}: ${lastStaleError.code || lastStaleError.message}`);
+        }
+        throw new Error(`${SKILL_LINKS_LOCK} is held by another MemIndex run`);
+      }
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
     }
   }
@@ -439,25 +493,11 @@ function withSkillLinksLock<T>(work: () => T): T {
   }
 }
 
-function commitSkillLinks(
-  names: string[],
-  apply: (onDisk: SkillLinksManifest, name: string) => void,
-): boolean {
-  return withSkillLinksLock(() => {
-    const onDisk = readSkillLinksManifest();
-    if (!onDisk) return false;
-    for (const name of names) apply(onDisk, name);
-    writeSkillLinksManifest(onDisk);
-    return true;
-  });
-}
-
-function setSkillLink(name: string, entry: string | undefined, pending: string | undefined): void {
-  const ok = commitSkillLinks([name], (onDisk) => {
-    if (entry === undefined) delete onDisk.entries[name]; else onDisk.entries[name] = entry;
-    if (pending === undefined) delete onDisk.pending[name]; else onDisk.pending[name] = pending;
-  });
-  if (!ok) throw new Error(`${SKILL_LINKS_MANIFEST} became unreadable during the change`);
+// The caller holds the lock until the entry and its final record are published.
+function setSkillLink(onDisk: SkillLinksManifest, name: string, entry: string | undefined, pending: string | undefined): void {
+  if (entry === undefined) delete onDisk.entries[name]; else onDisk.entries[name] = entry;
+  if (pending === undefined) delete onDisk.pending[name]; else onDisk.pending[name] = pending;
+  writeSkillLinksManifest(onDisk);
 }
 
 function writeSkillLinksManifest(manifest: SkillLinksManifest): void {
@@ -476,15 +516,17 @@ function contentIdentity(filePath: string): string {
   return 'sha256:' + createHash('sha256').update(readFileSync(filePath)).digest('hex');
 }
 
-// What is at entryPath now, in the manifest's terms; null when nothing is there.
+// null means truly absent; inspection errors must leave the entry and record alone.
 function currentIdentity(entryPath: string): string | null {
   try {
     const stat = lstatSync(entryPath);
     if (stat.isSymbolicLink()) return path.resolve(path.dirname(entryPath), readlinkSync(entryPath));
     if (stat.isFile()) return contentIdentity(entryPath);
     return 'other';
-  } catch {
-    return null;
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT' || code === 'ENOTDIR') return null;
+    throw error;
   }
 }
 
@@ -501,7 +543,14 @@ function expectedIdentity(source: string, isDirectory: boolean): string {
 function placeEntry(source: string, entryPath: string, isDirectory: boolean): void {
   if (process.platform === 'win32') {
     if (isDirectory) symlinkSync(source, entryPath, 'junction');
-    else writeFileAtomic(entryPath, readFileSync(source, 'utf-8'));
+    else {
+      const staged = `${entryPath}.memindex-${randomBytes(8).toString('hex')}.tmp`;
+      try {
+        writeFileAtomic(staged, readFileSync(source, 'utf-8'));
+        // Publish complete bytes without replacing a file that appeared meanwhile.
+        linkSync(staged, entryPath);
+      } finally { try { unlinkSync(staged); } catch {} }
+    }
     return;
   }
   symlinkSync(source, entryPath, isDirectory ? 'dir' : 'file');
@@ -523,26 +572,32 @@ function linkMemIndexSkills(): void {
   const names = readdirSync(skillsDir)
     .filter(name => existsSync(path.join(skillsDir, name, 'SKILL.md')) || name === SKILL_HELPER);
   for (const name of names) {
-    const source = path.join(skillsDir, name);
-    const entryPath = path.join(AGENTS_SKILLS_DIR, name);
-    const isDirectory = name !== SKILL_HELPER;
-    const target = expectedIdentity(source, isDirectory);
-    const current = currentIdentity(entryPath);
-    if (current !== null && current !== target && !isRecorded(manifest, name, current)) {
-      if (manifest.entries[name] !== undefined || manifest.pending[name] !== undefined) {
-        setSkillLink(name, undefined, undefined);
+    withSkillLinksLock(() => {
+      const recorded = readSkillLinksManifest();
+      if (!recorded) throw new Error(`${SKILL_LINKS_MANIFEST} became unreadable during the change`);
+      // A prior uninstall or another plugin root may have revoked this snapshot.
+      if (recorded.entries[name] !== manifest.entries[name] || recorded.pending[name] !== manifest.pending[name]) return;
+      const source = path.join(skillsDir, name);
+      const entryPath = path.join(AGENTS_SKILLS_DIR, name);
+      const isDirectory = name !== SKILL_HELPER;
+      const target = expectedIdentity(source, isDirectory);
+      const current = currentIdentity(entryPath);
+      if (current !== null && current !== target && !isRecorded(recorded, name, current)) {
+        if (recorded.entries[name] !== undefined || recorded.pending[name] !== undefined) {
+          setSkillLink(recorded, name, undefined, undefined);
+        }
+        console.log(`  Left ${entryPath} alone: MemIndex did not create it.`);
+        return;
       }
-      console.log(`  Left ${entryPath} alone: MemIndex did not create it.`);
-      continue;
-    }
-    if (current !== target) {
-      // Record the new entry (and the one it replaces) before touching the folder.
-      setSkillLink(name, target, current ?? undefined);
-      if (current !== null) unlinkSync(entryPath);
-      placeEntry(source, entryPath, isDirectory);
-    }
-    setSkillLink(name, target, undefined);
-    if (isDirectory) linked += 1;
+      if (current !== target) {
+        // Record the new entry (and the one it replaces) before touching the folder.
+        setSkillLink(recorded, name, target, current ?? undefined);
+        if (current !== null) unlinkSync(entryPath);
+        placeEntry(source, entryPath, isDirectory);
+      }
+      setSkillLink(recorded, name, target, undefined);
+      if (isDirectory) linked += 1;
+    });
   }
   console.log(`  Linked ${linked} MemIndex skill(s) into ${AGENTS_SKILLS_DIR} (they appear under /)`);
 }
@@ -552,22 +607,26 @@ function linkMemIndexSkills(): void {
 function unlinkMemIndexSkills(): number | null {
   const manifest = readSkillLinksManifest();
   if (!manifest) return null;
-  let removed = 0;
-  const names = [...new Set([...Object.keys(manifest.entries), ...Object.keys(manifest.pending)])];
-  for (const name of names) {
-    const entryPath = path.join(AGENTS_SKILLS_DIR, name);
-    const current = currentIdentity(entryPath);
-    if (current === null || !isRecorded(manifest, name, current)) continue;
-    unlinkSync(entryPath);
-    if (name !== SKILL_HELPER) removed += 1;
-  }
   // Nothing recorded: touch nothing, and never create the skills folder.
-  if (names.length === 0) return removed;
-  // Forget only what this run looked at; an entry another writer added meanwhile stays.
-  if (!commitSkillLinks(names, (onDisk, name) => { delete onDisk.entries[name]; delete onDisk.pending[name]; })) {
-    return null;
-  }
-  return removed;
+  if (Object.keys(manifest.entries).length === 0 && Object.keys(manifest.pending).length === 0) return 0;
+  return withSkillLinksLock(() => {
+    const recorded = readSkillLinksManifest();
+    if (!recorded) return null;
+    let removed = 0;
+    const names = [...new Set([...Object.keys(recorded.entries), ...Object.keys(recorded.pending)])];
+    for (const name of names) {
+      const entryPath = path.join(AGENTS_SKILLS_DIR, name);
+      const current = currentIdentity(entryPath);
+      if (current !== null && isRecorded(recorded, name, current)) {
+        unlinkSync(entryPath);
+        if (name !== SKILL_HELPER) removed += 1;
+      }
+      delete recorded.entries[name];
+      delete recorded.pending[name];
+    }
+    writeSkillLinksManifest(recorded);
+    return removed;
+  });
 }
 
 function countMemIndexSkillLinks(): number {
@@ -576,8 +635,15 @@ function countMemIndexSkillLinks(): number {
   return Object.keys(manifest.entries)
     .filter(name => {
       if (name === SKILL_HELPER) return false;
-      const current = currentIdentity(path.join(AGENTS_SKILLS_DIR, name));
-      return current !== null && isRecorded(manifest, name, current);
+      const entryPath = path.join(AGENTS_SKILLS_DIR, name);
+      try {
+        const current = currentIdentity(entryPath);
+        return current !== null && isRecorded(manifest, name, current);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        console.log(`  Could not verify skill ${entryPath}: ${message}`);
+        return false;
+      }
     })
     .length;
 }

@@ -131,8 +131,8 @@ const loadCheckCache = new Map<string, CachedLoadCheck>();
  * True when the OS would execute this file. On Windows there is no POSIX exec
  * bit, so existence decides and CreateProcess reports the real failure.
  */
-export function isExecutableFile(filePath: string): boolean {
-  if (process.platform === 'win32') return true;
+export function isExecutableFile(filePath: string, platform: NodeJS.Platform = process.platform): boolean {
+  if (platform === 'win32') return existsSync(filePath);
   try {
     accessSync(filePath, constants.X_OK);
     return true;

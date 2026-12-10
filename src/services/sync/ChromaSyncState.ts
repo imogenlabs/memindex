@@ -49,6 +49,15 @@ export interface ProjectWatermarks {
    * it completes, so a restart mid-rebuild simply rebuilds again.
    */
   rebuildPending?: boolean;
+  /**
+   * Digest of the ids of every row adopted into this project (observations and
+   * session summaries whose `merged_into_project` names it), taken when one
+   * Chroma read had covered them all. Worktree adoption makes no Chroma call
+   * while the adopted rows still match it. Nothing clears it: an old digest
+   * describes an older set of rows, so it can cost one extra read and can
+   * never skip one.
+   */
+  mergedPatchVerified?: string;
 }
 
 const ZERO: ProjectWatermarks = { observations: 0, summaries: 0, prompts: 0 };
@@ -215,12 +224,34 @@ function normalizeProjectWatermarks(marks: Partial<ProjectWatermarks> | undefine
     normalized.rebuildPending = true;
   }
 
+  if (typeof marks?.mergedPatchVerified === 'string' && marks.mergedPatchVerified !== '') {
+    normalized.mergedPatchVerified = marks.mergedPatchVerified;
+  }
+
   return normalized;
 }
 
+// The file the cache was read from. A process that changes its data folder
+// (tests do) must not reuse another folder's state.
+let cachePath: string | null = null;
+
 function load(): Record<string, ProjectWatermarks> {
-  if (cache) return cache;
   const path = statePath();
+  if (cache && cachePath === path) return cache;
+  if (cache && cachePath && (persistPending || pendingDeletesPersistFailed || pendingGapsPersistFailed)) {
+    // Keep the old snapshot and destination intact if saving fails. A caller
+    // can retry the folder switch once the old checkpoint is writable again.
+    persistOrThrow(cachePath);
+    if (coalesceTimer) clearTimeout(coalesceTimer);
+    coalesceTimer = null;
+    persistPending = false;
+    dirtyPath = null;
+    pendingDeletesPersistFailed = false;
+    pendingGapsPersistFailed = false;
+  }
+  cache = null;
+  pendingDeletesCache = null;
+  cachePath = path;
   if (!existsSync(path)) {
     cache = createProjectMap();
     pendingDeletesCache = [];
@@ -330,6 +361,7 @@ export const ChromaSyncState = {
     persistPending = false;
     dirtyPath = null;
     cache = null;
+    cachePath = null;
     stateFile = null;
     pendingDeletesCache = null;
     persistBlockedUntil = 0;
@@ -436,6 +468,22 @@ export const ChromaSyncState = {
     const current = normalizeProjectWatermarks(all[project] ?? ZERO);
     if (current.titleOnlyRequeued) return;
     current.titleOnlyRequeued = true;
+    all[project] = current;
+    persist();
+  },
+
+  getMergedPatchVerified(project: string): string | null {
+    return this.get(project).mergedPatchVerified ?? null;
+  },
+
+  markMergedPatchVerified(project: string, digest: string): void {
+    const all = load();
+    // Never write the file's first project entry: a file with no project
+    // state is what starts the one-time watermark bootstrap.
+    if (Object.keys(all).length === 0) return;
+    const current = normalizeProjectWatermarks(all[project] ?? ZERO);
+    if (current.mergedPatchVerified === digest) return;
+    current.mergedPatchVerified = digest;
     all[project] = current;
     persist();
   },

@@ -424,15 +424,20 @@ export async function runDoctorCommand(): Promise<number> {
   checks.push(marketplaceManifestCheck(marketplaceBase));
 
   const workerHost = getWorkerHost({ readOnly: true });
-  const workerPort = String(getWorkerPort({ readOnly: true }));
+  let workerPort = 'invalid';
+  let portError: string | null = null;
+  try { workerPort = String(getWorkerPort({ readOnly: true })); }
+  catch (error) { portError = error instanceof Error ? error.message : String(error); }
   let workerStatus: CheckStatus = 'fail';
   let workerDetail = `no response at http://${formatHostForUrl(workerHost)}:${workerPort} — start with \`npx memindex start\``;
+  if (portError) workerDetail = portError;
   let workerForeign = false;
   let chromaChecks: CheckResult[] = [];
   let reportedDependencies: DependencyStatus[] | null = null;
   let workerReachable = false;
   let reportedMeaningSearch: WorkerMeaningSearchStatus | null = null;
   try {
+    if (portError) throw new Error(portError);
     const worker = await probeWorkerHealth(workerHost, workerPort, dataDir);
     reportedDependencies = worker.dependencies;
     workerReachable = worker.reachable;

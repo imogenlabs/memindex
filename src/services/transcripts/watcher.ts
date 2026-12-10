@@ -1,8 +1,9 @@
 import { createHash } from 'crypto';
-import { closeSync, existsSync, fstatSync, openSync, readSync, statSync, watch as fsWatch } from 'fs';
+import { closeSync, existsSync, fstatSync, openSync, readdirSync, readSync, statSync, watch as fsWatch } from 'fs';
 import { open, stat as statAsync } from 'fs/promises';
 import { basename, join, resolve as resolvePath, sep as pathSep } from 'path';
 import { logger } from '../../utils/logger.js';
+import { stripUtf8Bom } from '../../shared/atomic-json.js';
 import { expandHomePath } from './config.js';
 import { loadWatchState, saveWatchState, type TranscriptWatchState } from './state.js';
 import type { TranscriptCheckpointGate, TranscriptWatchConfig, TranscriptSchema, WatchTarget } from './types.js';
@@ -80,14 +81,14 @@ async function readFirstLine(filePath: string, isZstd: boolean, limit: number): 
       const newline = bytes.indexOf(0x0a);
       parts.push(newline < 0 ? bytes : bytes.subarray(0, newline));
       // Decode only after the line is complete: a frame can also split UTF-8.
-      if (newline >= 0) return Buffer.concat(parts).toString('utf8');
+      if (newline >= 0) return stripUtf8Bom(Buffer.concat(parts).toString('utf8'));
       offset = frame.end;
     }
     return null;
   }
   const text = (await readByteRange(filePath, 0, Math.min(limit, FIRST_LINE_MAX_BYTES))).toString('utf8');
   const newline = text.indexOf('\n');
-  return newline < 0 ? null : text.slice(0, newline);
+  return newline < 0 ? null : stripUtf8Bom(text.slice(0, newline));
 }
 
 async function firstRecordTimeMs(filePath: string, isZstd: boolean, size: number): Promise<number | null> {
@@ -658,6 +659,17 @@ export class TranscriptWatcher {
     }
   }
 
+  private isTranscriptFilePath(filePath: string): boolean {
+    return filePath.endsWith('.jsonl') || filePath.endsWith(ZSTD_TRANSCRIPT_SUFFIX);
+  }
+
+  private queueDiscoveredTailer(filePath: string, watch: WatchTarget, schema: TranscriptSchema): void {
+    if (this.tailers.has(filePath) || this.startingTailers.has(filePath)) return;
+    void this.addTailer(filePath, watch, schema, true).catch(error => {
+      logger.debug('TRANSCRIPT', 'Failed to add transcript tailer', { file: filePath, watch: watch.name }, error instanceof Error ? error : undefined);
+    });
+  }
+
   private handleRootWatchEvent(
     watchRoot: string,
     resolvedPath: string,
@@ -666,7 +678,20 @@ export class TranscriptWatcher {
     name: string | null
   ): void {
     if (!name) return;
-    const changed = resolvePath(watchRoot, name).replace(/\\/g, '/');
+    // resolvePath returns an absolute path, so expandHomePath leaves it as is;
+    // the forward-slash form is still the one older tailer-map keys use.
+    const slashChanged = resolvePath(watchRoot, name).replace(/\\/g, '/');
+    const nativeChanged = expandHomePath(resolvePath(watchRoot, name));
+    // Literal relative targets retain their checkpoint key from startup.
+    const literalKey = expandHomePath(resolvedPath);
+    const matchesLiteral = !this.hasGlob(resolvedPath) && resolvePath(literalKey) === nativeChanged;
+    const changed = this.tailers.has(nativeChanged)
+      ? nativeChanged
+      : this.tailers.has(slashChanged)
+        ? slashChanged
+        : matchesLiteral && this.tailers.has(literalKey)
+          ? literalKey
+        : nativeChanged;
     const existingTailer = this.tailers.get(changed);
     if (existingTailer) {
       if (!existsSync(changed)) {
@@ -678,7 +703,43 @@ export class TranscriptWatcher {
       existingTailer.poke();
       return;
     }
-    if (!this.touchesLiteralPrefix(changed, resolvedPath)) return;
+    if (this.startingTailers.has(nativeChanged) || this.startingTailers.has(slashChanged)
+      || (matchesLiteral && this.startingTailers.has(literalKey))) return;
+    if (!this.touchesLiteralPrefix(nativeChanged, resolvedPath)) return;
+
+    if (!this.hasGlob(resolvedPath)) {
+      const resolvedTarget = expandHomePath(resolvePath(resolvedPath));
+      if (nativeChanged === resolvedTarget || this.isTranscriptFilePath(nativeChanged)) {
+        try {
+          if (statSync(nativeChanged).isFile()) {
+            this.queueDiscoveredTailer(nativeChanged, watch, schema);
+          }
+        } catch {
+          // Path vanished before statSync; nothing to tail.
+        }
+        return;
+      }
+      try {
+        if (statSync(nativeChanged).isDirectory()) {
+          for (const entry of readdirSync(nativeChanged, { recursive: true, encoding: 'utf8' })) {
+            const candidate = expandHomePath(join(nativeChanged, entry));
+            if (candidate !== resolvedTarget && !this.isTranscriptFilePath(entry)) continue;
+            if (!this.touchesLiteralPrefix(candidate, resolvedPath)) continue;
+            try {
+              if (statSync(candidate).isFile()) {
+                this.queueDiscoveredTailer(candidate, watch, schema);
+              }
+            } catch {
+              // Entry vanished before statSync.
+            }
+          }
+        }
+      } catch {
+        // Path vanished or is unreadable.
+      }
+      return;
+    }
+
     this.addDiscoveredTailers(resolvedPath, watch, schema);
   }
 
@@ -781,11 +842,7 @@ export class TranscriptWatcher {
 
   private addDiscoveredTailers(resolvedPath: string, watch: WatchTarget, schema: TranscriptSchema): void {
     for (const filePath of this.resolveWatchFiles(resolvedPath)) {
-      if (!this.tailers.has(filePath)) {
-        void this.addTailer(filePath, watch, schema, true).catch(error => {
-          logger.debug('TRANSCRIPT', 'Failed to add transcript tailer', { file: filePath, watch: watch.name }, error instanceof Error ? error : undefined);
-        });
-      }
+      this.queueDiscoveredTailer(filePath, watch, schema);
     }
   }
 

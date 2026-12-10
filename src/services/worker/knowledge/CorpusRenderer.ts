@@ -1,3 +1,4 @@
+import { epochMs } from '../../../shared/epoch-ms.js';
 // SPDX-License-Identifier: Apache-2.0
 
 import type { CorpusFile, CorpusObservation, CorpusFilter } from './types.js';
@@ -28,7 +29,7 @@ export class CorpusRenderer {
   private renderObservation(observation: CorpusObservation): string {
     const lines: string[] = [];
 
-    const dateStr = new Date(observation.created_at_epoch).toISOString().split('T')[0];
+    const dateStr = new Date(epochMs(observation.created_at_epoch)).toISOString().split('T')[0];
     lines.push(`## [${observation.type.toUpperCase()}] ${observation.title}`);
     lines.push(`*${dateStr}* | Project: ${observation.project}`);
 

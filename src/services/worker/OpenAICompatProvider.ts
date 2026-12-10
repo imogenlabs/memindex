@@ -1,3 +1,4 @@
+import { extractPromptCacheUsage, type OpenAICompatUsagePayload } from './observer-usage.js';
 import { getCredential } from '../../shared/EnvManager.js';
 import { SettingsDefaultsManager } from '../../shared/SettingsDefaultsManager.js';
 import { USER_SETTINGS_PATH, paths } from '../../shared/paths.js';
@@ -46,11 +47,7 @@ interface ChatCompletionResponse {
     message?: { role?: string; content?: unknown; refusal?: unknown };
     finish_reason?: string;
   }>;
-  usage?: {
-    prompt_tokens?: number;
-    completion_tokens?: number;
-    total_tokens?: number;
-  };
+  usage?: OpenAICompatUsagePayload;
   error?: { message?: string; code?: string | number; type?: string };
 }
 
@@ -463,12 +460,16 @@ export class OpenAICompatProvider extends OpenAICompatibleProvider<OpenAICompatC
     const inputTokens = data.usage?.prompt_tokens;
     const outputTokens = data.usage?.completion_tokens;
     const tokensUsed = data.usage?.total_tokens;
+    const { cachedInputTokens, cacheWriteInputTokens, uncachedInputTokens } = extractPromptCacheUsage(data.usage);
     const servedModel = typeof data.model === 'string' && data.model ? data.model : undefined;
 
     if (tokensUsed) {
       logger.info('SDK', `${label} API usage`, {
         model: servedModel ?? config.model,
         inputTokens: inputTokens ?? 0,
+        ...(cachedInputTokens !== undefined ? { cachedInputTokens } : {}),
+        ...(cacheWriteInputTokens !== undefined ? { cacheWriteInputTokens } : {}),
+        ...(uncachedInputTokens !== undefined ? { uncachedInputTokens } : {}),
         outputTokens: outputTokens ?? 0,
         totalTokens: tokensUsed,
         messagesInContext: history.length,
@@ -479,6 +480,8 @@ export class OpenAICompatProvider extends OpenAICompatibleProvider<OpenAICompatC
     return {
       content,
       ...(tokensUsed !== undefined ? { tokensUsed } : {}),
+      ...(cachedInputTokens !== undefined ? { cachedInputTokens } : {}),
+      ...(cacheWriteInputTokens !== undefined ? { cacheWriteInputTokens } : {}),
       ...(inputTokens !== undefined ? { inputTokens } : {}),
       ...(outputTokens !== undefined ? { outputTokens } : {}),
       ...(servedModel ? { servedModel } : {}),

@@ -1,3 +1,4 @@
+import { epochMs } from '../shared/epoch-ms.js';
 
 import { Database } from 'bun:sqlite';
 import path from 'path';
@@ -336,7 +337,7 @@ function formatObservationsForClaudeMd(observations: ObservationRow[], isFolderC
 
       let lastTime = '';
       for (const obs of fileObs) {
-        const time = formatTime(obs.created_at_epoch);
+        const time = formatTime(epochMs(obs.created_at_epoch));
         const timeDisplay = time === lastTime ? '"' : time;
         lastTime = time;
 

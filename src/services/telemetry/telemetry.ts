@@ -20,17 +20,8 @@ import { logger } from '../../utils/logger.js';
 let client: PostHog | null = null;
 let isShutdown = false;
 
-const CONSENT_CACHE_TTL_MS = 30_000;
-let consentCache: { value: boolean; expiresAt: number } | null = null;
-
 function hasConsent(): boolean {
-  const now = Date.now();
-  if (consentCache && now < consentCache.expiresAt) {
-    return consentCache.value;
-  }
-  const value = resolveTelemetryConsent(process.env, loadTelemetryConfig());
-  consentCache = { value, expiresAt: now + CONSENT_CACHE_TTL_MS };
-  return value;
+  return resolveTelemetryConsent(process.env, loadTelemetryConfig());
 }
 
 let autocaptureEnabled = false;
@@ -349,7 +340,6 @@ function captureEventInner(
 
 export function __resetTelemetryForTests(): void {
   client = null;
-  consentCache = null;
   isShutdown = false;
   autocaptureEnabled = false;
   errorRateMap.clear();

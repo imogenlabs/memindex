@@ -37,12 +37,20 @@ function rotateIfNeeded(): void {
   }
 }
 
-function truncateInput(input: unknown, maxBytes = MAX_INPUT_BYTES): string {
+export function truncateObserverAuditInput(input: unknown, maxBytes = MAX_INPUT_BYTES): string {
   try {
     const s = typeof input === 'string' ? input : JSON.stringify(input);
     if (s === undefined) return '[UNSERIALIZABLE]';
-    if (s.length <= maxBytes) return s;
-    return s.slice(0, maxBytes) + '…[TRUNCATED]';
+    if (Buffer.byteLength(s, 'utf8') <= maxBytes) return s;
+    let bytes = 0;
+    let end = 0;
+    for (const codePoint of s) {
+      const size = Buffer.byteLength(codePoint, 'utf8');
+      if (bytes + size > maxBytes) break;
+      bytes += size;
+      end += codePoint.length;
+    }
+    return s.slice(0, end) + '…[TRUNCATED]';
   } catch {
     return '[UNSERIALIZABLE]';
   }
@@ -57,7 +65,7 @@ function writeAuditEntry(attempt: ObserverToolAttempt): void {
     contentSessionId: attempt.contentSessionId ?? null,
     project: attempt.project ?? null,
     tool_name: attempt.tool_name,
-    tool_input: truncateInput(attempt.tool_input),
+    tool_input: truncateObserverAuditInput(attempt.tool_input),
     result: attempt.result,
     error_message: attempt.error_message ?? null,
   };

@@ -108,7 +108,7 @@ function* parseJsonlLinesBackward(content: string): Generator<any> {
     } catch {
       continue;
     }
-    yield line;
+    if (typeof line === 'object' && line !== null && !Array.isArray(line)) yield line;
   }
 }
 

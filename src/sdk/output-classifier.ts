@@ -124,8 +124,10 @@ export function isQuotaLimitedObserverOutput(raw: unknown): boolean {
   return (
     /\byou'?ve (?:hit|reached) your\b.{0,40}\blimit\b/.test(text) ||
     /^(?:your )?credit balance is too low\b/.test(text) ||
-    /\bsession limit\b/.test(text) ||
-    /\bout of (?:usage )?credits\b/.test(text) ||
+    // Anchored so normal prose like "The application session limit is
+    // configurable." does not pause capture under a quota cooldown.
+    /^session limit reached\b/.test(text) ||
+    /^you'?re out of (?:usage )?credits\b/.test(text) ||
     /\/usage-credits\b/.test(text) ||
     /\bclaude\b.*\busage\b.*\blimit\b.*\b(reached|exceeded|exhausted|reset|resets|try again)\b/.test(text) ||
     /\b(reached|exceeded|exhausted)\b.*\bclaude\b.*\busage\b.*\blimit\b/.test(text) ||

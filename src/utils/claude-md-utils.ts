@@ -270,6 +270,22 @@ async function runWithConcurrency<T>(
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, runNext));
 }
 
+function parseFolderListSetting(
+  settings: ReturnType<typeof SettingsDefaultsManager.loadFromFile>,
+  key: 'MEMINDEX_FOLDER_MD_EXCLUDE' | 'MEMINDEX_FOLDER_MD_SKELETON_DENYLIST',
+): string[] {
+  const raw: unknown = settings[key];
+  try {
+    const parsed: unknown = Array.isArray(raw) ? raw : JSON.parse(typeof raw === 'string' && raw ? raw : '[]');
+    if (Array.isArray(parsed)) {
+      return parsed.filter((p): p is string => typeof p === 'string');
+    }
+  } catch {
+    logger.warn('FOLDER_INDEX', `Failed to parse ${key} setting`);
+  }
+  return [];
+}
+
 export async function updateFolderClaudeMdFiles(
   filePaths: string[],
   project: string,
@@ -279,25 +295,8 @@ export async function updateFolderClaudeMdFiles(
   const limit = parseInt(settings.MEMINDEX_CONTEXT_OBSERVATIONS, 10) || 50;
   const targetFilename = getTargetFilename(settings);
 
-  let folderMdExcludePaths: string[] = [];
-  try {
-    const parsed = JSON.parse(settings.MEMINDEX_FOLDER_MD_EXCLUDE || '[]');
-    if (Array.isArray(parsed)) {
-      folderMdExcludePaths = parsed.filter((p): p is string => typeof p === 'string');
-    }
-  } catch {
-    logger.warn('FOLDER_INDEX', 'Failed to parse MEMINDEX_FOLDER_MD_EXCLUDE setting');
-  }
-
-  let skeletonDenylistPatterns: string[] = [];
-  try {
-    const parsed = JSON.parse(settings.MEMINDEX_FOLDER_MD_SKELETON_DENYLIST || '[]');
-    if (Array.isArray(parsed)) {
-      skeletonDenylistPatterns = parsed.filter((p): p is string => typeof p === 'string');
-    }
-  } catch {
-    logger.warn('FOLDER_INDEX', 'Failed to parse MEMINDEX_FOLDER_MD_SKELETON_DENYLIST setting');
-  }
+  const folderMdExcludePaths = parseFolderListSetting(settings, 'MEMINDEX_FOLDER_MD_EXCLUDE');
+  const skeletonDenylistPatterns = parseFolderListSetting(settings, 'MEMINDEX_FOLDER_MD_SKELETON_DENYLIST');
 
   const foldersWithActiveClaudeMd = new Set<string>();
 
@@ -360,8 +359,9 @@ export async function updateFolderClaudeMdFiles(
 
     let response: Response;
     try {
+      // The folder mirror is chronological. An explicit date order keeps the lookup on SQLite.
       response = await workerHttpRequest(
-        `/api/search/by-file?filePath=${encodeURIComponent(folderPath)}&limit=${limit}&project=${encodeURIComponent(project)}&isFolder=true`
+        `/api/search/by-file?filePath=${encodeURIComponent(folderPath)}&limit=${limit}&project=${encodeURIComponent(project)}&isFolder=true&orderBy=date_desc`
       );
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : String(error);

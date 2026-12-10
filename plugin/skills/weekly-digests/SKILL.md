@@ -31,10 +31,75 @@ If the user wants a single sweeping report, use `timeline-report` instead. This 
 **Resolve the worker port** (do this once, reuse `$WORKER_PORT`):
 
 ```bash
-WORKER_PORT="${MEMINDEX_WORKER_PORT:-$(node -e "const fs=require('fs'),p=require('path'),os=require('os');const uid=(typeof process.getuid==='function'?process.getuid():77);const fallback=String(38700+(uid%100));try{const s=JSON.parse(fs.readFileSync(p.join(os.homedir(),'.memindex','settings.json'),'utf-8'));process.stdout.write(String(s.MEMINDEX_WORKER_PORT||fallback));}catch{process.stdout.write(fallback);}" 2>/dev/null)}"
+WORKER_INSTALL="$(node -e '
+  const fs = require("node:fs"), path = require("node:path");
+  const home = require("node:os").homedir();
+  const windows = process.platform === "win32";
+  const expandHome = (p) => p === "~" ? home : (p.startsWith("~/") || (windows && p.startsWith("~\\"))) ? path.join(home, p.slice(2)) : p;
+  const readSettings = (dir) => {
+    try {
+      const doc = JSON.parse(fs.readFileSync(path.join(dir, "settings.json"), "utf8").replace(/^\uFEFF/, ""));
+      const env = doc?.env;
+      const known = (key) => key.startsWith("MEMINDEX_") || key.startsWith("AGENT_MEM_");
+      const raw = env && typeof env === "object" && !Array.isArray(env)
+        && Object.keys(env).some(known) ? env : doc;
+      const out = { ...raw };
+      for (const key of Object.keys(raw || {})) {
+        if (key.startsWith("AGENT_MEM_") && out["MEMINDEX_" + key.slice(10)] === undefined) out["MEMINDEX_" + key.slice(10)] = raw[key];
+      }
+      return out;
+    } catch { return null; }
+  };
+  const defaultDir = path.join(home, ".memindex");
+  const rawEnvDir = process.env.MEMINDEX_DATA_DIR;
+  const configured = readSettings(defaultDir)?.MEMINDEX_DATA_DIR;
+  const dataDir = expandHome(rawEnvDir || (typeof configured === "string" && configured) || defaultDir);
+  const isAbsolute = (p) => windows ? path.win32.isAbsolute(p) : path.isAbsolute(p);
+  // The worker and hooks read the port from MEMINDEX_DATA_DIR or ~/.memindex, without the redirect.
+  const settingsDir = expandHome(rawEnvDir || defaultDir);
+  let port = process.env.MEMINDEX_WORKER_PORT || (isAbsolute(settingsDir) ? readSettings(settingsDir)?.MEMINDEX_WORKER_PORT : null);
+  const isIsolatedHome = () => {
+    if (process.env.MEMINDEX_TEST_FORBIDDEN_DATA_DIR) return true;
+    const normalize = (p) => {
+      const absolute = path.resolve(p), missing = [];
+      let current = absolute;
+      for (;;) {
+        try { return path.join(fs.realpathSync.native(current), ...missing.reverse()); }
+        catch {
+          const parent = path.dirname(current);
+          if (parent === current) return absolute;
+          missing.push(path.basename(current));
+          current = parent;
+        }
+      }
+    };
+    const root = normalize(require("node:os").tmpdir());
+    const active = normalize(dataDir);
+    return root !== normalize(home) && (active === root || active.startsWith(root.endsWith(path.sep) ? root : root + path.sep));
+  };
+  // Non-isolated Windows workers ignore the home pin unless active settings or environment pin a port.
+  if (windows && !isIsolatedHome() && isAbsolute(dataDir) && process.env.MEMINDEX_WORKER_PORT === undefined
+      && process.env.AGENT_MEM_WORKER_PORT === undefined && readSettings(dataDir)?.MEMINDEX_WORKER_PORT === undefined) port = null;
+  if (!port && isAbsolute(dataDir)) {
+    if (windows) {
+      const digest = require("node:crypto").createHash("sha256").update(path.win32.resolve(home).toLowerCase()).digest();
+      port = 39000 + digest.readUInt32BE(0) % 500;
+      try {
+        const saved = JSON.parse(fs.readFileSync(path.join(dataDir, "state", "worker-port.json"), "utf8").replace(/^\uFEFF/, ""));
+        if (saved.defaultPort === port && Number.isInteger(saved.port) && saved.port >= 49000 && saved.port <= 65535) port = saved.port;
+      } catch {}
+    } else {
+      const uid = typeof process.getuid === "function" ? process.getuid() : 77;
+      port = 38700 + (((uid % 100) + 100) % 100);
+    }
+  }
+  process.stdout.write(String(port || "") + "\n" + dataDir);
+' 2>/dev/null)"
+WORKER_PORT="${WORKER_INSTALL%%$'\n'*}"
+WORKER_DATA_DIR="${WORKER_INSTALL#*$'\n'}"
 # Set MEMINDEX_SKILL_DIR to the absolute directory containing this SKILL.md.
 # The helper checks the worker's identity before sending the install secret.
-memcurl() { node "${MEMINDEX_SKILL_DIR:?Set the installed skill directory}/../worker-request.mjs" "$@"; }
+memcurl() { env ${WORKER_DATA_DIR:+MEMINDEX_DATA_DIR="$WORKER_DATA_DIR"} node "${MEMINDEX_SKILL_DIR:?Set the installed skill directory}/../worker-request.mjs" "$@"; }
 ```
 
 ## Workflow
@@ -57,13 +122,38 @@ echo "$parent_project"
 ### Step 2: Fetch the Full Timeline and Save It
 
 ```bash
-mkdir -p .scratch
-memcurl "http://localhost:${WORKER_PORT}/api/context/inject?project=PROJECT_NAME&full=true" \
-  > .scratch/memindex-timeline.md
-wc -l .scratch/memindex-timeline.md
+(
+  mkdir -p .scratch || exit 1
+  timeline_tmp=$(mktemp .scratch/memindex-timeline.md.XXXXXX) || exit 1
+  trap 'rm -f "$timeline_tmp"' EXIT
+
+  if ! memcurl "http://localhost:${WORKER_PORT}/api/context/inject?project=PROJECT_NAME&full=true" \
+    > "$timeline_tmp"; then
+    echo "Timeline fetch failed." >&2
+    exit 1
+  fi
+  if [ ! -s "$timeline_tmp" ]; then
+    echo "Timeline fetch returned an empty body." >&2
+    exit 1
+  fi
+  if ! node -e '
+    const body = require("node:fs").readFileSync(process.argv[1], "utf8");
+    try {
+      if (Array.isArray(JSON.parse(body)?.content)) process.exit(1);
+    } catch {} // A Markdown timeline is not JSON.
+  ' "$timeline_tmp"; then
+    echo "Timeline fetch returned an initialization response instead of Markdown." >&2
+    exit 1
+  fi
+  if [ -d .scratch/memindex-timeline.md ]; then
+    echo "Cannot save the timeline because .scratch/memindex-timeline.md is a directory." >&2
+    exit 1
+  fi
+  mv -f "$timeline_tmp" .scratch/memindex-timeline.md && wc -l .scratch/memindex-timeline.md
+)
 ```
 
-Sanity-check: confirm the file is non-empty and has the expected structure (preamble, then date headers like `### Mon DD, YYYY`, then numeric observation lines `<id> <time> <emoji> <title>` and session boundary lines `S<n> <prompt> (Mon DD at HH:MMpm)`).
+If the fetch fails, report the error and stop. Proceed to Step 3 only with a timeline saved by this run. Confirm it has the expected structure (preamble, then date headers like `### Mon DD, YYYY`, then numeric observation lines `<id> <time> <emoji> <title>` and session boundary lines `S<n> <prompt> (Mon DD at HH:MMpm)`).
 
 ### Step 3: Split the Timeline Into Per-ISO-Week Files
 
@@ -232,7 +322,7 @@ These rules emerged from running the pipeline end-to-end. Encode them every time
 
 ## Error Handling
 
-- **Empty timeline**: project name wrong, or worker not running. `memcurl "http://localhost:${WORKER_PORT}/api/search?query=*&limit=1"` to verify.
+- **Step 2 failed**: report the fetch error and stop before splitting the timeline or launching digest agents. For an empty response, check the project name.
 - **Worker not running**: start it via your usual method or check `ps aux | grep worker-service`.
 - **Subagent returns malformed carry-forward**: extract the carry-forward block by regex (` ```carry-forward ... ``` `) and pass forward verbatim. If missing, ask the agent to retry with the explicit instruction "your reply MUST include the carry-forward block fenced as ```carry-forward ... ``` at the very end."
 - **One agent fails mid-pipeline**: retry that week with the same carry-forward. Don't skip — the chain breaks.

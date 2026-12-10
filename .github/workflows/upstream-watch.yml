@@ -23,9 +23,25 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # schedule has no documented repository webhook payload. Resolve visibility on
+  # a hosted runner so a missing field can never select an owner's machine.
+  visibility:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      private: ${{ steps.repository.outputs.private }}
+    steps:
+      - uses: actions/github-script@v9
+        id: repository
+        with:
+          script: |
+            const { data } = await github.rest.repos.get(context.repo);
+            core.setOutput('private', data.private === true ? 'true' : 'false');
+
   watch:
+    needs: visibility
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, linux, x64, t320]
+    runs-on: ${{ needs.visibility.outputs.private == 'true' && fromJSON('["self-hosted","linux","x64","t320"]') || 'ubuntu-latest' }}
     timeout-minutes: 45
     env:
       GH_TOKEN: ${{ github.token }}
@@ -107,7 +123,7 @@ jobs:
 
       - name: Report operational failure
         if: failure()
-        uses: actions/github-script@v8
+        uses: actions/github-script@v9
         with:
           script: |
             const fs = require('node:fs');

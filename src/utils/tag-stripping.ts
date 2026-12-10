@@ -27,12 +27,12 @@ function stripBalancedMemoryTags(input: string): {
     TAG_NAMES.map(name => [name, 0])
   ) as Record<TagName, number>;
 
-  const len = input.length;
-  const nextGt = new Int32Array(len + 1);
-  nextGt[len] = len;
-  for (let j = len - 1; j >= 0; j--) {
-    nextGt[j] = input.charCodeAt(j) === 0x3e ? j : nextGt[j + 1];
+  if (!input.includes('<')) {
+    return { text: input, counts, total: 0 };
   }
+
+  const len = input.length;
+  let nextGt = -1;
 
   const opens = new Map<TagName, { items: Array<{ start: number; attrEnd: number }>; head: number }>();
   const removed: Array<[number, number]> = [];
@@ -66,7 +66,11 @@ function stripBalancedMemoryTags(input: string): {
     if (open && MEMORY_TAG_NAMES.has(open[1])) {
       const name = open[1] as TagName;
       const nameEnd = i + open[0].length;
-      const item = { start: i, attrEnd: nextGt[nameEnd] };
+      if (nameEnd > nextGt) {
+        const delimiter = input.indexOf('>', nameEnd);
+        nextGt = delimiter === -1 ? len : delimiter;
+      }
+      const item = { start: i, attrEnd: nextGt };
       const entry = opens.get(name);
       if (entry) {
         entry.items.push(item);

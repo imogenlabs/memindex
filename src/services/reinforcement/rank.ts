@@ -1,3 +1,4 @@
+import { epochMs } from '../../shared/epoch-ms.js';
 import { ACT_R_DECAY, ageDays, isoDay, parseReinforcementDates } from './strength.js';
 
 const MS_PER_DAY = 86_400_000;
@@ -21,10 +22,10 @@ function recencyWeight(epochMs: number, today: Date): number {
 }
 
 export function blendedScore(item: Rankable, today: Date, alpha: number): number {
-  const created = recencyWeight(item.created_at_epoch, today);
+  const created = recencyWeight(epochMs(item.created_at_epoch), today);
 
   const dates = parseReinforcementDates(item.reinforcement_dates);
-  const creationDay = isoDay(new Date(item.created_at_epoch));
+  const creationDay = isoDay(new Date(epochMs(item.created_at_epoch)));
   let reinforcementSum = 0;
   for (const day of dates) {
     if (day !== creationDay) reinforcementSum += Math.pow(ageDays(day, today), -ACT_R_DECAY);
@@ -53,9 +54,9 @@ export function rankByStrength<T extends Rankable>(
   scored.sort(
     (a, b) =>
       b.score - a.score ||
-      b.item.created_at_epoch - a.item.created_at_epoch ||
+      epochMs(b.item.created_at_epoch) - epochMs(a.item.created_at_epoch) ||
       a.i - b.i,
   );
   const kept = [...head, ...scored.slice(0, count - head.length).map(s => s.item)];
-  return kept.sort((a, b) => b.created_at_epoch - a.created_at_epoch);
+  return kept.sort((a, b) => epochMs(b.created_at_epoch) - epochMs(a.created_at_epoch));
 }

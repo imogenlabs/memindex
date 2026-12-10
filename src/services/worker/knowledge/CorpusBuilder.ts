@@ -1,3 +1,4 @@
+import { epochMs } from '../../../shared/epoch-ms.js';
 
 import { logger } from '../../../utils/logger.js';
 import type { ObservationSearchResult } from '../../sqlite/types.js';
@@ -131,8 +132,9 @@ export class CorpusBuilder {
     for (const obs of observations) {
       typeBreakdown[obs.type] = (typeBreakdown[obs.type] || 0) + 1;
 
-      if (obs.created_at_epoch < earliestEpoch) earliestEpoch = obs.created_at_epoch;
-      if (obs.created_at_epoch > latestEpoch) latestEpoch = obs.created_at_epoch;
+      const epoch = epochMs(obs.created_at_epoch);
+      if (epoch < earliestEpoch) earliestEpoch = epoch;
+      if (epoch > latestEpoch) latestEpoch = epoch;
     }
 
     const earliest = observations.length > 0

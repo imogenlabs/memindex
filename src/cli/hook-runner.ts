@@ -3,7 +3,6 @@ import { hookCommand } from './hook-command.js';
 import { restoreHookOriginalCwd } from './hook-original-cwd.js';
 import { emitDiagnostic, isHookStdoutClosed } from '../shared/hook-io.js';
 import { isPluginDisabledInClaudeSettings } from '../shared/plugin-state.js';
-import { getWorkerPort } from '../shared/worker-utils.js';
 import { logger } from '../utils/logger.js';
 
 async function main(): Promise<void> {
@@ -14,7 +13,6 @@ async function main(): Promise<void> {
     return;
   }
   if (isPluginDisabledInClaudeSettings()) return;
-  getWorkerPort();
   restoreHookOriginalCwd();
   await hookCommand(platform, event);
 }

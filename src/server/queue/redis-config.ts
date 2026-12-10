@@ -1,4 +1,4 @@
-import type { RedisOptions } from 'ioredis';
+import type { RedisOptions } from 'bullmq';
 import { existsSync } from 'fs';
 import { SettingsDefaultsManager } from '../../shared/SettingsDefaultsManager.js';
 import type { SettingsDefaults } from '../../shared/SettingsDefaultsManager.js';
