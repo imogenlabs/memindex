@@ -303,6 +303,32 @@ test("bearer credentials require HTTPS except on loopback (4867594296)", () => {
   }
 });
 
+test("stalled recall bodies release the turn with unavailable blocks (4867594326)", async () => {
+  const responses: ServerResponse[] = [];
+  reply = (_call, res) => {
+    responses.push(res);
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    res.write("event: message\n");
+  };
+  const controller = new AbortController();
+  const provider = memindex({ apiKey: "k", baseUrl });
+  let timer: ReturnType<typeof setTimeout>;
+  try {
+    const result = await quietly(() => Promise.race([
+      provider.recall["turn.started"](turnContext("tea", { abortSignal: controller.signal })),
+      new Promise<"still blocked">((resolve) => { timer = setTimeout(() => resolve("still blocked"), 3000); }),
+    ]));
+    assert.notEqual(result, "still blocked", "memory must release the model call without user cancellation");
+    assert.equal(controller.signal.aborted, false);
+    assert.equal((result as any).messages.length, 2);
+    for (const message of (result as any).messages) assert.match(message.content, /unavailable="true"/);
+  } finally {
+    clearTimeout(timer!);
+    controller.abort();
+    for (const response of responses) response.destroy();
+  }
+});
+
 test("a fixed project the ingest endpoint would reject fails at startup while capture is on", () => {
   assert.throws(() => memindex({ apiKey: "k", project: "my agent" }), /cannot receive captured turns/);
   assert.doesNotThrow(() => memindex({ apiKey: "k", project: "my agent", capture: false }));
