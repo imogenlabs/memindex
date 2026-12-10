@@ -11,15 +11,29 @@
  */
 
 import { createHash } from "node:crypto";
-import { defineMemoryProvider } from "eve/memory";
+import { createRequire } from "node:module";
 import type {
   MemoryProvider,
   MemoryScope,
   MemoryTurnCompletedContext,
   MemoryTurnStartedContext,
 } from "eve/memory";
-import { defineTool } from "eve/tools";
-import { z } from "zod";
+
+const requirePeer = createRequire(import.meta.url);
+
+/** Resolve separately so errors inside an installed peer keep their original cause. */
+function loadPeer<T>(specifier: string, packageName: string): T {
+  try {
+    requirePeer.resolve(specifier);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "MODULE_NOT_FOUND") throw error;
+    throw new Error(
+      `memindex/eve needs ${packageName} to create a provider. Install it with: npm install ${packageName}`,
+      { cause: error },
+    );
+  }
+  return requirePeer(specifier) as T;
+}
 
 export const MEMINDEX_DEFAULT_BASE_URL = "https://memindex.ai";
 
@@ -917,6 +931,10 @@ async function sendTurn(config: ResolvedOptions, context: MemoryTurnCompletedCon
 
 export function memindex(options: MemIndexOptions): MemoryProvider {
   const initial = resolveOptions(options);
+  // Importing the published entry is safe without peers; only provider creation needs them.
+  const { defineMemoryProvider } = loadPeer<typeof import("eve/memory")>("eve/memory", "eve");
+  const { defineTool } = loadPeer<typeof import("eve/tools")>("eve/tools", "eve");
+  const { z } = loadPeer<typeof import("zod")>("zod", "zod");
   const resolveScope = scopedOptions(initial);
 
   const recall = {
