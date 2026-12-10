@@ -39,4 +39,16 @@ describe('smart unfold takes only comment `#` lines above a symbol', () => {
     expect(unfoldSymbol(js, 'b.js', 'b'))
       .toBe('// 📍 b.js L3-5\n# more\n */\nfunction b() { return 2; }');
   }, 120000);
+
+  test('bare glob text with `/*` inside a block comment keeps the full comment', () => {
+    const c = '/**\nReads src/*.c files.\n */\nint f(void) { return 0; }\n';
+    expect(unfoldSymbol(c, 'glob.c', 'f'))
+      .toBe('// 📍 glob.c L1-4\n/**\nReads src/*.c files.\n */\nint f(void) { return 0; }');
+  }, 120000);
+
+  test('a code-bearing opener starting with `*` stops the unfold below that line', () => {
+    const c = 'void prior(void) {}\nint\n*p; /* note\nplain prose\n */\nint f(void) { return 0; }\n';
+    expect(unfoldSymbol(c, 'ptr.c', 'f'))
+      .toBe('// 📍 ptr.c L4-6\nplain prose\n */\nint f(void) { return 0; }');
+  }, 120000);
 });

@@ -156,4 +156,21 @@ describe('ProviderObservationGenerator Retry-After delay', () => {
     expect(ctx.row().status).toBe('failed');
     expect(ctx.delayedBy).toEqual([]);
   });
+
+  it('persists the capped provider retry deadline in Postgres next_attempt_at', async () => {
+    const rateLimit = new ServerClassifiedProviderError('Gemini rate limit (429)', {
+      kind: 'rate_limit',
+      cause: null,
+      retryAfterMs: 34_000,
+    });
+    const ctx = await setup(rateLimit);
+    const before = Date.now();
+    await ctx.generator.process(ctx.job, 'worker-token').then(() => null, (error: unknown) => error);
+
+    const nextAttemptAt = ctx.row().next_attempt_at as Date | string | null;
+    expect(nextAttemptAt).not.toBeNull();
+    const delayMs = new Date(nextAttemptAt!).getTime() - before;
+    expect(delayMs).toBeGreaterThan(33_000);
+    expect(delayMs).toBeLessThanOrEqual(35_000);
+  });
 });

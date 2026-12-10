@@ -1753,23 +1753,42 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
     if (!Buffer.from(lines[start]).subarray(0, startCol).toString().trim()) {
       startCol = 0;
       // As in findCommentAbove, every line inside a /* ... */ block is comment
-      // text, whatever it starts with. A block opened after code on the same
-      // line ends the scan below that line, so the code stays out.
-      let inBlockComment = false;
+      // text, whatever it starts with. Locate the opening `/*` before extending
+      // the range so bare globs like `src/*.c` stay inside the comment and a
+      // block opened after code on the same line (including `*p; /* note`)
+      // stops the scan below that line.
+      const findBlockCommentOpener = (closeLine: number): { line: number; hasLeadingCode: boolean } | null => {
+        let open: { line: number; hasLeadingCode: boolean } | null = null;
+        for (let j = closeLine - 1; j >= 0; j--) {
+          const line = lines[j];
+          if (line.trimStart().startsWith("//")) continue;
+          const closeIdx = line.lastIndexOf("*/");
+          const searchFrom = closeIdx === -1 ? 0 : closeIdx + 2;
+          const openIdx = line.indexOf("/*", searchFrom);
+          if (openIdx !== -1) {
+            open = { line: j, hasLeadingCode: line.slice(0, openIdx).trim().length > 0 };
+          }
+          if (closeIdx !== -1) break;
+        }
+        return open;
+      };
       if (includeComments) for (let i = start - 1; i >= 0; i--) {
         const trimmed = lines[i].trim();
-        if (inBlockComment) {
-          if (!trimmed.startsWith("/*") && !trimmed.startsWith("*") && trimmed.includes("/*")) break;
-          start = i;
-          if (trimmed.startsWith("/*")) inBlockComment = false;
-          continue;
-        }
         if (trimmed === "" || trimmed.startsWith("*") || trimmed.startsWith("/**") ||
             trimmed.startsWith("///") || trimmed.startsWith("//") ||
             isHashComment(trimmed, i, file.language) || trimmed.startsWith("@") || trimmed === "*/") {
           start = i;
           if (trimmed.endsWith("*/") && !trimmed.startsWith("/*") &&
-              !trimmed.startsWith("//") && !trimmed.startsWith("#")) inBlockComment = true;
+              !trimmed.startsWith("//") && !trimmed.startsWith("#")) {
+            const opener = findBlockCommentOpener(i);
+            if (!opener) break;
+            if (opener.hasLeadingCode) {
+              start = opener.line + 1;
+              break;
+            }
+            start = opener.line;
+            i = opener.line;
+          }
         } else break;
       }
     }
