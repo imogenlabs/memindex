@@ -1,0 +1,1 @@
+Download runtime checksums and archives from one release, preserve proxy settings, keep failed upgrades from replacing existing binaries, and restore shell access to installed runtimes. Keep Chroma discovery overrides separate from uv installation destinations.

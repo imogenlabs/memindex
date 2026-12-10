@@ -369,8 +369,8 @@ export async function runUninstallCommand(): Promise<void> {
     }
   }
 
-  const workerPort = getWorkerPort();
   try {
+    const workerPort = getWorkerPort();
     const notice = uninstallShutdownNotice(await shutdownWorkerAndWait(workerPort, 10000));
     if (notice?.level === 'warn') p.log.warn(notice.message);
     else if (notice) p.log.info(notice.message);
