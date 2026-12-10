@@ -45,7 +45,7 @@ The first job also refuses a pull request that changes a built file under `plugi
 
 ## 5. Built plugin files and the changelog
 
-1. The built files under `plugin/` have one writer: the `Plugin bundles` workflow (`.github/workflows/plugin-bundles.yml`). Every push to `main`, including documentation-only changes, schedules reconciliation. It runs `npm ci`, `npm run build`, and the bundle tests before committing any changed bundles with `[skip ci]`. That generated commit does not trigger another run. If bundles already match, it creates no commit.
+1. The built files under `plugin/` have one writer: the `Plugin bundles` workflow (`.github/workflows/plugin-bundles.yml`). Every push to `main`, including documentation-only changes, schedules reconciliation. It runs `npm ci`, `npm run build`, and the bundle tests before committing any changed bundles with `[skip ci]`. That generated commit does not trigger another run. If bundles already match, it creates no commit. It pushes with a repository deploy key (secret `BUNDLES_DEPLOY_KEY`), the one actor the `main` ruleset lets push without a pull request.
 2. A pull request MUST NOT change those files. `scripts/plugin-bundles.cjs pr` fails the pull request and names the files. The same script lists them (`paths`).
 3. The release workflow runs `scripts/plugin-bundles.cjs stale` and fails when the committed files differ from a fresh build, so a tag cannot ship stale bundles to marketplace installs.
 4. Unreleased changelog entries are files under `changes/`. `scripts/changelog-fragments.cjs pr` fails a pull request that edits `CHANGELOG.md` unless it is the release pull request.

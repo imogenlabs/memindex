@@ -36,7 +36,11 @@ jobs:
             docker run --rm -v "$GITHUB_WORKSPACE:/w" alpine:3 chown -R "$(id -u):$(id -g)" /w
           fi
 
+      # The deploy key is the only actor main's ruleset lets push without a pull request,
+      # so the rebuilt bundles can still land after each merge (Decisions page H, 10 Dec 2026).
       - uses: actions/checkout@v7
+        with:
+          ssh-key: ${{ secrets.BUNDLES_DEPLOY_KEY }}
 
       - uses: actions/setup-node@v7
         with:
