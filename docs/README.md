@@ -25,6 +25,7 @@ This folder documents every feature of MemIndex. Each document follows the same 
 | [worker-api.md](worker-api.md) | Every HTTP route of the local worker. |
 | [mcp-tools.md](mcp-tools.md) | Every MCP tool. |
 | [hooks-and-integrations.md](hooks-and-integrations.md) | Every hook event, every integration and every install procedure. |
+| [eve integration](public/eve-integration.mdx) | Add caller-scoped hosted memory to an eve agent. |
 | [Muse Code setup](public/muse-code/setup.mdx) | Install Muse hooks, session context and MCP search. |
 | [muse-code-contract.md](muse-code-contract.md) | Verified Muse configuration and hook contracts, plus remaining live-session checks. |
 | [memory-pipeline.md](memory-pipeline.md) | Capture, providers, storage, search, context, deduplication, redaction and file read. |

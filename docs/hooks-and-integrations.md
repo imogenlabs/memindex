@@ -11,7 +11,7 @@
 
 ## 1. Purpose and scope
 
-This document describes how MemIndex connects to coding agents. It covers the 10 hook events, the hook spool, the 21 supported agent integrations, the plugin skills and the plugin modes. It gives install procedures for each integration. It does not describe the worker HTTP routes, the settings list or the MCP tools in full. See [worker-api.md](worker-api.md), [settings.md](settings.md) and [mcp-tools.md](mcp-tools.md).
+This document describes how MemIndex connects to coding agents. It covers the 10 hook events, the hook spool, the supported agent integrations, the plugin skills and the plugin modes. It gives install procedures for each integration. It does not describe the worker HTTP routes, the settings list or the MCP tools in full. See [worker-api.md](worker-api.md), [settings.md](settings.md) and [mcp-tools.md](mcp-tools.md).
 
 ## 2. Terms used in this document
 
@@ -52,6 +52,7 @@ Install command form: `npx memindex install --ide <id>`. Valid ids: `claude-code
 | Muse Code | `muse` | Hooks (5 events; live session unverified) | Session-start context, MCP | `$XDG_CONFIG_HOME/muse/settings.json` or `~/.config/muse/settings.json` |
 | Antigravity | `antigravity` | Hooks (5 events) | Live step injection, MCP | `~/.gemini/config/hooks.json` |
 | OpenCode | `opencode` | Plugin (tool, prompt, summary) | System prompt injection, search tool, MCP | `plugins/memindex.js`, `opencode.json` |
+| [eve](public/eve-integration.mdx) | npm export `memindex/eve` | Completed turns through hosting | Recent and relevant memory before each turn, scoped tools | `agent/memory/memindex.ts` (developer-created) |
 | OpenClaw | `openclaw` | Plugin events | System context, slash commands | `~/.openclaw/extensions/memindex` |
 | OMP | `omp` | Hook script | Appended system message | `hooks/pre/memindex.ts` |
 | Hermes | `hermes` | Memory provider plugin | System prompt block, prefetch | `$HERMES_HOME/plugins/memindex` |

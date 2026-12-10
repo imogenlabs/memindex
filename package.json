@@ -33,7 +33,12 @@
     "memindex": "./dist/npx-cli/index.js"
   },
   "exports": {
-    "./modes/*": "./plugin/modes/*"
+    "./modes/*": "./plugin/modes/*",
+    "./eve": {
+      "types": "./dist/eve/index.d.ts",
+      "import": "./dist/eve/index.js",
+      "default": "./dist/eve/index.js"
+    }
   },
   "files": [
     "dist",
@@ -73,7 +78,7 @@
   },
   "scripts": {
     "dev": "npm run build-and-sync",
-    "build": "node scripts/sync-plugin-manifests.js && node scripts/build-hooks.js && node scripts/gen-plugin-lockfile.cjs",
+    "build": "node scripts/sync-plugin-manifests.js && node scripts/build-hooks.js && node scripts/gen-plugin-lockfile.cjs && npm run build:eve",
     "build:server": "node scripts/build-server-service.js",
     "build-and-sync": "npm run build && npm run sync-marketplace && node scripts/restart-marketplace-worker.cjs",
     "sync-marketplace": "node scripts/sync-marketplace.cjs",
@@ -115,13 +120,14 @@
     "check:postinstall-allowlist": "node scripts/check-postinstall-allowlist.js",
     "smoke:clean-room": "node scripts/smoke-clean-room.cjs",
     "prepublishOnly": "npm run build && node scripts/check-postinstall-allowlist.js",
-    "test:worker-auth": "vitest run --config vitest.config.ts --configLoader runner"
+    "test:worker-auth": "vitest run --config vitest.config.ts --configLoader runner",
+    "build:eve": "node scripts/build-eve.mjs"
   },
   "dependencies": {
     "@better-auth/api-key": "^1.7.11",
     "better-auth": "^1.6.16"
   },
-  "//dependencies-note": "Only deps that survive the bundler as a live `import`/`require` in a shipped artifact live here — better-auth (+ api-key) is the local REST API's auth surface, externalized from the worker bundle deliberately (see scripts/build-hooks.js). Everything else (express, react, react-dom, dompurify, @clack/prompts, ansi-to-html, posthog-node, shell-quote, zod, @modelcontextprotocol/sdk, @anthropic-ai/claude-agent-sdk) is esbuild-inlined into the worker and npx bundles (or, for zod's plugin runtime copy, resolved from plugin/package.json's own dependency), so it is a build-time devDependency and is not downloaded by consumers of the `memindex` package.",
+  "//dependencies-note": "Only deps that survive the bundler as a live `import`/`require` in a shipped artifact live here — better-auth (+ api-key) is the local REST API's auth surface, externalized from the worker bundle deliberately (see scripts/build-hooks.js). Everything else (express, react, react-dom, dompurify, @clack/prompts, ansi-to-html, posthog-node, shell-quote, zod, @modelcontextprotocol/sdk, @anthropic-ai/claude-agent-sdk) is esbuild-inlined into the worker and npx bundles (or, for zod's plugin runtime copy, resolved from plugin/package.json's own dependency), so it is a build-time devDependency and is not downloaded by consumers of the `memindex` package. The eve provider keeps eve and zod external as optional peers; only agents importing memindex/eve need to install them.",
   "overrides": {
     "tmp": "^0.2.7",
     "shell-quote": "$shell-quote",
@@ -228,5 +234,17 @@
     "esbuild": true,
     "@biomejs/biome": true,
     "better-sqlite3": true
+  },
+  "peerDependencies": {
+    "eve": ">=0.84.0 <2",
+    "zod": "^4.0.0"
+  },
+  "peerDependenciesMeta": {
+    "eve": {
+      "optional": true
+    },
+    "zod": {
+      "optional": true
+    }
   }
 }
