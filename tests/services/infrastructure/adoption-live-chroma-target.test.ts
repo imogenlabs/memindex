@@ -1,4 +1,4 @@
-import { expect, spyOn, test } from 'bun:test';
+import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -8,6 +8,19 @@ import { SessionStore } from '../../../src/services/sqlite/SessionStore.js';
 import { ChromaSyncState } from '../../../src/services/sync/ChromaSyncState.js';
 import { ChromaMcpManager } from '../../../src/services/sync/ChromaMcpManager.js';
 import { removeTree } from '../../../src/shared/safe-remove.js';
+
+const gitLocation = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR',
+  'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES'];
+let savedGit: Record<string, string | undefined>;
+beforeEach(() => {
+  savedGit = Object.fromEntries(gitLocation.map(name => [name, process.env[name]]));
+  for (const name of gitLocation) delete process.env[name];
+});
+afterEach(() => {
+  for (const [name, value] of Object.entries(savedGit)) {
+    if (value === undefined) delete process.env[name]; else process.env[name] = value;
+  }
+});
 
 test('adoption does not request a Chroma connection when search is disabled', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'adoption-disabled-target-'));
