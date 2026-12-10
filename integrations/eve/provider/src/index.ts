@@ -559,16 +559,18 @@ function idempotencyKey(operationId: string, suffix: "init" | "summarize"): stri
  * the whole envelope otherwise.
  */
 function cutWithMarker(text: string, max: number, measure: (candidate: string) => number) {
-  let keep = text.length;
-  let candidate = text;
-  for (;;) {
-    const over = measure(candidate) - max;
-    if (over <= 0) return { value: candidate, removed: text.length - keep };
-    keep = Math.max(0, keep - over);
-    // Never end the kept text on half of a surrogate pair.
-    if (keep > 0 && /[\uD800-\uDBFF]/.test(text[keep - 1]!)) keep -= 1;
-    candidate = `${text.slice(0, keep)}\n[truncated by memindex/eve: ${text.length - keep} chars over server max]`;
+  if (measure(text) <= max) return { value: text, removed: 0 };
+  const candidate = (keep: number) => `${text.slice(0, keep)}\n[truncated by memindex/eve: ${text.length - keep} chars over server max]`;
+  let low = 0;
+  let high = text.length;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (measure(candidate(middle)) <= max) low = middle;
+    else high = middle - 1;
   }
+  // Never end the kept text on half of a surrogate pair.
+  if (low > 0 && /[\uD800-\uDBFF]/.test(text[low - 1]!)) low -= 1;
+  return { value: candidate(low), removed: text.length - low };
 }
 
 function fitPrompt(text: string, context: MemoryTurnCompletedContext): string {

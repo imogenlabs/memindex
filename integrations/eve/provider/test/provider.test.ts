@@ -354,6 +354,23 @@ test("old conversations are evicted while recent session resolutions are reused 
   assert.equal(sessionRequests.length, before + 1, "old conversations must not live in the provider cache forever");
 });
 
+test("serialized field budgets retain the longest escaped prefix (4867594322)", async () => {
+  const provider = memindex({ apiKey: "k", baseUrl });
+  await quietly(() => capture(provider, completedContext("\u0001".repeat(5000), [{
+    id: "escaped", name: "bash", input: "\u0001".repeat(5000), output: { type: "text", value: "😀".repeat(5000) },
+  }])));
+  const prompt = sentEnvelopes()[0].payload.prompt as string;
+  const prefix = prompt.split("\n[truncated")[0]!;
+  assert.ok(prefix.length >= 900, "escaped prompt content that fits must be retained");
+  assert.ok(JSON.stringify(prompt).length <= 6000);
+  const longer = prefix + "\u0001\n[truncated by memindex/eve: " + (4999 - prefix.length) + " chars over server max]";
+  assert.ok(JSON.stringify(longer).length > 6000, "the next source character must exceed the budget");
+  const tool = sentEnvelopes().find(event => event.event === "observation")!.payload;
+  assert.ok((tool.tool_input as string).startsWith("\u0001".repeat(900)));
+  const keptEmoji = (tool.tool_response as string).split("\n[truncated")[0]!;
+  assert.ok(keptEmoji.endsWith("😀"));
+});
+
 test("recall searches only the scope's own project by default and wraps results as escaped data", async () => {
   const provider = memindex({ apiKey: "secret-key", baseUrl });
   const result = await provider.recall["turn.started"](turnContext("what tea do I like?"));
