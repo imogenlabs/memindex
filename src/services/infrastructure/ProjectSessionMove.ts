@@ -1,4 +1,5 @@
 import path from 'path';
+import { Database } from 'bun:sqlite';
 import { createHash } from 'node:crypto';
 import { closeSync, existsSync, fsyncSync, openSync, readFileSync, writeFileSync } from 'fs';
 import { parseArgs } from 'node:util';
@@ -164,10 +165,22 @@ export async function moveProjectSessions(opts: ProjectSessionMoveOptions): Prom
   const tail = new Promise<void>(resolve => { release = resolve; });
   moveTails.set(key, tail);
   await previous;
+  let processLock: Database | undefined;
   try {
-    if (opts.dryRun === false) opts.beforeApply?.();
+    if (opts.dryRun === false) {
+      // Keep a separate SQLite lock through the final search patch, including
+      // after HTTP shutdown. The OS releases it if this process exits.
+      processLock = new Database(path.join(path.dirname(key), '.project-session-move.db'), { create: true });
+      try {
+        processLock.exec('PRAGMA busy_timeout=0; BEGIN EXCLUSIVE');
+      } catch {
+        throw new Error('A project session move is still in progress. Wait for it to finish before retrying or reversing.');
+      }
+      opts.beforeApply?.();
+    }
     return await moveProjectSessionsUnlocked(opts);
   } finally {
+    processLock?.close();
     release();
     if (moveTails.get(key) === tail) moveTails.delete(key);
   }

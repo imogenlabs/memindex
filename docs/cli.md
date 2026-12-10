@@ -1220,8 +1220,11 @@ to reverse the move.
 
 An error can leave a partial move: earlier sessions may have committed before
 a later session failed. Their search entries are patched and their receipt is
-written before the failure is reported. If a worker response times out or the
-receipt cannot be written, copy the unchanged plan to a writable filesystem
+written before the failure is reported. If a worker response times out, wait
+for the original worker operation to finish before retrying or starting a reversal,
+even if that worker has stopped accepting requests. Another apply is refused
+until the earlier move has finished patching search. If the receipt cannot be written, or after a
+timed-out operation finishes, copy the unchanged plan to a writable filesystem
 and rerun with `--plan` pointing to that copy and `--apply`. For example,
 replace `/writable` below with a directory on a filesystem with space available:
 

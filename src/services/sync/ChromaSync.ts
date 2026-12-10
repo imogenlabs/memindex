@@ -1361,6 +1361,8 @@ export class ChromaSync {
         project
       });
 
+      // Keep older indexed prompts retryable even if collection setup throws.
+      ChromaSyncState.markPending(project, 'prompts', [promptId]);
       const written = await this.addDocuments([document]);
       if (written === 1) {
         ChromaSyncState.clearPending(project, 'prompts', [promptId]);
