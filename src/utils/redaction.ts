@@ -5,19 +5,32 @@ import { USER_SETTINGS_PATH } from '../shared/paths.js';
 import { stripUtf8Bom } from '../shared/atomic-json.js';
 
 import {
+  BUILTIN_REDACTION_PATTERNS as CORE_REDACTION_PATTERNS,
+  matchAfterEscapedWhitespace,
   redactSensitive as redactSensitiveCore,
   redactJsonStrings as redactJsonStringsCore,
   resetRedactionPatternCache,
-  type RedactionConfig, type RedactionResult,
+  type RedactionConfig, type RedactionPattern, type RedactionResult,
 } from './redaction-core.js';
-export { BUILTIN_REDACTION_PATTERNS, OVERSIZE_MARKER, REDACTION_MARKER_HINT, hasRedactionMarker } from './redaction-core.js';
+export { OVERSIZE_MARKER, REDACTION_MARKER_HINT, hasRedactionMarker } from './redaction-core.js';
 export type { RedactionPattern, RedactionConfig, RedactionResult } from './redaction-core.js';
 
+// The worker's own secret stays here, the one reviewed file that names its header.
+const WORKER_SECRET_PATTERN = matchAfterEscapedWhitespace(
+  { name: 'memindex_worker_secret', regex: /(?<=\bworker-secret=|\bX-Memindex-Secret\s*:\s*)[a-f0-9]{64}(?![a-f0-9])/gi },
+);
+const MEMINDEX_KEY_AT = CORE_REDACTION_PATTERNS.findIndex(pattern => pattern.name === 'memindex_key');
+export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
+  ...CORE_REDACTION_PATTERNS.slice(0, MEMINDEX_KEY_AT),
+  WORKER_SECRET_PATTERN,
+  ...CORE_REDACTION_PATTERNS.slice(MEMINDEX_KEY_AT),
+];
+
 export function redactSensitive(input: string, config: RedactionConfig): RedactionResult {
-  return redactSensitiveCore(input, config, logger);
+  return redactSensitiveCore(input, config, logger, BUILTIN_REDACTION_PATTERNS);
 }
 export function redactJsonStrings<T>(value: T, config: RedactionConfig = getRedactionConfig()): T {
-  return redactJsonStringsCore(value, config, logger);
+  return redactJsonStringsCore(value, config, logger, BUILTIN_REDACTION_PATTERNS);
 }
 
 interface RedactionSettings {
