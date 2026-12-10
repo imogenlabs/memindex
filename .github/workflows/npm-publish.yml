@@ -65,7 +65,7 @@ jobs:
       contents: write
     name: build · gate · install proof · publish
     if: (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (inputs.check_commit == '')
-    runs-on: [self-hosted, linux, x64, t320]
+    runs-on: ${{ github.event.repository.private == true && fromJSON('["self-hosted","linux","x64","t320"]') || 'ubuntu-latest' }}
     timeout-minutes: 45
     env:
       PUBLISH: ${{ startsWith(github.ref, 'refs/tags/v') && !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
@@ -84,7 +84,7 @@ jobs:
 
       - name: Install Bun (build, smoke test and worker runtime)
         run: |
-          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/bun" bun@$(sed -n 's/^BUN_VERSION=//p' .github/tool-versions.env)
+          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/bun" "bun@$(sed -n 's/^BUN_VERSION=//p' .github/tool-versions.env)"
           echo "$RUNNER_TEMP/bun/node_modules/.bin" >> "$GITHUB_PATH"
 
       - run: npm ci --ignore-scripts
@@ -130,11 +130,13 @@ jobs:
           version="$(node -p "require('./package.json').version")"
           sha512="sha512-$(node -e "process.stdout.write(require('crypto').createHash('sha512').update(require('fs').readFileSync(process.argv[1])).digest('base64'))" "$tarball")"
           (cd "$out" && sha256sum "$file" > SHA256SUMS)
-          echo "tarball=$tarball" >> "$GITHUB_OUTPUT"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "integrity=$sha512" >> "$GITHUB_OUTPUT"
-          case "$version" in *-*) echo "dist_tag=next" >> "$GITHUB_OUTPUT" ;; *) echo "dist_tag=latest" >> "$GITHUB_OUTPUT" ;; esac
-          echo "file=$file" >> "$GITHUB_OUTPUT"
+          {
+            echo "tarball=$tarball"
+            echo "version=$version"
+            echo "integrity=$sha512"
+            case "$version" in *-*) echo "dist_tag=next" ;; *) echo "dist_tag=latest" ;; esac
+            echo "file=$file"
+          } >> "$GITHUB_OUTPUT"
           {
             echo "### memindex ${version}"
             echo ""
@@ -204,7 +206,7 @@ jobs:
     name: registry serves what was checked
     needs: [release, publish]
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, linux, x64, t320]
+    runs-on: ${{ github.event.repository.private == true && fromJSON('["self-hosted","linux","x64","t320"]') || 'ubuntu-latest' }}
     timeout-minutes: 110
     permissions:
       contents: write
@@ -218,7 +220,7 @@ jobs:
 
       - name: Install Bun (worker runtime for the install proof)
         run: |
-          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/bun" bun@$(sed -n 's/^BUN_VERSION=//p' .github/tool-versions.env)
+          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/bun" "bun@$(sed -n 's/^BUN_VERSION=//p' .github/tool-versions.env)"
           echo "$RUNNER_TEMP/bun/node_modules/.bin" >> "$GITHUB_PATH"
 
       - name: The registry serves exactly what was checked
@@ -228,7 +230,7 @@ jobs:
           # npm can list a new version up to an hour after accepting it, and serve
           # its package file a few minutes after that. Wait for both, up to 90 minutes.
           published=''; file=''
-          for attempt in $(seq 1 360); do
+          for ((attempt = 1; attempt <= 360; attempt++)); do
             published="$(npm view "memindex@${version}" dist.integrity 2>/dev/null || true)"
             if [ "$published" = "$expected" ]; then
               tarball="$(npm view "memindex@${version}" dist.tarball 2>/dev/null || true)"
@@ -255,7 +257,7 @@ jobs:
     needs: [release, publish, verify]
     # Only after a verified publish, so GitHub never lists a release npm does not serve.
     if: (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (needs.release.outputs.publish == 'true')
-    runs-on: [self-hosted, linux, x64, t320]
+    runs-on: ${{ github.event.repository.private == true && fromJSON('["self-hosted","linux","x64","t320"]') || 'ubuntu-latest' }}
     timeout-minutes: 10
     permissions:
       contents: write
@@ -291,7 +293,7 @@ jobs:
     needs: [release, publish, verify]
     # Only after a verified publish: a failed publish keeps the tarball so "Re-run failed jobs" can retry it.
     if: (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (needs.release.outputs.publish == 'true')
-    runs-on: [self-hosted, linux, x64, t320]
+    runs-on: ${{ github.event.repository.private == true && fromJSON('["self-hosted","linux","x64","t320"]') || 'ubuntu-latest' }}
     permissions:
       contents: write
     steps:
