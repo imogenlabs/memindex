@@ -28,10 +28,14 @@ jobs:
           ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
           WORKFLOW_ID: ${{ github.event.workflow_run.workflow_id }}
           BRANCH: ${{ github.event.workflow_run.head_branch }}
+          HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
         run: |
           # Rerun only the newest run of this workflow for its branch: rerunning an older one
           # would cancel the newer commit's run in the same concurrency group.
-          newest=$(gh api "repos/$REPO/actions/workflows/$WORKFLOW_ID/runs?branch=$BRANCH&per_page=1" --jq '.workflow_runs[0].id')
+          # Same branch name from the same repository (two forks may both use patch-1); the
+          # branch is passed as an encoded field, never pasted into the URL.
+          newest=$(gh api --method GET "repos/$REPO/actions/workflows/$WORKFLOW_ID/runs" -f branch="$BRANCH" -f per_page=50 \
+            | jq -r --arg repo "$HEAD_REPO" '[.workflow_runs[] | select(.head_repository.full_name == $repo)] | max_by(.id) | .id')
           if [ "$newest" != "$RUN_ID" ]; then echo "A newer run ($newest) replaced run $RUN_ID; nothing to rerun."; exit 0; fi
           jobs=$(gh api "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100")
           unstarted=$(printf '%s' "$jobs" | jq -r '.jobs[] | select(.conclusion == "cancelled" and (.runner_name // "") == "") | .name')
