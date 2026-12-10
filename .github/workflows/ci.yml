@@ -513,6 +513,9 @@ jobs:
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
     steps:
       - name: Check every required job
         env:
@@ -523,3 +526,29 @@ jobs:
             exit 1
           fi
           echo "All required CI jobs succeeded or were skipped by design."
+
+      # A job GitHub never gave a machine is cancelled without starting, and the needs
+      # results above do not always say so. Ask GitHub for each job's real outcome: on a
+      # public repository every job must succeed; skips are by design only when private.
+      - name: Check every job really ran
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          REPO_PRIVATE: ${{ github.event.repository.private }}
+        run: |
+          # A passing run should not fail on one dropped API call; it still fails closed after three.
+          for attempt in 1 2 3; do
+            jobs=$(gh api "repos/$REPO/actions/runs/$RUN_ID/jobs?filter=latest&per_page=100") && break
+            [ "$attempt" = 3 ] && { echo "::error::Could not read this run's jobs from GitHub."; exit 1; }
+            sleep 10
+          done
+          bad=$(printf '%s' "$jobs" | jq -r '.jobs[] | select(.name != "CI result")
+            | select(.conclusion != "success" and (env.REPO_PRIVATE != "true" or .conclusion != "skipped"))
+            | "\(.name): \(.conclusion // .status)"')
+          if [ -n "$bad" ]; then
+            printf '%s\n' "$bad"
+            echo "::error::A CI job did not run to success (often: GitHub had no machine for it). Rerun the failed jobs."
+            exit 1
+          fi
+          echo "Every CI job ran and succeeded."
