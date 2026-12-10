@@ -99,3 +99,21 @@ test('a checkout inside HOME is writable when HOME is reached through a symlink 
     rmSync(link, { force: true });
   }
 });
+
+test('a rename onto an account config symlink is refused even when the link points outside the home', () => {
+  const run = runGuarded((home, scratch) => `
+    const outside = join(${JSON.stringify(scratch)}, '..', 'dotfiles-gitconfig');
+    fs.writeFileSync(outside, 'linked settings');
+    // The account's own link, made outside the guarded process.
+    const link = join(${JSON.stringify(home)}, '.gitconfig');
+    Bun.spawnSync(['ln', '-s', outside, link]);
+    const temp = join(${JSON.stringify(scratch)}, 'gitconfig.tmp');
+    fs.writeFileSync(temp, 'replaced');
+    assert.throws(() => fs.renameSync(temp, link), /test tried to write.*real home/);
+    assert.equal(fs.lstatSync(link).isSymbolicLink(), true);
+    assert.equal(fs.readFileSync(outside, 'utf8'), 'linked settings');
+  `);
+  try {
+    expect(run.stdout, run.stderr).toContain('GUARD-OK');
+  } finally { removeTree(run.root, tmpdir()); }
+});
