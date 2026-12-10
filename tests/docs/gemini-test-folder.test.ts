@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { readFileSync, mkdtempSync } from 'fs';
+import { readFileSync, mkdtempSync, realpathSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { removeTree } from '../../src/shared/safe-remove.js';
@@ -17,7 +17,9 @@ test.skipIf(process.platform === 'win32')('the Gemini verification example expor
     const rows = child.stdout.toString().trim().split('\n').filter(line => line.includes('|'));
     expect(rows.length).toBeGreaterThanOrEqual(4);
     const settings = rows.map(row => row.split('|').slice(1));
-    expect(settings.every(([data, port]) => data.startsWith(root + '/') && port === '38701')).toBe(true);
+    // bash reports $PWD by its real path (macOS temp folders live under /var -> /private/var).
+    const realRoot = realpathSync(root);
+    expect(settings.every(([data, port]) => data.startsWith(realRoot + '/') && port === '38701')).toBe(true);
     expect(rows.some(row => row.startsWith('gemini|'))).toBe(true);
     expect(rows.some(row => row.startsWith('memindex start|'))).toBe(true);
     expect(rows.some(row => row.startsWith('memindex status|'))).toBe(true);
