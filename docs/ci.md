@@ -34,18 +34,20 @@ Pull request concurrency is keyed on the PR number. A new run for the same PR ca
 | test suite (shard 1/4 to 4/4) | The unit and integration tests, split four ways. |
 | hosted server (Postgres) | Server typecheck, build, and tests against a disposable Postgres service. |
 | coverage floor gate | Coverage floors. See [coverage-gate.md](coverage-gate.md). |
-| tests on macOS (shard 1/2 to 2/2) | The suite split between two parallel Mac jobs, using the Linux shards' timeout and coverage flags. |
+| tests on macOS (shard 1/2 to 2/2) | In the separate `macOS tests` workflow (`macos.yml`): the suite split between two parallel Mac jobs, using the Linux shards' timeout and coverage flags. |
 | chroma round-trip · worker-recycle orphan gate | A Chroma round trip works. Recycling the worker leaves no orphan process. |
 | clean-room dependency closure smoke | The package works with only the dependencies that it declares. |
 | CI result | One final check that waits for all the jobs above and fails unless each really ran and succeeded. |
 
 The first job also refuses a pull request that changes a built file under `plugin/` or edits `CHANGELOG.md`. See section 5.
 
-Configure `CI result` as the single required CI check for `main`, rather than requiring individual matrix check names. Its job uses `if: always()` and explicitly needs `build`, `test`, `server`, `coverage`, `macos`, `chroma-recycle-gate`, and `clean-room-deps`. A matrix need waits for all its shards. Skips are accepted: the private-repository fork guard can skip all seven jobs, the private macOS opt-in can skip macOS, and coverage skips when its prerequisites do not succeed. A failed or cancelled prerequisite still fails `CI result` through its direct need, even when coverage is skipped. The final check always runs on `ubuntu-latest` and does not check out PR code.
+Configure `CI result` as the single required CI check for `main`, rather than requiring individual matrix check names. Its job uses `if: always()` and explicitly needs `build`, `test`, `server`, `coverage`, `chroma-recycle-gate`, and `clean-room-deps`. A matrix need waits for all its shards. Skips are accepted: the private-repository fork guard can skip all six jobs, and coverage skips when its prerequisites do not succeed. A failed or cancelled prerequisite still fails `CI result` through its direct need, even when coverage is skipped. The final check always runs on `ubuntu-latest` and does not check out PR code.
 
 `CI result` also reads the run's jobs from the GitHub API (it has `actions: read`, and retries the read three times). On a public repository every job must conclude `success`; a skip counts only while the repository is private. This catches a job GitHub cancelled without ever giving it a machine, which `needs` results do not always report.
 
-When that happens, `ci-rerun-unstarted.yml` reruns the run's failed jobs on its own, up to the run's third attempt. It runs after every failed `CI` run and acts only when a job was cancelled with no runner and no other job failed, timed out, or was cancelled after starting. A real test failure is never rerun.
+macOS tests run in their own workflow, `macos.yml` ("macOS tests"), because GitHub is sometimes short of macOS machines and cancels a job without starting it. CI and the npm release gate (`ci.yml` and `windows.yml`) therefore never wait on a macOS machine. Its last job, `macOS result`, is the second required check for `main`: it fails when a macOS job failed, timed out, or was cancelled after starting, and only warns when GitHub never gave a job a machine (skips count only while the repository is private).
+
+When that happens, `ci-rerun-unstarted.yml` reruns the run's failed jobs on its own, up to the run's third attempt, so the macOS tests still run. It runs after every failed `CI` or `macOS tests` run and acts only when a job was cancelled with no runner and no other job failed, timed out, or was cancelled after starting. A real test failure is never rerun.
 
 Both test matrices set `fail-fast: false`, so a failing shard does not cancel its siblings. Public CI uses two macOS jobs per run, within the five-job macOS concurrency limit; GitHub queues jobs across concurrent runs when runner limits are reached.
 

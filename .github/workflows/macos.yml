@@ -1,0 +1,127 @@
+name: macOS tests
+
+# The macOS half of the test suite, kept out of CI so that GitHub's shortage of macOS
+# machines cannot fail CI or hold a release. "macOS result" is a required check: it fails
+# when a macOS test ran and failed, and only warns when GitHub never gave a job a machine.
+on:
+  pull_request:
+  push:
+    branches: [main]
+    paths-ignore:
+      - README.md
+      - AGENTS.md
+      - CLAUDE.md
+      - CODE_OF_CONDUCT.md
+      - CONTRIBUTING.md
+      - SECURITY.md
+      - SUPPORT.md
+      - 'docs/**'
+  workflow_dispatch:
+
+concurrency:
+  group: macos-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  macos:
+    name: tests on macOS (shard ${{ matrix.shard }}/2)
+    if: (github.event.repository.private != true || github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (github.event.repository.private != true || vars.MEMINDEX_MACOS_RUNNER == 'true')
+    runs-on: ${{ github.event.repository.private == true && fromJSON('["self-hosted","macOS"]') || 'macos-latest' }}
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install Bun (worker runtime + test runner)
+        run: |
+          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/bun" "bun@$(sed -n 's/^BUN_VERSION=//p' .github/tool-versions.env)"
+          echo "$RUNNER_TEMP/bun/node_modules/.bin" >> "$GITHUB_PATH"
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Build
+        run: npm run build
+
+      - name: Install Chrome for the viewer browser tests
+        run: |
+          # Unpacking the Chrome app on macOS sometimes fails with EPERM inside the
+          # bundle. Keep it in a cache that outlives the job so it unpacks once, and
+          # retry from a clean folder when an unpack is refused.
+          CACHE="$HOME/.cache/memindex-ci/browsers"
+          VERSION=$(sed -n 's/^CHROME_VERSION=//p' .github/tool-versions.env)
+          for attempt in 1 2 3; do
+            if npx --yes @puppeteer/browsers@2 install "chrome@$VERSION" --path "$CACHE" --format '{{path}}' > "$RUNNER_TEMP/chrome.txt" \
+              && "$(tail -1 "$RUNNER_TEMP/chrome.txt")" --version; then
+              break
+            fi
+            [ "$attempt" = 3 ] && exit 1
+            echo "Chrome install attempt $attempt failed; clearing it and retrying"
+            case "$CACHE" in "$HOME"/.cache/memindex-ci/*) rm -rf "$CACHE/chrome" ;; esac
+            sleep 5
+          done
+          CHROME=$(tail -1 "$RUNNER_TEMP/chrome.txt")
+          mkdir -p "$RUNNER_TEMP/chrome-bin"
+          printf '#!/bin/sh\nexec "%s" "$@"\n' "$CHROME" > "$RUNNER_TEMP/chrome-bin/google-chrome"
+          chmod +x "$RUNNER_TEMP/chrome-bin/google-chrome"
+          echo "$RUNNER_TEMP/chrome-bin" >> "$GITHUB_PATH"
+          "$CHROME" --version
+          echo "--- headless smoke"
+          "$RUNNER_TEMP/chrome-bin/google-chrome" --headless --no-sandbox --disable-gpu --no-first-run --user-data-dir="$RUNNER_TEMP/smoke-profile" --dump-dom 'data:text/html,<p id=a>ok</p>' > "$RUNNER_TEMP/smoke.txt" 2>&1 &
+          SMOKE=$!
+          for _ in $(seq 1 40); do kill -0 $SMOKE 2>/dev/null || break; sleep 1; done
+          kill $SMOKE 2>/dev/null || true
+          head -c 2000 "$RUNNER_TEMP/smoke.txt"
+
+      - name: Test (shard ${{ matrix.shard }} of 2)
+        shell: bash
+        run: bun test tests --shard=${{ matrix.shard }}/2 --timeout 30000 --coverage --coverage-reporter=lcov --coverage-dir=.coverage-ci/macos-shard-${{ matrix.shard }} 2>&1 | tee "$RUNNER_TEMP/bun-test.log"
+
+  macos-result:
+    name: macOS result
+    needs: [macos]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Fail on a macOS test failure, warn when GitHub had no machine
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          REPO_PRIVATE: ${{ github.event.repository.private }}
+        run: |
+          for attempt in 1 2 3; do
+            jobs=$(gh api "repos/$REPO/actions/runs/$RUN_ID/jobs?filter=latest&per_page=100") && break
+            [ "$attempt" = 3 ] && { echo "::error::Could not read this run's jobs from GitHub."; exit 1; }
+            sleep 10
+          done
+          shards=$(printf '%s' "$jobs" | jq -c '[.jobs[] | select(.name != "macOS result")]')
+          unstarted=$(printf '%s' "$shards" | jq -r '.[] | select(.conclusion == "cancelled" and (.runner_name // "") == "") | .name')
+          bad=$(printf '%s' "$shards" | jq -r '.[] | select(.conclusion != "success"
+              and (.conclusion != "cancelled" or (.runner_name // "") != "")
+              and (env.REPO_PRIVATE != "true" or .conclusion != "skipped"))
+            | "\(.name): \(.conclusion // .status)"')
+          if [ -n "$bad" ]; then
+            printf '%s\n' "$bad"
+            echo "::error::A macOS test job failed."
+            exit 1
+          fi
+          if [ -n "$unstarted" ]; then
+            printf '%s\n' "$unstarted" | while read -r name; do
+              echo "::warning::$name never got a machine from GitHub; it is rerun automatically and does not block."
+            done
+          fi
+          echo "No macOS test failed."

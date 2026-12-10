@@ -1,11 +1,12 @@
 name: Rerun CI jobs that never got a machine
 
 # GitHub sometimes has no macOS machine for a job and cancels it without starting it
-# ("not acquired by Runner of type hosted"). CI result then fails the run. This reruns
-# such a run, at most up to its third attempt, and only when no job failed for real.
+# ("not acquired by Runner of type hosted"). That never blocks a merge or a release (see
+# macos.yml), but the tests should still run: this reruns such a run, at most up to its
+# third attempt, and only when no job failed for real.
 on:
   workflow_run:
-    workflows: [CI]
+    workflows: [CI, macOS tests]
     types: [completed]
 
 permissions:
@@ -27,7 +28,7 @@ jobs:
         run: |
           jobs=$(gh api "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100")
           unstarted=$(printf '%s' "$jobs" | jq -r '.jobs[] | select(.conclusion == "cancelled" and (.runner_name // "") == "") | .name')
-          real=$(printf '%s' "$jobs" | jq -r '.jobs[] | select(.name != "CI result")
+          real=$(printf '%s' "$jobs" | jq -r '.jobs[] | select(.name != "CI result" and .name != "macOS result")
             | select(.conclusion == "failure" or .conclusion == "timed_out"
               or (.conclusion == "cancelled" and (.runner_name // "") != "")) | .name')
           if [ -z "$unstarted" ]; then echo "No job was left without a machine; nothing to rerun."; exit 0; fi
