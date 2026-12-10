@@ -478,19 +478,11 @@ function redactSecrets(text: string): string {
 }
 
 // ---------- privacy tags ----------
-// <private>…</private> regions are never stored, and memindex's own context
-// and system tags are dropped so injected blocks do not echo back into memory.
-// The regions are removed from the whole text before any cut: a cut that drops
-// a closing tag would leave the private text unremovable by the server's own
-// filter, which removes a region only when its close is present.
-//
-// Copied from the Cowork hosted client, integrations/cowork/scripts/memindex-hook.mjs
-// (STRIP_TAGS_RE and stripPrivacyRegions, used by its clean()), for the same
-// reason as the redaction copy above. Change both copies together;
-// the provider tests verify stripping before truncation.
-const STRIP_TAGS_RE = /<(private|memindex[_-](?:context|recall)|system_instruction|system-instruction|persisted-output|system-reminder)\b[^>]*>[\s\S]*?<\/\1>/g;
+// Use the hooks' balanced scanner before truncating or serializing anything.
+// Hosted requests fail closed for an unfinished privacy region as well.
+const STRIP_TAGS_RE = /<(memindex[_-](?:context|recall))\b[^>]*>[\s\S]*?<\/\1>/gi;
 function stripPrivacyRegions(text: string): string {
-  return stripBalancedMemoryTags(text).text.replace(STRIP_TAGS_RE, '').replace(/&lt;private\b[\s\S]*?&lt;\/private&gt;/gi, '');
+  return stripBalancedMemoryTags(text, { escaped: true, failClosed: true }).text.replace(STRIP_TAGS_RE, '');
 }
 
 /**

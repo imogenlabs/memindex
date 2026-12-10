@@ -12,14 +12,16 @@ export type TagName = (typeof TAG_NAMES)[number];
 
 const MEMORY_TAG_NAMES = new Set<string>(TAG_NAMES);
 
-const OPEN_TAG_NAME_RE = /<([A-Za-z_][A-Za-z0-9_-]*)/y;
-const CLOSE_TAG_RE = /<\/([A-Za-z_][A-Za-z0-9_-]*)\s*>/y;
+const OPEN_TAG_NAME_RE = /<([A-Za-z_][A-Za-z0-9_-]*)/iy;
+const CLOSE_TAG_RE = /<\/([A-Za-z_][A-Za-z0-9_-]*)\s*>/iy;
 
-export function stripBalancedMemoryTags(input: string): {
+export function stripBalancedMemoryTags(input: string, options: { escaped?: boolean; failClosed?: boolean } = {}): {
   text: string;
   counts: Record<TagName, number>;
   total: number;
 } {
+  // Decode only privacy-tag delimiters; preserve ordinary escaped text outside them.
+  if (options.escaped) input = input.replace(/&lt;(\/?private\b.*?)&gt;/gi, (_, tag: string) => `<${tag}>`);
   const counts: Record<TagName, number> = Object.fromEntries(
     TAG_NAMES.map(name => [name, 0])
   ) as Record<TagName, number>;
@@ -45,7 +47,7 @@ export function stripBalancedMemoryTags(input: string): {
     CLOSE_TAG_RE.lastIndex = i;
     const close = CLOSE_TAG_RE.exec(input);
     if (close) {
-      const name = close[1] as TagName;
+      const name = close[1].toLowerCase() as TagName;
       const entry = opens.get(name);
       const open = entry && entry.head < entry.items.length ? entry.items[entry.head] : undefined;
       if (open && i >= open.attrEnd) {
@@ -60,8 +62,8 @@ export function stripBalancedMemoryTags(input: string): {
 
     OPEN_TAG_NAME_RE.lastIndex = i;
     const open = OPEN_TAG_NAME_RE.exec(input);
-    if (open && MEMORY_TAG_NAMES.has(open[1])) {
-      const name = open[1] as TagName;
+    if (open && MEMORY_TAG_NAMES.has(open[1].toLowerCase())) {
+      const name = open[1].toLowerCase() as TagName;
       const nameEnd = i + open[0].length;
       if (nameEnd > nextGt) {
         const delimiter = input.indexOf('>', nameEnd);
@@ -80,6 +82,14 @@ export function stripBalancedMemoryTags(input: string): {
     i += 1;
   }
 
+  if (options.failClosed) {
+    const privateOpens = opens.get('private');
+    for (const open of privateOpens?.items.slice(privateOpens.head) ?? []) {
+      removed.push([open.start, len]);
+      counts.private += 1;
+      total += 1;
+    }
+  }
   removed.sort((a, b) => a[0] - b[0]);
   let out = '';
   let cursor = 0;

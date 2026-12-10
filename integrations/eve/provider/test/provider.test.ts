@@ -239,6 +239,25 @@ test("nested literal private regions never leave recall or capture (4867533863)"
   assert.match(sent, /kept/);
 });
 
+test("escaped and mixed nested privacy blocks never leave any turn field (4867594313)", async () => {
+  const provider = memindex({ apiKey: "k", baseUrl });
+  for (const region of [
+    "&lt;private&gt;OUTER &lt;private&gt;INNER&lt;/private&gt; TAIL&lt;/private&gt;",
+    "<private>OUTER &lt;private&gt;INNER&lt;/private&gt; TAIL</private>",
+    "<PRIVATE>OUTER <private>INNER</private> TAIL</PRIVATE>",
+    "<private>OUTER <private>INNER</private> TAIL",
+  ]) {
+    const text = `public ${region} kept`;
+    await provider.recall["turn.started"](turnContext(text));
+    assert.doesNotMatch(JSON.stringify(calls), /OUTER|INNER|TAIL/);
+    const context = completedContext(text, [{ id: "privacy", name: "bash", input: { nested: [text] }, output: { type: "json", value: { text } } }]);
+    (context as any).messages.push({ role: "assistant", content: text });
+    await capture(provider, context);
+    assert.doesNotMatch(JSON.stringify(sentEnvelopes()), /OUTER|INNER|TAIL/);
+    assert.match(JSON.stringify(sentEnvelopes()), /public/);
+  }
+});
+
 test("refuses to start without an API key", () => {
   assert.throws(() => memindex({ apiKey: undefined }), /MEMINDEX_API_KEY/);
   assert.throws(() => memindex({ apiKey: "  " }), /MEMINDEX_API_KEY/);
