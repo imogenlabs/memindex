@@ -10,6 +10,7 @@
  * project routing path used by the other MemIndex integrations.
  */
 
+import { stripBalancedMemoryTags } from "../../../../src/utils/memory-tags.ts";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import type {
@@ -489,7 +490,7 @@ function redactSecrets(text: string): string {
 // the provider tests verify stripping before truncation.
 const STRIP_TAGS_RE = /<(private|memindex[_-](?:context|recall)|system_instruction|system-instruction|persisted-output|system-reminder)\b[^>]*>[\s\S]*?<\/\1>/g;
 function stripPrivacyRegions(text: string): string {
-  return text.replace(STRIP_TAGS_RE, '').replace(/&lt;private\b[\s\S]*?&lt;\/private&gt;/gi, '');
+  return stripBalancedMemoryTags(text).text.replace(STRIP_TAGS_RE, '').replace(/&lt;private\b[\s\S]*?&lt;\/private&gt;/gi, '');
 }
 
 /**

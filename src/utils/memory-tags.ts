@@ -1,0 +1,93 @@
+// Pure tag scanner shared by hooks and hosted integrations. No worker configuration.
+export const TAG_NAMES = [
+  'private',
+  'memindex-context',
+  'agent-mem-context',
+  'system_instruction',
+  'system-instruction',
+  'persisted-output',
+  'system-reminder',
+] as const;
+export type TagName = (typeof TAG_NAMES)[number];
+
+const MEMORY_TAG_NAMES = new Set<string>(TAG_NAMES);
+
+const OPEN_TAG_NAME_RE = /<([A-Za-z_][A-Za-z0-9_-]*)/y;
+const CLOSE_TAG_RE = /<\/([A-Za-z_][A-Za-z0-9_-]*)\s*>/y;
+
+export function stripBalancedMemoryTags(input: string): {
+  text: string;
+  counts: Record<TagName, number>;
+  total: number;
+} {
+  const counts: Record<TagName, number> = Object.fromEntries(
+    TAG_NAMES.map(name => [name, 0])
+  ) as Record<TagName, number>;
+
+  if (!input.includes('<')) {
+    return { text: input, counts, total: 0 };
+  }
+
+  const len = input.length;
+  let nextGt = -1;
+
+  const opens = new Map<TagName, { items: Array<{ start: number; attrEnd: number }>; head: number }>();
+  const removed: Array<[number, number]> = [];
+  let total = 0;
+  let i = 0;
+
+  while (i < len) {
+    if (input.charCodeAt(i) !== 0x3c ) {
+      i += 1;
+      continue;
+    }
+
+    CLOSE_TAG_RE.lastIndex = i;
+    const close = CLOSE_TAG_RE.exec(input);
+    if (close) {
+      const name = close[1] as TagName;
+      const entry = opens.get(name);
+      const open = entry && entry.head < entry.items.length ? entry.items[entry.head] : undefined;
+      if (open && i >= open.attrEnd) {
+        entry!.head += 1;
+        removed.push([open.start, i + close[0].length]);
+        counts[name] += 1;
+        total += 1;
+      }
+      i += close[0].length;
+      continue;
+    }
+
+    OPEN_TAG_NAME_RE.lastIndex = i;
+    const open = OPEN_TAG_NAME_RE.exec(input);
+    if (open && MEMORY_TAG_NAMES.has(open[1])) {
+      const name = open[1] as TagName;
+      const nameEnd = i + open[0].length;
+      if (nameEnd > nextGt) {
+        const delimiter = input.indexOf('>', nameEnd);
+        nextGt = delimiter === -1 ? len : delimiter;
+      }
+      const item = { start: i, attrEnd: nextGt };
+      const entry = opens.get(name);
+      if (entry) {
+        entry.items.push(item);
+      } else {
+        opens.set(name, { items: [item], head: 0 });
+      }
+      i = nameEnd;
+      continue;
+    }
+    i += 1;
+  }
+
+  removed.sort((a, b) => a[0] - b[0]);
+  let out = '';
+  let cursor = 0;
+  for (const [start, end] of removed) {
+    if (start > cursor) out += input.slice(cursor, start);
+    if (end > cursor) cursor = end;
+  }
+  out += input.slice(cursor);
+  return { text: out, counts, total };
+}
+

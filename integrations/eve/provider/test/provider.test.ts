@@ -225,6 +225,20 @@ function assertHostedRequest(request: IngestRequest) {
 
 const sentEnvelopes = () => ingests.flatMap((request) => request.body.batch);
 
+test("nested literal private regions never leave recall or capture (4867533863)", async () => {
+  const provider = memindex({ apiKey: "k", baseUrl });
+  const text = "public <private>outer <private>inner</private> confidential prose</private> kept";
+  await provider.recall["turn.started"](turnContext(text));
+  assert.equal(callNamed("context").arguments.query, "public kept");
+  await capture(provider, completedContext(text, [{
+    id: "private", name: "bash", input: { command: text }, output: { type: "text", value: text },
+  }]));
+  const sent = JSON.stringify(sentEnvelopes());
+  assert.doesNotMatch(sent, /outer|inner|confidential|private>/);
+  assert.match(sent, /public/);
+  assert.match(sent, /kept/);
+});
+
 test("refuses to start without an API key", () => {
   assert.throws(() => memindex({ apiKey: undefined }), /MEMINDEX_API_KEY/);
   assert.throws(() => memindex({ apiKey: "  " }), /MEMINDEX_API_KEY/);
