@@ -340,6 +340,20 @@ test("fixed project names must survive hosted routing unchanged (4867594289)", (
   assert.doesNotThrow(() => memindex({ apiKey: "k", project: "my agent", capture: false }));
 });
 
+test("old conversations are evicted while recent session resolutions are reused (4867533887)", async () => {
+  const provider = memindex({ apiKey: "k", baseUrl });
+  const rememberIn = async (sessionId: string) => {
+    const tools = await provider.tools!({ ...toolsContext as any, session: { id: sessionId } }) as unknown as CallableTools;
+    await tools.remember.execute({ text: "fixture note" }, callContext);
+  };
+  for (let id = 0; id < 129; id++) await rememberIn(`bounded-session-${id}`);
+  const before = sessionRequests.length;
+  await rememberIn("bounded-session-128");
+  assert.equal(sessionRequests.length, before, "recent conversations should reuse their resolution");
+  await rememberIn("bounded-session-0");
+  assert.equal(sessionRequests.length, before + 1, "old conversations must not live in the provider cache forever");
+});
+
 test("recall searches only the scope's own project by default and wraps results as escaped data", async () => {
   const provider = memindex({ apiKey: "secret-key", baseUrl });
   const result = await provider.recall["turn.started"](turnContext("what tea do I like?"));

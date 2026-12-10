@@ -54,6 +54,7 @@ const SAVE_TITLE_MAX_CHARACTERS = 120;
 // Refresh one bounded block of recent memory on every turn.
 const SESSION_CONTEXT_TIMELINE_LIMIT = 50;
 const RECALL_TIMEOUT_MS = 1500;
+const SESSION_CACHE_MAX = 128;
 
 // Retain the upstream provider's conservative capture bounds. MemIndex hosting
 // accepts 500 events per batch; smaller requests limit the size of a failed turn.
@@ -301,7 +302,11 @@ function scopedOptions(config: ResolvedOptions) {
     const name = projectForScope(scope, config.project);
     const key = JSON.stringify([name, sessionId]);
     const existing = sessions.get(key);
-    if (existing) return existing;
+    if (existing) {
+      sessions.delete(key);
+      sessions.set(key, existing);
+      return existing;
+    }
     const pending = (async () => {
       const { projects } = JSON.parse(await callMcp(config, "projects", {}, signal)) as {
         projects: Array<{ id: string; name: string }>;
@@ -323,8 +328,9 @@ function scopedOptions(config: ResolvedOptions) {
       return { ...config, project: session.projectId, serverSessionId: session.id };
     })();
     sessions.set(key, pending);
+    if (sessions.size > SESSION_CACHE_MAX) sessions.delete(sessions.keys().next().value!);
     // A later turn may try again; no failed request is retried by this invocation.
-    void pending.catch(() => sessions.delete(key));
+    void pending.catch(() => { if (sessions.get(key) === pending) sessions.delete(key); });
     return pending;
   };
 }
