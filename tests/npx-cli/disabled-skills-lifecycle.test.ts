@@ -21,6 +21,8 @@ if (process.env.MEMINDEX_SKILL_FIXTURE_CHILD !== import.meta.path) {
   const marketplace = join(fixture, 'marketplace');
   const cache = join(fixture, 'cache', '1.0.0');
   const data = join(fixture, 'data');
+  process.env.HOME = fixture;
+  process.env.USERPROFILE = fixture;
   process.env.MEMINDEX_DATA_DIR = data;
   // Repair registers the plugin with Claude Code; keep that write inside the fixture.
   process.env.CLAUDE_CONFIG_DIR = join(fixture, 'claude');
@@ -71,6 +73,12 @@ if (process.env.MEMINDEX_SKILL_FIXTURE_CHILD !== import.meta.path) {
   mock.module('../../src/npx-cli/utils/prune-cache.js', () => ({
     describePrunedVersion: (version: string) => version,
     prunePluginCacheSafely: async () => ({ removed: [], failed: [], retainedForLiveWorker: false }),
+  }));
+  const { migrateInstalledHookCommands: migrateHooks } = await import('../../src/npx-cli/install/migrate-hook-commands.js');
+  mock.module('../../src/npx-cli/install/migrate-hook-commands.js', () => ({
+    migrateInstalledHookCommands: (options: Parameters<typeof migrateHooks>[0]) => migrateHooks({
+      ...options, home: fixture, env: {}, cwd: fixture, enterpriseDir: join(fixture, 'enterprise'),
+    }),
   }));
   const { copyPluginToMarketplace, copyPluginToCache, runRepairCommand } = await import('../../src/npx-cli/commands/install.js');
   afterAll(() => rmSync(fixture, { recursive: true, force: true }));

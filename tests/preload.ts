@@ -2,19 +2,45 @@ import { afterAll, mock } from 'bun:test';
 import { createRequire } from 'module';
 import { homedir, tmpdir } from 'os';
 import { promisify } from 'util';
-import { basename, dirname, join, resolve, sep } from 'path';
+import { fileURLToPath } from 'node:url';
+import { basename, dirname, isAbsolute, join, parse as parsePath, resolve, sep } from 'path';
 
 const requireBuiltin = createRequire(import.meta.url);
 const fsBuiltin = requireBuiltin('node:fs');
 const { existsSync, mkdtempSync, realpathSync } = fsBuiltin;
-const realDataDir = join(realpathSyncOr(homedir()), '.memindex');
+const realHome = process.env.MEMINDEX_TEST_FORBIDDEN_HOME || homedir();
+const realDataDir = join(realpathSyncOr(realHome), '.memindex');
 function realpathSyncOr(path: string): string {
   try { return realpathSync(path); } catch { return path; }
 }
 const realDataDirExistedAtStart = existsSync(realDataDir);
 const runRoot = mkdtempSync(join(tmpdir(), 'memindex-test-run-'));
-if (!process.env.MEMINDEX_DATA_DIR) process.env.MEMINDEX_DATA_DIR = runRoot;
 process.env.MEMINDEX_TEST_FORBIDDEN_DATA_DIR = realDataDir;
+// Keep the original account home across test children; every process gets a
+// disposable default home before any product modules resolve integration paths.
+process.env.MEMINDEX_TEST_FORBIDDEN_HOME = realHome;
+if (resolve(homedir()) === resolve(realHome)) {
+  const testHome = join(runRoot, 'home');
+  fsBuiltin.mkdirSync(testHome, { recursive: true });
+  process.env.HOME = testHome;
+  process.env.USERPROFILE = testHome;
+}
+// Bun caches the native home at startup. Match Node's HOME-sensitive behavior.
+const osBuiltin = requireBuiltin('node:os');
+const nativeHomedir = osBuiltin.homedir;
+const isolatedHomedir = () => process.env.HOME || process.env.USERPROFILE || nativeHomedir();
+osBuiltin.homedir = isolatedHomedir;
+mock.module('node:os', () => ({ ...osBuiltin, homedir: isolatedHomedir }));
+// Explicit fixture overrides survive; account-owned overrides must not bypass HOME.
+for (const name of ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'COPILOT_HOME', 'GROK_HOME', 'KIMI_CODE_HOME', 'XDG_CONFIG_HOME',
+  'HERMES_HOME', 'OPENCLAW_HOME', 'OPENCLAW_STATE_DIR', 'OPENCLAW_CONFIG_PATH', 'OPENCODE_CONFIG_DIR',
+  'DSH_HOME', 'PI_CODING_AGENT_DIR', 'PI_CONFIG_DIR', 'XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_CACHE_HOME',
+  'APPDATA', 'LOCALAPPDATA', 'ZDOTDIR', 'GIT_CONFIG_GLOBAL', 'MEMINDEX_DATA_DIR', 'AGENT_MEM_DATA_DIR']) {
+  const value = process.env[name];
+  if (value && [resolve(value), canonicalTarget(resolve(value))].some(path =>
+    [resolve(realHome), realpathSyncOr(realHome)].some(home => path === home || path.startsWith(home + sep)))) delete process.env[name];
+}
+if (!process.env.MEMINDEX_DATA_DIR) process.env.MEMINDEX_DATA_DIR = runRoot;
 
 const hasPlainOptions = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -149,40 +175,12 @@ for (const name of ['spawn', 'spawnSync'] as const) {
   };
 }
 
-const realDataDirPrefix = realDataDir + sep;
-const writesRealDataDir = (target: unknown): boolean => {
-  let path: string;
-  if (typeof target === 'string') path = target;
-  else if (target instanceof URL) path = target.pathname;
-  else if (target instanceof Uint8Array) path = Buffer.from(target).toString();
-  else return false;
-  return path === realDataDir || path.startsWith(realDataDirPrefix);
-};
-const blockedWrites: string[] = [];
-const guardedWriters: Record<string, number[]> = {
-  mkdirSync: [0], writeFileSync: [0], appendFileSync: [0], copyFileSync: [1], renameSync: [1], cpSync: [1],
-};
-for (const [name, targetArgs] of Object.entries(guardedWriters)) {
-  const original = fsBuiltin[name];
-  fsBuiltin[name] = function (this: unknown, ...args: unknown[]) {
-    const hit = targetArgs.map(index => args[index]).find(writesRealDataDir);
-    if (hit !== undefined) {
-      const message = `A test wrote to the real data folder: ${name}(${String(hit)}). Point MEMINDEX_DATA_DIR at a temp dir.`;
-      const stack = new Error(message).stack ?? message;
-      blockedWrites.push(stack);
-      throw new Error(message);
-    }
-    return original.apply(this, args);
-  };
-  Object.defineProperties(fsBuiltin[name], Object.getOwnPropertyDescriptors(original));
-}
-
 const isInside = (path: string, root: string): boolean => path !== root && path.startsWith(root.endsWith(sep) ? root : root + sep);
 const neverDelete = [...new Set(
-  [homedir(), realDataDir, join(homedir(), '.agent-mem'), sep]
+  [realHome, realDataDir, join(realHome, '.agent-mem'), sep]
     .flatMap(path => [resolve(path), realpathSyncOr(path)]),
 )];
-const containerGuards = new Set([homedir(), sep].flatMap(path => [resolve(path), realpathSyncOr(path)]));
+const containerGuards = new Set([realHome, sep].flatMap(path => [resolve(path), realpathSyncOr(path)]));
 const holdsProtected = (path: string): boolean => neverDelete.some(guarded => path === guarded || isInside(guarded, path));
 const deleteRoots = [...new Set(
   [tmpdir(), process.env.TMPDIR, process.env.RUNNER_TEMP, '/tmp', '/private/tmp', '/private/var/folders']
@@ -193,7 +191,7 @@ const deleteRoots = [...new Set(
 const createdByRun = new Set<string>([resolve(runRoot), realpathSyncOr(runRoot)]);
 const pathOf = (target: unknown): string | undefined => {
   if (typeof target === 'string') return target;
-  if (target instanceof URL) return target.pathname;
+  if (target instanceof URL) return fileURLToPath(target);
   if (target instanceof Uint8Array) return Buffer.from(target).toString();
   return undefined;
 };
@@ -268,17 +266,122 @@ function trackCreates(host: Record<string, unknown>, targets: Record<string, num
     host[name] = wrapped;
   }
 }
+// Resolve the nearest existing ancestor as well as the spelling of the target,
+// so a symlink followed by not-yet-created directories cannot hide a home write.
+function canonicalTarget(path: string): string {
+  const root = parsePath(path).root;
+  let current = root;
+  for (const part of path.slice(root.length).split(sep)) {
+    if (!part || part === '.') continue;
+    if (part === '..') { current = dirname(current); continue; }
+    current = realpathSyncOr(join(current, part));
+  }
+  return current;
+}
+const protectedHomes = [...new Set([resolve(realHome), realpathSyncOr(realHome)])];
+const blockedWrites: string[] = [];
+const descriptorPaths = new Map<number, unknown>();
+function refuseHomeWrite(name: string, target: unknown): void {
+  const raw = pathOf(typeof target === 'number' ? descriptorPaths.get(target) : target);
+  if (raw === undefined) return;
+  const path = resolve(raw);
+  const physical = canonicalTarget(isAbsolute(raw) ? raw : process.cwd() + sep + raw);
+  if (![path, physical].some(candidate => protectedHomes.some(home => candidate === home || isInside(candidate, home)))) return;
+  const message = `A test tried to write to the real home: ${name}(${raw}). Use a temporary HOME.`;
+  blockedWrites.push(new Error(message).stack ?? message);
+  throw new Error(message);
+}
+function rememberOpen(result: any, target: unknown): any {
+  const raw = pathOf(target);
+  if (raw !== undefined) target = canonicalTarget(isAbsolute(raw) ? raw : process.cwd() + sep + raw);
+  const fd = typeof result === 'number' ? result : result.fd;
+  descriptorPaths.set(fd, target);
+  if (typeof result !== 'number') {
+    for (const name of ['write', 'writev', 'writeFile', 'appendFile', 'truncate', 'chmod', 'chown', 'utimes']) {
+      const original = result[name];
+      if (typeof original !== 'function') continue;
+      result[name] = function (...args: unknown[]) {
+        try { refuseHomeWrite(`FileHandle.${name}`, target); } catch (error) { return Promise.reject(error); }
+        return original.apply(this, args);
+      };
+    }
+    const close = result.close;
+    result.close = async function () {
+      await close.call(this);
+      descriptorPaths.delete(fd);
+    };
+  }
+  return result;
+}
+function guardWrites(host: Record<string, any>, returnsPromises: boolean): void {
+  const targets: Record<string, number> = { mkdir: 0, mkdtemp: 0, writeFile: 0, appendFile: 0, copyFile: 1, cp: 1, rename: 1, symlink: 1, link: 1, truncate: 0, chmod: 0, chown: 0, utimes: 0, lchmod: 0, lchown: 0, lutimes: 0, fchmod: 0, fchown: 0, futimes: 0, ftruncate: 0, write: 0, writev: 0, createWriteStream: 0, open: 0 };
+  for (const [base, index] of Object.entries(targets)) for (const name of [base, base + 'Sync']) {
+    const original = host[name];
+    if (typeof original !== 'function') continue;
+    host[name] = function (this: unknown, ...args: unknown[]) {
+      // A read-only open is allowed. Numeric flags may also request creation or truncation.
+      const flags = args[1];
+      const readOnly = base === 'open' && (flags === undefined || flags === 'r' || flags === 'rs' || (typeof flags === 'number' && (flags & (fsBuiltin.constants.O_WRONLY | fsBuiltin.constants.O_RDWR | fsBuiltin.constants.O_CREAT | fsBuiltin.constants.O_TRUNC | fsBuiltin.constants.O_APPEND)) === 0));
+      try {
+        if (base === 'link') refuseHomeWrite(name, args[0]);
+        if (!readOnly) refuseHomeWrite(name, args[index]);
+      } catch (error) {
+        if (returnsPromises) return Promise.reject(error);
+        throw error;
+      }
+      if (base === 'open') {
+        const raw = pathOf(args[0]);
+        const openedTarget = raw === undefined ? args[0] : canonicalTarget(isAbsolute(raw) ? raw : process.cwd() + sep + raw);
+        if (returnsPromises) return original.apply(this, args).then((result: unknown) => rememberOpen(result, openedTarget));
+        const callback = args.at(-1);
+        if (typeof callback === 'function') args[args.length - 1] = (error: unknown, fd: number) => {
+          if (!error) rememberOpen(fd, openedTarget);
+          callback(error, fd);
+        };
+        const result = original.apply(this, args);
+        return name.endsWith('Sync') ? rememberOpen(result, openedTarget) : result;
+      }
+      return original.apply(this, args);
+    };
+    Object.defineProperties(host[name], Object.getOwnPropertyDescriptors(original));
+  }
+}
+for (const name of ['close', 'closeSync']) {
+  const original = fsBuiltin[name];
+  fsBuiltin[name] = function (fd: number, callback?: (error: unknown) => void) {
+    if (name === 'closeSync') { const result = original(fd); descriptorPaths.delete(fd); return result; }
+    return original(fd, (error: unknown) => { if (!error) descriptorPaths.delete(fd); callback?.(error); });
+  };
+}
 const fsPromises = requireBuiltin('node:fs/promises');
 const deleteNames = ['rmSync', 'rmdirSync', 'unlinkSync', 'renameSync', 'rm', 'rmdir', 'unlink', 'rename'];
 const createTargets = { mkdtempSync: 0, mkdirSync: 0, writeFileSync: 0, appendFileSync: 0, copyFileSync: 1, cpSync: 1, renameSync: 1, symlinkSync: 1, mkdtemp: 0, mkdir: 0, writeFile: 0, appendFile: 0, copyFile: 1, cp: 1, rename: 1, symlink: 1 };
 for (const host of new Set([fsBuiltin, fsBuiltin.promises, fsPromises])) {
   trackCreates(host, createTargets);
   guardDeletes(host, deleteNames, host !== fsBuiltin);
+  guardWrites(host, host !== fsBuiltin);
 }
 
+const originalBunWrite = Bun.write;
+(Bun as any).write = function (target: unknown, ...args: unknown[]) {
+  try { refuseHomeWrite('Bun.write', typeof target === 'object' && target !== null && 'name' in target ? target.name : target); }
+  catch (error) { return Promise.reject(error); }
+  return (originalBunWrite as any)(target, ...args);
+};
 try {
   const probeFile = Bun.file(join(runRoot, '.bun-file-probe'));
   const fileProto = Object.getPrototypeOf(probeFile) as Record<string, unknown>;
+  for (const name of ['write', 'writer']) {
+    const original = fileProto[name] as (...args: unknown[]) => unknown;
+    if (typeof original !== 'function') continue;
+    fileProto[name] = function (this: { name?: string }, ...args: unknown[]) {
+      try { refuseHomeWrite(`Bun.file().${name}`, this.name); } catch (error) {
+        if (name === 'write') return Promise.reject(error);
+        throw error;
+      }
+      return original.apply(this, args);
+    };
+  }
   for (const name of ['delete', 'unlink']) {
     const original = fileProto[name];
     if (typeof original !== 'function') continue;
@@ -306,7 +409,7 @@ function failTheRunIfRealDataDirTouched(): void {
     throw new Error(`${blockedDeletes.length} delete(s) of a real path were blocked. First:\n${blockedDeletes[0]}`);
   }
   if (blockedWrites.length > 0) {
-    throw new Error(`${blockedWrites.length} write(s) into the real data folder ${realDataDir} were blocked. First:\n${blockedWrites[0]}`);
+    throw new Error(`${blockedWrites.length} write(s) into the real home ${realHome} were blocked. First:\n${blockedWrites[0]}`);
   }
   if (!realDataDirExistedAtStart && existsSync(realDataDir)) {
     throw new Error(

@@ -1,9 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { homedir, tmpdir, userInfo } from 'os';
+import * as os from 'os';
 import { join } from 'path';
 import { SettingsDefaultsManager } from '../../src/shared/SettingsDefaultsManager.js';
 import { clearPortCache, getWorkerPort } from '../../src/shared/worker-utils.js';
+import { removeTree } from '../../src/shared/safe-remove.js';
 import {
   ISOLATED_IDLE_EXIT_SEC,
   defaultWorkerPort,
@@ -15,12 +17,24 @@ import {
 } from '../../src/shared/worker-isolation.js';
 
 let root: string;
+let fixtureHome: string;
+let previousHome: string | undefined;
+let userInfoSpy: ReturnType<typeof spyOn>;
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'worker-isolation-'));
+  // Persistent-home cases need a path outside tmpdir, without using the account.
+  fixtureHome = mkdtempSync(join(process.cwd(), '.worker-home-'));
+  previousHome = process.env.HOME;
+  process.env.HOME = fixtureHome;
+  userInfoSpy = spyOn(os, 'userInfo').mockReturnValue({ ...userInfo(), homedir: fixtureHome });
 });
 
 afterEach(() => {
+  userInfoSpy.mockRestore();
+  if (previousHome === undefined) delete process.env.HOME;
+  else process.env.HOME = previousHome;
+  removeTree(fixtureHome, process.cwd());
   rmSync(root, { recursive: true, force: true });
 });
 
