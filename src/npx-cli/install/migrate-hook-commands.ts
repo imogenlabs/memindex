@@ -108,6 +108,7 @@ export function migrateInstalledHookCommands(options: MigrationOptions): string[
     if (value.memindexManaged === 'memindex-grok-build') entries(value.hooks, 'grok');
   });
   update(join(home, '.gemini', 'config', 'hooks.json'), value => entries(value.memindex, 'antigravity-cli', true));
+  update(join(env.GEMINI_CLI_HOME?.trim() ? resolve(env.GEMINI_CLI_HOME.trim()) : home, '.gemini', 'settings.json'), value => entries(value.hooks, 'gemini'));
 
   const kimi = join(env.KIMI_CODE_HOME || join(home, '.kimi-code'), 'config.toml');
   if (existsSync(kimi)) {
