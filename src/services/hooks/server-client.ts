@@ -403,6 +403,7 @@ export class ServerClient {
     };
     let response: Response;
     const timeoutMs = options.timeoutMs ?? this.timeoutMs;
+    const deadline = Date.now() + timeoutMs;
     try {
       response = await fetchWithTimeout(url, init, timeoutMs);
     } catch (error: unknown) {
@@ -415,7 +416,9 @@ export class ServerClient {
       // client from now on and retry once, so branch names never break hosting.
       if (hasBranch && !this.branchRejected && (response.status === 400 || response.status === 422) && refusesBranchField(text)) {
         this.branchRejected = true;
-        return this.request<T>(method, path, body, options);
+        const remainingMs = deadline - Date.now();
+        if (remainingMs <= 0) throw new ServerClientError('timeout', `Server ${method} ${path} timed out before retry`);
+        return this.request<T>(method, path, body, { ...options, timeoutMs: remainingMs });
       }
       throw new ServerClientError(
         'http_error',
