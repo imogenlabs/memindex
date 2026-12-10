@@ -210,6 +210,12 @@ export function buildIsolatedEnv(includeCredentials: boolean = true): Record<str
   return isolatedEnv;
 }
 
+const STORED_LOGIN_REFRESH_MARGIN_MS = 15 * 60_000;
+
+function isNearExpiry(expiresAt: number | undefined): boolean {
+  return expiresAt !== undefined && expiresAt - STORED_LOGIN_REFRESH_MARGIN_MS <= Date.now();
+}
+
 export async function buildIsolatedEnvWithFreshOAuth(
   includeCredentials: boolean = true,
   { onUnusableLogin }: { onUnusableLogin?: (reason: string) => void } = {},
@@ -229,6 +235,13 @@ export async function buildIsolatedEnvWithFreshOAuth(
     return isolatedEnv;
   }
 
+  const settings = SettingsDefaultsManager.loadFromFile(paths.settings());
+  const credentialProfile = resolveClaudeCredentialProfile(settings.MEMINDEX_CLAUDE_CONFIG_DIR);
+  const childConfigDir = isolatedEnv.CLAUDE_CONFIG_DIR ?? DEFAULT_CLAUDE_CONFIG_DIR;
+  // An explicit CLAUDE_CONFIG_DIR selects a different Keychain profile even at the default path.
+  const childUsesCredentialStore = credentialProfile.configDir.normalize('NFC') === childConfigDir.normalize('NFC')
+    && credentialProfile.explicitConfigDir === Boolean(isolatedEnv.CLAUDE_CONFIG_DIR);
+
   let result: OAuthTokenResult;
   try {
     result = await readClaudeOAuthToken();
@@ -245,6 +258,14 @@ export async function buildIsolatedEnvWithFreshOAuth(
 
   switch (result.kind) {
     case 'present':
+      if (result.source !== 'env-fallback' && isNearExpiry(result.expiresAt) && childUsesCredentialStore) {
+        logger.info('OAUTH', 'Stored Claude Code login is about to be refreshed; leaving it to the CLI', {
+          source: result.source,
+          expiresAt: result.expiresAt,
+        });
+        clearStaleMarker();
+        break;
+      }
       isolatedEnv.CLAUDE_CODE_OAUTH_TOKEN = result.token;
       logger.info('OAUTH', 'Injected fresh CLAUDE_CODE_OAUTH_TOKEN at spawn-time', {
         source: result.source,
