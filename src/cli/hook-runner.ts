@@ -12,6 +12,7 @@ async function main(): Promise<void> {
     process.exitCode = 1;
     return;
   }
+  if (platform === 'gemini') process.env.MEMINDEX_GEMINI_HOOK = '1';
   if (isPluginDisabledInClaudeSettings()) return;
   restoreHookOriginalCwd();
   await hookCommand(platform, event);

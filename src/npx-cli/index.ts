@@ -60,6 +60,7 @@ ${styleText('bold', 'Runtime Commands')} (requires Bun, delegates to installed p
   ${styleText('cyan', 'npx memindex snapshot [list|restore <file-or-latest>]')}   Save, list or restore local memory snapshots
   ${styleText('cyan', 'npx memindex project merge <from> <into> [--dry-run]')}    Fold one project's memory into another (non-destructive, syncs)
   ${styleText('cyan', 'npx memindex projects plan-move --from <project> --to <project> --rules <file> [--json]')}   Preview sessions to move (always read-only)
+  ${styleText('cyan', 'npx memindex projects move --plan <plan.json> [--apply]')}   Move chosen sessions from a plan to another project (dry run without --apply)
   ${styleText('cyan', 'npx memindex import --from <file> [--dry-run]')}   Bring in a MemIndex export file or a SQLite memory database (skips what is already here)
   ${styleText('cyan', 'npx memindex import chats --from <codex|gemini|claude-code> [--dir <folder>] [--since <time>] [--dry-run]')}   Bring past chats from another coding agent in as memory (skips chats already imported)
   ${styleText('cyan', 'npx memindex import reviews --repo <owner/name> [--limit <n>] [--since <date>] [--dry-run]')}   Bring settled GitHub review threads in as decision notes, shown when an agent opens that file
@@ -70,6 +71,7 @@ ${styleText('bold', 'Runtime Commands')} (requires Bun, delegates to installed p
   ${styleText('cyan', 'npx memindex memory ingest [--source <dir> | --all] [--dry-run] [--require-cwd]')}   Import Claude Code auto-memory notes as observations
   ${styleText('cyan', 'npx memindex transcript import [--since <time>] [--until <time>] [--project-dir <folder>] [--dry-run]')}   Replay Claude Code transcripts into memory (skips what is already stored)
   ${styleText('cyan', 'npx memindex antigravity-cli install|status|uninstall')}   Manage Antigravity CLI hooks + MCP config
+  ${styleText('cyan', 'npx memindex gemini install|status|uninstall')}   Manage Gemini CLI capture hooks
   ${styleText('cyan', 'npx memindex kimi install|status|uninstall')}   Manage Kimi Code CLI hooks + MCP config
   ${styleText('cyan', 'npx memindex grok install|status|uninstall')}   Manage Grok Build hooks + MCP config
   ${styleText('cyan', 'npx memindex devin install|status|uninstall')}   Manage Devin hooks + MCP config
@@ -289,6 +291,12 @@ async function main(): Promise<void> {
       break;
     }
 
+    case 'gemini': {
+      const { handleGeminiCommand } = await import('../services/integrations/GeminiHooksInstaller.js');
+      process.exitCode = await handleGeminiCommand(args[1]?.toLowerCase());
+      break;
+    }
+
     case 'kimi': {
       const { handleKimiCommand } = await import('../services/integrations/KimiHooksInstaller.js');
       const exitCode = await handleKimiCommand(args[1]?.toLowerCase(), args.slice(2));
@@ -377,10 +385,17 @@ async function main(): Promise<void> {
     }
 
     case 'projects': {
-      if (args[1] !== 'plan-move') throw new Error('Usage: memindex projects plan-move --from <project> --to <project> --rules <file>');
-      const { runProjectPlanMoveCommand } = await import('./commands/runtime.js');
-      runProjectPlanMoveCommand(args.slice(2));
-      break;
+      if (args[1] === 'plan-move') {
+        const { runProjectPlanMoveCommand } = await import('./commands/runtime.js');
+        runProjectPlanMoveCommand(args.slice(2));
+        break;
+      }
+      if (args[1] === 'move') {
+        const { runProjectMoveCommand } = await import('./commands/runtime.js');
+        runProjectMoveCommand(args.slice(2));
+        break;
+      }
+      throw new Error('Usage: memindex projects plan-move --from <project> --to <project> --rules <file> | memindex projects move --plan <plan.json> [--apply]');
     }
 
     case 'project': {

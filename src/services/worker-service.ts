@@ -93,6 +93,11 @@ import { UNBINDABLE_PORT_REMEDIATION } from '../shared/connection-errors.js';
 import { performGracefulShutdown } from './infrastructure/GracefulShutdown.js';
 import { adoptMergedWorktrees, adoptMergedWorktreesForAllKnownRepos, formatAdoptionErrors } from './infrastructure/WorktreeAdoption.js';
 import { runProjectMergeCommand } from './infrastructure/ProjectMerge.js';
+import {
+  formatProjectSessionMoveResult,
+  parseProjectMoveApplyArgs,
+  runProjectMoveSessionsCommand,
+} from './infrastructure/ProjectSessionMove.js';
 
 import { Server } from './server/Server.js';
 import { InitPhaseTracker } from './server/init-phase.js';
@@ -1858,11 +1863,24 @@ async function main() {
       process.exit(0);
     }
 
+    case 'projects':
     case 'project': {
+      const subcommand = process.argv[3];
+      if (subcommand === 'move') {
+        try {
+          const { planPath, apply } = parseProjectMoveApplyArgs(process.argv.slice(4));
+          const moved = await runProjectMoveSessionsCommand({ planPath, apply });
+          console.log(formatProjectSessionMoveResult(moved));
+          process.exit(0);
+        } catch (error) {
+          console.error(error instanceof Error ? error.message : String(error));
+          process.exit(1);
+        }
+      }
       rejectUnknownCliFlags(commandArgs, 'Usage: project merge <from> <into> [--dry-run]', ['--dry-run']);
       const [projectSubcommand, from, into] = process.argv.slice(3).filter(arg => !arg.startsWith('--'));
       if (projectSubcommand !== 'merge' || !from || !into) {
-        console.error('Usage: project merge <from> <into> [--dry-run]');
+        console.error('Usage: project merge <from> <into> [--dry-run] | projects move --plan <plan.json> [--apply]');
         process.exit(1);
       }
       const merge = await runProjectMergeCommand({ from, into, dryRun: process.argv.includes('--dry-run') });
