@@ -19,13 +19,13 @@ function requireSuccessfulRun(sha, repo, workflow, runs) {
   return latest;
 }
 
-async function checkRelease({ sha, repo, token, apiUrl = 'https://api.github.com', request = fetch }) {
+async function checkRelease({ sha, repo, token, apiUrl = 'https://api.github.com', request = fetch, workflowFiles = workflows }) {
   if (!/^[a-f0-9]{40}$/.test(sha ?? '')) throw new Error('Release commit must be a full 40-character commit SHA.');
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo ?? '')) throw new Error('A repository in owner/name form is required.');
   if (!token) throw new Error('A GitHub token with Actions read permission is required.');
 
   const successful = [];
-  for (const workflow of workflows) {
+  for (const workflow of workflowFiles) {
     const runs = [];
     let total = 0;
     let page = 1;
