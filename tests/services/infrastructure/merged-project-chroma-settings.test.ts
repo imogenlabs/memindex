@@ -46,6 +46,10 @@ import { SessionStore } from '../../../src/services/sqlite/SessionStore.js';
 
 const sourceProject = 'parent-repo/feature-worktree';
 const targetProject = 'parent-repo';
+// Each case creates a real Git worktree and SQLite store; the re-enable case
+// also runs adoption/merge twice. Allow that setup on a busy runner while
+// keeping a bounded guard for an operation that never completes.
+const SETTINGS_CASE_TIMEOUT_MS = 10_000;
 let tempRoot: string | undefined;
 let savedChromaEnabled: string | undefined;
 
@@ -209,7 +213,7 @@ for (const operation of operations) {
       const retry = await operation.run(data);
       expect(mergedCounts(retry)).toEqual([0, 0]);
       expectChromaPatch(retry);
-    });
+    }, SETTINGS_CASE_TIMEOUT_MS);
 
     it('lets the disabling environment variable override enabled file settings', async () => {
       const data = fixture('true');
@@ -222,7 +226,7 @@ for (const operation of operations) {
       expect(chromaCalls).toEqual([]);
       expect(result.chromaUpdates).toBe(0);
       expect(result.chromaFailed).toBe(0);
-    });
+    }, SETTINGS_CASE_TIMEOUT_MS);
 
     it('lets the enabling environment variable override disabled file settings', async () => {
       const data = fixture('false');
@@ -232,6 +236,6 @@ for (const operation of operations) {
       expect(mergedCounts(result)).toEqual([1, 1]);
       expectSqliteMerge(data.dbPath);
       expectChromaPatch(result);
-    });
+    }, SETTINGS_CASE_TIMEOUT_MS);
   });
 }
