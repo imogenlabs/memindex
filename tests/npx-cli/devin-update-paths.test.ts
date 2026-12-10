@@ -16,13 +16,14 @@ test('update migrates every marked Devin hook including worker startup without c
     mkdirSync(dirname(target), { recursive: true }); writeFileSync(target, ''); writeFileSync(worker, '');
     const old = join(home, '.claude/plugins/cache/memindex/memindex/old/scripts');
     expect(existsSync(old)).toBe(false);
-    const file = join(home, '.config/devin/config.json');
+    const appData = join(root, 'appdata');
+    const file = process.platform === 'win32' ? join(appData, 'devin/config.json') : join(home, '.config/devin/config.json');
     mkdirSync(dirname(file), { recursive: true });
     const hooks = buildDevinHooks('bun', join(old, 'worker-service.cjs'), join(old, 'hook-runner.cjs'));
     const foreign = { type: 'command', command: `"bun" "${join(old, 'worker-service.cjs')}" start` };
     hooks.SessionStart.push({ hooks: [foreign] });
     writeFileSync(file, JSON.stringify({ agent: { model: 'test' }, hooks }));
-    const options = { home, hookScriptPath: target, env: {}, enterpriseDir: null, cwd: root };
+    const options = { home, hookScriptPath: target, env: { APPDATA: appData }, enterpriseDir: null, cwd: root };
     expect(migrateInstalledHookCommands(options)).toContain(file);
     const after = JSON.parse(readFileSync(file, 'utf8'));
     expect(after.agent).toEqual({ model: 'test' });

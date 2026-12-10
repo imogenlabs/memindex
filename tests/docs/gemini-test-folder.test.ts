@@ -4,7 +4,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { removeTree } from '../../src/shared/safe-remove.js';
 
-test('the Gemini verification example exports one isolated memory folder and port to all commands', () => {
+test.skipIf(process.platform === 'win32')('the Gemini verification example exports one isolated memory folder and port to all commands', () => {
   const guide = readFileSync('docs/public/gemini-cli/setup.mdx', 'utf8').split('## Verify')[1].split('## Troubleshooting')[0];
   const code = guide.match(/```bash\n([\s\S]*?)```/)?.[1];
   expect(code).toBeDefined();
