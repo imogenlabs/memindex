@@ -76,7 +76,7 @@ export class PostgresProjectsRepository {
        LEFT JOIN observations o ON o.project_id = p.id AND o.team_id = p.team_id
        WHERE p.team_id = $1 AND ($2::text IS NULL OR p.id = $2)
        GROUP BY p.id, p.name
-       ORDER BY p.name, p.id`,
+       ORDER BY p.name, p.created_at, p.id`,
       [teamId, projectId],
     );
     return result.rows.map(row => ({

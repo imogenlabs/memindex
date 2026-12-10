@@ -107,6 +107,23 @@ jobs:
           node integrations/cowork/test/run-tests.mjs
           node --test integrations/cowork/test/local-injector.test.mjs
 
+      - name: Use eve's Node runtime
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Test (eve hosted memory provider)
+        run: |
+          npm ci --prefix integrations/eve/provider
+          npm run typecheck --prefix integrations/eve/provider
+          npm run check:types --prefix integrations/eve/provider
+          bun test integrations/eve/provider
+
+      - name: Restore the worker's Node runtime
+        uses: actions/setup-node@v7
+        with:
+          node-version: '20'
+
       - name: Test (openclaw)
         run: bun test integrations/openclaw --coverage --coverage-reporter=lcov --coverage-dir=.coverage-ci/openclaw
 

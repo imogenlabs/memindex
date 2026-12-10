@@ -28,7 +28,7 @@ The workflow runs on pull requests and pushes to `main`, except for the text-onl
 
 | Job | What it checks |
 |---|---|
-| typecheck · build · bundle-size | The project compiles, bundles stay inside their limits, and the Cowork hosted API mock suites pass. |
+| typecheck · build · bundle-size | The project compiles, bundles stay inside their limits, and the Cowork and eve hosted API mock suites pass. The eve provider also typechecks, verifies its declaration file, and tests the packaged npm export. |
 | test suite (shard 1/4 to 4/4) | The unit and integration tests, split four ways. |
 | coverage floor gate | Coverage floors. See [coverage-gate.md](coverage-gate.md). |
 | tests on macOS | The full suite on a Mac runner. |
