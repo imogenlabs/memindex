@@ -72,6 +72,15 @@ if (process.env.MEMINDEX_SKILL_FIXTURE_CHILD !== import.meta.path) {
     describePrunedVersion: (version: string) => version,
     prunePluginCacheSafely: async () => ({ removed: [], failed: [], retainedForLiveWorker: false }),
   }));
+  const migration = await import('../../src/npx-cli/install/migrate-hook-commands.js');
+  const migrateHooks = migration.migrateInstalledHookCommands;
+  mock.module('../../src/npx-cli/install/migrate-hook-commands.js', () => ({
+    ...migration,
+    migrateInstalledHookCommands: (options: Parameters<typeof migrateHooks>[0]) => migrateHooks({
+      ...options, home: fixture, cwd: fixture, enterpriseDir: null,
+      env: { GEMINI_CLI_HOME: fixture, APPDATA: join(fixture, 'appdata') },
+    }),
+  }));
   const { copyPluginToMarketplace, copyPluginToCache, runRepairCommand } = await import('../../src/npx-cli/commands/install.js');
   afterAll(() => rmSync(fixture, { recursive: true, force: true }));
   function checkDisabled(): void {
