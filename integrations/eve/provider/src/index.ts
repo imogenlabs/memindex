@@ -572,16 +572,23 @@ function idempotencyKey(operationId: string, suffix: "init" | "summarize"): stri
 function cutWithMarker(text: string, max: number, measure: (candidate: string) => number) {
   if (measure(text) <= max) return { value: text, removed: 0 };
   const candidate = (keep: number) => `${text.slice(0, keep)}\n[truncated by memindex/eve: ${text.length - keep} chars over server max]`;
+  // Search whole characters only: JSON escapes half a surrogate pair as \uXXXX,
+  // so sizes are not monotonic inside a pair and the search could skip the best cut.
+  const cuts = [0];
+  for (let i = 1; i <= text.length; i += 1) {
+    const splitsPair = i < text.length
+      && (text.charCodeAt(i - 1) & 0xfc00) === 0xd800 && (text.charCodeAt(i) & 0xfc00) === 0xdc00;
+    if (!splitsPair) cuts.push(i);
+  }
   let low = 0;
-  let high = text.length;
+  let high = cuts.length - 1;
   while (low < high) {
     const middle = Math.ceil((low + high) / 2);
-    if (measure(candidate(middle)) <= max) low = middle;
+    if (measure(candidate(cuts[middle]!)) <= max) low = middle;
     else high = middle - 1;
   }
-  // Never end the kept text on half of a surrogate pair.
-  if (low > 0 && /[\uD800-\uDBFF]/.test(text[low - 1]!)) low -= 1;
-  return { value: candidate(low), removed: text.length - low };
+  const keep = cuts[low]!;
+  return { value: candidate(keep), removed: text.length - keep };
 }
 
 function fitPrompt(text: string, context: MemoryTurnCompletedContext): string {

@@ -389,6 +389,19 @@ test("serialized field budgets retain the longest escaped prefix (4867594322)", 
   assert.ok(keptEmoji.endsWith("😀"));
 });
 
+test("serialized field budgets keep the longest whole-emoji prefix (4867594322 follow-up)", async () => {
+  const provider = memindex({ apiKey: "k", baseUrl });
+  await quietly(() => capture(provider, completedContext("short", [{
+    id: "emoji", name: "bash", input: "x", output: { type: "text", value: "😀".repeat(5000) },
+  }])));
+  const tool = sentEnvelopes().find(event => event.event === "observation")!.payload;
+  const response = tool.tool_response as string;
+  assert.ok(JSON.stringify(response).length <= 6000);
+  const kept = response.split("\n[truncated")[0]!;
+  const longer = kept + "😀\n[truncated by memindex/eve: " + (10000 - kept.length - 2) + " chars over server max]";
+  assert.ok(JSON.stringify(longer).length > 6000, `one more emoji (${kept.length + 2} units) must not fit`);
+});
+
 test("an empty-query turn replaces prior recall in Eve's reducer (4867594331)", async () => {
   const { accumulate } = await import("../node_modules/eve/dist/src/reactions/kinds/memory.js");
   const provider = memindex({ apiKey: "k", baseUrl });
