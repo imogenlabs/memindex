@@ -503,6 +503,10 @@ export async function runUninstallCommand(): Promise<void> {
       const { uninstallAntigravityCliHooks } = await import('../../services/integrations/AntigravityCliHooksInstaller.js');
       return uninstallAntigravityCliHooks();
     }},
+    { label: 'Gemini CLI capture hooks', fn: async () => {
+      const { uninstallGeminiHooks } = await import('../../services/integrations/GeminiHooksInstaller.js');
+      return uninstallGeminiHooks();
+    }},
     { label: 'Kimi Code hooks + MCP', fn: async () => {
       const { uninstallKimiHooks } = await import('../../services/integrations/KimiHooksInstaller.js');
       return uninstallKimiHooks();
@@ -515,6 +519,10 @@ export async function runUninstallCommand(): Promise<void> {
       const { uninstallCopilotCliMcpIntegration } = await import('../../services/integrations/McpIntegrations.js');
       return uninstallCopilotCliMcpIntegration();
     }},
+    { label: 'Devin hooks + MCP', fn: async () => {
+      const { uninstallDevinHooks } = await import('../../services/integrations/DevinHooksInstaller.js');
+      return uninstallDevinHooks();
+    } },
     { label: 'Muse Code hooks + MCP', fn: async () => {
       const { uninstallMuseHooks } = await import('../../services/integrations/MuseHooksInstaller.js');
       return uninstallMuseHooks();

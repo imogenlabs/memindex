@@ -113,7 +113,7 @@ export class TranscriptEventProcessor {
   ) {}
 
   private sessions = new Map<string, SessionState>();
-  // Terminal summary input outlives the evictable idle-session cache.
+  // Bounded terminal summary input outlives the evictable idle-session cache.
   private lastAssistantMessages = new Map<string, string>();
   private sessionCapExceededReported = false;
   private fileContexts = new Set<TranscriptFileContext>();
@@ -138,6 +138,12 @@ export class TranscriptEventProcessor {
       const tools = this.sessions.get(key)?.pendingTools;
       for (const [id, tool] of tools ?? []) {
         if (this.pendingToolOwners.get(tool) === file) tools!.delete(id);
+      }
+      const stillOwned = [...this.fileContexts].some(other => other !== file && this.sessionKeysOf(other).has(key));
+      if (!stillOwned) {
+        this.lastAssistantMessages.delete(key);
+        const session = this.sessions.get(key);
+        if (session) session.lastAssistantMessage = undefined;
       }
     }
     this.fileContexts.delete(file);
@@ -361,7 +367,13 @@ export class TranscriptEventProcessor {
         }
         case 'assistant_message':
           session.lastAssistantMessage = this.resolveMessageText(fields.message) ?? session.lastAssistantMessage;
-          if (session.lastAssistantMessage !== undefined) this.lastAssistantMessages.set(sessionKey, session.lastAssistantMessage);
+          if (session.lastAssistantMessage !== undefined) {
+            this.lastAssistantMessages.delete(sessionKey);
+            this.lastAssistantMessages.set(sessionKey, session.lastAssistantMessage);
+            while (this.lastAssistantMessages.size > this.maxRememberedTranscriptSessions) {
+              this.lastAssistantMessages.delete(this.lastAssistantMessages.keys().next().value!);
+            }
+          }
           break;
         case 'tool_use':
           await this.handleToolUse(session, watch, fields, file);

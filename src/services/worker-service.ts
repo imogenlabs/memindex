@@ -10,7 +10,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { formatHostForUrl, InvalidWorkerPortError, getWorkerPort, getWorkerHost, fetchWithTimeout, isWorkerScriptOutsideRoot, resolvePluginRoot, resolveWorkerScriptPath } from '../shared/worker-utils.js';
 import { getCurrentWorkerPid, stopForeignWorker, stopStaleUnlabelledWorker, verifyRestartedWorker } from './restart-verify.js';
 import { runShutdownSequence, type WorkerShutdownReason } from './worker-shutdown.js';
-import { SnapshotService, acquireSnapshotLifecycleLock } from './infrastructure/SnapshotService.js';
+import { SnapshotService, SnapshotSkippedError, acquireSnapshotLifecycleLock } from './infrastructure/SnapshotService.js';
 import { DATA_DIR, DB_PATH, USER_SETTINGS_PATH, ensurePrivateDir, paths } from '../shared/paths.js';
 import { parseRetentionDays } from '../shared/retention-days.js';
 import { isHookStdoutClosed } from '../shared/hook-io.js';
@@ -93,6 +93,11 @@ import { UNBINDABLE_PORT_REMEDIATION } from '../shared/connection-errors.js';
 import { performGracefulShutdown } from './infrastructure/GracefulShutdown.js';
 import { adoptMergedWorktrees, adoptMergedWorktreesForAllKnownRepos, formatAdoptionErrors } from './infrastructure/WorktreeAdoption.js';
 import { runProjectMergeCommand } from './infrastructure/ProjectMerge.js';
+import {
+  formatProjectSessionMoveResult,
+  parseProjectMoveApplyArgs,
+  runProjectMoveSessionsCommand,
+} from './infrastructure/ProjectSessionMove.js';
 
 import { Server } from './server/Server.js';
 import { InitPhaseTracker } from './server/init-phase.js';
@@ -1490,6 +1495,16 @@ function rejectUnknownCliFlags(args: string[], usage: string, booleanFlags: stri
 
 async function main() {
   const { command, args: commandArgs } = parseWorkerServiceCommand(process.argv.slice(2));
+  if (command === 'snapshot-stream') {
+    try {
+      const { streamSnapshot } = await import('./infrastructure/snapshot-stream.js');
+      await streamSnapshot(commandArgs[0], commandArgs[1], commandArgs[2]);
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : String(error));
+      process.exitCode = 1;
+    }
+    return;
+  }
   // Load the bundle without binding a port or depending on a running worker.
   if (command === '--version') {
     console.log(packageVersion);
@@ -1509,7 +1524,7 @@ async function main() {
     try {
       const snapshots = new SnapshotService();
       if (commandArgs.length === 0) {
-        const result = snapshots.takeSnapshot();
+        const result = await snapshots.takeSnapshotAsync();
         console.log(`Snapshot saved: ${result.path}`);
       } else if (commandArgs[0] === 'list' && commandArgs.length === 1) {
         const files = snapshots.list();
@@ -1523,6 +1538,10 @@ async function main() {
       }
       process.exit(0);
     } catch (error) {
+      if (error instanceof SnapshotSkippedError) {
+        console.log(error.message);
+        process.exit(0);
+      }
       console.error(`Snapshot command stopped: ${error instanceof Error ? error.message : String(error)}`);
       process.exit(1);
     }
@@ -1762,6 +1781,12 @@ async function main() {
       break;
     }
 
+    case 'devin': {
+      const { handleDevinCommand } = await import('./integrations/DevinHooksInstaller.js');
+      process.exit(await handleDevinCommand(process.argv[3], process.argv.slice(4)));
+      break;
+    }
+
     case 'muse': {
       const museResult = await handleMuseCommand(process.argv[3], process.argv.slice(4));
       process.exit(museResult);
@@ -1780,7 +1805,7 @@ async function main() {
       const event = process.argv[4];
       if (!platform || !event) {
         console.error('Usage: memindex hook <platform> <event>');
-        console.error('Platforms: claude-code, codex, cursor, grok, kimi, muse, copilot-cli, windsurf, antigravity-cli, raw');
+        console.error('Platforms: claude-code, codex, cursor, grok, kimi, devin, muse, copilot-cli, windsurf, antigravity-cli, raw');
         console.error('Events: context, session-init, observation, summarize, user-message');
         process.exit(1);
       }
@@ -1852,11 +1877,24 @@ async function main() {
       process.exit(0);
     }
 
+    case 'projects':
     case 'project': {
+      const subcommand = process.argv[3];
+      if (subcommand === 'move') {
+        try {
+          const { planPath, apply } = parseProjectMoveApplyArgs(process.argv.slice(4));
+          const moved = await runProjectMoveSessionsCommand({ planPath, apply });
+          console.log(formatProjectSessionMoveResult(moved));
+          process.exit(0);
+        } catch (error) {
+          console.error(error instanceof Error ? error.message : String(error));
+          process.exit(1);
+        }
+      }
       rejectUnknownCliFlags(commandArgs, 'Usage: project merge <from> <into> [--dry-run]', ['--dry-run']);
       const [projectSubcommand, from, into] = process.argv.slice(3).filter(arg => !arg.startsWith('--'));
       if (projectSubcommand !== 'merge' || !from || !into) {
-        console.error('Usage: project merge <from> <into> [--dry-run]');
+        console.error('Usage: project merge <from> <into> [--dry-run] | projects move --plan <plan.json> [--apply]');
         process.exit(1);
       }
       const merge = await runProjectMergeCommand({ from, into, dryRun: process.argv.includes('--dry-run') });

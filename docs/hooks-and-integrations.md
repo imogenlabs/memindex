@@ -40,7 +40,7 @@ This document describes how MemIndex connects to coding agents. It covers the 10
 
 ## 3. Comparison of integrations
 
-Install command form: `npx memindex install --ide <id>`. Valid ids: `claude-code`, `cursor`, `grok`, `grok-bot`, `opencode`, `openclaw`, `omp`, `hermes`, `pi`, `dsh`, `windsurf`, `codex-cli`, `t3code` (aliases `t3`, `t3-code`), `kimi`, `copilot-cli`, `antigravity`, `goose`, `roo-code`, `warp`.
+Install command form: `npx memindex install --ide <id>`. Valid ids: `claude-code`, `cursor`, `grok`, `grok-bot`, `opencode`, `openclaw`, `omp`, `hermes`, `pi`, `dsh`, `windsurf`, `codex-cli`, `t3code` (aliases `t3`, `t3-code`), `kimi`, `devin`, `copilot-cli`, `antigravity`, `goose`, `roo-code`, `warp`.
 
 | Integration | Install id | Capture | Recall | Installer file written |
 |---|---|---|---|---|
@@ -49,6 +49,7 @@ Install command form: `npx memindex install --ide <id>`. Valid ids: `claude-code
 | Cursor | `cursor` | Hooks (5 events) | `context` hook, optional rules file, MCP | `~/.cursor/hooks.json`, `~/.cursor/mcp.json` |
 | Windsurf | `windsurf` | Hooks (5 events) | Rules file snapshot | `~/.codeium/windsurf/hooks.json` |
 | Kimi | `kimi` | Hooks (7 rules) | Prompt-time context, MCP | `$KIMI_CODE_HOME/config.toml` |
+| [Devin](public/devin-integration.mdx) | `devin` | Lifecycle hooks (6 events) | Session-start and post-compaction context, MCP | `~/.config/devin/config.json`, `~/.config/devin/mcp_config.json` |
 | Muse Code | `muse` | Hooks (5 events; live session unverified) | Session-start context, MCP | `$XDG_CONFIG_HOME/muse/settings.json` or `~/.config/muse/settings.json` |
 | Antigravity | `antigravity` | Hooks (5 events) | Live step injection, MCP | `~/.gemini/config/hooks.json` |
 | OpenCode | `opencode` | Plugin (tool, prompt, summary) | System prompt injection, search tool, MCP | `plugins/memindex.js`, `opencode.json` |
@@ -82,7 +83,7 @@ An agent runs a hook as an operating-system command. The command form is:
 node scripts/bun-runner.js scripts/worker-service.cjs hook <platform> <event>
 ```
 
-The form `npx memindex hook <platform> <event>` is also accepted. The `<platform>` value selects an adapter. The adapter ids are `claude-code`, `codex`, `cursor`, `kimi`, `grok`, `muse`, `windsurf`, `antigravity-cli` and `raw`. An unknown platform uses `raw`. These aliases map to one id: `claude` to `claude-code`, `t3` and `t3-code` to `t3code`, `pi-mono` to `pi`, `deepseek-harness` to `dsh`.
+The form `npx memindex hook <platform> <event>` is also accepted. The `<platform>` value selects an adapter. The adapter ids are `claude-code`, `codex`, `cursor`, `kimi`, `grok`, `devin`, `muse`, `gemini`, `windsurf`, `antigravity-cli` and `raw`. An unknown platform uses `raw`. These aliases map to one id: `claude` to `claude-code`, `t3` and `t3-code` to `t3code`, `pi-mono` to `pi`, `deepseek-harness` to `dsh`.
 
 ### 4.2 Pipeline
 
@@ -1766,3 +1767,9 @@ The folder `plugin/modes` holds 31 mode files: `code`, `code--chill` and 29 lang
 | 9 | `plugin/skills/*/SKILL.md` and their scripts |
 | 10 | `plugin/modes/*.json`, `src/services/domain/ModeManager.ts` |
 
+
+### Gemini CLI capture
+
+Use `npx memindex gemini install|status|uninstall` to manage the five named capture hooks in `$GEMINI_CLI_HOME/.gemini/settings.json` (default `~/.gemini/settings.json`). The hooks run the installed `hook-runner.cjs` with platform `gemini`: SessionStart → context, BeforeAgent → session-init, AfterTool → observation, AfterAgent → summarize, SessionEnd → session-end. Each has a thirty-second host timeout. Install is repeatable and preserves unrelated settings and hooks; uninstall removes only owned entries. General uninstall performs the same cleanup.
+
+The adapter maps native tool names, prompt text, final responses, and session identity into the shared pipeline. Failed tools carry an error marker; recursive MemIndex recall is filtered. Gemini provides no native tool-call identifier, so each live observation and summary gets its own spool filename without manufacturing a tool receipt ID. Existing spool replay keeps that filename stable. Prompts require the worker; other capture events spool locally. See [Gemini CLI setup](public/gemini-cli/setup.mdx).

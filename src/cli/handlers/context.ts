@@ -154,8 +154,11 @@ export async function resolveSessionStartProjects(
 
 export const contextHandler: EventHandler = {
   async execute(input: NormalizedHookInput): Promise<HookResult> {
+    // Devin drops context replies that name a different lifecycle event.
+    const hookEventName = input.platform === 'devin' && input.hookEventName === 'PostCompaction'
+      ? 'PostCompaction' : 'SessionStart';
     const emptyResult: HookResult = {
-      hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: '' },
+      hookSpecificOutput: { hookEventName, additionalContext: '' },
       exitCode: HOOK_EXIT_CODES.SUCCESS,
     };
 
@@ -174,7 +177,7 @@ export const contextHandler: EventHandler = {
     if (bottlePointer !== null) {
       return {
         hookSpecificOutput: {
-          hookEventName: 'SessionStart',
+          hookEventName,
           additionalContext: composeSessionStartContext(bottlePointer, memoryInstructions, true),
         },
       };
@@ -351,7 +354,7 @@ export const contextHandler: EventHandler = {
 
     return {
       hookSpecificOutput: {
-        hookEventName: 'SessionStart',
+        hookEventName,
         additionalContext
       },
       systemMessage

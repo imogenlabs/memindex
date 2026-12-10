@@ -78,7 +78,7 @@ Secret redaction is on by default, including for existing installs through a one
 
 ### 3.5 Integration identifiers
 
-The option `install --ide` accepts these identifiers: `claude-code`, `cursor`, `grok`, `grok-bot`, `opencode`, `openclaw`, `omp`, `hermes`, `pi`, `dsh`, `windsurf`, `codex-cli`, `t3code`, `kimi`, `copilot-cli`, `antigravity`, `goose`, `roo-code`, `warp`.
+The option `install --ide` accepts these identifiers: `claude-code`, `cursor`, `grok`, `grok-bot`, `opencode`, `openclaw`, `omp`, `hermes`, `pi`, `dsh`, `windsurf`, `codex-cli`, `t3code`, `kimi`, `devin`, `copilot-cli`, `antigravity`, `goose`, `roo-code`, `warp`.
 
 These aliases map to an identifier: `claude` to `claude-code`; `t3` and `t3-code` to `t3code`; `pi-mono` to `pi`; `deepseek-harness` to `dsh`.
 
@@ -107,7 +107,7 @@ These aliases map to an identifier: `claude` to `claude-code`; `t3` and `t3-code
 | `hook` | Run one hook event. | 5.18 |
 | `adopt` | Fold merged or removed git worktrees into the parent project. | 5.19 |
 | `project` | Fold one project into another (`project merge`). | 5.20 |
-| `projects` | Preview whole sessions to move (`projects plan-move`). | 5.20 |
+| `projects` | Preview and apply session moves between projects (`projects plan-move`, `projects move`). | 5.20 |
 | `cleanup` | Run the one-time observer-session cleanup. | 5.21 |
 | `sync` | Keep your memory the same on every machine through MemIndex hosting. | 5.32 |
 | `import` | Copy memory from a MemIndex export file or a SQLite memory database. | 5.22 |
@@ -122,6 +122,7 @@ These aliases map to an identifier: `claude` to `claude-code`; `t3` and `t3-code
 | `t3` | Check or disable MemIndex in T3 Code. | 5.28 |
 | `pi` | Manage the Pi extension. | 5.29 |
 | `grok` | Manage hooks and MCP search for Grok Build. | 5.30 |
+| `devin` | Manage hooks and MCP search for Devin. | 5.31.2 |
 | `muse` | Manage hooks and MCP search for Muse Code. | 5.31 |
 | `copilot-cli` | Manage hooks for Copilot CLI. | 5.31.1 |
 | `codex trust-hooks` | Trust new or changed MemIndex hooks in Codex. | 5.34 |
@@ -991,7 +992,7 @@ npx memindex hook <platform> <event>
 
 | Name | Type | Required | Default | Constraints |
 |---|---|---|---|---|
-| `<platform>` | string | Yes | None | `claude-code` (or `claude`), `codex`, `cursor`, `kimi`, `grok`, `muse`, `copilot-cli`, `windsurf`, `antigravity-cli` (or `antigravity`), `raw`. An unknown value is handled as `raw`. |
+| `<platform>` | string | Yes | None | `claude-code` (or `claude`), `codex`, `cursor`, `kimi`, `grok`, `devin`, `muse`, `copilot-cli`, `windsurf`, `antigravity-cli` (or `antigravity`), `raw`. An unknown value is handled as `raw`. |
 | `<event>` | string | Yes | None | `context`, `session-init`, `session-init-context`, `observation`, `summarize`, `session-end`, `user-message`, `file-edit`, `file-context`, `subagent-context`. An unknown event does nothing and succeeds. |
 
 **Behavior:**
@@ -1189,9 +1190,55 @@ npx memindex projects plan-move --from web-app --to billing-api --rules docs/exa
 npx memindex projects plan-move --from web-app --to billing-api --rules docs/examples/session-move.json --json > session-move-plan.json
 ```
 
-Run these with a version containing the planner. The report is for review;
-applying a move is a separate change requiring coordinated sync and hosting
-support.
+Run these with a version containing the planner. Review the plan before
+applying it.
+
+#### Apply a session move plan
+
+```sh
+npx memindex projects move --plan <plan.json> [--apply]
+```
+
+`project move` is an alias. Reads a JSON plan from `projects plan-move --json`
+and selects only sessions classified as `move`. Without `--apply`, it performs
+a dry run, prints the observations, summaries, and `sdk_sessions` counts per
+session and in total, and writes nothing. With `--apply`, it moves each
+session in its own transaction (updating observations, summaries, and
+`sdk_sessions`, queuing a `remap_project` sync mutation per session, and
+patching search metadata when enabled). It skips sessions no longer in `from`
+and sessions that already have rows in both projects. Active sessions must end
+before they can move. The command reserves a receipt file
+(`<plan>.applied-<timestamp>.json`) next to the plan before applying. To reverse
+a move, use the receipt as a new plan and swap its `from` and `to` values.
+It runs inside the worker when one answers, or in the CLI process when no
+worker is listening.
+
+Keep the original receipt if search patching fails, and rerun the same plan
+to retry the patch. Sessions already moved are reported as skipped on retry;
+their original move results are recovered in the new receipt. Use the original
+receipt, or a recovered receipt that still marks those sessions as `move`,
+to reverse the move.
+
+An error can leave a partial move: earlier sessions may have committed before
+a later session failed. Their search entries are patched and their receipt is
+written before the failure is reported. If a worker response times out, wait
+for the original worker operation to finish before retrying or starting a reversal,
+even if that worker has stopped accepting requests. Another apply is refused
+until the earlier move has finished patching search. If the receipt cannot be written, or after a
+timed-out operation finishes, copy the unchanged plan to a writable filesystem
+and rerun with `--plan` pointing to that copy and `--apply`. For example,
+replace `/writable` below with a directory on a filesystem with space available:
+
+```sh
+cp session-move-plan.json /writable/session-move-plan.json
+npx memindex projects move --plan /writable/session-move-plan.json --apply
+```
+
+Recovery identifies the move by its source and destination project keys and
+selected session IDs, not the plan filename. An empty reserved receipt is not
+a completed receipt. Inspect the affected sessions before constructing a reverse plan;
+blindly swapping the original plan can include sessions that were already in
+the destination and were never moved by that run.
 
 ### 5.21 cleanup
 
@@ -1954,6 +2001,24 @@ The hooks file is `$COPILOT_HOME/hooks/memindex.json`, or `~/.copilot/hooks/memi
 **Security:** Hook commands use the installed runtime paths, quoted for each shell.
 
 **Related:** 5.1.
+
+### 5.31.2 devin
+
+**Name:** `devin`
+
+**Synopsis:** Captures Devin CLI and Devin Desktop sessions and registers memory search.
+
+```sh
+npx memindex devin install|status|uninstall
+```
+
+`install` merges MemIndex's lifecycle hooks into `~/.config/devin/config.json` and registers the `memindex` search server in the sibling `mcp_config.json`. Windows uses `%APPDATA%\devin`. Repeat installation replaces only the managed hooks. Existing settings and other hooks or servers are preserved. Existing hooks configuration is backed up privately before changes.
+
+`status` exits 0 when all installed hook events are present, and 1 for missing, incomplete, or unreadable configuration. It does not test the worker or search server. `uninstall` removes the managed hooks and the `memindex` search entry while keeping stored memories. Malformed configuration is reported rather than overwritten.
+
+Hooks use `DEVIN_PROJECT_DIR` to identify the project when no `cwd` is provided. Capture continues without blocking Devin if the worker is unavailable; tool events remain queued locally. Start a new Devin session after installation or removal.
+
+**Related:** [Devin setup and session verification](public/devin-integration.mdx), 5.1.
 
 ### 5.32 sync
 

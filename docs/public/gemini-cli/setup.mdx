@@ -1,0 +1,52 @@
+---
+title: Gemini CLI
+description: Remember your Gemini CLI work across sessions.
+icon: terminal
+---
+
+MemIndex remembers the prompts and tool calls from your Gemini CLI sessions and brings saved project context into later sessions.
+
+## Connect
+
+Install MemIndex and Bun, then configure your memory provider. Automatic observations and summaries use that provider and may spend its credits.
+
+```bash
+npx memindex gemini install
+npx memindex gemini status
+```
+
+Restart Gemini CLI after setup. The installer adds named hooks to `~/.gemini/settings.json`. If you use `GEMINI_CLI_HOME`, keep it set to the same directory when installing, running Gemini, checking status, and uninstalling; settings live at `$GEMINI_CLI_HOME/.gemini/settings.json`.
+
+Your other settings, hooks, and MCP servers stay in place. The first change saves a backup beside the settings file as `settings.json.memindex.bak`. Repeating installation replaces only MemIndex's hooks. Older named MemIndex capture hooks in this file are cleaned up to prevent duplicate capture.
+
+This command sets up capture and session context. MCP search tools have their own configuration. MemIndex's own recall results are excluded from capture so saved memory is not recorded again.
+
+## What is remembered
+
+| Gemini event | What MemIndex does |
+| --- | --- |
+| SessionStart | Supplies saved project context |
+| BeforeAgent | Records your prompt and starts its session |
+| AfterTool | Captures the tool input and result |
+| AfterAgent | Requests a summary using the final response |
+| SessionEnd | Records that the session ended |
+
+Memory uses Gemini's session identity and project folder, labeled with platform `gemini`. Project exclusions and privacy settings apply through MemIndex's shared capture pipeline. Captured text goes to your configured memory provider; saved memory follows your existing sync settings.
+
+Hooks let Gemini continue when the worker is unavailable. Each hook has a thirty-second timeout. Tool results, summaries, and completion events use MemIndex's local spool while the worker is unavailable. Prompts need a reachable worker to be recorded. Gemini supplies no tool-call identifier, so repeated live calls are kept separately and externally redelivered events may be captured again.
+
+## Verify
+
+Use a disposable project and a separate test memory folder, never your everyday memory database. Ask Gemini to read a harmless file containing a distinctive fact. Find its observation in MemIndex search or the viewer, confirm the project and `gemini` platform, then start another Gemini session in that project and check its initial memory context.
+
+## Troubleshooting and disconnect
+
+If no memory appears, run `npx memindex gemini status` and `npx memindex status`. Check your project exclusions and memory provider configuration. Restart Gemini after changing its hooks.
+
+```bash
+npx memindex gemini uninstall
+```
+
+Uninstall removes MemIndex's capture hooks while keeping your memories and other Gemini settings. The general `npx memindex uninstall` command also removes these hooks.
+
+Using Antigravity instead? Follow its [separate setup guide](/antigravity-cli/setup). Choosing Gemini as your memory provider is also a separate setting.

@@ -3248,18 +3248,8 @@ export class SessionStore {
     const sessionClause = resolvedSessionDbId !== null ? 'session_db_id = ?' : 'content_session_id = ?';
     const sessionParam = resolvedSessionDbId !== null ? resolvedSessionDbId : contentSessionId;
     if (createdAtOrBeforeEpochMs !== undefined) {
-      // Event order selects the active boundary; prompt numbers only allocate identities.
-      const result = this.db.prepare(`
-        SELECT prompt_number FROM (
-          SELECT prompt_number, created_at_epoch FROM user_prompts WHERE ${sessionClause}
-          UNION ALL
-          SELECT prompt_number, created_at_epoch FROM private_prompt_turns
-          WHERE session_db_id = ? AND ?
-        ) WHERE created_at_epoch <= ?
-        ORDER BY created_at_epoch DESC, prompt_number DESC LIMIT 1
-      `).get(sessionParam, resolvedSessionDbId, options.includePrivateTurns !== false ? 1 : 0,
-        createdAtOrBeforeEpochMs) as { prompt_number: number } | null;
-      return result?.prompt_number ?? 0;
+      return this.getPromptBoundaryAtTime(contentSessionId, sessionDbId, createdAtOrBeforeEpochMs,
+        options.includePrivateTurns !== false)?.promptNumber ?? 0;
     }
     const result = this.db.prepare(`
       SELECT COALESCE(MAX(prompt_number), 0) as count FROM user_prompts WHERE ${sessionClause}
@@ -3271,6 +3261,27 @@ export class SessionStore {
       count = Math.max(count, (anchored as { count: number }).count);
     }
     return count;
+  }
+
+  // Return the selected row, not just its locally allocated number: restored
+  // public rows can share that number with a private anchor or another public row.
+  getPromptBoundaryAtTime(contentSessionId: string, sessionDbId: number | undefined,
+    at: number, includePrivateTurns = true): {
+      id: number; kind: 'public' | 'private'; promptNumber: number; promptText: string;
+    } | null {
+    const resolvedSessionDbId = this.resolvePromptSessionDbId(contentSessionId, sessionDbId);
+    const sessionClause = resolvedSessionDbId !== null ? 'session_db_id = ?' : 'content_session_id = ?';
+    return this.db.prepare(`
+      SELECT id, kind, prompt_number AS promptNumber, prompt_text AS promptText FROM (
+        SELECT id, 'public' AS kind, prompt_number, prompt_text, created_at_epoch
+        FROM user_prompts WHERE ${sessionClause}
+        UNION ALL
+        SELECT prompt_number AS id, 'private' AS kind, prompt_number, '' AS prompt_text, created_at_epoch
+        FROM private_prompt_turns WHERE session_db_id = ? AND ?
+      ) WHERE created_at_epoch <= ?
+      ORDER BY created_at_epoch DESC, prompt_number DESC, kind ASC, id DESC LIMIT 1
+    `).get(resolvedSessionDbId ?? contentSessionId, resolvedSessionDbId,
+      includePrivateTurns ? 1 : 0, at) as ReturnType<SessionStore['getPromptBoundaryAtTime']>;
   }
 
   /**
@@ -3513,7 +3524,12 @@ export class SessionStore {
     }).immediate();
   }
 
-  getUserPrompt(contentSessionId: string, promptNumber: number, sessionDbId?: number): string | null {
+  getUserPrompt(contentSessionId: string, promptNumber: number, sessionDbId?: number,
+    createdAtOrBeforeEpochMs?: number): string | null {
+    if (createdAtOrBeforeEpochMs !== undefined) {
+      const boundary = this.getPromptBoundaryAtTime(contentSessionId, sessionDbId, createdAtOrBeforeEpochMs);
+      return boundary?.kind === 'private' ? '' : boundary?.promptText ?? null;
+    }
     const resolvedSessionDbId = this.resolvePromptSessionDbId(contentSessionId, sessionDbId);
     if (resolvedSessionDbId !== null) {
       const result = this.db.prepare(`

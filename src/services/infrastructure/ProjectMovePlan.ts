@@ -264,7 +264,8 @@ function classify(content: SessionContent, from: string, rules: ProjectMoveRules
     || [...content.notes, ...content.summaries].some(row => row.project !== from || row.merged_into_project != null);
   let classification: MoveClass = 'undecided';
   let reason = 'thin evidence or insufficient share';
-  if (foreignScope) reason = 'scope requires review: missing/foreign parent, foreign or merged content, or ambiguous prompts';
+  if (!content.memorySessionId?.trim()) reason = 'missing registered memory session identity; review after registration';
+  else if (foreignScope) reason = 'scope requires review: missing/foreign parent, foreign or merged content, or ambiguous prompts';
   else if (targetScore >= rules.minScore && targetShare! >= rules.minShare) { classification = 'move'; reason = 'target evidence reaches the share'; }
   else if (sourceScore >= rules.minScore && 1 - targetShare! >= rules.minShare) { classification = 'stay'; reason = 'source evidence reaches the share'; }
   else if (targetScore >= rules.minScore && sourceScore >= rules.minScore) reason = 'mixed evidence';

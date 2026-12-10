@@ -1775,7 +1775,7 @@ export class SyncApply {
     // unreliable `changes` after RETURNING statements in the same
     // transaction). Both statements see identical in-transaction state.
     let matched = 0;
-    const remapped: Array<{ table: 'observations' | 'session_summaries'; id: number }> = [];
+    const remapped: Array<{ table: 'observations' | 'session_summaries' | 'user_prompts'; id: number }> = [];
     for (const table of ['observations', 'session_summaries'] as const) {
       const rows = this.db.prepare(`
         SELECT CAST(id AS TEXT) AS id, CAST(sync_rev AS TEXT) AS sync_rev
@@ -1790,16 +1790,6 @@ export class SyncApply {
         matched++;
       }
     }
-    // The same-revision row echo is stale after this mutation, so it cannot
-    // refresh an already indexed row for us. One remap can match every row of
-    // a project, so refresh them one at a time in a single job: a burst must
-    // not flood chroma-mcp's single stdio channel or hold every row body in
-    // memory. Each row goes through the committed row forwarder's writer and
-    // current-row loader, behind any older in-flight write for that row.
-    if (this.chromaSync && remapped.length) {
-      const chroma = this.chromaSync;
-      chromaJobs.push(() => this.refreshRemappedVectors(chroma, op, remapped));
-    }
     // The cwd-remap shape (ProcessManager.ts:312-314) also retargets the
     // owning session row; sdk_sessions has no sync_rev — log order wins.
     if (newProject !== null && whereMemorySessionId !== null) {
@@ -1809,8 +1799,25 @@ export class SyncApply {
       if (session) {
         this.db.prepare('UPDATE sdk_sessions SET project = ? WHERE id = ?')
           .run(newProject, session.id);
+        // Prompts derive their indexed project from this canonical session.
+        // Refresh even a prompt-only session below the destination watermark.
+        if (this.chromaSync) {
+          const prompts = this.db.prepare('SELECT id FROM user_prompts WHERE session_db_id = ?')
+            .all(session.id) as Array<{ id: number }>;
+          remapped.push(...prompts.map(({ id }) => ({ table: 'user_prompts' as const, id })));
+        }
         matched += 1;
       }
+    }
+    // The same-revision row echo is stale after this mutation, so it cannot
+    // refresh an already indexed row for us. One remap can match every row of
+    // a project, so refresh them one at a time in a single job: a burst must
+    // not flood chroma-mcp's single stdio channel or hold every row body in
+    // memory. Each row goes through the committed row forwarder's writer and
+    // current-row loader, behind any older in-flight write for that row.
+    if (this.chromaSync && remapped.length) {
+      const chroma = this.chromaSync;
+      chromaJobs.push(() => this.refreshRemappedVectors(chroma, op, remapped));
     }
     return matched > 0 ? 'applied' : 'stale';
   }

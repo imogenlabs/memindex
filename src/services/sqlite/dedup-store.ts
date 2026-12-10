@@ -36,6 +36,23 @@ export function computeTitleNormKey(
   return createHash('sha256').update(encodeHashTuple([project, platform, agentScope, norm])).digest('hex').slice(0, 32);
 }
 
+/** Rebuild device-local title identity after changing an observation's project. */
+export function refreshTitleNormKeys(db: Database, ids: number[]): void {
+  if (ids.length === 0) return;
+  const columns = db.prepare('PRAGMA table_info(observations)').all() as Array<{ name: string }>;
+  if (!columns.some(column => column.name === 'title_norm_key')) return;
+  const rows = db.prepare(`SELECT o.id, o.project, o.title, o.agent_id, o.agent_type,
+    (SELECT s.platform_source FROM sdk_sessions s WHERE s.memory_session_id = o.memory_session_id LIMIT 1) AS platform_source
+    FROM observations o WHERE o.id IN (SELECT value FROM json_each(?))
+  `).all(JSON.stringify(ids)) as Array<{ id: number; project: string; title: string | null;
+    agent_id: string | null; agent_type: string | null; platform_source: string | null }>;
+  const update = db.prepare('UPDATE observations SET title_norm_key = ? WHERE id = ?');
+  for (const row of rows) {
+    update.run(computeTitleNormKey(row.project, row.platform_source, row.title,
+      isSubagentEvent(row.agent_id, row.agent_type)), row.id);
+  }
+}
+
 export function findTier0Canonical(
   db: Database,
   project: string,
