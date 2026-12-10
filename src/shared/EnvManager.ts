@@ -264,7 +264,10 @@ export async function buildIsolatedEnvWithFreshOAuth(
 
   switch (result.kind) {
     case 'present':
-      if (result.source !== 'env-fallback' && isNearExpiry(result.expiresAt) && childUsesCredentialStore) {
+      // The Linux CLI reads its credentials file, not our libsecret entry.
+      const childCanReadLogin = result.source === 'credentials-file'
+        || (result.source === 'keychain' && process.platform !== 'linux');
+      if (childCanReadLogin && isNearExpiry(result.expiresAt) && childUsesCredentialStore) {
         logger.info('OAUTH', 'Stored Claude Code login is about to be refreshed; leaving it to the CLI', {
           source: result.source,
           expiresAt: result.expiresAt,
