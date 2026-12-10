@@ -863,8 +863,10 @@ for (const stop of ['abort', 'timeout'] as const) {
         prompt: 'Summarize.', timeoutMs: 1000, signal: controller.signal })
         .then(value => ({ value, error: null }), error => ({ value: null, error }));
       if (stop === 'abort') {
+        // Abort only once the client holds the turn id. Before that it cannot send turn/interrupt
+        // and stops the app-server instead, which is a different path from the one tested here.
         const deadline = Date.now() + 5000;
-        while (!readTrace(fake.trace).some(entry => entry.method === 'turn/start')) {
+        while (!(client as any).activeTurn?.turnId) {
           if (Date.now() > deadline) throw new Error('fake turn did not start');
           await Bun.sleep(10);
         }
