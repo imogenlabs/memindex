@@ -290,9 +290,13 @@ const homeWriteRoots = [...new Set(
     .filter(root => !protectedHomes.some(home => root === home || isInside(home, root))),
 )];
 const blockedWrites: string[] = [];
-const descriptorPaths = new Map<number, unknown>();
+// Each open registers its own entry object, so a late close removes only its own.
+const descriptorPaths = new Map<number, { target: unknown }>();
+function forgetDescriptor(fd: number, entry: { target: unknown } | undefined): void {
+  if (entry !== undefined && descriptorPaths.get(fd) === entry) descriptorPaths.delete(fd);
+}
 function refuseHomeWrite(name: string, target: unknown): void {
-  const raw = pathOf(typeof target === 'number' ? descriptorPaths.get(target) : target);
+  const raw = pathOf(typeof target === 'number' ? descriptorPaths.get(target)?.target : target);
   if (raw === undefined) return;
   const path = resolve(raw);
   const physical = canonicalTarget(isAbsolute(raw) ? raw : process.cwd() + sep + raw);
@@ -303,11 +307,22 @@ function refuseHomeWrite(name: string, target: unknown): void {
   blockedWrites.push(new Error(message).stack ?? message);
   throw new Error(message);
 }
+// Recursive mkdir creates every missing folder on the way, even one a later `..` leaves.
+function refuseMkdirPrefixes(name: string, target: unknown): void {
+  const raw = pathOf(target);
+  if (raw === undefined) return;
+  const parts = (isAbsolute(raw) ? raw : process.cwd() + sep + raw).split(/[\\/]+/);
+  for (let i = 2; i <= parts.length; i += 1) {
+    const prefix = parts.slice(0, i).join(sep);
+    if (!existsSync(prefix)) refuseHomeWrite(name, prefix);
+  }
+}
 function rememberOpen(result: any, target: unknown): any {
   const raw = pathOf(target);
   if (raw !== undefined) target = canonicalTarget(isAbsolute(raw) ? raw : process.cwd() + sep + raw);
   const fd = typeof result === 'number' ? result : result.fd;
-  descriptorPaths.set(fd, target);
+  const entry = { target };
+  descriptorPaths.set(fd, entry);
   if (typeof result !== 'number') {
     for (const name of ['write', 'writev', 'writeFile', 'appendFile', 'truncate', 'chmod', 'chown', 'utimes']) {
       const original = result[name];
@@ -320,7 +335,7 @@ function rememberOpen(result: any, target: unknown): any {
     const close = result.close;
     result.close = async function () {
       await close.call(this);
-      descriptorPaths.delete(fd);
+      forgetDescriptor(fd, entry);
     };
   }
   return result;
@@ -336,6 +351,7 @@ function guardWrites(host: Record<string, any>, returnsPromises: boolean): void 
       const readOnly = base === 'open' && (flags === undefined || flags === 'r' || flags === 'rs' || (typeof flags === 'number' && (flags & (fsBuiltin.constants.O_WRONLY | fsBuiltin.constants.O_RDWR | fsBuiltin.constants.O_CREAT | fsBuiltin.constants.O_TRUNC | fsBuiltin.constants.O_APPEND)) === 0));
       try {
         if (base === 'link') refuseHomeWrite(name, args[0]);
+        if (base === 'mkdir' && (args[1] as { recursive?: boolean } | undefined)?.recursive) refuseMkdirPrefixes(name, args[0]);
         if (!readOnly) refuseHomeWrite(name, args[index]);
       } catch (error) {
         if (returnsPromises) return Promise.reject(error);
@@ -361,8 +377,9 @@ function guardWrites(host: Record<string, any>, returnsPromises: boolean): void 
 for (const name of ['close', 'closeSync']) {
   const original = fsBuiltin[name];
   fsBuiltin[name] = function (fd: number, callback?: (error: unknown) => void) {
-    if (name === 'closeSync') { const result = original(fd); descriptorPaths.delete(fd); return result; }
-    return original(fd, (error: unknown) => { if (!error) descriptorPaths.delete(fd); callback?.(error); });
+    const entry = descriptorPaths.get(fd);
+    if (name === 'closeSync') { const result = original(fd); forgetDescriptor(fd, entry); return result; }
+    return original(fd, (error: unknown) => { if (!error) forgetDescriptor(fd, entry); callback?.(error); });
   };
 }
 const fsPromises = requireBuiltin('node:fs/promises');
