@@ -302,7 +302,8 @@ function classify(content, from, rules) {
   const foreignScope = !content.parent || content.parent.project !== from || content.ambiguousPrompts || [...content.notes, ...content.summaries].some((row) => row.project !== from || row.merged_into_project != null);
   let classification = "undecided";
   let reason = "thin evidence or insufficient share";
-  if (foreignScope) reason = "scope requires review: missing/foreign parent, foreign or merged content, or ambiguous prompts";
+  if (!content.memorySessionId?.trim()) reason = "missing registered memory session identity; review after registration";
+  else if (foreignScope) reason = "scope requires review: missing/foreign parent, foreign or merged content, or ambiguous prompts";
   else if (targetScore >= rules.minScore && targetShare >= rules.minShare) {
     classification = "move";
     reason = "target evidence reaches the share";
