@@ -40,6 +40,16 @@ for (const name of ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'COPILOT_HOME', 'GROK_HOM
   if (value && [resolve(value), canonicalTarget(resolve(value))].some(path =>
     [resolve(realHome), realpathSyncOr(realHome)].some(home => path === home || path.startsWith(home + sep)))) delete process.env[name];
 }
+// Windows programs (Bun, Chrome, many DLLs) fail to start without APPDATA and LOCALAPPDATA, so
+// point them inside the disposable home instead of leaving them unset.
+if (process.platform === 'win32') {
+  const home = process.env.USERPROFILE || process.env.HOME || runRoot;
+  for (const [name, ...parts] of [['APPDATA', 'AppData', 'Roaming'], ['LOCALAPPDATA', 'AppData', 'Local']] as const) {
+    if (process.env[name]) continue;
+    process.env[name] = join(home, ...parts);
+    fsBuiltin.mkdirSync(process.env[name]!, { recursive: true });
+  }
+}
 if (!process.env.MEMINDEX_DATA_DIR) process.env.MEMINDEX_DATA_DIR = runRoot;
 
 const hasPlainOptions = (value: unknown): value is Record<string, unknown> =>
