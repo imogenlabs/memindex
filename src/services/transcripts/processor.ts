@@ -319,14 +319,16 @@ export class TranscriptEventProcessor {
       logger.debug('TRANSCRIPT', 'Skipping event without sessionId', { event: event.name, watch: watch.name });
       return;
     }
-    if (file) file.sessionId = sessionId;
+    const sessionKey = this.getSessionKey(watch, sessionId);
+    if (file) {
+      file.sessionId = sessionId;
+      this.rememberFileSession(file, sessionKey);
+    }
 
     const projectFromGit = await this.lookUpProjectFromGit(entry, watch, schema, event, sessionId, file);
     const session = this.getOrCreateSession(watch, sessionId);
-    const sessionKey = this.getSessionKey(watch, sessionId);
     if (file) {
       (file.sessions ??= new Map()).set(sessionId, session.platformSource);
-      this.rememberFileSession(file, sessionKey);
     }
     if (file?.pendingTools?.[sessionKey]) {
       session.pendingTools ??= new Map();
