@@ -37,7 +37,21 @@ Hooks let Gemini continue when the worker is unavailable. Each hook has a thirty
 
 ## Verify
 
-Use a disposable project and a separate test memory folder, never your everyday memory database. Ask Gemini to read a harmless file containing a distinctive fact. Find its observation in MemIndex search or the viewer, confirm the project and `gemini` platform, then start another Gemini session in that project and check its initial memory context.
+Use a disposable project and a separate test memory folder, never your everyday memory database. In one terminal, export the test settings before starting the worker or Gemini:
+
+```bash
+export MEMINDEX_DATA_DIR="$PWD/.memindex-test"
+export MEMINDEX_WORKER_PORT=38701
+npx memindex start
+npx memindex status
+gemini
+npx memindex status
+npx memindex stop
+```
+
+Run the verification commands in that same terminal so they inherit both settings. If you open another terminal for the viewer or search, export these same values there first. The installed hook command does not save the installation terminal's environment.
+
+ Ask Gemini to read a harmless file containing a distinctive fact. Find its observation in MemIndex search or the viewer, confirm the project and `gemini` platform, then start another Gemini session in that project and check its initial memory context.
 
 ## Troubleshooting and disconnect
 
