@@ -537,7 +537,12 @@ jobs:
           RUN_ID: ${{ github.run_id }}
           REPO_PRIVATE: ${{ github.event.repository.private }}
         run: |
-          jobs=$(gh api "repos/$REPO/actions/runs/$RUN_ID/jobs?filter=latest&per_page=100")
+          # A passing run should not fail on one dropped API call; it still fails closed after three.
+          for attempt in 1 2 3; do
+            jobs=$(gh api "repos/$REPO/actions/runs/$RUN_ID/jobs?filter=latest&per_page=100") && break
+            [ "$attempt" = 3 ] && { echo "::error::Could not read this run's jobs from GitHub."; exit 1; }
+            sleep 10
+          done
           bad=$(printf '%s' "$jobs" | jq -r '.jobs[] | select(.name != "CI result")
             | select(.conclusion != "success" and (env.REPO_PRIVATE != "true" or .conclusion != "skipped"))
             | "\(.name): \(.conclusion // .status)"')
