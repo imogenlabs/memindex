@@ -20,6 +20,15 @@ their resolved paths so changing the working directory cannot hide a later
 write or metadata change. A caught refusal still fails the test run's final guard check.
 The existing delete guard continues to protect real paths.
 
+The checkout root (derived from the preload's location), the run's disposable
+directory, the OS temp directory, `TMPDIR`, `TMP`, `TEMP`, `RUNNER_TEMP`, and
+`RUNNER_TOOL_CACHE` remain writable when they live inside the account home, as
+on hosted runners. A root equal to or containing the account home cannot exempt
+the home. Both the written path and its symlink-resolved destination must pass
+the guard, so checkout or temp symlinks cannot expose account configs. Account
+folders such as `.claude`, `.codex`, `.gemini`, `.agents`, and `.memindex` remain
+protected outside these fixture roots.
+
 Fixtures that change `HOME` must use a disposable directory and restore their
 environment afterward. Never use an existing memory directory. Git fixture
 commands should inherit the test environment so they do not load the account's

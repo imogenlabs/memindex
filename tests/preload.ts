@@ -279,6 +279,16 @@ function canonicalTarget(path: string): string {
   return current;
 }
 const protectedHomes = [...new Set([resolve(realHome), realpathSyncOr(realHome)])];
+// Hosted runners keep the checkout, temp folders and tool cache under HOME.
+// Locate the checkout from this preload, not cwd (which fixtures can change).
+// Never let a broad temp root containing HOME exempt the account's configs.
+const homeWriteRoots = [...new Set(
+  [resolve(import.meta.dir, '..'), runRoot, tmpdir(), process.env.TMPDIR, process.env.TMP, process.env.TEMP,
+    process.env.RUNNER_TEMP, process.env.RUNNER_TOOL_CACHE]
+    .filter((root): root is string => typeof root === 'string' && root.length > 0)
+    .flatMap(root => [resolve(root), canonicalTarget(resolve(root))])
+    .filter(root => !protectedHomes.some(home => root === home || isInside(home, root))),
+)];
 const blockedWrites: string[] = [];
 const descriptorPaths = new Map<number, unknown>();
 function refuseHomeWrite(name: string, target: unknown): void {
@@ -286,7 +296,9 @@ function refuseHomeWrite(name: string, target: unknown): void {
   if (raw === undefined) return;
   const path = resolve(raw);
   const physical = canonicalTarget(isAbsolute(raw) ? raw : process.cwd() + sep + raw);
-  if (![path, physical].some(candidate => protectedHomes.some(home => candidate === home || isInside(candidate, home)))) return;
+  if (![path, physical].some(candidate =>
+    protectedHomes.some(home => candidate === home || isInside(candidate, home)) &&
+    !homeWriteRoots.some(root => candidate === root || isInside(candidate, root)))) return;
   const message = `A test tried to write to the real home: ${name}(${raw}). Use a temporary HOME.`;
   blockedWrites.push(new Error(message).stack ?? message);
   throw new Error(message);
