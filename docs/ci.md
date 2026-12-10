@@ -66,8 +66,56 @@ the real bundles.
 
 ## 6. Runners
 
-Pull requests from forks MUST NOT run on the self-hosted runners.
+Except for the authenticated PR-Agent reviewer described below, every job that
+previously used self-hosted Linux labels keeps those exact labels
+while the repository is private and selects `ubuntu-latest` when it is public.
+The macOS job similarly selects `[self-hosted, macOS]` or `macos-latest`.
+`MEMINDEX_MACOS_RUNNER=true` is required only for the private repository's Mac;
+public CI always enables the hosted macOS job. Jobs already using GitHub-hosted
+Ubuntu or Windows runners keep their existing runners.
+
+Runner selection requires `github.event.repository.private == true` before
+choosing self-hosted labels. An absent repository field selects GitHub-hosted
+runners. [GitHub's webhook payload reference](https://docs.github.com/en/webhooks/webhook-events-and-payloads)
+includes `repository` for branch and tag `push`, `pull_request`,
+`pull_request_target`, `issue_comment`, `workflow_dispatch`, and `release`.
+No workflow currently uses the `release` trigger; releases start from `v*` tag
+pushes. GitHub also documents empty `pull_request` payloads for forks and merged
+pull requests; missing fields must therefore never opt into self-hosted runners.
+
+The [schedule event has no documented webhook payload](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule).
+The upstream watch's `visibility` job always runs on `ubuntu-latest` and reads
+repository visibility through the GitHub API. Its `watch` job uses the returned
+`private` output for both scheduled and manual runs. An API failure prevents
+`watch` from starting; an absent or non-`true` output cannot select self-hosted.
+
+Pull requests from forks MUST NOT run on the self-hosted runners. CI skips fork
+pull requests while private and runs them on GitHub-hosted runners when public.
+The npm release jobs retain their same-repository pull request guards in both
+modes. Plugin bundles only accepts pushes to `main` and manual dispatch;
+upstream watch only accepts schedule and manual dispatch. Those triggers do not
+run a fork pull request in this repository.
+
+PR-Agent is the one self-hosted exception in both visibility modes: its ChatGPT
+login exists only on the runner labelled `pr-review`. Its `fork-check` job always
+runs on `ubuntu-latest`, uses the GitHub API to resolve the pull request's head
+repository, and passes that name to the reviewer. The reviewer's job-level
+condition requires the returned name to equal `github.repository` before a
+self-hosted runner can be scheduled. This also covers trusted `/review` and
+`/improve` comments on fork pull requests: `issue_comment` includes a PR URL,
+but not the head repository. Missing/deleted head repositories or failed API
+lookups cannot start the reviewer. The existing bot, draft, and commenter
+association filters remain in force, and no PR code is checked out or run.
+
+Ubuntu's hosted runners support Docker and service containers, including the
+Postgres test service. Workspace ownership repair runs only when
+`runner.environment == 'self-hosted'`; hosted jobs start with a fresh workspace.
+The existing `visual-baselines` label is preserved in private runner selection,
+but no checked-in test compares screenshot baselines: the viewer browser tests
+inspect DOM state and behavior through Chrome's debugging protocol. No job needs
+a public self-hosted exception for baseline images, and no tests, baseline
+images, or shard floors change.
 
 ## 7. Source
 
-`.github/workflows/ci.yml` and `.github/workflows/plugin-bundles.yml`.
+`.github/workflows/*.yml`.

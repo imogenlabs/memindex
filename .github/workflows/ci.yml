@@ -33,11 +33,12 @@ concurrency:
 jobs:
   build:
     name: typecheck · build · bundle-size
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, linux, x64, t320, docker-build, visual-baselines]
+    if: github.event.repository.private != true || github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ${{ github.event.repository.private == true && fromJSON('["self-hosted","linux","x64","t320","docker-build","visual-baselines"]') || 'ubuntu-latest' }}
     timeout-minutes: 20
     steps:
       - name: Give the workspace back to the runner user
+        if: runner.environment == 'self-hosted'
         run: |
           if [ -d "$GITHUB_WORKSPACE" ]; then
             docker run --rm -v "$GITHUB_WORKSPACE:/w" alpine:3 chown -R "$(id -u):$(id -g)" /w
@@ -64,7 +65,7 @@ jobs:
 
       - name: Install Bun (worker runtime + test runner)
         run: |
-          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/bun" bun@$(sed -n 's/^BUN_VERSION=//p' .github/tool-versions.env)
+          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/bun" "bun@$(sed -n 's/^BUN_VERSION=//p' .github/tool-versions.env)"
           echo "$RUNNER_TEMP/bun/node_modules/.bin" >> "$GITHUB_PATH"
 
       - name: Install dependencies
@@ -145,8 +146,8 @@ jobs:
 
   test:
     name: test suite (shard ${{ matrix.shard }}/4)
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, linux, x64, t320, docker-build]
+    if: github.event.repository.private != true || github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ${{ github.event.repository.private == true && fromJSON('["self-hosted","linux","x64","t320","docker-build"]') || 'ubuntu-latest' }}
     timeout-minutes: 25
     strategy:
       fail-fast: false
@@ -165,7 +166,7 @@ jobs:
 
       - name: Install Bun (worker runtime + test runner)
         run: |
-          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/bun" bun@$(sed -n 's/^BUN_VERSION=//p' .github/tool-versions.env)
+          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/bun" "bun@$(sed -n 's/^BUN_VERSION=//p' .github/tool-versions.env)"
           echo "$RUNNER_TEMP/bun/node_modules/.bin" >> "$GITHUB_PATH"
 
       - name: Install dependencies
@@ -176,7 +177,7 @@ jobs:
 
       - name: Install Chrome for the viewer browser tests
         run: |
-          npx --yes @puppeteer/browsers@2 install chrome@$(sed -n 's/^CHROME_VERSION=//p' .github/tool-versions.env) --path "$RUNNER_TEMP/browsers" --format '{{path}}' > "$RUNNER_TEMP/chrome.txt"
+          npx --yes @puppeteer/browsers@2 install "chrome@$(sed -n 's/^CHROME_VERSION=//p' .github/tool-versions.env)" --path "$RUNNER_TEMP/browsers" --format '{{path}}' > "$RUNNER_TEMP/chrome.txt"
           CHROME=$(tail -1 "$RUNNER_TEMP/chrome.txt")
           mkdir -p "$RUNNER_TEMP/chrome-bin"
           ln -sf "$CHROME" "$RUNNER_TEMP/chrome-bin/google-chrome"
@@ -212,8 +213,8 @@ jobs:
 
   server:
     name: hosted server (Postgres)
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, linux, x64, t320, docker-build]
+    if: github.event.repository.private != true || github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ${{ github.event.repository.private == true && fromJSON('["self-hosted","linux","x64","t320","docker-build"]') || 'ubuntu-latest' }}
     timeout-minutes: 25
     services:
       postgres:
@@ -240,7 +241,7 @@ jobs:
 
       - name: Install Bun (worker runtime + test runner)
         run: |
-          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/bun" bun@$(sed -n 's/^BUN_VERSION=//p' .github/tool-versions.env)
+          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/bun" "bun@$(sed -n 's/^BUN_VERSION=//p' .github/tool-versions.env)"
           echo "$RUNNER_TEMP/bun/node_modules/.bin" >> "$GITHUB_PATH"
 
       - name: Install dependencies
@@ -261,8 +262,8 @@ jobs:
   coverage:
     name: coverage floor gate
     needs: [build, test]
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, linux, x64, t320, docker-build]
+    if: github.event.repository.private != true || github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ${{ github.event.repository.private == true && fromJSON('["self-hosted","linux","x64","t320","docker-build"]') || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
@@ -322,8 +323,8 @@ jobs:
 
   macos:
     name: tests on macOS
-    if: (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (vars.MEMINDEX_MACOS_RUNNER == 'true')
-    runs-on: [self-hosted, macOS]
+    if: (github.event.repository.private != true || github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (github.event.repository.private != true || vars.MEMINDEX_MACOS_RUNNER == 'true')
+    runs-on: ${{ github.event.repository.private == true && fromJSON('["self-hosted","macOS"]') || 'macos-latest' }}
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v7
@@ -334,7 +335,7 @@ jobs:
 
       - name: Install Bun (worker runtime + test runner)
         run: |
-          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/bun" bun@$(sed -n 's/^BUN_VERSION=//p' .github/tool-versions.env)
+          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/bun" "bun@$(sed -n 's/^BUN_VERSION=//p' .github/tool-versions.env)"
           echo "$RUNNER_TEMP/bun/node_modules/.bin" >> "$GITHUB_PATH"
 
       - name: Install dependencies
@@ -378,8 +379,8 @@ jobs:
 
   chroma-recycle-gate:
     name: chroma round-trip · worker-recycle orphan gate
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, linux, x64, t320, docker-build, visual-baselines]
+    if: github.event.repository.private != true || github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ${{ github.event.repository.private == true && fromJSON('["self-hosted","linux","x64","t320","docker-build","visual-baselines"]') || 'ubuntu-latest' }}
     timeout-minutes: 25
     env:
       MEMINDEX_TEST_CHROMA: '1'
@@ -387,6 +388,7 @@ jobs:
       MEMINDEX_CHROMA_PREWARM_TIMEOUT_MS: '600000'
     steps:
       - name: Give the workspace back to the runner user
+        if: runner.environment == 'self-hosted'
         run: |
           if [ -d "$GITHUB_WORKSPACE" ]; then
             docker run --rm -v "$GITHUB_WORKSPACE:/w" alpine:3 chown -R "$(id -u):$(id -g)" /w
@@ -400,7 +402,7 @@ jobs:
 
       - name: Install Bun (worker runtime + test runner)
         run: |
-          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/bun" bun@$(sed -n 's/^BUN_VERSION=//p' .github/tool-versions.env)
+          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/bun" "bun@$(sed -n 's/^BUN_VERSION=//p' .github/tool-versions.env)"
           echo "$RUNNER_TEMP/bun/node_modules/.bin" >> "$GITHUB_PATH"
 
       - name: Install uv
@@ -438,11 +440,12 @@ jobs:
 
   clean-room-deps:
     name: clean-room dependency closure smoke
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, linux, x64, t320, docker-build, visual-baselines]
+    if: github.event.repository.private != true || github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ${{ github.event.repository.private == true && fromJSON('["self-hosted","linux","x64","t320","docker-build","visual-baselines"]') || 'ubuntu-latest' }}
     timeout-minutes: 25
     steps:
       - name: Give the workspace back to the runner user
+        if: runner.environment == 'self-hosted'
         run: |
           if [ -d "$GITHUB_WORKSPACE" ]; then
             docker run --rm -v "$GITHUB_WORKSPACE:/w" alpine:3 chown -R "$(id -u):$(id -g)" /w
@@ -456,7 +459,7 @@ jobs:
 
       - name: Install Bun (worker runtime + test runner)
         run: |
-          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/bun" bun@$(sed -n 's/^BUN_VERSION=//p' .github/tool-versions.env)
+          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/bun" "bun@$(sed -n 's/^BUN_VERSION=//p' .github/tool-versions.env)"
           echo "$RUNNER_TEMP/bun/node_modules/.bin" >> "$GITHUB_PATH"
 
       - name: Install dependencies
