@@ -23,6 +23,7 @@ import { validateBody } from '../middleware/validateBody.js';
 import { requireLocalhost } from '../middleware.js';
 import { isForeignLoopbackBrowserWrite } from './SettingsRoutes.js';
 import { mergeProjectInto } from '../../../infrastructure/ProjectMerge.js';
+import { moveProjectSessions } from '../../../infrastructure/ProjectSessionMove.js';
 import { normalizePlatformSource } from '../../../../shared/platform-source.js';
 import { getObservationsByFilePath } from '../../../sqlite/observations/get.js';
 import { getFirstObservationCreatedAt } from '../../../sqlite/observations/recent.js';
@@ -130,6 +131,13 @@ const projectMergeSchema = z.object({
   dryRun: z.boolean().optional(),
 });
 
+const projectMoveSessionsSchema = z.object({
+  from: z.string().refine(value => value.trim().length > 0, 'Project must not be blank'),
+  to: z.string().refine(value => value.trim().length > 0, 'Project must not be blank'),
+  sessionIds: z.array(z.string().min(1)),
+  dryRun: z.boolean().optional(),
+}).refine(value => value.from !== value.to, { message: 'Source and target projects must differ' });
+
 const importSchema = z.object({
   sessions: z.array(z.unknown()).optional(),
   summaries: z.array(z.preprocess(jsonStringifyFields(SUMMARY_JSON_FIELDS), z.unknown())).optional(),
@@ -181,6 +189,7 @@ export class DataRoutes extends BaseRouteHandler {
     app.get('/api/stats', this.handleGetStats.bind(this));
     app.get('/api/projects', this.handleGetProjects.bind(this));
     app.post('/api/projects/merge', requireLocalhost, validateBody(projectMergeSchema), this.handleProjectMerge.bind(this));
+    app.post('/api/projects/move-sessions', requireLocalhost, validateBody(projectMoveSessionsSchema), this.handleProjectMoveSessions.bind(this));
     app.get('/api/sessions', this.handleGetSessions.bind(this));
     app.delete('/api/sessions/:platformSource/:contentSessionId', this.handleDeleteSession.bind(this));
 
@@ -712,6 +721,30 @@ export class DataRoutes extends BaseRouteHandler {
     const mergeResult = await mergeProjectInto({ from, into, dryRun: dryRun ?? false });
     if (!dryRun) emitContextInvalidation('all', 'project-merge', 'removal');
     res.json(mergeResult);
+  });
+
+  private handleProjectMoveSessions = this.wrapHandler(async (req: Request, res: Response): Promise<void> => {
+    if (isForeignLoopbackBrowserWrite(req)) {
+      res.status(403).json({ error: 'Project session moves from a different localhost origin are not allowed' });
+      return;
+    }
+    const { from, to, sessionIds, dryRun } = req.body as z.infer<typeof projectMoveSessionsSchema>;
+    const moveResult = await moveProjectSessions({
+      from, to, sessionIds, dryRun: dryRun ?? true,
+      beforeApply: () => {
+        const sessions = this.dbManager.getSessionStore().db.prepare(
+          'SELECT id FROM sdk_sessions WHERE project = ? AND memory_session_id IN (SELECT value FROM json_each(?))'
+        ).all(from, JSON.stringify(sessionIds)) as Array<{ id: number }>;
+        if (sessions.some(session => this.sessionManager.getSession(session.id))) {
+          throw new AppError('A selected session is still active; move it after it ends', 409);
+        }
+      },
+    });
+    if (!moveResult.dryRun && moveResult.totals.sessionsMoved > 0) {
+      emitContextInvalidation('all', 'project-session-move', 'removal');
+      this.dbManager.getCloudSync()?.notify();
+    }
+    res.json(moveResult);
   });
 
   private handleImport = this.wrapHandler((req: Request, res: Response): void => {

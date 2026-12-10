@@ -60,6 +60,7 @@ ${styleText('bold', 'Runtime Commands')} (requires Bun, delegates to installed p
   ${styleText('cyan', 'npx memindex snapshot [list|restore <file-or-latest>]')}   Save, list or restore local memory snapshots
   ${styleText('cyan', 'npx memindex project merge <from> <into> [--dry-run]')}    Fold one project's memory into another (non-destructive, syncs)
   ${styleText('cyan', 'npx memindex projects plan-move --from <project> --to <project> --rules <file> [--json]')}   Preview sessions to move (always read-only)
+  ${styleText('cyan', 'npx memindex projects move --plan <plan.json> [--apply]')}   Move chosen sessions from a plan to another project (dry run without --apply)
   ${styleText('cyan', 'npx memindex import --from <file> [--dry-run]')}   Bring in a MemIndex export file or a SQLite memory database (skips what is already here)
   ${styleText('cyan', 'npx memindex import chats --from <codex|gemini|claude-code> [--dir <folder>] [--since <time>] [--dry-run]')}   Bring past chats from another coding agent in as memory (skips chats already imported)
   ${styleText('cyan', 'npx memindex import reviews --repo <owner/name> [--limit <n>] [--since <date>] [--dry-run]')}   Bring settled GitHub review threads in as decision notes, shown when an agent opens that file
@@ -370,10 +371,17 @@ async function main(): Promise<void> {
     }
 
     case 'projects': {
-      if (args[1] !== 'plan-move') throw new Error('Usage: memindex projects plan-move --from <project> --to <project> --rules <file>');
-      const { runProjectPlanMoveCommand } = await import('./commands/runtime.js');
-      runProjectPlanMoveCommand(args.slice(2));
-      break;
+      if (args[1] === 'plan-move') {
+        const { runProjectPlanMoveCommand } = await import('./commands/runtime.js');
+        runProjectPlanMoveCommand(args.slice(2));
+        break;
+      }
+      if (args[1] === 'move') {
+        const { runProjectMoveCommand } = await import('./commands/runtime.js');
+        runProjectMoveCommand(args.slice(2));
+        break;
+      }
+      throw new Error('Usage: memindex projects plan-move --from <project> --to <project> --rules <file> | memindex projects move --plan <plan.json> [--apply]');
     }
 
     case 'project': {
