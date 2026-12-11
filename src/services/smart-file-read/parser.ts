@@ -762,6 +762,7 @@ function isHashComment(trimmed: string, row: number, language: string): boolean 
 
 const DECORATOR_LANGUAGES = new Set(["python", "javascript", "typescript", "tsx"]);
 const NESTED_BLOCK_COMMENT_LANGUAGES = new Set(["rust", "swift", "kotlin", "scala"]);
+const BACKTICK_QUOTE_LANGUAGES = new Set(["javascript", "typescript", "tsx", "jsx", "go", "bash", "ruby", "php"]);
 const REGEX_LITERAL_LANGUAGES = new Set(["javascript", "typescript", "tsx", "jsx"]);
 const REGEX_PREFIX_RE = /(?:^|[(\[{,;:!=&|?+\-*%^~<>]|\b(?:return|case|throw|in|of|typeof|void|delete|yield|await|new|else|do))\s*$/;
 
@@ -1816,7 +1817,17 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
                 continue;
               }
             }
-            if (ch === '"' || ch === "`" || (ch === "'" && file.language !== "rust")) {
+            if (ch === "'" && file.language === "rust") {
+              if (line[k + 1] === "\\") {
+                const close = line.indexOf("'", k + 3);
+                if (close !== -1) { k = close; continue; }
+              } else if (line[k + 1] !== "'" && line[k + 2] === "'") {
+                k += 2;
+                continue;
+              }
+              continue;
+            }
+            if (ch === '"' || (ch === "`" && BACKTICK_QUOTE_LANGUAGES.has(file.language)) || (ch === "'" && file.language !== "rust")) {
               quote = ch;
             }
           }

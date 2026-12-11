@@ -88,4 +88,10 @@ describe('smart unfold takes only comment `#` lines above a symbol', () => {
     expect(unfoldSymbol(js, 'chain.js', 'target'))
       .toBe('// 📍 chain.js L1-4\n/**\n * Outer docs.\n */ /* trailing note */\nfunction target() {}');
   }, 120000);
+
+  test('a Rust character literal backtick does not hide a later doc comment', () => {
+    const rs = "const MARK: char = '`';\n/**\n * Docs.\n */\nfn target<'a>(s: &'a str) -> &'a str { s }\n";
+    expect(unfoldSymbol(rs, 'mark.rs', 'target'))
+      .toBe("// 📍 mark.rs L2-5\n/**\n * Docs.\n */\nfn target<'a>(s: &'a str) -> &'a str { s }");
+  }, 120000);
 });
