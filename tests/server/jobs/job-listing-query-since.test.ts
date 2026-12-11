@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'bun:test';
-import type { Request } from 'express';
+import { readFileSync } from 'fs';
+import path from 'path';
+import type { NextFunction, Request, Response } from 'express';
 import { parseGenericJobListingQuery } from '../../../src/server/routes/v1/ServerV1PostgresRoutes.js';
-import { AppError } from '../../../src/services/server/ErrorHandler.js';
+import { AppError, errorHandler } from '../../../src/services/server/ErrorHandler.js';
 
 function mockReq(query: Record<string, string | undefined>): Request {
   return { query } as unknown as Request;
@@ -23,6 +25,30 @@ describe('parseGenericJobListingQuery since bound', () => {
   it('rejects a since that is not a date instead of dropping the filter', () => {
     expectInvalidDate(() => parseGenericJobListingQuery(mockReq({ since: 'last-week' })));
     expectInvalidDate(() => parseGenericJobListingQuery(mockReq({ since: '2026-13-45' })));
+  });
+
+  it('serializes invalid since as error AppError with code INVALID_DATE and matches docs/server-api.md', () => {
+    let thrown: unknown;
+    try {
+      parseGenericJobListingQuery(mockReq({ since: '8640000000000001' }));
+    } catch (error) {
+      thrown = error;
+    }
+    let statusCode = 0;
+    let body: Record<string, unknown> | undefined;
+    const res = {
+      status(code: number) { statusCode = code; return this; },
+      json(payload: Record<string, unknown>) { body = payload; return this; },
+    } as unknown as Response;
+    errorHandler(thrown as Error, { method: 'GET', path: '/v1/jobs' } as Request, res, (() => {}) as NextFunction);
+    expect(statusCode).toBe(400);
+    expect(body?.error).toBe('AppError');
+    expect(body?.code).toBe('INVALID_DATE');
+
+    const apiDoc = readFileSync(path.join(process.cwd(), 'docs/server-api.md'), 'utf8');
+    const row = apiDoc.split('\n').find(line => line.includes('| Invalid `since` value. |'));
+    expect(row).toContain('`error: "AppError"`');
+    expect(row).toContain('`code: "INVALID_DATE"`');
   });
 });
 
