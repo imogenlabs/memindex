@@ -1,0 +1,1 @@
+Added optional `MEMINDEX_FIELD_CONDENSE_MAX_THINKING_TOKENS` and `MEMINDEX_FIELD_CONDENSE_MAX_REPLY_CHARS` streaming caps for Claude oversized-field condense calls so runaway thinking or reply streams stop the child immediately and fall back to head/tail truncation.
