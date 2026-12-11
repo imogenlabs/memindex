@@ -98,7 +98,7 @@ const EXCLUDE_NEWER_PATTERN =
 // stays off. uv's stderr wording is not matched: the hint is conditional, and
 // it is the one failure this flag can cause that the user can fix in settings.
 const CHROMA_EXCLUDE_NEWER_FAILURE_HINT =
-  `If your package index or mirror does not publish upload times, set ${CHROMA_EXCLUDE_NEWER_SETTING} to "" in ~/.memindex/settings.json and restart the worker.`;
+  `If your package index or mirror does not publish upload times, set ${CHROMA_EXCLUDE_NEWER_SETTING} to "" in ${USER_SETTINGS_PATH} (and unset or empty ${CHROMA_EXCLUDE_NEWER_SETTING} in the environment if set) and restart the worker.`;
 
 export interface ChromaCrashState {
   count: number;
