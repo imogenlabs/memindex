@@ -120,6 +120,17 @@ describe('a viewer save never writes an environment override to settings.json', 
     expect(JSON.parse(readFileSync(settingsPath, 'utf-8')).MEMINDEX_OPENROUTER_MODEL).toBeUndefined();
   });
 
+  it('ignores POST /api/settings writes to file-only MEMINDEX_WORKER_PORT', () => {
+    writeFileSync(settingsPath, JSON.stringify({ MEMINDEX_WORKER_PORT: '38742' }));
+    const routes = handlers();
+    const saved = call(routes['POST /api/settings'], { MEMINDEX_WORKER_PORT: '39000', MEMINDEX_LOG_LEVEL: 'DEBUG' });
+
+    expect(saved.status()).toBe(200);
+    const after = JSON.parse(readFileSync(settingsPath, 'utf-8'));
+    expect(after.MEMINDEX_WORKER_PORT).toBe('38742');
+    expect(after.MEMINDEX_LOG_LEVEL).toBe('DEBUG');
+  });
+
   it('keeps the stored key when the environment overrides it (GET shows the masked environment key)', () => {
     writeFileSync(settingsPath, JSON.stringify({ MEMINDEX_OPENROUTER_API_KEY: 'sk-or-v1-stored-key-1111' }));
     process.env.MEMINDEX_OPENROUTER_API_KEY = 'sk-or-v1-environment-key-2222';

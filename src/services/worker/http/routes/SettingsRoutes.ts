@@ -93,6 +93,14 @@ function withoutEnvironmentEchoes(posted: Record<string, unknown>, settingsPath:
 const FILE_ONLY_SETTING_KEYS = new Set([
   'MEMINDEX_DATA_DIR',
   'MEMINDEX_WORKER_HOST',
+  // The port is a bind-time setting: the running worker binds once at startup
+  // and never rebinds. If a save over HTTP switched it, short-lived hook
+  // processes would resolve the new port, find nothing listening, and
+  // ensureWorkerAliveOnce() would spawn a SECOND worker on the same
+  // MEMINDEX_DATA_DIR — two processes writing one SQLite database and
+  // Chroma index, while the open viewer still talks to the old port. Same
+  // boundary as MEMINDEX_WORKER_HOST: edit settings.json, restart the worker.
+  'MEMINDEX_WORKER_PORT',
   'CLAUDE_CODE_PATH',
   'MEMINDEX_CODEX_PATH',
   'MEMINDEX_CHROMA_UVX_PATH',
@@ -194,7 +202,6 @@ export class SettingsRoutes extends BaseRouteHandler {
       'MEMINDEX_MODEL',
       'MEMINDEX_CONTEXT_OBSERVATIONS',
       'MEMINDEX_SESSION_START_INCLUDE_ALL_SOURCES',
-      'MEMINDEX_WORKER_PORT',
       'MEMINDEX_WORKER_HOST',
       'MEMINDEX_PROVIDER',
       'MEMINDEX_PROVIDER_BY_SOURCE',

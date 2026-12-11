@@ -653,15 +653,18 @@ export function ContextSettingsModal({
 
               <FormField
                 label="Worker Port"
-                tooltip="Port for the background worker service"
+                tooltip="Port for the background worker service. File/env only — edit ~/.memindex/settings.json or set MEMINDEX_WORKER_PORT in the environment, then restart the worker."
               >
                 <input
-                  type="number"
-                  min="1024"
-                  max="65535"
-                  value={formState.MEMINDEX_WORKER_PORT || DEFAULT_SETTINGS.MEMINDEX_WORKER_PORT}
-                  onChange={(e) => updateSetting('MEMINDEX_WORKER_PORT', e.target.value)}
+                  type="text"
+                  value={formState.MEMINDEX_WORKER_PORT || ''}
+                  readOnly
+                  disabled
+                  placeholder="Derived per install (set via settings.json or env)"
                 />
+                <span className="toggle-description">
+                  Read-only here. Set <code>MEMINDEX_WORKER_PORT</code> in <code>~/.memindex/settings.json</code> or the environment, then restart the worker.
+                </span>
               </FormField>
 
               <div className="toggle-group" style={{ marginTop: '12px' }}>
