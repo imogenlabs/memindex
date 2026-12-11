@@ -248,4 +248,41 @@ describe('openclaw install.sh configure_memory_slot preserves the memory slot ow
     expect(config.plugins.entries['memindex'].config.previousMemorySlot).toBe('other-memory-plugin');
     expect(configSchemaViolations(config.plugins.entries['memindex'].config)).toEqual([]);
   });
+
+  it('records the current non-memindex slot owner instead of a stale pre-install capture', () => {
+    const { home, configPath } = homeWithOpenClawConfig({
+      plugins: { slots: { memory: 'stale-memory-plugin' }, entries: {} },
+    });
+
+    const script = readFileSync(path.join(OPENCLAW_DIR, 'install.sh'), 'utf-8');
+    const captureMatch = script.match(/^capture_previous_memory_slot\(\) \{\n[\s\S]*?\n\}\n/m);
+    const configMatch = script.match(/^configure_memory_slot\(\) \{\n[\s\S]*?\n\}\n/m);
+    expect(captureMatch).not.toBeNull();
+    expect(configMatch).not.toBeNull();
+
+    const bashCmd = [
+      'set -euo pipefail',
+      'WORKER_PORT=37777',
+      'PREVIOUS_MEMORY_SLOT=""',
+      'success() { :; }',
+      'info() { :; }',
+      captureMatch![0],
+      configMatch![0],
+      'capture_previous_memory_slot',
+      // Simulate another writer changing the slot owner to a newer plugin before configure_memory_slot runs.
+      `node -e "const fs=require('fs'),p=process.env.HOME+'/.openclaw/openclaw.json',c=JSON.parse(fs.readFileSync(p,'utf8'));c.plugins.slots.memory='newer-memory-plugin';fs.writeFileSync(p,JSON.stringify(c,null,2));"`,
+      'configure_memory_slot "$PREVIOUS_MEMORY_SLOT"',
+    ].join('\n');
+
+    const result = spawnSync('bash', ['-c', bashCmd], {
+      env: { ...process.env, HOME: home },
+      encoding: 'utf8',
+    });
+    expect(result.status).toBe(0);
+
+    const config = JSON.parse(readFileSync(configPath, 'utf-8'));
+    expect(config.plugins.slots.memory).toBe('memindex');
+    expect(config.plugins.entries['memindex'].config.previousMemorySlot).toBe('newer-memory-plugin');
+    expect(configSchemaViolations(config.plugins.entries['memindex'].config)).toEqual([]);
+  });
 });
