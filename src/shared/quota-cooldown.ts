@@ -3,7 +3,7 @@ import { randomUUID } from 'crypto';
 import { dirname, join } from 'path';
 import { paths } from './paths.js';
 import { logger } from '../utils/logger.js';
-import { resolveConfigDirProfileKey } from './EnvManager.js';
+import { resolveClaudeCredentialIdentity, resolveConfigDirProfileKey, type ClaudeCredentialIdentity } from './EnvManager.js';
 import { claudeCredentialFingerprint } from './claude-credential-fingerprint.js';
 
 export { setCredentialFingerprintForTesting } from './claude-credential-fingerprint.js';
@@ -13,6 +13,7 @@ import {
 } from './observer-health.js';
 
 export type QuotaProvider = 'claude' | 'gemini' | 'openrouter' | 'codex' | 'openai-compatible';
+export type ClaudeCredential = 'api-key' | 'subscription';
 
 export const QUOTA_COOLDOWN_FILENAME = 'quota-cooldown.json';
 
@@ -23,6 +24,9 @@ interface PersistedQuotaCooldown {
   profile?: string;
   armedAtMs: number;
   cause?: 'auth';
+  auth?: ClaudeCredential;
+  /** 'claude' only: non-reversible identity of the credential that armed it. */
+  credentialKey?: string;
   credential?: string;
 }
 
@@ -32,8 +36,34 @@ export function setClaudeProfileResolverForTesting(resolver: (() => string) | nu
   resolveClaudeProfile = resolver ?? resolveConfigDirProfileKey;
 }
 
-export function cooldownAppliesToCurrentAccount(cooldown: { provider: string; profile?: string }): boolean {
-  return cooldown.provider !== 'claude' || cooldown.profile === resolveClaudeProfile();
+/**
+ * The credential identity a stored 'claude' hold should match: the primary
+ * credential for a hold tagged with one, or both configured credentials for an
+ * untagged hold (armed when primary and fallback were both spent), so a change
+ * to either drops it.
+ */
+function claudeCredentialKeyFor(primaryAuth?: string): string {
+  const identity: ClaudeCredentialIdentity = resolveClaudeCredentialIdentity();
+  return primaryAuth === undefined && identity.fallbackKey
+    ? `${identity.key}+${identity.fallbackKey}`
+    : identity.key;
+}
+
+export function cooldownAppliesToCurrentAccount(
+  cooldown: { provider: string; profile?: string; auth?: string; credentialKey?: string },
+): boolean {
+  if (cooldown.provider === 'claude') {
+    // A credential swapped in ~/.memindex/.env is another account, even when
+    // the config dir is the same: a hold armed on the old one must not pause
+    // it until that credential's timer expires. Legacy holds without an
+    // identity keep the profile-only behavior.
+    if (cooldown.credentialKey !== undefined
+      && cooldown.credentialKey !== claudeCredentialKeyFor(cooldown.auth)) {
+      return false;
+    }
+    return cooldown.profile === resolveClaudeProfile();
+  }
+  return true;
 }
 
 function defaultCooldownFilePath(): string {
@@ -57,6 +87,8 @@ function hydrateFromDisk(filePath: string = defaultCooldownFilePath()): void {
         ...(entry.window ? { window: entry.window } : {}),
         ...(entry.profile ? { profile: entry.profile } : {}),
         ...(entry.cause === 'auth' ? { cause: 'auth' as const } : {}),
+        ...(entry.auth === 'api-key' || entry.auth === 'subscription' ? { auth: entry.auth } : {}),
+        ...(entry.credentialKey ? { credentialKey: entry.credentialKey } : {}),
         ...(typeof entry.credential === 'string' ? { credential: entry.credential } : {}),
         armedAtMs: entry.armedAtMs,
         probeInFlightSinceMs: null,
@@ -80,6 +112,8 @@ function persistToDisk(filePath: string = defaultCooldownFilePath()): void {
         ...(state.profile ? { profile: state.profile } : {}),
         armedAtMs: state.armedAtMs,
         ...(state.cause ? { cause: state.cause } : {}),
+        ...(state.auth ? { auth: state.auth } : {}),
+        ...(state.credentialKey ? { credentialKey: state.credentialKey } : {}),
         ...(state.credential ? { credential: state.credential } : {}),
       }));
     if (rows.length === 0) {
@@ -126,6 +160,13 @@ export interface QuotaCooldownState {
   profile?: string;
   armedAtMs: number;
   cause?: 'auth';
+  auth?: ClaudeCredential;
+  /**
+   * 'claude' only: non-reversible identity of the credential that armed the
+   * hold. Switching the credential in ~/.memindex/.env drops it on the next
+   * admission (cooldownAppliesToCurrentAccount). Absent on legacy ledgers.
+   */
+  credentialKey?: string;
   credential?: string;
   probeInFlightSinceMs: number | null;
   probeClaimId: number | null;
@@ -170,8 +211,16 @@ export function recordQuotaExhausted(
   window?: string,
   armedAtMs: number = Date.now(),
   profile?: string,
+  auth?: ClaudeCredential,
 ): QuotaCooldownState {
-  return armCooldown({ provider, message, ...(window ? { window } : {}), armedAtMs, profile });
+  return armCooldown({
+    provider,
+    message,
+    ...(window ? { window } : {}),
+    armedAtMs,
+    profile,
+    ...(provider === 'claude' && auth ? { auth } : {}),
+  });
 }
 
 export function recordAuthCooldown(
@@ -190,13 +239,14 @@ export function recordAuthCooldown(
 }
 
 function armCooldown(
-  armed: Pick<QuotaCooldownState, 'provider' | 'message' | 'window' | 'armedAtMs' | 'profile' | 'cause' | 'credential'>,
+  armed: Pick<QuotaCooldownState, 'provider' | 'message' | 'window' | 'armedAtMs' | 'profile' | 'cause' | 'auth' | 'credential'>,
 ): QuotaCooldownState {
   hydrateFromDisk();
   const { profile, ...rest } = armed;
   const state: QuotaCooldownState = {
     ...rest,
     ...(armed.provider === 'claude' ? { profile: profile ?? resolveClaudeProfile() } : {}),
+    ...(armed.provider === 'claude' ? { credentialKey: claudeCredentialKeyFor(armed.auth) } : {}),
     probeInFlightSinceMs: null,
     probeClaimId: null,
   };
@@ -362,8 +412,10 @@ export function syncObserverHealthQuotaCooldown(
       active: true,
       provider: latest.provider,
       ...(latest.profile ? { profile: latest.profile } : {}),
+      ...(latest.credentialKey ? { credentialKey: latest.credentialKey } : {}),
       armedAt: latest.armedAtMs,
       until: latestUntil,
+      ...(latest.auth ? { auth: latest.auth } : {}),
       ...(latest.window ? { window: latest.window } : {}),
       message: latest.message,
       ...(fallbackProvider ? { servingProvider: fallbackProvider } : {}),

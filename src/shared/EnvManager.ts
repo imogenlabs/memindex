@@ -35,6 +35,48 @@ export function resolveConfigDirProfileKey(): string {
   return credentialProfileKey(resolveClaudeCredentialProfile(settings.MEMINDEX_CLAUDE_CONFIG_DIR));
 }
 
+/**
+ * Non-reversible identity of the credential the next Claude spawn would bill.
+ * The config-dir profile alone cannot tell a subscription login from an API
+ * key, nor two keys in ~/.memindex/.env apart, so a quota breaker armed on
+ * one credential must also be scoped by this. The same 8-hex sha256 prefix as
+ * credentialProfileKey keeps the secret out of quota-cooldown.json and
+ * /api/health.
+ */
+export interface ClaudeCredentialIdentity {
+  /** The primary credential a normal Claude run bills. */
+  key: string;
+  /** The configured quota-fallback credential (ANTHROPIC_FALLBACK_API_KEY), when set. */
+  fallbackKey: string | null;
+}
+
+function fingerprintCredential(value: string): string {
+  return createHash('sha256').update(value).digest('hex').slice(0, 8);
+}
+
+export function resolveClaudeCredentialIdentity(): ClaudeCredentialIdentity {
+  const env = loadMemIndexEnv();
+  const apiKey = env.ANTHROPIC_API_KEY?.trim();
+  const authToken = env.ANTHROPIC_AUTH_TOKEN?.trim();
+  const baseUrl = env.ANTHROPIC_BASE_URL?.trim();
+  const fallbackKey = env.ANTHROPIC_FALLBACK_API_KEY?.trim();
+  const oauthToken = env.CLAUDE_CODE_OAUTH_TOKEN?.trim();
+  // Same precedence as buildIsolatedEnvWithFreshOAuth: ANTHROPIC_BASE_URL
+  // decides first, so two gateways sharing one key, or a gateway and direct
+  // Anthropic, are different accounts. The fallback key is never used under a
+  // gateway, so it is no part of a gateway identity.
+  let key: string;
+  if (baseUrl) key = `gateway#${fingerprintCredential(`${baseUrl}\0${apiKey ?? ''}\0${authToken ?? ''}`)}`;
+  else if (apiKey) key = `api-key#${fingerprintCredential(apiKey)}`;
+  else if (authToken) key = `auth-token#${fingerprintCredential(authToken)}`;
+  else if (oauthToken) key = `subscription#${fingerprintCredential(oauthToken)}`;
+  else key = 'subscription';
+  return {
+    key,
+    fallbackKey: fallbackKey && !baseUrl ? `api-key#${fingerprintCredential(fallbackKey)}` : null,
+  };
+}
+
 export function envFilePath(): string {
   return process.env.MEMINDEX_ENV_FILE ?? paths.envFile();
 }
@@ -55,6 +97,8 @@ export interface MemIndexEnv {
   ANTHROPIC_API_KEY?: string;
   ANTHROPIC_BASE_URL?: string;
   ANTHROPIC_AUTH_TOKEN?: string;
+  ANTHROPIC_FALLBACK_API_KEY?: string;
+  CLAUDE_CODE_OAUTH_TOKEN?: string;
   GEMINI_API_KEY?: string;
   GEMINI_API_KEYS?: string;
   OPENROUTER_API_KEY?: string;
@@ -67,6 +111,8 @@ const CREDENTIAL_KEYS = [
   'ANTHROPIC_API_KEY',
   'ANTHROPIC_BASE_URL',
   'ANTHROPIC_AUTH_TOKEN',
+  'ANTHROPIC_FALLBACK_API_KEY',
+  'CLAUDE_CODE_OAUTH_TOKEN',
   'GEMINI_API_KEY',
   'GEMINI_API_KEYS',
   'OPENROUTER_API_KEY',
