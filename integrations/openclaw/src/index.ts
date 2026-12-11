@@ -193,8 +193,13 @@ interface MemIndexPluginConfig {
   };
 }
 
-const MAX_SSE_BUFFER_SIZE = 1024 * 1024; 
-const DEFAULT_WORKER_PORT = 38777;
+const MAX_SSE_BUFFER_SIZE = 1024 * 1024;
+// The worker's own default (src/shared/worker-isolation.ts): 38700 + (uid % 100).
+// Without a uid (Windows) that default depends on the home directory, so keep
+// the legacy 38777 fallback there; the installer writes workerPort explicitly.
+export function defaultWorkerPort(uid: number | null = typeof process.getuid === "function" ? process.getuid() : null): number {
+  return uid === null ? 38777 : 38700 + (((uid % 100) + 100) % 100);
+}
 const DEFAULT_WORKER_HOST = "127.0.0.1";
 
 export function resolveOpenClawWorkerPort(options: {
@@ -215,7 +220,7 @@ export function resolveOpenClawWorkerPort(options: {
   if (configured !== undefined) return parseInt(String(configured), 10);
   const usual = platform === "win32"
     ? 39000 + createHash("sha256").update(win32.resolve(home).toLowerCase()).digest().readUInt32BE(0) % 500
-    : DEFAULT_WORKER_PORT;
+    : defaultWorkerPort();
   if (platform === "win32") {
     try {
       const state = JSON.parse(readFileSync(join(dataDir, "state", "worker-port.json"), "utf8").replace(/^\uFEFF/, ""));

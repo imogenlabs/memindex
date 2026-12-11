@@ -5,7 +5,7 @@ import { createServer, type Server, type IncomingMessage, type ServerResponse } 
 import { mkdtemp, readFile, writeFile, rm } from "fs/promises";
 import { join } from "path";
 import { tmpdir } from "os";
-import memIndexPlugin from "./index.js";
+import memIndexPlugin, { defaultWorkerPort } from "./index.js";
 
 let workerSecret: string;
 let workerDataDir: string;
@@ -1276,6 +1276,30 @@ describe("circuit breaker", () => {
       serverB!.close();
     } finally {
       Date.now = realDateNow;
+    }
+  });
+});
+
+describe("default worker port", () => {
+  it("matches the worker's own default, 38700 + (uid % 100)", () => {
+    assert.equal(defaultWorkerPort(0), 38700);
+    assert.equal(defaultWorkerPort(501), 38701);
+    assert.equal(defaultWorkerPort(1099), 38799);
+    assert.equal(defaultWorkerPort(null), 38777);
+  });
+
+  it("is used when the plugin config names no workerPort", () => {
+    const savedPort = process.env.MEMINDEX_WORKER_PORT;
+    delete process.env.MEMINDEX_WORKER_PORT;
+    try {
+      const { api, logs } = createMockApi({});
+      memIndexPlugin(api);
+      assert.ok(
+        logs.some((line) => line.includes(`(worker: 127.0.0.1:${defaultWorkerPort()})`)),
+        logs.join("\n"),
+      );
+    } finally {
+      if (savedPort !== undefined) process.env.MEMINDEX_WORKER_PORT = savedPort;
     }
   });
 });
