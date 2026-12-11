@@ -9,7 +9,7 @@
   "plugins": [
     {
       "name": "memindex",
-      "version": "1.8.3",
+      "version": "1.8.4",
       "source": "./plugin",
       "description": "Memory for your coding agent: what you decided, fixed and tried comes back in your next session."
     },

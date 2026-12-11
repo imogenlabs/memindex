@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-## [1.8.3] — Upstream fixes and improvements
+## [1.8.4] — Upstream fixes and improvements
 
 ### Added
 
