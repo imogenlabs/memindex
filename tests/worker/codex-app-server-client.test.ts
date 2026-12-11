@@ -4,7 +4,7 @@ import { describe, expect, it, spyOn } from 'bun:test';
 import { getSupervisor } from '../../src/supervisor/index.js';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, relative } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import {
   buildCodexAppServerArgs,
   buildCodexAppServerEnv,
@@ -336,6 +336,35 @@ itPosix('describes a completed turn without an agent message', async () => {
       prompt: 'Summarize.', timeoutMs: 5000 }).then(() => null, (caught: unknown) => caught);
     expect((error as Error).message).toContain('completedItems=0, terminalItems=0, agentMessages=0, finalTextBytes=0');
     expect(error).toHaveProperty('code', CODEX_NO_AGENT_MESSAGE_CODE);
+  } finally {
+    await client.close();
+    removeTree(fake.root, tmpdir());
+  }
+});
+
+itPosix('syncs the scoped auth copy around every turn (#7044 wiring)', async () => {
+  const fake = createFakeCodex();
+  const client = new CodexAppServerClient({ nativeCodexHome: fake.authHome });
+  const syncs: Array<{ native: string; scoped: string; mode: string } | null> = [];
+  // The copy fallback itself is Windows-only; on POSIX the real hook no-ops,
+  // so the wiring is observed through the gate's captured provision state.
+  (client as unknown as { syncScopedAuth: () => void }).syncScopedAuth = () => {
+    syncs.push((client as unknown as { scopedAuth: { native: string; scoped: string; mode: string } | null }).scopedAuth);
+  };
+  try {
+    await client.runTurn({ codexPath: fake.executable, model: '', reasoningEffort: null,
+      prompt: 'Summarize the supplied text.', timeoutMs: 5000 });
+    // Once before the turn (adopt the user's newer login) and once in the
+    // turn's finally (publish the observer's refresh back).
+    expect(syncs).toHaveLength(2);
+    for (const auth of syncs) {
+      expect(auth).not.toBeNull();
+      expect(auth!.mode).toBe('symlink');
+      expect(auth!.native).toBe(join(fake.authHome, 'auth.json'));
+      // The scoped side is the private codex-home copy, not the user's file.
+      expect(dirname(auth!.scoped)).not.toBe(fake.authHome);
+      expect(auth!.scoped.endsWith(join('codex-home', 'auth.json'))).toBe(true);
+    }
   } finally {
     await client.close();
     removeTree(fake.root, tmpdir());
