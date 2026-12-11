@@ -767,6 +767,7 @@ const REGEX_LITERAL_LANGUAGES = new Set(["javascript", "typescript", "tsx", "jsx
 const REGEX_PREFIX_KEYWORDS = new Set([
   "return", "case", "throw", "in", "instanceof", "typeof", "void", "delete", "yield", "await", "new", "else", "do",
 ]);
+const CONTROL_PAREN_KEYWORDS = new Set(["if", "while", "for", "with"]);
 const REGEX_PREFIX_PUNCT = new Set([
   "(", "[", "{", ",", ";", ":", "!", "=", "&", "|", "?", "+", "-", "*", "%", "^", "~", "<", ">",
 ]);
@@ -1773,6 +1774,8 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
         let quote: string | null = null;
         let commentDepth = 0;
         let commentStart: { line: number; hasLeadingCode: boolean } | null = null;
+        const parenIsControl: boolean[] = [];
+        let prevControlKeyword = false;
         for (let j = 0; j <= limitLine; j++) {
           const line = lines[j];
           let lineHasCode = false;
@@ -1848,14 +1851,27 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
               if (/[A-Za-z_$]/.test(ch)) {
                 let end = k + 1;
                 while (end < line.length && /[A-Za-z0-9_$]/.test(line[end])) end++;
-                canStartRegex = !prevDot && REGEX_PREFIX_KEYWORDS.has(line.slice(k, end));
+                const word = line.slice(k, end);
+                canStartRegex = !prevDot && REGEX_PREFIX_KEYWORDS.has(word);
+                prevControlKeyword = !prevDot && CONTROL_PAREN_KEYWORDS.has(word);
                 prevDot = false;
                 k = end - 1;
+              } else if (ch === "(") {
+                parenIsControl.push(prevControlKeyword);
+                prevControlKeyword = false;
+                prevDot = false;
+                canStartRegex = true;
+              } else if (ch === ")") {
+                canStartRegex = parenIsControl.pop() ?? false;
+                prevControlKeyword = false;
+                prevDot = false;
               } else if ((ch === "+" || ch === "-") && line[k + 1] === ch) {
                 canStartRegex = false;
+                prevControlKeyword = false;
                 prevDot = false;
                 k++;
               } else {
+                prevControlKeyword = false;
                 prevDot = ch === ".";
                 canStartRegex = REGEX_PREFIX_PUNCT.has(ch) || ch === "/";
               }

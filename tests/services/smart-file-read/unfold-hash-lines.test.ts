@@ -115,4 +115,10 @@ describe('smart unfold takes only comment `#` lines above a symbol', () => {
     expect(unfoldSymbol(ofPropJs, 'of-prop.js', 'target'))
       .toBe('// 📍 of-prop.js L2-4\n * Docs.\n */\nfunction target() {}');
   }, 120000);
+
+  test('a backtick inside a regex after a control-statement paren does not hide a later doc comment', () => {
+    const js = 'if (enabled) /`/.test(input);\n/**\nBare prose\n */\nfunction target() {}\n';
+    expect(unfoldSymbol(js, 'ctrl.js', 'target'))
+      .toBe('// 📍 ctrl.js L2-5\n/**\nBare prose\n */\nfunction target() {}');
+  }, 120000);
 });
