@@ -764,12 +764,13 @@ const DECORATOR_LANGUAGES = new Set(["python", "javascript", "typescript", "tsx"
 const NESTED_BLOCK_COMMENT_LANGUAGES = new Set(["rust", "swift", "kotlin", "scala"]);
 const BACKTICK_QUOTE_LANGUAGES = new Set(["javascript", "typescript", "tsx", "jsx", "go", "bash", "ruby", "php"]);
 const REGEX_LITERAL_LANGUAGES = new Set(["javascript", "typescript", "tsx", "jsx"]);
-const REGEX_PREFIX_RE = /(?:^|[(\[{,;:!=&|?+\-*%^~<>]|\b(?:return|case|throw|in|of|typeof|void|delete|yield|await|new|else|do))\s*$/;
+const REGEX_PREFIX_RE = /(?:^|[(\[{,;:!=&|?+\-*%^~<>]|(?:^|[^.\w$])(?:return|case|throw|in|typeof|void|delete|yield|await|new|else|do))\s*$/;
 const CONTROL_CONDITION_RE = /(?:^|[^.\w$])(?:if|while|for|with)\s*$/;
 
 function isRegexPrefix(prefix: string): boolean {
-  if (REGEX_PREFIX_RE.test(prefix)) return true;
   const trimmed = prefix.trimEnd();
+  if (trimmed.endsWith("++") || trimmed.endsWith("--")) return false;
+  if (REGEX_PREFIX_RE.test(trimmed)) return true;
   if (!trimmed.endsWith(")")) return false;
   let depth = 0;
   for (let i = trimmed.length - 1; i >= 0; i--) {

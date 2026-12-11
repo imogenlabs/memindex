@@ -100,4 +100,16 @@ describe('smart unfold takes only comment `#` lines above a symbol', () => {
     expect(unfoldSymbol(js, 'ctrl.js', 'target'))
       .toBe('// 📍 ctrl.js L2-5\n/**\nBare prose\n */\nfunction target() {}');
   }, 120000);
+
+  test('division after postfix ++ or an identifier named of does not swallow a block comment opener', () => {
+    const postfix = 'const ratio = n++ / 2; /*\n * Docs.\n */\nfunction target() {}\n';
+    expect(unfoldSymbol(postfix, 'postfix.js', 'target'))
+      .toBe('// 📍 postfix.js L2-4\n * Docs.\n */\nfunction target() {}');
+    const propOf = 'const ratio = obj.of / 2; /*\n * Docs.\n */\nfunction target() {}\n';
+    expect(unfoldSymbol(propOf, 'prop-of.js', 'target'))
+      .toBe('// 📍 prop-of.js L2-4\n * Docs.\n */\nfunction target() {}');
+    const identOf = 'const ratio = of / 2; /*\n * Docs.\n */\nfunction target() {}\n';
+    expect(unfoldSymbol(identOf, 'ident-of.js', 'target'))
+      .toBe('// 📍 ident-of.js L2-4\n * Docs.\n */\nfunction target() {}');
+  }, 120000);
 });
