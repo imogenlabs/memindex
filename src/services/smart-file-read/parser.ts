@@ -765,6 +765,23 @@ const NESTED_BLOCK_COMMENT_LANGUAGES = new Set(["rust", "swift", "kotlin", "scal
 const BACKTICK_QUOTE_LANGUAGES = new Set(["javascript", "typescript", "tsx", "jsx", "go", "bash", "ruby", "php"]);
 const REGEX_LITERAL_LANGUAGES = new Set(["javascript", "typescript", "tsx", "jsx"]);
 const REGEX_PREFIX_RE = /(?:^|[(\[{,;:!=&|?+\-*%^~<>]|\b(?:return|case|throw|in|of|typeof|void|delete|yield|await|new|else|do))\s*$/;
+const CONTROL_CONDITION_RE = /(?:^|[^.\w$])(?:if|while|for|with)\s*$/;
+
+function isRegexPrefix(prefix: string): boolean {
+  if (REGEX_PREFIX_RE.test(prefix)) return true;
+  const trimmed = prefix.trimEnd();
+  if (!trimmed.endsWith(")")) return false;
+  let depth = 0;
+  for (let i = trimmed.length - 1; i >= 0; i--) {
+    const c = trimmed[i];
+    if (c === ")") depth++;
+    else if (c === "(") {
+      depth--;
+      if (depth === 0) return CONTROL_CONDITION_RE.test(trimmed.slice(0, i));
+    }
+  }
+  return false;
+}
 
 function findCommentAbove(lines: string[], startRow: number, language: string): string | undefined {
   const commentLines: string[] = [];
@@ -1802,7 +1819,7 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
               continue;
             }
             if (!/\s/.test(ch)) lineHasCode = true;
-            if (ch === "/" && REGEX_LITERAL_LANGUAGES.has(file.language) && REGEX_PREFIX_RE.test(line.slice(0, k))) {
+            if (ch === "/" && REGEX_LITERAL_LANGUAGES.has(file.language) && isRegexPrefix(line.slice(0, k))) {
               let inClass = false;
               let end = -1;
               for (let m = k + 1; m < line.length; m++) {
