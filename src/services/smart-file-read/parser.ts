@@ -764,24 +764,18 @@ const DECORATOR_LANGUAGES = new Set(["python", "javascript", "typescript", "tsx"
 const NESTED_BLOCK_COMMENT_LANGUAGES = new Set(["rust", "swift", "kotlin", "scala"]);
 const BACKTICK_QUOTE_LANGUAGES = new Set(["javascript", "typescript", "tsx", "jsx", "go", "bash", "ruby", "php"]);
 const REGEX_LITERAL_LANGUAGES = new Set(["javascript", "typescript", "tsx", "jsx"]);
-const REGEX_PREFIX_RE = /(?:^|[(\[{,;:!=&|?+\-*%^~<>]|(?:^|[^.\w$])(?:return|case|throw|in|typeof|void|delete|yield|await|new|else|do))\s*$/;
-const CONTROL_CONDITION_RE = /(?:^|[^.\w$])(?:if|while|for|with)\s*$/;
+const REGEX_PREFIX_KEYWORDS = new Set([
+  "return", "case", "throw", "in", "typeof", "void", "delete", "yield", "await", "new", "else", "do",
+]);
+const CONTROL_CONDITION_KEYWORDS = new Set(["if", "while", "for", "with"]);
+const REGEX_PREFIX_PUNCT = new Set([
+  "(", "[", "{", ",", ";", ":", "!", "=", "&", "|", "?", "+", "-", "*", "%", "^", "~", "<", ">",
+]);
 
-function isRegexPrefix(prefix: string): boolean {
-  const trimmed = prefix.trimEnd();
-  if (trimmed.endsWith("++") || trimmed.endsWith("--")) return false;
-  if (REGEX_PREFIX_RE.test(trimmed)) return true;
-  if (!trimmed.endsWith(")")) return false;
-  let depth = 0;
-  for (let i = trimmed.length - 1; i >= 0; i--) {
-    const c = trimmed[i];
-    if (c === ")") depth++;
-    else if (c === "(") {
-      depth--;
-      if (depth === 0) return CONTROL_CONDITION_RE.test(trimmed.slice(0, i));
-    }
-  }
-  return false;
+function isWordChar(ch: string): boolean {
+  const code = ch.charCodeAt(0);
+  return (code >= 48 && code <= 57) || (code >= 65 && code <= 90) ||
+    (code >= 97 && code <= 122) || code === 95 || code === 36;
 }
 
 function findCommentAbove(lines: string[], startRow: number, language: string): string | undefined {
@@ -1785,6 +1779,11 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
         let quote: string | null = null;
         let commentDepth = 0;
         let commentStart: { line: number; hasLeadingCode: boolean } | null = null;
+        const trackRegex = REGEX_LITERAL_LANGUAGES.has(file.language);
+        let regexAllowed = true;
+        let afterDot = false;
+        let lastControlKeyword = false;
+        const parenIsControl: boolean[] = [];
         for (let j = 0; j <= limitLine; j++) {
           const line = lines[j];
           let lineHasCode = false;
@@ -1820,20 +1819,30 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
               continue;
             }
             if (!/\s/.test(ch)) lineHasCode = true;
-            if (ch === "/" && REGEX_LITERAL_LANGUAGES.has(file.language) && isRegexPrefix(line.slice(0, k))) {
-              let inClass = false;
-              let end = -1;
-              for (let m = k + 1; m < line.length; m++) {
-                const rc = line[m];
-                if (rc === "\\") { m++; continue; }
-                if (rc === "[") { inClass = true; continue; }
-                if (rc === "]") { inClass = false; continue; }
-                if (rc === "/" && !inClass) { end = m; break; }
+            else continue;
+            if (ch === "/" && trackRegex) {
+              if (regexAllowed) {
+                let inClass = false;
+                let end = -1;
+                for (let m = k + 1; m < line.length; m++) {
+                  const rc = line[m];
+                  if (rc === "\\") { m++; continue; }
+                  if (rc === "[") { inClass = true; continue; }
+                  if (rc === "]") { inClass = false; continue; }
+                  if (rc === "/" && !inClass) { end = m; break; }
+                }
+                if (end !== -1) {
+                  k = end;
+                  regexAllowed = false;
+                  afterDot = false;
+                  lastControlKeyword = false;
+                  continue;
+                }
               }
-              if (end !== -1) {
-                k = end;
-                continue;
-              }
+              regexAllowed = true;
+              afterDot = false;
+              lastControlKeyword = false;
+              continue;
             }
             if (ch === "'" && file.language === "rust") {
               if (line[k + 1] === "\\") {
@@ -1847,6 +1856,48 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
             }
             if (ch === '"' || (ch === "`" && BACKTICK_QUOTE_LANGUAGES.has(file.language)) || (ch === "'" && file.language !== "rust")) {
               quote = ch;
+              regexAllowed = false;
+              afterDot = false;
+              lastControlKeyword = false;
+              continue;
+            }
+            if (trackRegex) {
+              if (isWordChar(ch)) {
+                let end = k + 1;
+                while (end < line.length && isWordChar(line[end])) end++;
+                const word = line.slice(k, end);
+                k = end - 1;
+                if (!afterDot && REGEX_PREFIX_KEYWORDS.has(word)) {
+                  regexAllowed = true;
+                  lastControlKeyword = false;
+                } else {
+                  regexAllowed = false;
+                  lastControlKeyword = !afterDot && CONTROL_CONDITION_KEYWORDS.has(word);
+                }
+                afterDot = false;
+              } else if ((ch === "+" && line[k + 1] === "+") || (ch === "-" && line[k + 1] === "-")) {
+                k++;
+                regexAllowed = false;
+                afterDot = false;
+                lastControlKeyword = false;
+              } else if (ch === "(") {
+                parenIsControl.push(lastControlKeyword);
+                regexAllowed = true;
+                afterDot = false;
+                lastControlKeyword = false;
+              } else if (ch === ")") {
+                regexAllowed = parenIsControl.pop() ?? false;
+                afterDot = false;
+                lastControlKeyword = false;
+              } else if (ch === ".") {
+                regexAllowed = false;
+                afterDot = true;
+                lastControlKeyword = false;
+              } else {
+                regexAllowed = REGEX_PREFIX_PUNCT.has(ch);
+                afterDot = false;
+                lastControlKeyword = false;
+              }
             }
           }
           if (lineHasCode && openers.has(j)) {

@@ -112,4 +112,13 @@ describe('smart unfold takes only comment `#` lines above a symbol', () => {
     expect(unfoldSymbol(identOf, 'ident-of.js', 'target'))
       .toBe('// 📍 ident-of.js L2-4\n * Docs.\n */\nfunction target() {}');
   }, 120000);
+
+  test('many divisions on one line unfold in linear time', () => {
+    const js = `${'x/1;'.repeat(15000)}\n/**\n * Docs.\n */\nfunction target() {}\n`;
+    const start = performance.now();
+    const result = unfoldSymbol(js, 'divs.js', 'target');
+    const elapsedMs = performance.now() - start;
+    expect(result).toBe('// 📍 divs.js L2-5\n/**\n * Docs.\n */\nfunction target() {}');
+    expect(elapsedMs).toBeLessThan(500);
+  }, 120000);
 });
