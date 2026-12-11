@@ -765,7 +765,7 @@ const NESTED_BLOCK_COMMENT_LANGUAGES = new Set(["rust", "swift", "kotlin", "scal
 const BACKTICK_QUOTE_LANGUAGES = new Set(["javascript", "typescript", "tsx", "jsx", "go", "bash", "ruby", "php"]);
 const REGEX_LITERAL_LANGUAGES = new Set(["javascript", "typescript", "tsx", "jsx"]);
 const REGEX_PREFIX_KEYWORDS = new Set([
-  "return", "case", "throw", "in", "of", "typeof", "void", "delete", "yield", "await", "new", "else", "do",
+  "return", "case", "throw", "in", "instanceof", "typeof", "void", "delete", "yield", "await", "new", "else", "do",
 ]);
 const REGEX_PREFIX_PUNCT = new Set([
   "(", "[", "{", ",", ";", ":", "!", "=", "&", "|", "?", "+", "-", "*", "%", "^", "~", "<", ">",
@@ -1777,6 +1777,7 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
           const line = lines[j];
           let lineHasCode = false;
           let canStartRegex = true;
+          let prevDot = false;
           if (quote && quote !== "`") quote = null;
           for (let k = 0; k < line.length; k++) {
             const ch = line[k];
@@ -1847,9 +1848,15 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
               if (/[A-Za-z_$]/.test(ch)) {
                 let end = k + 1;
                 while (end < line.length && /[A-Za-z0-9_$]/.test(line[end])) end++;
-                canStartRegex = REGEX_PREFIX_KEYWORDS.has(line.slice(k, end));
+                canStartRegex = !prevDot && REGEX_PREFIX_KEYWORDS.has(line.slice(k, end));
+                prevDot = false;
                 k = end - 1;
+              } else if ((ch === "+" || ch === "-") && line[k + 1] === ch) {
+                canStartRegex = false;
+                prevDot = false;
+                k++;
               } else {
+                prevDot = ch === ".";
                 canStartRegex = REGEX_PREFIX_PUNCT.has(ch) || ch === "/";
               }
             }
