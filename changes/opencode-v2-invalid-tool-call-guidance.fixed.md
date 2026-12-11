@@ -1,0 +1,1 @@
+Trace missing required keys on MemIndex tool calls in OpenCode V2 `execute.before`, enrich failed validation errors with schema-derived guidance after capture, and clarify `work_state_write`'s single-entry description.
