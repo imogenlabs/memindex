@@ -920,7 +920,23 @@ install_plugin() {
   PLUGIN_FRESHLY_INSTALLED="true"
 }
 
+PREVIOUS_MEMORY_SLOT=""
+
+capture_previous_memory_slot() {
+  local config_file="${HOME}/.openclaw/openclaw.json"
+  [[ -f "$config_file" ]] || return 0
+  PREVIOUS_MEMORY_SLOT="$(INSTALLER_CONFIG_FILE="$config_file" node -e "
+    const fs = require('fs');
+    const config = JSON.parse(fs.readFileSync(process.env.INSTALLER_CONFIG_FILE, 'utf8'));
+    const slot = config?.plugins?.slots?.memory;
+    if (typeof slot === 'string' && slot.length > 0 && slot !== 'memindex') {
+      process.stdout.write(slot);
+    }
+  " 2>/dev/null)" || PREVIOUS_MEMORY_SLOT=""
+}
+
 configure_memory_slot() {
+  local prior_memory_slot="${1:-${PREVIOUS_MEMORY_SLOT:-}}"
   local config_dir="${HOME}/.openclaw"
   local config_file="${config_dir}/openclaw.json"
 
@@ -951,7 +967,7 @@ configure_memory_slot() {
 
   info "Updating OpenClaw configuration to use memindex memory slot..."
 
-  INSTALLER_CONFIG_FILE="$config_file" node -e "
+  INSTALLER_CONFIG_FILE="$config_file" INSTALLER_PREVIOUS_MEMORY_SLOT="$prior_memory_slot" node -e "
     const fs = require('fs');
     const configPath = process.env.INSTALLER_CONFIG_FILE;
     const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
@@ -963,7 +979,7 @@ configure_memory_slot() {
 
     // Remember who owned the memory slot before install takes it; uninstall
     // restores it instead of leaving the slot permanently reassigned.
-    const previousMemorySlot = config.plugins.slots.memory;
+    const previousMemorySlot = process.env.INSTALLER_PREVIOUS_MEMORY_SLOT || config.plugins.slots.memory;
 
     // Ensure memindex entry exists and is enabled
     if (!config.plugins.entries['memindex']) {
@@ -1739,6 +1755,8 @@ main() {
   echo ""
   info "${COLOR_BOLD}[3/8]${COLOR_RESET} Installing MemIndex plugin..."
 
+  capture_previous_memory_slot
+
   if [[ "$UPGRADE_MODE" == "true" ]] && is_memindex_installed; then
     success "memindex already installed at ${MEMINDEX_INSTALL_DIR}"
     info "Upgrade mode: skipping download/register, updating settings only"
@@ -1748,7 +1766,7 @@ main() {
 
   echo ""
   info "${COLOR_BOLD}[4/8]${COLOR_RESET} Configuring memory slot..."
-  configure_memory_slot
+  configure_memory_slot "$PREVIOUS_MEMORY_SLOT"
 
   echo ""
   info "${COLOR_BOLD}[5/8]${COLOR_RESET} AI provider setup..."

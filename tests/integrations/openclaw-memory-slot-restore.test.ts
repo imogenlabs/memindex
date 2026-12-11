@@ -211,4 +211,41 @@ describe('openclaw install.sh configure_memory_slot preserves the memory slot ow
     expect(entry.staleEntryKey).toBeUndefined();
     expect(entry.config.previousMemorySlot).toBe('other-memory-plugin');
   });
+
+  it('captures and preserves the previous slot owner even if openclaw plugins install claims the slot first', () => {
+    const { home, configPath } = homeWithOpenClawConfig({
+      plugins: { slots: { memory: 'other-memory-plugin' }, entries: {} },
+    });
+
+    const script = readFileSync(path.join(OPENCLAW_DIR, 'install.sh'), 'utf-8');
+    const captureMatch = script.match(/^capture_previous_memory_slot\(\) \{\n[\s\S]*?\n\}\n/m);
+    const configMatch = script.match(/^configure_memory_slot\(\) \{\n[\s\S]*?\n\}\n/m);
+    expect(captureMatch).not.toBeNull();
+    expect(configMatch).not.toBeNull();
+
+    const bashCmd = [
+      'set -euo pipefail',
+      'WORKER_PORT=37777',
+      'PREVIOUS_MEMORY_SLOT=""',
+      'success() { :; }',
+      'info() { :; }',
+      captureMatch![0],
+      configMatch![0],
+      'capture_previous_memory_slot',
+      // Simulate `openclaw plugins install` / `enable` claiming the memory slot before configure_memory_slot runs.
+      `node -e "const fs=require('fs'),p=process.env.HOME+'/.openclaw/openclaw.json',c=JSON.parse(fs.readFileSync(p,'utf8'));c.plugins.slots.memory='memindex';fs.writeFileSync(p,JSON.stringify(c,null,2));"`,
+      'configure_memory_slot "$PREVIOUS_MEMORY_SLOT"',
+    ].join('\n');
+
+    const result = spawnSync('bash', ['-c', bashCmd], {
+      env: { ...process.env, HOME: home },
+      encoding: 'utf8',
+    });
+    expect(result.status).toBe(0);
+
+    const config = JSON.parse(readFileSync(configPath, 'utf-8'));
+    expect(config.plugins.slots.memory).toBe('memindex');
+    expect(config.plugins.entries['memindex'].config.previousMemorySlot).toBe('other-memory-plugin');
+    expect(configSchemaViolations(config.plugins.entries['memindex'].config)).toEqual([]);
+  });
 });
