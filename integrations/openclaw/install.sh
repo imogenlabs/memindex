@@ -978,8 +978,15 @@ configure_memory_slot() {
     if (!config.plugins.entries) config.plugins.entries = {};
 
     // Remember who owned the memory slot before install takes it; uninstall
-    // restores it instead of leaving the slot permanently reassigned.
-    const previousMemorySlot = process.env.INSTALLER_PREVIOUS_MEMORY_SLOT || config.plugins.slots.memory;
+    // restores it instead of leaving the slot permanently reassigned. Prefer
+    // the live owner when configure_memory_slot is displacing it directly, and
+    // fall back to the pre-install capture only when install_plugin already
+    // claimed the slot for memindex.
+    const currentMemorySlot = config.plugins.slots.memory;
+    const previousMemorySlot = typeof currentMemorySlot === 'string'
+      && currentMemorySlot.length > 0 && currentMemorySlot !== 'memindex'
+      ? currentMemorySlot
+      : (currentMemorySlot === 'memindex' ? process.env.INSTALLER_PREVIOUS_MEMORY_SLOT : currentMemorySlot);
 
     // Ensure memindex entry exists and is enabled
     if (!config.plugins.entries['memindex']) {
@@ -1755,12 +1762,11 @@ main() {
   echo ""
   info "${COLOR_BOLD}[3/8]${COLOR_RESET} Installing MemIndex plugin..."
 
-  capture_previous_memory_slot
-
   if [[ "$UPGRADE_MODE" == "true" ]] && is_memindex_installed; then
     success "memindex already installed at ${MEMINDEX_INSTALL_DIR}"
     info "Upgrade mode: skipping download/register, updating settings only"
   else
+    capture_previous_memory_slot
     install_plugin
   fi
 
