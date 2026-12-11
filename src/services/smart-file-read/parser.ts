@@ -762,6 +762,9 @@ function isHashComment(trimmed: string, row: number, language: string): boolean 
 
 const DECORATOR_LANGUAGES = new Set(["python", "javascript", "typescript", "tsx"]);
 const NESTED_BLOCK_COMMENT_LANGUAGES = new Set(["rust", "swift", "kotlin", "scala"]);
+const BACKTICK_QUOTE_LANGUAGES = new Set(["javascript", "typescript", "tsx", "jsx", "go", "bash", "ruby", "php"]);
+const REGEX_LITERAL_LANGUAGES = new Set(["javascript", "typescript", "tsx", "jsx"]);
+const REGEX_PREFIX_RE = /(?:^|[(\[{,;:!=&|?+\-*%^~<>]|\b(?:return|case|throw|in|of|typeof|void|delete|yield|await|new|else|do))\s*$/;
 
 function findCommentAbove(lines: string[], startRow: number, language: string): string | undefined {
   const commentLines: string[] = [];
@@ -1758,14 +1761,15 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
       // the range so bare globs like `src/*.c` stay inside the comment and a
       // block opened after code on the same line (including `*p; /* note`)
       // stops the scan below that line.
-      const findBlockCommentOpener = (closeLine: number): { line: number; hasLeadingCode: boolean } | null => {
+      const buildBlockCommentOpeners = (limitLine: number): Map<number, { line: number; hasLeadingCode: boolean }> => {
         const nests = NESTED_BLOCK_COMMENT_LANGUAGES.has(file.language);
-        let open: { line: number; hasLeadingCode: boolean } | null = null;
+        const openers = new Map<number, { line: number; hasLeadingCode: boolean }>();
         let quote: string | null = null;
         let commentDepth = 0;
         let commentStart: { line: number; hasLeadingCode: boolean } | null = null;
-        for (let j = 0; j <= closeLine; j++) {
+        for (let j = 0; j <= limitLine; j++) {
           const line = lines[j];
+          let lineHasCode = false;
           if (quote && quote !== "`") quote = null;
           for (let k = 0; k < line.length; k++) {
             const ch = line[k];
@@ -1776,7 +1780,7 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
               } else if (ch === "*" && line[k + 1] === "/") {
                 commentDepth--;
                 if (commentDepth === 0) {
-                  if (j === closeLine) open = commentStart;
+                  if (commentStart && !openers.has(j)) openers.set(j, commentStart);
                   commentStart = null;
                 }
                 k++;
@@ -1784,6 +1788,7 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
               continue;
             }
             if (quote) {
+              lineHasCode = true;
               if (ch === "\\") { k++; continue; }
               if (ch === quote) quote = null;
               continue;
@@ -1792,17 +1797,47 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
             if (ch === "#" && HASH_COMMENT_LANGUAGES.has(file.language)) break;
             if (ch === "/" && line[k + 1] === "*") {
               commentDepth = 1;
-              commentStart = { line: j, hasLeadingCode: line.slice(0, k).trim().length > 0 };
+              commentStart = { line: j, hasLeadingCode: lineHasCode };
               k++;
               continue;
             }
-            if (ch === '"' || ch === "`" || (ch === "'" && file.language !== "rust")) {
+            if (!/\s/.test(ch)) lineHasCode = true;
+            if (ch === "/" && REGEX_LITERAL_LANGUAGES.has(file.language) && REGEX_PREFIX_RE.test(line.slice(0, k))) {
+              let inClass = false;
+              let end = -1;
+              for (let m = k + 1; m < line.length; m++) {
+                const rc = line[m];
+                if (rc === "\\") { m++; continue; }
+                if (rc === "[") { inClass = true; continue; }
+                if (rc === "]") { inClass = false; continue; }
+                if (rc === "/" && !inClass) { end = m; break; }
+              }
+              if (end !== -1) {
+                k = end;
+                continue;
+              }
+            }
+            if (ch === "'" && file.language === "rust") {
+              if (line[k + 1] === "\\") {
+                const close = line.indexOf("'", k + 3);
+                if (close !== -1) { k = close; continue; }
+              } else if (line[k + 1] !== "'" && line[k + 2] === "'") {
+                k += 2;
+                continue;
+              }
+              continue;
+            }
+            if (ch === '"' || (ch === "`" && BACKTICK_QUOTE_LANGUAGES.has(file.language)) || (ch === "'" && file.language !== "rust")) {
               quote = ch;
             }
           }
+          if (lineHasCode && openers.has(j)) {
+            openers.set(j, { line: j, hasLeadingCode: true });
+          }
         }
-        return open;
+        return openers;
       };
+      let blockCommentOpeners: Map<number, { line: number; hasLeadingCode: boolean }> | null = null;
       if (includeComments) for (let i = start - 1; i >= 0; i--) {
         const trimmed = lines[i].trim();
         if (trimmed === "" || trimmed.startsWith("*") || trimmed.startsWith("/**") ||
@@ -1811,7 +1846,8 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
           start = i;
           if (trimmed.endsWith("*/") && !trimmed.startsWith("/*") &&
               !trimmed.startsWith("//") && !trimmed.startsWith("#")) {
-            const opener = findBlockCommentOpener(i);
+            if (!blockCommentOpeners) blockCommentOpeners = buildBlockCommentOpeners(i);
+            const opener = blockCommentOpeners.get(i);
             if (!opener) break;
             if (opener.hasLeadingCode) {
               start = opener.line + 1;

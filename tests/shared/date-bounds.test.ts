@@ -36,6 +36,15 @@ describe('resolveDateBound', () => {
     const value = '2025-01-01T08:30:00.000Z';
     expect(resolveDateBound(value, 'end')).toBe(Date.parse(value));
   });
+
+  it('rejects numeric epochs outside the JavaScript Date range', () => {
+    expect(resolveDateBound('8640000000000000', 'start')).toBe(8_640_000_000_000_000);
+    expect(resolveDateBound(-8_640_000_000_000_000, 'end')).toBe(-8_640_000_000_000_000);
+    for (const value of ['8640000000000001', '999999999999999999', 8_640_000_000_000_001, -8_640_000_000_000_001]) {
+      expect(() => resolveDateBound(value, 'start')).toThrow('Invalid date');
+      expect(() => resolveDateBound(value, 'end')).toThrow('Invalid date');
+    }
+  });
 });
 
 describe('whitespace-padded date bounds', () => {

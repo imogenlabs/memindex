@@ -66,4 +66,32 @@ describe('smart unfold takes only comment `#` lines above a symbol', () => {
     expect(unfoldSymbol(rs, 'target.rs', 'target'))
       .toBe('// 📍 target.rs L1-6\n/**\n * Outer docs.\n * /* Inner note. */\n * More docs.\n */\nfn target() {}');
   }, 120000);
+
+  test('a backtick inside a JS regex literal does not hide a later doc comment', () => {
+    const js = 'const tick = /`/;\n/**\n * Docs.\n */\nfunction target() {}\n';
+    expect(unfoldSymbol(js, 'tick.js', 'target'))
+      .toBe('// 📍 tick.js L2-5\n/**\n * Docs.\n */\nfunction target() {}');
+  }, 120000);
+
+  test('many consecutive multiline block comments unfold in linear time', () => {
+    const count = 2000;
+    const js = '/*\n */\n'.repeat(count) + 'function target() {}\n';
+    const start = performance.now();
+    const result = unfoldSymbol(js, 'many.js', 'target');
+    const elapsedMs = performance.now() - start;
+    expect(result).toStartWith(`// 📍 many.js L1-${count * 2 + 1}\n`);
+    expect(elapsedMs).toBeLessThan(1000);
+  }, 120000);
+
+  test('a trailing block comment after a closer preserves the outer doc comment opener', () => {
+    const js = '/**\n * Outer docs.\n */ /* trailing note */\nfunction target() {}\n';
+    expect(unfoldSymbol(js, 'chain.js', 'target'))
+      .toBe('// 📍 chain.js L1-4\n/**\n * Outer docs.\n */ /* trailing note */\nfunction target() {}');
+  }, 120000);
+
+  test('a Rust character literal backtick does not hide a later doc comment', () => {
+    const rs = "const MARK: char = '`';\n/**\n * Docs.\n */\nfn target<'a>(s: &'a str) -> &'a str { s }\n";
+    expect(unfoldSymbol(rs, 'mark.rs', 'target'))
+      .toBe("// 📍 mark.rs L2-5\n/**\n * Docs.\n */\nfn target<'a>(s: &'a str) -> &'a str { s }");
+  }, 120000);
 });
