@@ -1465,3 +1465,9 @@ describe('transcript-watch config path follows the data dir', () => {
     expect(SettingsDefaultsManager.loadFromFile(settingsPath).MEMINDEX_TRANSCRIPTS_CONFIG_PATH).toBe(legacyDefault);
   });
 });
+
+describe('Chroma --exclude-newer default', () => {
+  it('seeds the --exclude-newer sentinel, not a date, so the release cutoff keeps moving (#3610)', () => {
+    expect(SettingsDefaultsManager.getAllDefaults().MEMINDEX_CHROMA_EXCLUDE_NEWER).toBe('default');
+  });
+});
