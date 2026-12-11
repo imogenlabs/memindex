@@ -72,7 +72,7 @@ export interface ExtendedSearchOptions extends SearchOptions {
   obsType?: string | string[];
   concepts?: string | string[];
   files?: string | string[];
-  format?: 'text' | 'json';
+  format?: 'text' | 'json' | 'export';
   ignoreDefaultRecencyWindow?: boolean;
 }
 

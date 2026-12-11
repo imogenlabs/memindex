@@ -59,8 +59,12 @@ export async function exportMemories(query: string, outputFile: string, project?
 
   const params = new URLSearchParams({
     query,
-    format: 'json',
-    limit: '999999'
+    // Filter-only reads already propagate errors. Keyword reads need the worker's strict export format.
+    format: query ? 'export' : 'json',
+    limit: '999999',
+    // Exports include saved history, independent of interactive search recency.
+    // The explicit range also permits the documented empty-query full export.
+    dateStart: '1970-01-01T00:00:00.000Z',
   });
   if (project) params.set('project', project);
 
@@ -70,6 +74,10 @@ export async function exportMemories(query: string, outputFile: string, project?
     throw new Error(`Failed to search: ${searchResponse.status} ${searchResponse.statusText}`);
   }
   const searchData = await searchResponse.json();
+  // Older workers answer unknown formats with a text result, even when the read failed.
+  if (query && !Array.isArray(searchData?.observations)) {
+    throw new Error('Failed to search: expected structured keyword export results. Update the worker and retry.');
+  }
 
   const observations: ObservationRecord[] = searchData.observations || [];
   const summaries: SessionSummaryRecord[] = searchData.sessions || [];
