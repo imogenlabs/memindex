@@ -82,4 +82,10 @@ describe('smart unfold takes only comment `#` lines above a symbol', () => {
     expect(result).toStartWith(`// 📍 many.js L1-${count * 2 + 1}\n`);
     expect(elapsedMs).toBeLessThan(1000);
   }, 120000);
+
+  test('a trailing block comment after a closer preserves the outer doc comment opener', () => {
+    const js = '/**\n * Outer docs.\n */ /* trailing note */\nfunction target() {}\n';
+    expect(unfoldSymbol(js, 'chain.js', 'target'))
+      .toBe('// 📍 chain.js L1-4\n/**\n * Outer docs.\n */ /* trailing note */\nfunction target() {}');
+  }, 120000);
 });

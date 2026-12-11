@@ -1768,6 +1768,7 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
         let commentStart: { line: number; hasLeadingCode: boolean } | null = null;
         for (let j = 0; j <= limitLine; j++) {
           const line = lines[j];
+          let lineHasCode = false;
           if (quote && quote !== "`") quote = null;
           for (let k = 0; k < line.length; k++) {
             const ch = line[k];
@@ -1778,7 +1779,7 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
               } else if (ch === "*" && line[k + 1] === "/") {
                 commentDepth--;
                 if (commentDepth === 0) {
-                  if (commentStart) openers.set(j, commentStart);
+                  if (commentStart && !openers.has(j)) openers.set(j, commentStart);
                   commentStart = null;
                 }
                 k++;
@@ -1786,6 +1787,7 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
               continue;
             }
             if (quote) {
+              lineHasCode = true;
               if (ch === "\\") { k++; continue; }
               if (ch === quote) quote = null;
               continue;
@@ -1794,10 +1796,11 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
             if (ch === "#" && HASH_COMMENT_LANGUAGES.has(file.language)) break;
             if (ch === "/" && line[k + 1] === "*") {
               commentDepth = 1;
-              commentStart = { line: j, hasLeadingCode: line.slice(0, k).trim().length > 0 };
+              commentStart = { line: j, hasLeadingCode: lineHasCode };
               k++;
               continue;
             }
+            if (!/\s/.test(ch)) lineHasCode = true;
             if (ch === "/" && REGEX_LITERAL_LANGUAGES.has(file.language) && REGEX_PREFIX_RE.test(line.slice(0, k))) {
               let inClass = false;
               let end = -1;
@@ -1816,6 +1819,9 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
             if (ch === '"' || ch === "`" || (ch === "'" && file.language !== "rust")) {
               quote = ch;
             }
+          }
+          if (lineHasCode && openers.has(j)) {
+            openers.set(j, { line: j, hasLeadingCode: true });
           }
         }
         return openers;
