@@ -66,4 +66,10 @@ describe('smart unfold takes only comment `#` lines above a symbol', () => {
     expect(unfoldSymbol(rs, 'target.rs', 'target'))
       .toBe('// 📍 target.rs L1-6\n/**\n * Outer docs.\n * /* Inner note. */\n * More docs.\n */\nfn target() {}');
   }, 120000);
+
+  test('a backtick inside a JS regex literal does not hide a later doc comment', () => {
+    const js = 'const tick = /`/;\n/**\n * Docs.\n */\nfunction target() {}\n';
+    expect(unfoldSymbol(js, 'tick.js', 'target'))
+      .toBe('// 📍 tick.js L2-5\n/**\n * Docs.\n */\nfunction target() {}');
+  }, 120000);
 });
