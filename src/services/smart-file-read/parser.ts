@@ -764,7 +764,12 @@ const DECORATOR_LANGUAGES = new Set(["python", "javascript", "typescript", "tsx"
 const NESTED_BLOCK_COMMENT_LANGUAGES = new Set(["rust", "swift", "kotlin", "scala"]);
 const BACKTICK_QUOTE_LANGUAGES = new Set(["javascript", "typescript", "tsx", "jsx", "go", "bash", "ruby", "php"]);
 const REGEX_LITERAL_LANGUAGES = new Set(["javascript", "typescript", "tsx", "jsx"]);
-const REGEX_PREFIX_RE = /(?:^|[(\[{,;:!=&|?+\-*%^~<>]|\b(?:return|case|throw|in|of|typeof|void|delete|yield|await|new|else|do))\s*$/;
+const REGEX_PREFIX_KEYWORDS = new Set([
+  "return", "case", "throw", "in", "of", "typeof", "void", "delete", "yield", "await", "new", "else", "do",
+]);
+const REGEX_PREFIX_PUNCT = new Set([
+  "(", "[", "{", ",", ";", ":", "!", "=", "&", "|", "?", "+", "-", "*", "%", "^", "~", "<", ">",
+]);
 
 function findCommentAbove(lines: string[], startRow: number, language: string): string | undefined {
   const commentLines: string[] = [];
@@ -1763,6 +1768,7 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
       // stops the scan below that line.
       const buildBlockCommentOpeners = (limitLine: number): Map<number, { line: number; hasLeadingCode: boolean }> => {
         const nests = NESTED_BLOCK_COMMENT_LANGUAGES.has(file.language);
+        const supportsRegex = REGEX_LITERAL_LANGUAGES.has(file.language);
         const openers = new Map<number, { line: number; hasLeadingCode: boolean }>();
         let quote: string | null = null;
         let commentDepth = 0;
@@ -1770,6 +1776,7 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
         for (let j = 0; j <= limitLine; j++) {
           const line = lines[j];
           let lineHasCode = false;
+          let canStartRegex = true;
           if (quote && quote !== "`") quote = null;
           for (let k = 0; k < line.length; k++) {
             const ch = line[k];
@@ -1790,7 +1797,10 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
             if (quote) {
               lineHasCode = true;
               if (ch === "\\") { k++; continue; }
-              if (ch === quote) quote = null;
+              if (ch === quote) {
+                quote = null;
+                canStartRegex = false;
+              }
               continue;
             }
             if (ch === "/" && line[k + 1] === "/") break;
@@ -1802,7 +1812,7 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
               continue;
             }
             if (!/\s/.test(ch)) lineHasCode = true;
-            if (ch === "/" && REGEX_LITERAL_LANGUAGES.has(file.language) && REGEX_PREFIX_RE.test(line.slice(0, k))) {
+            if (ch === "/" && supportsRegex && canStartRegex) {
               let inClass = false;
               let end = -1;
               for (let m = k + 1; m < line.length; m++) {
@@ -1814,6 +1824,7 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
               }
               if (end !== -1) {
                 k = end;
+                canStartRegex = false;
                 continue;
               }
             }
@@ -1829,6 +1840,18 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
             }
             if (ch === '"' || (ch === "`" && BACKTICK_QUOTE_LANGUAGES.has(file.language)) || (ch === "'" && file.language !== "rust")) {
               quote = ch;
+              canStartRegex = false;
+              continue;
+            }
+            if (supportsRegex && !/\s/.test(ch)) {
+              if (/[A-Za-z_$]/.test(ch)) {
+                let end = k + 1;
+                while (end < line.length && /[A-Za-z0-9_$]/.test(line[end])) end++;
+                canStartRegex = REGEX_PREFIX_KEYWORDS.has(line.slice(k, end));
+                k = end - 1;
+              } else {
+                canStartRegex = REGEX_PREFIX_PUNCT.has(ch) || ch === "/";
+              }
             }
           }
           if (lineHasCode && openers.has(j)) {
