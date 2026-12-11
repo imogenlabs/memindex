@@ -72,4 +72,14 @@ describe('smart unfold takes only comment `#` lines above a symbol', () => {
     expect(unfoldSymbol(js, 'tick.js', 'target'))
       .toBe('// 📍 tick.js L2-5\n/**\n * Docs.\n */\nfunction target() {}');
   }, 120000);
+
+  test('many consecutive multiline block comments unfold in linear time', () => {
+    const count = 2000;
+    const js = '/*\n */\n'.repeat(count) + 'function target() {}\n';
+    const start = performance.now();
+    const result = unfoldSymbol(js, 'many.js', 'target');
+    const elapsedMs = performance.now() - start;
+    expect(result).toStartWith(`// 📍 many.js L1-${count * 2 + 1}\n`);
+    expect(elapsedMs).toBeLessThan(1000);
+  }, 120000);
 });

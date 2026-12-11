@@ -1760,13 +1760,13 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
       // the range so bare globs like `src/*.c` stay inside the comment and a
       // block opened after code on the same line (including `*p; /* note`)
       // stops the scan below that line.
-      const findBlockCommentOpener = (closeLine: number): { line: number; hasLeadingCode: boolean } | null => {
+      const buildBlockCommentOpeners = (limitLine: number): Map<number, { line: number; hasLeadingCode: boolean }> => {
         const nests = NESTED_BLOCK_COMMENT_LANGUAGES.has(file.language);
-        let open: { line: number; hasLeadingCode: boolean } | null = null;
+        const openers = new Map<number, { line: number; hasLeadingCode: boolean }>();
         let quote: string | null = null;
         let commentDepth = 0;
         let commentStart: { line: number; hasLeadingCode: boolean } | null = null;
-        for (let j = 0; j <= closeLine; j++) {
+        for (let j = 0; j <= limitLine; j++) {
           const line = lines[j];
           if (quote && quote !== "`") quote = null;
           for (let k = 0; k < line.length; k++) {
@@ -1778,7 +1778,7 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
               } else if (ch === "*" && line[k + 1] === "/") {
                 commentDepth--;
                 if (commentDepth === 0) {
-                  if (j === closeLine) open = commentStart;
+                  if (commentStart) openers.set(j, commentStart);
                   commentStart = null;
                 }
                 k++;
@@ -1818,8 +1818,9 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
             }
           }
         }
-        return open;
+        return openers;
       };
+      let blockCommentOpeners: Map<number, { line: number; hasLeadingCode: boolean }> | null = null;
       if (includeComments) for (let i = start - 1; i >= 0; i--) {
         const trimmed = lines[i].trim();
         if (trimmed === "" || trimmed.startsWith("*") || trimmed.startsWith("/**") ||
@@ -1828,7 +1829,8 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
           start = i;
           if (trimmed.endsWith("*/") && !trimmed.startsWith("/*") &&
               !trimmed.startsWith("//") && !trimmed.startsWith("#")) {
-            const opener = findBlockCommentOpener(i);
+            if (!blockCommentOpeners) blockCommentOpeners = buildBlockCommentOpeners(i);
+            const opener = blockCommentOpeners.get(i);
             if (!opener) break;
             if (opener.hasLeadingCode) {
               start = opener.line + 1;
