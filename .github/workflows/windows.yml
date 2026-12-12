@@ -129,11 +129,33 @@ jobs:
 
       - name: Chroma lifecycle round-trip (+ hostile Python env)
         shell: pwsh
+        # A healthy run of this step takes about 80 seconds. The product's own
+        # deadlines below fire first and name what stalled (the uvx download or
+        # a Chroma call); --bail stops after the first failure instead of
+        # letting each remaining test wait out its own limit; the step limit is
+        # the backstop and the diagnostics step below prints the evidence.
+        timeout-minutes: 10
+        env:
+          MEMINDEX_DATA_DIR: ${{ runner.temp }}\memindex-data
+          MEMINDEX_CHROMA_PREWARM_TIMEOUT_MS: '300000'
+          MEMINDEX_CHROMA_MUTATION_TIMEOUT_MS: '180000'
+        run: |
+          $bun = Join-Path $env:USERPROFILE '.bun\\bin\\bun.exe'
+          & $bun test tests/integration/chroma-windows-lifecycle.test.ts --timeout 600000 --bail
+
+      - name: Chroma lifecycle diagnostics (only when the step above failed or timed out)
+        if: failure() || cancelled()
+        shell: pwsh
         env:
           MEMINDEX_DATA_DIR: ${{ runner.temp }}\memindex-data
         run: |
-          $bun = Join-Path $env:USERPROFILE '.bun\\bin\\bun.exe'
-          & $bun test tests/integration/chroma-windows-lifecycle.test.ts --timeout 600000
+          Write-Host '--- chroma, uv and python processes still running'
+          Get-CimInstance Win32_Process |
+            Where-Object { $_.Name -match '^(uv|uvx|python|chroma.*)(\.exe)?$' } |
+            Select-Object ProcessId, ParentProcessId, Name, CreationDate, CommandLine | Format-List | Out-String -Width 300
+          Write-Host '--- last lines of the MemIndex logs'
+          Get-ChildItem (Join-Path $env:MEMINDEX_DATA_DIR 'logs') -Filter '*.log' -ErrorAction SilentlyContinue |
+            ForEach-Object { Write-Host "## $($_.Name)"; Get-Content $_.FullName -Tail 120 }
 
       - name: Worker-recycle orphan gate
         shell: pwsh
