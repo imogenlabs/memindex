@@ -43,15 +43,16 @@ export function stripMemoryTags(content: string): string {
 }
 
 /**
- * A tool name and its input as one log line: redacted first, then stripped of
- * memory tags, so a `<private>` block never reaches the log, the viewer or a
- * bug-report bundle, and a tag inside a secret cannot join its two halves
- * before the boundary-sensitive redaction patterns run. Every log line that
- * carries tool input reads this one form, so a new call site cannot keep the
- * tags by running redaction alone.
+ * A tool name and its input as one log line, with no `<private>` block and no
+ * secret, for the log, the viewer and a bug-report bundle. Memory tags are
+ * stripped first, while their boundaries are intact (a key block can otherwise
+ * swallow a closing tag and leave the private text behind); then secrets are
+ * redacted, and tags are stripped once more in case redaction exposed one.
+ * Every log line that carries tool input reads this one form, so a new call
+ * site cannot keep the tags by running redaction alone.
  */
 export function logSafeToolSummary(toolName: string, toolInput: unknown): string {
-  return stripMemoryTags(redactForLog(logger.formatTool(toolName, toolInput)));
+  return stripMemoryTags(redactForLog(stripMemoryTags(logger.formatTool(toolName, toolInput))));
 }
 
 function hasMemoryTagOpener(text: string): boolean {

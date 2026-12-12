@@ -151,6 +151,14 @@ describe('tool summaries in logs are redacted while redaction is on', () => {
     expect(logSafeToolSummary('Bash', { command: 'npm test' })).toBe('Bash(npm test)');
   });
 
+  it('logSafeToolSummary keeps a private block out of the log when a key block swallows its closing tag', () => {
+    const summary = logSafeToolSummary('Bash', {
+      command: 'echo <private>canary-7e1d -----BEGIN PRIVATE KEY-----</private> abc -----END PRIVATE KEY-----',
+    });
+    expect(summary).not.toContain('canary-7e1d');
+    expect(summary).not.toContain('BEGIN PRIVATE KEY');
+  });
+
   it('the PostToolUse hook logs the tool name without command text', async () => {
     const infoSpy = spyOn(logger, 'info').mockImplementation(() => {});
     try {
