@@ -765,7 +765,7 @@ const NESTED_BLOCK_COMMENT_LANGUAGES = new Set(["rust", "swift", "kotlin", "scal
 const BACKTICK_QUOTE_LANGUAGES = new Set(["javascript", "typescript", "tsx", "jsx", "go", "bash", "ruby", "php"]);
 const REGEX_LITERAL_LANGUAGES = new Set(["javascript", "typescript", "tsx", "jsx"]);
 const REGEX_PREFIX_CHARS = new Set(["(", "[", "{", ",", ";", ":", "!", "=", "&", "|", "?", "+", "-", "*", "%", "^", "~", "<", ">"]);
-const REGEX_PREFIX_KEYWORDS = new Set(["return", "case", "throw", "in", "of", "typeof", "void", "delete", "yield", "await", "new", "else", "do"]);
+const REGEX_PREFIX_KEYWORDS = new Set(["return", "case", "throw", "in", "typeof", "void", "delete", "yield", "await", "new", "else", "do"]);
 const IDENT_START_RE = /[A-Za-z_$]/;
 const IDENT_CONT_RE = /[A-Za-z0-9_$]/;
 
@@ -1775,6 +1775,7 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
           const line = lines[j];
           let lineHasCode = false;
           let regexAllowed = true;
+          let afterDot = false;
           if (quote && quote !== "`") quote = null;
           for (let k = 0; k < line.length; k++) {
             const ch = line[k];
@@ -1798,6 +1799,7 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
               if (ch === quote) {
                 quote = null;
                 regexAllowed = false;
+                afterDot = false;
               }
               continue;
             }
@@ -1824,6 +1826,7 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
               if (end !== -1) {
                 k = end;
                 regexAllowed = false;
+                afterDot = false;
                 continue;
               }
             }
@@ -1842,13 +1845,22 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
               continue;
             }
             if (supportsRegex) {
-              if (IDENT_START_RE.test(ch)) {
+              if ((ch === "+" || ch === "-") && line[k + 1] === ch) {
+                k++;
+                afterDot = false;
+              } else if (IDENT_START_RE.test(ch)) {
                 let end = k + 1;
                 while (end < line.length && IDENT_CONT_RE.test(line[end])) end++;
                 const word = line.slice(k, end);
-                regexAllowed = REGEX_PREFIX_KEYWORDS.has(word);
+                regexAllowed = afterDot
+                  ? false
+                  : word === "of"
+                    ? !regexAllowed
+                    : REGEX_PREFIX_KEYWORDS.has(word);
+                afterDot = false;
                 k = end - 1;
               } else {
+                afterDot = ch === ".";
                 regexAllowed = REGEX_PREFIX_CHARS.has(ch);
               }
             }
