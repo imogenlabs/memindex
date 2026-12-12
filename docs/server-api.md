@@ -875,8 +875,8 @@ Local worker: `projectId` (required), `query` (optional), `limit` (1 to 50, defa
 
 | Name | Type | Required | Default | Constraints |
 |------|------|----------|---------|-------------|
-| `status` | string | No | all | One of the five job statuses. Other values are ignored. |
-| `source_type` | string | No | all | One of the three source types. Other values are ignored. |
+| `status` | string | No | all | One of the five job statuses (`queued`, `processing`, `completed`, `failed`, `cancelled`). Unknown or repeated values return 400 `INVALID_FILTER`. |
+| `source_type` | string | No | all | One of the three source types (`agent_event`, `session_summary`, `observation_reindex`). Unknown or repeated values return 400 `INVALID_FILTER`. |
 | `limit` | integer | No | 50 | 1 to 200. |
 | `offset` | integer | No | 0 | 0 through 10,000. Invalid or excessive offsets return 400 `INVALID_PAGINATION`. |
 | `since` | string | No | none | An ISO 8601 time or epoch milliseconds. Filters on creation time. An invalid value returns 400 `INVALID_DATE`. |
@@ -891,6 +891,7 @@ Local worker: `projectId` (required), `query` (optional), `limit` (1 to 50, defa
 
 | Condition | Result |
 |-----------|--------|
+| Invalid `status` or `source_type` value. | 400. `error: "AppError"`, `code: "INVALID_FILTER"`, `<name> must be one of ...`. |
 | Invalid `since` value. | 400. `error: "AppError"`, `code: "INVALID_DATE"`, `Invalid date for the start of the range: ...`. |
 | `include=payload` without admin scope. | 403. `Forbidden`, `` `include=payload` requires admin scope ``. |
 | Standard errors. | See section 3.3. |
@@ -993,6 +994,7 @@ Local worker: `projectId` (required), `query` (optional), `limit` (1 to 50, defa
 
 | Condition | Result |
 |-----------|--------|
+| Invalid `status` value. | 400. `error: "AppError"`, `code: "INVALID_FILTER"`, `status must be one of ...`. |
 | `teamId` is another team. | 404. `NotFound`, `Team not found`. |
 | Standard errors. | See section 3.3. |
 
@@ -1016,6 +1018,7 @@ Local worker: `projectId` (required), `query` (optional), `limit` (1 to 50, defa
 
 | Condition | Result |
 |-----------|--------|
+| Invalid `status` value. | 400. `error: "AppError"`, `code: "INVALID_FILTER"`, `status must be one of ...`. |
 | Project not in the team, or outside the key's limit. | 404. `NotFound`, `Project not found`. |
 | Standard errors. | See section 3.3. |
 

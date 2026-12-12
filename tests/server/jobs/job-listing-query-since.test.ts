@@ -64,6 +64,19 @@ describe('parseGenericJobListingQuery since bound', () => {
     expectInvalidFilter(() => parseGenericJobListingQuery(mockReq({ status: ['failed', 'pending'] })));
     expectInvalidFilter(() => parseGenericJobListingQuery(mockReq({ source_type: ['agent_event', 'session_summary'] })));
   });
+
+  it('documents HTTP 400 INVALID_FILTER for job listing filters in docs/server-api.md', () => {
+    const doc = readFileSync(resolve(import.meta.dir, '../../../docs/server-api.md'), 'utf8');
+    const jobsSection = doc.slice(doc.indexOf('#### 5.6.1 GET /v1/jobs'), doc.indexOf('#### 5.6.2 GET /v1/jobs/:id'));
+    expect(jobsSection).not.toContain('Other values are ignored');
+    expect(jobsSection).toContain('`code: "INVALID_FILTER"`');
+
+    const teamJobsSection = doc.slice(doc.indexOf('#### 5.6.5 GET /v1/teams/:teamId/jobs'), doc.indexOf('#### 5.6.6 GET /v1/projects/:projectId/jobs'));
+    expect(teamJobsSection).toContain('`code: "INVALID_FILTER"`');
+
+    const projectJobsSection = doc.slice(doc.indexOf('#### 5.6.6 GET /v1/projects/:projectId/jobs'), doc.indexOf('### 5.7 Members, invites and keys'));
+    expect(projectJobsSection).toContain('`code: "INVALID_FILTER"`');
+  });
 });
 
 function expectInvalidDate(parse: () => unknown): void {
