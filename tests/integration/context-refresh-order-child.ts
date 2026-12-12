@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { removeTree } from '../../src/shared/safe-remove.js';
 import { identityProofFor } from '../helpers/worker-identity.js';
+import { listenOffUserWorkerPort } from '../helpers/listen-off-user-port.js';
 
 // A separate process sets DATA_DIR before the integrations import paths.ts.
 // Responses stay pending until the test releases them; no timing sleeps or
@@ -29,11 +30,9 @@ const server = createServer((request, response) => {
   responses.push(response);
   arrivals.shift()?.();
 });
-await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-const address = server.address();
-if (!address || typeof address === 'string') throw new Error('No HTTP port');
+const port = await listenOffUserWorkerPort(server);
 process.env.MEMINDEX_WORKER_HOST = '127.0.0.1';
-process.env.MEMINDEX_WORKER_PORT = String(address.port);
+process.env.MEMINDEX_WORKER_PORT = String(port);
 
 const waitForRequest = async (count: number): Promise<void> => {
   while (responses.length < count) await new Promise<void>((resolve) => arrivals.push(resolve));
