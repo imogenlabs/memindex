@@ -1701,6 +1701,8 @@ with open(config_path, 'w') as f:
 }
 
 print_completion_summary() {
+  # Called alone (tests, a re-run), WORKER_PORT may not be set yet; resolve it the same way main does.
+  WORKER_PORT="${WORKER_PORT:-$(resolve_worker_port)}"
   local provider_display=""
   case "$AI_PROVIDER" in
     claude)    provider_display="Claude Max Plan (CLI authentication)" ;;

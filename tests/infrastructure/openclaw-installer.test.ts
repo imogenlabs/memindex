@@ -244,9 +244,10 @@ describe.skipIf(process.platform === 'win32')('openclaw installer viewer authori
         }
         const result = runInstallerSteps(work, 'https://registry.npmjs.org/memindex', 'AI_PROVIDER=claude\nprint_completion_summary');
         expect(result.status).toBe(0);
-        const link = result.stdout.match(/http:\/\/localhost:38777[^\s]*/)?.[0];
+        const port = 38700 + ((process.getuid?.() ?? 77) % 100);
+        const link = result.stdout.match(new RegExp(`http://localhost:${port}[^\\s]*`))?.[0];
         if (state === 'valid') {
-          expect(link).toBe(`http://localhost:38777/#worker-secret=${secret}`);
+          expect(link).toBe(`http://localhost:${port}/#worker-secret=${secret}`);
           expect(readFileSync(secretFile, 'utf8')).toBe(secret);
         } else {
           expect(link).toBeUndefined();
