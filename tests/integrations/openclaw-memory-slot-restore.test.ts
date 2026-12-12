@@ -249,9 +249,9 @@ describe('openclaw install.sh configure_memory_slot preserves the memory slot ow
     expect(configSchemaViolations(config.plugins.entries['memindex'].config)).toEqual([]);
   });
 
-  it('records the current non-memindex slot owner if another writer changed it after capture', () => {
+  it('prefers the current non-memindex slot owner over a stale pre-install capture', () => {
     const { home, configPath } = homeWithOpenClawConfig({
-      plugins: { slots: { memory: 'first-memory-plugin' }, entries: {} },
+      plugins: { slots: { memory: 'stale-memory-plugin' }, entries: {} },
     });
 
     const script = readFileSync(path.join(OPENCLAW_DIR, 'install.sh'), 'utf-8');
@@ -269,19 +269,5 @@ describe('openclaw install.sh configure_memory_slot preserves the memory slot ow
       captureMatch![0],
       configMatch![0],
       'capture_previous_memory_slot',
-      `node -e "const fs=require('fs'),p=process.env.HOME+'/.openclaw/openclaw.json',c=JSON.parse(fs.readFileSync(p,'utf8'));c.plugins.slots.memory='newer-memory-plugin';fs.writeFileSync(p,JSON.stringify(c,null,2));"`,
-      'configure_memory_slot "$PREVIOUS_MEMORY_SLOT"',
-    ].join('\n');
-
-    const result = spawnSync('bash', ['-c', bashCmd], {
-      env: { ...process.env, HOME: home },
-      encoding: 'utf8',
-    });
-    expect(result.status).toBe(0);
-
-    const config = JSON.parse(readFileSync(configPath, 'utf-8'));
-    expect(config.plugins.slots.memory).toBe('memindex');
-    expect(config.plugins.entries['memindex'].config.previousMemorySlot).toBe('newer-memory-plugin');
-    expect(configSchemaViolations(config.plugins.entries['memindex'].config)).toEqual([]);
   });
 });

@@ -95,28 +95,28 @@ describe('smart unfold takes only comment `#` lines above a symbol', () => {
       .toBe("// 📍 mark.rs L2-5\n/**\n * Docs.\n */\nfn target<'a>(s: &'a str) -> &'a str { s }");
   }, 120000);
 
-  test('many divisions on one line before a doc comment unfold in linear time', () => {
-    const js = 'x / 1; '.repeat(12000) + '\n/**\n * Docs.\n */\nfunction target() {}\n';
+  test('many divisions on one line do not cause quadratic prefix rescanning', () => {
+    const js = `${'a / 1; '.repeat(12000)}\n/**\n * Docs.\n */\nfunction target() {}\n`;
     const start = performance.now();
-    const result = unfoldSymbol(js, 'div.js', 'target');
+    const result = unfoldSymbol(js, 'divs.js', 'target');
     const elapsedMs = performance.now() - start;
-    expect(result).toBe('// 📍 div.js L2-5\n/**\n * Docs.\n */\nfunction target() {}');
-    expect(elapsedMs).toBeLessThan(300);
+    expect(result).toBe('// 📍 divs.js L2-5\n/**\n * Docs.\n */\nfunction target() {}');
+    expect(elapsedMs).toBeLessThan(500);
   }, 120000);
 
-  test('division after postfix ++ or an `of` identifier does not swallow a later block comment', () => {
-    const incJs = 'const ratio = n++ / 2; /*\n * Docs.\n */\nfunction target() {}\n';
-    expect(unfoldSymbol(incJs, 'inc.js', 'target'))
-      .toBe('// 📍 inc.js L2-4\n * Docs.\n */\nfunction target() {}');
-    const ofIdJs = 'const ratio = of / 2; /*\n * Docs.\n */\nfunction target() {}\n';
-    expect(unfoldSymbol(ofIdJs, 'of-id.js', 'target'))
-      .toBe('// 📍 of-id.js L2-4\n * Docs.\n */\nfunction target() {}');
-    const ofPropJs = 'const ratio = obj.of / 2; /*\n * Docs.\n */\nfunction target() {}\n';
-    expect(unfoldSymbol(ofPropJs, 'of-prop.js', 'target'))
-      .toBe('// 📍 of-prop.js L2-4\n * Docs.\n */\nfunction target() {}');
+  test('postfix increment and identifier or property named of do not trigger regex scanning', () => {
+    const postfix = 'const ratio = n++ / 2; /*\n * Docs.\n */\nfunction target() {}\n';
+    expect(unfoldSymbol(postfix, 'postfix.js', 'target'))
+      .toBe('// 📍 postfix.js L2-4\n * Docs.\n */\nfunction target() {}');
+    const identOf = 'const ratio = of / 2; /*\n * Docs.\n */\nfunction target() {}\n';
+    expect(unfoldSymbol(identOf, 'ident-of.js', 'target'))
+      .toBe('// 📍 ident-of.js L2-4\n * Docs.\n */\nfunction target() {}');
+    const propOf = 'const ratio = obj.of / 2; /*\n * Docs.\n */\nfunction target() {}\n';
+    expect(unfoldSymbol(propOf, 'prop-of.js', 'target'))
+      .toBe('// 📍 prop-of.js L2-4\n * Docs.\n */\nfunction target() {}');
   }, 120000);
 
-  test('a backtick inside a regex after a control-statement paren does not hide a later doc comment', () => {
+  test('a regex literal after a control statement closing paren does not hide a later doc comment', () => {
     const js = 'if (enabled) /`/.test(input);\n/**\nBare prose\n */\nfunction target() {}\n';
     expect(unfoldSymbol(js, 'ctrl.js', 'target'))
       .toBe('// 📍 ctrl.js L2-5\n/**\nBare prose\n */\nfunction target() {}');

@@ -764,13 +764,11 @@ const DECORATOR_LANGUAGES = new Set(["python", "javascript", "typescript", "tsx"
 const NESTED_BLOCK_COMMENT_LANGUAGES = new Set(["rust", "swift", "kotlin", "scala"]);
 const BACKTICK_QUOTE_LANGUAGES = new Set(["javascript", "typescript", "tsx", "jsx", "go", "bash", "ruby", "php"]);
 const REGEX_LITERAL_LANGUAGES = new Set(["javascript", "typescript", "tsx", "jsx"]);
-const REGEX_PREFIX_KEYWORDS = new Set([
-  "return", "case", "throw", "in", "instanceof", "typeof", "void", "delete", "yield", "await", "new", "else", "do",
-]);
+const REGEX_PREFIX_CHARS = new Set(["(", "[", "{", ",", ";", ":", "!", "=", "&", "|", "?", "+", "-", "*", "%", "^", "~", "<", ">"]);
+const REGEX_PREFIX_KEYWORDS = new Set(["return", "case", "throw", "in", "typeof", "void", "delete", "yield", "await", "new", "else", "do"]);
 const CONTROL_PAREN_KEYWORDS = new Set(["if", "while", "for", "with"]);
-const REGEX_PREFIX_PUNCT = new Set([
-  "(", "[", "{", ",", ";", ":", "!", "=", "&", "|", "?", "+", "-", "*", "%", "^", "~", "<", ">",
-]);
+const IDENT_START_RE = /[A-Za-z_$]/;
+const IDENT_CONT_RE = /[A-Za-z0-9_$]/;
 
 function findCommentAbove(lines: string[], startRow: number, language: string): string | undefined {
   const commentLines: string[] = [];
@@ -1774,13 +1772,13 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
         let quote: string | null = null;
         let commentDepth = 0;
         let commentStart: { line: number; hasLeadingCode: boolean } | null = null;
-        const parenIsControl: boolean[] = [];
-        let prevControlKeyword = false;
+        const parenAllowsRegexAfter: boolean[] = [];
+        let lastWord = "";
         for (let j = 0; j <= limitLine; j++) {
           const line = lines[j];
           let lineHasCode = false;
-          let canStartRegex = true;
-          let prevDot = false;
+          let regexAllowed = true;
+          let afterDot = false;
           if (quote && quote !== "`") quote = null;
           for (let k = 0; k < line.length; k++) {
             const ch = line[k];
@@ -1803,7 +1801,9 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
               if (ch === "\\") { k++; continue; }
               if (ch === quote) {
                 quote = null;
-                canStartRegex = false;
+                regexAllowed = false;
+                afterDot = false;
+                lastWord = "";
               }
               continue;
             }
@@ -1815,8 +1815,9 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
               k++;
               continue;
             }
-            if (!/\s/.test(ch)) lineHasCode = true;
-            if (ch === "/" && supportsRegex && canStartRegex) {
+            if (/\s/.test(ch)) continue;
+            lineHasCode = true;
+            if (ch === "/" && supportsRegex && regexAllowed) {
               let inClass = false;
               let end = -1;
               for (let m = k + 1; m < line.length; m++) {
@@ -1828,7 +1829,9 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
               }
               if (end !== -1) {
                 k = end;
-                canStartRegex = false;
+                regexAllowed = false;
+                afterDot = false;
+                lastWord = "";
                 continue;
               }
             }
@@ -1844,36 +1847,38 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
             }
             if (ch === '"' || (ch === "`" && BACKTICK_QUOTE_LANGUAGES.has(file.language)) || (ch === "'" && file.language !== "rust")) {
               quote = ch;
-              canStartRegex = false;
               continue;
             }
-            if (supportsRegex && !/\s/.test(ch)) {
-              if (/[A-Za-z_$]/.test(ch)) {
+            if (supportsRegex) {
+              if ((ch === "+" || ch === "-") && line[k + 1] === ch) {
+                k++;
+                afterDot = false;
+                lastWord = "";
+              } else if (IDENT_START_RE.test(ch)) {
                 let end = k + 1;
-                while (end < line.length && /[A-Za-z0-9_$]/.test(line[end])) end++;
+                while (end < line.length && IDENT_CONT_RE.test(line[end])) end++;
                 const word = line.slice(k, end);
-                canStartRegex = !prevDot && REGEX_PREFIX_KEYWORDS.has(word);
-                prevControlKeyword = !prevDot && CONTROL_PAREN_KEYWORDS.has(word);
-                prevDot = false;
+                regexAllowed = afterDot
+                  ? false
+                  : word === "of"
+                    ? !regexAllowed
+                    : REGEX_PREFIX_KEYWORDS.has(word);
+                lastWord = afterDot ? "" : word;
+                afterDot = false;
                 k = end - 1;
               } else if (ch === "(") {
-                parenIsControl.push(prevControlKeyword);
-                prevControlKeyword = false;
-                prevDot = false;
-                canStartRegex = true;
+                parenAllowsRegexAfter.push(CONTROL_PAREN_KEYWORDS.has(lastWord));
+                lastWord = "";
+                afterDot = false;
+                regexAllowed = true;
               } else if (ch === ")") {
-                canStartRegex = parenIsControl.pop() ?? false;
-                prevControlKeyword = false;
-                prevDot = false;
-              } else if ((ch === "+" || ch === "-") && line[k + 1] === ch) {
-                canStartRegex = false;
-                prevControlKeyword = false;
-                prevDot = false;
-                k++;
+                regexAllowed = parenAllowsRegexAfter.pop() ?? false;
+                lastWord = "";
+                afterDot = false;
               } else {
-                prevControlKeyword = false;
-                prevDot = ch === ".";
-                canStartRegex = REGEX_PREFIX_PUNCT.has(ch) || ch === "/";
+                afterDot = ch === ".";
+                lastWord = "";
+                regexAllowed = REGEX_PREFIX_CHARS.has(ch);
               }
             }
           }
