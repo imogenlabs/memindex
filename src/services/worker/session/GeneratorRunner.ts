@@ -75,13 +75,14 @@ export function quotaPauseForExit(
   provider: string,
   reason: string | null | undefined,
   profile?: string,
+  credentialKey?: string,
 ): { kind: 'quota_guard' | 'quota_exhausted'; message: string } {
   if (reason === 'quota:observer_text') {
     return { kind: 'quota_exhausted', message: OBSERVER_TEXT_QUOTA_MESSAGE };
   }
   const kind = (reason ?? '').split(':')[2];
   if (provider === 'claude' && (kind === 'quota_guard' || kind === 'quota_exhausted')) {
-    const explained = explainQuotaAbort(reason, globalRateLimitStore, Date.now(), profile);
+    const explained = explainQuotaAbort(reason, globalRateLimitStore, Date.now(), profile, credentialKey);
     if (explained?.kind === kind) return explained;
     return kind === 'quota_guard'
       ? { kind, message: 'Memory capture paused by the Claude usage reserve guard.' }
@@ -289,8 +290,8 @@ export async function startGeneratorWithProvider(
       session.abortReason = null;
       const normalizedReason = normalizeAbortReason(reason);
       if (normalizedReason === 'quota' && !failureBooked) {
-        const pause = quotaPauseForExit(provider, reason, session.observerProfile);
-        recordQuotaExhausted(provider, pause.message, reason?.split(':')[1], undefined, session.observerProfile);
+        const pause = quotaPauseForExit(provider, reason, session.observerProfile, session.observerCredential?.key);
+        recordQuotaExhausted(provider, pause.message, reason?.split(':')[1], undefined, session.observerProfile, undefined, session.observerCredential);
         recordObserverFailure(provider, pause);
       }
       if (reason === 'rate_limit:observer_text' && !failureBooked) {
@@ -298,7 +299,7 @@ export async function startGeneratorWithProvider(
         if (routeAroundUnservableProvider(provider, message, 'rate_limit', session.observerProfile) !== null) {
           scheduledResume = { afterMs: 0, source: 'provider-fallback' };
         } else {
-          recordQuotaExhausted(provider, message, 'rate_limit', undefined, session.observerProfile);
+          recordQuotaExhausted(provider, message, 'rate_limit', undefined, session.observerProfile, undefined, session.observerCredential);
         }
         recordObserverFailure(provider, { message, kind: 'rate_limit' });
       }
@@ -325,7 +326,7 @@ export async function startGeneratorWithProvider(
       const claudeStandInSignedOut = provider === 'claude' && session.fallbackFrom != null && !failureBooked
         && (reason === 'auth:observer_text' || reason === 'auth:observer_org_policy' || reason === 'auth:observer_verification_hold');
       if (claudeStandInSignedOut) {
-        recordAuthCooldown('claude', 'Claude Code refused the fallback observer', session.observerProfile);
+        recordAuthCooldown('claude', 'Claude Code refused the fallback observer', session.observerProfile, session.observerCredential);
       }
       if (reason === 'auth:observer_org_policy' && provider === 'claude' && !failureBooked) {
         recordObserverFailure(provider, {
@@ -427,10 +428,10 @@ function bookClassifiedFailure(
   let resume: { afterMs: number; source: string } | null = null;
   switch (error.kind) {
     case 'quota_exhausted':
-      recordQuotaExhausted(provider, error.message, undefined, undefined, session.observerProfile);
+      recordQuotaExhausted(provider, error.message, undefined, undefined, session.observerProfile, undefined, session.observerCredential);
       break;
     case 'auth_invalid':
-      recordAuthCooldown(provider, error.message, session.observerProfile);
+      recordAuthCooldown(provider, error.message, session.observerProfile, session.observerCredential);
       break;
     case 'rate_limit': {
       if (routeAroundUnservableProvider(provider, error.message, 'rate_limit', session.observerProfile) !== null) {
@@ -444,7 +445,7 @@ function bookClassifiedFailure(
           source: 'rate-limit',
         };
       } else {
-        recordQuotaExhausted(provider, error.message, 'rate_limit', undefined, session.observerProfile);
+        recordQuotaExhausted(provider, error.message, 'rate_limit', undefined, session.observerProfile, undefined, session.observerCredential);
       }
       break;
     }

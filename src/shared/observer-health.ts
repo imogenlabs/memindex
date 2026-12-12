@@ -32,6 +32,10 @@ export interface ObserverQuotaCooldown {
   window?: string;
   message?: string;
   servingProvider?: string;
+  /** 'claude' only: the credential that is held ('api-key' | 'subscription'), when one is. */
+  auth?: string;
+  /** 'claude' only: non-reversible identity of the credential that armed the hold. */
+  credentialKey?: string;
 }
 
 export interface ObserverFailureDetail {
@@ -224,6 +228,8 @@ export function recordObserverQuotaCooldown(
         ...(cooldown.window ? { window: cooldown.window } : {}),
         ...(cooldown.message ? { message: scrubErrorMessage(cooldown.message) } : {}),
         ...(cooldown.servingProvider ? { servingProvider: cooldown.servingProvider } : {}),
+        ...(cooldown.auth ? { auth: cooldown.auth } : {}),
+        ...(cooldown.credentialKey ? { credentialKey: cooldown.credentialKey } : {}),
       },
     }, filePath, prior);
   });

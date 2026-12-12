@@ -148,4 +148,11 @@ describe('MCP tool inputSchema declarations', () => {
     expect(src).not.toMatch(/from\s+['"][^'"]*WorkerService[^'"]*['"]/);
     expect(src).not.toMatch(/import\s+\{[^}]*WorkerService[^}]*\}/);
   });
+
+  it('work_state_write description states one call per entry and fields as scalar values, not tasks', async () => {
+    const src = await Bun.file(mcpServerPath).text();
+    const section = src.slice(src.indexOf("name: 'work_state_write'"), src.indexOf("name: 'work_state_read'"));
+    expect(section).toContain('one call per entry');
+    expect(section).toContain('fields is an object of scalar values, not an array of tasks');
+  });
 });

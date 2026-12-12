@@ -21,6 +21,7 @@ export const REGISTERED_OPENCODE_HOOKS = [
 ] as const;
 
 export const REGISTERED_OPENCODE_V2_HOOKS = [
+  { domain: "tool", hook: "execute.before" },
   { domain: "tool", hook: "execute.after" },
   { domain: "session", hook: "prompt" },
   { domain: "session", hook: "context" },

@@ -8,6 +8,8 @@ import { USER_SETTINGS_PATH, OBSERVER_WORKING_DIRECTORY_ERROR_PREFIX, paths } fr
 import {
   buildIsolatedEnvWithFreshOAuth,
   getAuthMethodDescription,
+  resolveClaudeCredentialIdentity,
+  loadMemIndexEnv,
   resolveConfigDirProfileKey,
 } from '../../shared/EnvManager.js';
 import { findClaudeExecutable } from '../../shared/find-claude-executable.js';
@@ -308,12 +310,19 @@ export class ClaudeProvider {
     let responseProcessingThrew = false;
     try {
       session.unusableClaudeLoginReason = null;
+      // One read of ~/.memindex/.env feeds both the request environment and the
+      // identity its failures are recorded under, so a concurrent .env change
+      // cannot make them name different credentials.
+      const credentialSnapshot = loadMemIndexEnv();
+      const observerCredential = resolveClaudeCredentialIdentity(credentialSnapshot);
       const isolatedEnv = sanitizeEnv(await buildIsolatedEnvWithFreshOAuth(true, {
         onUnusableLogin: reason => { session.unusableClaudeLoginReason = reason; },
+        credentialSnapshot,
       }));
       const authMethod = getAuthMethodDescription();
       const observerProfile = resolveConfigDirProfileKey();
       session.observerProfile = observerProfile;
+      session.observerCredential = observerCredential;
 
       logger.info('SDK', 'Starting SDK query', {
         sessionDbId: session.sessionDbId,
@@ -384,7 +393,7 @@ export class ClaudeProvider {
         );
         const info = extractRateLimitInfo(message);
         if (info) {
-          if (globalRateLimitStore.set({ ...info, profile: observerProfile })) {
+          if (globalRateLimitStore.set({ ...info, profile: observerProfile, credentialKey: observerCredential.key })) {
             logger.warn('SDK', 'Subscription usage limit hit', {
               sessionDbId: session.sessionDbId,
               window: info.rateLimitType,
@@ -398,7 +407,7 @@ export class ClaudeProvider {
               observed_billing: session.observedBilling,
             });
           }
-          const decision = shouldAbortForQuota(authMethod, globalRateLimitStore, Date.now(), observerProfile);
+          const decision = shouldAbortForQuota(authMethod, globalRateLimitStore, Date.now(), observerProfile, observerCredential.key);
           if (decision.abort) {
             logger.warn('SDK', `Aborting session for quota guard: ${decision.reason}`, {
               sessionDbId: session.sessionDbId,
