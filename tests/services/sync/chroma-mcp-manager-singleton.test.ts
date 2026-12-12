@@ -2797,6 +2797,16 @@ describe('chroma-mcp resolve is frozen with --exclude-newer (#3610)', () => {
     expect((error as Error).message).toContain('prewarm timed out after 5ms');
     expect((error as Error).message).not.toContain(KEY);
   });
+
+  it('points the cutoff recovery hint to the active USER_SETTINGS_PATH and environment override', async () => {
+    mockedSettings = {};
+    const message = await failedPrewarmMessage();
+
+    expect(message).toContain(realPathsSnapshot.USER_SETTINGS_PATH);
+    expect(message).not.toContain('~/.memindex/settings.json');
+    expect(message).toMatch(/unset|clear/i);
+    expect(message).toMatch(/environment/i);
+  });
 });
 
 process.on('exit', () => {
