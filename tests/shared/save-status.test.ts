@@ -192,6 +192,26 @@ describe('sessionStartSaveWarning', () => {
       .toBe(`MemIndex is NOT saving your memory right now: port ${port} cannot be used. Remove MEMINDEX_WORKER_PORT from MemIndex settings and MemIndex will choose a port itself, or set it to a free port.`);
   });
 
+  it('reads a refused worker port diagnosis from the latest logs/runner-errors.log entry when CAPTURE_BROKEN is absent', async () => {
+    const port = await fakeWorker(200, {});
+    servers.pop()!.close();
+    const dir = dataDirWithFailures(null);
+    mkdirSync(join(dir, 'logs'), { recursive: true });
+    writeFileSync(
+      join(dir, 'logs', 'runner-errors.log'),
+      `[worker-spawner] worker port ${port} cannot be bound, so no worker was spawned\n  spawned pid: n/a\n  bind failure:\n    Worker port ${port} cannot be bound (EACCES). Set MEMINDEX_WORKER_PORT to a free port.\n\n`,
+    );
+
+    expect(await sessionStartSaveWarning(dir, '127.0.0.1', port, NOW))
+      .toBe(`MemIndex is NOT saving your memory right now: port ${port} cannot be used. Remove MEMINDEX_WORKER_PORT from MemIndex settings and MemIndex will choose a port itself, or set it to a free port.`);
+
+    writeFileSync(
+      join(dir, 'logs', 'runner-errors.log'),
+      `[worker-spawner] worker port ${port} cannot be bound, so no worker was spawned\n  bind failure:\n    Worker port ${port} cannot be bound (EACCES).\n\n[worker-spawner] the worker daemon did not become ready on port ${port}\n  spawned pid: 123\n\n`,
+    );
+    expect(await sessionStartSaveWarning(dir, '127.0.0.1', port, NOW)).toContain('npx memindex start');
+  });
+
   it('ignores an old refused-port marker once the worker answers', async () => {
     const port = await fakeWorker(200, { status: 'ready' });
     const dir = dataDirWithFailures(null);
