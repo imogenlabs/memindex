@@ -1,4 +1,15 @@
 export const TREE_SITTER_EXECUTABLE_SHA256: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  "0.27.2": {
+    "darwin-arm64": "755fe1c7067fe2b0794f849fcb9c2d3deee503245b1bed645d694edd189a1ede",
+    "darwin-x64": "12a3e817ec17fc5db2961e53287f3912ea467c14493a6d311e18310a7d409b65",
+    "linux-arm": "687494767799fd6720671c870eb3ba257c01277a335c6755d57cb686262a170a",
+    "linux-arm64": "fb5737925d182e7e314978cbf166dfea9274de6a465efa751be72f422956e9c5",
+    "linux-ppc64": "3cabac2b424a6bc41b0052317f2ebfbec6b9109b44e654a2f503b265902cad2b",
+    "linux-x64": "a658dfc7704d6595a3d2f50eba2590f5919ecd54beedf978ba9888ec914fec1f",
+    "win32-arm64": "ce03c42cf03de305a650bcae06612cfc1e7f17b2bf2bbc24eee518b89433f607",
+    "win32-ia32": "b55a8d8f05fad8c48c6e2c84c22773cb10244c4b808771ca059743e1d515ffad",
+    "win32-x64": "f0740c74b044e2a1fe91f30409a2e8028a3daf8d553572ebb9b572d7ef81f998",
+  },
   "0.27.1": {
     "darwin-arm64": "470aa2d72494ba665f8d0067bd6053f45668d45e7e0283e80cfc671488434457",
     "darwin-x64": "835c6f1d1b97415a3df8360bb777c82c908642ff8bf0a986942039e80ace00b5",
