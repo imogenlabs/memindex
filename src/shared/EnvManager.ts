@@ -299,7 +299,7 @@ export async function buildIsolatedEnvWithFreshOAuth(
 
   let result: OAuthTokenResult;
   try {
-    result = await readClaudeOAuthToken();
+    result = await readClaudeOAuthToken(undefined, credentialSnapshot);
   } catch (error) {
     logger.warn(
       'OAUTH',
