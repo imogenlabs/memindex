@@ -978,15 +978,13 @@ configure_memory_slot() {
     if (!config.plugins.entries) config.plugins.entries = {};
 
     // Remember who owned the memory slot before install takes it; uninstall
-    // restores it instead of leaving the slot permanently reassigned. Prefer
-    // the current non-memindex owner over the pre-install capture in case
-    // another writer updated the slot before configure_memory_slot ran.
+    // restores it instead of leaving the slot permanently reassigned. Only fall
+    // back to the pre-install capture when openclaw plugins install/enable
+    // already claimed the slot for memindex.
     const currentMemorySlot = config.plugins.slots.memory;
-    const currentIsOtherOwner = typeof currentMemorySlot === 'string'
-      && currentMemorySlot.length > 0 && currentMemorySlot !== 'memindex';
-    const previousMemorySlot = currentIsOtherOwner
-      ? currentMemorySlot
-      : process.env.INSTALLER_PREVIOUS_MEMORY_SLOT;
+    const previousMemorySlot = currentMemorySlot === 'memindex'
+      ? process.env.INSTALLER_PREVIOUS_MEMORY_SLOT
+      : currentMemorySlot;
 
     // Ensure memindex entry exists and is enabled
     if (!config.plugins.entries['memindex']) {
@@ -1762,11 +1760,12 @@ main() {
   echo ""
   info "${COLOR_BOLD}[3/8]${COLOR_RESET} Installing MemIndex plugin..."
 
+  capture_previous_memory_slot
+
   if [[ "$UPGRADE_MODE" == "true" ]] && is_memindex_installed; then
     success "memindex already installed at ${MEMINDEX_INSTALL_DIR}"
     info "Upgrade mode: skipping download/register, updating settings only"
   else
-    capture_previous_memory_slot
     install_plugin
   fi
 
