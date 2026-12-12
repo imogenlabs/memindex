@@ -1860,7 +1860,7 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
                 while (end < line.length && IDENT_CONT_RE.test(line[end])) end++;
                 const word = line.slice(k, end);
                 const topParen = parenStack[parenStack.length - 1];
-                const isForOfOperator =
+                const isForOfOperator: boolean =
                   word === "of" &&
                   !afterDot &&
                   !regexAllowed &&
