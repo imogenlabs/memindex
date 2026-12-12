@@ -5,7 +5,7 @@ import type { Request, Response } from 'express';
 import { parseGenericJobListingQuery, parseJobListingQuery } from '../../../src/server/routes/v1/ServerV1PostgresRoutes.js';
 import { AppError, errorHandler } from '../../../src/services/server/ErrorHandler.js';
 
-function mockReq(query: Record<string, string | undefined>): Request {
+function mockReq(query: Record<string, unknown>): Request {
   return { query } as unknown as Request;
 }
 
@@ -57,6 +57,12 @@ describe('parseGenericJobListingQuery since bound', () => {
     expectInvalidFilter(() => parseGenericJobListingQuery(mockReq({ source_type: 'summary' })));
     expect(parseGenericJobListingQuery(mockReq({ status: ' failed ', source_type: 'session_summary' })))
       .toMatchObject({ status: 'failed', sourceType: 'session_summary' });
+  });
+
+  it('rejects repeated or non-string status and source_type filters instead of dropping them', () => {
+    expectInvalidFilter(() => parseJobListingQuery(mockReq({ status: ['failed', 'pending'] })));
+    expectInvalidFilter(() => parseGenericJobListingQuery(mockReq({ status: ['failed', 'pending'] })));
+    expectInvalidFilter(() => parseGenericJobListingQuery(mockReq({ source_type: ['agent_event', 'session_summary'] })));
   });
 });
 

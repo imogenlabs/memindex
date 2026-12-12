@@ -2023,10 +2023,8 @@ export function parseGenericJobListingQuery(req: Request): {
   offset: number;
   since: Date | null;
 } {
-  const statusRaw = typeof req.query.status === 'string' ? req.query.status.trim() : '';
-  const status = parseJobListFilter('status', statusRaw, JOB_LIST_STATUS_VALUES);
-  const sourceTypeRaw = typeof req.query.source_type === 'string' ? req.query.source_type.trim() : '';
-  const sourceType = parseJobListFilter('source_type', sourceTypeRaw, SOURCE_TYPE_VALUES);
+  const status = parseJobListFilter('status', req.query.status, JOB_LIST_STATUS_VALUES);
+  const sourceType = parseJobListFilter('source_type', req.query.source_type, SOURCE_TYPE_VALUES);
   const limit = clampInt(req.query.limit, JOB_LIST_DEFAULT_LIMIT, 1, JOB_LIST_MAX_LIMIT);
   const offset = parseJobListOffset(req.query.offset);
   const sinceRaw = typeof req.query.since === 'string' ? req.query.since.trim() : '';
@@ -2052,15 +2050,19 @@ export function parseJobListingQuery(req: Request): {
   limit: number;
   offset: number;
 } {
-  const statusRaw = typeof req.query.status === 'string' ? req.query.status.trim() : '';
-  const status = parseJobListFilter('status', statusRaw, JOB_LIST_STATUS_VALUES);
+  const status = parseJobListFilter('status', req.query.status, JOB_LIST_STATUS_VALUES);
   const limit = clampInt(req.query.limit, JOB_LIST_DEFAULT_LIMIT, 1, JOB_LIST_MAX_LIMIT);
   const offset = parseJobListOffset(req.query.offset);
   return { status, limit, offset };
 }
 
-// An unknown value answers 400. Read as "no filter" it listed every job.
-function parseJobListFilter(name: string, raw: string, allowed: Set<string>): string | null {
+// An unknown or repeated value answers 400. Read as "no filter" it listed every job.
+function parseJobListFilter(name: string, value: unknown, allowed: Set<string>): string | null {
+  if (value === undefined) return null;
+  if (typeof value !== 'string') {
+    throw new AppError(`${name} must be one of ${[...allowed].join(', ')}`, 400, 'INVALID_FILTER');
+  }
+  const raw = value.trim();
   if (!raw) return null;
   if (!allowed.has(raw)) {
     throw new AppError(`${name} must be one of ${[...allowed].join(', ')}`, 400, 'INVALID_FILTER');
