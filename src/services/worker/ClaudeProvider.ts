@@ -8,6 +8,7 @@ import { USER_SETTINGS_PATH, OBSERVER_WORKING_DIRECTORY_ERROR_PREFIX, paths } fr
 import {
   buildIsolatedEnvWithFreshOAuth,
   getAuthMethodDescription,
+  resolveClaudeCredentialIdentity,
   resolveConfigDirProfileKey,
 } from '../../shared/EnvManager.js';
 import { findClaudeExecutable } from '../../shared/find-claude-executable.js';
@@ -308,12 +309,16 @@ export class ClaudeProvider {
     let responseProcessingThrew = false;
     try {
       session.unusableClaudeLoginReason = null;
+      // Read with the request environment, so a later .env change is not
+      // attributed to this request.
+      const observerCredential = resolveClaudeCredentialIdentity();
       const isolatedEnv = sanitizeEnv(await buildIsolatedEnvWithFreshOAuth(true, {
         onUnusableLogin: reason => { session.unusableClaudeLoginReason = reason; },
       }));
       const authMethod = getAuthMethodDescription();
       const observerProfile = resolveConfigDirProfileKey();
       session.observerProfile = observerProfile;
+      session.observerCredential = observerCredential;
 
       logger.info('SDK', 'Starting SDK query', {
         sessionDbId: session.sessionDbId,

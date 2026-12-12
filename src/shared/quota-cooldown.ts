@@ -42,8 +42,10 @@ export function setClaudeProfileResolverForTesting(resolver: (() => string) | nu
  * untagged hold (armed when primary and fallback were both spent), so a change
  * to either drops it.
  */
-function claudeCredentialKeyFor(primaryAuth?: string): string {
-  const identity: ClaudeCredentialIdentity = resolveClaudeCredentialIdentity();
+function claudeCredentialKeyFor(primaryAuth?: string, captured?: ClaudeCredentialIdentity): string {
+  // A failure belongs to the credential its request started with, so callers
+  // pass the identity captured then instead of rereading .env here.
+  const identity: ClaudeCredentialIdentity = captured ?? resolveClaudeCredentialIdentity();
   return primaryAuth === undefined && identity.fallbackKey
     ? `${identity.key}+${identity.fallbackKey}`
     : identity.key;
@@ -212,6 +214,7 @@ export function recordQuotaExhausted(
   armedAtMs: number = Date.now(),
   profile?: string,
   auth?: ClaudeCredential,
+  identity?: ClaudeCredentialIdentity,
 ): QuotaCooldownState {
   return armCooldown({
     provider,
@@ -220,13 +223,14 @@ export function recordQuotaExhausted(
     armedAtMs,
     profile,
     ...(provider === 'claude' && auth ? { auth } : {}),
-  });
+  }, identity);
 }
 
 export function recordAuthCooldown(
   provider: QuotaProvider,
   message: string,
   profile?: string,
+  identity?: ClaudeCredentialIdentity,
 ): QuotaCooldownState {
   return armCooldown({
     provider,
@@ -235,18 +239,19 @@ export function recordAuthCooldown(
     profile,
     cause: 'auth',
     ...(provider === 'claude' ? { credential: fingerprintOrUndefined() } : {}),
-  });
+  }, identity);
 }
 
 function armCooldown(
   armed: Pick<QuotaCooldownState, 'provider' | 'message' | 'window' | 'armedAtMs' | 'profile' | 'cause' | 'auth' | 'credential'>,
+  identity?: ClaudeCredentialIdentity,
 ): QuotaCooldownState {
   hydrateFromDisk();
   const { profile, ...rest } = armed;
   const state: QuotaCooldownState = {
     ...rest,
     ...(armed.provider === 'claude' ? { profile: profile ?? resolveClaudeProfile() } : {}),
-    ...(armed.provider === 'claude' ? { credentialKey: claudeCredentialKeyFor(armed.auth) } : {}),
+    ...(armed.provider === 'claude' ? { credentialKey: claudeCredentialKeyFor(armed.auth, identity) } : {}),
     probeInFlightSinceMs: null,
     probeClaimId: null,
   };
