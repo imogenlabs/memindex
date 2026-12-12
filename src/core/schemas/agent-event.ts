@@ -16,13 +16,15 @@ export const AgentEventSchema = z.object({
   payload: z.unknown().default({}),
   contentSessionId: z.string().min(1).nullable().default(null),
   memorySessionId: z.string().min(1).nullable().default(null),
-  occurredAtEpoch: z.number().int().nonnegative().max(MAX_DATE_EPOCH_MS),
-  createdAtEpoch: z.number().int().nonnegative().max(MAX_DATE_EPOCH_MS)
+  occurredAtEpoch: z.number().int().nonnegative(),
+  createdAtEpoch: z.number().int().nonnegative()
 });
 
 export const CreateAgentEventSchema = AgentEventSchema.omit({
   id: true,
   createdAtEpoch: true
+}).extend({
+  occurredAtEpoch: z.number().int().nonnegative().max(MAX_DATE_EPOCH_MS)
 }).partial({
   serverSessionId: true,
   platformSource: true,

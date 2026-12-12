@@ -269,6 +269,26 @@ describe('server-owned sqlite storage boundary', () => {
     expect(parseJsonArray('{not-json')).toEqual([]);
   });
 
+  it('does not log the malformed column value when JSON parsing fails', () => {
+    const warnSpy = spyOn(logger, 'warn');
+    try {
+      expect(parseJsonObject('{"marker":"serde-secret"} trailing')).toEqual({});
+      expect(parseJsonArray('["serde-secret"] trailing')).toEqual([]);
+      // Unquoted tokens end up in the parse error message itself.
+      expect(parseJsonObject('{"marker": serde-secret}')).toEqual({});
+      expect(parseJsonArray('[serde-secret]')).toEqual([]);
+      expect(warnSpy).toHaveBeenCalled();
+      for (const call of warnSpy.mock.calls) {
+        const logged = call
+          .map(arg => (arg instanceof Error ? `${arg.message} ${arg.stack}` : JSON.stringify(arg)))
+          .join(' ');
+        expect(logged).not.toContain('serde-secret');
+      }
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
   it('treats FTS5 operator words as literal search terms', () => {
     withDb(db => {
       const projects = new ProjectsRepository(db);
@@ -352,6 +372,32 @@ describe('server-owned sqlite storage boundary', () => {
       } finally {
         warnSpy.mockRestore();
       }
+    });
+  });
+
+  it('still reads legacy rows whose occurred_at_epoch exceeds the JS Date ceiling while rejecting new writes', () => {
+    withDb(db => {
+      const project = new ProjectsRepository(db).create({ name: 'Legacy epoch' });
+      const events = new AgentEventsRepository(db);
+      const legacyEpoch = 9_000_000_000_000_000;
+      const now = Date.now();
+
+      db.prepare(`
+        INSERT INTO agent_events (
+          id, project_id, server_session_id, source_type, event_type, payload,
+          content_session_id, memory_session_id, occurred_at_epoch, created_at_epoch
+        )
+        VALUES (?, ?, NULL, 'hook', 'tool_use', '{}', NULL, NULL, ?, ?)
+      `).run('legacy-event-1', project.id, legacyEpoch, now);
+
+      expect(events.getById('legacy-event-1')?.occurredAtEpoch).toBe(legacyEpoch);
+      expect(events.listByProject(project.id).map(event => event.id)).toEqual(['legacy-event-1']);
+      expect(() => events.create({
+        projectId: project.id,
+        sourceType: 'hook',
+        eventType: 'tool_use',
+        occurredAtEpoch: legacyEpoch,
+      })).toThrow();
     });
   });
 });

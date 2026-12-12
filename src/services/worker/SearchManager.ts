@@ -385,7 +385,7 @@ export class SearchManager {
   }
 
   async search(args: any, telemetryOut?: SearchTelemetryEnvelope,
-    { recencyWindow = false, chromaDeadlineMs }: { recencyWindow?: boolean; chromaDeadlineMs?: number } = {}
+    { recencyWindow = false, chromaDeadlineMs, keywordRecencyWindow = false }: { recencyWindow?: boolean; chromaDeadlineMs?: number; keywordRecencyWindow?: boolean } = {}
   ): Promise<any> {
     const normalized = this.normalizeParams(args);
     const { query, type, obs_type, concepts, files, format, branch, ...options } = normalized;
@@ -409,6 +409,7 @@ export class SearchManager {
     let prompts: UserPromptSearchResult[] = [];
     let chromaFailed = false;
     let chromaSupplementStrategy: StrategySearchResult['strategy'] = 'chroma';
+    let fusedWithKeywords = false;
     let chromaFailureReason: { message: string; isConnectionError: boolean } | null = null;
 
     const { category, effectiveObsType } = this.resolveTypeFilters(type, obs_type);
@@ -464,6 +465,7 @@ export class SearchManager {
           orderBy: options.orderBy ?? 'relevance',
           // Omitted-limit JSON searches historically expose the ranked window.
           limit: candidateOptions.limit ?? SEARCH_CONSTANTS.CHROMA_BATCH_SIZE,
+          keepCandidateWindow: (options.orderBy ?? 'relevance') === 'relevance',
         }, deadline), deadline);
       } catch (chromaError) {
         const errorObject = chromaError instanceof Error ? chromaError : new Error(String(chromaError));
@@ -473,48 +475,33 @@ export class SearchManager {
         };
         logger.warn('SEARCH', 'ChromaDB semantic search failed, falling back to FTS5 keyword search', {}, errorObject);
         chromaFailed = true;
-
-        try {
-          if (searchObservations) {
-            observations = this.contextReader
-              ? await this.contextReader.searchObservations(query, { ...options, type: effectiveObsType, concepts, files })
-              : this.sessionSearch.searchObservations(query, { ...options, type: effectiveObsType, concepts, files });
-          }
-          if (searchSessions) {
-            sessions = this.contextReader
-              ? await this.contextReader.searchSessions(query, options)
-              : this.sessionSearch.searchSessions(query, options);
-          }
-          if (searchPrompts) {
-            prompts = this.contextReader
-              ? await this.contextReader.searchUserPrompts(query, options)
-              : this.sessionSearch.searchUserPrompts(query, options);
-          }
-        } catch (ftsError) {
-          const ftsErrorObject = ftsError instanceof Error ? ftsError : new Error(String(ftsError));
-          logger.error('WORKER', 'FTS5 fallback search failed after a Chroma error', {}, ftsErrorObject);
-        }
       }
 
       // Only a failed semantic search should trigger the Chroma fallback.
       // A SQLite refill failure must escape, just as in SearchOrchestrator;
       // retrying it as a Chroma failure can silently discard semantic matches.
       if (chromaResult) {
-        // Same fallback policy as the orchestrator pipeline: SQLite refills every requested
-        // category Chroma left empty, or answers alone when Chroma left them all empty.
-        const supplemented = await this.orchestrator.supplementEmptyCategories(
-          {
-            ...candidateOptions,
-            limit: candidateOptions.limit ?? offset + SEARCH_CONSTANTS.DEFAULT_LIMIT,
-            query,
-            searchType: category ?? 'all',
-            obsType: effectiveObsType,
-            concepts,
-            files,
-            orderBy: options.orderBy ?? 'relevance',
-          },
-          chromaResult
-        );
+        // Same policies as the orchestrator pipeline. Relevance order fuses Chroma's rows
+        // with the keyword rows, as the server's hybrid search does. Date order refills
+        // every requested category Chroma left empty, then unions keyword matches by date below.
+        fusedWithKeywords = (options.orderBy ?? 'relevance') === 'relevance';
+        const candidates = {
+          ...candidateOptions,
+          limit: candidateOptions.limit ?? offset + SEARCH_CONSTANTS.DEFAULT_LIMIT,
+          query,
+          searchType: category ?? 'all',
+          obsType: effectiveObsType,
+          concepts,
+          files,
+          orderBy: options.orderBy ?? 'relevance',
+        };
+        const supplemented = fusedWithKeywords
+          ? await this.orchestrator.fuseWithKeywordMatches(candidates, chromaResult, {
+            keywordRecencyWindow,
+            // Omitted-limit JSON searches keep exposing Chroma's ranked window.
+            keepSemanticWindow: candidateOptions.limit === undefined,
+          })
+          : await this.orchestrator.supplementEmptyCategories(candidates, chromaResult);
         ({ observations, sessions, prompts } = supplemented.results);
         chromaSupplementStrategy = supplemented.strategy;
       }
@@ -537,8 +524,11 @@ export class SearchManager {
         prompts = prompts.slice(offset, end);
       }
     }
-    else if (query) {
-      logger.debug('SEARCH', 'ChromaDB not initialized — falling back to FTS5 keyword search', {});
+    // Read the same keyword categories when Chroma is absent or its query failed.
+    if (query && (!this.chromaSync || chromaFailed)) {
+      if (!this.chromaSync) {
+        logger.debug('SEARCH', 'ChromaDB not initialized — falling back to FTS5 keyword search', {});
+      }
       try {
         if (searchObservations) {
           observations = this.contextReader
@@ -557,7 +547,10 @@ export class SearchManager {
         }
       } catch (ftsError) {
         const errorObject = ftsError instanceof Error ? ftsError : new Error(String(ftsError));
-        logger.error('WORKER', 'FTS5 fallback search failed', {}, errorObject);
+        // The exporter can replace an existing archive only after all requested reads succeed.
+        if (format === 'export') throw errorObject;
+        const message = this.chromaSync ? 'FTS5 fallback search failed after a Chroma error' : 'FTS5 fallback search failed';
+        logger.error('WORKER', message, {}, errorObject);
         chromaFailed = true;
       }
     }
@@ -587,7 +580,7 @@ export class SearchManager {
           fallbackReason = 'chroma_zero_results';
         } else if (chromaSupplementStrategy === 'hybrid') {
           searchStrategy = 'hybrid';
-          fallbackReason = 'chroma_zero_results';
+          fallbackReason = fusedWithKeywords ? 'none' : 'chroma_zero_results';
         } else {
           searchStrategy = 'chroma';
           fallbackReason = 'none';
@@ -603,7 +596,7 @@ export class SearchManager {
     }
 
 
-    if (format === 'json') {
+    if (format === 'json' || format === 'export') {
       return {
         observations,
         sessions,

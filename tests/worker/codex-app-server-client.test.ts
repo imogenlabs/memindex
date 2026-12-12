@@ -4,7 +4,7 @@ import { describe, expect, it, spyOn } from 'bun:test';
 import { getSupervisor } from '../../src/supervisor/index.js';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, relative } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import {
   buildCodexAppServerArgs,
   buildCodexAppServerEnv,
@@ -336,6 +336,91 @@ itPosix('describes a completed turn without an agent message', async () => {
       prompt: 'Summarize.', timeoutMs: 5000 }).then(() => null, (caught: unknown) => caught);
     expect((error as Error).message).toContain('completedItems=0, terminalItems=0, agentMessages=0, finalTextBytes=0');
     expect(error).toHaveProperty('code', CODEX_NO_AGENT_MESSAGE_CODE);
+  } finally {
+    await client.close();
+    removeTree(fake.root, tmpdir());
+  }
+});
+
+itPosix('syncs the scoped auth copy around every turn (#7044 wiring)', async () => {
+  const fake = createFakeCodex();
+  const client = new CodexAppServerClient({ nativeCodexHome: fake.authHome });
+  const syncs: Array<{ native: string; scoped: string; mode: string } | null> = [];
+  // The copy fallback itself is Windows-only; on POSIX the real hook no-ops,
+  // so the wiring is observed through the gate's captured provision state.
+  (client as unknown as { syncScopedAuth: () => void }).syncScopedAuth = () => {
+    syncs.push((client as unknown as { scopedAuth: { native: string; scoped: string; mode: string } | null }).scopedAuth);
+  };
+  try {
+    await client.runTurn({ codexPath: fake.executable, model: '', reasoningEffort: null,
+      prompt: 'Summarize the supplied text.', timeoutMs: 5000 });
+    // Once before the turn (adopt the user's newer login) and once in the
+    // turn's finally (publish the observer's refresh back).
+    expect(syncs).toHaveLength(2);
+    for (const auth of syncs) {
+      expect(auth).not.toBeNull();
+      expect(auth!.mode).toBe('symlink');
+      expect(auth!.native).toBe(join(fake.authHome, 'auth.json'));
+      // The scoped side is the private codex-home copy, not the user's file.
+      expect(dirname(auth!.scoped)).not.toBe(fake.authHome);
+      expect(auth!.scoped.endsWith(join('codex-home', 'auth.json'))).toBe(true);
+    }
+  } finally {
+    await client.close();
+    removeTree(fake.root, tmpdir());
+  }
+});
+
+itPosix('publishes the scoped auth copy before the private home is removed (#7044 teardown)', async () => {
+  const fake = createFakeCodex();
+  const client = new CodexAppServerClient({ nativeCodexHome: fake.authHome });
+  const syncs: Array<{ native: string; scoped: string; mode: string } | null> = [];
+  (client as unknown as { syncScopedAuth: () => void }).syncScopedAuth = () => {
+    syncs.push((client as unknown as { scopedAuth: { native: string; scoped: string; mode: string } | null }).scopedAuth);
+  };
+  try {
+    await client.runTurn({ codexPath: fake.executable, model: '', reasoningEffort: null,
+      prompt: 'Summarize the supplied text.', timeoutMs: 5000 });
+    expect(syncs).toHaveLength(2);
+    // Tearing the app-server down syncs once more, while the auth paths of
+    // the generation being removed are still known.
+    await client.recycle();
+    expect(syncs).toHaveLength(3);
+    expect(syncs[2]).not.toBeNull();
+    expect(syncs[2]!.native).toBe(join(fake.authHome, 'auth.json'));
+    expect(syncs[2]!.scoped.endsWith(join('codex-home', 'auth.json'))).toBe(true);
+  } finally {
+    await client.close();
+    removeTree(fake.root, tmpdir());
+  }
+});
+
+itPosix('syncs the scoped auth copy again after the child has stopped (#7044 late refresh)', async () => {
+  const fake = createFakeCodex();
+  const client = new CodexAppServerClient({ nativeCodexHome: fake.authHome });
+  const internals = client as unknown as {
+    child: { pid?: number } | null;
+    syncScopedAuthPaths: (auth: { scoped: string } | null) => void;
+  };
+  const late: Array<{ scoped: string | null; childAlive: boolean; homeExists: boolean }> = [];
+  try {
+    await client.runTurn({ codexPath: fake.executable, model: '', reasoningEffort: null,
+      prompt: 'Summarize the supplied text.', timeoutMs: 5000 });
+    const pid = internals.child!.pid!;
+    internals.syncScopedAuthPaths = auth => {
+      let childAlive = true;
+      try { process.kill(pid, 0); } catch { childAlive = false; }
+      late.push({ scoped: auth?.scoped ?? null, childAlive,
+        homeExists: auth ? existsSync(dirname(auth.scoped)) : false });
+    };
+    await client.recycle();
+    // The early teardown sync runs while the child may still be alive; the
+    // last one must run after it stopped and before the home is removed.
+    expect(late).toHaveLength(2);
+    const last = late[1]!;
+    expect(last.scoped!.endsWith(join('codex-home', 'auth.json'))).toBe(true);
+    expect(last.childAlive).toBe(false);
+    expect(last.homeExists).toBe(true);
   } finally {
     await client.close();
     removeTree(fake.root, tmpdir());
@@ -863,8 +948,10 @@ for (const stop of ['abort', 'timeout'] as const) {
         prompt: 'Summarize.', timeoutMs: 1000, signal: controller.signal })
         .then(value => ({ value, error: null }), error => ({ value: null, error }));
       if (stop === 'abort') {
+        // Abort only once the client holds the turn id. Before that it cannot send turn/interrupt
+        // and stops the app-server instead, which is a different path from the one tested here.
         const deadline = Date.now() + 5000;
-        while (!readTrace(fake.trace).some(entry => entry.method === 'turn/start')) {
+        while (!(client as any).activeTurn?.turnId) {
           if (Date.now() > deadline) throw new Error('fake turn did not start');
           await Bun.sleep(10);
         }

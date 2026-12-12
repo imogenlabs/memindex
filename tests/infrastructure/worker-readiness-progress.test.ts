@@ -36,7 +36,10 @@ describe('worker initialization progress', () => {
         : { status: 'failed', message: 'Could not upgrade memory' }, { status: 503 });
     } });
     try {
-      await expect(waitForReadiness(worker.port, 60, waitOptions)).rejects.toThrow('Could not upgrade memory');
+      // Twelve 100 ms polls run past the 1 s budget, so only the progress reports keep the wait
+      // alive; each poll still has most of a second to answer on a slow test machine.
+      await expect(waitForReadiness(worker.port, 1000, { ...waitOptions, pollIntervalMs: 100 }))
+        .rejects.toThrow('Could not upgrade memory');
       expect(polls).toBe(12);
     } finally { worker.stop(true); }
   });

@@ -3,7 +3,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { homedir } from 'os';
 import path from 'path';
-import { parseJsonWithBom, writeJsonFileAtomic } from '../../shared/atomic-json.js';
+import { parseCommentedJson, writeCommentedJsonFileAtomic } from '../../shared/commented-json.js';
 import { getBunAbsolutePath, getHookScriptAbsolutePath } from './install-paths.js';
 import { resolveWorkerScript, type WorkerScriptSearchRoots } from '../../shared/worker-utils.js';
 import { MARKETPLACE_ROOT } from '../../shared/paths.js';
@@ -91,7 +91,7 @@ export function resolveGeminiHookScript(
 
 function readSettings(file: string): Settings {
   if (!existsSync(file)) return {};
-  const value = parseJsonWithBom(readFileSync(file, 'utf8'));
+  const value = parseCommentedJson(readFileSync(file, 'utf8'));
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Gemini settings must be a JSON object');
   const settings = value as Settings;
   if (settings.hooks !== undefined && (!settings.hooks || typeof settings.hooks !== 'object' || Array.isArray(settings.hooks))) {
@@ -129,7 +129,7 @@ export function manageGeminiHooks(
       writeFileSync(`${file}.memindex.bak`, readFileSync(file), { mode: 0o600 });
     }
     const removedLegacy = countHooks(settings.hooks, isLegacyMemIndexHook);
-    writeJsonFileAtomic(file, { ...settings, hooks: cleaned });
+    writeCommentedJsonFileAtomic(file, { ...settings, hooks: cleaned });
     if (removedLegacy > 0) console.log(`Removed ${removedLegacy} leftover memindex hook(s) from an older install`);
     console.log(`Gemini CLI capture hooks ${action === 'install' ? 'installed' : 'removed'} in ${file}`);
     return 0;

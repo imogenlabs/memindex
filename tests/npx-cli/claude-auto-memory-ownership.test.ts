@@ -1,0 +1,65 @@
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { mkdtempSync, readFileSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import { removeTree } from '../../src/shared/safe-remove.js';
+import {
+  forgetClaudeAutoMemoryOwnership,
+  ownsClaudeAutoMemoryOverride,
+  recordClaudeAutoMemoryOwnership,
+} from '../../src/npx-cli/utils/claude-auto-memory.js';
+
+// MEMINDEX_CLAUDE_AUTO_MEMORY_DISABLED records that an install wrote
+// CLAUDE_CODE_DISABLE_AUTO_MEMORY itself, so uninstall removes only a value it owns.
+describe('MEMINDEX_CLAUDE_AUTO_MEMORY_DISABLED ownership record', () => {
+  let dir: string;
+  let settingsPath: string;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'memindex-auto-memory-owner-'));
+    settingsPath = join(dir, 'settings.json');
+  });
+
+  afterEach(() => {
+    removeTree(dir, tmpdir());
+  });
+
+  it('is not owned when the settings file is missing', () => {
+    expect(ownsClaudeAutoMemoryOverride(settingsPath)).toBe(false);
+  });
+
+  it('records ownership as the string "true" and keeps other settings', () => {
+    writeFileSync(settingsPath, JSON.stringify({ MEMINDEX_WORKER_PORT: '38701' }));
+    recordClaudeAutoMemoryOwnership(settingsPath);
+
+    const saved = JSON.parse(readFileSync(settingsPath, 'utf-8'));
+    expect(saved.MEMINDEX_CLAUDE_AUTO_MEMORY_DISABLED).toBe('true');
+    expect(saved.MEMINDEX_WORKER_PORT).toBe('38701');
+    expect(ownsClaudeAutoMemoryOverride(settingsPath)).toBe(true);
+  });
+
+  it('reads the record from a nested env settings document', () => {
+    writeFileSync(settingsPath, JSON.stringify({ env: { MEMINDEX_WORKER_PORT: '38701', MEMINDEX_CLAUDE_AUTO_MEMORY_DISABLED: 'true' } }));
+    expect(ownsClaudeAutoMemoryOverride(settingsPath)).toBe(true);
+  });
+
+  it('does not treat any value other than "true" as ownership', () => {
+    writeFileSync(settingsPath, JSON.stringify({ MEMINDEX_CLAUDE_AUTO_MEMORY_DISABLED: 'false' }));
+    expect(ownsClaudeAutoMemoryOverride(settingsPath)).toBe(false);
+  });
+
+  it('leaves the override alone when the settings file cannot be read', () => {
+    writeFileSync(settingsPath, '{ not json');
+    expect(ownsClaudeAutoMemoryOverride(settingsPath)).toBe(false);
+  });
+
+  it('forgets the record and nothing else', () => {
+    writeFileSync(settingsPath, JSON.stringify({ MEMINDEX_WORKER_PORT: '38701', MEMINDEX_CLAUDE_AUTO_MEMORY_DISABLED: 'true' }));
+    forgetClaudeAutoMemoryOwnership(settingsPath);
+
+    const saved = JSON.parse(readFileSync(settingsPath, 'utf-8'));
+    expect('MEMINDEX_CLAUDE_AUTO_MEMORY_DISABLED' in saved).toBe(false);
+    expect(saved.MEMINDEX_WORKER_PORT).toBe('38701');
+    expect(ownsClaudeAutoMemoryOverride(settingsPath)).toBe(false);
+  });
+});

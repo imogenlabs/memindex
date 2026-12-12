@@ -761,6 +761,15 @@ function isHashComment(trimmed: string, row: number, language: string): boolean 
 }
 
 const DECORATOR_LANGUAGES = new Set(["python", "javascript", "typescript", "tsx"]);
+const NESTED_BLOCK_COMMENT_LANGUAGES = new Set(["rust", "swift", "kotlin", "scala"]);
+const BACKTICK_QUOTE_LANGUAGES = new Set(["javascript", "typescript", "tsx", "jsx", "go", "bash", "ruby", "php"]);
+const REGEX_LITERAL_LANGUAGES = new Set(["javascript", "typescript", "tsx", "jsx"]);
+const REGEX_PREFIX_CHARS = new Set(["(", "[", "{", ",", ";", ":", "!", "=", "&", "|", "?", "+", "-", "*", "%", "^", "~", "<", ">"]);
+const REGEX_PREFIX_KEYWORDS = new Set(["return", "case", "throw", "in", "typeof", "void", "delete", "yield", "await", "new", "else", "do"]);
+const CONTROL_PAREN_KEYWORDS = new Set(["if", "while", "for", "with"]);
+const FOR_BINDING_KEYWORDS = new Set(["const", "let", "var"]);
+const IDENT_START_RE = /[A-Za-z_$]/;
+const IDENT_CONT_RE = /[A-Za-z0-9_$]/;
 
 function findCommentAbove(lines: string[], startRow: number, language: string): string | undefined {
   const commentLines: string[] = [];
@@ -1753,23 +1762,165 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
     if (!Buffer.from(lines[start]).subarray(0, startCol).toString().trim()) {
       startCol = 0;
       // As in findCommentAbove, every line inside a /* ... */ block is comment
-      // text, whatever it starts with. A block opened after code on the same
-      // line ends the scan below that line, so the code stays out.
-      let inBlockComment = false;
+      // text, whatever it starts with. Locate the opening `/*` before extending
+      // the range so bare globs like `src/*.c` stay inside the comment and a
+      // block opened after code on the same line (including `*p; /* note`)
+      // stops the scan below that line.
+      const buildBlockCommentOpeners = (limitLine: number): Map<number, { line: number; hasLeadingCode: boolean }> => {
+        const nests = NESTED_BLOCK_COMMENT_LANGUAGES.has(file.language);
+        const supportsRegex = REGEX_LITERAL_LANGUAGES.has(file.language);
+        const openers = new Map<number, { line: number; hasLeadingCode: boolean }>();
+        let quote: string | null = null;
+        let commentDepth = 0;
+        let commentStart: { line: number; hasLeadingCode: boolean } | null = null;
+        const parenStack: Array<{ allowsRegexAfter: boolean; isForHeader: boolean }> = [];
+        let lastWord = "";
+        for (let j = 0; j <= limitLine; j++) {
+          const line = lines[j];
+          let lineHasCode = false;
+          let regexAllowed = true;
+          let afterDot = false;
+          if (quote && quote !== "`") quote = null;
+          for (let k = 0; k < line.length; k++) {
+            const ch = line[k];
+            if (commentDepth > 0) {
+              if (nests && ch === "/" && line[k + 1] === "*") {
+                commentDepth++;
+                k++;
+              } else if (ch === "*" && line[k + 1] === "/") {
+                commentDepth--;
+                if (commentDepth === 0) {
+                  if (commentStart && !openers.has(j)) openers.set(j, commentStart);
+                  commentStart = null;
+                }
+                k++;
+              }
+              continue;
+            }
+            if (quote) {
+              lineHasCode = true;
+              if (ch === "\\") { k++; continue; }
+              if (ch === quote) {
+                quote = null;
+                regexAllowed = false;
+                afterDot = false;
+                lastWord = "";
+              }
+              continue;
+            }
+            if (ch === "/" && line[k + 1] === "/") break;
+            if (ch === "#" && HASH_COMMENT_LANGUAGES.has(file.language)) break;
+            if (ch === "/" && line[k + 1] === "*") {
+              commentDepth = 1;
+              commentStart = { line: j, hasLeadingCode: lineHasCode };
+              k++;
+              continue;
+            }
+            if (/\s/.test(ch)) continue;
+            lineHasCode = true;
+            if (ch === "/" && supportsRegex && regexAllowed) {
+              let inClass = false;
+              let end = -1;
+              for (let m = k + 1; m < line.length; m++) {
+                const rc = line[m];
+                if (rc === "\\") { m++; continue; }
+                if (rc === "[") { inClass = true; continue; }
+                if (rc === "]") { inClass = false; continue; }
+                if (rc === "/" && !inClass) { end = m; break; }
+              }
+              if (end !== -1) {
+                k = end;
+                regexAllowed = false;
+                afterDot = false;
+                lastWord = "";
+                continue;
+              }
+            }
+            if (ch === "'" && file.language === "rust") {
+              if (line[k + 1] === "\\") {
+                const close = line.indexOf("'", k + 3);
+                if (close !== -1) { k = close; continue; }
+              } else if (line[k + 1] !== "'" && line[k + 2] === "'") {
+                k += 2;
+                continue;
+              }
+              continue;
+            }
+            if (ch === '"' || (ch === "`" && BACKTICK_QUOTE_LANGUAGES.has(file.language)) || (ch === "'" && file.language !== "rust")) {
+              quote = ch;
+              continue;
+            }
+            if (supportsRegex) {
+              if ((ch === "+" || ch === "-") && line[k + 1] === ch) {
+                k++;
+                afterDot = false;
+                lastWord = "";
+              } else if (IDENT_START_RE.test(ch)) {
+                let end = k + 1;
+                while (end < line.length && IDENT_CONT_RE.test(line[end])) end++;
+                const word = line.slice(k, end);
+                const topParen = parenStack[parenStack.length - 1];
+                const isForOfOperator: boolean =
+                  word === "of" &&
+                  !afterDot &&
+                  !regexAllowed &&
+                  Boolean(topParen?.isForHeader) &&
+                  !FOR_BINDING_KEYWORDS.has(lastWord);
+                regexAllowed = afterDot
+                  ? false
+                  : isForOfOperator
+                    ? true
+                    : REGEX_PREFIX_KEYWORDS.has(word);
+                lastWord = afterDot ? "" : (word === "await" && lastWord === "for") ? "for" : word;
+                afterDot = false;
+                k = end - 1;
+              } else if (ch === "(") {
+                parenStack.push({
+                  allowsRegexAfter: CONTROL_PAREN_KEYWORDS.has(lastWord),
+                  isForHeader: lastWord === "for",
+                });
+                lastWord = "";
+                afterDot = false;
+                regexAllowed = true;
+              } else if (ch === ")") {
+                regexAllowed = parenStack.pop()?.allowsRegexAfter ?? false;
+                lastWord = "";
+                afterDot = false;
+              } else {
+                if (ch === ";" && parenStack.length > 0) {
+                  parenStack[parenStack.length - 1].isForHeader = false;
+                }
+                afterDot = ch === ".";
+                lastWord = "";
+                regexAllowed = REGEX_PREFIX_CHARS.has(ch);
+              }
+            }
+          }
+          if (lineHasCode && openers.has(j)) {
+            openers.set(j, { line: j, hasLeadingCode: true });
+          }
+        }
+        return openers;
+      };
+      let blockCommentOpeners: Map<number, { line: number; hasLeadingCode: boolean }> | null = null;
       if (includeComments) for (let i = start - 1; i >= 0; i--) {
         const trimmed = lines[i].trim();
-        if (inBlockComment) {
-          if (!trimmed.startsWith("/*") && !trimmed.startsWith("*") && trimmed.includes("/*")) break;
-          start = i;
-          if (trimmed.startsWith("/*")) inBlockComment = false;
-          continue;
-        }
         if (trimmed === "" || trimmed.startsWith("*") || trimmed.startsWith("/**") ||
             trimmed.startsWith("///") || trimmed.startsWith("//") ||
             isHashComment(trimmed, i, file.language) || trimmed.startsWith("@") || trimmed === "*/") {
           start = i;
           if (trimmed.endsWith("*/") && !trimmed.startsWith("/*") &&
-              !trimmed.startsWith("//") && !trimmed.startsWith("#")) inBlockComment = true;
+              !trimmed.startsWith("//") && !trimmed.startsWith("#")) {
+            if (!blockCommentOpeners) blockCommentOpeners = buildBlockCommentOpeners(i);
+            const opener = blockCommentOpeners.get(i);
+            if (!opener) break;
+            if (opener.hasLeadingCode) {
+              start = opener.line + 1;
+              break;
+            }
+            start = opener.line;
+            i = opener.line;
+          }
         } else break;
       }
     }

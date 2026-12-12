@@ -33,8 +33,13 @@ Start a new Devin session after installation. Run `/hooks` to confirm the hooks 
 
 1. Open Devin in a project and ask it to inspect a file or run a command.
 2. Let the turn finish, then open the MemIndex viewer with `npx memindex viewer`. Check for observations in that project with source `devin`.
-3. Ask Devin to search earlier work using `mem_search`, then follow relevant results with `timeline` and `get_observations`.
+3. Ask Devin to search earlier work using the tools for your configured runtime below.
 4. Start a new Devin session in the same project and check that earlier notes appear in context.
+
+| Runtime | Search and follow relevant results |
+| --- | --- |
+| Worker | Use `mem_search`, then `timeline` and `get_observations`. |
+| Server (MemIndex hosting) | Use `observation_search`, then `observation_context`. |
 
 Automatic notes need a working observation provider. Follow the [provider settings reference](../settings.md) if the viewer has no observations. The integration uses the same runtime as your other agents, including MemIndex hosting when configured. Devin itself is not an observation provider.
 
@@ -75,3 +80,7 @@ npx memindex devin uninstall
 ```
 
 This removes MemIndex's hooks and search registration while preserving your other Devin configuration and stored memories. Restart Devin to apply the change.
+
+Configuration files may contain `//` or `/* ... */` comments. Installing,
+updating, and removing MemIndex edits the managed settings while preserving
+comments on your other settings. Malformed configuration is left untouched.

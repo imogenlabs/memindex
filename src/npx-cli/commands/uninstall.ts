@@ -14,6 +14,12 @@ import {
 } from '../utils/paths.js';
 import { writeFileAtomic } from '../../shared/atomic-json.js';
 import { readJsonSafe } from '../../utils/json-utils.js';
+import { logger } from '../../utils/logger.js';
+import {
+  clearClaudeAutoMemoryOverride,
+  forgetClaudeAutoMemoryOwnership,
+  ownsClaudeAutoMemoryOverride,
+} from '../utils/claude-auto-memory.js';
 import { SettingsDefaultsManager } from '../../shared/SettingsDefaultsManager.js';
 import { USER_SETTINGS_PATH, resolveDataDir } from '../../shared/paths.js';
 import { updateSettingsDocument } from '../../shared/settings-document.js';
@@ -192,7 +198,12 @@ export function stripLegacyMemIndexAlias(home: string = homedir()): void {
   }
 }
 
-export function removeFromClaudeSettings(): void {
+/**
+ * Removes memindex's entries from ~/.claude/settings.json. Returns a notice
+ * for the uninstall output when a CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 was left in
+ * place because memindex has no record of setting it, otherwise undefined.
+ */
+export function removeFromClaudeSettings(): string | undefined {
   const settings = readJsonSafe<Record<string, any>>(claudeSettingsPath(), {});
   let dirty = false;
 
@@ -201,22 +212,23 @@ export function removeFromClaudeSettings(): void {
     dirty = true;
   }
 
-  if (settings.env && typeof settings.env === 'object' && !Array.isArray(settings.env)) {
-    if (
-      Object.prototype.hasOwnProperty.call(settings.env, 'CLAUDE_CODE_DISABLE_AUTO_MEMORY') &&
-      settings.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY === '1'
-    ) {
-      delete settings.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY;
-      dirty = true;
-      if (Object.keys(settings.env).length === 0) {
-        delete settings.env;
-      }
-    }
-  }
+  const ownsAutoMemoryOverride = ownsClaudeAutoMemoryOverride();
+  if (ownsAutoMemoryOverride && clearClaudeAutoMemoryOverride(settings)) dirty = true;
 
   if (dirty) {
     writeJsonFileAtomic(claudeSettingsPath(), settings);
   }
+  if (ownsAutoMemoryOverride) {
+    forgetClaudeAutoMemoryOwnership();
+    return undefined;
+  }
+  // Installs made before the ownership record existed wrote this key with no
+  // record, so an unowned "1" may still be ours. Leave it, but say so: a silent
+  // leftover would keep Claude Code's auto-memory off after uninstall.
+  if (settings.env?.CLAUDE_CODE_DISABLE_AUTO_MEMORY !== '1') return undefined;
+  const notice = `Left CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 in ${claudeSettingsPath()}: memindex has no record of setting it. Delete it to turn Claude Code auto-memory back on.`;
+  logger.warn('SETTINGS', 'Uninstall left an unowned CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 in place', { path: claudeSettingsPath() });
+  return notice;
 }
 
 /** Exported for tests; `home` is injectable so tests never touch the real home directory. */
@@ -447,8 +459,10 @@ export async function runUninstallCommand(): Promise<void> {
     {
       title: 'Removing from Claude settings',
       task: async () => {
-        removeFromClaudeSettings();
-        return `Claude settings updated ${styleText('green', 'OK')}`;
+        const autoMemoryNotice = removeFromClaudeSettings();
+        return autoMemoryNotice
+          ? `Claude settings updated. ${autoMemoryNotice} ${styleText('yellow', 'WARN')}`
+          : `Claude settings updated ${styleText('green', 'OK')}`;
       },
     },
     {

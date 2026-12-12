@@ -203,7 +203,7 @@ describe("OpenCode V2 hook registration", () => {
 
   it("keeps the V1 contract allowlist and the V2 registry in agreement", () => {
     expect(REGISTERED_OPENCODE_HOOKS.length).toBe(5);
-    expect(REGISTERED_OPENCODE_V2_HOOKS.length).toBe(6);
+    expect(REGISTERED_OPENCODE_V2_HOOKS.length).toBe(7);
     expect(REAL_OPENCODE_EVENT_TYPES).toEqual(["session.idle", "session.deleted"]);
   });
 
@@ -229,7 +229,7 @@ describe("OpenCode V2 hook registration", () => {
     expect(disposeCount()).toBe(0);
 
     await cleanup();
-    expect(disposeCount()).toBe(5);
+    expect(disposeCount()).toBe(6);
   });
 });
 
@@ -599,8 +599,8 @@ describe("OpenCode V2 setup failure", () => {
     it(`disposes the registrations made before a later one fails (${failure})`, async () => {
       const host = failingHost(failure);
       await expect(setupV2(host.ctx)).rejects.toThrow("hook rejected");
-      expect(host.registered()).toBe(1);
-      expect(host.disposed()).toBe(1);
+      expect(host.registered()).toBe(2);
+      expect(host.disposed()).toBe(2);
       expect(host.stream.subscriptions).toBe(0);
     });
   }

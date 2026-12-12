@@ -402,9 +402,16 @@ export function readEnvFileOAuthToken(): string | undefined {
   }
 }
 
-export function readEnvOAuthToken(): OAuthTokenResult {
+/** A `.env` snapshot read once by the caller (see buildIsolatedEnvWithFreshOAuth). */
+export interface EnvFileOAuthSnapshot { CLAUDE_CODE_OAUTH_TOKEN?: string }
+
+export function readEnvOAuthToken(envSnapshot?: EnvFileOAuthSnapshot): OAuthTokenResult {
   const processToken = process.env.CLAUDE_CODE_OAUTH_TOKEN?.trim();
-  const fileToken = processToken ? undefined : readEnvFileOAuthToken();
+  // With a snapshot, the token comes from the same .env read as the request's
+  // credential identity, never from a second read that may see a newer file.
+  const fileToken = processToken ? undefined
+    : envSnapshot ? envSnapshot.CLAUDE_CODE_OAUTH_TOKEN?.trim() || undefined
+    : readEnvFileOAuthToken();
   const envToken = processToken || fileToken;
   if (!envToken) {
     return { kind: 'absent', reason: 'CLAUDE_CODE_OAUTH_TOKEN is not set in the environment or in the data folder .env' };
@@ -464,6 +471,7 @@ async function readStoredClaudeCredential(
 
 export async function readClaudeOAuthToken(
   execImpl: typeof execFileAsync = execFileAsync,
+  envSnapshot?: EnvFileOAuthSnapshot,
 ): Promise<OAuthTokenResult> {
   const settings = SettingsDefaultsManager.loadFromFile(paths.settings());
   const credentialProfile = resolveClaudeCredentialProfile(settings.MEMINDEX_CLAUDE_CONFIG_DIR);
@@ -471,7 +479,7 @@ export async function readClaudeOAuthToken(
   const storedResult = await readStoredClaudeCredential(credentialProfile, execImpl);
   if (storedResult.kind === 'present') return storedResult;
 
-  const envResult = readEnvOAuthToken();
+  const envResult = readEnvOAuthToken(envSnapshot);
   if (envResult.kind === 'present') return envResult;
 
   if (storedResult.kind === 'expired') return storedResult;

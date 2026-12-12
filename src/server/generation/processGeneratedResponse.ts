@@ -92,6 +92,7 @@ export interface MarkGenerationFailedInput {
   reason: string;
   classification?: string;
   retryable: boolean;
+  retryDelayMs?: number;
   workerId?: string;
   /** Required after claiming; absent for pre-claim guards. */
   expectedAttempt?: PostgresObservationGenerationJob;
@@ -125,7 +126,7 @@ export async function markGenerationFailed(input: MarkGenerationFailedInput): Pr
       teamId: fresh.teamId,
       status: target,
       lastError: { reason: input.reason, classification: input.classification ?? null },
-      ...(canRetry ? { nextAttemptAt: new Date(Date.now() + retryDelayMs(fresh.attempts)) } : {}),
+      ...(canRetry ? { nextAttemptAt: new Date(Date.now() + (input.retryDelayMs ?? retryDelayMs(fresh.attempts))) } : {}),
     });
 
     await eventsLogRepo.append({

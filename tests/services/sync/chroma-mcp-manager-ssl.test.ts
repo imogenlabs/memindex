@@ -140,6 +140,8 @@ afterAll(async () => {
   }
   if (savedUvCacheDir === undefined) delete process.env.UV_CACHE_DIR;
   else process.env.UV_CACHE_DIR = savedUvCacheDir;
+  if (savedUvExcludeNewer === undefined) delete process.env.UV_EXCLUDE_NEWER;
+  else process.env.UV_EXCLUDE_NEWER = savedUvExcludeNewer;
   removeTree(fixtureRoot, process.cwd());
 });
 
@@ -157,6 +159,7 @@ function expectLauncherPrefixBeforeMode(args: string[], mode: 'http' | 'persiste
     '--with', 'protobuf<7',
     '--with', 'chromadb==1.5.9',
     '--with', 'pydantic<2.14',
+    '--exclude-newer', '2026-11-25T00:00:00Z',
   ]);
 }
 
@@ -174,6 +177,7 @@ async function assertSslFlag(sslSetting: string | undefined, expectedValue: stri
 }
 
 let mgr: ChromaMcpManager;
+const savedUvExcludeNewer = process.env.UV_EXCLUDE_NEWER;
 
 describe('ChromaMcpManager SSL flag regression (#1286)', () => {
   it('keeps a remote API key out of argv and passes it through the child environment', async () => {
@@ -197,6 +201,8 @@ describe('ChromaMcpManager SSL flag regression (#1286)', () => {
     currentSettings = {};
     loggedInfo.length = 0;
     for (const [key] of settingCases) delete process.env[key];
+    // An exported UV_EXCLUDE_NEWER makes the launcher omit --exclude-newer.
+    delete process.env.UV_EXCLUDE_NEWER;
     process.env.UV_CACHE_DIR = join(fixtureRoot, 'uv-cache');
     ChromaMcpManager.setUvxAvailabilityProbeForTesting(() => true);
     ChromaMcpManager.setNiceAvailabilityProbeForTesting(() => false);

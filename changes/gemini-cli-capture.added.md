@@ -1,1 +1,0 @@
-MemIndex can now remember your Gemini CLI prompts and tool calls, summarize sessions, and bring saved project context into new sessions. Use `npx memindex gemini install` to connect it, with status and uninstall commands that preserve your other Gemini settings.

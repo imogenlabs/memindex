@@ -11,6 +11,7 @@ on:
       - '.npmignore'
       - 'scripts/check-release-package.cjs'
       - 'scripts/check-release-ci.cjs'
+      - 'scripts/check-release-macos.cjs'
       - 'tests/infrastructure/release-ci-gate.test.ts'
       - 'scripts/plugin-bundles.cjs'
       - 'scripts/changelog-fragments.cjs'
@@ -58,6 +59,15 @@ jobs:
           CHECK_COMMIT: ${{ inputs.check_commit }}
           DRY_RUN: ${{ inputs.dry_run }}
         run: node scripts/check-release-ci.cjs
+
+      - name: Require successful macOS tests for the release commit
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_COMMIT: ${{ github.sha }}
+          CHECK_COMMIT: ${{ inputs.check_commit }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: node scripts/check-release-macos.cjs
 
   release:
     needs: [functional-tests]

@@ -39,4 +39,95 @@ describe('smart unfold takes only comment `#` lines above a symbol', () => {
     expect(unfoldSymbol(js, 'b.js', 'b'))
       .toBe('// 📍 b.js L3-5\n# more\n */\nfunction b() { return 2; }');
   }, 120000);
+
+  test('bare glob text with `/*` inside a block comment keeps the full comment', () => {
+    const c = '/**\nReads src/*.c files.\n */\nint f(void) { return 0; }\n';
+    expect(unfoldSymbol(c, 'glob.c', 'f'))
+      .toBe('// 📍 glob.c L1-4\n/**\nReads src/*.c files.\n */\nint f(void) { return 0; }');
+  }, 120000);
+
+  test('a code-bearing opener starting with `*` stops the unfold below that line', () => {
+    const c = 'void prior(void) {}\nint\n*p; /* note\nplain prose\n */\nint f(void) { return 0; }\n';
+    expect(unfoldSymbol(c, 'ptr.c', 'f'))
+      .toBe('// 📍 ptr.c L4-6\nplain prose\n */\nint f(void) { return 0; }');
+  }, 120000);
+
+  test('a `/*` inside an earlier string does not hijack a later block comment', () => {
+    const jsGlob = 'const glob = "src/*.c";\nfunction prior() {}\n/**\n * Docs.\n */\nfunction f() {}\n';
+    expect(unfoldSymbol(jsGlob, 'glob.js', 'f'))
+      .toBe('// 📍 glob.js L3-6\n/**\n * Docs.\n */\nfunction f() {}');
+    const jsMarker = 'const marker = "/*";\nfunction unrelated() { return 1; }\n/**\n * Docs.\n */\nfunction target() { return 2; }\n';
+    expect(unfoldSymbol(jsMarker, 'marker.js', 'target'))
+      .toBe('// 📍 marker.js L3-6\n/**\n * Docs.\n */\nfunction target() { return 2; }');
+  }, 120000);
+
+  test('nested block comments in Rust keep the outer doc comment intact', () => {
+    const rs = '/**\n * Outer docs.\n * /* Inner note. */\n * More docs.\n */\nfn target() {}\n';
+    expect(unfoldSymbol(rs, 'target.rs', 'target'))
+      .toBe('// 📍 target.rs L1-6\n/**\n * Outer docs.\n * /* Inner note. */\n * More docs.\n */\nfn target() {}');
+  }, 120000);
+
+  test('a backtick inside a JS regex literal does not hide a later doc comment', () => {
+    const js = 'const tick = /`/;\n/**\n * Docs.\n */\nfunction target() {}\n';
+    expect(unfoldSymbol(js, 'tick.js', 'target'))
+      .toBe('// 📍 tick.js L2-5\n/**\n * Docs.\n */\nfunction target() {}');
+  }, 120000);
+
+  test('many consecutive multiline block comments unfold in linear time', () => {
+    const count = 2000;
+    const js = '/*\n */\n'.repeat(count) + 'function target() {}\n';
+    const start = performance.now();
+    const result = unfoldSymbol(js, 'many.js', 'target');
+    const elapsedMs = performance.now() - start;
+    expect(result).toStartWith(`// 📍 many.js L1-${count * 2 + 1}\n`);
+    expect(elapsedMs).toBeLessThan(1000);
+  }, 120000);
+
+  test('a trailing block comment after a closer preserves the outer doc comment opener', () => {
+    const js = '/**\n * Outer docs.\n */ /* trailing note */\nfunction target() {}\n';
+    expect(unfoldSymbol(js, 'chain.js', 'target'))
+      .toBe('// 📍 chain.js L1-4\n/**\n * Outer docs.\n */ /* trailing note */\nfunction target() {}');
+  }, 120000);
+
+  test('a Rust character literal backtick does not hide a later doc comment', () => {
+    const rs = "const MARK: char = '`';\n/**\n * Docs.\n */\nfn target<'a>(s: &'a str) -> &'a str { s }\n";
+    expect(unfoldSymbol(rs, 'mark.rs', 'target'))
+      .toBe("// 📍 mark.rs L2-5\n/**\n * Docs.\n */\nfn target<'a>(s: &'a str) -> &'a str { s }");
+  }, 120000);
+
+  test('many divisions on one line do not cause quadratic prefix rescanning', () => {
+    const js = `${'a / 1; '.repeat(12000)}\n/**\n * Docs.\n */\nfunction target() {}\n`;
+    const start = performance.now();
+    const result = unfoldSymbol(js, 'divs.js', 'target');
+    const elapsedMs = performance.now() - start;
+    expect(result).toBe('// 📍 divs.js L2-5\n/**\n * Docs.\n */\nfunction target() {}');
+    expect(elapsedMs).toBeLessThan(500);
+  }, 120000);
+
+  test('postfix increment and identifier or property named of do not trigger regex scanning', () => {
+    const postfix = 'const ratio = n++ / 2; /*\n * Docs.\n */\nfunction target() {}\n';
+    expect(unfoldSymbol(postfix, 'postfix.js', 'target'))
+      .toBe('// 📍 postfix.js L2-4\n * Docs.\n */\nfunction target() {}');
+    const identOf = 'const ratio = of / 2; /*\n * Docs.\n */\nfunction target() {}\n';
+    expect(unfoldSymbol(identOf, 'ident-of.js', 'target'))
+      .toBe('// 📍 ident-of.js L2-4\n * Docs.\n */\nfunction target() {}');
+    const propOf = 'const ratio = obj.of / 2; /*\n * Docs.\n */\nfunction target() {}\n';
+    expect(unfoldSymbol(propOf, 'prop-of.js', 'target'))
+      .toBe('// 📍 prop-of.js L2-4\n * Docs.\n */\nfunction target() {}');
+  }, 120000);
+
+  test('a regex literal after a control statement closing paren does not hide a later doc comment', () => {
+    const js = 'if (enabled) /`/.test(input);\n/**\nBare prose\n */\nfunction target() {}\n';
+    expect(unfoldSymbol(js, 'ctrl.js', 'target'))
+      .toBe('// 📍 ctrl.js L2-5\n/**\nBare prose\n */\nfunction target() {}');
+  }, 120000);
+
+  test('for-of loops with a binding named of still recognize a regex literal iterable', () => {
+    const js = 'for (const of of /`/.source) {}\n/**\nBare prose\n */\nfunction target() {}\n';
+    expect(unfoldSymbol(js, 'for-of.js', 'target'))
+      .toBe('// 📍 for-of.js L2-5\n/**\nBare prose\n */\nfunction target() {}');
+    const bare = 'for (of of /`/.source) {}\n/**\nBare prose\n */\nfunction target() {}\n';
+    expect(unfoldSymbol(bare, 'bare-for-of.js', 'target'))
+      .toBe('// 📍 bare-for-of.js L2-5\n/**\nBare prose\n */\nfunction target() {}');
+  }, 120000);
 });

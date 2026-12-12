@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { spawnSync } from 'child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'fs';
 import { homedir, tmpdir } from 'os';
@@ -6,6 +6,12 @@ import { removeTree } from '../../src/shared/safe-remove.js';
 import path from 'path';
 import { buildGeminiHooks, geminiSettingsPath, manageGeminiHooks as manage, removeGeminiHooks, resolveGeminiHookScript, uninstallGeminiHooks } from '../../src/services/integrations/GeminiHooksInstaller.js';
 let scratch: string | undefined;
+let workerOverride: string | undefined;
+beforeEach(() => { workerOverride = process.env.MEMINDEX_WORKER_SCRIPT_PATH; delete process.env.MEMINDEX_WORKER_SCRIPT_PATH; });
+afterEach(() => {
+  if (workerOverride === undefined) delete process.env.MEMINDEX_WORKER_SCRIPT_PATH;
+  else process.env.MEMINDEX_WORKER_SCRIPT_PATH = workerOverride;
+});
 afterEach(() => { if (scratch) removeTree(scratch, tmpdir()); });
 const file = () => { scratch = mkdtempSync(path.join(tmpdir(), 'gemini setup ')); mkdirSync(path.join(scratch, 'scripts')); writeFileSync(path.join(scratch, 'scripts', 'hook-runner.cjs'), '// fixture'); return path.join(scratch, 'settings.json'); };
 const manageGeminiHooks = (action: 'install' | 'uninstall' | 'status', p: string, resolver = () => path.join(scratch!, 'scripts', 'hook-runner.cjs')) => manage(action, p, resolver);

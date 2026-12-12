@@ -15,7 +15,8 @@
 import { existsSync, mkdirSync, readFileSync } from 'fs';
 import { homedir } from 'os';
 import path from 'path';
-import { parseJsonWithBom, writeJsonFileAtomic, writeFileAtomic } from '../../shared/atomic-json.js';
+import { writeFileAtomic } from '../../shared/atomic-json.js';
+import { parseCommentedJson, writeCommentedJsonFileAtomic } from '../../shared/commented-json.js';
 import { getBunAbsolutePath, getMcpServerAbsolutePath, getWorkerServiceAbsolutePath, getHookScriptAbsolutePath, PLUGIN_NOT_INSTALLED_HINT } from './install-paths.js';
 import { buildMcpServerEntry } from './McpIntegrations.js';
 
@@ -102,7 +103,7 @@ export function isMemIndexDevinCommand(hook: DevinHookCommand): boolean {
   const match = OWN_COMMAND.exec(hook.command);
   if (!match) return false;
   const decode = (value: string) => process.platform === 'win32' ? value : value.replace(/\\(["\\$`])/g, '$1');
-  return /(?:^|[\\/])bun(?:\.exe)?$/.test(decode(match[1]))
+  return /(?:^|[\\/])bun(?:\.exe)?$/i.test(decode(match[1]))
     && /[\\/]scripts[\\/](?:worker-service|hook-runner)\.cjs$/.test(decode(match[2]));
 }
 
@@ -135,7 +136,7 @@ export function mergeDevinHooks(hooks: DevinHooks, ours: DevinHooks): DevinHooks
 
 function readDevinConfig(configPath: string): DevinConfig {
   if (!existsSync(configPath)) return {};
-  const parsed: unknown = parseJsonWithBom(readFileSync(configPath, 'utf-8'));
+  const parsed: unknown = parseCommentedJson(readFileSync(configPath, 'utf-8'));
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
     throw new Error(`${configPath} is not a JSON object; refusing to overwrite it`);
   }
@@ -149,7 +150,7 @@ function readDevinConfig(configPath: string): DevinConfig {
 // config.json holds the user's other Devin settings: write a temp file and
 // rename it over the original, so an interrupted write never leaves it truncated.
 function writeDevinConfig(configPath: string, config: DevinConfig): void {
-  writeJsonFileAtomic(configPath, config);
+  writeCommentedJsonFileAtomic(configPath, config);
 }
 
 export function installDevinHooks(configPath: string = devinConfigPath()): number {
@@ -200,7 +201,7 @@ interface DevinMcpConfig {
  */
 function readDevinMcpConfig(mcpConfigPath: string): DevinMcpConfig {
   if (!existsSync(mcpConfigPath)) return {};
-  const parsed: unknown = parseJsonWithBom(readFileSync(mcpConfigPath, 'utf-8'));
+  const parsed: unknown = parseCommentedJson(readFileSync(mcpConfigPath, 'utf-8'));
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
     throw new Error(`${mcpConfigPath} is not a JSON object; refusing to overwrite it`);
   }
@@ -222,7 +223,7 @@ export function configureDevinMcp(mcpConfigPath: string = devinMcpConfigPath()):
     const config = readDevinMcpConfig(mcpConfigPath);
     mkdirSync(path.dirname(mcpConfigPath), { recursive: true });
     config.mcpServers = { ...config.mcpServers, 'memindex': buildMcpServerEntry(mcpServerPath) };
-    writeJsonFileAtomic(mcpConfigPath, config);
+    writeCommentedJsonFileAtomic(mcpConfigPath, config);
     console.log(`  Configured MCP server in ${mcpConfigPath}`);
     console.log(`    Server path: ${mcpServerPath}`);
     return 0;
@@ -242,7 +243,7 @@ export function removeDevinMcpServer(mcpConfigPath: string = devinMcpConfigPath(
   const config = readDevinMcpConfig(mcpConfigPath);
   if (!config.mcpServers || !('memindex' in config.mcpServers)) return false;
   delete config.mcpServers['memindex'];
-  writeJsonFileAtomic(mcpConfigPath, config);
+  writeCommentedJsonFileAtomic(mcpConfigPath, config);
   console.log(`  Removed memindex entry from ${mcpConfigPath}`);
   return true;
 }

@@ -161,6 +161,10 @@ import {
 } from '../utils/paths.js';
 import { describePrunedVersion, prunePluginCacheSafely } from '../utils/prune-cache.js';
 import { readJsonSafe } from '../../utils/json-utils.js';
+import {
+  forgetClaudeAutoMemoryOwnership,
+  recordClaudeAutoMemoryOwnership,
+} from '../utils/claude-auto-memory.js';
 import { readFlatSettings } from '../utils/settings.js';
 import { shutdownWorkerAndWait, type ShutdownBlocker } from '../../services/install/shutdown-helper.js';
 import { WORKER_EXIT_WAIT_MS } from '../../services/install/shutdown-budget.js';
@@ -230,8 +234,16 @@ export function disableClaudeAutoMemory(): boolean {
     return false;
   }
 
+  recordClaudeAutoMemoryOwnership();
   settings.env = { ...env, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' };
-  writeJsonFileAtomic(claudeSettingsPath(), settings);
+  try {
+    writeJsonFileAtomic(claudeSettingsPath(), settings);
+  } catch (error: unknown) {
+    // A record without the key would let a later uninstall remove a "1" the
+    // user sets by hand afterwards.
+    forgetClaudeAutoMemoryOwnership();
+    throw error;
+  }
   return true;
 }
 

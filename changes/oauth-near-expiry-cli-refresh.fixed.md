@@ -1,1 +1,0 @@
-Let Claude Code refresh a login that is about to expire when the note writer uses the same login profile. Keep passing the current login when notes use a separate profile, so saving notes continues until it expires.

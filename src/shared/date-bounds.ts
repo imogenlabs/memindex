@@ -3,6 +3,7 @@ import { AppError } from '../services/server/ErrorHandler.js';
 const DATE_ONLY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const ISO_DATE_PREFIX = /^(\d{4})-(\d{2})-(\d{2})/;
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
+const MAX_DATE_EPOCH_MS = 8_640_000_000_000_000;
 
 export function resolveDateBound(value: string | number, boundary: 'start' | 'end'): number {
   if (typeof value === 'number') return requireValidEpoch(value, value, boundary);
@@ -30,7 +31,7 @@ function isCalendarDatePrefix(value: string): boolean {
 }
 
 function requireValidEpoch(epoch: number, original: string | number, boundary: 'start' | 'end'): number {
-  if (!Number.isFinite(epoch)) {
+  if (!Number.isFinite(epoch) || Math.abs(epoch) > MAX_DATE_EPOCH_MS) {
     throw new AppError(`Invalid date for the ${boundary} of the range: ${JSON.stringify(original)}. Use an ISO date such as 2025-01-31.`, 400, 'INVALID_DATE');
   }
   return epoch;

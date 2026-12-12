@@ -1,6 +1,6 @@
 {
   "name": "memindex",
-  "version": "1.8.2",
+  "version": "1.8.4",
   "description": "Memory for AI coding agents: what you decided, fixed and tried comes back in your next session. Works with Claude Code, Codex, Cursor, OpenCode, Windsurf and more.",
   "author": {
     "name": "Imogen Labs",

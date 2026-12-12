@@ -1,5 +1,6 @@
 
 import type { Response } from 'express';
+import type { ClaudeCredentialIdentity } from '../shared/EnvManager.js';
 import type { PaidSendBudget } from './worker/paid-send-budget.js';
 
 export interface ConversationMessage {
@@ -26,6 +27,8 @@ export interface ActiveSession {
   conversationHistory: ConversationMessage[];  
   currentProvider: 'claude' | 'gemini' | 'openrouter' | 'codex' | 'openai-compatible' | null;
   observerProfile?: string;
+  /** The Claude credential identity read from .env when this request started. */
+  observerCredential?: ClaudeCredentialIdentity;
   /** Why this Claude run could not read a usable login, fixed at spawn. */
   unusableClaudeLoginReason?: string | null;
   fallbackFrom?: 'claude' | 'gemini' | 'openrouter' | 'codex' | 'openai-compatible' | null;

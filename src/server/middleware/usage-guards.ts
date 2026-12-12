@@ -14,6 +14,7 @@ export function serverUsageGuards(pool: PostgresPool, options: { write?: boolean
   // Ingestion can spend provider tokens; recall remains available over quota.
   const tokenCap = Number(process.env.MEMINDEX_MONTHLY_TOKEN_CAP ?? '0');
   if (options.write && tokenCap > 0) guards.push(requireMonthlyQuota(pool, { kind: 'tokens', cap: tokenCap }));
-  if (process.env.MEMINDEX_USAGE_METERING === '1') guards.push(meterRequests(pool));
+  // The request cap reads the `request` rows this writes, so a cap counts them too.
+  if (process.env.MEMINDEX_USAGE_METERING === '1' || monthlyCap > 0) guards.push(meterRequests(pool));
   return guards;
 }

@@ -8,6 +8,8 @@ import { USER_SETTINGS_PATH, OBSERVER_WORKING_DIRECTORY_ERROR_PREFIX, paths } fr
 import {
   buildIsolatedEnvWithFreshOAuth,
   getAuthMethodDescription,
+  resolveClaudeCredentialIdentity,
+  loadMemIndexEnv,
   resolveConfigDirProfileKey,
 } from '../../shared/EnvManager.js';
 import { findClaudeExecutable } from '../../shared/find-claude-executable.js';
@@ -17,6 +19,7 @@ import { processAgentResponse, snapshotResponseContext, takeObserverSchemaRemind
 import {
   createSdkSpawnFactory,
   createStandaloneSdkSpawnFactory,
+  type SpawnedSdkProcess,
   getSdkProcessForSession,
   ensureSdkProcessExit,
   waitForSlot,
@@ -47,7 +50,11 @@ import { recycleObserverConversation, loadSessionStartContext, openObserverGener
 import { MAX_CONSECUTIVE_SDK_STREAM_EXITS, ObserverResponsePacer, RESPONSE_STALL_MS } from './session/response-pacer.js';
 import { recordObserverFailure } from '../../shared/observer-health.js';
 import { optimizeObservationFields, buildFieldCompressionPrompt, type CompressedField, type FieldCompressor } from './field-optimizer.js';
-import { resolveFieldOptimizeTimeoutMs } from './retry.js';
+import {
+  resolveFieldCondenseMaxReplyChars,
+  resolveFieldCondenseMaxThinkingTokens,
+  resolveFieldOptimizeTimeoutMs,
+} from './retry.js';
 import { telemetryBuffer } from '../telemetry/buffer.js';
 import { captureEvent } from '../telemetry/telemetry.js';
 import { clearDependencyStatus, recordClaudeCliSetupRequired, OBSERVER_DIR_UNUSABLE_CODE } from '../../shared/dependency-health.js';
@@ -303,12 +310,19 @@ export class ClaudeProvider {
     let responseProcessingThrew = false;
     try {
       session.unusableClaudeLoginReason = null;
+      // One read of ~/.memindex/.env feeds both the request environment and the
+      // identity its failures are recorded under, so a concurrent .env change
+      // cannot make them name different credentials.
+      const credentialSnapshot = loadMemIndexEnv();
+      const observerCredential = resolveClaudeCredentialIdentity(credentialSnapshot);
       const isolatedEnv = sanitizeEnv(await buildIsolatedEnvWithFreshOAuth(true, {
         onUnusableLogin: reason => { session.unusableClaudeLoginReason = reason; },
+        credentialSnapshot,
       }));
       const authMethod = getAuthMethodDescription();
       const observerProfile = resolveConfigDirProfileKey();
       session.observerProfile = observerProfile;
+      session.observerCredential = observerCredential;
 
       logger.info('SDK', 'Starting SDK query', {
         sessionDbId: session.sessionDbId,
@@ -379,7 +393,7 @@ export class ClaudeProvider {
         );
         const info = extractRateLimitInfo(message);
         if (info) {
-          if (globalRateLimitStore.set({ ...info, profile: observerProfile })) {
+          if (globalRateLimitStore.set({ ...info, profile: observerProfile, credentialKey: observerCredential.key })) {
             logger.warn('SDK', 'Subscription usage limit hit', {
               sessionDbId: session.sessionDbId,
               window: info.rateLimitType,
@@ -393,7 +407,7 @@ export class ClaudeProvider {
               observed_billing: session.observedBilling,
             });
           }
-          const decision = shouldAbortForQuota(authMethod, globalRateLimitStore, Date.now(), observerProfile);
+          const decision = shouldAbortForQuota(authMethod, globalRateLimitStore, Date.now(), observerProfile, observerCredential.key);
           if (decision.abort) {
             logger.warn('SDK', `Aborting session for quota guard: ${decision.reason}`, {
               sessionDbId: session.sessionDbId,
@@ -730,10 +744,24 @@ export class ClaudeProvider {
       project: string;
       signals?: AbortSignal[];
       omitThinking?: boolean;
+      /**
+       * Stream partial messages (`includePartialMessages: true`) so condense
+       * calls can track thinking tokens and reply text live (#6503).
+       */
+      includePartialMessages?: boolean;
+      /**
+       * Separate streaming hard caps for the condense call (#6503). When either
+       * budget is exceeded while streaming, the child is signaled directly and
+       * aborted so the CLI never sees a cut and never retries.
+       */
+      streamBudgets?: {
+        maxThinkingTokens?: number;
+        maxReplyChars?: number;
+      };
     },
     modelId: string,
     claudePath: string,
-  ): Promise<string | null> {
+  ): Promise<{ text: string; stopReason: 'end_turn' | 'max_tokens' } | null> {
     const isolatedEnv = sanitizeEnv(await buildIsolatedEnvWithFreshOAuth());
     const controller = new AbortController();
     const abort = () => controller.abort();
@@ -742,6 +770,30 @@ export class ClaudeProvider {
       source.addEventListener('abort', abort, { once: true });
       if (source.aborted) abort();
     }
+    const baseSpawnFactory = createStandaloneSdkSpawnFactory(-Math.abs(context.sessionDbId));
+    let spawnedChild: SpawnedSdkProcess | null = null;
+    const spawnClaudeCodeProcess = (spawnOptions: Parameters<typeof baseSpawnFactory>[0]): SpawnedSdkProcess => {
+      const child = baseSpawnFactory(spawnOptions);
+      spawnedChild = child;
+      return child;
+    };
+    // Signal the child directly before abort(): abort() alone takes ~2s to
+    // reach the CLI subprocess, whereas SIGTERM stops it before it can retry
+    // or keep streaming (#6503).
+    const stopChild = (): void => {
+      if (spawnedChild && !spawnedChild.killed && spawnedChild.exitCode === null) {
+        try {
+          spawnedChild.kill('SIGTERM');
+        } catch {
+          // best-effort: child may have already exited
+        }
+      }
+      try {
+        controller.abort();
+      } catch {
+        // best-effort
+      }
+    };
     try {
       if (controller.signal.aborted) return null;
       const result = query({
@@ -757,34 +809,82 @@ export class ClaudeProvider {
             pathToClaudeCodeExecutable: claudePath,
             abortController: controller,
             omitThinking: context.omitThinking,
-            spawnClaudeCodeProcess: createStandaloneSdkSpawnFactory(-Math.abs(context.sessionDbId)),
+            spawnClaudeCodeProcess,
           }),
           maxTurns: 1,
+          ...(context.includePartialMessages ? { includePartialMessages: true } : {}),
         },
       });
 
+      const maxThinkingTokens = context.streamBudgets?.maxThinkingTokens;
+      const maxReplyChars = context.streamBudgets?.maxReplyChars;
+      let thinkingTokens = 0;
+      let replyChars = 0;
+      let stoppedByBudget: 'thinking' | 'reply' | null = null;
       let out = '';
       let completed = false;
-      for await (const message of result) {
-        if (message.type === 'assistant') {
-          if ((message as any).message.model === SYNTHETIC_ASSISTANT_MODEL) continue;
-          const content = (message as any).message.content;
-          out += Array.isArray(content)
-            ? content.filter((c: any) => c.type === 'text').map((c: any) => c.text).join('\n')
-            : typeof content === 'string' ? content : '';
-        }
-        if (message.type === 'result') {
-          // Assistant text can be an API error or a partial answer. Only the
-          // terminal result makes it a usable compression/wrap-up response.
-          if (message.is_error || message.subtype !== 'success') {
-            const details = message.subtype === 'success' ? message.result : message.errors.join('\n');
-            throw new Error(`Claude standalone prompt failed (${message.subtype}): ${details}`);
+      try {
+        for await (const message of result) {
+          if (
+            message.type === 'system' &&
+            (message as any).subtype === 'thinking_tokens' &&
+            typeof (message as any).estimated_tokens === 'number'
+          ) {
+            thinkingTokens = Math.max(thinkingTokens, (message as any).estimated_tokens);
+            if (maxThinkingTokens !== undefined && thinkingTokens > maxThinkingTokens) {
+              stoppedByBudget = 'thinking';
+              stopChild();
+              break;
+            }
           }
-          completed = true;
+          if (message.type === 'stream_event') {
+            const event = (message as any).event;
+            if (
+              event?.type === 'content_block_delta' &&
+              event.delta?.type === 'text_delta' &&
+              typeof event.delta.text === 'string'
+            ) {
+              replyChars += event.delta.text.length;
+              if (maxReplyChars !== undefined && replyChars > maxReplyChars) {
+                stoppedByBudget = 'reply';
+                stopChild();
+                break;
+              }
+            }
+          }
+          if (message.type === 'assistant') {
+            if ((message as any).message.model === SYNTHETIC_ASSISTANT_MODEL) continue;
+            const content = (message as any).message.content;
+            out += Array.isArray(content)
+              ? content.filter((c: any) => c.type === 'text').map((c: any) => c.text).join('\n')
+              : typeof content === 'string' ? content : '';
+          }
+          if (message.type === 'result') {
+            // Assistant text can be an API error or a partial answer. Only the
+            // terminal result makes it a usable compression/wrap-up response.
+            if (message.is_error || message.subtype !== 'success') {
+              const details = message.subtype === 'success' ? message.result : message.errors.join('\n');
+              throw new Error(`Claude standalone prompt failed (${message.subtype}): ${details}`);
+            }
+            completed = true;
+          }
         }
+      } catch (error) {
+        if (!stoppedByBudget) throw error;
+      }
+      if (stoppedByBudget) {
+        logger.warn('SDK', 'Stopped Claude condense stream after exceeding output budget', {
+          sessionId: context.sessionDbId,
+          budget: stoppedByBudget,
+          thinkingTokens,
+          replyChars,
+          ...(maxThinkingTokens !== undefined ? { maxThinkingTokens } : {}),
+          ...(maxReplyChars !== undefined ? { maxReplyChars } : {}),
+        });
+        return { text: '', stopReason: 'max_tokens' };
       }
       if (!completed) throw new Error('Claude standalone prompt ended without a result');
-      return out || null;
+      return out ? { text: out, stopReason: 'end_turn' } : null;
     } finally {
       for (const source of signals) source.removeEventListener('abort', abort);
     }
@@ -810,11 +910,17 @@ export class ClaudeProvider {
         project: session.project,
         signals: [signal, session.abortController.signal],
         omitThinking: session.observerThinkingStripped,
+        includePartialMessages: true,
+        streamBudgets: {
+          maxThinkingTokens: resolveFieldCondenseMaxThinkingTokens(),
+          maxReplyChars: resolveFieldCondenseMaxReplyChars(),
+        },
       },
       modelId,
       claudePath,
     );
-    return condensed ? { text: condensed, truncated: false } : null;
+    if (!condensed) return null;
+    return { text: condensed.text, truncated: condensed.stopReason === 'max_tokens' };
   }
 
   private async *createMessageGenerator(
