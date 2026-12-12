@@ -1,0 +1,1 @@
+Worker relevance search now fuses Chroma semantic ranks and SQLite FTS5 keyword ranks using reciprocal rank fusion (k=60), so exact identifier and older keyword matches are no longer crowded out by Chroma's top page while per-prompt injection retains the recency window.

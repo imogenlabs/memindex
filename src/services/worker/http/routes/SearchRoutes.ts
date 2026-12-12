@@ -577,10 +577,13 @@ export class SearchRoutes extends BaseRouteHandler {
         ...(platformSource ? { platformSource } : {}),
       };
       const budgetMs = req.body?.budgetMs;
+      // Nobody asked for these rows, so an old keyword match stays out of the
+      // prompt: the keyword leg keeps the semantic recency window (#6539).
       result = budgetMs === undefined
-        ? await this.searchManager.search(searchArgs)
+        ? await this.searchManager.search(searchArgs, undefined, { keywordRecencyWindow: true })
         : await this.searchManager.search(searchArgs, undefined, {
             recencyWindow: true,
+            keywordRecencyWindow: true,
             chromaDeadlineMs: receivedAt + budgetMs - SEMANTIC_FALLBACK_RESERVE_MS,
           });
     } catch (error) {
