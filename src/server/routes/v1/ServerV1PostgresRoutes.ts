@@ -1844,7 +1844,9 @@ export class ServerV1PostgresRoutes implements RouteHandler {
           // provider call returns: BullMQ keeps it and ignores an add() with
           // the same id, and nothing delivers the job again when that run ends.
           let removed = true;
-          try { removed = await queue.remove(bullmqJobId); } catch { /* terminal slot may be missing — ok */ }
+          // Only an explicit false means BullMQ kept the job; a queue whose
+          // remove() reports nothing is taken as having removed it.
+          try { removed = (await queue.remove(bullmqJobId)) !== false; } catch { /* terminal slot may be missing — ok */ }
           if (removed) await queue.add(bullmqJobId, retryBullmqPayload as never);
           else heldBullmqJobId = bullmqJobId;
         }
@@ -2027,7 +2029,7 @@ export class ServerV1PostgresRoutes implements RouteHandler {
   }
 
   private resolveEventQueueForRetry(row: { source_type: string }):
-    { add: (jobId: string, payload: unknown, options?: unknown) => Promise<unknown>; remove: (jobId: string) => Promise<boolean>; getJob: (jobId: string) => Promise<unknown> } | null {
+    { add: (jobId: string, payload: unknown, options?: unknown) => Promise<unknown>; remove: (jobId: string) => Promise<boolean | void>; getJob: (jobId: string) => Promise<unknown> } | null {
     const lane = laneForSourceType(row.source_type as ObservationGenerationJobSourceType);
     const queue = this.resolveQueue(lane);
     if (!queue) return null;
@@ -2088,9 +2090,9 @@ export function parseGenericJobListingQuery(req: Request): {
   since: Date | null;
 } {
   const statusRaw = typeof req.query.status === 'string' ? req.query.status.trim() : '';
-  const status = statusRaw && JOB_LIST_STATUS_VALUES.has(statusRaw) ? statusRaw : null;
+  const status = parseJobListFilter('status', statusRaw, JOB_LIST_STATUS_VALUES);
   const sourceTypeRaw = typeof req.query.source_type === 'string' ? req.query.source_type.trim() : '';
-  const sourceType = sourceTypeRaw && SOURCE_TYPE_VALUES.has(sourceTypeRaw) ? sourceTypeRaw : null;
+  const sourceType = parseJobListFilter('source_type', sourceTypeRaw, SOURCE_TYPE_VALUES);
   const limit = clampInt(req.query.limit, JOB_LIST_DEFAULT_LIMIT, 1, JOB_LIST_MAX_LIMIT);
   const offset = parseJobListOffset(req.query.offset);
   const sinceRaw = typeof req.query.since === 'string' ? req.query.since.trim() : '';
@@ -2117,10 +2119,19 @@ export function parseJobListingQuery(req: Request): {
   offset: number;
 } {
   const statusRaw = typeof req.query.status === 'string' ? req.query.status.trim() : '';
-  const status = statusRaw && JOB_LIST_STATUS_VALUES.has(statusRaw) ? statusRaw : null;
+  const status = parseJobListFilter('status', statusRaw, JOB_LIST_STATUS_VALUES);
   const limit = clampInt(req.query.limit, JOB_LIST_DEFAULT_LIMIT, 1, JOB_LIST_MAX_LIMIT);
   const offset = parseJobListOffset(req.query.offset);
   return { status, limit, offset };
+}
+
+// An unknown value answers 400. Read as "no filter" it listed every job.
+function parseJobListFilter(name: string, raw: string, allowed: Set<string>): string | null {
+  if (!raw) return null;
+  if (!allowed.has(raw)) {
+    throw new AppError(`${name} must be one of ${[...allowed].join(', ')}`, 400, 'INVALID_FILTER');
+  }
+  return raw;
 }
 
 function parseJobListOffset(value: unknown): number {
