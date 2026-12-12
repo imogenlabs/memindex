@@ -40,9 +40,15 @@ function countRows(path: string): number {
   }
 }
 
+// While an older snapshot is compressed, its plain and gzip copies both exist for an instant.
+// Count each snapshot once so that moment cannot read as another snapshot.
+function snapshotCount(service: SnapshotService): number {
+  return new Set(service.list().map(snapshot => snapshot.timestamp)).size;
+}
+
 async function waitForSnapshots(service: SnapshotService, count = 1): Promise<void> {
   const deadline = Date.now() + 10000;
-  while (service.list().length < count && Date.now() < deadline) await Bun.sleep(10);
+  while (snapshotCount(service) < count && Date.now() < deadline) await Bun.sleep(10);
   expect(service.list().length).toBeGreaterThanOrEqual(count);
 }
 

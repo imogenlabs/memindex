@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, afterEach } from 'bun:test';
 import { execSync, ChildProcess } from 'child_process';
 import { existsSync, readFileSync, writeFileSync, unlinkSync, mkdirSync, mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
+import net from 'net';
 import path from 'path';
 
 const TEST_PORT = 38877;
@@ -35,9 +36,27 @@ async function waitForHealth(port: number, timeoutMs: number = 30000): Promise<b
   return false;
 }
 
+// Without a port of its own, status asks the port derived from the random data folder. That lies in
+// the range the OS gives to outgoing connections, so another test's socket can be holding it, and
+// status then reports a busy port instead of a worker state. Take one below that range.
+async function freeQuietPort(): Promise<number> {
+  for (let attempt = 0; attempt < 50; attempt++) {
+    const port = 20000 + Math.floor(Math.random() * 10000);
+    const free = await new Promise<boolean>(resolve => {
+      const probe = net.createServer();
+      probe.once('error', () => resolve(false));
+      probe.listen(port, '127.0.0.1', () => probe.close(() => resolve(true)));
+    });
+    if (free) return port;
+  }
+  throw new Error('No free port to give the status command');
+}
+
+let statusPort = '';
+
 function runWorkerCommand(command: string, env: Record<string, string> = {}): string {
   const result = execSync(`bun "${WORKER_SCRIPT}" ${command}`, {
-    env: { ...process.env, ...env },
+    env: { ...process.env, ...(statusPort ? { MEMINDEX_WORKER_PORT: statusPort } : {}), ...env },
     encoding: 'utf-8',
     timeout: 60000
   });
@@ -45,6 +64,10 @@ function runWorkerCommand(command: string, env: Record<string, string> = {}): st
 }
 
 describe('Worker Self-Spawn CLI', () => {
+  beforeAll(async () => {
+    statusPort = String(await freeQuietPort());
+  });
+
   afterAll(async () => {
     rmSync(TEST_DATA_DIR, { recursive: true, force: true });
   });
