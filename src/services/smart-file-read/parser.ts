@@ -766,6 +766,7 @@ const BACKTICK_QUOTE_LANGUAGES = new Set(["javascript", "typescript", "tsx", "js
 const REGEX_LITERAL_LANGUAGES = new Set(["javascript", "typescript", "tsx", "jsx"]);
 const REGEX_PREFIX_CHARS = new Set(["(", "[", "{", ",", ";", ":", "!", "=", "&", "|", "?", "+", "-", "*", "%", "^", "~", "<", ">"]);
 const REGEX_PREFIX_KEYWORDS = new Set(["return", "case", "throw", "in", "typeof", "void", "delete", "yield", "await", "new", "else", "do"]);
+const CONTROL_PAREN_KEYWORDS = new Set(["if", "while", "for", "with"]);
 const IDENT_START_RE = /[A-Za-z_$]/;
 const IDENT_CONT_RE = /[A-Za-z0-9_$]/;
 
@@ -1771,6 +1772,8 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
         let quote: string | null = null;
         let commentDepth = 0;
         let commentStart: { line: number; hasLeadingCode: boolean } | null = null;
+        const parenAllowsRegexAfter: boolean[] = [];
+        let lastWord = "";
         for (let j = 0; j <= limitLine; j++) {
           const line = lines[j];
           let lineHasCode = false;
@@ -1800,6 +1803,7 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
                 quote = null;
                 regexAllowed = false;
                 afterDot = false;
+                lastWord = "";
               }
               continue;
             }
@@ -1827,6 +1831,7 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
                 k = end;
                 regexAllowed = false;
                 afterDot = false;
+                lastWord = "";
                 continue;
               }
             }
@@ -1848,6 +1853,7 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
               if ((ch === "+" || ch === "-") && line[k + 1] === ch) {
                 k++;
                 afterDot = false;
+                lastWord = "";
               } else if (IDENT_START_RE.test(ch)) {
                 let end = k + 1;
                 while (end < line.length && IDENT_CONT_RE.test(line[end])) end++;
@@ -1857,10 +1863,21 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
                   : word === "of"
                     ? !regexAllowed
                     : REGEX_PREFIX_KEYWORDS.has(word);
+                lastWord = afterDot ? "" : word;
                 afterDot = false;
                 k = end - 1;
+              } else if (ch === "(") {
+                parenAllowsRegexAfter.push(CONTROL_PAREN_KEYWORDS.has(lastWord));
+                lastWord = "";
+                afterDot = false;
+                regexAllowed = true;
+              } else if (ch === ")") {
+                regexAllowed = parenAllowsRegexAfter.pop() ?? false;
+                lastWord = "";
+                afterDot = false;
               } else {
                 afterDot = ch === ".";
+                lastWord = "";
                 regexAllowed = REGEX_PREFIX_CHARS.has(ch);
               }
             }
