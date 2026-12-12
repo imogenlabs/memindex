@@ -891,7 +891,7 @@ Local worker: `projectId` (required), `query` (optional), `limit` (1 to 50, defa
 
 | Condition | Result |
 |-----------|--------|
-| Invalid `since` value. | 400. `INVALID_DATE`, `Invalid date for the start of the range: ...`. |
+| Invalid `since` value. | 400. `error: "AppError"`, `code: "INVALID_DATE"`, `Invalid date for the start of the range: ...`. |
 | `include=payload` without admin scope. | 403. `Forbidden`, `` `include=payload` requires admin scope ``. |
 | Standard errors. | See section 3.3. |
 
