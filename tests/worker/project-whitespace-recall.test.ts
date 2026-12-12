@@ -8,6 +8,8 @@ import { join } from 'node:path';
 // shared module mocks can turn this into a resolver-only test.
 const fixture = String.raw`
 import express from 'express';
+import { createServer } from 'node:http';
+import { listenOffUserWorkerPort } from './tests/helpers/listen-off-user-port.js';
 import { identityProofFor } from './tests/helpers/worker-identity.js';
 import { join } from 'node:path';
 import { SessionStore } from './src/services/sqlite/SessionStore.ts';
@@ -31,9 +33,8 @@ const app = express(); app.use(express.json());
 app.get('/api/health', (req,res) => res.json({status:'ok', ...identityProofFor('http://worker'+req.originalUrl, process.env.MEMINDEX_DATA_DIR)}));
 new SearchRoutes(manager).setupRoutes(app);
 new MemoryRoutes({ getSessionStore: () => store, getChromaSync: () => null, getCloudSync: () => null }, 'default').setupRoutes(app);
-const server = app.listen(0,'127.0.0.1');
-await new Promise(resolve => server.once('listening',resolve));
-const port = server.address().port;
+const server = createServer(app);
+const port = await listenOffUserWorkerPort(server);
 const url = 'http://127.0.0.1:' + port;
 const transport = new StdioClientTransport({ command: process.execPath, args: ['src/servers/mcp-server.ts'], cwd:process.cwd(), stderr:'pipe', env:{...process.env, MEMINDEX_WORKER_PORT:String(port), MEMINDEX_WORKER_HOST:'127.0.0.1', MEMINDEX_WORKER_AUTOSTART:'false', MEMINDEX_RUNTIME:'worker'} });
 transport.stderr?.on('data',()=>{});
