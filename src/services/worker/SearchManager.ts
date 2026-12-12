@@ -447,9 +447,6 @@ export class SearchManager {
       const dateOrdered = options.orderBy === 'date_desc' || options.orderBy === 'date_asc';
       const limit = options.limit ? Number(options.limit) : (dateOrdered ? SEARCH_CONSTANTS.DEFAULT_LIMIT : undefined);
       const candidateOptions = { ...options, offset: 0, limit: limit === undefined ? undefined : offset + limit };
-      // A typed relevance search ranks Chroma's matches of any age, as its
-      // keyword leg does; injection keeps the window (`recencyWindow`).
-      const relevanceOrder = (options.orderBy ?? 'relevance') === 'relevance';
 
       try {
         const deadline = chromaDeadlineMs === undefined ? undefined
@@ -467,7 +464,6 @@ export class SearchManager {
           orderBy: options.orderBy ?? 'relevance',
           // Omitted-limit JSON searches historically expose the ranked window.
           limit: candidateOptions.limit ?? SEARCH_CONSTANTS.CHROMA_BATCH_SIZE,
-          ...(relevanceOrder && !recencyWindow && { ignoreDefaultRecencyWindow: true }),
         }, deadline), deadline);
       } catch (chromaError) {
         const errorObject = chromaError instanceof Error ? chromaError : new Error(String(chromaError));

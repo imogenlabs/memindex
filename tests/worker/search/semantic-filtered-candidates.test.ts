@@ -62,7 +62,7 @@ const fixture = String.raw`
   // Just past the 1600-candidate semantic work cap: enough to reach the cap, small
   // enough that three cap-scenario fixtures stay well inside the default test timeout.
   const excludedCount = cap ? 2048 : 140;
-  let expired, first, second, third;
+  let first, second, third;
   if (sparseCategory) {
     // Each table starts at ID 1. Full categories must not hide the sparse
     // category, and hydration caches must keep their identities distinct.
@@ -74,7 +74,7 @@ const fixture = String.raw`
     for (let n = 1; n < 25; n++) makeCategory(sparseCategory, cap);
   } else {
     // The partial-page fallback must not reintroduce an expired keyword match.
-    if (cap) expired = make('Expired keyword match', true, true, true);
+    if (cap) make('Expired keyword match', true, true, true);
     first = make('First semantic match', true, process.env.DUPLICATE_KEYWORD === '1');
     for (let i = 0; i < excludedCount; i++) make('Excluded ' + i, false);
     second = make('Second matching memory', true, cap);
@@ -109,12 +109,6 @@ const fixture = String.raw`
   const args = { query: 'retrievalneedle', project: 'filtered', type: process.env.SEARCH_TYPE || (sparseCategory ? 'all' : 'observations'),
     orderBy: 'relevance', limit: process.env.LIMIT || (sparseCategory ? '20' : '2'), offset: process.env.OFFSET || '0', ...filter };
   if (process.env.SEARCH_TYPE === 'default') delete args.type;
-  // A typed search (the HTTP route) ranks Chroma matches of any age (#6758).
-  // Where only their age excludes the filler rows, it passes the 90-day bound
-  // explicitly, so it walks the same filtered candidate windows as the
-  // orchestrator and the strategy do with the default window.
-  const httpArgs = sparseCategory || field === 'recency'
-    ? { ...args, dateStart: new Date(now - 90 * 86400000).toISOString() } : args;
   const app = express(); new SearchRoutes(manager).setupRoutes(app);
   const server = app.listen(0, '127.0.0.1');
   if (!server.listening) await new Promise(resolve => server.once('listening', resolve));
@@ -124,7 +118,7 @@ const fixture = String.raw`
       calls.length = 0; windows.length = 0;
       for (const ids of Object.values(hydratedByCategory)) ids.length = 0;
       const result = pipeline === 'http'
-        ? await (await fetch('http://127.0.0.1:' + server.address().port + '/api/search?' + new URLSearchParams({ ...httpArgs, format: 'json' }))).json()
+        ? await (await fetch('http://127.0.0.1:' + server.address().port + '/api/search?' + new URLSearchParams({ ...args, format: 'json' }))).json()
         : pipeline === 'orchestrator' ? await manager.getOrchestrator().search(args)
         : await new ChromaSearchStrategy(chroma, store).search({ ...args,
           searchType: args.type?.includes(',') ? args.type.split(',') : args.type,
@@ -134,7 +128,7 @@ const fixture = String.raw`
       results.push({ pipeline, ids: allIds.observations, allIds, calls: [...calls], windows: [...windows],
         hydrated: [...hydrated], hydratedByCategory: structuredClone(hydratedByCategory), budgetReached: result.semanticBudgetReached });
     }
-    console.log(JSON.stringify({ expired, first, second, third, wanted, results }));
+    console.log(JSON.stringify({ first, second, third, wanted, results }));
   } finally {
     server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); store.close();
   }
@@ -244,15 +238,9 @@ describe('unified semantic candidates after row filtering', () => {
     for (const duplicate of ['0', '1']) {
       const result = runFixture({ BUDGET_SCENARIO: '1', DUPLICATE_KEYWORD: duplicate });
       for (const row of result.results) {
-        if (row.pipeline === 'http') {
-          // A typed relevance search reads Chroma matches of any age (#6758),
-          // so the expired match ranks first followed by the recent semantic match.
-          expect(row.ids).toEqual([result.expired, result.first]);
-        } else {
-          expect(row.ids[0]).toBe(result.first);
-          expect(row.ids).toHaveLength(2);
-          expect([result.second, result.third]).toContain(row.ids[1]);
-        }
+        expect(row.ids[0]).toBe(result.first);
+        expect(row.ids).toHaveLength(2);
+        expect([result.second, result.third]).toContain(row.ids[1]);
         expect(new Set(row.ids).size).toBe(row.ids.length);
         expect(row.calls.length).toBeLessThanOrEqual(10);
         expect(row.calls.reduce((total: number, call: { n_results: number }) => total + call.n_results, 0)).toBeLessThanOrEqual(13100);
