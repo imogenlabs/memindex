@@ -75,13 +75,14 @@ export function quotaPauseForExit(
   provider: string,
   reason: string | null | undefined,
   profile?: string,
+  credentialKey?: string,
 ): { kind: 'quota_guard' | 'quota_exhausted'; message: string } {
   if (reason === 'quota:observer_text') {
     return { kind: 'quota_exhausted', message: OBSERVER_TEXT_QUOTA_MESSAGE };
   }
   const kind = (reason ?? '').split(':')[2];
   if (provider === 'claude' && (kind === 'quota_guard' || kind === 'quota_exhausted')) {
-    const explained = explainQuotaAbort(reason, globalRateLimitStore, Date.now(), profile);
+    const explained = explainQuotaAbort(reason, globalRateLimitStore, Date.now(), profile, credentialKey);
     if (explained?.kind === kind) return explained;
     return kind === 'quota_guard'
       ? { kind, message: 'Memory capture paused by the Claude usage reserve guard.' }
@@ -289,7 +290,7 @@ export async function startGeneratorWithProvider(
       session.abortReason = null;
       const normalizedReason = normalizeAbortReason(reason);
       if (normalizedReason === 'quota' && !failureBooked) {
-        const pause = quotaPauseForExit(provider, reason, session.observerProfile);
+        const pause = quotaPauseForExit(provider, reason, session.observerProfile, session.observerCredential?.key);
         recordQuotaExhausted(provider, pause.message, reason?.split(':')[1], undefined, session.observerProfile, undefined, session.observerCredential);
         recordObserverFailure(provider, pause);
       }

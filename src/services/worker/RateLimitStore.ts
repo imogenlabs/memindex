@@ -32,6 +32,8 @@ const UNIFIED_WINDOWS: readonly RateLimitWindow[] = ['five_hour', 'seven_day'];
 export interface RateLimitEntry extends RateLimitInfo {
   observedAt: number;
   profile?: string;
+  /** Non-reversible identity of the .env credential this snapshot came from. */
+  credentialKey?: string;
 }
 
 export interface RateLimitHealthEntry extends RateLimitEntry {
@@ -55,7 +57,7 @@ export class RateLimitStore {
     for (const [window, snapshot] of unified) {
       if (window === key || malformedWindows.has(window)) continue;
       const cachedWindow = this.entries.get(window);
-      const previousWindow = cachedWindow && !isOtherProfile(cachedWindow, info.profile)
+      const previousWindow = cachedWindow && !isOtherProfile(cachedWindow, info.profile, info.credentialKey)
         ? cachedWindow
         : undefined;
       const carriedResetsAt = isResetPending(previousWindow?.resetsAt, observedAt)
@@ -73,6 +75,7 @@ export class RateLimitStore {
         resetsAt,
         ...(repeatsRejectedReset ? { status: 'rejected' as const } : {}),
         ...(info.profile !== undefined ? { profile: info.profile } : {}),
+        ...(info.credentialKey !== undefined ? { credentialKey: info.credentialKey } : {}),
         observedAt,
       });
       const rejectedWindow = this.rejections.get(window);
@@ -295,6 +298,7 @@ export function shouldAbortForQuota(
   store: RateLimitStore,
   now: number = Date.now(),
   profile?: string,
+  credentialKey?: string,
 ): QuotaDecision {
   if (isApiKeyAuth(authMethod)) {
     return { abort: false };
@@ -303,7 +307,7 @@ export function shouldAbortForQuota(
   const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
   const liveEntry = (window: RateLimitWindow): RateLimitEntry | undefined => {
     const entry = store.get(window);
-    if (!entry || isOtherProfile(entry, profile)) return undefined;
+    if (!entry || isOtherProfile(entry, profile, credentialKey)) return undefined;
     const resetsAtMs = normalizeResetTimeMs(entry.resetsAt);
     return resetsAtMs !== undefined && resetsAtMs <= now ? undefined : entry;
   };
@@ -389,20 +393,22 @@ export function explainQuotaAbort(
   store: RateLimitStore,
   now: number = Date.now(),
   profile?: string,
+  credentialKey?: string,
 ): QuotaPause | undefined {
   const detail = (reason ?? '').split(':')[1];
   const window = GUARDED_WINDOWS.find(candidate => candidate === detail);
   if (!window) return undefined;
   const entry = store.get(window);
-  if (!entry || isOtherProfile(entry, profile)) return undefined;
+  if (!entry || isOtherProfile(entry, profile, credentialKey)) return undefined;
   const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
   const decision =
     providerRejection(window, entry) ?? localGuard(window, entry, utilizationThreshold(window, settings), now);
   return decision?.pause;
 }
 
-function isOtherProfile(entry: RateLimitEntry, profile: string | undefined): boolean {
-  return profile !== undefined && entry.profile !== undefined && entry.profile !== profile;
+function isOtherProfile(entry: RateLimitEntry, profile: string | undefined, credentialKey?: string): boolean {
+  return (profile !== undefined && entry.profile !== undefined && entry.profile !== profile)
+    || (credentialKey !== undefined && entry.credentialKey !== undefined && entry.credentialKey !== credentialKey);
 }
 
 export function isApiKeyAuth(authMethod: string): boolean {
