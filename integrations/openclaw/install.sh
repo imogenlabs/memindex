@@ -6,7 +6,7 @@ readonly INSTALLER_VERSION="1.0.0"
 
 readonly MEMINDEX_RELEASE_SOURCE="https://registry.npmjs.org/memindex"
 readonly MEMINDEX_WEBSITE="https://memindex.ai"
-WORKER_PORT=""
+readonly WORKER_PORT=38777
 
 NON_INTERACTIVE=""
 CLI_PROVIDER=""
@@ -145,74 +145,20 @@ require_release_source() {
   exit 0
 }
 
-# Resolve the worker port the same way the shipped code does
-# (src/shared/worker-isolation.ts + SettingsDefaultsManager.applyEnvOverrides):
-#   1. An explicit MEMINDEX_WORKER_PORT env override wins over settings.
-#   2. settings.json — the nested `env` block when it carries MEMINDEX_*
-#      keys, the flat document otherwise (mirrors readSettings), BOM-tolerant.
-#   3. Otherwise the derived install default: 38700 + (uid % 100).
-resolve_worker_port() {
-  local raw="${MEMINDEX_WORKER_PORT:-}"
-
-  # 1. Explicit env override wins, matching applyEnvOverrides. An invalid
-  #    value falls through to the next source instead of being used as-is.
-  if [[ "$raw" =~ ^[0-9]+$ ]]; then
-    if (( raw >= 1024 && raw <= 65535 )); then
-      echo "$raw"
-      return 0
-    fi
-  fi
-
-  # 2. Persisted settings. settings.json is hand-editable, so the port can be
-  #    a JSON string or number; both spellings mean the same thing.
-  if command -v node &>/dev/null; then
-    INSTALLER_RESOLVE_DATA_DIR="${MEMINDEX_DATA_DIR:-$HOME/.memindex}" node -e '
-      const fs = require("fs");
-      const path = require("path");
-      const os = require("os");
-      const dataDir = String(process.env.INSTALLER_RESOLVE_DATA_DIR || "").replace(/^~(?=\/|$)/, os.homedir());
-      try {
-        const settingsPath = path.join(dataDir, "settings.json");
-        const document = JSON.parse(fs.readFileSync(settingsPath, "utf8").replace(/^\uFEFF/, ""));
-        const nested = document.env;
-        const source = (nested && typeof nested === "object" && !Array.isArray(nested)
-          && Object.keys(nested).some((key) => key.startsWith("MEMINDEX_")))
-          ? nested
-          : document;
-        const raw = source.MEMINDEX_WORKER_PORT;
-        if (raw === undefined || raw === null) process.exit(1);
-        const text = String(raw).trim();
-        if (!/^\d+$/.test(text)) process.exit(1);
-        const port = Number(text);
-        if (!Number.isInteger(port) || port < 1024 || port > 65535) process.exit(1);
-        process.stdout.write(String(port));
-      } catch (e) {
-        process.exit(1);
-      }
-    ' && return 0
-  fi
-
-  # 3. Derived install default on POSIX: 38700 + (uid % 100).
-  local uid
-  uid="$(id -u 2>/dev/null)" || uid=77
-  echo $(( 38700 + (uid % 100 + 100) % 100 ))
-}
-
 check_worker_port() {
-  local port="${1:-${WORKER_PORT:-$(resolve_worker_port)}}"
   local port_in_use=""
 
   if command -v lsof &>/dev/null; then
-    if lsof -i ":${port}" -sTCP:LISTEN &>/dev/null; then
+    if lsof -i :${WORKER_PORT} -sTCP:LISTEN &>/dev/null; then
       port_in_use="true"
     fi
   elif command -v ss &>/dev/null; then
-    if ss -tlnp 2>/dev/null | grep -q ":${port} "; then
+    if ss -tlnp 2>/dev/null | grep -q ":${WORKER_PORT} "; then
       port_in_use="true"
     fi
   elif command -v curl &>/dev/null; then
     local response
-    response="$(curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:${port}/api/health" 2>/dev/null)" || true
+    response="$(curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:${WORKER_PORT}/api/health" 2>/dev/null)" || true
     if [[ "$response" == "200" ]]; then
       port_in_use="true"
     fi
@@ -998,13 +944,7 @@ configure_memory_slot() {
 
   if [[ ! -f "$config_file" ]]; then
     info "Creating OpenClaw configuration with memindex memory slot..."
-    INSTALLER_CONFIG_FILE="$config_file" INSTALLER_WORKER_PORT="${WORKER_PORT:-}" node -e "
-      const rawWorkerPort = process.env.INSTALLER_WORKER_PORT || '';
-      if (rawWorkerPort && !/^[0-9]+$/.test(rawWorkerPort)) {
-        console.error('Invalid worker port: ' + rawWorkerPort);
-        process.exit(1);
-      }
-      const workerPort = rawWorkerPort ? Number(rawWorkerPort) : undefined;
+    INSTALLER_CONFIG_FILE="$config_file" node -e "
       const config = {
         plugins: {
           slots: { memory: 'memindex' },
@@ -1012,7 +952,7 @@ configure_memory_slot() {
             'memindex': {
               enabled: true,
               config: {
-                ...(workerPort === undefined ? {} : { workerPort }),
+                workerPort: ${WORKER_PORT},
                 syncMemoryFile: true
               }
             }
@@ -1027,15 +967,9 @@ configure_memory_slot() {
 
   info "Updating OpenClaw configuration to use memindex memory slot..."
 
-  INSTALLER_CONFIG_FILE="$config_file" INSTALLER_PREVIOUS_MEMORY_SLOT="$prior_memory_slot" INSTALLER_WORKER_PORT="${WORKER_PORT:-}" node -e "
+  INSTALLER_CONFIG_FILE="$config_file" INSTALLER_PREVIOUS_MEMORY_SLOT="$prior_memory_slot" node -e "
     const fs = require('fs');
     const configPath = process.env.INSTALLER_CONFIG_FILE;
-    const rawWorkerPort = process.env.INSTALLER_WORKER_PORT || '';
-    if (rawWorkerPort && !/^[0-9]+$/.test(rawWorkerPort)) {
-      console.error('Invalid worker port: ' + rawWorkerPort);
-      process.exit(1);
-    }
-    const workerPort = rawWorkerPort ? Number(rawWorkerPort) : undefined;
     const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
 
     // Ensure plugins structure exists
@@ -1057,22 +991,12 @@ configure_memory_slot() {
       config.plugins.entries['memindex'] = {
         enabled: true,
         config: {
-          ...(workerPort === undefined ? {} : { workerPort }),
+          workerPort: ${WORKER_PORT},
           syncMemoryFile: true
         }
       };
     } else {
       config.plugins.entries['memindex'].enabled = true;
-      // Point the plugin at the resolved worker port when it names none, or
-      // names the 38777 older installers wrote whatever the worker's port was.
-      // Any other value is the user's deliberate choice.
-      if (workerPort !== undefined) {
-        const entry = config.plugins.entries['memindex'];
-        const entryConfig = entry.config && typeof entry.config === 'object' ? entry.config : (entry.config = {});
-        if (entryConfig.workerPort === undefined || entryConfig.workerPort === 38777) {
-          entryConfig.workerPort = workerPort;
-        }
-      }
       // Remove unrecognized keys that cause OpenClaw config validation errors
       const allowedKeys = new Set(['enabled', 'config']);
       for (const key of Object.keys(config.plugins.entries['memindex'])) {
@@ -1232,16 +1156,10 @@ write_settings() {
   INSTALLER_AI_PROVIDER="$AI_PROVIDER" \
   INSTALLER_AI_API_KEY="$AI_PROVIDER_API_KEY" \
   INSTALLER_SETTINGS_FILE="$settings_file" \
-  INSTALLER_WORKER_PORT="${WORKER_PORT:-}" \
   node -e "
     const fs = require('fs');
     const path = require('path');
     const homedir = require('os').homedir();
-    const workerPort = process.env.INSTALLER_WORKER_PORT || '';
-    if (workerPort && !/^[0-9]+$/.test(workerPort)) {
-      console.error('Invalid worker port: ' + workerPort);
-      process.exit(1);
-    }
     const provider = process.env.INSTALLER_AI_PROVIDER;
     const apiKey = process.env.INSTALLER_AI_API_KEY || '';
     const settingsPath = process.env.INSTALLER_SETTINGS_FILE;
@@ -1250,7 +1168,7 @@ write_settings() {
     const defaults = {
       MEMINDEX_MODEL: 'claude-haiku-4-5-20251001',
       MEMINDEX_CONTEXT_OBSERVATIONS: '50',
-      ...(workerPort ? { MEMINDEX_WORKER_PORT: workerPort } : {}),
+      MEMINDEX_WORKER_PORT: '${WORKER_PORT}',
       MEMINDEX_WORKER_HOST: '127.0.0.1',
       MEMINDEX_SKIP_TOOLS: 'ListMcpResourcesTool,SlashCommand,Skill,TodoWrite,AskUserQuestion',
       MEMINDEX_PROVIDER: 'claude',
@@ -1397,17 +1315,16 @@ start_worker() {
     fi
   fi
 
-  WORKER_PORT="${WORKER_PORT:-$(resolve_worker_port)}"
-  MEMINDEX_WORKER_PORT="$WORKER_PORT" nohup "$BUN_PATH" "$worker_script" \
+  MEMINDEX_WORKER_PORT=${WORKER_PORT} nohup "$BUN_PATH" "$worker_script" \
     >> "$log_file" 2>&1 &
   WORKER_PID=$!
 
   local pid_file="${HOME}/.memindex/worker.pid"
   mkdir -p "${HOME}/.memindex"
-  INSTALLER_PID_FILE="$pid_file" INSTALLER_WORKER_PID="$WORKER_PID" INSTALLER_WORKER_PORT="$WORKER_PORT" node -e "
+  INSTALLER_PID_FILE="$pid_file" INSTALLER_WORKER_PID="$WORKER_PID" node -e "
     const info = {
       pid: parseInt(process.env.INSTALLER_WORKER_PID, 10),
-      port: parseInt(process.env.INSTALLER_WORKER_PORT, 10),
+      port: ${WORKER_PORT},
       startedAt: new Date().toISOString(),
       version: 'installer'
     };
@@ -1419,11 +1336,10 @@ start_worker() {
 }
 
 verify_health() {
-  local port="${WORKER_PORT:-$(resolve_worker_port)}"
   local max_attempts=30
   local attempt=1
-  local health_url="http://127.0.0.1:${port}/api/health"
-  local readiness_url="http://127.0.0.1:${port}/api/readiness"
+  local health_url="http://127.0.0.1:${WORKER_PORT}/api/health"
+  local readiness_url="http://127.0.0.1:${WORKER_PORT}/api/readiness"
   local health_alive=false
 
   info "Verifying worker health..."
@@ -1701,8 +1617,6 @@ with open(config_path, 'w') as f:
 }
 
 print_completion_summary() {
-  # Called alone (tests, a re-run), WORKER_PORT may not be set yet; resolve it the same way main does.
-  WORKER_PORT="${WORKER_PORT:-$(resolve_worker_port)}"
   local provider_display=""
   case "$AI_PROVIDER" in
     claude)    provider_display="Claude Max Plan (CLI authentication)" ;;
@@ -1823,8 +1737,6 @@ main() {
   setup_tty
   print_banner
   detect_platform
-  WORKER_PORT="$(resolve_worker_port)"
-  export WORKER_PORT
 
   echo ""
   info "${COLOR_BOLD}[1/8]${COLOR_RESET} Checking dependencies..."
@@ -1848,11 +1760,12 @@ main() {
   echo ""
   info "${COLOR_BOLD}[3/8]${COLOR_RESET} Installing MemIndex plugin..."
 
+  capture_previous_memory_slot
+
   if [[ "$UPGRADE_MODE" == "true" ]] && is_memindex_installed; then
     success "memindex already installed at ${MEMINDEX_INSTALL_DIR}"
     info "Upgrade mode: skipping download/register, updating settings only"
   else
-    capture_previous_memory_slot
     install_plugin
   fi
 

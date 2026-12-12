@@ -50,7 +50,7 @@ for (const [name, resolvePort] of [
       expect(resolvePort(options)).toBe(defaultPort);
       save(51001);
       expect(resolvePort({ ...options, isolated: true })).toBe(defaultPort);
-      expect(resolvePort({ ...options, platform: 'darwin' })).toBe(38700 + ((process.getuid?.() ?? 77) % 100));
+      expect(resolvePort({ ...options, platform: 'darwin' })).toBe(name === 'OpenClaw' ? 38777 : 38700 + ((process.getuid?.() ?? 77) % 100));
     });
   });
 }

@@ -38,7 +38,7 @@ it.each(['environment', 'settings', 'nested settings', 'previous environment', '
     });
     expect(result.status, result.stderr).toBe(0);
     const expectedSecret = variant === 'default' ? defaultSecret : customSecret;
-    expect(result.stdout).toContain(`http://localhost:${38700 + ((process.getuid?.() ?? 77) % 100)}/#worker-secret=${expectedSecret}`);
+    expect(result.stdout).toContain(`http://localhost:38777/#worker-secret=${expectedSecret}`);
     if (variant !== 'default') expect(result.stdout).not.toContain(`#worker-secret=${defaultSecret}`);
   },
 );
