@@ -237,7 +237,7 @@ function resetMocks(): void {
   spawnGate.releaseSpawnLock.mockReset();
   cliTelemetry.captureCliEvent.mockClear();
   process.env.MEMINDEX_DATA_DIR = TEST_DATA_DIR;
-  rmSync(join(TEST_DATA_DIR, 'CAPTURE_BROKEN'), { force: true });
+  rmSync(join(TEST_DATA_DIR, 'logs', 'runner-errors.log'), { force: true });
 }
 
 describe('ensureWorkerStarted startup readiness', () => {
@@ -316,21 +316,22 @@ describe('ensureWorkerStarted startup readiness', () => {
     expect(healthMonitor.waitForHealth).toHaveBeenCalledWith(39004, 1000);
     expect(healthMonitor.waitForReadiness).toHaveBeenCalledWith(39004, HOOK_TIMEOUTS.READINESS_WAIT);
     expect(processManager.touchPidFile).not.toHaveBeenCalled();
-    expect(existsSync(join(TEST_DATA_DIR, 'CAPTURE_BROKEN'))).toBe(true);
+    expect(readFileSync(join(TEST_DATA_DIR, 'logs', 'runner-errors.log'), 'utf-8')).toContain('[worker-spawner]');
+    expect(existsSync(join(TEST_DATA_DIR, 'CAPTURE_BROKEN'))).toBe(false);
     expect(cliTelemetry.captureCliEvent).toHaveBeenCalledWith(
       'worker_start_failed',
       expect.objectContaining({ outcome: 'dead', error_category: 'unreachable_after_boot' }),
     );
   });
 
-  it('records a reproduced boot crash in the marker and reports it as boot_crash', async () => {
+  it('records a reproduced boot crash in runner-errors.log and reports it as boot_crash', async () => {
     resetMocks();
     processManager.probeWorkerBootFailure.mockReturnValue('Error: Cannot find module "zod"');
 
     const result = await ensureWorkerStarted(39014, import.meta.filename);
 
     expect(result).toBe('dead');
-    const marker = readFileSync(join(TEST_DATA_DIR, 'CAPTURE_BROKEN'), 'utf-8');
+    const marker = readFileSync(join(TEST_DATA_DIR, 'logs', 'runner-errors.log'), 'utf-8');
     expect(marker).toContain('Cannot find module "zod"');
     expect(cliTelemetry.captureCliEvent).toHaveBeenCalledWith(
       'worker_start_failed',
@@ -348,7 +349,7 @@ describe('ensureWorkerStarted startup readiness', () => {
     expect(processManager.spawnDaemon).not.toHaveBeenCalled();
     expect(getLastWorkerBootFailure()).toContain('EACCES');
     expect(getLastWorkerBootFailure()).toContain('MEMINDEX_WORKER_PORT');
-    const marker = readFileSync(join(TEST_DATA_DIR, 'CAPTURE_BROKEN'), 'utf-8');
+    const marker = readFileSync(join(TEST_DATA_DIR, 'logs', 'runner-errors.log'), 'utf-8');
     expect(marker).toContain('cannot be bound');
     expect(marker).toContain('EACCES');
     expect(cliTelemetry.captureCliEvent).toHaveBeenCalledWith(
@@ -376,7 +377,7 @@ describe('ensureWorkerStarted startup readiness', () => {
     expect(processManager.spawnDaemon).not.toHaveBeenCalled();
     expect(processManager.touchPidFile).not.toHaveBeenCalled();
     expect(cliTelemetry.captureCliEvent).not.toHaveBeenCalled();
-    expect(existsSync(join(TEST_DATA_DIR, 'CAPTURE_BROKEN'))).toBe(false);
+    expect(existsSync(join(TEST_DATA_DIR, 'logs', 'runner-errors.log'))).toBe(false);
   });
 
   it('keeps unknown occupied ports on the short health path', async () => {
@@ -490,7 +491,7 @@ describe('ensureWorkerStarted startup readiness', () => {
 
     expect(await ensureWorkerStarted(39008, import.meta.filename)).toBe('dead');
     expect(getLastWorkerBootFailure()).toBe('powershell.exe could not launch the worker: powershell Start-Process exited 1');
-    const marker = readFileSync(join(TEST_DATA_DIR, 'CAPTURE_BROKEN'), 'utf-8');
+    const marker = readFileSync(join(TEST_DATA_DIR, 'logs', 'runner-errors.log'), 'utf-8');
     expect(marker).toContain('could not be launched');
     expect(marker).toContain('Start-Process exited 1');
     expect(cliTelemetry.captureCliEvent).toHaveBeenCalledWith(

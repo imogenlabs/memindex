@@ -978,8 +978,13 @@ configure_memory_slot() {
     if (!config.plugins.entries) config.plugins.entries = {};
 
     // Remember who owned the memory slot before install takes it; uninstall
-    // restores it instead of leaving the slot permanently reassigned.
-    const previousMemorySlot = process.env.INSTALLER_PREVIOUS_MEMORY_SLOT || config.plugins.slots.memory;
+    // restores it instead of leaving the slot permanently reassigned. Only fall
+    // back to the pre-install capture when openclaw plugins install/enable
+    // already claimed the slot for memindex.
+    const currentMemorySlot = config.plugins.slots.memory;
+    const previousMemorySlot = currentMemorySlot === 'memindex'
+      ? process.env.INSTALLER_PREVIOUS_MEMORY_SLOT
+      : currentMemorySlot;
 
     // Ensure memindex entry exists and is enabled
     if (!config.plugins.entries['memindex']) {
