@@ -120,6 +120,19 @@ export function renderStatusLine(status: MemoryStatus, nowMs: number): string {
   return `${green}memory: saved ${formatSavedAgo(status.lastSavedAt, nowMs)}${off}`;
 }
 
+function readRefusedPortReason(dataDir: string, port: number): string | null {
+  try {
+    const reason = refusedWorkerPortMessage(readFileSync(join(dataDir, 'CAPTURE_BROKEN'), 'utf8'), port);
+    if (reason) return reason;
+  } catch { }
+  try {
+    const log = readFileSync(join(dataDir, 'logs', 'runner-errors.log'), 'utf8').trimEnd();
+    const lastEntry = log.split(/\n{2,}/).at(-1);
+    if (lastEntry) return refusedWorkerPortMessage(lastEntry, port);
+  } catch { }
+  return null;
+}
+
 // Session start: one plain line when memory is not being saved (saves failing, or the worker not ready), with the reason.
 export async function sessionStartSaveWarning(
   dataDir: string,
@@ -130,10 +143,8 @@ export async function sessionStartSaveWarning(
   const probe = await probeReadiness(host, port, 1000);
   const status = judgeMemoryStatus(probe, readRecentSaveFailures(dataDir, nowMs));
   if (!probe.reachable) {
-    try {
-      const reason = refusedWorkerPortMessage(readFileSync(join(dataDir, 'CAPTURE_BROKEN'), 'utf8'), port);
-      if (reason) return `MemIndex is NOT saving your memory right now: ${reason}`;
-    } catch { }
+    const reason = readRefusedPortReason(dataDir, port);
+    if (reason) return `MemIndex is NOT saving your memory right now: ${reason}`;
   }
   if (status.saving) return null;
   if (status.paused) return `MemIndex: ${status.reason}.`;

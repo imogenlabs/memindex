@@ -246,6 +246,7 @@ export interface SettingsDefaults {
   MEMINDEX_CHROMA_UVX_PATH: string;
   MEMINDEX_SEARCH_RECENCY_DAYS: string;
   MEMINDEX_HOSTING_OFFER: string;
+  MEMINDEX_CLAUDE_AUTO_MEMORY_DISABLED: string;
   MEMINDEX_CLOUD_SYNC_TOKEN: string;
   MEMINDEX_CLOUD_SYNC_USER_ID: string;
   MEMINDEX_CLOUD_SYNC_HUB_URL: string;
@@ -431,6 +432,7 @@ export class SettingsDefaultsManager {
     MEMINDEX_CHROMA_UVX_PATH: '',
     MEMINDEX_SEARCH_RECENCY_DAYS: '90',
     MEMINDEX_HOSTING_OFFER: 'true',
+    MEMINDEX_CLAUDE_AUTO_MEMORY_DISABLED: '', // 'true' when install wrote CLAUDE_CODE_DISABLE_AUTO_MEMORY itself; uninstall removes only then
     MEMINDEX_CLOUD_SYNC_TOKEN: '',
     MEMINDEX_CLOUD_SYNC_USER_ID: '',
     MEMINDEX_CLOUD_SYNC_HUB_URL: '',

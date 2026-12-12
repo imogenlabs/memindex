@@ -767,6 +767,7 @@ const REGEX_LITERAL_LANGUAGES = new Set(["javascript", "typescript", "tsx", "jsx
 const REGEX_PREFIX_CHARS = new Set(["(", "[", "{", ",", ";", ":", "!", "=", "&", "|", "?", "+", "-", "*", "%", "^", "~", "<", ">"]);
 const REGEX_PREFIX_KEYWORDS = new Set(["return", "case", "throw", "in", "typeof", "void", "delete", "yield", "await", "new", "else", "do"]);
 const CONTROL_PAREN_KEYWORDS = new Set(["if", "while", "for", "with"]);
+const FOR_BINDING_KEYWORDS = new Set(["const", "let", "var"]);
 const IDENT_START_RE = /[A-Za-z_$]/;
 const IDENT_CONT_RE = /[A-Za-z0-9_$]/;
 
@@ -1772,7 +1773,7 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
         let quote: string | null = null;
         let commentDepth = 0;
         let commentStart: { line: number; hasLeadingCode: boolean } | null = null;
-        const parenAllowsRegexAfter: boolean[] = [];
+        const parenStack: Array<{ allowsRegexAfter: boolean; isForHeader: boolean }> = [];
         let lastWord = "";
         for (let j = 0; j <= limitLine; j++) {
           const line = lines[j];
@@ -1858,24 +1859,37 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
                 let end = k + 1;
                 while (end < line.length && IDENT_CONT_RE.test(line[end])) end++;
                 const word = line.slice(k, end);
+                const topParen = parenStack[parenStack.length - 1];
+                const isForOfOperator: boolean =
+                  word === "of" &&
+                  !afterDot &&
+                  !regexAllowed &&
+                  Boolean(topParen?.isForHeader) &&
+                  !FOR_BINDING_KEYWORDS.has(lastWord);
                 regexAllowed = afterDot
                   ? false
-                  : word === "of"
-                    ? !regexAllowed
+                  : isForOfOperator
+                    ? true
                     : REGEX_PREFIX_KEYWORDS.has(word);
-                lastWord = afterDot ? "" : word;
+                lastWord = afterDot ? "" : (word === "await" && lastWord === "for") ? "for" : word;
                 afterDot = false;
                 k = end - 1;
               } else if (ch === "(") {
-                parenAllowsRegexAfter.push(CONTROL_PAREN_KEYWORDS.has(lastWord));
+                parenStack.push({
+                  allowsRegexAfter: CONTROL_PAREN_KEYWORDS.has(lastWord),
+                  isForHeader: lastWord === "for",
+                });
                 lastWord = "";
                 afterDot = false;
                 regexAllowed = true;
               } else if (ch === ")") {
-                regexAllowed = parenAllowsRegexAfter.pop() ?? false;
+                regexAllowed = parenStack.pop()?.allowsRegexAfter ?? false;
                 lastWord = "";
                 afterDot = false;
               } else {
+                if (ch === ";" && parenStack.length > 0) {
+                  parenStack[parenStack.length - 1].isForHeader = false;
+                }
                 afterDot = ch === ".";
                 lastWord = "";
                 regexAllowed = REGEX_PREFIX_CHARS.has(ch);

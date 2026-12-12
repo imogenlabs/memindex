@@ -1,8 +1,14 @@
-import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
+import { describe, it, expect, beforeEach, afterEach, spyOn } from 'bun:test';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { removeFromClaudeSettings } from '../src/npx-cli/commands/uninstall.js';
+import { USER_SETTINGS_PATH } from '../src/shared/paths.js';
+import { logger } from '../src/utils/logger.js';
+import {
+  ownsClaudeAutoMemoryOverride,
+  recordClaudeAutoMemoryOwnership,
+} from '../src/npx-cli/utils/claude-auto-memory.js';
 
 describe('Uninstall: clear Claude Code auto-memory env var', () => {
   describe('removeFromClaudeSettings runtime behavior', () => {
@@ -24,6 +30,50 @@ describe('Uninstall: clear Claude Code auto-memory env var', () => {
         process.env.CLAUDE_CONFIG_DIR = originalConfigDir;
       }
       rmSync(tempDir, { recursive: true, force: true });
+      rmSync(USER_SETTINGS_PATH, { force: true });
+    });
+
+    it('issue #6710: keeps a "1" the user set before installing memindex', () => {
+      writeFileSync(
+        settingsPath,
+        JSON.stringify({ env: { CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', AWS_REGION: 'us-east-1' } }, null, 2),
+      );
+      const before = readFileSync(settingsPath, 'utf-8');
+
+      const warnSpy = spyOn(logger, 'warn').mockImplementation(() => {});
+      try {
+        const notice = removeFromClaudeSettings();
+
+        expect(readFileSync(settingsPath, 'utf-8')).toBe(before);
+        // Installs from before the ownership record wrote this key with no
+        // record, so leaving it must be visible in the uninstall output and log.
+        expect(notice).toBe(
+          `Left CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 in ${settingsPath}: memindex has no record of setting it. Delete it to turn Claude Code auto-memory back on.`,
+        );
+        expect(warnSpy).toHaveBeenCalledTimes(1);
+      } finally {
+        warnSpy.mockRestore();
+      }
+    });
+
+    it('issue #6710: removes the value memindex set and forgets the ownership record', () => {
+      writeFileSync(settingsPath, JSON.stringify({ env: { CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' } }, null, 2));
+      recordClaudeAutoMemoryOwnership();
+      expect(ownsClaudeAutoMemoryOverride()).toBe(true);
+
+      expect(removeFromClaudeSettings()).toBeUndefined();
+
+      expect(JSON.parse(readFileSync(settingsPath, 'utf-8')).env).toBeUndefined();
+      expect(ownsClaudeAutoMemoryOverride()).toBe(false);
+    });
+
+    it('issue #6710: leaves the key absent when it was never set', () => {
+      writeFileSync(settingsPath, JSON.stringify({ env: { AWS_REGION: 'us-east-1' } }, null, 2));
+      const before = readFileSync(settingsPath, 'utf-8');
+
+      expect(removeFromClaudeSettings()).toBeUndefined();
+
+      expect(readFileSync(settingsPath, 'utf-8')).toBe(before);
     });
 
     it('PR #2630: preserves a pre-existing CLAUDE_CODE_DISABLE_AUTO_MEMORY value that is not "1"', () => {
@@ -45,6 +95,7 @@ describe('Uninstall: clear Claude Code auto-memory env var', () => {
     });
 
     it('removes CLAUDE_CODE_DISABLE_AUTO_MEMORY from the env block', () => {
+      recordClaudeAutoMemoryOwnership();
       writeFileSync(
         settingsPath,
         JSON.stringify({
@@ -59,6 +110,7 @@ describe('Uninstall: clear Claude Code auto-memory env var', () => {
     });
 
     it('drops the entire env block when CLAUDE_CODE_DISABLE_AUTO_MEMORY was the only key', () => {
+      recordClaudeAutoMemoryOwnership();
       writeFileSync(
         settingsPath,
         JSON.stringify({
@@ -75,6 +127,7 @@ describe('Uninstall: clear Claude Code auto-memory env var', () => {
     });
 
     it('preserves other env vars the user added themselves', () => {
+      recordClaudeAutoMemoryOwnership();
       writeFileSync(
         settingsPath,
         JSON.stringify({
@@ -95,6 +148,7 @@ describe('Uninstall: clear Claude Code auto-memory env var', () => {
     });
 
     it('also removes the plugin registration in enabledPlugins (existing behavior)', () => {
+      recordClaudeAutoMemoryOwnership();
       writeFileSync(
         settingsPath,
         JSON.stringify({

@@ -1,0 +1,1 @@
+Installer & uninstaller: `npx memindex install` now records when it writes `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` into Claude Code settings, and `npx memindex uninstall` only removes that key when MemIndex owns it (notifying the user if an unowned value is left in place).
