@@ -668,7 +668,9 @@ describe('AntigravityCliHooksInstaller - PreToolUse is removed from existing ins
     expect(installed.memindex.PreToolUse).toBeUndefined();
     expect(Object.keys(installed.memindex).sort()).toEqual(['PostInvocation', 'PostToolUse', 'PreInvocation', 'Stop']);
     expect(installed.other).toEqual(other);
-  });
+    // This test starts a real child process, which spawnSync above already bounds at 15 s.
+    // The 5 s default would cut the child off first on a stalled Windows runner.
+  }, 20000);
 });
 
 describe('antigravityCliAdapter - MCP tool names and one record per tool call', () => {
