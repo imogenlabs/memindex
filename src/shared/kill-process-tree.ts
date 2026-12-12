@@ -195,7 +195,7 @@ export interface DescendantIdentity {
   startToken: string | null;
 }
 
-interface ProcessTableRow {
+export interface ProcessTableRow {
   pid: number;
   ppid: number;
   startToken: string | null;
@@ -308,10 +308,26 @@ async function readProcessTableWindows(): Promise<ProcessTableRow[]> {
 }
 
 export async function collectDescendantIdentities(rootPid: number): Promise<DescendantIdentity[]> {
-  const rows = await readProcessTable();
+  return descendantsFromRows(await readProcessTable(), rootPid, process.platform === 'win32');
+}
 
+/**
+ * Walks a process table down from rootPid. Windows never clears a process's
+ * parent PID when the parent exits, and it reuses PIDs, so an unrelated
+ * long-lived process (a compiler telemetry helper, say) can name a recycled PID
+ * as its parent. A real child is always created after its parent, so when start
+ * tokens are comparable (Windows: fixed-width timestamps) a child that is older
+ * than the process it names as parent is a stale link and is not a descendant.
+ */
+export function descendantsFromRows(
+  rows: ProcessTableRow[],
+  rootPid: number,
+  startTokensComparable: boolean
+): DescendantIdentity[] {
   const childrenByParent = new Map<number, ProcessTableRow[]>();
+  const tokenByPid = new Map<number, string | null>();
   for (const row of rows) {
+    tokenByPid.set(row.pid, row.startToken);
     const siblings = childrenByParent.get(row.ppid);
     if (siblings) siblings.push(row);
     else childrenByParent.set(row.ppid, [row]);
@@ -321,8 +337,12 @@ export async function collectDescendantIdentities(rootPid: number): Promise<Desc
   const collected: DescendantIdentity[] = [];
 
   const walk = (pid: number): void => {
+    const parentToken = tokenByPid.get(pid) ?? null;
     for (const child of childrenByParent.get(pid) ?? []) {
       if (seen.has(child.pid)) continue;
+      if (startTokensComparable && parentToken !== null && child.startToken !== null && child.startToken < parentToken) {
+        continue;
+      }
       seen.add(child.pid);
       walk(child.pid);
       collected.push({ pid: child.pid, startToken: child.startToken });
