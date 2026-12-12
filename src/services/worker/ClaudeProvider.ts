@@ -9,6 +9,7 @@ import {
   buildIsolatedEnvWithFreshOAuth,
   getAuthMethodDescription,
   resolveClaudeCredentialIdentity,
+  loadMemIndexEnv,
   resolveConfigDirProfileKey,
 } from '../../shared/EnvManager.js';
 import { findClaudeExecutable } from '../../shared/find-claude-executable.js';
@@ -309,11 +310,14 @@ export class ClaudeProvider {
     let responseProcessingThrew = false;
     try {
       session.unusableClaudeLoginReason = null;
-      // Read with the request environment, so a later .env change is not
-      // attributed to this request.
-      const observerCredential = resolveClaudeCredentialIdentity();
+      // One read of ~/.memindex/.env feeds both the request environment and the
+      // identity its failures are recorded under, so a concurrent .env change
+      // cannot make them name different credentials.
+      const credentialSnapshot = loadMemIndexEnv();
+      const observerCredential = resolveClaudeCredentialIdentity(credentialSnapshot);
       const isolatedEnv = sanitizeEnv(await buildIsolatedEnvWithFreshOAuth(true, {
         onUnusableLogin: reason => { session.unusableClaudeLoginReason = reason; },
+        credentialSnapshot,
       }));
       const authMethod = getAuthMethodDescription();
       const observerProfile = resolveConfigDirProfileKey();

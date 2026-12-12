@@ -54,8 +54,11 @@ function fingerprintCredential(value: string): string {
   return createHash('sha256').update(value).digest('hex').slice(0, 8);
 }
 
-export function resolveClaudeCredentialIdentity(): ClaudeCredentialIdentity {
-  const env = loadMemIndexEnv();
+/**
+ * Pass the same `.env` snapshot the request environment is built from, so the
+ * identity a failure is recorded under is the credential the request really used.
+ */
+export function resolveClaudeCredentialIdentity(env: MemIndexEnv = loadMemIndexEnv()): ClaudeCredentialIdentity {
   const apiKey = env.ANTHROPIC_API_KEY?.trim();
   const authToken = env.ANTHROPIC_AUTH_TOKEN?.trim();
   const baseUrl = env.ANTHROPIC_BASE_URL?.trim();
@@ -212,7 +215,7 @@ export function saveMemIndexEnv(env: MemIndexEnv): void {
   }
 }
 
-export function buildIsolatedEnv(includeCredentials: boolean = true): Record<string, string> {
+export function buildIsolatedEnv(includeCredentials: boolean = true, credentialSnapshot?: MemIndexEnv): Record<string, string> {
   const isolatedEnv: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
     if (value !== undefined && !BLOCKED_ENV_VARS.includes(key)) {
@@ -239,7 +242,7 @@ export function buildIsolatedEnv(includeCredentials: boolean = true): Record<str
   addMissingClaudeSettingsEnv(isolatedEnv, isolatedEnv.CLAUDE_CONFIG_DIR ?? DEFAULT_CLAUDE_CONFIG_DIR);
 
   if (includeCredentials) {
-    const credentials = loadMemIndexEnv();
+    const credentials = credentialSnapshot ?? loadMemIndexEnv();
 
     for (const key of CREDENTIAL_KEYS) {
       const value = credentials[key];
@@ -270,9 +273,9 @@ function isNearExpiry(expiresAt: number | undefined): boolean {
 
 export async function buildIsolatedEnvWithFreshOAuth(
   includeCredentials: boolean = true,
-  { onUnusableLogin }: { onUnusableLogin?: (reason: string) => void } = {},
+  { onUnusableLogin, credentialSnapshot }: { onUnusableLogin?: (reason: string) => void; credentialSnapshot?: MemIndexEnv } = {},
 ): Promise<Record<string, string>> {
-  const isolatedEnv = buildIsolatedEnv(includeCredentials);
+  const isolatedEnv = buildIsolatedEnv(includeCredentials, credentialSnapshot);
 
   delete isolatedEnv.CLAUDE_CODE_OAUTH_TOKEN;
 
