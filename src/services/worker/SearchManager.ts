@@ -385,7 +385,7 @@ export class SearchManager {
   }
 
   async search(args: any, telemetryOut?: SearchTelemetryEnvelope,
-    { recencyWindow = false, chromaDeadlineMs }: { recencyWindow?: boolean; chromaDeadlineMs?: number } = {}
+    { recencyWindow = false, chromaDeadlineMs, keywordRecencyWindow = false }: { recencyWindow?: boolean; chromaDeadlineMs?: number; keywordRecencyWindow?: boolean } = {}
   ): Promise<any> {
     const normalized = this.normalizeParams(args);
     const { query, type, obs_type, concepts, files, format, branch, ...options } = normalized;
@@ -409,6 +409,7 @@ export class SearchManager {
     let prompts: UserPromptSearchResult[] = [];
     let chromaFailed = false;
     let chromaSupplementStrategy: StrategySearchResult['strategy'] = 'chroma';
+    let fusedWithKeywords = false;
     let chromaFailureReason: { message: string; isConnectionError: boolean } | null = null;
 
     const { category, effectiveObsType } = this.resolveTypeFilters(type, obs_type);
@@ -464,6 +465,7 @@ export class SearchManager {
           orderBy: options.orderBy ?? 'relevance',
           // Omitted-limit JSON searches historically expose the ranked window.
           limit: candidateOptions.limit ?? SEARCH_CONSTANTS.CHROMA_BATCH_SIZE,
+          keepCandidateWindow: (options.orderBy ?? 'relevance') === 'relevance',
         }, deadline), deadline);
       } catch (chromaError) {
         const errorObject = chromaError instanceof Error ? chromaError : new Error(String(chromaError));
@@ -479,21 +481,27 @@ export class SearchManager {
       // A SQLite refill failure must escape, just as in SearchOrchestrator;
       // retrying it as a Chroma failure can silently discard semantic matches.
       if (chromaResult) {
-        // Same fallback policy as the orchestrator pipeline: SQLite refills every requested
-        // category Chroma left empty, or answers alone when Chroma left them all empty.
-        const supplemented = await this.orchestrator.supplementEmptyCategories(
-          {
-            ...candidateOptions,
-            limit: candidateOptions.limit ?? offset + SEARCH_CONSTANTS.DEFAULT_LIMIT,
-            query,
-            searchType: category ?? 'all',
-            obsType: effectiveObsType,
-            concepts,
-            files,
-            orderBy: options.orderBy ?? 'relevance',
-          },
-          chromaResult
-        );
+        // Same policies as the orchestrator pipeline. Relevance order fuses Chroma's rows
+        // with the keyword rows, as the server's hybrid search does. Date order refills
+        // every requested category Chroma left empty, then unions keyword matches by date below.
+        fusedWithKeywords = (options.orderBy ?? 'relevance') === 'relevance';
+        const candidates = {
+          ...candidateOptions,
+          limit: candidateOptions.limit ?? offset + SEARCH_CONSTANTS.DEFAULT_LIMIT,
+          query,
+          searchType: category ?? 'all',
+          obsType: effectiveObsType,
+          concepts,
+          files,
+          orderBy: options.orderBy ?? 'relevance',
+        };
+        const supplemented = fusedWithKeywords
+          ? await this.orchestrator.fuseWithKeywordMatches(candidates, chromaResult, {
+            keywordRecencyWindow,
+            // Omitted-limit JSON searches keep exposing Chroma's ranked window.
+            keepSemanticWindow: candidateOptions.limit === undefined,
+          })
+          : await this.orchestrator.supplementEmptyCategories(candidates, chromaResult);
         ({ observations, sessions, prompts } = supplemented.results);
         chromaSupplementStrategy = supplemented.strategy;
       }
@@ -572,7 +580,7 @@ export class SearchManager {
           fallbackReason = 'chroma_zero_results';
         } else if (chromaSupplementStrategy === 'hybrid') {
           searchStrategy = 'hybrid';
-          fallbackReason = 'chroma_zero_results';
+          fallbackReason = fusedWithKeywords ? 'none' : 'chroma_zero_results';
         } else {
           searchStrategy = 'chroma';
           fallbackReason = 'none';

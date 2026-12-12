@@ -121,4 +121,13 @@ describe('smart unfold takes only comment `#` lines above a symbol', () => {
     expect(unfoldSymbol(js, 'ctrl.js', 'target'))
       .toBe('// 📍 ctrl.js L2-5\n/**\nBare prose\n */\nfunction target() {}');
   }, 120000);
+
+  test('for-of loops with a binding named of still recognize a regex literal iterable', () => {
+    const js = 'for (const of of /`/.source) {}\n/**\nBare prose\n */\nfunction target() {}\n';
+    expect(unfoldSymbol(js, 'for-of.js', 'target'))
+      .toBe('// 📍 for-of.js L2-5\n/**\nBare prose\n */\nfunction target() {}');
+    const bare = 'for (of of /`/.source) {}\n/**\nBare prose\n */\nfunction target() {}\n';
+    expect(unfoldSymbol(bare, 'bare-for-of.js', 'target'))
+      .toBe('// 📍 bare-for-of.js L2-5\n/**\nBare prose\n */\nfunction target() {}');
+  }, 120000);
 });

@@ -11,8 +11,8 @@ afterwards.
 |------|---------|
 | `Dockerfile` | Image definition (node:22-trixie + Bun + uv + Claude Code CLI + local `plugin/`) |
 | `build.sh` | Runs `npm run build` then `docker build`. Tag defaults to `memindex:basic`. |
-| `entrypoint.sh` | Runs inside the container. Seeds OAuth creds into `$HOME/.claude/` if mounted, then `exec "$@"`. |
-| `run.sh` | Host-side launcher. Extracts creds (Keychain → file → env), mounts a persistent data dir, drops you into an interactive shell. |
+| `entrypoint.sh` | Runs inside the container. Copies mounted OAuth credentials, then starts the server, worker, or shell (`MEMINDEX_CONTAINER_MODE`). |
+| `run.sh` | Host-side launcher. Extracts creds (Keychain → file → env), mounts a persistent data dir, starts the container in shell mode and drops you into an interactive shell. |
 
 ## Quick start
 
@@ -22,8 +22,9 @@ docker/memindex/build.sh
 docker/memindex/run.sh
 ```
 
-`run.sh` drops you into `bash` inside the container with `claude` on `PATH` and
-the plugin pre-staged at `/opt/memindex`. Launch it with:
+`run.sh` starts the container in shell mode (`MEMINDEX_CONTAINER_MODE=shell`)
+and drops you into `bash` with `claude` on `PATH` and the plugin pre-staged at
+`/opt/memindex`. Launch it with:
 
 ```bash
 claude --plugin-dir /opt/memindex
@@ -96,9 +97,13 @@ If no auth source is found, `run.sh` exits with an error pointing you at
 
 ## Manual invocation (without `run.sh`)
 
+The image itself defaults to server mode (for `docker-compose.yml`), so a manual
+`docker run` has to ask for shell mode:
+
 ```bash
 docker run --rm -it \
-  -v $(mktemp -d):/home/node/.memindex \
+  -v "$(mktemp -d):/home/node/.memindex" \
+  -e MEMINDEX_CONTAINER_MODE=shell \
   -e MEMINDEX_CREDENTIALS_FILE=/auth/.credentials.json \
   -v /path/to/creds.json:/auth/.credentials.json:ro \
   memindex:basic
@@ -108,7 +113,8 @@ Or with API key auth:
 
 ```bash
 docker run --rm -it \
-  -v $(mktemp -d):/home/node/.memindex \
+  -v "$(mktemp -d):/home/node/.memindex" \
+  -e MEMINDEX_CONTAINER_MODE=shell \
   -e ANTHROPIC_API_KEY \
   memindex:basic
 ```
@@ -120,6 +126,7 @@ docker run --rm -it \
 | `TAG` | `build.sh`, `run.sh` | Override image tag (default `memindex:basic`). |
 | `HOST_MEM_DIR` | `run.sh` | Override host path for the persistent `.memindex` volume (default `$REPO_ROOT/.docker-memindex-data`). |
 | `ANTHROPIC_API_KEY` | `run.sh`, entrypoint | API-key auth. Skips the OAuth creds extraction. |
+| `MEMINDEX_CONTAINER_MODE` | `run.sh`, entrypoint | `server`, `worker`, or `shell`. The image defaults to `server`; `run.sh` defaults to `shell`. Only shell mode runs a command you pass. |
 | `MEMINDEX_CREDENTIALS_FILE` | entrypoint | Path (inside the container) to a mounted OAuth creds JSON. Copied to `$HOME/.claude/.credentials.json` at startup. |
 
 ## Passing args through

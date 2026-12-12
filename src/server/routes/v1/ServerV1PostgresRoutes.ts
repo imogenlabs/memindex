@@ -1775,7 +1775,9 @@ export class ServerV1PostgresRoutes implements RouteHandler {
               updated_at = now()
           WHERE id = $1 AND project_id = $2 AND team_id = $3
             AND status IN ('failed', 'cancelled')
-          RETURNING *
+          RETURNING *,
+            -- Identifies this write, losslessly (a JS Date drops the microseconds).
+            extract(epoch from updated_at)::text AS updated_at_token
         `,
         [id, current.projectId, teamId, JSON.stringify(newPayload)],
       );
@@ -1832,12 +1834,21 @@ export class ServerV1PostgresRoutes implements RouteHandler {
     });
 
     const queue = this.resolveEventQueueForRetry(updatedRow as { source_type: string });
+    let heldBullmqJobId: string | null = null;
     if (queue && updatedRow) {
       try {
         const bullmqJobId = (updatedRow as { bullmq_job_id: string | null }).bullmq_job_id;
         if (bullmqJobId) {
-          try { await queue.remove(bullmqJobId); } catch { }
-          await queue.add(bullmqJobId, retryBullmqPayload as never);
+          // Remove first so a terminal-state slot doesn't block. A job
+          // cancelled while processing stays with its worker until the
+          // provider call returns: BullMQ keeps it and ignores an add() with
+          // the same id, and nothing delivers the job again when that run ends.
+          let removed = true;
+          // Only an explicit false means BullMQ kept the job; a queue whose
+          // remove() reports nothing is taken as having removed it.
+          try { removed = (await queue.remove(bullmqJobId)) !== false; } catch { /* terminal slot may be missing — ok */ }
+          if (removed) await queue.add(bullmqJobId, retryBullmqPayload as never);
+          else heldBullmqJobId = bullmqJobId;
         }
       } catch (error) {
         logger.warn('SYSTEM', 'failed to re-enqueue generation job on operator retry', {
@@ -1845,6 +1856,61 @@ export class ServerV1PostgresRoutes implements RouteHandler {
           requestId: req.requestId ?? null,
           error: error instanceof Error ? error.message : String(error),
         });
+      }
+    }
+
+    if (heldBullmqJobId !== null) {
+      // A retry answers a `queued` row as already queued, so a row left there
+      // could not be retried again. Move it back to `failed`, as the CLI retry
+      // and the stale-lock reclaim do when they cannot republish. Only the row
+      // as this request's own UPDATE left it is moved: every writer sets
+      // updated_at, so a row a worker has taken since no longer matches.
+      const reason = `a worker still holds BullMQ job ${heldBullmqJobId} from the run before`;
+      const unpublished = await this.options.pool.query(
+        `
+          UPDATE observation_generation_jobs
+          SET status = 'failed',
+              failed_at = now(),
+              last_error = $4::jsonb,
+              updated_at = now()
+          WHERE id = $1 AND project_id = $2 AND team_id = $3
+            AND status = 'queued'
+            AND extract(epoch from updated_at)::text = $5
+          RETURNING attempts
+        `,
+        [
+          id, current.projectId, teamId,
+          JSON.stringify({ reason: 'retry_republish_failed', error: reason }),
+          (updatedRow as { updated_at_token: string }).updated_at_token,
+        ],
+      );
+      if (unpublished.rows.length > 0) {
+        await eventsRepo.append({
+          generationJobId: id,
+          projectId: current.projectId,
+          teamId,
+          eventType: 'failed',
+          statusAfter: 'failed',
+          attempt: (unpublished.rows[0] as { attempts: number }).attempts,
+          details: {
+            source: 'operator_retry',
+            reason: 'retry_republish_failed',
+            error: reason,
+            requestId: req.requestId ?? null,
+          },
+        });
+        await this.auditWrite(req, 'generation_job.retried_by_operator', id, current.projectId, {
+          outcome: 'republish_failed',
+          previousStatus: current.status,
+          currentStatus: 'failed',
+          retriedCount,
+          requestId: req.requestId ?? null,
+        });
+        res.status(409).json({
+          error: 'Conflict',
+          message: 'A worker still holds this generation job from the run before; it was not requeued and is failed again. Retry once that run has ended',
+        });
+        return null;
       }
     }
 
@@ -1963,7 +2029,7 @@ export class ServerV1PostgresRoutes implements RouteHandler {
   }
 
   private resolveEventQueueForRetry(row: { source_type: string }):
-    { add: (jobId: string, payload: unknown, options?: unknown) => Promise<unknown>; remove: (jobId: string) => Promise<void>; getJob: (jobId: string) => Promise<unknown> } | null {
+    { add: (jobId: string, payload: unknown, options?: unknown) => Promise<unknown>; remove: (jobId: string) => Promise<boolean | void>; getJob: (jobId: string) => Promise<unknown> } | null {
     const lane = laneForSourceType(row.source_type as ObservationGenerationJobSourceType);
     const queue = this.resolveQueue(lane);
     if (!queue) return null;
@@ -2023,10 +2089,8 @@ export function parseGenericJobListingQuery(req: Request): {
   offset: number;
   since: Date | null;
 } {
-  const statusRaw = typeof req.query.status === 'string' ? req.query.status.trim() : '';
-  const status = parseJobListFilter('status', statusRaw, JOB_LIST_STATUS_VALUES);
-  const sourceTypeRaw = typeof req.query.source_type === 'string' ? req.query.source_type.trim() : '';
-  const sourceType = parseJobListFilter('source_type', sourceTypeRaw, SOURCE_TYPE_VALUES);
+  const status = parseJobListFilter('status', req.query.status, JOB_LIST_STATUS_VALUES);
+  const sourceType = parseJobListFilter('source_type', req.query.source_type, SOURCE_TYPE_VALUES);
   const limit = clampInt(req.query.limit, JOB_LIST_DEFAULT_LIMIT, 1, JOB_LIST_MAX_LIMIT);
   const offset = parseJobListOffset(req.query.offset);
   const sinceRaw = typeof req.query.since === 'string' ? req.query.since.trim() : '';
@@ -2052,15 +2116,19 @@ export function parseJobListingQuery(req: Request): {
   limit: number;
   offset: number;
 } {
-  const statusRaw = typeof req.query.status === 'string' ? req.query.status.trim() : '';
-  const status = parseJobListFilter('status', statusRaw, JOB_LIST_STATUS_VALUES);
+  const status = parseJobListFilter('status', req.query.status, JOB_LIST_STATUS_VALUES);
   const limit = clampInt(req.query.limit, JOB_LIST_DEFAULT_LIMIT, 1, JOB_LIST_MAX_LIMIT);
   const offset = parseJobListOffset(req.query.offset);
   return { status, limit, offset };
 }
 
-// An unknown value answers 400. Read as "no filter" it listed every job.
-function parseJobListFilter(name: string, raw: string, allowed: Set<string>): string | null {
+// An unknown or repeated value answers 400. Read as "no filter" it listed every job.
+function parseJobListFilter(name: string, value: unknown, allowed: Set<string>): string | null {
+  if (value === undefined) return null;
+  if (typeof value !== 'string') {
+    throw new AppError(`${name} must be one of ${[...allowed].join(', ')}`, 400, 'INVALID_FILTER');
+  }
+  const raw = value.trim();
   if (!raw) return null;
   if (!allowed.has(raw)) {
     throw new AppError(`${name} must be one of ${[...allowed].join(', ')}`, 400, 'INVALID_FILTER');

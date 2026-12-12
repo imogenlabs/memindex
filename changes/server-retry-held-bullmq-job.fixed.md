@@ -1,0 +1,1 @@
+`POST /v1/jobs/:id/retry` no longer answers as queued while a worker still holds the BullMQ job from a prior run; it moves the row back to `failed` with `retry_republish_failed` and returns HTTP 409 so the caller can retry once the run finishes.
