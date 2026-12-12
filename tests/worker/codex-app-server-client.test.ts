@@ -395,6 +395,38 @@ itPosix('publishes the scoped auth copy before the private home is removed (#704
   }
 });
 
+itPosix('syncs the scoped auth copy again after the child has stopped (#7044 late refresh)', async () => {
+  const fake = createFakeCodex();
+  const client = new CodexAppServerClient({ nativeCodexHome: fake.authHome });
+  const internals = client as unknown as {
+    child: { pid?: number } | null;
+    syncScopedAuthPaths: (auth: { scoped: string } | null) => void;
+  };
+  const late: Array<{ scoped: string | null; childAlive: boolean; homeExists: boolean }> = [];
+  try {
+    await client.runTurn({ codexPath: fake.executable, model: '', reasoningEffort: null,
+      prompt: 'Summarize the supplied text.', timeoutMs: 5000 });
+    const pid = internals.child!.pid!;
+    internals.syncScopedAuthPaths = auth => {
+      let childAlive = true;
+      try { process.kill(pid, 0); } catch { childAlive = false; }
+      late.push({ scoped: auth?.scoped ?? null, childAlive,
+        homeExists: auth ? existsSync(dirname(auth.scoped)) : false });
+    };
+    await client.recycle();
+    // The early teardown sync runs while the child may still be alive; the
+    // last one must run after it stopped and before the home is removed.
+    expect(late).toHaveLength(2);
+    const last = late[1]!;
+    expect(last.scoped!.endsWith(join('codex-home', 'auth.json'))).toBe(true);
+    expect(last.childAlive).toBe(false);
+    expect(last.homeExists).toBe(true);
+  } finally {
+    await client.close();
+    removeTree(fake.root, tmpdir());
+  }
+});
+
 async function waitForTrace(path: string, predicate: (trace: Array<Record<string, any>>) => boolean): Promise<void> {
   for (let attempt = 0; attempt < 100; attempt += 1) {
     if (predicate(readTrace(path))) return;

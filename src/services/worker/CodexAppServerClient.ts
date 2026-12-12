@@ -839,7 +839,10 @@ export class CodexAppServerClient {
    * succeed on the tokens already in memory.
    */
   private syncScopedAuth(): void {
-    const auth = this.scopedAuth;
+    this.syncScopedAuthPaths(this.scopedAuth);
+  }
+
+  private syncScopedAuthPaths(auth: { native: string; scoped: string; mode: ScopedAuthMode } | null): void {
     if (!auth || auth.mode !== 'copy') return;
     try {
       const direction = syncScopedAuthCopy(auth.native, auth.scoped);
@@ -1151,12 +1154,15 @@ export class CodexAppServerClient {
     // (#7044). A turn that ends here never reaches its own finally-sync with
     // the auth paths still set.
     if (privateRoot) this.syncScopedAuth();
+    const generationAuth = this.scopedAuth;
     this.privateRoot = null;
     this.workspace = null;
     this.scopedAuth = null;
     // The child can still write here until its process tree has stopped.
     // Capture this generation's root so a replacement runtime is untouched.
     const cleanup = termination.then(() => {
+      // A refresh the child saved before it stopped is only on disk now.
+      if (privateRoot) this.syncScopedAuthPaths(generationAuth);
       if (privateRoot) {
         try { removeTree(privateRoot, dirname(privateRoot)); } catch { }
       }
