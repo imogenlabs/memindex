@@ -94,4 +94,13 @@ describe('smart unfold takes only comment `#` lines above a symbol', () => {
     expect(unfoldSymbol(rs, 'mark.rs', 'target'))
       .toBe("// 📍 mark.rs L2-5\n/**\n * Docs.\n */\nfn target<'a>(s: &'a str) -> &'a str { s }");
   }, 120000);
+
+  test('many divisions on one line do not cause quadratic prefix rescanning', () => {
+    const js = `${'a / 1; '.repeat(12000)}\n/**\n * Docs.\n */\nfunction target() {}\n`;
+    const start = performance.now();
+    const result = unfoldSymbol(js, 'divs.js', 'target');
+    const elapsedMs = performance.now() - start;
+    expect(result).toBe('// 📍 divs.js L2-5\n/**\n * Docs.\n */\nfunction target() {}');
+    expect(elapsedMs).toBeLessThan(500);
+  }, 120000);
 });

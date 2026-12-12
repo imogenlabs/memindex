@@ -764,7 +764,10 @@ const DECORATOR_LANGUAGES = new Set(["python", "javascript", "typescript", "tsx"
 const NESTED_BLOCK_COMMENT_LANGUAGES = new Set(["rust", "swift", "kotlin", "scala"]);
 const BACKTICK_QUOTE_LANGUAGES = new Set(["javascript", "typescript", "tsx", "jsx", "go", "bash", "ruby", "php"]);
 const REGEX_LITERAL_LANGUAGES = new Set(["javascript", "typescript", "tsx", "jsx"]);
-const REGEX_PREFIX_RE = /(?:^|[(\[{,;:!=&|?+\-*%^~<>]|\b(?:return|case|throw|in|of|typeof|void|delete|yield|await|new|else|do))\s*$/;
+const REGEX_PREFIX_CHARS = new Set(["(", "[", "{", ",", ";", ":", "!", "=", "&", "|", "?", "+", "-", "*", "%", "^", "~", "<", ">"]);
+const REGEX_PREFIX_KEYWORDS = new Set(["return", "case", "throw", "in", "of", "typeof", "void", "delete", "yield", "await", "new", "else", "do"]);
+const IDENT_START_RE = /[A-Za-z_$]/;
+const IDENT_CONT_RE = /[A-Za-z0-9_$]/;
 
 function findCommentAbove(lines: string[], startRow: number, language: string): string | undefined {
   const commentLines: string[] = [];
@@ -1763,6 +1766,7 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
       // stops the scan below that line.
       const buildBlockCommentOpeners = (limitLine: number): Map<number, { line: number; hasLeadingCode: boolean }> => {
         const nests = NESTED_BLOCK_COMMENT_LANGUAGES.has(file.language);
+        const supportsRegex = REGEX_LITERAL_LANGUAGES.has(file.language);
         const openers = new Map<number, { line: number; hasLeadingCode: boolean }>();
         let quote: string | null = null;
         let commentDepth = 0;
@@ -1770,6 +1774,7 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
         for (let j = 0; j <= limitLine; j++) {
           const line = lines[j];
           let lineHasCode = false;
+          let regexAllowed = true;
           if (quote && quote !== "`") quote = null;
           for (let k = 0; k < line.length; k++) {
             const ch = line[k];
@@ -1790,7 +1795,10 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
             if (quote) {
               lineHasCode = true;
               if (ch === "\\") { k++; continue; }
-              if (ch === quote) quote = null;
+              if (ch === quote) {
+                quote = null;
+                regexAllowed = false;
+              }
               continue;
             }
             if (ch === "/" && line[k + 1] === "/") break;
@@ -1801,8 +1809,9 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
               k++;
               continue;
             }
-            if (!/\s/.test(ch)) lineHasCode = true;
-            if (ch === "/" && REGEX_LITERAL_LANGUAGES.has(file.language) && REGEX_PREFIX_RE.test(line.slice(0, k))) {
+            if (/\s/.test(ch)) continue;
+            lineHasCode = true;
+            if (ch === "/" && supportsRegex && regexAllowed) {
               let inClass = false;
               let end = -1;
               for (let m = k + 1; m < line.length; m++) {
@@ -1814,6 +1823,7 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
               }
               if (end !== -1) {
                 k = end;
+                regexAllowed = false;
                 continue;
               }
             }
@@ -1829,6 +1839,18 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
             }
             if (ch === '"' || (ch === "`" && BACKTICK_QUOTE_LANGUAGES.has(file.language)) || (ch === "'" && file.language !== "rust")) {
               quote = ch;
+              continue;
+            }
+            if (supportsRegex) {
+              if (IDENT_START_RE.test(ch)) {
+                let end = k + 1;
+                while (end < line.length && IDENT_CONT_RE.test(line[end])) end++;
+                const word = line.slice(k, end);
+                regexAllowed = REGEX_PREFIX_KEYWORDS.has(word);
+                k = end - 1;
+              } else {
+                regexAllowed = REGEX_PREFIX_CHARS.has(ch);
+              }
             }
           }
           if (lineHasCode && openers.has(j)) {
