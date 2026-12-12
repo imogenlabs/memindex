@@ -24,7 +24,7 @@ The full definitions are in [glossary.md](glossary.md).
 
 ## 3. Jobs
 
-The workflow runs on every pull request, including text-only changes, so the required `CI result` check always reports a result. Pushes to `main` skip the text-only paths listed in the workflow; the separate `Docs check` workflow runs the text guards for those changes. CI also runs on `v*` release tags and supports manual dispatch. The separate `Windows` workflow runs on pushes to `main`, `v*` tags, and manual dispatch. The release gate requires both workflows to succeed for the exact commit being released; see [Versioning and releases](versioning.md).
+The workflow runs on every pull request, including text-only changes, so the required `CI result` check always reports a result. Pushes to `main` skip the text-only paths listed in the workflow; the separate `Docs check` workflow runs the text guards for those changes. CI also runs on `v*` release tags and supports manual dispatch. The separate `Windows` workflow runs on every pull request, on pushes to `main`, on `v*` tags, and on manual dispatch. Its `Windows result` job is a required check: it fails unless every Windows job ran and passed, so a Windows break is stopped before it merges. The release gate requires both workflows to succeed for the exact commit being released; see [Versioning and releases](versioning.md).
 
 Pull request concurrency is keyed on the PR number. A new run for the same PR cancels its older run. Other events use a unique run ID and disable cancellation, so pushes to `main`, release tags, and manual runs never cancel one another.
 
