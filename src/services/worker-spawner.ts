@@ -114,10 +114,8 @@ async function recordWorkerBootFailure(
     const logsDir = path.join(dataDir, 'logs');
     mkdirSync(logsDir, { recursive: true });
     appendFileSync(path.join(logsDir, 'runner-errors.log'), diagnostic + '\n\n');
-    mkdirSync(dataDir, { recursive: true });
-    writeFileSync(path.join(dataDir, 'CAPTURE_BROKEN'), diagnostic + '\n');
   } catch (error) {
-    logger.warn('SYSTEM', 'Failed to persist worker boot-failure marker', {},
+    logger.warn('SYSTEM', 'Failed to persist worker boot-failure diagnostic', {},
       error instanceof Error ? error : new Error(String(error)));
   }
 
