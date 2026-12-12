@@ -1,0 +1,1 @@
+Search: typed relevance-ordered `search` and `search_observations` queries now rank Chroma semantic matches of any age instead of dropping matches older than `MEMINDEX_SEARCH_RECENCY_DAYS`, while per-prompt injection and date-ordered searches keep the recency window.
