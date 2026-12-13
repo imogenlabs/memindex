@@ -33,6 +33,7 @@ export interface SaveMemoryInput {
 // caller-chosen `input.project`. Only string scalars are identity; a
 // non-scalar value under one of these keys is content and is redacted.
 const REDACTION_IDENTITY_METADATA_KEYS = new Set(['sourceFingerprint', 'platformSource', 'project']);
+const RECOGNIZED_IMPORT_SOURCES = new Set(['jira', 'github-review']);
 
 export function saveMemory(dbManager: DatabaseManager, defaultProject: string, input: SaveMemoryInput) {
   // Redaction runs here, before the transaction and before storage, so every
@@ -50,7 +51,11 @@ export function saveMemory(dbManager: DatabaseManager, defaultProject: string, i
   const cleanTitle = input.title === undefined ? undefined : redactSensitive(input.title, config).redacted;
   const cleanMetadata = (() => {
     if (!config.enabled || !input.metadata) return input.metadata;
-    const isKeptIdentity = ([k, v]: [string, unknown]) => REDACTION_IDENTITY_METADATA_KEYS.has(k) && typeof v === 'string';
+    const isKeptIdentity = ([k, v]: [string, unknown]) =>
+      typeof v === 'string' && (
+        REDACTION_IDENTITY_METADATA_KEYS.has(k)
+        || (k === 'source' && RECOGNIZED_IMPORT_SOURCES.has(v))
+      );
     const kept = Object.fromEntries(Object.entries(input.metadata).filter(isKeptIdentity));
     const rest = Object.fromEntries(Object.entries(input.metadata).filter(entry => !isKeptIdentity(entry)));
     // Metadata keys are stored and synced along with their values, so a
