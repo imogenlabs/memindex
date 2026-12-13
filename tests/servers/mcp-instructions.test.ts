@@ -3,7 +3,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { removeTree } from '../../src/shared/safe-remove.js';
-import { RECORDED_NOTE } from '../../src/servers/mcp-instructions.js';
+import { RECORDED_NOTE } from '../../src/shared/mcp-recorded-note.js';
 
 // Codex answered "MemIndex is working read-only" (12 Dec 2026) while its hooks were recording:
 // it only saw search tools. The search and save_memory descriptions now say the session is recorded.

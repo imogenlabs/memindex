@@ -58,7 +58,7 @@ import { progressiveSearchToolError } from '../shared/progressive-search.js';
 import { formatMcpPayload, formatWorkerMcpResponse, formatWorkStateMcpResponse, mcpTextResult, workerFailureText, serverFailureText, type McpTextPurpose } from './mcp-text-format.js';
 import { createStdioCwdResolver, getMcpProjectCwd, withMcpProjectCwd } from './mcp-project-cwd.js';
 import { grokStartupInstructions } from './grok-startup-context.js';
-import { RECORDED_NOTE } from './mcp-instructions.js';
+import { RECORDED_NOTE } from '../shared/mcp-recorded-note.js';
 import { currentBranch } from '../shared/git-branch.js';
 import { branchMemoryEnabled, sendBranchToHosting } from '../shared/event-branch.js';
 
