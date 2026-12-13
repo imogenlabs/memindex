@@ -826,21 +826,45 @@ export class SessionSearch {
     return `(${columns.map(column => `EXISTS (SELECT 1 FROM json_each(${SessionSearch.fileArrayJson(column)}) WHERE ${anyPattern})`).join(' OR ')})`;
   }
 
-  findByFile(filePath: string, options: SearchOptions = {}): {
+  /** An ID filter either verifies ranked candidates or pages the unranked remainder without re-reading summaries. */
+  findByFile(
+    filePath: string,
+    options: SearchOptions = {},
+    idFilter?: { includeIds?: number[]; excludeIds?: number[] },
+  ): {
     observations: ObservationSearchResult[];
     sessions: SessionSummarySearchResult[];
   } {
+    const includeIds = idFilter?.includeIds;
+    const verifyingIds = includeIds !== undefined;
+    if (verifyingIds && includeIds.length === 0) {
+      return { observations: [], sessions: [] };
+    }
+    const excludeIds = idFilter?.excludeIds;
+    const excludingIds = excludeIds !== undefined && excludeIds.length > 0;
+    const skipSessions = idFilter !== undefined;
+
     const params: any[] = [];
     const { limit = 50, offset = 0, orderBy = 'date_desc', isFolder = false, ...filters } = options;
     delete filters.files;
 
-    const paginationSql = isFolder ? '' : 'LIMIT ? OFFSET ?';
+    const paginationSql = isFolder || verifyingIds ? '' : 'LIMIT ? OFFSET ?';
     const pathPatterns = SessionSearch.filePathPatterns(filePath, isFolder);
 
     const filterClause = this.buildFilterClause(filters, params, 'o');
+    const idClauses: string[] = [];
+    if (verifyingIds) {
+      idClauses.push('o.id IN (SELECT value FROM json_each(?))');
+      params.push(JSON.stringify(includeIds));
+    }
+    if (excludingIds) {
+      idClauses.push('o.id NOT IN (SELECT value FROM json_each(?))');
+      params.push(JSON.stringify(excludeIds));
+    }
     params.push(...pathPatterns, ...pathPatterns);
     const whereClause = [
       filterClause,
+      ...idClauses,
       SessionSearch.jsonArrayLikeClause(['o.files_read', 'o.files_modified'], pathPatterns.length),
     ].filter(Boolean).join(' AND ');
     const orderClause = `${this.buildOrderClause(orderBy, false)}, o.id ${orderBy === 'date_asc' ? 'ASC' : 'DESC'}`;
@@ -853,9 +877,15 @@ export class SessionSearch {
       ${paginationSql}
     `;
 
-    if (!isFolder) params.push(limit, offset);
+    if (!isFolder && !verifyingIds) params.push(limit, offset);
 
     const observationStatement = this.db.prepare(observationsSql);
+    if (verifyingIds) {
+      const observations = (observationStatement.all(...params) as ObservationSearchResult[])
+        .filter(obs => !isFolder || this.hasDirectChildFile(obs, filePath));
+      return { observations, sessions: [] };
+    }
+
     const observations = isFolder
       ? pageMatchingRows<ObservationSearchResult>(
           observationStatement,
@@ -864,6 +894,10 @@ export class SessionSearch {
           { limit, offset },
         )
       : observationStatement.all(...params) as ObservationSearchResult[];
+
+    if (skipSessions) {
+      return { observations, sessions: [] };
+    }
 
     const sessionParams: any[] = [];
     const sessionFilters = { ...filters };
