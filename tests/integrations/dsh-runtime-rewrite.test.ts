@@ -34,7 +34,7 @@ describe('independent DSH runtime contract', () => {
     expect(calls).toEqual([['summary', expected]]);
   });
 
-  it('captures only final successful tool results without participating in result policy', async () => {
+  it('captures final tool results with error metadata without participating in result policy', async () => {
     const { ctx, events } = host();
     const saved: unknown[] = [];
     applyMemoryHooks(ctx, { save: async (input: unknown) => { saved.push(input); } } as WorkerClient, {
@@ -48,7 +48,10 @@ describe('independent DSH runtime contract', () => {
     await capture!({ name: 'read', agent }, { isError: true, content: [{ type: 'text', text: 'blocked' }] });
     await capture!({ name: 'bash', agent }, { content: [{ type: 'text', text: 'unselected' }] });
     await capture!({ name: 'read' }, { content: [{ type: 'text', text: 'no owner' }] });
-    expect(saved).toEqual([{ text: '[read] final content', cwd: '/work/app', metadata: { platformSource: 'dsh' } }]);
+    expect(saved).toEqual([
+      { text: '[read] final content', cwd: '/work/app', metadata: { platformSource: 'dsh' } },
+      { text: '[read] blocked', cwd: '/work/app', metadata: { platformSource: 'dsh', is_error: true } },
+    ]);
   });
 
   it('declares timestamps present in timeline canonical values', async () => {
