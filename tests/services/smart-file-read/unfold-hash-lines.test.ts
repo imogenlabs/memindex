@@ -130,4 +130,10 @@ describe('smart unfold takes only comment `#` lines above a symbol', () => {
     expect(unfoldSymbol(bare, 'bare-for-of.js', 'target'))
       .toBe('// 📍 bare-for-of.js L2-5\n/**\nBare prose\n */\nfunction target() {}');
   }, 120000);
+
+  test('for-of loops with a binding named let still recognize a regex literal iterable', () => {
+    const js = 'for (var let of /`/.source) {}\n/**\nBare prose\n */\nfunction target() {}\n';
+    expect(unfoldSymbol(js, 'var-let-for-of.js', 'target'))
+      .toBe('// 📍 var-let-for-of.js L2-5\n/**\nBare prose\n */\nfunction target() {}');
+  }, 120000);
 });
