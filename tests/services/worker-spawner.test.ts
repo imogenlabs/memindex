@@ -659,3 +659,29 @@ describe('Windows default port reservations', () => {
     } finally { removeTree(root, process.cwd()); }
   });
 });
+
+describe('readiness marker recording', () => {
+  it('writes worker-last-ready on live-PID ready return and does not write it on warming', async () => {
+    resetMocks();
+    const dir = mkdtempSync(join(tmpdir(), 'memindex-ready-marker-'));
+    const prevDir = process.env.MEMINDEX_DATA_DIR;
+    process.env.MEMINDEX_DATA_DIR = dir;
+    try {
+      const markerPath = join(dir, 'state', 'worker-last-ready');
+      processManager.cleanStalePidFile.mockReturnValue('alive');
+      healthMonitor.waitForReadiness.mockResolvedValue(false);
+      healthMonitor.waitForHealth.mockResolvedValue(true);
+
+      expect(await ensureWorkerStarted(38777, import.meta.filename)).toBe('warming');
+      expect(existsSync(markerPath)).toBe(false);
+
+      healthMonitor.waitForReadiness.mockResolvedValue(true);
+      expect(await ensureWorkerStarted(38777, import.meta.filename)).toBe('ready');
+      expect(existsSync(markerPath)).toBe(true);
+    } finally {
+      if (prevDir === undefined) delete process.env.MEMINDEX_DATA_DIR;
+      else process.env.MEMINDEX_DATA_DIR = prevDir;
+      removeTree(dir, tmpdir());
+    }
+  });
+});
