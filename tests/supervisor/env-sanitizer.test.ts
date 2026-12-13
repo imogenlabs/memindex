@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { sanitizeEnv } from '../../src/supervisor/env-sanitizer.js';
+import { ENV_PROXY_VARS, sanitizeEnv } from '../../src/supervisor/env-sanitizer.js';
 
 describe('sanitizeEnv', () => {
   it('strips variables with CLAUDECODE_ prefix', () => {
@@ -244,5 +244,13 @@ describe('sanitizeEnv beta opt-out', () => {
 
     expect(result.CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS).toBe('1');
     expect(result.CLAUDE_CODE_SOMETHING_ELSE).toBeUndefined();
+  });
+
+  it('includes NODE_EXTRA_CA_CERTS in ENV_PROXY_VARS and preserves it through sanitizeEnv', () => {
+    expect(ENV_PROXY_VARS.has('NODE_EXTRA_CA_CERTS')).toBe(true);
+    const result = sanitizeEnv({
+      NODE_EXTRA_CA_CERTS: '/home/user/.config/proxy-ca.pem',
+    });
+    expect(result.NODE_EXTRA_CA_CERTS).toBe('/home/user/.config/proxy-ca.pem');
   });
 });

@@ -19,6 +19,10 @@ export const ENV_PROXY_VARS = new Set([
   'npm_config_proxy',
   'npm_config_https_proxy',
   'npm_config_noproxy',
+  // The observer reaches the provider through the same TLS-intercepting proxy
+  // as Claude Code, but does not load the user's settings, so it also needs
+  // the CA bundle that makes that proxy's certificate trusted.
+  'NODE_EXTRA_CA_CERTS',
 ]);
 
 export const ENV_PRESERVE = new Set([
