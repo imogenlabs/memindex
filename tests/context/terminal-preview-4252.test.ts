@@ -30,6 +30,14 @@ const script = `
       type: 'assistant', message: { content: [{ type: 'text', text: 'PRIOR_MESSAGE ' + 'm'.repeat(Number(process.env.PREVIEW_MESSAGE_LENGTH)) }] },
     }) + '\\n');
   }
+  // The header shows the time to the minute; pin one clock for the three renders so a minute
+  // ticking over between them cannot make the preview and the full preview headers differ.
+  const pinned = Date.now();
+  const RealDate = Date;
+  globalThis.Date = class extends RealDate {
+    constructor(...args) { super(...(args.length ? args : [pinned])); }
+    static now() { return pinned; }
+  };
   const input = { projects: ['preview-test'], cwd: process.env.PREVIEW_MESSAGE_LENGTH === '0' ? process.cwd() : '/preview-test' };
   const model = await generateContextWithStats(input);
   const preview = await generateContextWithStats(input, true);
