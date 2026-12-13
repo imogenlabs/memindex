@@ -1107,6 +1107,8 @@ export class SessionSearch {
     // SQLite's length() counts code points; a JS string's length counts UTF-16
     // units, so a supplementary character such as 𠮷 would count as half an occurrence.
     const termLengths = terms.map(term => Array.from(term).length);
+    const safeOffset = Math.max(0, Number(offset) || 0);
+    const safeLimit = Math.max(0, Number(limit) || 0);
     const ranked = rows.map(row => {
       const norm = k1 * (1 - b + b * row.len / avgLength);
       const score = index.reduce((sum, i) => {
@@ -1115,7 +1117,7 @@ export class SessionSearch {
       }, 0);
       return { id: row.id, createdAt: row.created_at_epoch, score };
     }).sort((x, y) => y.score - x.score || y.createdAt - x.createdAt || y.id - x.id)
-      .slice(offset, offset + limit);
+      .slice(safeOffset, safeOffset + safeLimit);
     if (ranked.length === 0) return [];
 
     const byId = new Map((this.db.prepare(`

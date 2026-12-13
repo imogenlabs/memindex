@@ -99,4 +99,16 @@ describe('searchUserPrompts in relevance order', () => {
 
     expect(rows.map(row => row.created_at_epoch)).toEqual([base + DAY, base]);
   });
+
+  it('normalizes string-valued limit and offset numerically when paginating relevance results', () => {
+    seed('proj', Array.from({ length: 6 }, (_, i) => `retry ${'retry '.repeat(5 - i)}the upload`));
+    const all = texts('retry', { limit: 6 });
+    const page = search.searchUserPrompts('retry', {
+      project: 'proj',
+      limit: '2' as unknown as number,
+      offset: '2' as unknown as number,
+    }).map(row => row.prompt_text);
+
+    expect(page).toEqual(all.slice(2, 4));
+  });
 });
