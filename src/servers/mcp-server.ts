@@ -43,6 +43,7 @@ import {
   type ServerRuntimeContext,
 } from '../services/hooks/runtime-selector.js';
 import { normalizePlatformSource } from '../shared/platform-source.js';
+import { parseProjectList } from '../shared/project-list.js';
 import { getAdvertisedMcpToolsForRuntime, withoutDisabledWorkStateTools, WORK_STATE_TOOL_NAMES } from './mcp-tool-visibility.js';
 import { loadFromFileOnce } from '../shared/hook-settings.js';
 import { findArgumentProblem } from './mcp-argument-check.js';
@@ -544,9 +545,14 @@ const READ_ONLY_TOOL_ANNOTATIONS = { readOnlyHint: true } as const;
 // it, as the server runtime refuses local-only arguments. A call that also names
 // a nonblank `project` is still scoped and goes through; the worker drops a
 // blank project name, so a blank one must not let projectId through.
-function workerProjectIdRefusal(tool: string, args: { project?: unknown; projectId?: unknown } | undefined) {
+function workerProjectIdRefusal(
+  tool: string,
+  args: { project?: unknown; projects?: unknown; projectId?: unknown } | undefined,
+  options?: { allowProjects?: boolean },
+) {
   const scopedByProject = typeof args?.project === 'string' && args.project.trim() !== '';
-  if (args?.projectId === undefined || scopedByProject) return null;
+  const scopedByProjects = options?.allowProjects === true && parseProjectList(args?.projects).length > 0;
+  if (args?.projectId === undefined || scopedByProject || scopedByProjects) return null;
   return mcpTextResult(`Local ${tool} scopes by project (the worker project name); projectId selects a server project and is not applied here. Pass project instead; this request was not sent to the local worker.`, true);
 }
 
@@ -760,7 +766,7 @@ Optional mem_search guided mode provides the same disclosure order with continua
     },
     annotations: READ_ONLY_TOOL_ANNOTATIONS,
     handler: async (args: any) => {
-      return workerProjectIdRefusal('get_observations', args)
+      return workerProjectIdRefusal('get_observations', args, { allowProjects: true })
         ?? await callWorker('/api/observations/batch', { body: withCheckoutProjects(args ?? {}, await currentCheckout()) });
     }
   },
