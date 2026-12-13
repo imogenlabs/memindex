@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, utimesSync, writeFileSync, type Stats } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, utimesSync, writeFileSync, type Stats } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { removeTree } from '../../src/shared/safe-remove.js';
-import { provisionScopedAuth, syncScopedAuthCopy } from '../../src/services/worker/CodexAppServerClient.js';
+import { CodexAppServerClient, provisionScopedAuth, syncScopedAuthCopy } from '../../src/services/worker/CodexAppServerClient.js';
 
 // Codex replaces a credential file by writing a temporary file and renaming it
 // over the original. It refuses to do that when the file has more than one hard
@@ -219,4 +219,36 @@ describe('syncScopedAuthCopy', () => {
     expect(syncScopedAuthCopy(nativeAuth, scopedAuth)).toBe('native-to-scoped');
     expect(readFileSync(scopedAuth, 'utf8')).toBe(refreshed);
   });
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'retains the private home on teardown when publishing refreshed credentials fails',
+    async () => {
+      const nativeDir = join(root, 'native-home');
+      const privateRoot = join(root, 'private-home');
+      mkdirSync(nativeDir, { recursive: true });
+      mkdirSync(privateRoot, { recursive: true });
+      const isolatedNativeAuth = join(nativeDir, 'auth.json');
+      const isolatedScopedAuth = join(privateRoot, 'auth.json');
+      const refreshed = JSON.stringify({ auth_mode: 'chatgpt', tokens: { account_id: 'refreshed' } });
+      writeAuth(isolatedNativeAuth, AUTH, 1_000);
+      writeAuth(isolatedScopedAuth, refreshed, 2_000);
+
+      const client = new CodexAppServerClient() as unknown as {
+        privateRoot: string | null;
+        scopedAuth: { native: string; scoped: string; mode: 'copy' } | null;
+        close: () => Promise<void>;
+      };
+      client.privateRoot = privateRoot;
+      client.scopedAuth = { native: isolatedNativeAuth, scoped: isolatedScopedAuth, mode: 'copy' };
+
+      chmodSync(nativeDir, 0o555);
+      try {
+        await client.close();
+        expect(existsSync(isolatedScopedAuth)).toBe(true);
+        expect(readFileSync(isolatedScopedAuth, 'utf8')).toBe(refreshed);
+      } finally {
+        chmodSync(nativeDir, 0o755);
+      }
+    },
+  );
 });

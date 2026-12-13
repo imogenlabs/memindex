@@ -842,17 +842,19 @@ export class CodexAppServerClient {
     this.syncScopedAuthPaths(this.scopedAuth);
   }
 
-  private syncScopedAuthPaths(auth: { native: string; scoped: string; mode: ScopedAuthMode } | null): void {
-    if (!auth || auth.mode !== 'copy') return;
+  private syncScopedAuthPaths(auth: { native: string; scoped: string; mode: ScopedAuthMode } | null): boolean {
+    if (!auth || auth.mode !== 'copy') return true;
     try {
       const direction = syncScopedAuthCopy(auth.native, auth.scoped);
       if (direction !== 'in-sync') {
         logger.debug('SDK', 'Codex scoped auth copy resynced with the user\'s login', { direction });
       }
+      return true;
     } catch (error) {
       logger.debug('SDK', 'Codex scoped auth copy sync failed; the app-server keeps its current credentials', {
         error: error instanceof Error ? error.message : String(error),
       });
+      return false;
     }
   }
 
@@ -1162,9 +1164,18 @@ export class CodexAppServerClient {
     // Capture this generation's root so a replacement runtime is untouched.
     const cleanup = termination.then(() => {
       // A refresh the child saved before it stopped is only on disk now.
-      if (privateRoot) this.syncScopedAuthPaths(generationAuth);
+      // Only remove the private home after publication succeeds (or is no-op/skipped),
+      // so a failed publish never destroys the only refreshed copy.
       if (privateRoot) {
-        try { removeTree(privateRoot, dirname(privateRoot)); } catch { }
+        const published = this.syncScopedAuthPaths(generationAuth);
+        if (published) {
+          try { removeTree(privateRoot, dirname(privateRoot)); } catch { }
+        } else {
+          logger.warn('SDK', 'Retaining Codex private home because final auth publication failed', {
+            privateRoot,
+            scopedAuth: generationAuth?.scoped,
+          });
+        }
       }
     });
     this.cleanupPromise = Promise.all([this.cleanupPromise, cleanup]).then(() => {});
