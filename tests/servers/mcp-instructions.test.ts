@@ -11,22 +11,28 @@ async function listTools(): Promise<Array<{ name: string; description: string }>
   const dataDir = mkdtempSync(join(tmpdir(), 'mcp-recorded-note-'));
   try {
     const child = Bun.spawn([process.execPath, resolve(import.meta.dir, '../../src/servers/mcp-server.ts')], {
-      env: { ...process.env, MEMINDEX_DATA_DIR: dataDir }, stdin: 'pipe', stdout: 'pipe', stderr: 'ignore',
+      env: { ...process.env, MEMINDEX_DATA_DIR: dataDir, MEMINDEX_WORKER_AUTOSTART: 'false' }, stdin: 'pipe', stdout: 'pipe', stderr: 'ignore',
     });
     const send = (msg: unknown) => { child.stdin.write(JSON.stringify(msg) + '\n'); child.stdin.flush(); };
     send({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } } });
     send({ jsonrpc: '2.0', method: 'notifications/initialized' });
     send({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
     const reader = child.stdout.getReader();
+    const reply = () => text.split('\n').slice(0, -1).find(l => l.includes('"id":2'));
     let text = '';
     const deadline = Date.now() + 20_000;
-    while (!text.split('\n').some(l => l.includes('"id":2')) && Date.now() < deadline) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      text += new TextDecoder().decode(value);
+    try {
+      while (!reply() && Date.now() < deadline) {
+        const next = await Promise.race([reader.read(), Bun.sleep(Math.max(0, deadline - Date.now())).then(() => null)]);
+        if (!next || next.done) break;
+        text += new TextDecoder().decode(next.value);
+      }
+    } finally {
+      child.kill();
     }
-    child.kill();
-    return JSON.parse(text.split('\n').find(l => l.includes('"id":2'))!).result.tools;
+    const line = reply();
+    if (!line) throw new Error(`no tools/list reply within 20 s: ${text.slice(0, 300)}`);
+    return JSON.parse(line).result.tools;
   } finally {
     removeTree(dataDir, tmpdir());
   }
@@ -36,6 +42,7 @@ describe('MemIndex tools say the session is recorded', () => {
   it('the note says recording is automatic and memory is not read-only', () => {
     expect(RECORDED_NOTE).toContain('records this session automatically');
     expect(RECORDED_NOTE).toContain('not read-only');
+    expect(RECORDED_NOTE).toContain('MCP only records nothing on its own');
   });
 
   it('search and save_memory start with the note in the real tools/list reply', async () => {
