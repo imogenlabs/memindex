@@ -142,4 +142,10 @@ describe('smart unfold takes only comment `#` lines above a symbol', () => {
     expect(unfoldSymbol(js, 'nested-brace-for-of.js', 'target'))
       .toBe('// 📍 nested-brace-for-of.js L2-5\n/**\nBare prose\n */\nfunction target() {}');
   }, 120000);
+
+  test('member-access dot across a newline does not treat a property named if as a control keyword', () => {
+    const js = 'const ratio = obj.\n  if(enabled) / 2; /*\nBare prose\n */\nfunction target() {}\n';
+    expect(unfoldSymbol(js, 'multiline-dot-if.js', 'target'))
+      .toBe('// 📍 multiline-dot-if.js L3-5\nBare prose\n */\nfunction target() {}');
+  }, 120000);
 });

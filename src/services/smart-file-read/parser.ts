@@ -1776,11 +1776,11 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
         const parenStack: Array<{ allowsRegexAfter: boolean; isForHeader: boolean; braceDepth: number }> = [];
         let lastWord = "";
         let lastWasForBindingKeyword = false;
+        let afterDot = false;
         for (let j = 0; j <= limitLine; j++) {
           const line = lines[j];
           let lineHasCode = false;
           let regexAllowed = true;
-          let afterDot = false;
           if (quote && quote !== "`") quote = null;
           for (let k = 0; k < line.length; k++) {
             const ch = line[k];
