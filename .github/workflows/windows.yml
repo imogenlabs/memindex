@@ -2,7 +2,7 @@ name: Windows
 
 # Windows tests run on every pull request as well as on main, so a Windows break is stopped
 # before it merges. "Windows result" is a required check: it fails unless every Windows job
-# ran and passed. A job GitHub never gave a machine is rerun automatically.
+# ran and passed, including a job GitHub never gave a machine (rerun that job).
 on:
   pull_request:
   push:
@@ -217,7 +217,7 @@ jobs:
             sleep 10
           done
           bad=$(printf '%s' "$jobs" | jq -r '.jobs[] | select(.name != "Windows result" and .conclusion != "success")
-            | "\(.name): \(.conclusion // .status)\(if .conclusion == "cancelled" and (.runner_name // "") == "" then " (never got a machine; rerun automatically)" else "" end)"')
+            | "\(.name): \(.conclusion // .status)\(if .conclusion == "cancelled" and (.runner_name // "") == "" then " (never got a machine from GitHub; rerun this job)" else "" end)"')
           if [ -n "$bad" ]; then
             printf '%s\n' "$bad"
             echo "::error::A Windows job did not pass."
