@@ -1859,6 +1859,12 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
                 afterDot = false;
                 lastWord = "";
                 lastWasForBindingKeyword = false;
+              } else if (ch === "." && line[k + 1] === "." && line[k + 2] === ".") {
+                k += 2;
+                afterDot = false;
+                lastWord = "";
+                lastWasForBindingKeyword = false;
+                regexAllowed = true;
               } else if (IDENT_START_RE.test(ch)) {
                 let end = k + 1;
                 while (end < line.length && IDENT_CONT_RE.test(line[end])) end++;
