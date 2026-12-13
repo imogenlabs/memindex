@@ -36,3 +36,23 @@ describe('logSafeToolSummary masks every secret next to a removed private span',
     expect(out).not.toContain(GITHUB_KEY.slice(12));
   });
 });
+
+describe('logSafeToolSummary masks the rest of a credential split by a private span', () => {
+  it('masks the tail of a bearer credential whose first half was masked beside the span', () => {
+    const out = logSafeToolSummary('Bash', {
+      command: 'echo Authorization: Bearer abcdefgh<private>x</private>ijklmnopqrstuvwxyz',
+    });
+    expect(out).not.toContain('ijklmnop');
+    expect(out).not.toContain('abcdefgh');
+  });
+});
+
+describe('logSafeToolSummary masks a credential split by several private spans', () => {
+  it('masks every piece after the first masked one', () => {
+    const out = logSafeToolSummary('Bash', {
+      command: 'echo Authorization: Bearer abcdefgh<private>x</private>ijkl<private>y</private>mnopqrstuvwxyz',
+    });
+    expect(out).not.toContain('ijkl');
+    expect(out).not.toContain('mnopqrst');
+  });
+});

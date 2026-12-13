@@ -53,27 +53,36 @@ export function stripMemoryTags(content: string): string {
  */
 const LOG_BUILTINS_ONLY = { enabled: true, customPatterns: [] as { name: string; regex: string }[], logMatches: false };
 
+const REDACTION_MARKER_AT_END = /<redacted type='[^']+'\/>$/;
+
 export function logSafeToolSummary(toolName: string, toolInput: unknown): string {
   // Strip private spans without running custom redaction first. Each removed
   // span becomes a non-word sentinel, so a secret beside it keeps its word
-  // boundary during mandatory built-in redaction. Then, at each removed span,
-  // the tokens on both sides are joined: when they form a secret together
-  // (one split across the span), both halves are replaced by its redacted
-  // form in place. A last built-in pass runs on the joined text, and
+  // boundary during mandatory built-in redaction. Where that pass masked the
+  // text just before a removed span, the start of the text after it may be
+  // the rest of the same secret: redact the joined text up to that token, and
+  // drop the part of the token it consumes. A last built-in pass runs on the
+  // joined text (a secret split across a span with neither half masked), and
   // redactForLog runs custom patterns last.
   const withSentinel = stripBalancedMemoryTags(logger.formatTool(toolName, toolInput), { replacement: '\0' }).text;
   const parts = withSentinel.split('\0');
   const segments = redactSensitive(withSentinel, LOG_BUILTINS_ONLY).redacted.split('\0');
   if (segments.length === parts.length) {
+    let before = parts[0];
+    let masked = REDACTION_MARKER_AT_END.test(segments[0]);
     for (let i = 1; i < parts.length; i++) {
-      const head = parts[i - 1].match(/\S+$/)?.[0];
       const tail = parts[i].match(/^\S+/)?.[0];
-      if (!head || !tail) continue;
-      const together = redactSensitive(head + tail, LOG_BUILTINS_ONLY).redacted;
-      if (together === head + tail) continue;
-      const left = segments[i - 1].endsWith(head) ? segments[i - 1].slice(0, -head.length) : segments[i - 1];
-      segments[i] = segments[i].startsWith(tail) ? segments[i].slice(tail.length) : segments[i];
-      segments[i - 1] = left + together;
+      let consumedAll = false;
+      if (tail && masked && segments[i].startsWith(tail)) {
+        const together = redactSensitive(before + tail, LOG_BUILTINS_ONLY).redacted;
+        let kept = tail.length;
+        while (kept > 0 && !together.endsWith(tail.slice(tail.length - kept))) kept--;
+        segments[i] = segments[i].slice(tail.length - kept);
+        consumedAll = segments[i] === '';
+      }
+      // A part that was all secret leaves the secret open for the next span.
+      masked = consumedAll || REDACTION_MARKER_AT_END.test(segments[i]);
+      before += parts[i];
     }
   }
   const joined = redactSensitive(segments.join(''), LOG_BUILTINS_ONLY).redacted;
