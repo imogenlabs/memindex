@@ -31,6 +31,7 @@ import { isPidAlive, readOwnedWorkerPidInfo } from '../supervisor/process-regist
 import { reclaimGhostListeningPort } from '../shared/port-reclaim.js';
 import { isWorkerAutostartDisabled } from '../shared/worker-autostart.js';
 import { captureProcessStartToken, hasMatchingProcessStartToken } from '../shared/process-identity.js';
+import { markWorkerLastReady } from '../shared/save-status.js';
 
 const WINDOWS_SPAWN_COOLDOWN_MS = 2 * 60 * 1000;
 
@@ -352,6 +353,7 @@ async function startWorker(
     }
     clearWorkerSpawnAttempted();
     touchPidFile();
+    markWorkerLastReady(SettingsDefaultsManager.get('MEMINDEX_DATA_DIR'));
     logger.info('SYSTEM', spawnLockHeld
       ? 'Worker started successfully'
       : 'Worker is up (started by another launcher)');

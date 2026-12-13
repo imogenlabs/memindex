@@ -1,4 +1,4 @@
-import { closeSync, fstatSync, openSync, readFileSync, readSync } from 'fs';
+import { closeSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, statSync, writeFileSync } from 'fs';
 import { request } from 'http';
 import { join } from 'path';
 import { refusedWorkerPortMessage } from './connection-errors.js';
@@ -136,15 +136,45 @@ export function renderStatusLine(status: MemoryStatus, nowMs: number): string {
   return `${green}memory: saved ${formatSavedAgo(status.lastSavedAt, nowMs)}${off}`;
 }
 
+const WORKER_LAST_READY_FILE = 'worker-last-ready';
+
+export function markWorkerLastReady(dataDir: string, nowMs: number = Date.now()): void {
+  try {
+    const stateDir = join(dataDir, 'state');
+    mkdirSync(stateDir, { recursive: true });
+    writeFileSync(join(stateDir, WORKER_LAST_READY_FILE), String(nowMs));
+  } catch { }
+}
+
+function readWorkerLastReadyAt(dataDir: string): number | null {
+  try {
+    const raw = readFileSync(join(dataDir, 'state', WORKER_LAST_READY_FILE), 'utf8').trim();
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 function readRefusedPortReason(dataDir: string, port: number): string | null {
   try {
     const reason = refusedWorkerPortMessage(readFileSync(join(dataDir, 'CAPTURE_BROKEN'), 'utf8'), port);
     if (reason) return reason;
   } catch { }
   try {
-    const log = readFileTail(join(dataDir, 'logs', 'runner-errors.log')).trimEnd();
+    const logPath = join(dataDir, 'logs', 'runner-errors.log');
+    const log = readFileTail(logPath).trimEnd();
     const lastEntry = log.split(/\n{2,}/).at(-1);
-    if (lastEntry) return refusedWorkerPortMessage(lastEntry, port);
+    if (lastEntry) {
+      const lastReadyAt = readWorkerLastReadyAt(dataDir);
+      if (lastReadyAt !== null) {
+        const tsMatch = lastEntry.match(/^\s*timestamp:\s*(\S+)/m);
+        const parsedTs = tsMatch ? Date.parse(tsMatch[1]) : Number.NaN;
+        const entryAt = Number.isFinite(parsedTs) ? parsedTs : statSync(logPath).mtimeMs;
+        if (lastReadyAt >= entryAt) return null;
+      }
+      return refusedWorkerPortMessage(lastEntry, port);
+    }
   } catch { }
   return null;
 }

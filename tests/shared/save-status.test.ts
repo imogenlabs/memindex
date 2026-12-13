@@ -228,6 +228,21 @@ describe('sessionStartSaveWarning', () => {
       .toContain(`port ${port} cannot be used`);
   });
 
+  it('ignores a historical refused-port log entry once the worker has started since', async () => {
+    const port = await fakeWorker(200, {});
+    servers.pop()!.close();
+    const dir = dataDirWithFailures(null);
+    mkdirSync(join(dir, 'logs'), { recursive: true });
+    mkdirSync(join(dir, 'state'), { recursive: true });
+    writeFileSync(
+      join(dir, 'logs', 'runner-errors.log'),
+      `[worker-spawner] worker port ${port} cannot be bound, so no worker was spawned\n  spawned pid: n/a\n  timestamp: 2026-01-01T00:00:00.000Z\n  bind failure:\n    Worker port ${port} cannot be bound (EACCES).\n\n`,
+    );
+    writeFileSync(join(dir, 'state', 'worker-last-ready'), String(Date.parse('2026-01-02T00:00:00.000Z')));
+
+    expect(await sessionStartSaveWarning(dir, '127.0.0.1', port, NOW)).toContain('npx memindex start');
+  });
+
   it('ignores an old refused-port marker once the worker answers', async () => {
     const port = await fakeWorker(200, { status: 'ready' });
     const dir = dataDirWithFailures(null);
