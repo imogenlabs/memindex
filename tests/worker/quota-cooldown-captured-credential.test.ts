@@ -10,6 +10,7 @@ import {
   resetQuotaCooldownsForTesting,
   tryAdmitQuotaProbe,
 } from '../../src/shared/quota-cooldown.js';
+import { routeAroundUnservableProvider } from '../../src/services/worker/provider-dispatch.js';
 
 // A failure belongs to the credential its request started with, not to
 // whatever .env holds when the error comes back.
@@ -42,5 +43,25 @@ describe('quota cooldown — credential captured at request start', () => {
 
     expect(getQuotaCooldown('claude')?.credentialKey).toBe(startedWith.key);
     expect(tryAdmitQuotaProbe('claude')).toEqual({ admitted: true, claimId: null });
+  });
+
+  it('attributes fallback routing failures to the captured credential instead of the rotated .env key', () => {
+    const savedFallback = process.env.MEMINDEX_QUOTA_FALLBACK_PROVIDER;
+    const savedGeminiKey = process.env.MEMINDEX_GEMINI_API_KEY;
+    process.env.MEMINDEX_QUOTA_FALLBACK_PROVIDER = 'gemini';
+    process.env.MEMINDEX_GEMINI_API_KEY = 'AIzaSyFakeKeyForTest';
+    try {
+      const startedWith = resolveClaudeCredentialIdentity();
+      writeFileSync(envFile, 'ANTHROPIC_API_KEY=sk-ant-key-b\n', 'utf-8');
+
+      const routed = routeAroundUnservableProvider('claude', '429 rate limit', 'rate_limit', undefined, startedWith);
+      expect(routed).toBe('gemini');
+      expect(getQuotaCooldown('claude')?.credentialKey).toBe(startedWith.key);
+    } finally {
+      if (savedFallback === undefined) delete process.env.MEMINDEX_QUOTA_FALLBACK_PROVIDER;
+      else process.env.MEMINDEX_QUOTA_FALLBACK_PROVIDER = savedFallback;
+      if (savedGeminiKey === undefined) delete process.env.MEMINDEX_GEMINI_API_KEY;
+      else process.env.MEMINDEX_GEMINI_API_KEY = savedGeminiKey;
+    }
   });
 });

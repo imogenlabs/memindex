@@ -9,6 +9,7 @@ import { isOpenRouterAvailable } from './OpenRouterProvider.js';
 import { isOpenAICompatAvailable } from './OpenAICompatProvider.js';
 import { providerNameFor } from '../../shared/note-writer-switches.js';
 import { canClaudeServeAsFallback } from '../../shared/claude-fallback-readiness.js';
+import type { ClaudeCredentialIdentity } from '../../shared/EnvManager.js';
 import {
   cooldownAppliesToCurrentAccount,
   getQuotaCooldown,
@@ -67,10 +68,11 @@ export function routeAroundUnservableProvider(
   message: string,
   window: 'unavailable' | 'rate_limit',
   profile?: string,
+  capturedCredential?: ClaudeCredentialIdentity,
 ): QuotaFallbackProvider | null {
   const fallback = quotaFallbackTarget(provider);
   if (fallback === null) return null;
-  recordQuotaExhausted(provider, message, window, undefined, profile);
+  recordQuotaExhausted(provider, message, window, undefined, profile, undefined, capturedCredential);
   return fallback;
 }
 

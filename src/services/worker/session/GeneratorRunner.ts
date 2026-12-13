@@ -226,7 +226,7 @@ export async function startGeneratorWithProvider(
         } else {
           logger.debug('SESSION', pauseLine, pauseContext, describeProviderError(classified));
         }
-        const fallback = routeAroundUnservableProvider(provider, classified.message, 'unavailable', session.observerProfile);
+        const fallback = routeAroundUnservableProvider(provider, classified.message, 'unavailable', session.observerProfile, session.observerCredential);
         if (fallback !== null) {
           logger.warn('SESSION', 'Provider unavailable after its retries; buffered work moves to the fallback', {
             ...pauseContext,
@@ -296,7 +296,7 @@ export async function startGeneratorWithProvider(
       }
       if (reason === 'rate_limit:observer_text' && !failureBooked) {
         const message = 'The observer replied that the provider rate limited the request (429)';
-        if (routeAroundUnservableProvider(provider, message, 'rate_limit', session.observerProfile) !== null) {
+        if (routeAroundUnservableProvider(provider, message, 'rate_limit', session.observerProfile, session.observerCredential) !== null) {
           scheduledResume = { afterMs: 0, source: 'provider-fallback' };
         } else {
           recordQuotaExhausted(provider, message, 'rate_limit', undefined, session.observerProfile, undefined, session.observerCredential);
@@ -434,7 +434,7 @@ function bookClassifiedFailure(
       recordAuthCooldown(provider, error.message, session.observerProfile, session.observerCredential);
       break;
     case 'rate_limit': {
-      if (routeAroundUnservableProvider(provider, error.message, 'rate_limit', session.observerProfile) !== null) {
+      if (routeAroundUnservableProvider(provider, error.message, 'rate_limit', session.observerProfile, session.observerCredential) !== null) {
         resume = { afterMs: 0, source: 'provider-fallback' };
         break;
       }

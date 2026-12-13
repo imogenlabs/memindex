@@ -362,6 +362,7 @@ export type UnservableProviderRouter = (
   message: string,
   window: 'unavailable' | 'rate_limit',
   profile?: string,
+  capturedCredential?: ClaudeCredentialIdentity,
 ) => QuotaProvider | null;
 
 let unservableProviderRouter: UnservableProviderRouter | null = null;
