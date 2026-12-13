@@ -538,6 +538,17 @@ async function handleUnpinMemory(args: any) {
 
 const READ_ONLY_TOOL_ANNOTATIONS = { readOnlyHint: true } as const;
 
+// The local worker scopes reads by `project` and does not apply `projectId`, so
+// a call carrying only projectId would not be limited to that project. Refuse
+// it, as the server runtime refuses local-only arguments. A call that also names
+// a nonblank `project` is still scoped and goes through; the worker drops a
+// blank project name, so a blank one must not let projectId through.
+function workerProjectIdRefusal(tool: string, args: { project?: unknown; projectId?: unknown } | undefined) {
+  const scopedByProject = typeof args?.project === 'string' && args.project.trim() !== '';
+  if (args?.projectId === undefined || scopedByProject) return null;
+  return mcpTextResult(`Local ${tool} scopes by project (the worker project name); projectId selects a server project and is not applied here. Pass project instead; this request was not sent to the local worker.`, true);
+}
+
 interface McpToolDefinition {
   name: string;
   description: string;
@@ -703,7 +714,8 @@ Optional mem_search guided mode provides the same disclosure order with continua
         return formatMcpPayload('server-search', await sb.client.searchObservations(request));
       }
       const branch = branchMemoryEnabled() ? currentBranch(workspaceDir()) : null;
-      return await callWorker('/api/search', { query: { ...withCheckoutProjects(args ?? {}, await currentCheckout()), ...(branch && args?.branch === undefined ? { branch } : {}) } });
+      return workerProjectIdRefusal('search', args)
+        ?? await callWorker('/api/search', { query: { ...withCheckoutProjects(args ?? {}, await currentCheckout()), ...(branch && args?.branch === undefined ? { branch } : {}) } });
     }
   },
   {
@@ -722,7 +734,8 @@ Optional mem_search guided mode provides the same disclosure order with continua
     },
     annotations: READ_ONLY_TOOL_ANNOTATIONS,
     handler: async (args: any) => {
-      return await callWorker('/api/timeline', { query: withCheckoutProjects(args ?? {}, await currentCheckout()) });
+      return workerProjectIdRefusal('timeline', args)
+        ?? await callWorker('/api/timeline', { query: withCheckoutProjects(args ?? {}, await currentCheckout()) });
     }
   },
   {
@@ -736,14 +749,18 @@ Optional mem_search guided mode provides the same disclosure order with continua
           maxItems: 100,
           items: { type: 'number' },
           description: 'Array of observation IDs to fetch (required)'
-        }
+        },
+        orderBy: { type: 'string', enum: ['date_desc', 'date_asc'], description: 'Sort order (worker)' },
+        limit: { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER, description: 'Max observations to return (worker)' },
+        project: { type: 'string', description: 'Worker project name' }
       },
       required: ['ids'],
       additionalProperties: true
     },
     annotations: READ_ONLY_TOOL_ANNOTATIONS,
     handler: async (args: any) => {
-      return await callWorker('/api/observations/batch', { body: withCheckoutProjects(args ?? {}, await currentCheckout()) });
+      return workerProjectIdRefusal('get_observations', args)
+        ?? await callWorker('/api/observations/batch', { body: withCheckoutProjects(args ?? {}, await currentCheckout()) });
     }
   },
   {

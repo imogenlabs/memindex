@@ -1,0 +1,1 @@
+MCP: `get_observations` now declares its `project`, `orderBy`, and `limit` worker filters in its schema, and local `search`, `timeline`, and `get_observations` reject `projectId`-only calls instead of querying across all projects.
