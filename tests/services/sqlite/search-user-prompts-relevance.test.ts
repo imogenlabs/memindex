@@ -149,4 +149,32 @@ describe('searchUserPrompts in relevance order', () => {
       removeTree(dir, tmpdir());
     }
   });
+
+  it('streams prompt relevance matches via iterate() with bounded top-K selection instead of materializing all rows', () => {
+    seed('proj', Array.from({ length: 20 }, (_, i) => `common ${'common '.repeat(i % 5)}item ${i}`));
+    const origPrepare = store.db.prepare.bind(store.db);
+    let rankingUsedAll = false;
+    let rankingUsedIterate = false;
+    (store.db as unknown as { prepare: typeof store.db.prepare }).prepare = ((sql: string, ...rest: unknown[]) => {
+      const stmt = origPrepare(sql, ...(rest as []));
+      if (sql.includes('WITH scope AS MATERIALIZED')) {
+        const origAll = stmt.all.bind(stmt);
+        const origIter = stmt.iterate.bind(stmt);
+        stmt.all = ((...args: unknown[]) => {
+          rankingUsedAll = true;
+          return origAll(...(args as []));
+        }) as typeof stmt.all;
+        stmt.iterate = ((...args: unknown[]) => {
+          rankingUsedIterate = true;
+          return origIter(...(args as []));
+        }) as typeof stmt.iterate;
+      }
+      return stmt;
+    }) as typeof store.db.prepare;
+
+    const page = texts('common', { limit: 3, offset: 2 });
+    expect(page).toHaveLength(3);
+    expect(rankingUsedIterate).toBe(true);
+    expect(rankingUsedAll).toBe(false);
+  });
 });

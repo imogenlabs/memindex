@@ -1072,8 +1072,13 @@ export class SessionSearch {
     const patterns = terms.map(term => `%${term.replace(/[\\%_]/g, '\\$&')}%`);
     const where = scopeConditions.length > 0 ? `WHERE ${scopeConditions.join(' AND ')}` : '';
     const index = terms.map((_, i) => i);
+    const safeOffset = Math.max(0, Number(offset) || 0);
+    const safeLimit = Math.max(0, Number(limit) || 0);
+    const topK = safeOffset + safeLimit;
+    if (safeLimit === 0) return [];
+
     // SQLite's lower() on both sides: LIKE folds ASCII case only.
-    const runRelevanceQuery = (combinator: 'AND' | 'OR') => this.db.prepare(`
+    const iterateRelevanceQuery = (combinator: 'AND' | 'OR') => this.db.prepare(`
       WITH scope AS MATERIALIZED (
         SELECT up.id, up.created_at_epoch, length(up.prompt_text) AS len,
           ${index.map(i => `(up.prompt_text LIKE ? ESCAPE '\\') AS m${i}`).join(', ')}
@@ -1091,34 +1096,74 @@ export class SessionSearch {
       CROSS JOIN stats
       JOIN user_prompts up ON up.id = scope.id
       WHERE ${index.map(i => `scope.m${i}`).join(` ${combinator} `)}
-    `).all(...patterns, ...scopeParams, ...terms) as Array<Record<string, number>>;
+    `).iterate(...patterns, ...scopeParams, ...terms) as IterableIterator<Record<string, number>>;
 
-    const run = (): UserPromptSearchResult[] => {
-      let rows = runRelevanceQuery('AND');
-      if (rows.length === 0 && terms.length >= SessionSearch.MIN_ANY_TERM_TOKENS) {
-        rows = runRelevanceQuery('OR');
-      }
-      if (rows.length === 0) return [];
+    const k1 = 1.2;
+    const b = 0.75;
+    // SQLite's length() counts code points; a JS string's length counts UTF-16
+    // units, so a supplementary character such as 𠮷 would count as half an occurrence.
+    const termLengths = terms.map(term => Array.from(term).length);
 
-      const k1 = 1.2;
-      const b = 0.75;
-      const n = rows[0].n;
-      const avgLength = rows[0].avg_len || 1;
-      const idf = index.map(i => Math.log(1 + (n - rows[0][`df${i}`] + 0.5) / (rows[0][`df${i}`] + 0.5)));
-      // SQLite's length() counts code points; a JS string's length counts UTF-16
-      // units, so a supplementary character such as 𠮷 would count as half an occurrence.
-      const termLengths = terms.map(term => Array.from(term).length);
-      const safeOffset = Math.max(0, Number(offset) || 0);
-      const safeLimit = Math.max(0, Number(limit) || 0);
-      const ranked = rows.map(row => {
+    type RankedPrompt = { id: number; createdAt: number; score: number };
+    const isBetter = (a: RankedPrompt, c: RankedPrompt): boolean =>
+      a.score !== c.score ? a.score > c.score : a.createdAt !== c.createdAt ? a.createdAt > c.createdAt : a.id > c.id;
+
+    const collectTopK = (combinator: 'AND' | 'OR'): RankedPrompt[] => {
+      // Min-heap of size <= topK where heap[0] is the worst retained entry.
+      const heap: RankedPrompt[] = [];
+      let avgLength = 1;
+      let idf: number[] | null = null;
+      const siftUp = (pos: number) => {
+        while (pos > 0) {
+          const parent = (pos - 1) >> 1;
+          if (!isBetter(heap[parent], heap[pos])) break;
+          [heap[parent], heap[pos]] = [heap[pos], heap[parent]];
+          pos = parent;
+        }
+      };
+      const siftDown = (pos: number) => {
+        const len = heap.length;
+        for (;;) {
+          const left = pos * 2 + 1;
+          const right = left + 1;
+          let worst = pos;
+          if (left < len && isBetter(heap[worst], heap[left])) worst = left;
+          if (right < len && isBetter(heap[worst], heap[right])) worst = right;
+          if (worst === pos) break;
+          [heap[pos], heap[worst]] = [heap[worst], heap[pos]];
+          pos = worst;
+        }
+      };
+
+      for (const row of iterateRelevanceQuery(combinator)) {
+        if (!idf) {
+          const n = row.n;
+          avgLength = row.avg_len || 1;
+          idf = index.map(i => Math.log(1 + (n - row[`df${i}`] + 0.5) / (row[`df${i}`] + 0.5)));
+        }
         const norm = k1 * (1 - b + b * row.len / avgLength);
         const score = index.reduce((sum, i) => {
           const tf = row[`c${i}`] / termLengths[i];
-          return sum + idf[i] * tf * (k1 + 1) / (tf + norm);
+          return sum + idf![i] * tf * (k1 + 1) / (tf + norm);
         }, 0);
-        return { id: row.id, createdAt: row.created_at_epoch, score };
-      }).sort((x, y) => y.score - x.score || y.createdAt - x.createdAt || y.id - x.id)
-        .slice(safeOffset, safeOffset + safeLimit);
+        const item: RankedPrompt = { id: row.id, createdAt: row.created_at_epoch, score };
+        if (heap.length < topK) {
+          heap.push(item);
+          siftUp(heap.length - 1);
+        } else if (isBetter(item, heap[0])) {
+          heap[0] = item;
+          siftDown(0);
+        }
+      }
+      return heap.sort((x, y) => y.score - x.score || y.createdAt - x.createdAt || y.id - x.id);
+    };
+
+    const run = (): UserPromptSearchResult[] => {
+      let top = collectTopK('AND');
+      if (top.length === 0 && terms.length >= SessionSearch.MIN_ANY_TERM_TOKENS) {
+        top = collectTopK('OR');
+      }
+      const ranked = top.slice(safeOffset, safeOffset + safeLimit);
       if (ranked.length === 0) return [];
 
       const byId = new Map((this.db.prepare(`
