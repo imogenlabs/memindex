@@ -62,4 +62,27 @@ describe('MEMINDEX_CLAUDE_AUTO_MEMORY_DISABLED ownership record', () => {
     expect(saved.MEMINDEX_WORKER_PORT).toBe('38701');
     expect(ownsClaudeAutoMemoryOverride(settingsPath)).toBe(false);
   });
+
+  it('scopes ownership to each resolved Claude settings file', () => {
+    const profileA = join(dir, 'claude-a', 'settings.json');
+    const profileB = join(dir, 'claude-b', 'settings.json');
+
+    recordClaudeAutoMemoryOwnership(settingsPath, profileA);
+    expect(ownsClaudeAutoMemoryOverride(settingsPath, profileA)).toBe(true);
+    expect(ownsClaudeAutoMemoryOverride(settingsPath, profileB)).toBe(false);
+
+    forgetClaudeAutoMemoryOwnership(settingsPath, profileB);
+    expect(ownsClaudeAutoMemoryOverride(settingsPath, profileA)).toBe(true);
+
+    recordClaudeAutoMemoryOwnership(settingsPath, profileB);
+    expect(ownsClaudeAutoMemoryOverride(settingsPath, profileA)).toBe(true);
+    expect(ownsClaudeAutoMemoryOverride(settingsPath, profileB)).toBe(true);
+
+    forgetClaudeAutoMemoryOwnership(settingsPath, profileB);
+    expect(ownsClaudeAutoMemoryOverride(settingsPath, profileA)).toBe(true);
+    expect(ownsClaudeAutoMemoryOverride(settingsPath, profileB)).toBe(false);
+
+    forgetClaudeAutoMemoryOwnership(settingsPath, profileA);
+    expect(ownsClaudeAutoMemoryOverride(settingsPath, profileA)).toBe(false);
+  });
 });
