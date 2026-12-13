@@ -45,6 +45,8 @@ export type RateLimitBucketKey = RateLimitWindow | 'default';
 export class RateLimitStore {
   private entries = new Map<RateLimitBucketKey, RateLimitEntry>();
   private rejections = new Map<RateLimitBucketKey, RateLimitInfo>();
+  private writeOrder = new Map<RateLimitBucketKey, number>();
+  private writeCount = 0;
 
   set(info: Omit<RateLimitEntry, 'observedAt'> | undefined | null): boolean {
     if (!info || typeof info !== 'object') return false;
@@ -52,6 +54,7 @@ export class RateLimitStore {
     const key: RateLimitBucketKey = info.rateLimitType ?? 'default';
     const previousRejection = this.rejections.get(key);
     const observedAt = Date.now();
+    const writeSeq = ++this.writeCount;
     const { windows: unified, malformed: malformedWindows } = readUnifiedWindows(unifiedWindows);
 
     for (const [window, snapshot] of unified) {
@@ -78,6 +81,7 @@ export class RateLimitStore {
         ...(info.credentialKey !== undefined ? { credentialKey: info.credentialKey } : {}),
         observedAt,
       });
+      this.writeOrder.set(window, writeSeq);
       const rejectedWindow = this.rejections.get(window);
       if (
         rejectedWindow &&
@@ -97,6 +101,7 @@ export class RateLimitStore {
       observedAt,
     };
     this.entries.set(key, merged);
+    this.writeOrder.set(key, writeSeq);
     const newRejection = isNewRejection(previousRejection, merged);
     if (merged.status === 'rejected') {
       this.rejections.set(key, merged);
@@ -109,6 +114,12 @@ export class RateLimitStore {
       this.rejections.delete(key);
     }
     return newRejection;
+  }
+
+  writtenBefore(earlier: RateLimitBucketKey, later: RateLimitBucketKey): boolean {
+    const earlierSeq = this.writeOrder.get(earlier);
+    const laterSeq = this.writeOrder.get(later);
+    return earlierSeq !== undefined && laterSeq !== undefined && earlierSeq < laterSeq;
   }
 
   get(type: RateLimitWindow | undefined): RateLimitEntry | undefined {
@@ -146,6 +157,7 @@ export class RateLimitStore {
 
   restoreForTesting(key: RateLimitBucketKey, entry: RateLimitEntry | undefined): void {
     this.rejections.delete(key);
+    this.writeOrder.delete(key);
     if (entry) {
       this.entries.set(key, entry);
       if (entry.status === 'rejected') this.rejections.set(key, entry);
@@ -293,12 +305,26 @@ const GUARDED_WINDOWS: readonly RateLimitWindow[] = [
   'overage',
 ];
 
+export interface QuotaGuardOptions {
+  /** Only the current SDK event can confirm that this request may spend extra usage. */
+  currentEvent?: RateLimitInfo;
+}
+
+function permitsExtraUsage(event: RateLimitInfo | undefined): boolean {
+  if (!event || event.overageStatus === 'rejected') return false;
+  const paidWindowStatus = event.rateLimitType === 'overage' ? event.status : undefined;
+  if (paidWindowStatus === 'rejected') return false;
+  const status = event.overageStatus ?? paidWindowStatus;
+  return status === 'allowed' || status === 'allowed_warning' || event.isUsingOverage === true;
+}
+
 export function shouldAbortForQuota(
   authMethod: string,
   store: RateLimitStore,
   now: number = Date.now(),
   profile?: string,
   credentialKey?: string,
+  options: QuotaGuardOptions = {},
 ): QuotaDecision {
   if (isApiKeyAuth(authMethod)) {
     return { abort: false };
@@ -312,12 +338,21 @@ export function shouldAbortForQuota(
     return resetsAtMs !== undefined && resetsAtMs <= now ? undefined : entry;
   };
 
-  for (const window of GUARDED_WINDOWS) {
+  // When Claude can bill extra usage, the included windows may all be full
+  // on a payable request. The paid window still has its own limit and reserve.
+  const allowExtraUsage =
+    settings.MEMINDEX_QUOTA_ALLOW_EXTRA_USAGE === 'true' && permitsExtraUsage(options.currentEvent);
+  const windows: readonly RateLimitWindow[] = allowExtraUsage ? ['overage'] : GUARDED_WINDOWS;
+  const currentBucket: RateLimitBucketKey = options.currentEvent?.rateLimitType ?? 'default';
+  const overageRefusalSuperseded =
+    allowExtraUsage && currentBucket !== 'overage' && store.writtenBefore('overage', currentBucket);
+  for (const window of windows) {
+    if (window === 'overage' && overageRefusalSuperseded) continue;
     const entry = liveEntry(window);
     const rejection = entry && providerRejection(window, entry);
     if (rejection) return rejection;
   }
-  for (const window of GUARDED_WINDOWS) {
+  for (const window of windows) {
     const entry = liveEntry(window);
     const guard = entry && localGuard(window, entry, utilizationThreshold(window, settings), now);
     if (guard) return guard;

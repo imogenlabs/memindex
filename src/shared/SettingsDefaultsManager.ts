@@ -161,6 +161,7 @@ export interface SettingsDefaults {
   MEMINDEX_OPENAI_COMPAT_MODEL: string;
   MEMINDEX_QUOTA_FALLBACK_PROVIDER: string;
   MEMINDEX_QUOTA_FALLBACK_MODEL: string;
+  MEMINDEX_QUOTA_ALLOW_EXTRA_USAGE: string;
   MEMINDEX_QUOTA_THRESHOLD_FIVE_HOUR: string;
   MEMINDEX_QUOTA_THRESHOLD_SEVEN_DAY: string;
   MEMINDEX_QUOTA_THRESHOLD_SEVEN_DAY_OPUS: string;
@@ -349,6 +350,7 @@ export class SettingsDefaultsManager {
     // claude (requires a Claude login or key), codex (ChatGPT login), gemini, openrouter, openai-compatible, or off. Empty means claude.
     MEMINDEX_QUOTA_FALLBACK_PROVIDER: 'claude',
     MEMINDEX_QUOTA_FALLBACK_MODEL: '',
+    MEMINDEX_QUOTA_ALLOW_EXTRA_USAGE: 'false',
     MEMINDEX_QUOTA_THRESHOLD_FIVE_HOUR: '0.95',
     MEMINDEX_QUOTA_THRESHOLD_SEVEN_DAY: '0.93',
     MEMINDEX_QUOTA_THRESHOLD_SEVEN_DAY_OPUS: '0.93',
