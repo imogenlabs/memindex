@@ -223,6 +223,43 @@ export function computeFullContextTokens(
 /** Model name the Claude Code CLI puts on assistant messages it writes itself, such as an API error notice. */
 const SYNTHETIC_ASSISTANT_MODEL = '<synthetic>';
 
+const CHILD_SIGKILL_GRACE_MS = 5_000;
+
+export function stopSpawnedChildWithEscalation(
+  child: Pick<SpawnedSdkProcess, 'killed' | 'exitCode' | 'kill' | 'once' | 'off'> | null,
+  graceMs: number = CHILD_SIGKILL_GRACE_MS,
+): void {
+  if (!child || child.exitCode !== null) return;
+  let exited = false;
+  const onExit = () => {
+    exited = true;
+    clearTimeout(escalationTimer);
+  };
+  child.once('exit', onExit);
+  child.once('close', onExit);
+  const escalationTimer = setTimeout(() => {
+    child.off('exit', onExit);
+    child.off('close', onExit);
+    if (!exited && child.exitCode === null) {
+      try {
+        child.kill('SIGKILL');
+      } catch {
+        // best-effort: child may have already exited
+      }
+    }
+  }, graceMs);
+  escalationTimer.unref?.();
+  if (!child.killed) {
+    try {
+      child.kill('SIGTERM');
+    } catch {
+      onExit();
+      child.off('exit', onExit);
+      child.off('close', onExit);
+    }
+  }
+}
+
 export class ClaudeProvider {
   private dbManager: DatabaseManager;
   private sessionManager: SessionManager;
@@ -779,15 +816,10 @@ export class ClaudeProvider {
     };
     // Signal the child directly before abort(): abort() alone takes ~2s to
     // reach the CLI subprocess, whereas SIGTERM stops it before it can retry
-    // or keep streaming (#6503).
+    // or keep streaming (#6503). Escalate to SIGKILL if it ignores SIGTERM,
+    // since setting child.killed suppresses the SDK transport's own escalation.
     const stopChild = (): void => {
-      if (spawnedChild && !spawnedChild.killed && spawnedChild.exitCode === null) {
-        try {
-          spawnedChild.kill('SIGTERM');
-        } catch {
-          // best-effort: child may have already exited
-        }
-      }
+      stopSpawnedChildWithEscalation(spawnedChild);
       try {
         controller.abort();
       } catch {
