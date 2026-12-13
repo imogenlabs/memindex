@@ -43,7 +43,6 @@ import {
   type ServerRuntimeContext,
 } from '../services/hooks/runtime-selector.js';
 import { normalizePlatformSource } from '../shared/platform-source.js';
-import { parseProjectList } from '../shared/project-list.js';
 import { getAdvertisedMcpToolsForRuntime, withoutDisabledWorkStateTools, WORK_STATE_TOOL_NAMES } from './mcp-tool-visibility.js';
 import { loadFromFileOnce } from '../shared/hook-settings.js';
 import { findArgumentProblem } from './mcp-argument-check.js';

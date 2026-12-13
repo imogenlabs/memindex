@@ -51,7 +51,7 @@ export function stripMemoryTags(content: string): string {
  * Every log line that carries tool input reads this one form, so a new call
  * site cannot keep the tags by running redaction alone.
  */
-const LOG_BUILTINS_ONLY = { enabled: true, customPatterns: [], logMatches: false } as const;
+const LOG_BUILTINS_ONLY = { enabled: true, customPatterns: [] as { name: string; regex: string }[], logMatches: false };
 
 export function logSafeToolSummary(toolName: string, toolInput: unknown): string {
   // Strip private spans without running custom redaction first. Run mandatory
