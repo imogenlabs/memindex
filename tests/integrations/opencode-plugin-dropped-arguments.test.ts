@@ -103,7 +103,7 @@ describe("dropped arguments tracker", () => {
     expect(tracker.consume("call", "ses", true, [], new Set(["list"]))).toEqual(["items"]);
   });
 
-  it("returns the diff for a claude-mem call and purges the entry", () => {
+  it("returns the diff for a MemIndex call and purges the entry", () => {
     const tracker = createDroppedArgumentsTracker();
     tracker.trackCalled("call", "ses", ["list", "items"]);
 
@@ -113,7 +113,7 @@ describe("dropped arguments tracker", () => {
     expect(tracker.has("call")).toBe(false);
   });
 
-  it("returns nothing and still purges for a non claude-mem call", () => {
+  it("returns nothing and still purges for a non-MemIndex call", () => {
     const tracker = createDroppedArgumentsTracker();
     tracker.trackCalled("call", "ses", ["items"]);
 
