@@ -1773,13 +1773,14 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
         let quote: string | null = null;
         let commentDepth = 0;
         let commentStart: { line: number; hasLeadingCode: boolean } | null = null;
-        const parenStack: Array<{ allowsRegexAfter: boolean; isForHeader: boolean }> = [];
+        const parenStack: Array<{ allowsRegexAfter: boolean; isForHeader: boolean; braceDepth: number }> = [];
         let lastWord = "";
+        let lastWasForBindingKeyword = false;
+        let afterDot = false;
         for (let j = 0; j <= limitLine; j++) {
           const line = lines[j];
           let lineHasCode = false;
           let regexAllowed = true;
-          let afterDot = false;
           if (quote && quote !== "`") quote = null;
           for (let k = 0; k < line.length; k++) {
             const ch = line[k];
@@ -1805,6 +1806,7 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
                 regexAllowed = false;
                 afterDot = false;
                 lastWord = "";
+                lastWasForBindingKeyword = false;
               }
               continue;
             }
@@ -1833,6 +1835,7 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
                 regexAllowed = false;
                 afterDot = false;
                 lastWord = "";
+                lastWasForBindingKeyword = false;
                 continue;
               }
             }
@@ -1855,6 +1858,7 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
                 k++;
                 afterDot = false;
                 lastWord = "";
+                lastWasForBindingKeyword = false;
               } else if (IDENT_START_RE.test(ch)) {
                 let end = k + 1;
                 while (end < line.length && IDENT_CONT_RE.test(line[end])) end++;
@@ -1865,12 +1869,13 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
                   !afterDot &&
                   !regexAllowed &&
                   Boolean(topParen?.isForHeader) &&
-                  !FOR_BINDING_KEYWORDS.has(lastWord);
+                  !lastWasForBindingKeyword;
                 regexAllowed = afterDot
                   ? false
                   : isForOfOperator
                     ? true
                     : REGEX_PREFIX_KEYWORDS.has(word);
+                lastWasForBindingKeyword = !afterDot && FOR_BINDING_KEYWORDS.has(word) && !lastWasForBindingKeyword;
                 lastWord = afterDot ? "" : (word === "await" && lastWord === "for") ? "for" : word;
                 afterDot = false;
                 k = end - 1;
@@ -1878,20 +1883,27 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
                 parenStack.push({
                   allowsRegexAfter: CONTROL_PAREN_KEYWORDS.has(lastWord),
                   isForHeader: lastWord === "for",
+                  braceDepth: 0,
                 });
                 lastWord = "";
+                lastWasForBindingKeyword = false;
                 afterDot = false;
                 regexAllowed = true;
               } else if (ch === ")") {
                 regexAllowed = parenStack.pop()?.allowsRegexAfter ?? false;
                 lastWord = "";
+                lastWasForBindingKeyword = false;
                 afterDot = false;
               } else {
-                if (ch === ";" && parenStack.length > 0) {
-                  parenStack[parenStack.length - 1].isForHeader = false;
+                const topParen = parenStack[parenStack.length - 1];
+                if (topParen) {
+                  if (ch === "{") topParen.braceDepth++;
+                  else if (ch === "}" && topParen.braceDepth > 0) topParen.braceDepth--;
+                  else if (ch === ";" && topParen.braceDepth === 0) topParen.isForHeader = false;
                 }
                 afterDot = ch === ".";
                 lastWord = "";
+                lastWasForBindingKeyword = false;
                 regexAllowed = REGEX_PREFIX_CHARS.has(ch);
               }
             }

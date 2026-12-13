@@ -219,7 +219,13 @@ export function removeFromClaudeSettings(): string | undefined {
     writeJsonFileAtomic(claudeSettingsPath(), settings);
   }
   if (ownsAutoMemoryOverride) {
-    forgetClaudeAutoMemoryOwnership();
+    try {
+      forgetClaudeAutoMemoryOwnership();
+    } catch (error: unknown) {
+      const reason = error instanceof Error ? error.message : String(error);
+      logger.warn('SETTINGS', 'Uninstall could not clear MEMINDEX_CLAUDE_AUTO_MEMORY_DISABLED ownership record', { reason });
+      return `Removed CLAUDE_CODE_DISABLE_AUTO_MEMORY from ${claudeSettingsPath()}, but could not clear MEMINDEX_CLAUDE_AUTO_MEMORY_DISABLED from MemIndex settings (${reason}). Remove it manually if needed.`;
+    }
     return undefined;
   }
   // Installs made before the ownership record existed wrote this key with no

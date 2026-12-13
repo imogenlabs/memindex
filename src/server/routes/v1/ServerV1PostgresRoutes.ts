@@ -1747,12 +1747,14 @@ export class ServerV1PostgresRoutes implements RouteHandler {
         return { kind: 'conflict' as const, current };
       }
       const retriedCount = extractRetriedCount(current.payload) + 1;
+      const retryAttemptId = randomUUID();
       const persistedBullmqPayload = (current.payload && typeof current.payload === 'object'
         ? current.payload
         : {}) as Record<string, unknown>;
       const newPayload = {
         ...persistedBullmqPayload,
         retried_count: retriedCount,
+        retry_attempt_id: retryAttemptId,
         last_retried_by_actor: req.authContext?.apiKeyId ?? null,
         last_retried_request_id: req.requestId ?? null,
       };
@@ -1775,13 +1777,11 @@ export class ServerV1PostgresRoutes implements RouteHandler {
               updated_at = now()
           WHERE id = $1 AND project_id = $2 AND team_id = $3
             AND status IN ('failed', 'cancelled')
-          RETURNING *,
-            -- Identifies this write, losslessly (a JS Date drops the microseconds).
-            extract(epoch from updated_at)::text AS updated_at_token
+          RETURNING *
         `,
         [id, current.projectId, teamId, JSON.stringify(newPayload)],
       );
-      return { kind: 'updated' as const, current, updatedRow: updated.rows[0], retriedCount, retryBullmqPayload };
+      return { kind: 'updated' as const, current, updatedRow: updated.rows[0], retriedCount, retryAttemptId, retryBullmqPayload };
     });
     if (transition.kind === 'missing') {
       res.status(404).json({ error: 'NotFound', message: 'Generation job not found' });
@@ -1816,7 +1816,7 @@ export class ServerV1PostgresRoutes implements RouteHandler {
       });
       return null;
     }
-    const { current, updatedRow, retriedCount, retryBullmqPayload } = transition;
+    const { current, updatedRow, retriedCount, retryAttemptId, retryBullmqPayload } = transition;
 
     const eventsRepo = new PostgresObservationGenerationJobEventsRepository(this.options.pool);
     await eventsRepo.append({
@@ -1862,9 +1862,10 @@ export class ServerV1PostgresRoutes implements RouteHandler {
     if (heldBullmqJobId !== null) {
       // A retry answers a `queued` row as already queued, so a row left there
       // could not be retried again. Move it back to `failed`, as the CLI retry
-      // and the stale-lock reclaim do when they cannot republish. Only the row
-      // as this request's own UPDATE left it is moved: every writer sets
-      // updated_at, so a row a worker has taken since no longer matches.
+      // and the stale-lock reclaim do when they cannot republish. Guard on this
+      // retry's attempt identity + queued status so a metadata-only upsert
+      // bumping updated_at does not block rollback, while a worker claim or
+      // newer retry still does.
       const reason = `a worker still holds BullMQ job ${heldBullmqJobId} from the run before`;
       const unpublished = await this.options.pool.query(
         `
@@ -1875,13 +1876,13 @@ export class ServerV1PostgresRoutes implements RouteHandler {
               updated_at = now()
           WHERE id = $1 AND project_id = $2 AND team_id = $3
             AND status = 'queued'
-            AND extract(epoch from updated_at)::text = $5
+            AND payload->>'retry_attempt_id' = $5
           RETURNING attempts
         `,
         [
           id, current.projectId, teamId,
           JSON.stringify({ reason: 'retry_republish_failed', error: reason }),
-          (updatedRow as { updated_at_token: string }).updated_at_token,
+          retryAttemptId,
         ],
       );
       if (unpublished.rows.length > 0) {

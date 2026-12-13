@@ -243,6 +243,7 @@ export interface SettingsDefaults {
   MEMINDEX_CHROMA_EXCLUDE_NEWER: string;
   MEMINDEX_CHROMA_MEMORY_LIMIT_MB: string;
   MEMINDEX_CHROMA_EMBEDDING_FUNCTION: string;
+  MEMINDEX_CHROMA_FACT_MODE: string;
   MEMINDEX_CHROMA_UVX_PATH: string;
   MEMINDEX_SEARCH_RECENCY_DAYS: string;
   MEMINDEX_HOSTING_OFFER: string;
@@ -429,6 +430,12 @@ export class SettingsDefaultsManager {
     MEMINDEX_CHROMA_EXCLUDE_NEWER: 'default',
     MEMINDEX_CHROMA_MEMORY_LIMIT_MB: '2048',
     MEMINDEX_CHROMA_EMBEDDING_FUNCTION: 'default',
+    // How observation facts enter the vector index. 'separate' keeps the
+    // historical one-document-per-fact shape; 'joined' embeds one document for
+    // all of a row's facts; 'off' leaves them out and indexes the narrative and
+    // other fields. Changing it rebuilds the collection from SQLite once, at
+    // the next worker start, so the old documents go away.
+    MEMINDEX_CHROMA_FACT_MODE: 'separate',
     MEMINDEX_CHROMA_UVX_PATH: '',
     MEMINDEX_SEARCH_RECENCY_DAYS: '90',
     MEMINDEX_HOSTING_OFFER: 'true',

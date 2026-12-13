@@ -334,13 +334,21 @@ export class SessionSearch {
 
   static readonly MAX_SUBSTRING_TERMS = 500;
 
-  private static buildSubstringClause(query: string, columns: string[]): { clause: string; params: string[] } {
+  private static substringTerms(query: string): string[] {
     const distinct = new Set<string>();
     for (const match of query.matchAll(SessionSearch.UNSEGMENTED_RUN)) {
       distinct.add(match[0]);
       if (distinct.size >= SessionSearch.MAX_SUBSTRING_TERMS) break;
     }
-    const terms = [...distinct];
+    return [...distinct];
+  }
+
+  private static buildSubstringClause(
+    query: string,
+    columns: string[],
+    combinator: 'AND' | 'OR' = 'AND'
+  ): { clause: string; params: string[]; termCount: number } {
+    const terms = SessionSearch.substringTerms(query);
     if (terms.length === 0) {
       terms.push(query);
     }
@@ -352,7 +360,7 @@ export class SessionSearch {
       }
       return `(${columns.map(column => `${column} LIKE ? ESCAPE '\\'`).join(' OR ')})`;
     });
-    return { clause: `(${groups.join(' AND ')})`, params };
+    return { clause: `(${groups.join(` ${combinator} `)})`, params, termCount: terms.length };
   }
 
   private static readonly MIN_ANY_TERM_TOKENS = 3;
@@ -994,26 +1002,123 @@ export class SessionSearch {
       return this.db.prepare(sql).all(...params) as UserPromptSearchResult[];
     }
 
-    const words = /\s/.test(query.trim())
-      ? [...new Set(query.split(/[^\p{L}\p{N}]+/u).filter(word => word.length >= 3))].slice(0, 50)
-      : [];
-    const patterns = words.length > 1 ? words : [query];
-    const likeOf = (term: string) => `%${term.replace(/[\\%_]/g, '\\$&')}%`;
-    const matchSql = patterns.map(() => "up.prompt_text LIKE ? ESCAPE '\\'").join(' OR ');
-    baseConditions.push(`(${matchSql})`);
-    params.push(...patterns.map(likeOf));
-
-    const whereClause = `WHERE ${baseConditions.join(' AND ')}`;
-    const dateOrder = orderBy === 'date_asc'
-      ? 'up.created_at_epoch ASC, up.id ASC'
-      : 'up.created_at_epoch DESC, up.id DESC';
-    let rankSql = '';
-    if (patterns.length > 1 && orderBy === 'relevance') {
-      rankSql = patterns.map(() => "(up.prompt_text LIKE ? ESCAPE '\\')").join(' + ') + ' DESC, ';
+    // Every term must appear, in any order, as in observation and summary search.
+    // For 3+ terms, fall back to any-term matching when no prompt contains every term.
+    if (orderBy !== 'date_asc' && orderBy !== 'date_desc') {
+      return this.searchUserPromptsByRelevance(query, baseConditions, params, limit, offset);
     }
-    const orderClause = `ORDER BY ${rankSql}${dateOrder}`;
 
-    const sql = `
+    const orderClause = orderBy === 'date_asc'
+      ? 'ORDER BY up.created_at_epoch ASC, up.id ASC'
+      : 'ORDER BY up.created_at_epoch DESC, up.id DESC';
+
+    const runDateQuery = (
+      combinator: 'AND' | 'OR',
+      pageLimit: number,
+      pageOffset: number
+    ): { rows: UserPromptSearchResult[]; termCount: number } => {
+      const match = SessionSearch.buildSubstringClause(query, ['up.prompt_text'], combinator);
+      const conditions = [...baseConditions, match.clause];
+      const queryParams = [...params, ...match.params, pageLimit, pageOffset];
+      const whereClause = `WHERE ${conditions.join(' AND ')}`;
+      const sql = `
+        SELECT
+          up.*,
+          s.project,
+          s.memory_session_id,
+          COALESCE(NULLIF(s.platform_source, ''), '${DEFAULT_PLATFORM_SOURCE}') as platform_source
+        FROM user_prompts up
+        JOIN sdk_sessions s ON up.session_db_id = s.id
+        ${whereClause}
+        ${orderClause}
+        LIMIT ? OFFSET ?
+      `;
+      return {
+        rows: this.db.prepare(sql).all(...queryParams) as UserPromptSearchResult[],
+        termCount: match.termCount,
+      };
+    };
+
+    const allTerm = runDateQuery('AND', limit, offset);
+    if (
+      allTerm.rows.length > 0
+      || allTerm.termCount < SessionSearch.MIN_ANY_TERM_TOKENS
+      || (offset > 0 && runDateQuery('AND', 1, 0).rows.length > 0)
+    ) {
+      return allTerm.rows;
+    }
+    return runDateQuery('OR', limit, offset).rows;
+  }
+
+  /**
+   * Relevance order: Okapi BM25 (k1 = 1.2, b = 0.75) over the prompts that
+   * hold every term, as FTS5's bm25() ranks observations, falling back to
+   * any-term matching for 3+ terms when no prompt holds every term. Prompts
+   * have no full-text index, so one scan of the search scope (project,
+   * platform and date filters) reads each term's document frequency, the
+   * average length, and the term counts of the matching prompts. A term count
+   * is its case-insensitive occurrences, the way LIKE matches it. A tie goes
+   * to the newer prompt.
+   */
+  private searchUserPromptsByRelevance(
+    query: string,
+    scopeConditions: string[],
+    scopeParams: any[],
+    limit: number,
+    offset: number
+  ): UserPromptSearchResult[] {
+    let terms = SessionSearch.substringTerms(query);
+    if (terms.length === 0) terms = [query];
+    const patterns = terms.map(term => `%${term.replace(/[\\%_]/g, '\\$&')}%`);
+    const where = scopeConditions.length > 0 ? `WHERE ${scopeConditions.join(' AND ')}` : '';
+    const index = terms.map((_, i) => i);
+    // SQLite's lower() on both sides: LIKE folds ASCII case only.
+    const runRelevanceQuery = (combinator: 'AND' | 'OR') => this.db.prepare(`
+      WITH scope AS MATERIALIZED (
+        SELECT up.id, up.created_at_epoch, length(up.prompt_text) AS len,
+          ${index.map(i => `(up.prompt_text LIKE ? ESCAPE '\\') AS m${i}`).join(', ')}
+        FROM user_prompts up
+        JOIN sdk_sessions s ON up.session_db_id = s.id
+        ${where}
+      ),
+      stats AS (
+        SELECT COUNT(*) AS n, AVG(len) AS avg_len, ${index.map(i => `SUM(m${i}) AS df${i}`).join(', ')}
+        FROM scope
+      )
+      SELECT scope.id, scope.created_at_epoch, scope.len, stats.*,
+        ${index.map(i => `length(up.prompt_text) - length(replace(lower(up.prompt_text), lower(?), '')) AS c${i}`).join(', ')}
+      FROM scope
+      CROSS JOIN stats
+      JOIN user_prompts up ON up.id = scope.id
+      WHERE ${index.map(i => `scope.m${i}`).join(` ${combinator} `)}
+    `).all(...patterns, ...scopeParams, ...terms) as Array<Record<string, number>>;
+
+    let rows = runRelevanceQuery('AND');
+    if (rows.length === 0 && terms.length >= SessionSearch.MIN_ANY_TERM_TOKENS) {
+      rows = runRelevanceQuery('OR');
+    }
+    if (rows.length === 0) return [];
+
+    const k1 = 1.2;
+    const b = 0.75;
+    const n = rows[0].n;
+    const avgLength = rows[0].avg_len || 1;
+    const idf = index.map(i => Math.log(1 + (n - rows[0][`df${i}`] + 0.5) / (rows[0][`df${i}`] + 0.5)));
+    // SQLite's length() counts code points; a JS string's length counts UTF-16
+    // units, so a supplementary character such as 𠮷 would count as half an occurrence.
+    const termLengths = terms.map(term => Array.from(term).length);
+    const ranked = rows.map(row => {
+      const norm = k1 * (1 - b + b * row.len / avgLength);
+      const score = index.reduce((sum, i) => {
+        const tf = row[`c${i}`] / termLengths[i];
+        return sum + idf[i] * tf * (k1 + 1) / (tf + norm);
+      }, 0);
+      return { id: row.id, createdAt: row.created_at_epoch, score };
+    }).sort((x, y) => y.score - x.score || y.createdAt - x.createdAt || y.id - x.id)
+      .slice(offset, offset + limit);
+    if (ranked.length === 0) return [];
+
+    const byId = new Map((this.db.prepare(`
       SELECT
         up.*,
         s.project,
@@ -1021,14 +1126,9 @@ export class SessionSearch {
         COALESCE(NULLIF(s.platform_source, ''), '${DEFAULT_PLATFORM_SOURCE}') as platform_source
       FROM user_prompts up
       JOIN sdk_sessions s ON up.session_db_id = s.id
-      ${whereClause}
-      ${orderClause}
-      LIMIT ? OFFSET ?
-    `;
-
-    if (rankSql) params.push(...patterns.map(likeOf));
-    params.push(limit, offset);
-    return this.db.prepare(sql).all(...params) as UserPromptSearchResult[];
+      WHERE up.id IN (${ranked.map(() => '?').join(', ')})
+    `).all(...ranked.map(row => row.id)) as UserPromptSearchResult[]).map(row => [row.id, row]));
+    return ranked.flatMap(row => byId.get(row.id) ?? []);
   }
 
   close(): void {

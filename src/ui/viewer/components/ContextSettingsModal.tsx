@@ -653,7 +653,7 @@ export function ContextSettingsModal({
 
               <FormField
                 label="Worker Port"
-                tooltip="Port for the background worker service. File/env only — edit ~/.memindex/settings.json or set MEMINDEX_WORKER_PORT in the environment, then restart the worker."
+                tooltip="Port for the background worker service. File/env only — stop the worker while the old port is configured, edit ~/.memindex/settings.json or MEMINDEX_WORKER_PORT, then start the worker."
               >
                 <input
                   type="text"
@@ -663,7 +663,7 @@ export function ContextSettingsModal({
                   placeholder="Derived per install (set via settings.json or env)"
                 />
                 <span className="toggle-description">
-                  Read-only here. Set <code>MEMINDEX_WORKER_PORT</code> in <code>~/.memindex/settings.json</code> or the environment, then restart the worker.
+                  Read-only here. First stop the worker while the old port is configured, then set <code>MEMINDEX_WORKER_PORT</code> in <code>~/.memindex/settings.json</code> or the environment and start the worker.
                 </span>
               </FormField>
 

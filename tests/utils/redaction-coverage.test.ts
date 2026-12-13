@@ -159,6 +159,30 @@ describe('tool summaries in logs are redacted while redaction is on', () => {
     expect(summary).not.toContain('BEGIN PRIVATE KEY');
   });
 
+  it('logSafeToolSummary applies built-in redaction before custom patterns and preserves word boundaries across removed private spans', () => {
+    const savedEnabled = process.env.MEMINDEX_REDACT_ENABLED;
+    const savedCustom = process.env.MEMINDEX_REDACT_CUSTOM_PATTERNS;
+    process.env.MEMINDEX_REDACT_ENABLED = 'true';
+    process.env.MEMINDEX_REDACT_CUSTOM_PATTERNS = JSON.stringify([{ name: 'prefix', regex: 'sk-' }]);
+    _resetRedactionConfigCache();
+    try {
+      const customCase = logSafeToolSummary('Bash', { command: `echo ${OPENAI_KEY}` });
+      expect(customCase).not.toContain(OPENAI_KEY.slice(3));
+      expect(customCase).toContain(MARKER);
+
+      const boundaryCase = logSafeToolSummary('Bash', { command: `echo x<private>hidden</private>${OPENAI_KEY}` });
+      expect(boundaryCase).not.toContain('hidden');
+      expect(boundaryCase).not.toContain(OPENAI_KEY.slice(3));
+      expect(boundaryCase).toContain(MARKER);
+    } finally {
+      if (savedEnabled === undefined) delete process.env.MEMINDEX_REDACT_ENABLED;
+      else process.env.MEMINDEX_REDACT_ENABLED = savedEnabled;
+      if (savedCustom === undefined) delete process.env.MEMINDEX_REDACT_CUSTOM_PATTERNS;
+      else process.env.MEMINDEX_REDACT_CUSTOM_PATTERNS = savedCustom;
+      _resetRedactionConfigCache();
+    }
+  });
+
   it('the PostToolUse hook logs the tool name without command text', async () => {
     const infoSpy = spyOn(logger, 'info').mockImplementation(() => {});
     try {

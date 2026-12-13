@@ -130,4 +130,22 @@ describe('smart unfold takes only comment `#` lines above a symbol', () => {
     expect(unfoldSymbol(bare, 'bare-for-of.js', 'target'))
       .toBe('// 📍 bare-for-of.js L2-5\n/**\nBare prose\n */\nfunction target() {}');
   }, 120000);
+
+  test('for-of loops with a binding named let still recognize a regex literal iterable', () => {
+    const js = 'for (var let of /`/.source) {}\n/**\nBare prose\n */\nfunction target() {}\n';
+    expect(unfoldSymbol(js, 'var-let-for-of.js', 'target'))
+      .toBe('// 📍 var-let-for-of.js L2-5\n/**\nBare prose\n */\nfunction target() {}');
+  }, 120000);
+
+  test('semicolons inside nested braces in a for-of header do not clear the for-header marker', () => {
+    const js = 'for (const {x = function() { return 0; }} of /`/.source) {}\n/**\nBare prose\n */\nfunction target() {}\n';
+    expect(unfoldSymbol(js, 'nested-brace-for-of.js', 'target'))
+      .toBe('// 📍 nested-brace-for-of.js L2-5\n/**\nBare prose\n */\nfunction target() {}');
+  }, 120000);
+
+  test('member-access dot across a newline does not treat a property named if as a control keyword', () => {
+    const js = 'const ratio = obj.\n  if(enabled) / 2; /*\nBare prose\n */\nfunction target() {}\n';
+    expect(unfoldSymbol(js, 'multiline-dot-if.js', 'target'))
+      .toBe('// 📍 multiline-dot-if.js L3-5\nBare prose\n */\nfunction target() {}');
+  }, 120000);
 });

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, spyOn } from 'bun:test';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
-import { join } from 'path';
+import { dirname, join } from 'path';
 import { removeFromClaudeSettings } from '../src/npx-cli/commands/uninstall.js';
 import { USER_SETTINGS_PATH } from '../src/shared/paths.js';
 import { logger } from '../src/utils/logger.js';
@@ -195,5 +195,26 @@ describe('Uninstall: clear Claude Code auto-memory env var', () => {
       expect(settings.theme).toBe('dark');
       expect(settings.env).toBe('not-an-object');
     });
+
+    it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+      'reports ownership-record cleanup failure without throwing when data dir is read-only',
+      () => {
+        writeFileSync(settingsPath, JSON.stringify({ env: { CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' } }, null, 2));
+        recordClaudeAutoMemoryOwnership();
+
+        const dataDir = dirname(USER_SETTINGS_PATH);
+        const warnSpy = spyOn(logger, 'warn').mockImplementation(() => {});
+        chmodSync(dataDir, 0o555);
+        try {
+          const notice = removeFromClaudeSettings();
+          expect(JSON.parse(readFileSync(settingsPath, 'utf-8')).env).toBeUndefined();
+          expect(notice).toContain('MEMINDEX_CLAUDE_AUTO_MEMORY_DISABLED');
+          expect(warnSpy).toHaveBeenCalledTimes(1);
+        } finally {
+          chmodSync(dataDir, 0o755);
+          warnSpy.mockRestore();
+        }
+      },
+    );
   });
 });

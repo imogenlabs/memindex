@@ -10,13 +10,18 @@ const ENV_KEYS = [
   'MEMINDEX_REDACT_ENABLED',
   'MEMINDEX_REDACT_GENERIC_ENABLED',
   'MEMINDEX_REDACT_DISABLED_BUILTINS',
+  'MEMINDEX_REDACT_CUSTOM_PATTERNS',
 ] as const;
 let original: Array<string | undefined>;
 
-function enableRedaction(enabled: boolean, options: { generic?: boolean } = {}): void {
+function enableRedaction(
+  enabled: boolean,
+  options: { generic?: boolean; customPatterns?: Array<{ name: string; regex: string }> } = {},
+): void {
   process.env.MEMINDEX_REDACT_ENABLED = String(enabled);
   process.env.MEMINDEX_REDACT_GENERIC_ENABLED = options.generic ? 'true' : 'false';
   process.env.MEMINDEX_REDACT_DISABLED_BUILTINS = '';
+  process.env.MEMINDEX_REDACT_CUSTOM_PATTERNS = JSON.stringify(options.customPatterns ?? []);
   _resetRedactionConfigCache();
 }
 
@@ -198,6 +203,30 @@ describe('saveMemory redaction', () => {
       const result = saveMemory(manager as any, 'notes', { text: `token ${SECRET} done`, metadata: { note: `see ${SECRET}` } });
       const body = getNativeContentOperation(store.db, 'observation', String(result.id), 'test-device')!.operation.body;
       expect(body).not.toContain(SECRET);
+    } finally { store.close(); }
+  });
+
+  it('preserves recognized import sources jira and github-review during redaction while redacting other sources', () => {
+    enableRedaction(true, { customPatterns: [{ name: 'tracker', regex: 'jira' }] });
+    const { manager, store } = fakeManager();
+    try {
+      const legacy = saveMemory(manager as any, 'notes', {
+        text: 'original ticket',
+        metadata: { sourceFingerprint: 'jira:PROJ-1' },
+      });
+      const updated = saveMemory(manager as any, 'notes', {
+        text: 'updated ticket',
+        upsert: true,
+        metadata: { source: 'jira', platformSource: 'jira', sourceFingerprint: 'jira:PROJ-1' },
+      });
+      expect(updated.id).toBe(legacy.id);
+
+      const other = saveMemory(manager as any, 'notes', {
+        text: 'other note',
+        metadata: { source: 'jira-custom' },
+      });
+      const otherRow = store.db.query('SELECT metadata FROM observations WHERE id = ?').get(other.id) as { metadata: string };
+      expect(otherRow.metadata).not.toContain('jira-custom');
     } finally { store.close(); }
   });
 });

@@ -2,7 +2,16 @@
 import { ChromaMcpManager } from './ChromaMcpManager.js';
 import { withinSearchBudget } from './chroma-search-budget.js';
 import { isQueuedChromaRowDelete, runOnChromaRowCleanupLane } from './chroma-row-cleanup.js';
-import { CHROMA_RESTORE_MARKER, ChromaSyncState, ProjectWatermarks, type PendingRowDelete } from './ChromaSyncState.js';
+import {
+  CHROMA_FACT_MODES,
+  CHROMA_RESTORE_MARKER,
+  ChromaSyncState,
+  DEFAULT_CHROMA_FACT_MODE,
+  parseChromaFactMode,
+  ProjectWatermarks,
+  type ChromaFactMode,
+  type PendingRowDelete,
+} from './ChromaSyncState.js';
 import { existsSync, unlinkSync } from 'fs';
 import { join } from 'path';
 import { parseStringListField } from './string-list-field.js';
@@ -161,6 +170,28 @@ const CHROMA_MCP_EMBEDDING_FUNCTIONS: ReadonlySet<string> = new Set([
   'default', 'openai', 'cohere', 'jina', 'voyageai', 'roboflow',
 ]);
 
+// Observation facts are indexed one document per fact by default. 'joined'
+// combines them into one document and 'off' leaves them out, so a large history
+// can keep semantic search with a much smaller index. A change rebuilds
+// the collection once (see ChromaSync.applyFactModeChange).
+const CHROMA_FACT_MODE_SETTING = 'MEMINDEX_CHROMA_FACT_MODE';
+
+/** The configured fact mode; an unknown value warns and uses the default. */
+function readConfiguredFactMode(): ChromaFactMode {
+  const raw = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH)[CHROMA_FACT_MODE_SETTING];
+  const mode = parseChromaFactMode(raw);
+  if (mode !== null) return mode;
+  if (typeof raw === 'string' && raw.trim() !== '') {
+    logger.warn('CHROMA_SYNC', 'Invalid observation fact mode; using the default', {
+      setting: CHROMA_FACT_MODE_SETTING,
+      value: raw,
+      allowed: CHROMA_FACT_MODES,
+      default: DEFAULT_CHROMA_FACT_MODE
+    });
+  }
+  return DEFAULT_CHROMA_FACT_MODE;
+}
+
 const CORRUPT_SEGMENT_ERROR_SIGNATURE = 'Failed to apply logs to the hnsw segment writer';
 const CORRUPT_SEGMENT_CONFIRMING_BATCHES = 2;
 
@@ -258,6 +289,8 @@ export class ChromaSync {
   private selectiveFilters = new Map<string, number>();
   private static readonly SELECTIVE_FILTER_MEMO_CAP = 256;
   private collectionCreation: Promise<void> | null = null;
+  /** Resolved once per instance; a settings change takes effect after restart. */
+  private factMode: ChromaFactMode | null = null;
   private readonly BATCH_SIZE = 100;
   private static readonly BACKFILL_ROW_CHUNK = 100;
   private readonly MAX_CONSECUTIVE_BATCH_FAILURES = 3;
@@ -586,19 +619,10 @@ export class ChromaSync {
 
     ChromaSyncState.markAllForRebuild();
     try {
-      try {
-        await chromaMcp.callTool('chroma_delete_collection', {
-          collection_name: this.collectionName
-        });
-      } catch (error) {
-        // A lost reply or a deadline leaves the delete's outcome unknown, and
-        // the manager never replays a delete. One listing decides: gone means
-        // the delete landed. Still listed, or no usable listing, counts as a
-        // failed attempt against MAX_FAILED_DROP_ATTEMPTS below, and the
-        // restarted sweep retries the drop on the next corrupt batch.
-        if (!(error instanceof ChromaDeleteOutcomeUnknownError)) throw error;
-        if (await this.isCollectionListed(chromaMcp)) throw error;
-      }
+      // A delete that fails, or whose outcome stays unknown, counts as a failed
+      // attempt against MAX_FAILED_DROP_ATTEMPTS below, and the restarted
+      // sweep retries the drop on the next corrupt batch.
+      await this.deleteCollection(chromaMcp);
 
       ChromaSync.droppedCollections.add(this.collectionName);
       ChromaSync.corruptSegmentBatches.delete(this.collectionName);
@@ -622,8 +646,26 @@ export class ChromaSync {
   }
 
   /**
-   * One complete, unpaginated listing after a delete whose outcome is unknown.
-   * Throws when no usable listing comes back, so the drop counts as failed.
+   * Delete this collection. Resolves only when the delete landed: a lost reply
+   * or a deadline leaves its outcome unknown, and the manager never replays a
+   * delete, so one listing decides. Gone means the delete landed; still
+   * listed, or no usable listing, rethrows.
+   */
+  private async deleteCollection(chromaMcp: ChromaMcpManager): Promise<void> {
+    try {
+      await chromaMcp.callTool('chroma_delete_collection', {
+        collection_name: this.collectionName
+      });
+    } catch (error) {
+      if (!(error instanceof ChromaDeleteOutcomeUnknownError)) throw error;
+      if (await this.isCollectionListed(chromaMcp)) throw error;
+    }
+  }
+
+  /**
+   * One complete, unpaginated listing: after a delete whose outcome is
+   * unknown, or before a fact-mode rebuild. Throws when no usable listing
+   * comes back, so neither caller acts on a guess.
    */
   private async isCollectionListed(chromaMcp: ChromaMcpManager): Promise<boolean> {
     let names: unknown;
@@ -631,13 +673,13 @@ export class ChromaSync {
       names = await chromaMcp.callTool('chroma_list_collections', {});
     } catch (error) {
       throw new ChromaUnavailableError(
-        'Could not verify collection deletion after an ambiguous response',
+        'Could not list Chroma collections',
         error instanceof Error ? error : undefined
       );
     }
     if (!Array.isArray(names) || !names.every((name: unknown) => typeof name === 'string')) {
       throw new ChromaUnavailableError(
-        'Could not verify collection deletion after an ambiguous response: unexpected chroma_list_collections reply'
+        'Could not list Chroma collections: unexpected chroma_list_collections reply'
       );
     }
     return names.includes(this.collectionName);
@@ -660,10 +702,16 @@ export class ChromaSync {
     });
   }
 
+  private resolveFactMode(): ChromaFactMode {
+    this.factMode ??= readConfiguredFactMode();
+    return this.factMode;
+  }
+
   private formatObservationDocs(obs: StoredObservation): ChromaDocument[] {
     const documents: ChromaDocument[] = [];
 
     const facts = parseStringListField(obs.facts, 'facts', obs.id);
+    const factMode = this.resolveFactMode();
     const concepts = parseStringListField(obs.concepts, 'concepts', obs.id);
     const filesHelper = loadFilesHelper();
     const files_read = filesHelper.parseFileList(obs.files_read);
@@ -712,13 +760,21 @@ export class ChromaSync {
       });
     }
 
-    facts.forEach((fact: string, index: number) => {
+    if (facts.length > 0 && factMode === 'joined') {
       documents.push({
-        id: `obs_${obs.id}_fact_${index}`,
-        document: fact,
-        metadata: { ...baseMetadata, field_type: 'fact', fact_index: index }
+        id: `obs_${obs.id}_facts`,
+        document: facts.join('\n'),
+        metadata: { ...baseMetadata, field_type: 'fact', fact_count: facts.length }
       });
-    });
+    } else if (factMode === 'separate') {
+      facts.forEach((fact: string, index: number) => {
+        documents.push({
+          id: `obs_${obs.id}_fact_${index}`,
+          document: fact,
+          metadata: { ...baseMetadata, field_type: 'fact', fact_index: index }
+        });
+      });
+    }
 
     if (documents.length === 0) {
       const titleText = observationTitleText(obs);
@@ -2201,6 +2257,7 @@ export class ChromaSync {
     try {
       const recoveryDrain = ChromaSync.pendingDeleteDrain;
       if (recoveryDrain) await recoveryDrain;
+      await ChromaSync.applyFactModeChange();
       for (;;) {
         const generation = ChromaSync.collectionGeneration;
         const completed = await ChromaSync.sweepAllProjects(store, generation);
@@ -2215,6 +2272,56 @@ export class ChromaSync {
       }
     } finally {
       ChromaSync.backfillInProgress = false;
+    }
+  }
+
+  /**
+   * Make a changed MEMINDEX_CHROMA_FACT_MODE apply to the rows already
+   * indexed. The mode only shapes documents as they are written, and
+   * rows already indexed are not written again, so the old documents would
+   * stay. Deleting them in place would not shrink the index either: Chroma's
+   * HNSW file keeps deleted slots until the collection is rebuilt. So a change
+   * takes the corrupt-collection path: every project is flagged for a
+   * rebuild from zero, the collection is deleted, and the sweep that follows
+   * re-indexes every row from SQLite in the new shape, paced like any
+   * backfill.
+   *
+   * No recorded mode counts as the default, so an install that never changed
+   * the mode never rebuilds. The new mode is recorded only after the delete
+   * landed (or there was no collection to delete); if anything fails, the
+   * next worker start tries again.
+   */
+  private static async applyFactModeChange(): Promise<void> {
+    if (shutdownBegan()) return;
+    const configured = readConfiguredFactMode();
+    const applied = ChromaSyncState.getAppliedFactMode() ?? DEFAULT_CHROMA_FACT_MODE;
+    if (configured === applied) return;
+
+    const sync = new ChromaSync('memindex');
+    const chromaMcp = ChromaMcpManager.getInstance();
+    logger.info('CHROMA_SYNC', 'Observation fact mode changed; rebuilding the collection from SQLite', {
+      collection: sync.collectionName,
+      from: applied,
+      to: configured
+    });
+    try {
+      if (await sync.isCollectionListed(chromaMcp)) {
+        ChromaSyncState.markAllForRebuild();
+        try {
+          await sync.deleteCollection(chromaMcp);
+        } finally {
+          // As with a corrupt drop, the delete may have landed even when the
+          // call rejected, so no instance may keep writing into it.
+          ChromaSync.collectionGeneration += 1;
+        }
+      }
+      ChromaSyncState.recordAppliedFactMode(configured);
+    } catch (error) {
+      logger.error('CHROMA_SYNC', 'Could not rebuild the collection for the changed observation fact mode; the next worker start tries again', {
+        collection: sync.collectionName,
+        from: applied,
+        to: configured
+      }, error instanceof Error ? error : new Error(String(error)));
     }
   }
 

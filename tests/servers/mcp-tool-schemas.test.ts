@@ -33,11 +33,14 @@ describe('MCP tool inputSchema declarations', () => {
     expect(timelineSection).not.toContain("properties: {}");
   });
 
-  it('get_observations still declares ids (regression check)', async () => {
+  it('get_observations still declares ids and worker filters (regression check)', async () => {
     const src = await Bun.file(mcpServerPath).text();
 
-    const getObsSection = src.slice(src.indexOf("name: 'get_observations'"));
+    const getObsSection = src.slice(src.indexOf("name: 'get_observations'"), src.indexOf("name: 'get_tool_uses'"));
     expect(getObsSection).toContain("ids:");
+    expect(getObsSection).toContain("orderBy:");
+    expect(getObsSection).toContain("limit:");
+    expect(getObsSection).toContain("project:");
     expect(getObsSection).toContain("required:");
   });
 
