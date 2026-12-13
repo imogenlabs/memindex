@@ -215,6 +215,34 @@ describe('reclaimGhostListeningPort decision branches', () => {
     expect(killed.map(entry => entry.pid)).not.toContain(4001);
   });
 
+  it('does not walk into a child older than the process now holding its parent PID', async () => {
+    const { deps: testDeps, killed } = ghostDeps({
+      owners: [DEAD_OWNER],
+      table: [
+        { pid: DEAD_OWNER, ppid: 1, name: 'unrelated.exe', token: '20261212221400.000000' },
+        { pid: 6001, ppid: DEAD_OWNER, name: 'chroma-mcp.exe', token: '20261212221248.000000' },
+      ],
+    });
+    const result = await reclaimGhostListeningPort(38777, testDeps);
+    expect(result).toEqual({ reclaimed: false, reason: 'no-chroma-descendants', killedPids: [] });
+    expect(killed).toEqual([]);
+  });
+
+  for (const [label, childToken] of [['newer than', '20261212221401.000000'], ['equal to', '20261212221400.000000']] as const) {
+    it(`still walks into a child whose start time is ${label} the process holding its parent PID`, async () => {
+      const { deps: testDeps, killed } = ghostDeps({
+        owners: [DEAD_OWNER],
+        table: [
+          { pid: DEAD_OWNER, ppid: 1, name: 'unrelated.exe', token: '20261212221400.000000' },
+          { pid: 6001, ppid: DEAD_OWNER, name: 'chroma-mcp.exe', token: childToken },
+        ],
+      });
+      const result = await reclaimGhostListeningPort(38777, testDeps);
+      expect(result.reclaimed).toBe(true);
+      expect(killed.map(entry => entry.pid)).toEqual([6001]);
+    });
+  }
+
   it('reports no-chroma-descendants when the dead owner\'s survivors are unrelated', async () => {
     const { deps: testDeps, killed } = ghostDeps({
       owners: [DEAD_OWNER],

@@ -25,6 +25,8 @@ function isChromaSidecarCandidate(row: WindowsProcessRow): boolean {
   return isChromaSidecarName(row.name) || (row.cmdline !== null && CHROMA_MCP_CMDLINE_PATTERN.test(row.cmdline));
 }
 
+const CIM_START_TOKEN = /^\d{14}\.\d{6}$/;
+
 export interface WindowsProcessRow {
   pid: number;
   ppid: number;
@@ -572,9 +574,19 @@ export async function reclaimGhostListeningPort(
   const killTargets = new Map<number, WindowsProcessRow>();
 
   const seen = new Set<number>();
+  const tokenByPid = new Map<number, string | null>();
+  for (const row of table) tokenByPid.set(row.pid, row.startToken);
   const walk = (parentPid: number): void => {
+    const parentToken = tokenByPid.get(parentPid) ?? null;
     for (const child of childrenByParent.get(parentPid) ?? []) {
       if (seen.has(child.pid)) continue;
+      // Windows keeps stale parent PIDs and reuses PIDs: a child older than the
+      // process now holding its parent PID is not that process's descendant.
+      if (
+        parentToken !== null && child.startToken !== null &&
+        CIM_START_TOKEN.test(parentToken) && CIM_START_TOKEN.test(child.startToken) &&
+        child.startToken < parentToken
+      ) continue;
       seen.add(child.pid);
       walk(child.pid);
       if (isChromaSidecarName(child.name)) killTargets.set(child.pid, child);
