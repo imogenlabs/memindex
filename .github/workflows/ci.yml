@@ -111,7 +111,7 @@ jobs:
 
       - name: Test (eve hosted memory provider)
         run: |
-          npm ci --prefix integrations/eve/provider
+          npm_config_nodedir="$(dirname "$(dirname "$(command -v node)")")" npm ci --prefix integrations/eve/provider
           npm run typecheck --prefix integrations/eve/provider
           npm run check:types --prefix integrations/eve/provider
           bun test integrations/eve/provider
