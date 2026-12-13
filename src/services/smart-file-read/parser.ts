@@ -1874,7 +1874,7 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
                   word === "of" &&
                   !afterDot &&
                   !regexAllowed &&
-                  Boolean(topParen?.isForHeader) &&
+                  Boolean(topParen?.isForHeader && topParen.braceDepth === 0) &&
                   !lastWasForBindingKeyword;
                 regexAllowed = afterDot
                   ? false
