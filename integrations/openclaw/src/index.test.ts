@@ -1317,6 +1317,18 @@ describe("observation message escaping", () => {
     assert.ok(message.includes("stray \\] bracket"), message);
   });
 
+  it("escapes Discord's line-start heading and subtext markers while keeping formatter markup", () => {
+    const headingObs = {
+      ...observation,
+      title: "Plain title",
+      subtitle: "# Heading\n-# Subtext",
+    };
+    const message = formatObservationMessage(headingObs, sourceLabel, escapeDynamicTextForChannel("discord"));
+    assert.ok(message.includes("**Plain title**"), message);
+    assert.ok(message.includes("\\# Heading"), message);
+    assert.ok(message.includes("\\-# Subtext"), message);
+  });
+
   it("leaves channels that show backslashes as text unchanged", () => {
     const unescaped = formatObservationMessage(observation, sourceLabel);
     for (const channel of ["slack", "whatsapp", "signal", "imessage", "line"]) {

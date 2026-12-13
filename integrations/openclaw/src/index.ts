@@ -491,7 +491,10 @@ const leaveTextUnchanged: EscapeDynamicText = (value) => value;
 
 const ESCAPE_DYNAMIC_TEXT_BY_CHANNEL: Record<string, EscapeDynamicText> = {
   telegram: (value) => value.replace(/([_*`\[])/g, "\\$1"),
-  discord: (value) => value.replace(/([\\_*`~|>\[\]])/g, "\\$1"),
+  discord: (value) =>
+    value
+      .replace(/([\\_*`~|>\[\]])/g, "\\$1")
+      .replace(/^(-?)(#{1,3} )/gm, "\\$1$2"),
 };
 
 export function escapeDynamicTextForChannel(channel: string): EscapeDynamicText {
