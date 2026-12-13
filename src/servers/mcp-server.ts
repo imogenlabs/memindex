@@ -25,7 +25,7 @@ import { resolveWithinWorkspace } from '../services/smart-file-read/workspace-pa
 import { readSourceFile } from '../services/smart-file-read/read-source.js';
 import { existsSync } from 'node:fs';
 import { marketplaceDirectoryCandidates } from '../shared/known-marketplace-location.js';
-import { dirname, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import {
@@ -971,7 +971,7 @@ Optional mem_search guided mode provides the same disclosure order with continua
         },
         file_pattern: {
           type: 'string',
-          description: 'Substring filter for file paths (e.g. ".ts", "src/services")'
+          description: 'Substring filter for file paths (e.g. ".ts", "src/services"). It is matched against paths below `path`, relative to the searched directory, so with path "./src" use "services", not the reported "src/services".'
         }
       },
       required: ['query']
@@ -984,7 +984,16 @@ Optional mem_search guided mode provides the same disclosure order with continua
         maxResults: args.max_results || 20,
         filePattern: args.file_pattern
       });
-      const formatted = formatSearchResults(result, args.query);
+      // smart_outline and smart_unfold resolve file_path from the workspace, so
+      // name each file from there too, not from the directory searched.
+      const searchedDir = relative(await resolveWithinWorkspace('.', workspaceDir()), rootDir);
+      const fromWorkspace = (filePath: string) => join(searchedDir, filePath);
+      const formatted = formatSearchResults(searchedDir ? {
+        ...result,
+        matchingSymbols: result.matchingSymbols.map(match => ({ ...match, filePath: fromWorkspace(match.filePath) })),
+        foldedFiles: result.foldedFiles.map(file => ({ ...file, filePath: fromWorkspace(file.filePath) })),
+        matchingFiles: result.matchingFiles.map(file => ({ ...file, filePath: fromWorkspace(file.filePath) })),
+      } : result, args.query);
       return {
         content: [{ type: 'text' as const, text: formatted }]
       };
