@@ -1093,44 +1093,57 @@ export class SessionSearch {
       WHERE ${index.map(i => `scope.m${i}`).join(` ${combinator} `)}
     `).all(...patterns, ...scopeParams, ...terms) as Array<Record<string, number>>;
 
-    let rows = runRelevanceQuery('AND');
-    if (rows.length === 0 && terms.length >= SessionSearch.MIN_ANY_TERM_TOKENS) {
-      rows = runRelevanceQuery('OR');
+    const run = (): UserPromptSearchResult[] => {
+      let rows = runRelevanceQuery('AND');
+      if (rows.length === 0 && terms.length >= SessionSearch.MIN_ANY_TERM_TOKENS) {
+        rows = runRelevanceQuery('OR');
+      }
+      if (rows.length === 0) return [];
+
+      const k1 = 1.2;
+      const b = 0.75;
+      const n = rows[0].n;
+      const avgLength = rows[0].avg_len || 1;
+      const idf = index.map(i => Math.log(1 + (n - rows[0][`df${i}`] + 0.5) / (rows[0][`df${i}`] + 0.5)));
+      // SQLite's length() counts code points; a JS string's length counts UTF-16
+      // units, so a supplementary character such as 𠮷 would count as half an occurrence.
+      const termLengths = terms.map(term => Array.from(term).length);
+      const safeOffset = Math.max(0, Number(offset) || 0);
+      const safeLimit = Math.max(0, Number(limit) || 0);
+      const ranked = rows.map(row => {
+        const norm = k1 * (1 - b + b * row.len / avgLength);
+        const score = index.reduce((sum, i) => {
+          const tf = row[`c${i}`] / termLengths[i];
+          return sum + idf[i] * tf * (k1 + 1) / (tf + norm);
+        }, 0);
+        return { id: row.id, createdAt: row.created_at_epoch, score };
+      }).sort((x, y) => y.score - x.score || y.createdAt - x.createdAt || y.id - x.id)
+        .slice(safeOffset, safeOffset + safeLimit);
+      if (ranked.length === 0) return [];
+
+      const byId = new Map((this.db.prepare(`
+        SELECT
+          up.*,
+          s.project,
+          s.memory_session_id,
+          COALESCE(NULLIF(s.platform_source, ''), '${DEFAULT_PLATFORM_SOURCE}') as platform_source
+        FROM user_prompts up
+        JOIN sdk_sessions s ON up.session_db_id = s.id
+        WHERE up.id IN (${ranked.map(() => '?').join(', ')})
+      `).all(...ranked.map(row => row.id)) as UserPromptSearchResult[]).map(row => [row.id, row]));
+      return ranked.flatMap(row => byId.get(row.id) ?? []);
+    };
+
+    if (this.db.inTransaction) return run();
+    this.db.exec('BEGIN');
+    try {
+      const result = run();
+      this.db.exec('COMMIT');
+      return result;
+    } catch (error) {
+      if (this.db.inTransaction) this.db.exec('ROLLBACK');
+      throw error;
     }
-    if (rows.length === 0) return [];
-
-    const k1 = 1.2;
-    const b = 0.75;
-    const n = rows[0].n;
-    const avgLength = rows[0].avg_len || 1;
-    const idf = index.map(i => Math.log(1 + (n - rows[0][`df${i}`] + 0.5) / (rows[0][`df${i}`] + 0.5)));
-    // SQLite's length() counts code points; a JS string's length counts UTF-16
-    // units, so a supplementary character such as 𠮷 would count as half an occurrence.
-    const termLengths = terms.map(term => Array.from(term).length);
-    const safeOffset = Math.max(0, Number(offset) || 0);
-    const safeLimit = Math.max(0, Number(limit) || 0);
-    const ranked = rows.map(row => {
-      const norm = k1 * (1 - b + b * row.len / avgLength);
-      const score = index.reduce((sum, i) => {
-        const tf = row[`c${i}`] / termLengths[i];
-        return sum + idf[i] * tf * (k1 + 1) / (tf + norm);
-      }, 0);
-      return { id: row.id, createdAt: row.created_at_epoch, score };
-    }).sort((x, y) => y.score - x.score || y.createdAt - x.createdAt || y.id - x.id)
-      .slice(safeOffset, safeOffset + safeLimit);
-    if (ranked.length === 0) return [];
-
-    const byId = new Map((this.db.prepare(`
-      SELECT
-        up.*,
-        s.project,
-        s.memory_session_id,
-        COALESCE(NULLIF(s.platform_source, ''), '${DEFAULT_PLATFORM_SOURCE}') as platform_source
-      FROM user_prompts up
-      JOIN sdk_sessions s ON up.session_db_id = s.id
-      WHERE up.id IN (${ranked.map(() => '?').join(', ')})
-    `).all(...ranked.map(row => row.id)) as UserPromptSearchResult[]).map(row => [row.id, row]));
-    return ranked.flatMap(row => byId.get(row.id) ?? []);
   }
 
   close(): void {

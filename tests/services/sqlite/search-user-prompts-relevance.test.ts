@@ -1,6 +1,11 @@
 import { describe, expect, it, beforeEach, afterEach } from 'bun:test';
+import { Database } from 'bun:sqlite';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { SessionStore } from '../../../src/services/sqlite/SessionStore.js';
 import { SessionSearch } from '../../../src/services/sqlite/SessionSearch.js';
+import { removeTree } from '../../../src/shared/safe-remove.js';
 
 // Prompt search in relevance order returned the newest match first, the same
 // as date order. With Chroma on, RRF then fused that date rank as if it were a
@@ -110,5 +115,38 @@ describe('searchUserPrompts in relevance order', () => {
     }).map(row => row.prompt_text);
 
     expect(page).toEqual(all.slice(2, 4));
+  });
+
+  it('keeps ranking and hydration within one read snapshot when a concurrent writer updates a prompt', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'prompt-relevance-snapshot-'));
+    const dbPath = join(dir, 'test.db');
+    let writerStore: SessionStore | undefined;
+    let readerDb: Database | undefined;
+    try {
+      writerStore = new SessionStore(dbPath);
+      const sessionDbId = writerStore.createSDKSession('content-snap', 'proj', 'ship the release');
+      writerStore.saveUserPrompt('content-snap', 1, 'ship the release', sessionDbId, undefined, undefined, base);
+
+      readerDb = new Database(dbPath, { readonly: true });
+      const origPrepare = readerDb.prepare.bind(readerDb);
+      let mutated = false;
+      (readerDb as unknown as { prepare: typeof readerDb.prepare }).prepare = ((sql: string, ...rest: unknown[]) => {
+        const stmt = origPrepare(sql, ...(rest as []));
+        if (sql.includes('WHERE up.id IN') && !mutated) {
+          mutated = true;
+          writerStore!.db.exec("UPDATE user_prompts SET prompt_text = 'completely unrelated'");
+        }
+        return stmt;
+      }) as typeof readerDb.prepare;
+
+      const readerSearch = new SessionSearch(readerDb);
+      const rows = readerSearch.searchUserPrompts('release', { project: 'proj' });
+      expect(rows).toHaveLength(1);
+      expect(rows[0].prompt_text).toBe('ship the release');
+    } finally {
+      readerDb?.close();
+      writerStore?.close();
+      removeTree(dir, tmpdir());
+    }
   });
 });
