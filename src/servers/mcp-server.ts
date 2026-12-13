@@ -58,6 +58,7 @@ import { progressiveSearchToolError } from '../shared/progressive-search.js';
 import { formatMcpPayload, formatWorkerMcpResponse, formatWorkStateMcpResponse, mcpTextResult, workerFailureText, serverFailureText, type McpTextPurpose } from './mcp-text-format.js';
 import { createStdioCwdResolver, getMcpProjectCwd, withMcpProjectCwd } from './mcp-project-cwd.js';
 import { grokStartupInstructions } from './grok-startup-context.js';
+import { RECORDED_NOTE } from './mcp-instructions.js';
 import { currentBranch } from '../shared/git-branch.js';
 import { branchMemoryEnabled, sendBranchToHosting } from '../shared/event-branch.js';
 
@@ -590,7 +591,7 @@ const tools: McpToolDefinition[] = [
   },
   {
     name: 'save_memory',
-    description: 'Save an explicit durable note, decision, correction or handoff into worker-mode memindex. Search for duplicate or conflicting notes first. Include project when the note belongs to a specific project. Server runtime uses observation_add to write to the selected server.',
+    description: RECORDED_NOTE + ' Use this tool only to save an explicit durable note, decision, correction or handoff into worker-mode memindex. Search for duplicate or conflicting notes first. Include project when the note belongs to a specific project. Server runtime uses observation_add to write to the selected server.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -667,7 +668,7 @@ Optional mem_search guided mode provides the same disclosure order with continua
   },
   {
     name: 'search',
-    description: 'Step 1 (worker memory): search for a compact index of IDs and titles. Choose promising observation IDs, then use timeline for context before fetching details. Refine the query or filters if results are unrelated. Server runtime uses observation_search, then observation_context. Params: query, limit, project, platformSource, type, obs_type, dateStart, dateEnd, offset, orderBy',
+    description: RECORDED_NOTE + ' Step 1 (worker memory): search for a compact index of IDs and titles. Choose promising observation IDs, then use timeline for context before fetching details. Refine the query or filters if results are unrelated. Server runtime uses observation_search, then observation_context. Params: query, limit, project, platformSource, type, obs_type, dateStart, dateEnd, offset, orderBy',
     inputSchema: {
       type: 'object',
       properties: {
