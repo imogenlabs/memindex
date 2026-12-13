@@ -6,9 +6,10 @@
  * drive the live sync entrypoint and inspect the documents it writes.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { removeTree } from '../../../src/shared/safe-remove.js';
 import { ChromaSync } from '../../../src/services/sync/ChromaSync.js';
 import { ChromaMcpManager } from '../../../src/services/sync/ChromaMcpManager.js';
 import { ChromaSyncState } from '../../../src/services/sync/ChromaSyncState.js';
@@ -45,7 +46,7 @@ afterEach(() => {
   else process.env.MEMINDEX_DATA_DIR = priorDataDir;
   if (priorFactMode === undefined) delete process.env.MEMINDEX_CHROMA_FACT_MODE;
   else process.env.MEMINDEX_CHROMA_FACT_MODE = priorFactMode;
-  rmSync(dataDir, { recursive: true, force: true });
+  removeTree(dataDir, tmpdir());
 });
 
 async function syncObservation(): Promise<Array<{ id: string; document: string; metadata: Record<string, unknown> }>> {
