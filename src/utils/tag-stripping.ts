@@ -51,12 +51,41 @@ export function stripMemoryTags(content: string): string {
  * Every log line that carries tool input reads this one form, so a new call
  * site cannot keep the tags by running redaction alone.
  */
+const LOG_BUILTINS_ONLY = { enabled: true, customPatterns: [], logMatches: false } as const;
+
 export function logSafeToolSummary(toolName: string, toolInput: unknown): string {
-  // Strip private spans without running custom redaction first, replacing each
-  // removed span with a non-word sentinel so adjacent secrets keep their word
-  // boundaries during mandatory built-in redaction in redactForLog.
-  const withoutTags = stripBalancedMemoryTags(logger.formatTool(toolName, toolInput), { replacement: '\0' }).text;
-  const redacted = redactForLog(withoutTags).replaceAll('\0', '');
+  // Strip private spans without running custom redaction first. Run mandatory
+  // built-in redaction on the joined text (covering secrets split across a
+  // removed span) and on tokens bordering each removed span (preserving word
+  // boundaries), then apply redactForLog so custom patterns run last.
+  const formatted = logger.formatTool(toolName, toolInput);
+  const joined = stripBalancedMemoryTags(formatted).text;
+  const withSentinel = stripBalancedMemoryTags(formatted, { replacement: '\0' }).text;
+  let builtins = redactSensitive(joined, LOG_BUILTINS_ONLY).redacted;
+  if (withSentinel !== joined) {
+    const parts = withSentinel.split('\0');
+    for (let i = 0; i < parts.length; i++) {
+      if (i > 0) {
+        const leading = parts[i].match(/^\S+/)?.[0];
+        if (leading) {
+          const masked = redactSensitive(`\0${leading}`, LOG_BUILTINS_ONLY).redacted.slice(1);
+          if (masked !== leading && builtins.includes(leading)) {
+            builtins = builtins.replace(leading, masked);
+          }
+        }
+      }
+      if (i < parts.length - 1) {
+        const trailing = parts[i].match(/\S+$/)?.[0];
+        if (trailing) {
+          const masked = redactSensitive(`${trailing}\0`, LOG_BUILTINS_ONLY).redacted.slice(0, -1);
+          if (masked !== trailing && builtins.includes(trailing)) {
+            builtins = builtins.replace(trailing, masked);
+          }
+        }
+      }
+    }
+  }
+  const redacted = redactForLog(builtins);
   return stripTags(redacted, { redact: false }).stripped;
 }
 

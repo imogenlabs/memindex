@@ -174,6 +174,13 @@ describe('tool summaries in logs are redacted while redaction is on', () => {
       expect(boundaryCase).not.toContain('hidden');
       expect(boundaryCase).not.toContain(OPENAI_KEY.slice(3));
       expect(boundaryCase).toContain(MARKER);
+
+      const splitSecretCase = logSafeToolSummary('Bash', {
+        command: `echo ${OPENAI_KEY}<private>hidden</private>abcdef`,
+      });
+      expect(splitSecretCase).not.toContain('hidden');
+      expect(splitSecretCase).not.toContain('abcdef');
+      expect(splitSecretCase).toContain(MARKER);
     } finally {
       if (savedEnabled === undefined) delete process.env.MEMINDEX_REDACT_ENABLED;
       else process.env.MEMINDEX_REDACT_ENABLED = savedEnabled;
