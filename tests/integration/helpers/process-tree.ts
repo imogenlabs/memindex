@@ -98,7 +98,21 @@ function readProcessTable(): ProcessRow[] {
   return readProcessTablePosix();
 }
 
-const WINDOWS_RUNNER_NOISE = new Set(['vctip.exe']);
+// Processes no test fixture ever starts. Windows system processes keep the parent PID of a parent that
+// exited at boot, and Windows reuses PIDs, so one can look like a child of a fixture process that happens
+// to get that PID. They must never be reported as fixture survivors.
+const WINDOWS_RUNNER_NOISE = new Set([
+  'vctip.exe',
+  'csrss.exe',
+  'winlogon.exe',
+  'wininit.exe',
+  'smss.exe',
+  'services.exe',
+  'lsass.exe',
+  'dwm.exe',
+  'fontdrvhost.exe',
+  'logonui.exe',
+]);
 
 function isWindowsRunnerNoise(name: string): boolean {
   return WINDOWS_RUNNER_NOISE.has(name.toLowerCase());
