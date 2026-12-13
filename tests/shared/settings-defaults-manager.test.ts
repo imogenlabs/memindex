@@ -1401,6 +1401,12 @@ describe('Chroma embedding function default', () => {
   });
 });
 
+describe('Chroma observation fact mode default', () => {
+  it('keeps one document per fact so existing installs are unchanged', () => {
+    expect(SettingsDefaultsManager.getAllDefaults().MEMINDEX_CHROMA_FACT_MODE).toBe('separate');
+  });
+});
+
 describe('cloud sync live-updates setting', () => {
   it('MEMINDEX_CLOUD_SYNC_WS is on by default, and the client falls back to polling when the hub has no live updates', () => {
     expect(SettingsDefaultsManager.get('MEMINDEX_CLOUD_SYNC_WS')).toBe('true');

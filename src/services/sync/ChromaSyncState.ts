@@ -30,6 +30,25 @@ export interface PendingRowDelete {
  * any project name, including explicit labels that contain control characters.
  */
 const LEGACY_PENDING_DELETES_KEY = '__pending_row_deletes__';
+const LEGACY_APPLIED_FACT_MODE_KEY = '__applied_fact_mode__';
+
+/**
+ * How ChromaSync indexes an observation's facts: `separate` writes one
+ * document per fact, `joined` one document for all of a row's facts, and `off`
+ * none. Set by MEMINDEX_CHROMA_FACT_MODE; the mode the collection was last
+ * built with is recorded here, so a change can rebuild it once.
+ */
+export const CHROMA_FACT_MODES = ['separate', 'joined', 'off'] as const;
+export type ChromaFactMode = typeof CHROMA_FACT_MODES[number];
+/** Today's shape, and what an install that never recorded a mode was built with. */
+export const DEFAULT_CHROMA_FACT_MODE: ChromaFactMode = 'separate';
+
+/** The mode `raw` names (case and surrounding space ignored), or null. */
+export function parseChromaFactMode(raw: unknown): ChromaFactMode | null {
+  if (typeof raw !== 'string') return null;
+  const value = raw.trim().toLowerCase();
+  return (CHROMA_FACT_MODES as readonly string[]).includes(value) ? value as ChromaFactMode : null;
+}
 
 export interface ProjectWatermarks {
   observations: number;
@@ -77,6 +96,8 @@ let cache: Record<string, ProjectWatermarks> | null = null;
  * survive the worker that scheduled them. Null until the file is read.
  */
 let pendingDeletesCache: PendingRowDelete[] | null = null;
+/** The fact mode the collection was last built with; null when none is recorded. */
+let appliedFactModeCache: ChromaFactMode | null = null;
 
 /**
  * The last attempt to persist a retry record failed, so the record exists only
@@ -251,6 +272,7 @@ function load(): Record<string, ProjectWatermarks> {
   }
   cache = null;
   pendingDeletesCache = null;
+  appliedFactModeCache = null;
   cachePath = path;
   if (!existsSync(path)) {
     cache = createProjectMap();
@@ -259,6 +281,7 @@ function load(): Record<string, ProjectWatermarks> {
   }
   let parsed: Record<string, unknown>;
   let pendingRowDeletes: unknown;
+  let appliedFactMode: unknown;
   try {
     parsed = readJsonFileWithBom<Record<string, unknown>>(path);
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
@@ -267,6 +290,7 @@ function load(): Record<string, ProjectWatermarks> {
     // A project named schemaVersion has a watermark object, never a number.
     if (parsed.schemaVersion === 1) {
       pendingRowDeletes = parsed.pendingRowDeletes;
+      appliedFactMode = parsed.appliedFactMode;
       const projects = parsed.projects;
       if (typeof projects !== 'object' || projects === null || Array.isArray(projects)) {
         throw new Error('checkpoint envelope must contain a project-watermark object');
@@ -285,6 +309,7 @@ function load(): Record<string, ProjectWatermarks> {
   }
   const normalized = createProjectMap();
   pendingDeletesCache = normalizePendingRowDeletes(pendingRowDeletes);
+  appliedFactModeCache = parseChromaFactMode(appliedFactMode);
   for (const [project, marks] of Object.entries(parsed)) {
     // Read legacy arrays too, but keep objects at that key as project state.
     if (project === LEGACY_PENDING_DELETES_KEY && Array.isArray(marks)) {
@@ -292,6 +317,10 @@ function load(): Record<string, ProjectWatermarks> {
         ...pendingDeletesCache,
         ...normalizePendingRowDeletes(marks),
       ]);
+      continue;
+    }
+    if (project === LEGACY_APPLIED_FACT_MODE_KEY && typeof marks === 'string') {
+      appliedFactModeCache = parseChromaFactMode(marks);
       continue;
     }
     normalized[project] = normalizeProjectWatermarks(marks as Partial<ProjectWatermarks>);
@@ -302,16 +331,18 @@ function load(): Record<string, ProjectWatermarks> {
 
 function persistOrThrow(path: string = statePath()): void {
   if (!cache) return;
+  const hasPendingDeletes = (pendingDeletesCache?.length ?? 0) > 0;
   // The common path (a watermark or pending-row change) writes the project map
-  // exactly as before; only retry records need the envelope.
-  if (!pendingDeletesCache || pendingDeletesCache.length === 0) {
+  // exactly as before; only retry records or an applied fact mode need the envelope.
+  if (!hasPendingDeletes && appliedFactModeCache === null) {
     writeJsonFileAtomic(path, cache);
     return;
   }
   writeJsonFileAtomic(path, {
     schemaVersion: 1,
     projects: cache,
-    pendingRowDeletes: pendingDeletesCache,
+    ...(hasPendingDeletes ? { pendingRowDeletes: pendingDeletesCache } : {}),
+    ...(appliedFactModeCache !== null ? { appliedFactMode: appliedFactModeCache } : {}),
   });
 }
 
@@ -364,6 +395,7 @@ export const ChromaSyncState = {
     cachePath = null;
     stateFile = null;
     pendingDeletesCache = null;
+    appliedFactModeCache = null;
     persistBlockedUntil = 0;
     pendingGapsPersistFailed = false;
   },
@@ -457,6 +489,23 @@ export const ChromaSyncState = {
 
     pendingDeletesCache = remaining;
     persist();
+  },
+
+  /** The fact mode the collection was last built with, or null when none was recorded. */
+  getAppliedFactMode(): ChromaFactMode | null {
+    load();
+    return appliedFactModeCache;
+  },
+
+  /**
+   * Record the fact mode the collection is now built with. Throws when the
+   * write fails, so the caller knows the next start will apply the mode again.
+   */
+  recordAppliedFactMode(mode: ChromaFactMode): void {
+    load();
+    if (appliedFactModeCache === mode) return;
+    appliedFactModeCache = mode;
+    persistOrThrow();
   },
 
   isTitleOnlyRequeued(project: string): boolean {
