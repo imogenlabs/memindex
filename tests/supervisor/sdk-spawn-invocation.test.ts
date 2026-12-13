@@ -21,4 +21,14 @@ describe('SDK spawn invocation on Windows', () => {
     expect(invocation.args).toEqual(['--flag']);
     expect(invocation.windowsVerbatimArguments).toBe(false);
   });
+
+  it('preserves backslash-escaped quotes and trailing backslashes for .cmd arguments', () => {
+    const jsonArg = '{"env":{"NESTED":"\\"value\\""}}';
+    const trailingSlash = 'C:\\dir\\';
+    const invocation = buildSdkSpawnInvocation('C:\\tools\\claude.cmd', ['--settings', jsonArg, trailingSlash], 'win32');
+    const payload = invocation.args[3];
+
+    expect(payload).toContain('"{""env"":{""NESTED"":""\\\\""value\\\\""""}}"');
+    expect(payload).toContain('"C:\\dir\\\\"');
+  });
 });

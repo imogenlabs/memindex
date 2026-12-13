@@ -32,7 +32,7 @@ export interface SpawnSyncInvocation {
 }
 
 export function quoteWindowsCmdArgument(value: string): string {
-  return `"${value.replace(/"/g, '""')}"`;
+  return `"${value.replace(/(\\*)"/g, '$1$1""').replace(/(\\+)$/, '$1$1')}"`;
 }
 
 export function isWindowsNativeExecutable(command: string): boolean {
