@@ -255,6 +255,15 @@ function armCooldown(
     probeInFlightSinceMs: null,
     probeClaimId: null,
   };
+  const existing = cooldowns.get(armed.provider);
+  if (
+    existing
+    && armed.provider === 'claude'
+    && cooldownAppliesToCurrentAccount(existing)
+    && !cooldownAppliesToCurrentAccount(state)
+  ) {
+    return existing;
+  }
   cooldowns.set(armed.provider, state);
   persistToDisk();
   syncObserverHealthQuotaCooldown();

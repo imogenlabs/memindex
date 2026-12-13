@@ -64,4 +64,29 @@ describe('quota cooldown — credential captured at request start', () => {
       else process.env.MEMINDEX_GEMINI_API_KEY = savedGeminiKey;
     }
   });
+
+  it('preserves an active cooldown for the current credential when a stale credential fails later', () => {
+    const savedFallback = process.env.MEMINDEX_QUOTA_FALLBACK_PROVIDER;
+    const savedGeminiKey = process.env.MEMINDEX_GEMINI_API_KEY;
+    process.env.MEMINDEX_QUOTA_FALLBACK_PROVIDER = 'gemini';
+    process.env.MEMINDEX_GEMINI_API_KEY = 'AIzaSyFakeKeyForTest';
+    try {
+      const oldCred = resolveClaudeCredentialIdentity();
+      writeFileSync(envFile, 'ANTHROPIC_API_KEY=sk-ant-key-b\n', 'utf-8');
+      const currentCred = resolveClaudeCredentialIdentity();
+
+      recordQuotaExhausted('claude', '429 rate limit on B', 'rate_limit', undefined, undefined, 'api-key', currentCred);
+      expect(getQuotaCooldown('claude')?.credentialKey).toBe(currentCred.key);
+
+      const routed = routeAroundUnservableProvider('claude', '429 rate limit on A', 'rate_limit', undefined, oldCred);
+      expect(routed).toBe('gemini');
+      expect(getQuotaCooldown('claude')?.credentialKey).toBe(currentCred.key);
+      expect(tryAdmitQuotaProbe('claude').admitted).toBe(false);
+    } finally {
+      if (savedFallback === undefined) delete process.env.MEMINDEX_QUOTA_FALLBACK_PROVIDER;
+      else process.env.MEMINDEX_QUOTA_FALLBACK_PROVIDER = savedFallback;
+      if (savedGeminiKey === undefined) delete process.env.MEMINDEX_GEMINI_API_KEY;
+      else process.env.MEMINDEX_GEMINI_API_KEY = savedGeminiKey;
+    }
+  });
 });
