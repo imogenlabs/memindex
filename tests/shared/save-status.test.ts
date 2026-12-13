@@ -8,6 +8,7 @@ import {
   judgeMemoryStatus,
   probeHostFor,
   probeReadiness,
+  readFileTail,
   readRecentSaveFailures,
   renderStatusLine,
   sessionStartSaveWarning,
@@ -210,6 +211,21 @@ describe('sessionStartSaveWarning', () => {
       `[worker-spawner] worker port ${port} cannot be bound, so no worker was spawned\n  bind failure:\n    Worker port ${port} cannot be bound (EACCES).\n\n[worker-spawner] the worker daemon did not become ready on port ${port}\n  spawned pid: 123\n\n`,
     );
     expect(await sessionStartSaveWarning(dir, '127.0.0.1', port, NOW)).toContain('npx memindex start');
+  });
+
+  it('reads only a bounded tail of runner-errors.log', async () => {
+    const port = await fakeWorker(200, {});
+    servers.pop()!.close();
+    const dir = dataDirWithFailures(null);
+    mkdirSync(join(dir, 'logs'), { recursive: true });
+    const logPath = join(dir, 'logs', 'runner-errors.log');
+    const filler = 'x'.repeat(80 * 1024);
+    const tail = `[worker-spawner] worker port ${port} cannot be bound, so no worker was spawned\n  bind failure:\n    Worker port ${port} cannot be bound (EACCES).\n\n`;
+    writeFileSync(logPath, `${filler}\n\n${tail}`);
+
+    expect(readFileTail(logPath, 64).length).toBe(64);
+    expect(await sessionStartSaveWarning(dir, '127.0.0.1', port, NOW))
+      .toContain(`port ${port} cannot be used`);
   });
 
   it('ignores an old refused-port marker once the worker answers', async () => {

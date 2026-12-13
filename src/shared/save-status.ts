@@ -1,7 +1,23 @@
-import { readFileSync } from 'fs';
+import { closeSync, fstatSync, openSync, readFileSync, readSync } from 'fs';
 import { request } from 'http';
 import { join } from 'path';
 import { refusedWorkerPortMessage } from './connection-errors.js';
+
+const RUNNER_ERRORS_TAIL_BYTES = 64 * 1024;
+
+export function readFileTail(filePath: string, maxBytes: number = RUNNER_ERRORS_TAIL_BYTES): string {
+  const fd = openSync(filePath, 'r');
+  try {
+    const size = fstatSync(fd).size;
+    if (size === 0) return '';
+    const bytesToRead = Math.min(size, maxBytes);
+    const buf = Buffer.allocUnsafe(bytesToRead);
+    const bytesRead = readSync(fd, buf, 0, bytesToRead, size - bytesToRead);
+    return buf.subarray(0, bytesRead).toString('utf8');
+  } finally {
+    closeSync(fd);
+  }
+}
 
 export const SAVE_FAILURE_WINDOW_MS = 15 * 60 * 1000;
 
@@ -126,7 +142,7 @@ function readRefusedPortReason(dataDir: string, port: number): string | null {
     if (reason) return reason;
   } catch { }
   try {
-    const log = readFileSync(join(dataDir, 'logs', 'runner-errors.log'), 'utf8').trimEnd();
+    const log = readFileTail(join(dataDir, 'logs', 'runner-errors.log')).trimEnd();
     const lastEntry = log.split(/\n{2,}/).at(-1);
     if (lastEntry) return refusedWorkerPortMessage(lastEntry, port);
   } catch { }
