@@ -56,3 +56,13 @@ describe('logSafeToolSummary masks a credential split by several private spans',
     expect(out).not.toContain('mnopqrst');
   });
 });
+
+describe('logSafeToolSummary masks a key that needs one span as a separator and another joined', () => {
+  it('masks a key whose left boundary comes from one span and whose halves join across another', () => {
+    const out = logSafeToolSummary('Bash', {
+      command: 'echo x<private>a</private>ghp_abcdefghijkl<private>b</private>mnopqrstuvwxyzABCDEFGHIJ',
+    });
+    expect(out).not.toContain('ghp_abcdefghijkl');
+    expect(out).not.toContain('mnopqrstuvwxyz');
+  });
+});

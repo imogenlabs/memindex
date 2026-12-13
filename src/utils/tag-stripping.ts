@@ -1,6 +1,6 @@
 
 import { logger } from './logger.js';
-import { getRedactionConfig, redactForLog, redactSensitive } from './redaction.js';
+import { BUILTIN_REDACTION_PATTERNS, getRedactionConfig, redactForLog, redactSensitive } from './redaction.js';
 
 import { TAG_NAMES, stripBalancedMemoryTags, type TagName } from './memory-tags.js';
 
@@ -53,40 +53,79 @@ export function stripMemoryTags(content: string): string {
  */
 const LOG_BUILTINS_ONLY = { enabled: true, customPatterns: [] as { name: string; regex: string }[], logMatches: false };
 
-const REDACTION_MARKER_AT_END = /<redacted type='[^']+'\/>$/;
+// Up to this many removed spans, each one is also tried alone as a join and
+// alone as a separator; beyond it only "all separators" and "all joined" run.
+const MAX_SPANS_TRIED_ONE_BY_ONE = 16;
+
+/**
+ * Where built-in secret patterns match in `parts` joined, when the removed
+ * spans between them are read as `separator[k]` (a non-word character) or as
+ * nothing. Returns ranges in the joined text.
+ */
+function builtinMatchRanges(parts: string[], separator: boolean[]): Array<{ start: number; end: number; name: string }> {
+  let view = '';
+  const toJoined: number[] = [];
+  let joinedAt = 0;
+  for (let i = 0; i < parts.length; i++) {
+    if (i > 0 && separator[i - 1]) { toJoined.push(joinedAt); view += '\0'; }
+    for (const ch of parts[i]) { for (let u = 0; u < ch.length; u++) toJoined.push(joinedAt + u); view += ch; joinedAt += ch.length; }
+  }
+  toJoined.push(joinedAt);
+  const ranges: Array<{ start: number; end: number; name: string }> = [];
+  for (const pattern of BUILTIN_REDACTION_PATTERNS) {
+    let scope = view.length;
+    if (pattern.endMarker) {
+      scope = 0;
+      for (const m of view.matchAll(new RegExp(pattern.endMarker.source, pattern.endMarker.flags.includes('g') ? pattern.endMarker.flags : pattern.endMarker.flags + 'g'))) scope = m.index + m[0].length;
+    }
+    if (scope === 0) continue;
+    const regex = new RegExp(pattern.regex.source, pattern.regex.flags.includes('g') ? pattern.regex.flags : pattern.regex.flags + 'g');
+    for (const m of view.slice(0, scope).matchAll(regex)) {
+      if (m[0].length === 0) continue;
+      if (pattern.name === 'generic_token' && /^\$[A-Za-z_][A-Za-z0-9_]*$/.test(m[0])) continue;
+      ranges.push({ start: toJoined[m.index]!, end: toJoined[m.index + m[0].length]!, name: pattern.name });
+    }
+  }
+  return ranges;
+}
 
 export function logSafeToolSummary(toolName: string, toolInput: unknown): string {
-  // Strip private spans without running custom redaction first. Each removed
-  // span becomes a non-word sentinel, so a secret beside it keeps its word
-  // boundary during mandatory built-in redaction. Where that pass masked the
-  // text just before a removed span, the start of the text after it may be
-  // the rest of the same secret: redact the joined text up to that token, and
-  // drop the part of the token it consumes. A last built-in pass runs on the
-  // joined text (a secret split across a span with neither half masked), and
+  // Strip private spans without running custom redaction first. A secret can
+  // sit beside a removed span (it needs the span read as a separator to keep
+  // its word boundary) or be split across one (it needs the span read as
+  // nothing), or both at once. So built-in patterns run on several readings
+  // of the spans: all separators, all joined, and each span alone joined or
+  // alone a separator. Every character any reading matches is masked in the
+  // joined text. Built-in redaction then runs on the result as usual, and
   // redactForLog runs custom patterns last.
   const withSentinel = stripBalancedMemoryTags(logger.formatTool(toolName, toolInput), { replacement: '\0' }).text;
   const parts = withSentinel.split('\0');
-  const segments = redactSensitive(withSentinel, LOG_BUILTINS_ONLY).redacted.split('\0');
-  if (segments.length === parts.length) {
-    let before = parts[0];
-    let masked = REDACTION_MARKER_AT_END.test(segments[0]);
-    for (let i = 1; i < parts.length; i++) {
-      const tail = parts[i].match(/^\S+/)?.[0];
-      let consumedAll = false;
-      if (tail && masked && segments[i].startsWith(tail)) {
-        const together = redactSensitive(before + tail, LOG_BUILTINS_ONLY).redacted;
-        let kept = tail.length;
-        while (kept > 0 && !together.endsWith(tail.slice(tail.length - kept))) kept--;
-        segments[i] = segments[i].slice(tail.length - kept);
-        consumedAll = segments[i] === '';
+  const joinedText = parts.join('');
+  let masked = joinedText;
+  if (parts.length > 1) {
+    const spans = parts.length - 1;
+    const readings: boolean[][] = [Array(spans).fill(true), Array(spans).fill(false)];
+    if (spans <= MAX_SPANS_TRIED_ONE_BY_ONE) {
+      for (let k = 0; k < spans; k++) {
+        readings.push(Array.from({ length: spans }, (_, i) => i !== k));
+        readings.push(Array.from({ length: spans }, (_, i) => i === k));
       }
-      // A part that was all secret leaves the secret open for the next span.
-      masked = consumedAll || REDACTION_MARKER_AT_END.test(segments[i]);
-      before += parts[i];
     }
+    const ranges = readings.flatMap(reading => builtinMatchRanges(parts, reading)).sort((a, b) => a.start - b.start || b.end - a.end);
+    let out = '';
+    let at = 0;
+    for (let r = 0; r < ranges.length;) {
+      const { start, name } = ranges[r]!;
+      let end = ranges[r]!.end;
+      while (r < ranges.length && ranges[r]!.start <= end) { end = Math.max(end, ranges[r]!.end); r++; }
+      if (start < at) { at = Math.max(at, end); continue; }
+      out += joinedText.slice(at, start) + `<redacted type='${name}'/>`;
+      at = end;
+    }
+    masked = out + joinedText.slice(at);
   }
-  const joined = redactSensitive(segments.join(''), LOG_BUILTINS_ONLY).redacted;
-  return stripTags(redactForLog(joined), { redact: false }).stripped;
+  const builtins = redactSensitive(masked, LOG_BUILTINS_ONLY).redacted;
+  return stripTags(redactForLog(builtins), { redact: false }).stripped;
 }
 
 function hasMemoryTagOpener(text: string): boolean {
