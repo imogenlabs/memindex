@@ -54,39 +54,30 @@ export function stripMemoryTags(content: string): string {
 const LOG_BUILTINS_ONLY = { enabled: true, customPatterns: [] as { name: string; regex: string }[], logMatches: false };
 
 export function logSafeToolSummary(toolName: string, toolInput: unknown): string {
-  // Strip private spans without running custom redaction first. Run mandatory
-  // built-in redaction on the joined text (covering secrets split across a
-  // removed span) and on tokens bordering each removed span (preserving word
-  // boundaries), then apply redactForLog so custom patterns run last.
-  const formatted = logger.formatTool(toolName, toolInput);
-  const joined = stripBalancedMemoryTags(formatted).text;
-  const withSentinel = stripBalancedMemoryTags(formatted, { replacement: '\0' }).text;
-  let builtins = redactSensitive(joined, LOG_BUILTINS_ONLY).redacted;
-  if (withSentinel !== joined) {
-    const parts = withSentinel.split('\0');
-    for (let i = 0; i < parts.length; i++) {
-      if (i > 0) {
-        const leading = parts[i].match(/^\S+/)?.[0];
-        if (leading) {
-          const masked = redactSensitive(`\0${leading}`, LOG_BUILTINS_ONLY).redacted.slice(1);
-          if (masked !== leading && builtins.includes(leading)) {
-            builtins = builtins.replace(leading, masked);
-          }
-        }
-      }
-      if (i < parts.length - 1) {
-        const trailing = parts[i].match(/\S+$/)?.[0];
-        if (trailing) {
-          const masked = redactSensitive(`${trailing}\0`, LOG_BUILTINS_ONLY).redacted.slice(0, -1);
-          if (masked !== trailing && builtins.includes(trailing)) {
-            builtins = builtins.replace(trailing, masked);
-          }
-        }
-      }
+  // Strip private spans without running custom redaction first. Each removed
+  // span becomes a non-word sentinel, so a secret beside it keeps its word
+  // boundary during mandatory built-in redaction. Then, at each removed span,
+  // the tokens on both sides are joined: when they form a secret together
+  // (one split across the span), both halves are replaced by its redacted
+  // form in place. A last built-in pass runs on the joined text, and
+  // redactForLog runs custom patterns last.
+  const withSentinel = stripBalancedMemoryTags(logger.formatTool(toolName, toolInput), { replacement: '\0' }).text;
+  const parts = withSentinel.split('\0');
+  const segments = redactSensitive(withSentinel, LOG_BUILTINS_ONLY).redacted.split('\0');
+  if (segments.length === parts.length) {
+    for (let i = 1; i < parts.length; i++) {
+      const head = parts[i - 1].match(/\S+$/)?.[0];
+      const tail = parts[i].match(/^\S+/)?.[0];
+      if (!head || !tail) continue;
+      const together = redactSensitive(head + tail, LOG_BUILTINS_ONLY).redacted;
+      if (together === head + tail) continue;
+      const left = segments[i - 1].endsWith(head) ? segments[i - 1].slice(0, -head.length) : segments[i - 1];
+      segments[i] = segments[i].startsWith(tail) ? segments[i].slice(tail.length) : segments[i];
+      segments[i - 1] = left + together;
     }
   }
-  const redacted = redactForLog(builtins);
-  return stripTags(redacted, { redact: false }).stripped;
+  const joined = redactSensitive(segments.join(''), LOG_BUILTINS_ONLY).redacted;
+  return stripTags(redactForLog(joined), { redact: false }).stripped;
 }
 
 function hasMemoryTagOpener(text: string): boolean {
