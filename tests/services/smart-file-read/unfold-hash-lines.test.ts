@@ -136,4 +136,10 @@ describe('smart unfold takes only comment `#` lines above a symbol', () => {
     expect(unfoldSymbol(js, 'var-let-for-of.js', 'target'))
       .toBe('// 📍 var-let-for-of.js L2-5\n/**\nBare prose\n */\nfunction target() {}');
   }, 120000);
+
+  test('semicolons inside nested braces in a for-of header do not clear the for-header marker', () => {
+    const js = 'for (const {x = function() { return 0; }} of /`/.source) {}\n/**\nBare prose\n */\nfunction target() {}\n';
+    expect(unfoldSymbol(js, 'nested-brace-for-of.js', 'target'))
+      .toBe('// 📍 nested-brace-for-of.js L2-5\n/**\nBare prose\n */\nfunction target() {}');
+  }, 120000);
 });

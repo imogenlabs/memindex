@@ -1773,7 +1773,7 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
         let quote: string | null = null;
         let commentDepth = 0;
         let commentStart: { line: number; hasLeadingCode: boolean } | null = null;
-        const parenStack: Array<{ allowsRegexAfter: boolean; isForHeader: boolean }> = [];
+        const parenStack: Array<{ allowsRegexAfter: boolean; isForHeader: boolean; braceDepth: number }> = [];
         let lastWord = "";
         let lastWasForBindingKeyword = false;
         for (let j = 0; j <= limitLine; j++) {
@@ -1883,6 +1883,7 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
                 parenStack.push({
                   allowsRegexAfter: CONTROL_PAREN_KEYWORDS.has(lastWord),
                   isForHeader: lastWord === "for",
+                  braceDepth: 0,
                 });
                 lastWord = "";
                 lastWasForBindingKeyword = false;
@@ -1894,8 +1895,11 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
                 lastWasForBindingKeyword = false;
                 afterDot = false;
               } else {
-                if (ch === ";" && parenStack.length > 0) {
-                  parenStack[parenStack.length - 1].isForHeader = false;
+                const topParen = parenStack[parenStack.length - 1];
+                if (topParen) {
+                  if (ch === "{") topParen.braceDepth++;
+                  else if (ch === "}" && topParen.braceDepth > 0) topParen.braceDepth--;
+                  else if (ch === ";" && topParen.braceDepth === 0) topParen.isForHeader = false;
                 }
                 afterDot = ch === ".";
                 lastWord = "";
