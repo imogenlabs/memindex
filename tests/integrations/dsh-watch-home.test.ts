@@ -86,4 +86,21 @@ describe('DSH reinstall follows the selected home for its managed watch', () => 
     installDshTranscriptWatch(source);
     expect(readConfig().watches).toEqual([watch]);
   });
+
+  it('refreshes the managed dsh schema on reinstall without modifying a user-managed schema', () => {
+    const staleSchema = { name: 'dsh', format: 'jsonl', events: [{ name: 'completion', match: { path: 'type', equals: 'tool/result' }, action: 'tool_result', fields: { toolId: { path: 'data.message.toolCallId' } } }] };
+    const managed = { name: 'dsh', path: '/old/sessions', schema: 'dsh', managedBy: 'memindex', startAtEnd: true };
+    writeFileSync(configPath, JSON.stringify({ version: 1, schemas: { dsh: staleSchema }, watches: [managed] }));
+    installDshTranscriptWatch(source);
+    const refreshed = readConfig();
+    const toolResultEvent = refreshed.schemas.dsh.events.find((e: { action: string }) => e.action === 'tool_result');
+    expect(toolResultEvent?.fields?.isError).toEqual({
+      coalesce: [{ path: 'data.message.isError' }, { path: 'data.message.content[0].isError' }],
+    });
+
+    const userManaged = { name: 'dsh-custom', path: '/user/sessions', schema: 'dsh', startAtEnd: false };
+    writeFileSync(configPath, JSON.stringify({ version: 1, schemas: { dsh: staleSchema }, watches: [managed, userManaged] }));
+    installDshTranscriptWatch(source);
+    expect(readConfig().schemas.dsh).toEqual(staleSchema);
+  });
 });

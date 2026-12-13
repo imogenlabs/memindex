@@ -46,7 +46,8 @@
       "action": "tool_result",
       "fields": {
         "toolId": { "coalesce": [{ "path": "data.message.toolCallId" }, { "path": "data.message.content[0].toolCallId" }] },
-        "toolResponse": { "coalesce": [{ "path": "data.message.content[0].content" }, { "path": "data.message.content" }] }
+        "toolResponse": { "coalesce": [{ "path": "data.message.content[0].content" }, { "path": "data.message.content" }] },
+        "isError": { "coalesce": [{ "path": "data.message.isError" }, { "path": "data.message.content[0].isError" }] }
       },
       "match": { "in": ["tool/result"], "path": "type" }
     },

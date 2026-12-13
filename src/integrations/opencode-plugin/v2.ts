@@ -4,11 +4,10 @@ import {
   guidanceForPaths,
   hintForPath,
   MAX_ENRICHMENT_CHARS,
-  parseValidationIssues,
   renderKeyList,
-  type ValidationIssue,
 } from "./tool-call-guidance.js";
 import { createCore, type MemIndexCore, type CoreContext } from "./core.js";
+import { parseValidationIssues, type ValidationIssue } from "../tool-call-issues.js";
 
 export const MEMINDEX_PLUGIN_ID = "memindex";
 

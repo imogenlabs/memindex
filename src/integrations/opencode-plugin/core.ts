@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { canonicalCaptureToolName } from "../../shared/capture-tool-names.js";
 import { SettingsDefaultsManager } from "../../shared/SettingsDefaultsManager.js";
 import { parseSearchResponse } from "./contract.js";
 import { normalizePlatformSource } from "../../shared/platform-source.js";
@@ -71,13 +72,6 @@ function includeAllSources(): boolean {
 }
 
 const PLATFORM_SOURCE = "opencode";
-
-const CAPTURE_TOOL_NAMES = new Map([
-  ["read", "Read"],
-  ["write", "Write"],
-  ["edit", "Edit"],
-  ["bash", "Bash"],
-]);
 
 const JSON_HEADERS: Record<string, string> = { "Content-Type": "application/json" };
 
@@ -295,7 +289,7 @@ export function createCore(ctx: CoreContext): MemIndexCore {
       }
       await workerPost("/api/sessions/observations", {
         contentSessionId,
-        tool_name: CAPTURE_TOOL_NAMES.get(tool) ?? tool,
+        tool_name: canonicalCaptureToolName(tool),
         ...(toolUseId ? { tool_use_id: toolUseId } : {}),
         ...(nativeToolName ? { native_tool_name: nativeToolName } : {}),
         tool_input: toolInput,

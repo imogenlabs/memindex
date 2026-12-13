@@ -1,0 +1,1 @@
+Qualify failed tool calls across Pi and DeepSeek Harness (DSH) with structured validation issues, private-tag and argument stripping, canonicalized built-in tool names, and opt-in Pi validation hints.
