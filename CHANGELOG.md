@@ -2,6 +2,64 @@
 
 ## [Unreleased]
 
+## [1.8.6] — Upstream fixes and improvements
+
+### Fixed
+
+- Agents connected to MemIndex no longer say memory is read-only: the search and save-note tools now say the session is recorded automatically.
+
+## [1.8.5] — Upstream fixes and improvements
+
+### Changed
+
+- Code outlines use the newer tree-sitter command-line tool, checked against the official release before it runs.
+
+### Fixed
+
+- Chroma MCP now freezes its uvx dependency resolution with `--exclude-newer` (`MEMINDEX_CHROMA_EXCLUDE_NEWER`, defaulting to the release cutoff) so uvx reuses a single cached environment instead of rebuilding a new one on every transitive release.
+
+- Added optional `MEMINDEX_FIELD_CONDENSE_MAX_THINKING_TOKENS` and `MEMINDEX_FIELD_CONDENSE_MAX_REPLY_CHARS` streaming caps for Claude oversized-field condense calls so runaway thinking or reply streams stop the child immediately and fall back to head/tail truncation.
+
+- Keep copy-mode scoped Codex `auth.json` in sync with the user's real login around every turn (newer wins, atomic publish-back).
+
+- Publish copy-mode scoped Codex `auth.json` refreshes back to the user's login before removing the private home during app-server teardown.
+
+- Date bound parsing now rejects numeric epoch values outside the valid JavaScript Date range with 400 INVALID_DATE instead of passing an invalid Date to database queries.
+
+- Docker: `docker/memindex/run.sh` now defaults `MEMINDEX_CONTAINER_MODE` to `shell` so the quickstart opens an interactive shell and forwards passed commands instead of starting server mode.
+
+- Preserve existing export archives when keyword search fails by using a strict `export` search format that propagates FTS5 read errors instead of returning empty results.
+
+- `npx memindex` runs again: version 1.8.4 stopped at start on update and install with a "Dynamic require" error.
+
+- OpenClaw shell installer now captures the previous memory slot owner before running OpenClaw plugin install/enable commands so uninstall can restore it.
+
+- Trace missing required keys on MemIndex tool calls in OpenCode V2 `execute.before`, enrich failed validation errors with schema-derived guidance after capture, and clarify `work_state_write`'s single-entry description.
+
+- Scope Claude quota cooldown holds by the active `.env` credential identity so switching or rotating keys drops the previous credential's hold immediately.
+
+- Redact manually saved memories (`save_memory`) — text, title, and metadata — before storing in SQLite or syncing to MemIndex hosting and Chroma.
+
+- Worker relevance search now fuses Chroma semantic ranks and SQLite FTS5 keyword ranks using reciprocal rank fusion (k=60), so exact identifier and older keyword matches are no longer crowded out by Chroma's top page while per-prompt injection retains the recency window.
+
+- Rejected unknown `status` and `source_type` filters on `/v1/jobs` listing endpoints with HTTP 400 `INVALID_FILTER` instead of silently dropping the filter.
+
+- `POST /v1/jobs/:id/retry` no longer answers as queued while a worker still holds the BullMQ job from a prior run; it moves the row back to `failed` with `retry_republish_failed` and returns HTTP 409 so the caller can retry once the run finishes.
+
+- Smart file unfold now skips JavaScript and TypeScript regular expression literals when scanning for block comment openers so backticks inside regexes do not hide later doc comments.
+
+- SQLite JSON deserialization warnings no longer log raw column values or parse error messages that could leak stored tool input or memory text.
+
+- Strip `<private>` and other memory tags from worker request tool-input log summaries after redaction.
+
+- Installer & uninstaller: `npx memindex install` now records when it writes `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` into Claude Code settings, and `npx memindex uninstall` only removes that key when MemIndex owns it (notifying the user if an unowned value is left in place).
+
+- Stopping a process on Windows no longer counts an unrelated, long-running process as part of the tree when Windows has reused its parent's process number.
+
+- Stopped writing the unused `CAPTURE_BROKEN` marker file from the worker spawner and `bun-runner.js`, relying on `logs/runner-errors.log` instead.
+
+- Make `MEMINDEX_WORKER_PORT` a file/environment-only setting (read-only in the viewer and ignored by `POST /api/settings`) so live saves cannot spawn a second worker on the same data directory.
+
 ## [1.8.4] — Upstream fixes and improvements
 
 ### Added

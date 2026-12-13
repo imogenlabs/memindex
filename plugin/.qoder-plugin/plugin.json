@@ -1,6 +1,6 @@
 {
   "name": "memindex",
-  "version": "1.8.4",
+  "version": "1.8.6",
   "description": "Persistent memory and context compression for Qoder sessions.",
   "author": {
     "name": "Imogen Labs",

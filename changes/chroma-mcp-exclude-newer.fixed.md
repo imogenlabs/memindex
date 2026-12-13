@@ -1,1 +1,0 @@
-Chroma MCP now freezes its uvx dependency resolution with `--exclude-newer` (`MEMINDEX_CHROMA_EXCLUDE_NEWER`, defaulting to the release cutoff) so uvx reuses a single cached environment instead of rebuilding a new one on every transitive release.
