@@ -213,7 +213,8 @@ export function removeFromClaudeSettings(): string | undefined {
   }
 
   const ownsAutoMemoryOverride = ownsClaudeAutoMemoryOverride();
-  if (ownsAutoMemoryOverride && clearClaudeAutoMemoryOverride(settings)) dirty = true;
+  const clearedOverride = ownsAutoMemoryOverride && clearClaudeAutoMemoryOverride(settings);
+  if (clearedOverride) dirty = true;
 
   if (dirty) {
     writeJsonFileAtomic(claudeSettingsPath(), settings);
@@ -224,7 +225,10 @@ export function removeFromClaudeSettings(): string | undefined {
     } catch (error: unknown) {
       const reason = error instanceof Error ? error.message : String(error);
       logger.warn('SETTINGS', 'Uninstall could not clear MEMINDEX_CLAUDE_AUTO_MEMORY_DISABLED ownership record', { reason });
-      return `Removed CLAUDE_CODE_DISABLE_AUTO_MEMORY from ${claudeSettingsPath()}, but could not clear MEMINDEX_CLAUDE_AUTO_MEMORY_DISABLED from MemIndex settings (${reason}). Remove it manually if needed.`;
+      const prefix = clearedOverride
+        ? `Removed CLAUDE_CODE_DISABLE_AUTO_MEMORY from ${claudeSettingsPath()}, but could not`
+        : 'Could not';
+      return `${prefix} clear auto-memory ownership for ${claudeSettingsPath()} from MemIndex settings (${reason}). Remove this path from MEMINDEX_CLAUDE_AUTO_MEMORY_DISABLED_PATHS (and remove both MEMINDEX_CLAUDE_AUTO_MEMORY_DISABLED_PATHS and MEMINDEX_CLAUDE_AUTO_MEMORY_DISABLED if no other profiles remain).`;
     }
     return undefined;
   }

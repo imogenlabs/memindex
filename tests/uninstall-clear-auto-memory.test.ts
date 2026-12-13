@@ -209,7 +209,29 @@ describe('Uninstall: clear Claude Code auto-memory env var', () => {
           const notice = removeFromClaudeSettings();
           expect(JSON.parse(readFileSync(settingsPath, 'utf-8')).env).toBeUndefined();
           expect(notice).toContain('MEMINDEX_CLAUDE_AUTO_MEMORY_DISABLED');
+          expect(notice).toContain('MEMINDEX_CLAUDE_AUTO_MEMORY_DISABLED_PATHS');
           expect(warnSpy).toHaveBeenCalledTimes(1);
+        } finally {
+          chmodSync(dataDir, 0o755);
+          warnSpy.mockRestore();
+        }
+      },
+    );
+
+    it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+      'does not claim override removal when owned value was changed to 0 and ownership cleanup fails',
+      () => {
+        writeFileSync(settingsPath, JSON.stringify({ env: { CLAUDE_CODE_DISABLE_AUTO_MEMORY: '0' } }, null, 2));
+        recordClaudeAutoMemoryOwnership();
+
+        const dataDir = dirname(USER_SETTINGS_PATH);
+        const warnSpy = spyOn(logger, 'warn').mockImplementation(() => {});
+        chmodSync(dataDir, 0o555);
+        try {
+          const notice = removeFromClaudeSettings();
+          expect(JSON.parse(readFileSync(settingsPath, 'utf-8')).env.CLAUDE_CODE_DISABLE_AUTO_MEMORY).toBe('0');
+          expect(notice).not.toContain('Removed CLAUDE_CODE_DISABLE_AUTO_MEMORY');
+          expect(notice).toContain('MEMINDEX_CLAUDE_AUTO_MEMORY_DISABLED_PATHS');
         } finally {
           chmodSync(dataDir, 0o755);
           warnSpy.mockRestore();
