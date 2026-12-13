@@ -1,5 +1,7 @@
 import { existsSync, readFileSync } from 'fs';
-import { applyEdits, createScanner, findNodeAtLocation, modify, parse, parseTree, type JSONPath, type ParseError } from 'jsonc-parser';
+// The ESM build: bundling the package's default UMD build left run-time require('./impl/format')
+// calls that crash the ESM command-line bundle (npx memindex 1.8.4).
+import { applyEdits, createScanner, findNodeAtLocation, modify, parse, parseTree, type JSONPath, type ParseError } from 'jsonc-parser/lib/esm/main.js';
 import { stripUtf8Bom, writeFileAtomic } from './atomic-json.js';
 
 /** JSON with comments, with strict syntax checks rather than parser recovery. */
