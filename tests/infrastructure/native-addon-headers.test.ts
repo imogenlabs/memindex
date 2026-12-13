@@ -12,7 +12,7 @@ describe('native add-ons build against the runner Node headers', () => {
   for (const file of workflows) {
     it(`${file}: every npm ci sets npm_config_nodedir to this Node's install`, () => {
       const text = readFileSync(resolve(import.meta.dir, '../../.github/workflows', file), 'utf8');
-      const installs = text.split('\n').filter(line => /\bnpm ci --no-audit --no-fund\b/.test(line));
+      const installs = text.split('\n').filter(line => !line.trim().startsWith('#') && /\bnpm ci\b/.test(line));
       expect(installs.length).toBeGreaterThan(0);
       for (const line of installs) {
         expect(line).toContain('npm_config_nodedir="$(dirname "$(dirname "$(command -v node)")")" npm ci');
