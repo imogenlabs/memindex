@@ -343,4 +343,31 @@ describe('ChromaSync fact mode change on an existing index (#6818)', () => {
       expect(ChromaSyncState.getAppliedFactMode()).toBe('off');
     },
   );
+
+  it('existing live ChromaSync writers adopt the rebuilt mode after a transition', async () => {
+    const store = storeWithObservations(1);
+    try {
+      expect(await ChromaSync.backfillAllProjects(store)).toBe(true);
+      const written: Array<{ id: string }> = [];
+      const liveWriter = new ChromaSync(project) as ChromaSync & {
+        addDocuments: (docs: Array<{ id: string }>) => Promise<number>;
+      };
+      liveWriter.addDocuments = async docs => {
+        written.push(...docs);
+        return docs.length;
+      };
+
+      await liveWriter.syncObservation(2, 'mem-1', project, observation, 2, 1_700_000_000_002, 'claude');
+      expect(written.map(d => d.id)).toContain('obs_2_fact_0');
+
+      process.env.MEMINDEX_CHROMA_FACT_MODE = 'off';
+      expect(await ChromaSync.backfillAllProjects(store)).toBe(true);
+
+      written.length = 0;
+      await liveWriter.syncObservation(3, 'mem-1', project, observation, 3, 1_700_000_000_003, 'claude');
+      expect(written.map(d => d.id)).toEqual(['obs_3_narrative']);
+    } finally {
+      store.close();
+    }
+  });
 });

@@ -290,7 +290,6 @@ export class ChromaSync {
   private static readonly SELECTIVE_FILTER_MEMO_CAP = 256;
   private collectionCreation: Promise<void> | null = null;
   /** Resolved once per instance; a settings change takes effect after restart. */
-  private factMode: ChromaFactMode | null = null;
   private readonly BATCH_SIZE = 100;
   private static readonly BACKFILL_ROW_CHUNK = 100;
   private readonly MAX_CONSECUTIVE_BATCH_FAILURES = 3;
@@ -703,8 +702,7 @@ export class ChromaSync {
   }
 
   private resolveFactMode(): ChromaFactMode {
-    this.factMode ??= readConfiguredFactMode();
-    return this.factMode;
+    return ChromaSyncState.getAppliedFactMode() ?? readConfiguredFactMode();
   }
 
   private formatObservationDocs(obs: StoredObservation): ChromaDocument[] {
