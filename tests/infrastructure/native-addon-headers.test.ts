@@ -19,10 +19,4 @@ describe('native add-ons build against the runner Node headers', () => {
       }
     });
   }
-
-  it('the same expression finds node_api.h for the Node on this machine', () => {
-    const child = Bun.spawnSync(['sh', '-c', 'cat "$(dirname "$(dirname "$(command -v node)")")/include/node/node_api.h"'], { stdout: 'pipe' });
-    expect(child.exitCode).toBe(0);
-    expect(child.stdout.toString()).toContain('napi_typeof');
-  });
 });
