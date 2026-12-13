@@ -1,10 +1,18 @@
 name: Windows
 
+# Windows tests run on every pull request as well as on main, so a Windows break is stopped
+# before it merges. "Windows result" is a required check: it fails unless every Windows job
+# ran and passed, including a job GitHub never gave a machine (rerun that job).
 on:
+  pull_request:
   push:
     branches: [main]
     tags: ['v*']
   workflow_dispatch:
+
+concurrency:
+  group: windows-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -186,3 +194,33 @@ jobs:
             Where-Object { $_.Name -match '^(uv|uvx|python)(\.exe)?$' } |
             Select-Object ProcessId, ParentProcessId, Name, CreationDate |
             Format-Table -AutoSize
+
+  windows-result:
+    name: Windows result
+    needs: [build, chroma-windows]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Fail unless every Windows job ran and passed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          for attempt in 1 2 3; do
+            jobs=$(gh api "repos/$REPO/actions/runs/$RUN_ID/jobs?filter=latest&per_page=100") && break
+            [ "$attempt" = 3 ] && { echo "::error::Could not read this run's jobs from GitHub."; exit 1; }
+            sleep 10
+          done
+          bad=$(printf '%s' "$jobs" | jq -r '.jobs[] | select(.name != "Windows result" and .conclusion != "success")
+            | "\(.name): \(.conclusion // .status)\(if .conclusion == "cancelled" and (.runner_name // "") == "" then " (never got a machine from GitHub; rerun this job)" else "" end)"')
+          if [ -n "$bad" ]; then
+            printf '%s\n' "$bad"
+            echo "::error::A Windows job did not pass."
+            exit 1
+          fi
+          echo "Every Windows job passed."
