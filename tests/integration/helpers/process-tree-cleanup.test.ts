@@ -11,7 +11,7 @@ describe('ghost fixture descendant cleanup', () => {
     ];
     const found = snapshotDescendants(20, rows[0].startToken, rows);
     expect(found.find(entry => entry.pid === 21)?.startToken).toBe(rows[1].startToken);
-    expect(found.find(entry => entry.pid === 22)).toBeUndefined();
+    expect(found.find(entry => entry.pid === 22)?.startToken).toBeNull();
   });
 
   const snapshot: ProcessIdentity[] = [
@@ -95,10 +95,13 @@ describe('ghost fixture descendant cleanup', () => {
       20, rows[0]!.startToken, pid => { killed.push(pid); }, () => true, rows
     );
     expect(discovered).toEqual([
+      { pid: 21, name: 'old-python.exe', startToken: null },
       { pid: 22, name: 'new-uv.exe', startToken: '20261006210100.000000' },
     ]);
     expect(killed).toEqual([22, 20]);
-    expect(survivingProcesses(discovered!, pid => pid === 21, () => null)).toEqual([]);
+    expect(survivingProcesses(discovered!, pid => pid === 21, () => null)).toEqual([
+      { pid: 21, name: 'old-python.exe', startToken: null },
+    ]);
   });
 
   it('accepts the exact CIM token format for a chronological Windows chain', () => {
@@ -126,6 +129,8 @@ describe('ghost fixture descendant cleanup', () => {
     const discovered = reapOwnedLiveTree(20, '100', pid => { killed.push(pid); }, () => true, rows);
     expect(discovered).toEqual([
       { pid: 21, name: 'uv.exe', startToken: '500' },
+      { pid: 22, name: 'old-python.exe', startToken: null },
+      { pid: 23, name: 'old-python-child.exe', startToken: null },
     ]);
     expect(killed).toEqual([21, 20]);
   });

@@ -120,10 +120,6 @@ function childStartedAfterParent(parentToken: string | null, childToken: string 
   return Number.isFinite(parentTime) && Number.isFinite(childTime) && childTime >= parentTime;
 }
 
-function childOlderThanParent(parentToken: string, childToken: string): boolean {
-  return childStartedAfterParent(childToken, parentToken) && !childStartedAfterParent(parentToken, childToken);
-}
-
 export function snapshotDescendants(
   rootPid: number,
   expectedRootToken?: string,
@@ -156,12 +152,6 @@ export function snapshotDescendants(
     const current = queue.shift()!;
     for (const child of childrenByParent.get(current.pid) ?? []) {
       if (seen.has(child.pid)) continue;
-      // Windows keeps a dead parent's PID on its children and reuses PIDs, so a
-      // child older than the process now holding that PID is a stale link
-      // (csrss.exe and friends), not a descendant.
-      if (current.trustedToken && child.startToken && childOlderThanParent(current.trustedToken, child.startToken)) {
-        continue;
-      }
       seen.add(child.pid);
       const trustedToken = childStartedAfterParent(current.trustedToken, child.startToken)
         ? child.startToken
