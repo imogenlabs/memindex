@@ -45,5 +45,8 @@ const drain = await spool.drain(async (entry, markHandedOff) => {
   } });
   return true;
 });
-fs.writeFileSync(join(root, 'ready.json'), JSON.stringify({ snapshots, drain, acknowledged, sid }), { mode: 0o600 });
+// Write then rename (with the real rename, so it is not recorded as a snapshot): the test reads
+// ready.json as soon as it exists and must never see it half-written.
+fs.writeFileSync(join(root, 'ready.json.part'), JSON.stringify({ snapshots, drain, acknowledged, sid }), { mode: 0o600 });
+rename(join(root, 'ready.json.part'), join(root, 'ready.json'));
 setInterval(() => {}, 1000);
