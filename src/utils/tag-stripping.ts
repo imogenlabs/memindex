@@ -52,7 +52,12 @@ export function stripMemoryTags(content: string): string {
  * site cannot keep the tags by running redaction alone.
  */
 export function logSafeToolSummary(toolName: string, toolInput: unknown): string {
-  return stripMemoryTags(redactForLog(stripMemoryTags(logger.formatTool(toolName, toolInput))));
+  // Strip private spans without running custom redaction first, replacing each
+  // removed span with a non-word sentinel so adjacent secrets keep their word
+  // boundaries during mandatory built-in redaction in redactForLog.
+  const withoutTags = stripBalancedMemoryTags(logger.formatTool(toolName, toolInput), { replacement: '\0' }).text;
+  const redacted = redactForLog(withoutTags).replaceAll('\0', '');
+  return stripTags(redacted, { redact: false }).stripped;
 }
 
 function hasMemoryTagOpener(text: string): boolean {

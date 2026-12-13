@@ -15,7 +15,10 @@ const MEMORY_TAG_NAMES = new Set<string>(TAG_NAMES);
 const OPEN_TAG_NAME_RE = /<([A-Za-z_][A-Za-z0-9_-]*)/y;
 const CLOSE_TAG_RE = /<\/([A-Za-z_][A-Za-z0-9_-]*)\s*>/y;
 
-export function stripBalancedMemoryTags(input: string, options: { escaped?: boolean; failClosed?: boolean; anyCase?: boolean } = {}): {
+export function stripBalancedMemoryTags(
+  input: string,
+  options: { escaped?: boolean; failClosed?: boolean; anyCase?: boolean; replacement?: string } = {},
+): {
   text: string;
   counts: Record<TagName, number>;
   total: number;
@@ -93,11 +96,15 @@ export function stripBalancedMemoryTags(input: string, options: { escaped?: bool
     }
   }
   removed.sort((a, b) => a[0] - b[0]);
+  const replacement = options.replacement ?? '';
   let out = '';
   let cursor = 0;
   for (const [start, end] of removed) {
     if (start > cursor) out += input.slice(cursor, start);
-    if (end > cursor) cursor = end;
+    if (end > cursor) {
+      if (replacement) out += replacement;
+      cursor = end;
+    }
   }
   out += input.slice(cursor);
   return { text: out, counts, total };
