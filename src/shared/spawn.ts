@@ -143,6 +143,26 @@ export function lookupWindowsCommand(command: string): string | null {
   );
 }
 
+export function commandInvocation(
+  command: string,
+  args: readonly string[],
+  platform: NodeJS.Platform = process.platform,
+): { command: string; args: string[]; windowsVerbatimArguments: boolean } {
+  if (platform === 'win32' && WINDOWS_CMD_EXTENSIONS.has(extname(command).toLowerCase())) {
+    const commandLine = [command, ...args].map(quoteWindowsCmdArgument).join(' ');
+    return {
+      command: process.env.ComSpec ?? 'cmd.exe',
+      args: ['/d', '/s', '/c', `"${commandLine}"`],
+      windowsVerbatimArguments: true,
+    };
+  }
+  return {
+    command,
+    args: [...args],
+    windowsVerbatimArguments: false,
+  };
+}
+
 export function buildSpawnSyncInvocation(
   command: string,
   args: readonly string[],
@@ -153,19 +173,12 @@ export function buildSpawnSyncInvocation(
     ...options,
     ...(platform === 'win32' ? { windowsHide: true } : {}),
   };
-
-  if (platform === 'win32' && WINDOWS_CMD_EXTENSIONS.has(extname(command).toLowerCase())) {
-    const commandLine = [command, ...args].map(quoteWindowsCmdArgument).join(' ');
-    return {
-      command: process.env.ComSpec ?? 'cmd.exe',
-      args: ['/d', '/s', '/c', `"${commandLine}"`],
-      options: { ...invocationOptions, windowsVerbatimArguments: true },
-    };
-  }
-
+  const invocation = commandInvocation(command, args, platform);
   return {
-    command,
-    args: [...args],
-    options: invocationOptions,
+    command: invocation.command,
+    args: invocation.args,
+    options: invocation.windowsVerbatimArguments
+      ? { ...invocationOptions, windowsVerbatimArguments: true }
+      : invocationOptions,
   };
 }
