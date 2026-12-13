@@ -6,7 +6,7 @@
  * drive the live sync entrypoint and inspect the documents it writes.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'bun:test';
-import { mkdtempSync } from 'node:fs';
+import { chmodSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { removeTree } from '../../../src/shared/safe-remove.js';
@@ -326,4 +326,21 @@ describe('ChromaSync fact mode change on an existing index (#6818)', () => {
       store.close();
     }
   });
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'restores appliedFactModeCache when persisting fails so a retry writes to disk',
+    () => {
+      chmodSync(dataDir, 0o555);
+      try {
+        expect(() => ChromaSyncState.recordAppliedFactMode('off')).toThrow();
+        expect(ChromaSyncState.getAppliedFactMode()).toBeNull();
+      } finally {
+        chmodSync(dataDir, 0o755);
+      }
+
+      ChromaSyncState.recordAppliedFactMode('off');
+      ChromaSyncState.resetCacheForTests();
+      expect(ChromaSyncState.getAppliedFactMode()).toBe('off');
+    },
+  );
 });
