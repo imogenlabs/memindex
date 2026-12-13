@@ -2311,6 +2311,14 @@ export class ChromaSync {
           // As with a corrupt drop, the delete may have landed even when the
           // call rejected, so no instance may keep writing into it.
           ChromaSync.collectionGeneration += 1;
+          // Re-flag after delete completes so a project whose first live write
+          // was queued ahead of the delete and advanced its watermark in the
+          // meantime is still rebuilt by the sweep.
+          try {
+            ChromaSyncState.markAllForRebuild();
+          } catch {
+            // The pre-delete markAllForRebuild already persisted prior projects.
+          }
         }
       }
       ChromaSyncState.recordAppliedFactMode(configured);

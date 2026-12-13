@@ -122,6 +122,7 @@ let collections: Map<string, Map<string, StoredDocument>>;
 let toolCalls: string[];
 let addedIds: string[];
 let failDelete: Error | null;
+let onBeforeDelete: (() => void) | null;
 let priorPauseRatio: string | undefined;
 
 function installFakeChroma(): void {
@@ -138,6 +139,7 @@ function installFakeChroma(): void {
           if (!collection) collections.set(name, new Map());
           return {};
         case 'chroma_delete_collection':
+          onBeforeDelete?.();
           if (failDelete) throw failDelete;
           collections.delete(name);
           return {};
@@ -203,6 +205,7 @@ describe('ChromaSync fact mode change on an existing index (#6818)', () => {
     toolCalls = [];
     addedIds = [];
     failDelete = null;
+    onBeforeDelete = null;
     priorPauseRatio = process.env.MEMINDEX_CHROMA_BACKFILL_PAUSE_RATIO;
     // The pacing has its own tests; here it would only slow the sweep down.
     process.env.MEMINDEX_CHROMA_BACKFILL_PAUSE_RATIO = '0';
@@ -379,6 +382,28 @@ describe('ChromaSync fact mode change on an existing index (#6818)', () => {
       failDelete = new Error('chroma-mcp refused the delete');
 
       expect(await ChromaSync.backfillAllProjects(store)).toBe(false);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('rebuilds a project whose first live write completes between markAllForRebuild and collection deletion', async () => {
+    const store = storeWithObservations(1);
+    try {
+      expect(await ChromaSync.backfillAllProjects(store)).toBe(true);
+
+      const newProject = 'first-live-write-project';
+      const newSessionId = store.createSDKSession('content-2', newProject, 'first prompt');
+      store.updateMemorySessionId(newSessionId, 'mem-2');
+      const obs2 = store.storeObservation('mem-2', newProject, { ...observation, title: 'Queued live write' });
+
+      process.env.MEMINDEX_CHROMA_FACT_MODE = 'off';
+      onBeforeDelete = () => {
+        ChromaSyncState.bump(newProject, 'observations', obs2.id);
+      };
+
+      expect(await ChromaSync.backfillAllProjects(store)).toBe(true);
+      expect(indexedIds()).toContain(`obs_${obs2.id}_narrative`);
     } finally {
       store.close();
     }
