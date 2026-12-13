@@ -32,6 +32,12 @@ describe('searchUserPrompts with several words', () => {
     expect(rows[0].prompt_text).toContain('Priya joined the design team');
   });
 
+  it('falls back to any-term matching in date order only when no prompt matches every term', () => {
+    const fallback = search.searchUserPrompts('Priya design team finance', { orderBy: 'date_desc' });
+    expect(fallback).toHaveLength(2);
+    expect(search.searchUserPrompts('invoice approval rule', { orderBy: 'date_desc', offset: 1 })).toEqual([]);
+  });
+
   it('keeps the plain substring match for a single word', () => {
     expect(search.searchUserPrompts('lunch', {})).toHaveLength(1);
   });

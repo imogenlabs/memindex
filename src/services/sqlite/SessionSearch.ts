@@ -343,7 +343,11 @@ export class SessionSearch {
     return [...distinct];
   }
 
-  private static buildSubstringClause(query: string, columns: string[]): { clause: string; params: string[] } {
+  private static buildSubstringClause(
+    query: string,
+    columns: string[],
+    combinator: 'AND' | 'OR' = 'AND'
+  ): { clause: string; params: string[]; termCount: number } {
     const terms = SessionSearch.substringTerms(query);
     if (terms.length === 0) {
       terms.push(query);
@@ -356,7 +360,7 @@ export class SessionSearch {
       }
       return `(${columns.map(column => `${column} LIKE ? ESCAPE '\\'`).join(' OR ')})`;
     });
-    return { clause: `(${groups.join(' AND ')})`, params };
+    return { clause: `(${groups.join(` ${combinator} `)})`, params, termCount: terms.length };
   }
 
   private static readonly MIN_ANY_TERM_TOKENS = 3;
@@ -999,43 +1003,62 @@ export class SessionSearch {
     }
 
     // Every term must appear, in any order, as in observation and summary search.
+    // For 3+ terms, fall back to any-term matching when no prompt contains every term.
     if (orderBy !== 'date_asc' && orderBy !== 'date_desc') {
       return this.searchUserPromptsByRelevance(query, baseConditions, params, limit, offset);
     }
-    const match = SessionSearch.buildSubstringClause(query, ['up.prompt_text']);
-    baseConditions.push(match.clause);
-    params.push(...match.params);
 
-    const whereClause = `WHERE ${baseConditions.join(' AND ')}`;
     const orderClause = orderBy === 'date_asc'
       ? 'ORDER BY up.created_at_epoch ASC, up.id ASC'
       : 'ORDER BY up.created_at_epoch DESC, up.id DESC';
 
-    const sql = `
-      SELECT
-        up.*,
-        s.project,
-        s.memory_session_id,
-        COALESCE(NULLIF(s.platform_source, ''), '${DEFAULT_PLATFORM_SOURCE}') as platform_source
-      FROM user_prompts up
-      JOIN sdk_sessions s ON up.session_db_id = s.id
-      ${whereClause}
-      ${orderClause}
-      LIMIT ? OFFSET ?
-    `;
+    const runDateQuery = (
+      combinator: 'AND' | 'OR',
+      pageLimit: number,
+      pageOffset: number
+    ): { rows: UserPromptSearchResult[]; termCount: number } => {
+      const match = SessionSearch.buildSubstringClause(query, ['up.prompt_text'], combinator);
+      const conditions = [...baseConditions, match.clause];
+      const queryParams = [...params, ...match.params, pageLimit, pageOffset];
+      const whereClause = `WHERE ${conditions.join(' AND ')}`;
+      const sql = `
+        SELECT
+          up.*,
+          s.project,
+          s.memory_session_id,
+          COALESCE(NULLIF(s.platform_source, ''), '${DEFAULT_PLATFORM_SOURCE}') as platform_source
+        FROM user_prompts up
+        JOIN sdk_sessions s ON up.session_db_id = s.id
+        ${whereClause}
+        ${orderClause}
+        LIMIT ? OFFSET ?
+      `;
+      return {
+        rows: this.db.prepare(sql).all(...queryParams) as UserPromptSearchResult[],
+        termCount: match.termCount,
+      };
+    };
 
-    params.push(limit, offset);
-    return this.db.prepare(sql).all(...params) as UserPromptSearchResult[];
+    const allTerm = runDateQuery('AND', limit, offset);
+    if (
+      allTerm.rows.length > 0
+      || allTerm.termCount < SessionSearch.MIN_ANY_TERM_TOKENS
+      || (offset > 0 && runDateQuery('AND', 1, 0).rows.length > 0)
+    ) {
+      return allTerm.rows;
+    }
+    return runDateQuery('OR', limit, offset).rows;
   }
 
   /**
    * Relevance order: Okapi BM25 (k1 = 1.2, b = 0.75) over the prompts that
-   * hold every term, as FTS5's bm25() ranks observations. Prompts have no
-   * full-text index, so one scan of the search scope (project, platform and
-   * date filters) reads each term's document frequency, the average length,
-   * and the term counts of the matching prompts. A term count is its
-   * case-insensitive occurrences, the way LIKE matches it. A tie goes to the
-   * newer prompt.
+   * hold every term, as FTS5's bm25() ranks observations, falling back to
+   * any-term matching for 3+ terms when no prompt holds every term. Prompts
+   * have no full-text index, so one scan of the search scope (project,
+   * platform and date filters) reads each term's document frequency, the
+   * average length, and the term counts of the matching prompts. A term count
+   * is its case-insensitive occurrences, the way LIKE matches it. A tie goes
+   * to the newer prompt.
    */
   private searchUserPromptsByRelevance(
     query: string,
@@ -1050,7 +1073,7 @@ export class SessionSearch {
     const where = scopeConditions.length > 0 ? `WHERE ${scopeConditions.join(' AND ')}` : '';
     const index = terms.map((_, i) => i);
     // SQLite's lower() on both sides: LIKE folds ASCII case only.
-    const rows = this.db.prepare(`
+    const runRelevanceQuery = (combinator: 'AND' | 'OR') => this.db.prepare(`
       WITH scope AS MATERIALIZED (
         SELECT up.id, up.created_at_epoch, length(up.prompt_text) AS len,
           ${index.map(i => `(up.prompt_text LIKE ? ESCAPE '\\') AS m${i}`).join(', ')}
@@ -1067,8 +1090,13 @@ export class SessionSearch {
       FROM scope
       CROSS JOIN stats
       JOIN user_prompts up ON up.id = scope.id
-      WHERE ${index.map(i => `scope.m${i}`).join(' AND ')}
+      WHERE ${index.map(i => `scope.m${i}`).join(` ${combinator} `)}
     `).all(...patterns, ...scopeParams, ...terms) as Array<Record<string, number>>;
+
+    let rows = runRelevanceQuery('AND');
+    if (rows.length === 0 && terms.length >= SessionSearch.MIN_ANY_TERM_TOKENS) {
+      rows = runRelevanceQuery('OR');
+    }
     if (rows.length === 0) return [];
 
     const k1 = 1.2;
