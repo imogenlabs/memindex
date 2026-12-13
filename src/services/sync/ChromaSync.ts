@@ -2255,7 +2255,7 @@ export class ChromaSync {
     try {
       const recoveryDrain = ChromaSync.pendingDeleteDrain;
       if (recoveryDrain) await recoveryDrain;
-      await ChromaSync.applyFactModeChange();
+      const modeTransitionOk = await ChromaSync.applyFactModeChange();
       for (;;) {
         const generation = ChromaSync.collectionGeneration;
         const completed = await ChromaSync.sweepAllProjects(store, generation);
@@ -2264,7 +2264,7 @@ export class ChromaSync {
             ChromaSync.pendingDeleteDrainRequested = false;
             await ChromaSync.runPendingRowDeleteDrain(store);
           }
-          return completed;
+          return modeTransitionOk && completed;
         }
         logger.info('CHROMA_SYNC', 'Collection dropped during the backfill sweep; rebuilding every project');
       }
@@ -2289,11 +2289,11 @@ export class ChromaSync {
    * landed (or there was no collection to delete); if anything fails, the
    * next worker start tries again.
    */
-  private static async applyFactModeChange(): Promise<void> {
-    if (shutdownBegan()) return;
+  private static async applyFactModeChange(): Promise<boolean> {
+    if (shutdownBegan()) return false;
     const configured = readConfiguredFactMode();
     const applied = ChromaSyncState.getAppliedFactMode() ?? DEFAULT_CHROMA_FACT_MODE;
-    if (configured === applied) return;
+    if (configured === applied) return true;
 
     const sync = new ChromaSync('memindex');
     const chromaMcp = ChromaMcpManager.getInstance();
@@ -2314,12 +2314,14 @@ export class ChromaSync {
         }
       }
       ChromaSyncState.recordAppliedFactMode(configured);
+      return true;
     } catch (error) {
       logger.error('CHROMA_SYNC', 'Could not rebuild the collection for the changed observation fact mode; the next worker start tries again', {
         collection: sync.collectionName,
         from: applied,
         to: configured
       }, error instanceof Error ? error : new Error(String(error)));
+      return false;
     }
   }
 

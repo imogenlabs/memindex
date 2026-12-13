@@ -370,4 +370,17 @@ describe('ChromaSync fact mode change on an existing index (#6818)', () => {
       store.close();
     }
   });
+
+  it('reports an incomplete backfill when collection deletion fails during a mode transition', async () => {
+    const store = storeWithObservations(1);
+    try {
+      expect(await ChromaSync.backfillAllProjects(store)).toBe(true);
+      process.env.MEMINDEX_CHROMA_FACT_MODE = 'off';
+      failDelete = new Error('chroma-mcp refused the delete');
+
+      expect(await ChromaSync.backfillAllProjects(store)).toBe(false);
+    } finally {
+      store.close();
+    }
+  });
 });
