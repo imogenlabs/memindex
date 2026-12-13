@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [1.8.6] — Upstream fixes and improvements
+
+### Fixed
+
+- Agents connected to MemIndex no longer say memory is read-only: the search and save-note tools now say the session is recorded automatically.
+
 ## [1.8.5] — Upstream fixes and improvements
 
 ### Changed
