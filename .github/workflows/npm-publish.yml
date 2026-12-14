@@ -265,6 +265,10 @@ jobs:
   github-release:
     name: GitHub release with the changelog notes
     needs: [release, publish, verify]
+    # Shares the announcement's lock (announce-release.yml), so a notes rewrite and a receipt write never race.
+    concurrency:
+      group: announce-v${{ needs.release.outputs.version }}
+      cancel-in-progress: false
     # Only after a verified publish, so GitHub never lists a release npm does not serve.
     if: (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (needs.release.outputs.publish == 'true')
     runs-on: ${{ github.event.repository.private == true && fromJSON('["self-hosted","linux","x64","t320"]') || 'ubuntu-latest' }}
@@ -288,7 +292,8 @@ jobs:
           case "$VERSION" in *-*) kind=(--prerelease) ;; *) kind=(--prerelease=false --latest) ;; esac
           if gh release view "v${VERSION}" > /dev/null 2>&1; then
             # Keep the Discord announcement receipt (announce-release.yml), so a rerun does not announce twice.
-            receipt="$(gh release view "v${VERSION}" --json body -q .body | grep -o '<!-- announced in Discord: message [^>]*-->' || true)"
+            body="$(gh release view "v${VERSION}" --json body -q .body)" || { echo "::error::could not read release v${VERSION}"; exit 1; }
+            receipt="$(printf '%s\n' "$body" | grep -o '<!-- announced in Discord: message [^>]*-->' || true)"
             [ -z "$receipt" ] || printf '\n\n%s\n' "$receipt" >> "$notes"
             # A draft left by an earlier run is published here, not left behind.
             gh release edit "v${VERSION}" --title "MemIndex ${VERSION}" --notes-file "$notes" --draft=false "${kind[@]}"

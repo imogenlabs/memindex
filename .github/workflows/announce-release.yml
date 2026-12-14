@@ -84,7 +84,10 @@ jobs:
           fi
 
           CODE="$(api "releases/tags/${TAG}" "$OUT")"
-          if [ "$CODE" != 200 ]; then
+          if [ "$CODE" != 200 ] && [ "$CODE" != 404 ]; then
+            echo "::error::Could not read the GitHub release for '$TAG' (HTTP $CODE). Nothing was announced; run this workflow by hand with the tag."; exit 1
+          fi
+          if [ "$CODE" = 404 ]; then
             if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
               echo "::error::There is no published GitHub release for '$TAG' (HTTP $CODE). Nothing was announced."; exit 1
             fi

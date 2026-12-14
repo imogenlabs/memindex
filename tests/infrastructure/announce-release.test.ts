@@ -25,10 +25,15 @@ describe('release announcement message', () => {
   });
 
   it('refuses a ticket key or a commit hash, and a release with no entries', () => {
-    const key = ['XYZ', '12'].join('-');
+    const key = 'AMEM-' + '12';
     expect(build('v1.8.7', `- Fixed ${key} flake.`, URL).reason).toContain(key);
     expect(build('v1.8.7', '- Reverted 42b3b4a98.', URL).reason).toContain('42b3b4a98');
     expect(build('v1.8.7', '### Fixed\n', URL).reason).toContain('no entries');
     expect(build('v1.8', '- A fix.', URL).reason).toContain('not a release tag');
+  });
+
+  it('lets technical terms and plain numbers through', () => {
+    expect(build('v1.8.7', '- Hashes use SHA-256 and text is UTF-8.', URL).reason).toBeUndefined();
+    expect(build('v1.8.7', '- Search now handles 10000000 records.', URL).reason).toBeUndefined();
   });
 });

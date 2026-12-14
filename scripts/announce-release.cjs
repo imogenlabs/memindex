@@ -12,11 +12,12 @@
 // skip. On a post it prints "message-id=<id>" for the receipt.
 
 const fs = require('fs');
+const { TICKET_KEYS } = require('./old-name-allowlist.cjs');
 
 const STABLE_TAG = /^v\d+\.\d+\.\d+$/;
 const DISCORD_LIMIT = 2000;
-const TICKET_KEY = /\b[A-Z][A-Z0-9]+-\d+\b/g;
-const COMMIT_HASH = /\b[0-9a-f]{7,40}\b/g;
+// A hash has both letters and digits, so a plain number (10000000) is not one.
+const COMMIT_HASH = /\b(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b/g;
 const RECEIPT = /<!-- announced in Discord:[^>]*-->/g;
 
 // The release notes' bullet lines, one note each (continuation lines join the note above).
@@ -44,10 +45,11 @@ function compose(tag, notes, url) {
   throw new Error('the message cannot fit in one Discord post');
 }
 
-// Anything in the message a customer should not read: ticket keys and commit hashes.
+// Anything in the message a customer should not read: our ticket keys (the repository's own list, so
+// UTF-8 or SHA-256 pass) and commit hashes.
 function problems(text) {
   const words = text.replace(/https?:\/\/\S+/g, '');
-  return [...new Set([...(words.match(TICKET_KEY) || []), ...(words.match(COMMIT_HASH) || [])])].sort();
+  return [...new Set([...(words.match(TICKET_KEYS) || []), ...(words.match(COMMIT_HASH) || [])])].sort();
 }
 
 function build(tag, body, url) {
@@ -79,7 +81,8 @@ async function post(webhook, message) {
 
 function arg(argv, name) {
   const i = argv.indexOf(name);
-  return i >= 0 ? argv[i + 1] : undefined;
+  const value = i >= 0 ? argv[i + 1] : undefined;
+  return value === undefined || value.startsWith('--') ? undefined : value;
 }
 
 async function main(argv) {
@@ -87,7 +90,7 @@ async function main(argv) {
   const notesFile = arg(argv, '--notes-file');
   const url = arg(argv, '--url');
   const printOnly = argv.includes('--print');
-  if (!tag || !notesFile || !url) {
+  if (!tag || !notesFile || !url || !/^https?:\/\/\S+$/.test(url)) {
     console.error('usage: announce-release.cjs --tag vX.Y.Z --notes-file <file> --url <release page> [--print]');
     return 1;
   }
