@@ -66,6 +66,7 @@ export interface SearchOptions extends SearchFilters {
   offset?: number;
   orderBy?: 'relevance' | 'date_desc' | 'date_asc';
   isFolder?: boolean;
+  skipSubstringFallback?: boolean;
 }
 
 export interface ObservationSearchResult extends ObservationRow {

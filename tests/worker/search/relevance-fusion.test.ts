@@ -210,4 +210,19 @@ describe('worker relevance search fuses Chroma with keyword matches', () => {
     expect(ids).toContain(lateSharedId);
     expect(new Set(ids).size).toBe(10);
   });
+
+  it('skips full-table substring LIKE scans on the fused keyword leg when FTS5 has no matches', async () => {
+    setup(2);
+    let substringCalls = 0;
+    const origSubstring = (search as any).searchObservationsBySubstring.bind(search);
+    (search as any).searchObservationsBySubstring = (...callArgs: unknown[]) => {
+      substringCalls += 1;
+      return origSubstring(...callArgs);
+    };
+
+    const result = await manager().search({ ...args, query: 'unmatchedsemanticphrase' });
+
+    expect(result.observations).toHaveLength(10);
+    expect(substringCalls).toBe(0);
+  });
 });
