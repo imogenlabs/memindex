@@ -71,6 +71,7 @@ interface Session {
   initialized: boolean;
   pendingToolHints: Map<string, ValidationIssue[]>;
   capturedToolResults: Set<string>;
+  pendingToolInputs: Map<string, unknown>;
 }
 
 // The hint block shares OpenCode's same-turn guidance budget, so a system
@@ -102,6 +103,17 @@ function claimToolCallId(session: Session, toolCallId: string | undefined): bool
     session.capturedToolResults.delete(oldest);
   }
   return true;
+}
+
+function rememberToolInput(session: Session, toolCallId: string | undefined, toolInput: unknown): void {
+  if (!toolCallId) return;
+  session.pendingToolInputs.delete(toolCallId);
+  session.pendingToolInputs.set(toolCallId, toolInput);
+  while (session.pendingToolInputs.size > MAX_CAPTURED_TOOL_RESULTS) {
+    const oldest = session.pendingToolInputs.keys().next().value;
+    if (oldest === undefined) break;
+    session.pendingToolInputs.delete(oldest);
+  }
 }
 
 function rememberToolHint(session: Session, toolName: string, issues: readonly ValidationIssue[]): void {
@@ -177,7 +189,7 @@ export default function memIndexPi(pi: PiExtensionAPI): void {
     const session: Session = {
       id, cwd: ctx.cwd, memory: '', anchored: false, excluded: false,
       queue: Promise.resolve(), lastAssistant: '', needsSummary: false, initialized: false,
-      pendingToolHints: new Map(), capturedToolResults: new Set(),
+      pendingToolHints: new Map(), capturedToolResults: new Set(), pendingToolInputs: new Map(),
     };
     current = session;
     notificationShown = false;
@@ -204,6 +216,7 @@ export default function memIndexPi(pi: PiExtensionAPI): void {
       session.lastAssistant = '';
       session.pendingToolHints.clear();
       session.capturedToolResults.clear();
+      session.pendingToolInputs.clear();
     });
   };
   pi.on('before_agent_start', resetTurn);
@@ -262,6 +275,7 @@ export default function memIndexPi(pi: PiExtensionAPI): void {
           session.lastAssistant = '';
           session.pendingToolHints.clear();
           session.capturedToolResults.clear();
+          session.pendingToolInputs.clear();
         }
         if (session.initialized) return;
         const capability = await (await worker.request('/api/sessions/native-prompt-capability')).json() as {
@@ -324,6 +338,7 @@ export default function memIndexPi(pi: PiExtensionAPI): void {
     const text = stripMemoryTags(extractTextContent(event.content));
     const toolName = canonicalCaptureToolName(event.toolName);
     const toolInput = captureToolInput(event.toolName, event.input);
+    rememberToolInput(session, toolCallId, toolInput);
     const qualified = event.isError === true ? buildQualifiedToolError(text) : undefined;
     return enqueue(session, ctx, async () => {
       if (!session.anchored || session.excluded) return;
@@ -339,6 +354,7 @@ export default function memIndexPi(pi: PiExtensionAPI): void {
           tool_response: qualified ?? text.slice(0, MAX_TOOL_ERROR_CHARS),
           tool_use_id: toolCallId,
         });
+        if (toolCallId) session.pendingToolInputs.delete(toolCallId);
       } catch (error) {
         if (toolCallId) session.capturedToolResults.delete(toolCallId);
         throw error;
@@ -367,13 +383,17 @@ export default function memIndexPi(pi: PiExtensionAPI): void {
       } else {
         session.pendingToolHints.delete(toolName);
       }
+      const toolInput = toolCallId && session.pendingToolInputs.has(toolCallId)
+        ? session.pendingToolInputs.get(toolCallId)
+        : {};
       try {
         await worker.post('/api/sessions/observations', {
           contentSessionId: session.id, cwd: session.cwd, platformSource: 'pi',
-          tool_name: toolName, tool_input: {},
+          tool_name: toolName, tool_input: toolInput,
           tool_response: qualified,
           tool_use_id: toolCallId,
         });
+        if (toolCallId) session.pendingToolInputs.delete(toolCallId);
       } catch (error) {
         if (toolCallId) session.capturedToolResults.delete(toolCallId);
         throw error;
