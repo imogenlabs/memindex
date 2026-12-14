@@ -84,3 +84,12 @@ test('shallow recall can select a stronger nearby memory across the historical u
   expect(result.observations.map(row => row.id)).toEqual([target.id]);
   expect(result.observations[0].content).toContain('Authentication token expiry body');
 });
+
+test('preserves fractional legacy-second anchor without matching itself as a preceding neighbor', () => {
+  const before = seed('observation', epoch - 1000, true, 'before fractional');
+  const anchor = seed('observation', epoch, true, 'fractional anchor');
+  const fractional = 1796731200.000005;
+  db.query('UPDATE observations SET created_at_epoch = ? WHERE id = ?').run(fractional, Number(anchor.id));
+  const fractionalAnchor: MemoryIndexRow = { ...anchor, createdAt: fractional };
+  expect(timeline(fractionalAnchor, 1, 0)).toEqual([before, fractionalAnchor]);
+});
