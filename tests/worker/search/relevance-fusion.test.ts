@@ -205,10 +205,13 @@ describe('worker relevance search fuses Chroma with keyword matches', () => {
 
     const first = await searchManager.search({ ...args, obs_type: 'bugfix', limit: 5, offset: 0 });
     const second = await searchManager.search({ ...args, obs_type: 'bugfix', limit: 5, offset: 5 });
+    const third = await searchManager.search({ ...args, obs_type: 'bugfix', limit: 5, offset: 10 });
     const ids = [...first.observations, ...second.observations].map((row: { id: number }) => row.id);
+    const allIds = [...ids, ...third.observations.map((row: { id: number }) => row.id)];
 
-    expect(ids).toContain(lateSharedId);
     expect(new Set(ids).size).toBe(10);
+    expect(new Set(allIds).size).toBe(allIds.length);
+    expect(allIds).toContain(lateSharedId);
   });
 
   it('skips full-table substring LIKE scans on the fused keyword leg when FTS5 has no matches', async () => {

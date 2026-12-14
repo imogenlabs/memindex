@@ -109,6 +109,7 @@ export class SearchOrchestrator {
         chromaResult = await this.searchChroma({
           ...candidateOptions,
           keepCandidateWindow: options.orderBy === 'relevance',
+          fixedCandidateWindow: options.orderBy === 'relevance',
         });
       } catch (error) {
         const errorObj = error instanceof Error ? error : new Error(String(error));
@@ -118,7 +119,7 @@ export class SearchOrchestrator {
         );
       }
       const supplemented = options.orderBy === 'relevance'
-        ? await this.fuseWithKeywordMatches(candidateOptions, chromaResult)
+        ? await this.fuseWithKeywordMatches(candidateOptions, chromaResult, { fixedKeywordWindow: true })
         : await this.supplementEmptyCategories(candidateOptions, chromaResult);
       return {
         ...supplemented,
@@ -156,8 +157,8 @@ export class SearchOrchestrator {
   async fuseWithKeywordMatches(
     options: StrategySearchOptions,
     chromaResult: StrategySearchResult,
-    { keywordRecencyWindow = false, keepSemanticWindow = false }:
-      { keywordRecencyWindow?: boolean; keepSemanticWindow?: boolean } = {}
+    { keywordRecencyWindow = false, keepSemanticWindow = false, fixedKeywordWindow = false }:
+      { keywordRecencyWindow?: boolean; keepSemanticWindow?: boolean; fixedKeywordWindow?: boolean } = {}
   ): Promise<StrategySearchResult> {
     const limit = Number(options.limit ?? SEARCH_CONSTANTS.DEFAULT_LIMIT);
     const dateRange = keywordRecencyWindow && !options.dateRange
@@ -172,32 +173,34 @@ export class SearchOrchestrator {
     const semantic = chromaResult.results;
     const voteLimit = SEARCH_CONSTANTS.KEYWORD_LEG_CANDIDATES;
     const fuse = <T extends { id: number; created_at_epoch: number }>(
-      category: SearchCategory, semanticRows: T[], keywordRows: T[]
+      category: SearchCategory, semanticRows: T[], keywordRows: T[], continuation: T[] = []
     ): T[] => {
       if (!isCategoryRequested(options.searchType, category)) return semanticRows;
-      const fused = fuseByReciprocalRank([
-        semanticRows.slice(0, voteLimit),
+      const end = keepSemanticWindow ? Math.max(limit, semanticRows.length) : limit;
+      const ranked = fuseByReciprocalRank([
+        fixedKeywordWindow ? semanticRows : semanticRows.slice(0, voteLimit),
         keywordRows.slice(0, voteLimit),
       ]);
-      const seen = new Set(fused.map(row => row.id));
-      for (const tail of [semanticRows.slice(voteLimit), keywordRows.slice(voteLimit)]) {
-        for (const row of tail) {
-          if (seen.has(row.id)) continue;
-          seen.add(row.id);
-          fused.push(row);
-        }
-      }
-      return fused.slice(0, keepSemanticWindow ? Math.max(limit, semanticRows.length) : limit);
+      const seen = new Set<number>();
+      // Read at least `end` keyword rows above. Until that leg is exhausted,
+      // its union with the ranked prefix already fills the page, so semantic
+      // continuation cannot precede keyword rows discovered by a later page.
+      return [...ranked, ...keywordRows.slice(voteLimit), ...continuation].filter(row => {
+        if (seen.has(row.id)) return false;
+        seen.add(row.id);
+        return true;
+      }).slice(0, end);
     };
     const results: SearchResults = {
-      observations: fuse('observations', semantic.observations, keyword.results.observations),
-      sessions: fuse('sessions', semantic.sessions, keyword.results.sessions),
-      prompts: fuse('prompts', semantic.prompts, keyword.results.prompts),
+      observations: fuse('observations', semantic.observations, keyword.results.observations, chromaResult.semanticContinuation?.observations),
+      sessions: fuse('sessions', semantic.sessions, keyword.results.sessions, chromaResult.semanticContinuation?.sessions),
+      prompts: fuse('prompts', semantic.prompts, keyword.results.prompts, chromaResult.semanticContinuation?.prompts),
     };
 
     const requested = SEARCH_CATEGORIES.filter(category => isCategoryRequested(options.searchType, category));
     const keywordRows = requested.some(category => keyword.results[category].length > 0);
-    const semanticRows = requested.some(category => semantic[category].length > 0);
+    const semanticRows = requested.some(category => semantic[category].length > 0
+      || (chromaResult.semanticContinuation?.[category].length ?? 0) > 0);
     return {
       results,
       usedChroma: true,

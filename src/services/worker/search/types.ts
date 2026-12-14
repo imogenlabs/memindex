@@ -84,6 +84,8 @@ export interface ExtendedSearchOptions extends SearchOptions {
    * costs no further Chroma reads.
    */
   keepCandidateWindow?: boolean;
+  /** Freeze semantic votes on one bounded prefix; larger generic pages can continue beyond it. */
+  fixedCandidateWindow?: boolean;
 }
 
 export type SearchStrategyHint = 'chroma' | 'sqlite' | 'hybrid' | 'auto';
@@ -97,6 +99,8 @@ export interface StrategySearchResult {
   results: SearchResults;
   usedChroma: boolean;
   strategy: SearchStrategyHint;
+  /** Generic relevance candidates beyond the fixed voting prefix, appended after keyword matches. */
+  semanticContinuation?: SearchResults;
   /** The bounded semantic prefix was insufficient; keyword hits may fill its remaining slots. */
   semanticBudgetReached?: boolean;
 }
