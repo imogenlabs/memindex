@@ -620,4 +620,64 @@ describe('ChromaSearchStrategy', () => {
       expect(parseSearchRecencyWindowMs('NaN')).toBe(null);
     });
   });
+
+  describe('candidate expansion timeout preservation', () => {
+    it('preserves retrieved semantic matches when a later candidate expansion fails', async () => {
+      const now = Date.now();
+      const firstBatchIds = Array.from({ length: 100 }, (_, i) => i + 1);
+      let calls = 0;
+      const mockChroma = {
+        queryChroma: mock(async (_q: string, _limit: number, _where: any, progress?: { exhausted?: boolean }) => {
+          calls += 1;
+          if (calls === 1) {
+            if (progress) progress.exhausted = false;
+            return {
+              ids: firstBatchIds,
+              distances: firstBatchIds.map(() => 0.1),
+              metadatas: firstBatchIds.map(() => ({ doc_type: 'observation', created_at_epoch: now })),
+            };
+          }
+          throw new Error('Chroma search deadline exceeded');
+        }),
+      } as any;
+      const matched = firstBatchIds.slice(0, 6).map(id => ({
+        id,
+        memory_session_id: 's1',
+        project: 'p',
+        type: 'bugfix',
+        title: `Bug ${id}`,
+        subtitle: null,
+        narrative: null,
+        text: null,
+        facts: null,
+        concepts: null,
+        files_read: null,
+        files_modified: null,
+        prompt_number: 1,
+        created_at: new Date(now).toISOString(),
+        created_at_epoch: now,
+      }));
+      const mockStore = {
+        getObservationsByIds: mock((ids: number[]) => matched.filter(row => ids.includes(row.id))),
+        getSessionSummariesByIds: mock(() => []),
+        getUserPromptsByIds: mock(() => []),
+      } as any;
+
+      const s = new ChromaSearchStrategy(mockChroma, mockStore);
+      const res = await s.search({
+        query: 'bugfix query',
+        searchType: 'observations',
+        obsType: 'bugfix',
+        orderBy: 'relevance',
+        limit: 5,
+        offset: 0,
+        keepCandidateWindow: true,
+      });
+
+      expect(calls).toBe(2);
+      expect(res.usedChroma).toBe(true);
+      expect(res.semanticBudgetReached).toBe(true);
+      expect(res.results.observations.map(o => o.id)).toEqual([1, 2, 3, 4, 5, 6]);
+    });
+  });
 });

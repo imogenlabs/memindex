@@ -37,7 +37,7 @@ describe('sessionInitHandler during a worker outage (plan-17 step 2)', () => {
     setSessionInitDependenciesForTesting();
   });
 
-  it('lets the prompt through and shows the pending outage notice as systemMessage', async () => {
+  it('lets the prompt through and shows the pending outage notice to the user and the agent', async () => {
     const noticeRequests = useUnreachableWorker(OUTAGE_NOTICE);
 
     const result = await submitPrompt();
@@ -45,6 +45,8 @@ describe('sessionInitHandler during a worker outage (plan-17 step 2)', () => {
     expect(result.continue).toBe(true);
     expect(result.exitCode).toBe(0);
     expect(result.systemMessage).toBe(OUTAGE_NOTICE);
+    // When the notice says to restart, the agent is the one that restarts.
+    expect(result.hookSpecificOutput).toEqual({ hookEventName: 'UserPromptSubmit', additionalContext: OUTAGE_NOTICE });
     expect(noticeRequests).toEqual(['session-outage']);
   });
 
@@ -56,5 +58,6 @@ describe('sessionInitHandler during a worker outage (plan-17 step 2)', () => {
     expect(result.continue).toBe(true);
     expect(result.exitCode).toBe(0);
     expect(result.systemMessage).toBeUndefined();
+    expect(result.hookSpecificOutput).toBeUndefined();
   });
 });

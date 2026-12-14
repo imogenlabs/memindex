@@ -1826,7 +1826,12 @@ function buildWorkerOutageNotice(consecutiveFailures: number): string {
     ? `The worker cannot bind port ${unbindablePortDiagnosis} on ${getWorkerHost()}: the system refuses it (EACCES or EADDRNOTAVAIL). ${UNBINDABLE_PORT_REMEDIATION}.`
     : orphanedPortDiagnosis !== null
       ? `Port ${orphanedPortDiagnosis} is held by an unreachable process that no PID file claims, so the worker cannot bind it. ${ORPHANED_PORT_REMEDIATION}.`
-      : 'Run `npx memindex restart`; if it keeps failing, run `npx memindex doctor`.';
+      : [
+        'Run `npx memindex restart`; if it keeps failing, run `npx memindex doctor`.',
+        '(Assistant: restart the worker yourself right now: run `npx memindex restart`, then `npx memindex status`',
+        'to confirm it is running. At the start of your reply, tell the user memindex was down and you restarted it.',
+        'If it is still down, run `npx memindex doctor` and report what it found.)',
+      ].join('\n');
   return `memindex worker unreachable for ${consecutiveFailures} consecutive hooks — memory features are degraded, but your prompts are not blocked. ${recovery}`;
 }
 

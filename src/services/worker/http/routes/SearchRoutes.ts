@@ -705,7 +705,7 @@ export class SearchRoutes extends BaseRouteHandler {
       if (!Number.isSafeInteger(parsed) || parsed < minimum) {
         throw new AppError(`${key} must be ${minimum === 1 ? 'a positive' : 'a non-negative'} integer`, 400, 'INVALID_PAGINATION');
       }
-      searchArgs[key] = String(parsed);
+      searchArgs[key] = parsed;
     }
   }
 

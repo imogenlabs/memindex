@@ -41,6 +41,7 @@ import {
   readObserverHealth,
   isObserverUnhealthy,
   isObserverQuotaCooldownActive,
+  readWorkerStartedAtMs,
   renderObserverHealthWarning,
   renderObserverQuotaCooldownNotice,
 } from '../../shared/observer-health.js';
@@ -235,7 +236,7 @@ export function observerHealthWarning(forHuman: boolean = false): string {
   const cooldown = health?.quotaCooldown;
   let notice: string | null = null;
   if (isObserverUnhealthy(health)) {
-    notice = renderObserverHealthWarning(health);
+    notice = renderObserverHealthWarning(health, Date.now(), readWorkerStartedAtMs());
   } else if (isObserverQuotaCooldownActive(health) && cooldown && cooldownAppliesToCurrentAccount(cooldown)) {
     notice = renderObserverQuotaCooldownNotice(health);
   }

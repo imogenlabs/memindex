@@ -33,11 +33,16 @@ export function readClaudeSettingsEnv(configDir: string): Record<string, string>
 
 export function addMissingClaudeSettingsEnv(target: Record<string, string>, configDir: string): void {
   const filled: string[] = [];
-  const present = new Set(Object.keys(target).map(key => key.toLowerCase()));
+  const presentLower = new Set(Object.keys(target).map(key => key.toLowerCase()));
+  const caseInsensitivePlatform = process.platform === 'win32';
   for (const [key, value] of Object.entries(readClaudeSettingsEnv(configDir))) {
-    if (present.has(key.toLowerCase())) continue;
+    const matchInsensitive = caseInsensitivePlatform || PROXY_VAR.test(key);
+    const alreadyPresent = matchInsensitive
+      ? presentLower.has(key.toLowerCase())
+      : Object.prototype.hasOwnProperty.call(target, key);
+    if (alreadyPresent) continue;
     target[key] = value;
-    present.add(key.toLowerCase());
+    presentLower.add(key.toLowerCase());
     filled.push(key);
   }
   if (filled.length > 0) {

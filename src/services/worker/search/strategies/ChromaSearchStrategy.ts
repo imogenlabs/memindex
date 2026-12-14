@@ -3,6 +3,7 @@ import {
   StrategySearchOptions,
   SearchSelection,
   SearchResults,
+  SearchCategory,
   StrategySearchResult,
   SEARCH_CONSTANTS,
   isCategoryRequested,
@@ -51,7 +52,8 @@ export class ChromaSearchStrategy {
       dateRange,
       orderBy = 'date_desc',
       ignoreDefaultRecencyWindow = false,
-      keepCandidateWindow = false
+      keepCandidateWindow = false,
+      fixedCandidateWindow = false
     } = options;
 
     if (!query) {
@@ -71,7 +73,7 @@ export class ChromaSearchStrategy {
       searchObservations, searchSessions, searchPrompts,
       obsType, concepts, files, orderBy, limit, offset, project,
       projects: readKeys.length > 0 ? readKeys : undefined,
-      platformSource, dateRange, ignoreDefaultRecencyWindow, keepCandidateWindow
+      platformSource, dateRange, ignoreDefaultRecencyWindow, keepCandidateWindow, fixedCandidateWindow
     }, deadlineMs);
   }
 
@@ -94,6 +96,7 @@ export class ChromaSearchStrategy {
       dateRange?: DateRange;
       ignoreDefaultRecencyWindow: boolean;
       keepCandidateWindow: boolean;
+      fixedCandidateWindow: boolean;
     },
     deadlineMs?: number
   ): Promise<StrategySearchResult> {
@@ -106,13 +109,16 @@ export class ChromaSearchStrategy {
     // at most ten transport calls / 13100 requested raw fragments. Explicit
     // larger budgets (e.g. corpus builds) retain their existing single window.
     const maxCandidates = Math.max(1600, requiredResults);
+    const votingPrefix = SEARCH_CONSTANTS.CHROMA_BATCH_SIZE;
     let candidateLimit: number = requiredResults > 1600 ? requiredResults : SEARCH_CONSTANTS.CHROMA_BATCH_SIZE;
     const observationCache = new Map<number, ObservationSearchResult | undefined>();
     const sessionCache = new Map<number, SessionSummarySearchResult | undefined>();
     const promptCache = new Map<number, UserPromptSearchResult | undefined>();
     const acceptsDate = this.recencyFilter(options.dateRange, options.ignoreDefaultRecencyWindow);
     let results: SearchResults = { observations: [], sessions: [], prompts: [] };
+    let semanticContinuation: SearchResults | undefined;
     let budgetReached = false;
+    let hasSuccessfulRead = false;
     const deadline = Math.min(deadlineMs ?? Infinity, Date.now() + CHROMA_SEARCH_BUDGET_MS);
     const sqlOptions = {
       orderBy: options.orderBy,
@@ -122,23 +128,39 @@ export class ChromaSearchStrategy {
       dateRange: options.dateRange,
     };
 
+    const hydrate = (categorized: { obsIds: number[]; sessionIds: number[]; promptIds: number[] }): SearchResults => ({
+      observations: this.hydrateCandidates(categorized.obsIds, observationCache, ids =>
+        this.sessionStore.getObservationsByIds(ids, { ...sqlOptions, type: options.obsType, concepts: options.concepts, files: options.files }), options.orderBy, acceptsDate),
+      sessions: this.hydrateCandidates(categorized.sessionIds, sessionCache, ids =>
+        this.sessionStore.getSessionSummariesByIds(ids, sqlOptions), options.orderBy, acceptsDate),
+      prompts: this.hydrateCandidates(categorized.promptIds, promptCache, ids =>
+        this.sessionStore.getUserPromptsByIds(ids, sqlOptions), options.orderBy, acceptsDate),
+    });
+
     while (true) {
       const progress: ChromaQueryProgress = {};
-      const chromaResults = await this.chromaSync.queryChroma(query, candidateLimit, whereFilter, progress, deadline);
-      const categorized = this.categorizeByDocType(chromaResults, options);
-      results = {
-        observations: this.hydrateCandidates(categorized.obsIds, observationCache, ids =>
-          this.sessionStore.getObservationsByIds(ids, { ...sqlOptions, type: options.obsType, concepts: options.concepts, files: options.files }), options.orderBy, acceptsDate),
-        sessions: this.hydrateCandidates(categorized.sessionIds, sessionCache, ids =>
-          this.sessionStore.getSessionSummariesByIds(ids, sqlOptions), options.orderBy, acceptsDate),
-        prompts: this.hydrateCandidates(categorized.promptIds, promptCache, ids =>
-          this.sessionStore.getUserPromptsByIds(ids, sqlOptions), options.orderBy, acceptsDate),
-      };
+      let chromaResults: Awaited<ReturnType<ChromaSync['queryChroma']>>;
+      try {
+        chromaResults = await this.chromaSync.queryChroma(query, candidateLimit, whereFilter, progress, deadline);
+      } catch (error) {
+        if (!hasSuccessfulRead) throw error;
+        budgetReached = true;
+        break;
+      }
+      hasSuccessfulRead = true;
+      // Partition the original candidate ranks before row filtering. Otherwise
+      // later eligible rows could gain votes that earlier pages never saw.
+      results = hydrate(this.categorizeByDocType(chromaResults, options, 0,
+        options.fixedCandidateWindow ? votingPrefix : undefined));
+      semanticContinuation = options.fixedCandidateWindow && candidateLimit > votingPrefix
+        ? hydrate(this.categorizeByDocType(chromaResults, options, votingPrefix))
+        : undefined;
+      const found = (category: SearchCategory) => results[category].length + (semanticContinuation?.[category].length ?? 0);
       // Each requested category is paged independently. A full prompt page
       // cannot make a partial observation or summary page sufficient.
-      const enoughResults = (!options.searchObservations || results.observations.length >= requiredResults)
-        && (!options.searchSessions || results.sessions.length >= requiredResults)
-        && (!options.searchPrompts || results.prompts.length >= requiredResults);
+      const enoughResults = (!options.searchObservations || found('observations') >= requiredResults)
+        && (!options.searchSessions || found('sessions') >= requiredResults)
+        && (!options.searchPrompts || found('prompts') >= requiredResults);
       if (enoughResults || progress.exhausted
         || (progress.exhausted === undefined && chromaResults.ids.length < candidateLimit)) break;
       if (candidateLimit >= maxCandidates) {
@@ -157,6 +179,7 @@ export class ChromaSearchStrategy {
       },
       usedChroma: true,
       strategy: 'chroma',
+      ...(semanticContinuation && { semanticContinuation }),
       ...(budgetReached && { semanticBudgetReached: true }),
     };
   }
@@ -232,14 +255,17 @@ export class ChromaSearchStrategy {
       searchObservations: boolean;
       searchSessions: boolean;
       searchPrompts: boolean;
-    }
+    },
+    start = 0,
+    end = chromaResults.ids.length,
   ): { obsIds: number[]; sessionIds: number[]; promptIds: number[] } {
     const obsIds: number[] = [];
     const sessionIds: number[] = [];
     const promptIds: number[] = [];
 
     // SQLite IDs are table-local; aligned metadata preserves each category.
-    for (const [index, id] of chromaResults.ids.entries()) {
+    for (let index = start; index < Math.min(end, chromaResults.ids.length); index++) {
+      const id = chromaResults.ids[index];
       const docType = chromaResults.metadatas[index]?.doc_type;
       if (docType === 'observation' && options.searchObservations) {
         obsIds.push(id);

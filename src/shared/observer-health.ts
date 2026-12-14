@@ -20,6 +20,7 @@ export interface ObserverHealthState {
   lastErrorUrl?: string | null;
   lastErrorRequestId?: string | null;
   lastErrorKind?: string | null;
+  streakStartedAt?: number | null;
   quotaCooldown: ObserverQuotaCooldown | null;
 }
 
@@ -187,6 +188,9 @@ export function recordObserverFailure(
       failingSinceAt: prior.consecutiveFailures > 0 && (prior.lastErrorKind ?? null) === nextKind
         ? prior.failingSinceAt
         : now,
+      streakStartedAt: prior.consecutiveFailures > 0
+        ? prior.streakStartedAt ?? prior.failingSinceAt ?? now
+        : now,
       lastErrorAt: now,
       lastErrorMessage: scrubErrorMessage(detail.message),
       lastErrorProvider: provider,
@@ -206,6 +210,7 @@ export function recordObserverSuccess(filePath: string = defaultHealthFilePath()
       ...prior,
       consecutiveFailures: 0,
       failingSinceAt: null,
+      streakStartedAt: null,
       lastSuccessAt: Date.now(),
     }, filePath, prior);
   });
@@ -264,6 +269,19 @@ export function workerRestartUrl(): string {
   const port = process.platform === 'win32' && !isIsolatedHome() && !hasExplicitWorkerPort()
     ? defaultWorkerPort() : settings.MEMINDEX_WORKER_PORT;
   return `${viewerBaseUrl(port, settings.MEMINDEX_PUBLIC_URL)}/restart`;
+}
+
+export function readWorkerStartedAtMs(pidFilePath: string = paths.workerPid()): number | null {
+  if (!existsSync(pidFilePath)) return null;
+  try {
+    const startedAt: unknown = JSON.parse(readFileSync(pidFilePath, 'utf-8'))?.startedAt;
+    const startedAtMs = typeof startedAt === 'string' ? Date.parse(startedAt) : Number.NaN;
+    return Number.isFinite(startedAtMs) ? startedAtMs : null;
+  } catch (error: unknown) {
+    logger.warn('SYSTEM', 'Could not read the worker start time from its PID file', { pidFilePath },
+      error instanceof Error ? error : new Error(String(error)));
+    return null;
+  }
 }
 
 export function isQuotaFailure(state: ObserverHealthState): boolean {
@@ -410,7 +428,11 @@ function renderLastKnownFailureNote(
   ].join('\n');
 }
 
-export function renderObserverHealthWarning(state: ObserverHealthState, nowMs: number = Date.now()): string {
+export function renderObserverHealthWarning(
+  state: ObserverHealthState,
+  nowMs: number = Date.now(),
+  workerStartedAtMs: number | null = null,
+): string {
   const since = state.failingSinceAt ?? state.lastErrorAt;
   const sinceText = since
     ? `for ${describeDuration(nowMs - since)} (since ${new Date(since).toISOString()})`
@@ -560,6 +582,15 @@ export function renderObserverHealthWarning(state: ObserverHealthState, nowMs: n
     ].join('\n');
   }
 
+  const outageStartedAt = state.streakStartedAt ?? since;
+  const restartedDuringOutageAtMs = workerStartedAtMs !== null && outageStartedAt !== null && workerStartedAtMs > outageStartedAt
+    ? workerStartedAtMs
+    : null;
+  const failedSinceRestart = restartedDuringOutageAtMs !== null && (state.lastErrorAt ?? 0) > restartedDuringOutageAtMs;
+  const settingsRemedyLines = action ? [] : [
+    "If doctor comes back clean, check the observer provider's API key, spend limit, and base",
+    'URL in ~/.memindex/settings.json. The error above may include a management link.',
+  ];
   const lines = [
     "⚠️ Heads up: memindex can't save memories right now.",
     '',
@@ -567,21 +598,39 @@ export function renderObserverHealthWarning(state: ObserverHealthState, nowMs: n
     '',
     ...renderFailureDetailLines(state, action),
     '',
-    "Until it's fixed, nothing from this session — or any other — will be remembered.",
-    '',
-    'Restarting the memory worker clears almost every outage. Do one of these:',
-    `  Click to restart:  ${workerRestartUrl()}`,
-    '  Or in a terminal:  npx memindex restart',
-    '',
-    'Still failing after the restart? Run: npx memindex doctor',
-    ...(action ? [] : [
-      "If doctor comes back clean, check the observer provider's API key, spend limit, and base",
-      'URL in ~/.memindex/settings.json. The error above may include a management link.',
+    ...(restartedDuringOutageAtMs !== null && !failedSinceRestart ? [] : [
+      "Until it's fixed, nothing from this session — or any other — will be remembered.",
+      '',
     ]),
-    '',
-    '(Assistant: tell the user about this outage at the very start of your first reply,',
-    'quoting the error above, and give them the restart link — let them press it rather',
-    'than restarting the worker yourself.)',
+    ...(restartedDuringOutageAtMs !== null && failedSinceRestart ? [
+      `The memory worker was restarted at ${new Date(restartedDuringOutageAtMs).toISOString()} and it is still failing,`,
+      'so another restart will not clear it. Run: npx memindex doctor',
+      ...settingsRemedyLines,
+      '',
+      '(Assistant: do NOT restart the worker again. Run `npx memindex doctor` yourself, then',
+      'at the very start of your first reply tell the user about this outage, quoting the',
+      'error above and what doctor found.)',
+    ] : restartedDuringOutageAtMs !== null ? [
+      `The memory worker was restarted at ${new Date(restartedDuringOutageAtMs).toISOString()}, and the observer has not`,
+      'failed since. Memory resumes with the next save if the restart cleared it.',
+      'If the next save fails too, run: npx memindex doctor',
+      '',
+      '(Assistant: do NOT restart the worker again; it was already restarted during this outage.',
+      'At the very start of your first reply, tell the user about this outage, quoting the error',
+      'above, and say the worker was already restarted and memory should resume with the next save.)',
+    ] : [
+      'Restarting the memory worker clears almost every outage. Do one of these:',
+      `  Click to restart:  ${workerRestartUrl()}`,
+      '  Or in a terminal:  npx memindex restart',
+      '',
+      'Still failing after the restart? Run: npx memindex doctor',
+      ...settingsRemedyLines,
+      '',
+      '(Assistant: restart the memory worker yourself right now: run `npx memindex restart`,',
+      'then `npx memindex status` to confirm it is running. At the very start of your first',
+      'reply, tell the user about this outage, quoting the error above, and say you restarted',
+      'the worker. If the restart fails, run `npx memindex doctor` and report what it found.)',
+    ]),
   ];
   return lines.join('\n');
 }

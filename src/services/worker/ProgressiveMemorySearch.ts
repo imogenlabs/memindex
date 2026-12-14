@@ -65,6 +65,7 @@ export class ProgressiveMemorySearch {
   private timeline(anchor: MemoryIndexRow, before: number, after: number, platformSource?: string): MemoryIndexRow[] {
     if (anchor.createdAt === null) return [anchor];
     const epoch = epochMs(anchor.createdAt);
+    const anchorScale: 1 | 1000 = anchor.createdAt < 1000000000000 ? 1000 : 1;
     const numericId = Number(anchor.id.replace(/^[SP]/, ''));
     const sourceClause = (table: 'observations' | 'session_summaries') => platformSource
       ? `AND COALESCE((SELECT NULLIF(platform_source, '') FROM sdk_sessions WHERE sdk_sessions.memory_session_id = ${table}.memory_session_id), '${DEFAULT_PLATFORM_SOURCE}') = ?`
@@ -75,7 +76,9 @@ export class ProgressiveMemorySearch {
     // Bound each arm before merging candidates. SQLite needs a subquery wrapper
     // to keep an arm's ORDER BY and LIMIT inside the UNION ALL.
     type TimelineRow = StoredRow & { kind: MemoryIndexRow['kind']; created_at_epoch: number };
-    const queryUnit = (comparison: '<' | '>', order: 'ASC' | 'DESC', limit: number, scale: 1 | 1000) => this.store.db.prepare(`
+    const queryUnit = (comparison: '<' | '>', order: 'ASC' | 'DESC', limit: number, scale: 1 | 1000) => {
+      const boundEpoch = scale === anchorScale ? anchor.createdAt! : epoch / scale;
+      return this.store.db.prepare(`
       WITH memory_index AS (
         SELECT * FROM (
           SELECT id, project, title, type, created_at_epoch, 'observation' AS kind FROM observations
@@ -102,11 +105,12 @@ export class ProgressiveMemorySearch {
       SELECT * FROM memory_index
       ORDER BY created_at_epoch ${order}, kind ${order}, id ${order} LIMIT ?
     `).all(
-      anchor.project, ...sourceParams, epoch / scale, anchor.kind, numericId, limit,
-      anchor.project, ...sourceParams, epoch / scale, anchor.kind, numericId, limit,
-      anchor.project, ...sourceParams, epoch / scale, anchor.kind, numericId, limit,
-      limit,
-    ) as TimelineRow[];
+        anchor.project, ...sourceParams, boundEpoch, anchor.kind, numericId, limit,
+        anchor.project, ...sourceParams, boundEpoch, anchor.kind, numericId, limit,
+        anchor.project, ...sourceParams, boundEpoch, anchor.kind, numericId, limit,
+        limit,
+      ) as TimelineRow[];
+    };
     const query = (comparison: '<' | '>', order: 'ASC' | 'DESC', limit: number): TimelineRow[] => {
       if (limit === 0) return [];
       // Legacy seconds and current milliseconds each remain an indexed,
