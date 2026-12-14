@@ -121,7 +121,7 @@ describe('progressive worker search with real SQLite fixtures', () => {
     } finally {
       prepare.mockRestore();
     }
-    expect(statements).toHaveLength(2);
+    expect(statements).toHaveLength(4);
     for (const sql of statements) {
       type PlanRow = { id: number; parent: number; detail: string };
       const plan = db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(

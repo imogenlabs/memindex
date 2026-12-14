@@ -40,4 +40,14 @@ describe('Claude settings proxy inheritance', () => {
     addMissingClaudeSettingsEnv(env, settings({ HTTPS_PROXY: 'http://localhost:9000' }));
     expect(env.HTTPS_PROXY).toBe('');
   });
+
+  it('forwards NODE_EXTRA_CA_CERTS from Claude settings while preserving already-exported values', () => {
+    const env: Record<string, string> = {};
+    addMissingClaudeSettingsEnv(env, settings({ NODE_EXTRA_CA_CERTS: '/etc/ssl/corp-ca.pem' }));
+    expect(sanitizeEnv(env).NODE_EXTRA_CA_CERTS).toBe('/etc/ssl/corp-ca.pem');
+
+    const exported: Record<string, string> = { NODE_EXTRA_CA_CERTS: '/etc/ssl/exported-ca.pem' };
+    addMissingClaudeSettingsEnv(exported, settings({ NODE_EXTRA_CA_CERTS: '/etc/ssl/corp-ca.pem' }));
+    expect(exported.NODE_EXTRA_CA_CERTS).toBe('/etc/ssl/exported-ca.pem');
+  });
 });

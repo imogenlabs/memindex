@@ -58,4 +58,20 @@ describe('one .env snapshot for the request and its credential identity', () => 
     const fresh = readEnvOAuthToken();
     expect(fresh.kind === 'present' && fresh.token).toBe('token-b');
   });
+
+  it('ignores an unused .env CLAUDE_CODE_OAUTH_TOKEN when a valid stored login takes precedence', () => {
+    const storedResult = {
+      kind: 'present' as const,
+      token: 'stored-oauth-token',
+      source: 'credentials-file' as const,
+      expiresAt: Date.now() + 3_600_000,
+    };
+    const withTokenA = resolveClaudeCredentialIdentity({ CLAUDE_CODE_OAUTH_TOKEN: 'unused-env-a' }, { oauthResult: storedResult });
+    const withTokenB = resolveClaudeCredentialIdentity({ CLAUDE_CODE_OAUTH_TOKEN: 'unused-env-b' }, { oauthResult: storedResult });
+    const withoutToken = resolveClaudeCredentialIdentity({}, { oauthResult: storedResult });
+
+    expect(withTokenA.key).toBe('subscription');
+    expect(withTokenB.key).toBe('subscription');
+    expect(withoutToken.key).toBe('subscription');
+  });
 });

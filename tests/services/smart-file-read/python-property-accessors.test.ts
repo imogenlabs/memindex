@@ -76,3 +76,19 @@ test('property replacement decorators and unrelated decorators retain their own 
   ]);
   expect(unfoldSymbol(replacement, 'derived.py', 'Derived.get value')).toContain('@Base.value.getter');
 }, 120000);
+
+test('bare lookup matches earlier property alias before a later class method in declaration order', () => {
+  const twoClasses = [
+    'class First:',
+    '    @property',
+    '    def value(self):',
+    '        return "first property"',
+    '',
+    'class Second:',
+    '    def value(self):',
+    '        return "second method"',
+  ].join('\n');
+  expect(unfoldSymbol(twoClasses, 'two.py', 'value')).toContain('first property');
+  expect(unfoldSymbol(twoClasses, 'two.py', 'First.value')).toContain('first property');
+  expect(unfoldSymbol(twoClasses, 'two.py', 'Second.value')).toContain('second method');
+}, 120000);

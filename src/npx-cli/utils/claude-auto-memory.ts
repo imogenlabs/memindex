@@ -1,3 +1,4 @@
+import { existsSync, readFileSync } from 'fs';
 import { homedir } from 'os';
 import { join, resolve } from 'path';
 import { USER_SETTINGS_PATH } from '../../shared/paths.js';
@@ -12,34 +13,64 @@ function defaultClaudeSettingsPath(): string {
   return resolve(join(homedir(), '.claude', 'settings.json'));
 }
 
-function readOwnedPaths(settingsPath: string): string[] | null {
+function hasAutoMemoryOverride(claudePath: string): boolean {
+  try {
+    if (!existsSync(claudePath)) return false;
+    const parsed: unknown = JSON.parse(readFileSync(claudePath, 'utf-8'));
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return false;
+    const env = (parsed as Record<string, unknown>).env;
+    if (!env || typeof env !== 'object' || Array.isArray(env)) return false;
+    return (env as Record<string, unknown>).CLAUDE_CODE_DISABLE_AUTO_MEMORY === '1';
+  } catch {
+    return false;
+  }
+}
+
+type OwnershipState =
+  | { kind: 'scoped'; paths: string[] }
+  | { kind: 'legacy' }
+  | { kind: 'none' };
+
+function readOwnershipState(settingsPath: string): OwnershipState {
   const flat = readFlatSettings(settingsPath);
-  if (!flat) return [];
+  if (!flat) return { kind: 'none' };
   const rawPaths = flat[OWNERSHIP_PATHS_KEY];
   if (typeof rawPaths === 'string') {
     try {
       const parsed: unknown = JSON.parse(rawPaths);
       if (Array.isArray(parsed) && parsed.every(item => typeof item === 'string')) {
-        return parsed.map(item => resolve(item));
+        return { kind: 'scoped', paths: parsed.map(item => resolve(item)) };
       }
     } catch {
-      return [];
+      return { kind: 'none' };
     }
   }
   if (flat[OWNERSHIP_KEY] === 'true') {
-    return [defaultClaudeSettingsPath()];
+    return { kind: 'legacy' };
   }
-  return [];
+  return { kind: 'none' };
+}
+
+function legacyMatchesProfile(target: string, defaultPath: string): boolean {
+  const resolvedDefault = resolve(defaultPath);
+  if (target === resolvedDefault) return true;
+  // A legacy install with a custom CLAUDE_CONFIG_DIR wrote only the boolean key.
+  // When the default profile does not hold the override, that legacy record belongs to the custom profile.
+  return !hasAutoMemoryOverride(resolvedDefault);
 }
 
 /** True only when an install of memindex wrote the override itself. An unreadable record leaves the override in place. */
 export function ownsClaudeAutoMemoryOverride(
   settingsPath: string = USER_SETTINGS_PATH,
   claudePath: string = claudeSettingsPath(),
+  defaultPath: string = defaultClaudeSettingsPath(),
 ): boolean {
   try {
-    const owned = readOwnedPaths(settingsPath);
-    return owned !== null && owned.includes(resolve(claudePath));
+    const state = readOwnershipState(settingsPath);
+    const target = resolve(claudePath);
+    if (state.kind === 'scoped') return state.paths.includes(target);
+    if (state.kind === 'legacy') return legacyMatchesProfile(target, defaultPath);
+    return false;
   } catch {
     return false;
   }
@@ -49,11 +80,18 @@ export function ownsClaudeAutoMemoryOverride(
 export function recordClaudeAutoMemoryOwnership(
   settingsPath: string = USER_SETTINGS_PATH,
   claudePath: string = claudeSettingsPath(),
+  defaultPath: string = defaultClaudeSettingsPath(),
 ): void {
   const target = resolve(claudePath);
   let existing: string[] = [];
   try {
-    existing = readOwnedPaths(settingsPath) ?? [];
+    const state = readOwnershipState(settingsPath);
+    if (state.kind === 'scoped') {
+      existing = state.paths;
+    } else if (state.kind === 'legacy') {
+      const resolvedDefault = resolve(defaultPath);
+      existing = target === resolvedDefault || hasAutoMemoryOverride(resolvedDefault) ? [resolvedDefault] : [];
+    }
   } catch {
     existing = [];
   }
@@ -68,15 +106,21 @@ export function recordClaudeAutoMemoryOwnership(
 export function forgetClaudeAutoMemoryOwnership(
   settingsPath: string = USER_SETTINGS_PATH,
   claudePath: string = claudeSettingsPath(),
+  defaultPath: string = defaultClaudeSettingsPath(),
 ): void {
   const target = resolve(claudePath);
-  let existing: string[] = [];
+  let remaining: string[] = [];
   try {
-    existing = readOwnedPaths(settingsPath) ?? [];
+    const state = readOwnershipState(settingsPath);
+    if (state.kind === 'scoped') {
+      remaining = state.paths.filter(entry => entry !== target);
+    } else if (state.kind === 'legacy') {
+      const resolvedDefault = resolve(defaultPath);
+      remaining = legacyMatchesProfile(target, resolvedDefault) ? [] : [resolvedDefault];
+    }
   } catch {
-    existing = [];
+    remaining = [];
   }
-  const remaining = existing.filter(entry => entry !== target);
   const result = remaining.length > 0
     ? updateSettingsDocument(settingsPath, {
       [OWNERSHIP_KEY]: 'true',

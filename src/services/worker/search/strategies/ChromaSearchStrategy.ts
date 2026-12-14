@@ -99,7 +99,9 @@ export class ChromaSearchStrategy {
   ): Promise<StrategySearchResult> {
     const offset = Number(options.offset);
     const limit = Number(options.limit);
-    const requiredResults = offset + limit;
+    const requiredResults = options.keepCandidateWindow
+      ? Math.max(offset + limit, SEARCH_CONSTANTS.KEYWORD_LEG_CANDIDATES)
+      : offset + limit;
     // Reuse native observation search's finite 100..1600 windows (#4510):
     // at most ten transport calls / 13100 requested raw fragments. Explicit
     // larger budgets (e.g. corpus builds) retain their existing single window.

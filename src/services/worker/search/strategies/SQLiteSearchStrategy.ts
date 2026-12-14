@@ -28,7 +28,8 @@ export class SQLiteSearchStrategy {
       projects,
       platformSource,
       dateRange,
-      orderBy = 'date_desc'
+      orderBy = 'date_desc',
+      skipSubstringFallback,
     } = options;
 
     const searchObservations = isCategoryRequested(searchType, 'observations');
@@ -39,7 +40,7 @@ export class SQLiteSearchStrategy {
     let sessions: SessionSummarySearchResult[] = [];
     let prompts: UserPromptSearchResult[] = [];
 
-    const baseOptions = { limit, offset, orderBy, project, projects, platformSource, dateRange };
+    const baseOptions = { limit, offset, orderBy, project, projects, platformSource, dateRange, skipSubstringFallback };
 
     logger.debug('SEARCH', 'SQLiteSearchStrategy: SQLite query', {
       searchType,

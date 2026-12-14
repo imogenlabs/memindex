@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
-import { mkdtempSync, readFileSync, writeFileSync } from 'fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { removeTree } from '../../src/shared/safe-remove.js';
@@ -84,5 +84,30 @@ describe('MEMINDEX_CLAUDE_AUTO_MEMORY_DISABLED ownership record', () => {
 
     forgetClaudeAutoMemoryOwnership(settingsPath, profileA);
     expect(ownsClaudeAutoMemoryOverride(settingsPath, profileA)).toBe(false);
+  });
+
+  it('recognizes a legacy boolean-only record for a custom CLAUDE_CONFIG_DIR when the default profile has no override', () => {
+    const customProfile = join(dir, 'custom-claude', 'settings.json');
+    const missingDefault = join(dir, 'default-claude', 'settings.json');
+    writeFileSync(settingsPath, JSON.stringify({ MEMINDEX_CLAUDE_AUTO_MEMORY_DISABLED: 'true' }));
+
+    expect(ownsClaudeAutoMemoryOverride(settingsPath, customProfile, missingDefault)).toBe(true);
+
+    forgetClaudeAutoMemoryOwnership(settingsPath, customProfile, missingDefault);
+    const saved = JSON.parse(readFileSync(settingsPath, 'utf-8'));
+    expect('MEMINDEX_CLAUDE_AUTO_MEMORY_DISABLED' in saved).toBe(false);
+    expect('MEMINDEX_CLAUDE_AUTO_MEMORY_DISABLED_PATHS' in saved).toBe(false);
+    expect(ownsClaudeAutoMemoryOverride(settingsPath, customProfile, missingDefault)).toBe(false);
+  });
+
+  it('keeps a legacy boolean-only record scoped to the default profile when the default profile holds the override', () => {
+    const customProfile = join(dir, 'custom-claude', 'settings.json');
+    const defaultProfile = join(dir, 'default-claude', 'settings.json');
+    mkdirSync(join(dir, 'default-claude'), { recursive: true });
+    writeFileSync(settingsPath, JSON.stringify({ MEMINDEX_CLAUDE_AUTO_MEMORY_DISABLED: 'true' }));
+    writeFileSync(defaultProfile, JSON.stringify({ env: { CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' } }));
+
+    expect(ownsClaudeAutoMemoryOverride(settingsPath, defaultProfile, defaultProfile)).toBe(true);
+    expect(ownsClaudeAutoMemoryOverride(settingsPath, customProfile, defaultProfile)).toBe(false);
   });
 });

@@ -586,7 +586,7 @@ export class SessionSearch {
 
   searchObservations(query: string | undefined, options: SearchOptions = {}): ObservationSearchResult[] {
     const params: any[] = [];
-    const { limit = 50, offset = 0, orderBy = 'relevance', ...filters } = options;
+    const { limit = 50, offset = 0, orderBy = 'relevance', skipSubstringFallback = false, ...filters } = options;
 
     if (!query) {
       const filterClause = this.buildFilterClause(filters, params, 'o');
@@ -638,11 +638,14 @@ export class SessionSearch {
       if (rows.length > 0 || (offset > 0 && this.db.prepare(sql).all(...params, 1, 0).length > 0)) {
         return rows;
       }
-      const substringRows = this.searchObservationsBySubstring(query, filters, orderBy, limit, offset);
-      if (substringRows.length > 0 || (offset > 0 && this.searchObservationsBySubstring(query, filters, orderBy, 1, 0).length > 0)) {
-        return substringRows;
+      if (!skipSubstringFallback) {
+        const substringRows = this.searchObservationsBySubstring(query, filters, orderBy, limit, offset);
+        if (substringRows.length > 0 || (offset > 0 && this.searchObservationsBySubstring(query, filters, orderBy, 1, 0).length > 0)) {
+          return substringRows;
+        }
+        return this.searchFtsAnyTerm<ObservationSearchResult>(sql, query, params, limit, offset, 'observations_fts') ?? substringRows;
       }
-      return this.searchFtsAnyTerm<ObservationSearchResult>(sql, query, params, limit, offset, 'observations_fts') ?? substringRows;
+      return this.searchFtsAnyTerm<ObservationSearchResult>(sql, query, params, limit, offset, 'observations_fts') ?? [];
     }
 
     return this.searchObservationsBySubstring(query, filters, orderBy, limit, offset);
@@ -650,7 +653,7 @@ export class SessionSearch {
 
   searchSessions(query: string | undefined, options: SearchOptions = {}): SessionSummarySearchResult[] {
     const params: any[] = [];
-    const { limit = 50, offset = 0, orderBy = 'relevance', ...filters } = options;
+    const { limit = 50, offset = 0, orderBy = 'relevance', skipSubstringFallback = false, ...filters } = options;
 
     if (!query) {
       const filterOptions = { ...filters };
@@ -715,11 +718,14 @@ export class SessionSearch {
       if (rows.length > 0 || (offset > 0 && this.db.prepare(sql).all(...params, 1, 0).length > 0)) {
         return rows;
       }
-      const substringRows = this.searchSessionsBySubstring(query, filters, orderBy, limit, offset);
-      if (substringRows.length > 0 || (offset > 0 && this.searchSessionsBySubstring(query, filters, orderBy, 1, 0).length > 0)) {
-        return substringRows;
+      if (!skipSubstringFallback) {
+        const substringRows = this.searchSessionsBySubstring(query, filters, orderBy, limit, offset);
+        if (substringRows.length > 0 || (offset > 0 && this.searchSessionsBySubstring(query, filters, orderBy, 1, 0).length > 0)) {
+          return substringRows;
+        }
+        return this.searchFtsAnyTerm<SessionSummarySearchResult>(sql, query, params, limit, offset, 'session_summaries_fts') ?? substringRows;
       }
-      return this.searchFtsAnyTerm<SessionSummarySearchResult>(sql, query, params, limit, offset, 'session_summaries_fts') ?? substringRows;
+      return this.searchFtsAnyTerm<SessionSummarySearchResult>(sql, query, params, limit, offset, 'session_summaries_fts') ?? [];
     }
 
     return this.searchSessionsBySubstring(query, filters, orderBy, limit, offset);

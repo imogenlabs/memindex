@@ -85,7 +85,7 @@ describe('corpus request deadline', () => {
     const name = 'deadline-late-build';
     const writes: string[] = [];
     let finish!: () => void;
-    const invoke = handlers({ read: () => corpus(name), list: () => [], delete: () => { writes.push('delete'); return true; } }, {
+    const invoke = handlers({ exists: () => writes.includes('write'), read: () => corpus(name), list: () => [], delete: () => { writes.push('delete'); return true; } }, {
       build: () => new Promise(resolve => { finish = () => { writes.push('write'); resolve(corpus(name)); }; }),
     }, {});
     const reply = invoke('post', '/api/corpus', request(name, false, { name }));

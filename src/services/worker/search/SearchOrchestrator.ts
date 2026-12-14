@@ -166,6 +166,7 @@ export class SearchOrchestrator {
     const keyword = await this.sqliteStrategy.search({
       ...options, dateRange, orderBy: 'relevance', offset: 0,
       limit: Math.max(limit, SEARCH_CONSTANTS.KEYWORD_LEG_CANDIDATES),
+      skipSubstringFallback: true,
     });
 
     const semantic = chromaResult.results;

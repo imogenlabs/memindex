@@ -1238,3 +1238,63 @@ describe('extractRateLimitInfo', () => {
     expect(extractRateLimitInfo({ type: 'rate_limit_event', rate_limit_info: null })).toBeUndefined();
   });
 });
+
+describe('shouldAbortForQuota — currentEvent isUsingOverage overrides stale cached flag', () => {
+  const cliAuth = 'Claude Code OAuth token (read from system keychain at spawn)';
+
+  it('applies the paid reserve when cached overage had isUsingOverage=false but current event is active', () => {
+    const prev = process.env.MEMINDEX_QUOTA_ALLOW_EXTRA_USAGE;
+    process.env.MEMINDEX_QUOTA_ALLOW_EXTRA_USAGE = 'true';
+    try {
+      const store = freshStore();
+      store.set({
+        rateLimitType: 'overage',
+        utilization: 0.96,
+        isUsingOverage: false,
+        resetsAt: FIXED_NOW + 3_600_000,
+      });
+      const currentEvent: RateLimitInfo = {
+        rateLimitType: 'five_hour',
+        status: 'rejected',
+        overageStatus: 'allowed',
+        isUsingOverage: true,
+        resetsAt: FIXED_NOW + 60_000,
+      };
+      store.set(currentEvent);
+      const decision = shouldAbortForQuota(cliAuth, store, FIXED_NOW, undefined, undefined, { currentEvent });
+      expect(decision.abort).toBe(true);
+      expect(decision.window).toBe('overage');
+      expect(decision.pause?.kind).toBe('quota_guard');
+    } finally {
+      if (prev === undefined) delete process.env.MEMINDEX_QUOTA_ALLOW_EXTRA_USAGE;
+      else process.env.MEMINDEX_QUOTA_ALLOW_EXTRA_USAGE = prev;
+    }
+  });
+
+  it('keeps the exemption when extra usage is inactive on both cached and current events', () => {
+    const prev = process.env.MEMINDEX_QUOTA_ALLOW_EXTRA_USAGE;
+    process.env.MEMINDEX_QUOTA_ALLOW_EXTRA_USAGE = 'true';
+    try {
+      const store = freshStore();
+      store.set({
+        rateLimitType: 'overage',
+        utilization: 0.96,
+        isUsingOverage: false,
+        resetsAt: FIXED_NOW + 3_600_000,
+      });
+      const currentEvent: RateLimitInfo = {
+        rateLimitType: 'five_hour',
+        status: 'rejected',
+        overageStatus: 'allowed',
+        isUsingOverage: false,
+        resetsAt: FIXED_NOW + 60_000,
+      };
+      store.set(currentEvent);
+      const decision = shouldAbortForQuota(cliAuth, store, FIXED_NOW, undefined, undefined, { currentEvent });
+      expect(decision.abort).toBe(false);
+    } finally {
+      if (prev === undefined) delete process.env.MEMINDEX_QUOTA_ALLOW_EXTRA_USAGE;
+      else process.env.MEMINDEX_QUOTA_ALLOW_EXTRA_USAGE = prev;
+    }
+  });
+});

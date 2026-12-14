@@ -1748,21 +1748,33 @@ export function matchScore(text: string, queryParts: string[]): number {
 export function unfoldSymbol(content: string, filePath: string, symbolName: string): string | null {
   const { file, ranges } = parseFileWithRanges(content, filePath);
 
-  const findSymbol = (symbols: CodeSymbol[], qualified: boolean, parent?: string, shortAlias = false): CodeSymbol | null => {
+  const findQualified = (symbols: CodeSymbol[], parent?: string, shortAlias = false): CodeSymbol | null => {
     for (const sym of symbols) {
       const name = shortAlias ? sym.shortName ?? sym.name : sym.name;
       const qualifiedName = qualifySymbolName(name, parent, file.language, sym.kind);
-      if ((qualified ? qualifiedName : name) === symbolName) return sym;
+      if (qualifiedName === symbolName) return sym;
       if (sym.children) {
-        const found = findSymbol(sym.children, qualified, qualifiedName, shortAlias);
+        const found = findQualified(sym.children, qualifiedName, shortAlias);
         if (found) return found;
       }
     }
     return null;
   };
 
-  const symbol = findSymbol(file.symbols, true) ?? findSymbol(file.symbols, false)
-    ?? findSymbol(file.symbols, true, undefined, true) ?? findSymbol(file.symbols, false, undefined, true)
+  const findUnqualified = (symbols: CodeSymbol[]): CodeSymbol | null => {
+    for (const sym of symbols) {
+      if (sym.name === symbolName || sym.shortName === symbolName) return sym;
+      if (sym.children) {
+        const found = findUnqualified(sym.children);
+        if (found) return found;
+      }
+    }
+    return null;
+  };
+
+  const symbol = findQualified(file.symbols)
+    ?? findQualified(file.symbols, undefined, true)
+    ?? findUnqualified(file.symbols)
     ?? (file.language === "go"
       ? file.symbols.find(sym => sym.kind === "method" && sym.name.slice(sym.name.lastIndexOf(".") + 1) === symbolName) ?? null
       : null);

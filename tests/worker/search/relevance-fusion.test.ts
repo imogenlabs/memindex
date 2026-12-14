@@ -147,4 +147,82 @@ describe('worker relevance search fuses Chroma with keyword matches', () => {
 
     expect(new Set(ids).size).toBe(10);
   });
+
+  it('keeps fused pages stable without duplicates when a filter causes Chroma to expand on page 2', async () => {
+    const sessionDbId = store.createSDKSession('content-2', 'app', 'filtered pagination');
+    store.ensureMemorySessionIdRegistered(sessionDbId, 'memory-2');
+    const ranking: number[] = [];
+    // First 100 Chroma hits: 6 bugfixes (enough for page 1 limit=5) + 94 filtered-out discoveries.
+    for (let i = 0; i < 6; i++) {
+      ranking.push(store.storeObservation('memory-2', 'app', {
+        type: 'bugfix', title: `Bugfix early ${i}`, subtitle: null, facts: [],
+        narrative: `Early bugfix note ${i}.`, concepts: [], files_read: [], files_modified: [],
+      }, i + 1, 0, Date.now() - (i + 1) * DAY, undefined, { skipTitleDedup: true }).id);
+    }
+    for (let i = 0; i < 94; i++) {
+      ranking.push(store.storeObservation('memory-2', 'app', {
+        type: 'discovery', title: `Filtered out ${i}`, subtitle: null, facts: [],
+        narrative: `Filtered discovery ${i}.`, concepts: [], files_read: [], files_modified: [],
+      }, 20 + i, 0, Date.now() - (2 + i / 100) * DAY, undefined, { skipTitleDedup: true }).id);
+    }
+    // 6 keyword-only bugfixes (not in Chroma) with strong keyword scores so lateSharedId is keyword rank 7 (below page 1).
+    for (let i = 0; i < 6; i++) {
+      store.storeObservation('memory-2', 'app', {
+        type: 'bugfix', title: `${IDENTIFIER} keyword hit ${i}`, subtitle: null, facts: [],
+        narrative: `${IDENTIFIER} ${IDENTIFIER} ${IDENTIFIER} strong keyword match ${i}.`,
+        concepts: [], files_read: [], files_modified: [],
+      }, 150 + i, 0, Date.now() - (1 + i / 100) * DAY, undefined, { skipTitleDedup: true });
+    }
+    // Hit 101+: a bugfix that also matches the keyword query, plus more bugfixes.
+    const lateSharedId = store.storeObservation('memory-2', 'app', {
+      type: 'bugfix', title: 'Late shared bugfix', subtitle: null, facts: [],
+      narrative: `${IDENTIFIER} matched in both legs beyond the first 100 raw Chroma hits.`,
+      concepts: [], files_read: [], files_modified: [],
+    }, 200, 0, Date.now() - 2 * DAY, undefined, { skipTitleDedup: true }).id;
+    ranking.push(lateSharedId);
+    for (let i = 0; i < 10; i++) {
+      ranking.push(store.storeObservation('memory-2', 'app', {
+        type: 'bugfix', title: `Bugfix late ${i}`, subtitle: null, facts: [],
+        narrative: `Late bugfix note ${i}.`, concepts: [], files_read: [], files_modified: [],
+      }, 210 + i, 0, Date.now() - (3 + i / 100) * DAY, undefined, { skipTitleDedup: true }).id);
+    }
+
+    const chromaSync = {
+      async queryChroma(_query: string, limit: number) {
+        const ids = ranking.slice(0, limit);
+        const rows = store.getObservationsByIds(ids, {});
+        const epochById = new Map(rows.map(row => [row.id, row.created_at_epoch]));
+        return {
+          ids,
+          distances: ids.map((_, index) => 0.1 + index / 1000),
+          metadatas: ids.map(id => ({
+            sqlite_id: id, doc_type: 'observation', project: 'app', created_at_epoch: epochById.get(id),
+          })),
+        };
+      },
+    };
+    const searchManager = new SearchManager(search, store, chromaSync as any, {} as any, {} as any);
+
+    const first = await searchManager.search({ ...args, obs_type: 'bugfix', limit: 5, offset: 0 });
+    const second = await searchManager.search({ ...args, obs_type: 'bugfix', limit: 5, offset: 5 });
+    const ids = [...first.observations, ...second.observations].map((row: { id: number }) => row.id);
+
+    expect(ids).toContain(lateSharedId);
+    expect(new Set(ids).size).toBe(10);
+  });
+
+  it('skips full-table substring LIKE scans on the fused keyword leg when FTS5 has no matches', async () => {
+    setup(2);
+    let substringCalls = 0;
+    const origSubstring = (search as any).searchObservationsBySubstring.bind(search);
+    (search as any).searchObservationsBySubstring = (...callArgs: unknown[]) => {
+      substringCalls += 1;
+      return origSubstring(...callArgs);
+    };
+
+    const result = await manager().search({ ...args, query: 'unmatchedsemanticphrase' });
+
+    expect(result.observations).toHaveLength(10);
+    expect(substringCalls).toBe(0);
+  });
 });

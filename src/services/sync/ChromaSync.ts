@@ -289,6 +289,7 @@ export class ChromaSync {
   private selectiveFilters = new Map<string, number>();
   private static readonly SELECTIVE_FILTER_MEMO_CAP = 256;
   private collectionCreation: Promise<void> | null = null;
+  private fallbackFactMode: ChromaFactMode | null = null;
   /** Resolved once per instance; a settings change takes effect after restart. */
   private readonly BATCH_SIZE = 100;
   private static readonly BACKFILL_ROW_CHUNK = 100;
@@ -296,6 +297,9 @@ export class ChromaSync {
 
   private static collectionGeneration = 0;
   private static restoreReset: Promise<void> | null = null;
+  private static factModeTransition: Promise<void> | null = null;
+  private static activeLiveObservationWrites = 0;
+  private static liveWriteIdleWaiters: Array<() => void> = [];
 
   private static backfillStore: SessionStore | null = null;
   private static pendingDeleteDrain: Promise<void> | null = null;
@@ -702,7 +706,32 @@ export class ChromaSync {
   }
 
   private resolveFactMode(): ChromaFactMode {
-    return ChromaSyncState.getAppliedFactMode() ?? readConfiguredFactMode();
+    const applied = ChromaSyncState.getAppliedFactMode();
+    if (applied !== null) return applied;
+    return (this.fallbackFactMode ??= readConfiguredFactMode());
+  }
+
+  private static async acquireLiveObservationWriteFence(): Promise<() => void> {
+    while (ChromaSync.factModeTransition) {
+      await ChromaSync.factModeTransition;
+    }
+    ChromaSync.activeLiveObservationWrites += 1;
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      ChromaSync.activeLiveObservationWrites -= 1;
+      if (ChromaSync.activeLiveObservationWrites === 0) {
+        const waiters = ChromaSync.liveWriteIdleWaiters.splice(0);
+        for (const resolve of waiters) resolve();
+      }
+    };
+  }
+
+  private static async waitForLiveObservationWritesToDrain(): Promise<void> {
+    while (ChromaSync.activeLiveObservationWrites > 0) {
+      await new Promise<void>(resolve => ChromaSync.liveWriteIdleWaiters.push(resolve));
+    }
   }
 
   private formatObservationDocs(obs: StoredObservation): ChromaDocument[] {
@@ -1263,41 +1292,46 @@ export class ChromaSync {
       created_at_epoch: createdAtEpoch
     };
 
-    const release = await this.acquireRowWriter('observations', observationId);
+    const releaseFence = await ChromaSync.acquireLiveObservationWriteFence();
     try {
-      const loaded = loadCurrent?.();
-      if (loadCurrent && !loaded) return;
-      const current = loaded?.row ?? stored;
-      replaceExisting ||= loaded?.replaceExisting ?? false;
-      project = current.project;
-      const documents = this.formatObservationDocs(current);
+      const release = await this.acquireRowWriter('observations', observationId);
+      try {
+        const loaded = loadCurrent?.();
+        if (loadCurrent && !loaded) return;
+        const current = loaded?.row ?? stored;
+        replaceExisting ||= loaded?.replaceExisting ?? false;
+        project = current.project;
+        const documents = this.formatObservationDocs(current);
 
-      logger.info('CHROMA_SYNC', 'Syncing observation', {
-        observationId,
-        documentCount: documents.length,
-        project
-      });
-
-      if (replaceExisting) ChromaSyncState.markFragmentReconciliation(project, 'observations', observationId);
-      if (ChromaSyncState.needsFragmentReconciliation(project, 'observations', observationId)) {
-        await this.removeObsoleteFragments('observation', observationId, documents);
-        ChromaSyncState.clearFragmentReconciliation(project, 'observations', observationId);
-      }
-      const written = await this.addDocuments(documents);
-      if (written === documents.length) {
-        ChromaSyncState.clearPending(project, 'observations', [observationId]);
-        ChromaSyncState.bump(project, 'observations', observationId);
-      } else {
-        ChromaSyncState.markPending(project, 'observations', [observationId]);
-        logger.warn('CHROMA_SYNC', 'Observation watermark bump skipped — partial write, row marked pending', {
+        logger.info('CHROMA_SYNC', 'Syncing observation', {
           observationId,
-          project,
-          requested: documents.length,
-          written
+          documentCount: documents.length,
+          project
         });
+
+        if (replaceExisting) ChromaSyncState.markFragmentReconciliation(project, 'observations', observationId);
+        if (ChromaSyncState.needsFragmentReconciliation(project, 'observations', observationId)) {
+          await this.removeObsoleteFragments('observation', observationId, documents);
+          ChromaSyncState.clearFragmentReconciliation(project, 'observations', observationId);
+        }
+        const written = await this.addDocuments(documents);
+        if (written === documents.length) {
+          ChromaSyncState.clearPending(project, 'observations', [observationId]);
+          ChromaSyncState.bump(project, 'observations', observationId);
+        } else {
+          ChromaSyncState.markPending(project, 'observations', [observationId]);
+          logger.warn('CHROMA_SYNC', 'Observation watermark bump skipped — partial write, row marked pending', {
+            observationId,
+            project,
+            requested: documents.length,
+            written
+          });
+        }
+      } finally {
+        release();
       }
     } finally {
-      release();
+      releaseFence();
     }
   }
 
@@ -2302,9 +2336,20 @@ export class ChromaSync {
       from: applied,
       to: configured
     });
+    let finishTransition!: () => void;
+    const transitionPromise = new Promise<void>(resolve => {
+      finishTransition = resolve;
+    });
+    ChromaSync.factModeTransition = transitionPromise;
     try {
-      if (await sync.isCollectionListed(chromaMcp)) {
+      await ChromaSync.waitForLiveObservationWritesToDrain();
+      const collectionExists = await sync.isCollectionListed(chromaMcp);
+      // The collection may already be gone while its saved indexing progress survives.
+      // Keep the rebuild pending before recording the new mode in either case.
+      if (collectionExists || ChromaSyncState.hasProjectState()) {
         ChromaSyncState.markAllForRebuild();
+      }
+      if (collectionExists) {
         try {
           await sync.deleteCollection(chromaMcp);
         } finally {
@@ -2330,6 +2375,11 @@ export class ChromaSync {
         to: configured
       }, error instanceof Error ? error : new Error(String(error)));
       return false;
+    } finally {
+      if (ChromaSync.factModeTransition === transitionPromise) {
+        ChromaSync.factModeTransition = null;
+      }
+      finishTransition();
     }
   }
 

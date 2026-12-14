@@ -80,3 +80,15 @@ test('matching prototypes do not hide overload bodies or change single-definitio
   expect(unfoldSymbol(declarations, 'score.cpp', 'score')).toContain('return value + 1;');
   expect(unfoldSymbol(declarations, 'score.cpp', 'single')).toContain('return value + 3;');
 }, 120000);
+
+test('bare overload lookup prefers the first root definition over a later nested symbol', () => {
+  const mixed = [
+    'int score(int x) { return x + 1; }',
+    'double score(double x) { return x + 2; }',
+    'namespace other {',
+    'char score(char x) { return x; }',
+    '}',
+  ].join('\n');
+  expect(unfoldSymbol(mixed, 'mixed.cpp', 'score')).toContain('return x + 1;');
+  expect(unfoldSymbol(mixed, 'mixed.cpp', 'other.score')).toContain('return x;');
+}, 120000);
