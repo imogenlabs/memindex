@@ -351,11 +351,13 @@ export class ClaudeProvider {
       // identity its failures are recorded under, so a concurrent .env change
       // cannot make them name different credentials.
       const credentialSnapshot = loadMemIndexEnv();
-      const observerCredential = resolveClaudeCredentialIdentity(credentialSnapshot);
+      let oauthResult: import('../../shared/oauth-token.js').OAuthTokenResult | undefined;
       const isolatedEnv = sanitizeEnv(await buildIsolatedEnvWithFreshOAuth(true, {
         onUnusableLogin: reason => { session.unusableClaudeLoginReason = reason; },
+        onOAuthResult: result => { oauthResult = result; },
         credentialSnapshot,
       }));
+      const observerCredential = resolveClaudeCredentialIdentity(credentialSnapshot, { oauthResult });
       const authMethod = getAuthMethodDescription();
       const observerProfile = resolveConfigDirProfileKey();
       session.observerProfile = observerProfile;

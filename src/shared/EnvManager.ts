@@ -10,6 +10,7 @@ import { SettingsDefaultsManager } from './SettingsDefaultsManager.js';
 import { addMissingClaudeSettingsEnv } from './claude-settings-env.js';
 import {
   readClaudeOAuthToken,
+  hasObservedStoredClaudeLogin,
   writeStaleMarker,
   clearStaleMarker,
   resolveClaudeCredentialProfile,
@@ -58,12 +59,18 @@ function fingerprintCredential(value: string): string {
  * Pass the same `.env` snapshot the request environment is built from, so the
  * identity a failure is recorded under is the credential the request really used.
  */
-export function resolveClaudeCredentialIdentity(env: MemIndexEnv = loadMemIndexEnv()): ClaudeCredentialIdentity {
+export function resolveClaudeCredentialIdentity(
+  env: MemIndexEnv = loadMemIndexEnv(),
+  options?: { oauthResult?: OAuthTokenResult },
+): ClaudeCredentialIdentity {
   const apiKey = env.ANTHROPIC_API_KEY?.trim();
   const authToken = env.ANTHROPIC_AUTH_TOKEN?.trim();
   const baseUrl = env.ANTHROPIC_BASE_URL?.trim();
   const fallbackKey = env.ANTHROPIC_FALLBACK_API_KEY?.trim();
-  const oauthToken = env.CLAUDE_CODE_OAUTH_TOKEN?.trim();
+  const storedLoginPrecedesEnv = options?.oauthResult !== undefined
+    ? options.oauthResult.kind === 'present' && options.oauthResult.source !== 'env-fallback'
+    : hasObservedStoredClaudeLogin();
+  const oauthToken = storedLoginPrecedesEnv ? undefined : env.CLAUDE_CODE_OAUTH_TOKEN?.trim();
   // Same precedence as buildIsolatedEnvWithFreshOAuth: ANTHROPIC_BASE_URL
   // decides first, so two gateways sharing one key, or a gateway and direct
   // Anthropic, are different accounts. The fallback key is never used under a
@@ -273,7 +280,15 @@ function isNearExpiry(expiresAt: number | undefined): boolean {
 
 export async function buildIsolatedEnvWithFreshOAuth(
   includeCredentials: boolean = true,
-  { onUnusableLogin, credentialSnapshot }: { onUnusableLogin?: (reason: string) => void; credentialSnapshot?: MemIndexEnv } = {},
+  {
+    onUnusableLogin,
+    onOAuthResult,
+    credentialSnapshot,
+  }: {
+    onUnusableLogin?: (reason: string) => void;
+    onOAuthResult?: (result: OAuthTokenResult) => void;
+    credentialSnapshot?: MemIndexEnv;
+  } = {},
 ): Promise<Record<string, string>> {
   const isolatedEnv = buildIsolatedEnv(includeCredentials, credentialSnapshot);
 
@@ -300,6 +315,7 @@ export async function buildIsolatedEnvWithFreshOAuth(
   let result: OAuthTokenResult;
   try {
     result = await readClaudeOAuthToken(undefined, credentialSnapshot);
+    onOAuthResult?.(result);
   } catch (error) {
     logger.warn(
       'OAUTH',

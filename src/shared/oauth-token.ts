@@ -469,6 +469,18 @@ async function readStoredClaudeCredential(
   return { kind: 'absent', reason: `${fileResult.reason}; ${legacyStoreResult.reason}` };
 }
 
+const lastStoredLoginByProfile = new Map<string, boolean>();
+
+export function hasObservedStoredClaudeLogin(): boolean {
+  const settings = SettingsDefaultsManager.loadFromFile(paths.settings());
+  const credentialProfile = resolveClaudeCredentialProfile(settings.MEMINDEX_CLAUDE_CONFIG_DIR);
+  return lastStoredLoginByProfile.get(credentialProfile.configDir) === true;
+}
+
+export function resetObservedStoredClaudeLoginForTests(): void {
+  lastStoredLoginByProfile.clear();
+}
+
 export async function readClaudeOAuthToken(
   execImpl: typeof execFileAsync = execFileAsync,
   envSnapshot?: EnvFileOAuthSnapshot,
@@ -477,6 +489,7 @@ export async function readClaudeOAuthToken(
   const credentialProfile = resolveClaudeCredentialProfile(settings.MEMINDEX_CLAUDE_CONFIG_DIR);
 
   const storedResult = await readStoredClaudeCredential(credentialProfile, execImpl);
+  lastStoredLoginByProfile.set(credentialProfile.configDir, storedResult.kind === 'present');
   if (storedResult.kind === 'present') return storedResult;
 
   const envResult = readEnvOAuthToken(envSnapshot);

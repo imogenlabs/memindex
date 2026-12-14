@@ -1,0 +1,1 @@
+Match `resolveClaudeCredentialIdentity` to the effective OAuth login source so changing an unused `CLAUDE_CODE_OAUTH_TOKEN` in `.env` while a valid stored Claude login is active does not drop an active quota cooldown.
