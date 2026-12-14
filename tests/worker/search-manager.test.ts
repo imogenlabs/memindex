@@ -1232,3 +1232,26 @@ describe('SearchManager dates survive a host whose date formatter cannot initial
     expect(text).toContain('   - Date: 2025-01-04 9:34 PM UTC');
   });
 });
+
+describe('SearchManager merged-index pagination window bound', () => {
+  it('rejects oversized merged-index windows before reading categories', async () => {
+    const searchObservations = mock(() => []);
+    const searchSessions = mock(() => []);
+    const searchUserPrompts = mock(() => []);
+    const manager = new SearchManager(
+      { searchObservations, searchSessions, searchUserPrompts } as any,
+      { getProjectReadKeys: () => ['demo'] } as any,
+      null,
+      {} as any,
+      {} as any,
+    );
+
+    await expect(
+      manager.search({ project: 'demo', offset: 10000, limit: 5, format: 'text' })
+    ).rejects.toMatchObject({ statusCode: 400, code: 'INVALID_PAGINATION' });
+
+    expect(searchObservations).not.toHaveBeenCalled();
+    expect(searchSessions).not.toHaveBeenCalled();
+    expect(searchUserPrompts).not.toHaveBeenCalled();
+  });
+});

@@ -24,12 +24,14 @@ import { assertSearchHasQueryOrFilter } from './search/SearchOrchestrator.js';
 import { isCategoryRequested } from './search/types.js';
 import { ResultFormatter } from './search/ResultFormatter.js';
 import { ChromaUnavailableError } from './search/errors.js';
+import { AppError } from '../server/ErrorHandler.js';
 import { buildProjectWhereFilter, projectReadKeysFor } from './search/project-where-filter.js';
 import { BRANCH_RANK_POOL, rankObservationsForBranch } from './search/branch-ranking.js';
 import { workerBranchMemoryEnabled } from '../../shared/event-branch.js';
 
 
 const TIMELINE_MAX_DEPTH = 50;
+const MAX_MERGED_INDEX_WINDOW = 1000;
 
 export interface SearchTelemetryEnvelope {
   result_count?: number;
@@ -432,6 +434,13 @@ export class SearchManager {
     const pagesMergedIndex = (!query || this.chromaSync === null)
       && format !== 'json' && format !== 'export' && !rankByCurrentBranch && page.offset > 0
       && [searchObservations, searchSessions, searchPrompts].filter(Boolean).length > 1;
+    if (pagesMergedIndex && page.offset + page.limit > MAX_MERGED_INDEX_WINDOW) {
+      throw new AppError(
+        `Merged index pagination window (offset + limit) cannot exceed ${MAX_MERGED_INDEX_WINDOW}`,
+        400,
+        'INVALID_PAGINATION'
+      );
+    }
     const sqliteOptions = pagesMergedIndex ? { ...options, offset: 0, limit: page.offset + page.limit } : options;
 
     if (!query) {
