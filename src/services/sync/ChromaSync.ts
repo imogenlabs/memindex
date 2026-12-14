@@ -2343,8 +2343,13 @@ export class ChromaSync {
     ChromaSync.factModeTransition = transitionPromise;
     try {
       await ChromaSync.waitForLiveObservationWritesToDrain();
-      if (await sync.isCollectionListed(chromaMcp)) {
+      const collectionExists = await sync.isCollectionListed(chromaMcp);
+      // The collection may already be gone while its saved indexing progress survives.
+      // Keep the rebuild pending before recording the new mode in either case.
+      if (collectionExists || ChromaSyncState.hasProjectState()) {
         ChromaSyncState.markAllForRebuild();
+      }
+      if (collectionExists) {
         try {
           await sync.deleteCollection(chromaMcp);
         } finally {
