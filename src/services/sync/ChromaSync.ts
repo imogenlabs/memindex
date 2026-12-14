@@ -290,7 +290,6 @@ export class ChromaSync {
   private static readonly SELECTIVE_FILTER_MEMO_CAP = 256;
   private collectionCreation: Promise<void> | null = null;
   /** Resolved once per instance; a settings change takes effect after restart. */
-  private factMode: ChromaFactMode | null = null;
   private readonly BATCH_SIZE = 100;
   private static readonly BACKFILL_ROW_CHUNK = 100;
   private readonly MAX_CONSECUTIVE_BATCH_FAILURES = 3;
@@ -703,8 +702,7 @@ export class ChromaSync {
   }
 
   private resolveFactMode(): ChromaFactMode {
-    this.factMode ??= readConfiguredFactMode();
-    return this.factMode;
+    return ChromaSyncState.getAppliedFactMode() ?? readConfiguredFactMode();
   }
 
   private formatObservationDocs(obs: StoredObservation): ChromaDocument[] {
@@ -2257,7 +2255,7 @@ export class ChromaSync {
     try {
       const recoveryDrain = ChromaSync.pendingDeleteDrain;
       if (recoveryDrain) await recoveryDrain;
-      await ChromaSync.applyFactModeChange();
+      const modeTransitionOk = await ChromaSync.applyFactModeChange();
       for (;;) {
         const generation = ChromaSync.collectionGeneration;
         const completed = await ChromaSync.sweepAllProjects(store, generation);
@@ -2266,7 +2264,7 @@ export class ChromaSync {
             ChromaSync.pendingDeleteDrainRequested = false;
             await ChromaSync.runPendingRowDeleteDrain(store);
           }
-          return completed;
+          return modeTransitionOk && completed;
         }
         logger.info('CHROMA_SYNC', 'Collection dropped during the backfill sweep; rebuilding every project');
       }
@@ -2291,11 +2289,11 @@ export class ChromaSync {
    * landed (or there was no collection to delete); if anything fails, the
    * next worker start tries again.
    */
-  private static async applyFactModeChange(): Promise<void> {
-    if (shutdownBegan()) return;
+  private static async applyFactModeChange(): Promise<boolean> {
+    if (shutdownBegan()) return false;
     const configured = readConfiguredFactMode();
     const applied = ChromaSyncState.getAppliedFactMode() ?? DEFAULT_CHROMA_FACT_MODE;
-    if (configured === applied) return;
+    if (configured === applied) return true;
 
     const sync = new ChromaSync('memindex');
     const chromaMcp = ChromaMcpManager.getInstance();
@@ -2313,15 +2311,25 @@ export class ChromaSync {
           // As with a corrupt drop, the delete may have landed even when the
           // call rejected, so no instance may keep writing into it.
           ChromaSync.collectionGeneration += 1;
+          // Re-flag after delete completes so a project whose first live write
+          // was queued ahead of the delete and advanced its watermark in the
+          // meantime is still rebuilt by the sweep.
+          try {
+            ChromaSyncState.markAllForRebuild();
+          } catch {
+            // The pre-delete markAllForRebuild already persisted prior projects.
+          }
         }
       }
       ChromaSyncState.recordAppliedFactMode(configured);
+      return true;
     } catch (error) {
       logger.error('CHROMA_SYNC', 'Could not rebuild the collection for the changed observation fact mode; the next worker start tries again', {
         collection: sync.collectionName,
         from: applied,
         to: configured
       }, error instanceof Error ? error : new Error(String(error)));
+      return false;
     }
   }
 

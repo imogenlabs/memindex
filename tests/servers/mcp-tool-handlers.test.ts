@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, mock } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import express from 'express';
 import type { Server as HttpServer } from 'node:http';
+import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import * as realStdio from '@modelcontextprotocol/sdk/server/stdio.js';
@@ -559,7 +560,7 @@ describe('smart_search, smart_outline and smart_unfold', () => {
   nativeTest('smart_search finds a symbol, says when nothing matches, and stays inside the workspace', async () => {
     const found = await call('smart_search', { query: 'withCheckoutProjects', path: 'src/servers' });
     expect(found.isError).toBe(false);
-    expect(found.text).toContain('function withCheckoutProjects (checkout-search-scope.ts:3)');
+    expect(found.text).toContain(`function withCheckoutProjects (${join('src', 'servers', 'checkout-search-scope.ts')}:3)`);
     expect((await call('smart_search', { query: 'zebraunicyclenothing', path: 'src/servers' })).text).toContain('No matching symbols or files found.');
     const outside = await call('smart_search', { query: 'x', path: '/etc' });
     expect(outside.isError).toBe(true);

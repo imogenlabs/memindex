@@ -826,21 +826,45 @@ export class SessionSearch {
     return `(${columns.map(column => `EXISTS (SELECT 1 FROM json_each(${SessionSearch.fileArrayJson(column)}) WHERE ${anyPattern})`).join(' OR ')})`;
   }
 
-  findByFile(filePath: string, options: SearchOptions = {}): {
+  /** An ID filter either verifies ranked candidates or pages the unranked remainder without re-reading summaries. */
+  findByFile(
+    filePath: string,
+    options: SearchOptions = {},
+    idFilter?: { includeIds?: number[]; excludeIds?: number[] },
+  ): {
     observations: ObservationSearchResult[];
     sessions: SessionSummarySearchResult[];
   } {
+    const includeIds = idFilter?.includeIds;
+    const verifyingIds = includeIds !== undefined;
+    if (verifyingIds && includeIds.length === 0) {
+      return { observations: [], sessions: [] };
+    }
+    const excludeIds = idFilter?.excludeIds;
+    const excludingIds = excludeIds !== undefined && excludeIds.length > 0;
+    const skipSessions = idFilter !== undefined;
+
     const params: any[] = [];
     const { limit = 50, offset = 0, orderBy = 'date_desc', isFolder = false, ...filters } = options;
     delete filters.files;
 
-    const paginationSql = isFolder ? '' : 'LIMIT ? OFFSET ?';
+    const paginationSql = isFolder || verifyingIds ? '' : 'LIMIT ? OFFSET ?';
     const pathPatterns = SessionSearch.filePathPatterns(filePath, isFolder);
 
     const filterClause = this.buildFilterClause(filters, params, 'o');
+    const idClauses: string[] = [];
+    if (verifyingIds) {
+      idClauses.push('o.id IN (SELECT value FROM json_each(?))');
+      params.push(JSON.stringify(includeIds));
+    }
+    if (excludingIds) {
+      idClauses.push('o.id NOT IN (SELECT value FROM json_each(?))');
+      params.push(JSON.stringify(excludeIds));
+    }
     params.push(...pathPatterns, ...pathPatterns);
     const whereClause = [
       filterClause,
+      ...idClauses,
       SessionSearch.jsonArrayLikeClause(['o.files_read', 'o.files_modified'], pathPatterns.length),
     ].filter(Boolean).join(' AND ');
     const orderClause = `${this.buildOrderClause(orderBy, false)}, o.id ${orderBy === 'date_asc' ? 'ASC' : 'DESC'}`;
@@ -853,9 +877,15 @@ export class SessionSearch {
       ${paginationSql}
     `;
 
-    if (!isFolder) params.push(limit, offset);
+    if (!isFolder && !verifyingIds) params.push(limit, offset);
 
     const observationStatement = this.db.prepare(observationsSql);
+    if (verifyingIds) {
+      const observations = (observationStatement.all(...params) as ObservationSearchResult[])
+        .filter(obs => !isFolder || this.hasDirectChildFile(obs, filePath));
+      return { observations, sessions: [] };
+    }
+
     const observations = isFolder
       ? pageMatchingRows<ObservationSearchResult>(
           observationStatement,
@@ -864,6 +894,10 @@ export class SessionSearch {
           { limit, offset },
         )
       : observationStatement.all(...params) as ObservationSearchResult[];
+
+    if (skipSessions) {
+      return { observations, sessions: [] };
+    }
 
     const sessionParams: any[] = [];
     const sessionFilters = { ...filters };
@@ -1072,8 +1106,13 @@ export class SessionSearch {
     const patterns = terms.map(term => `%${term.replace(/[\\%_]/g, '\\$&')}%`);
     const where = scopeConditions.length > 0 ? `WHERE ${scopeConditions.join(' AND ')}` : '';
     const index = terms.map((_, i) => i);
+    const safeOffset = Math.max(0, Number(offset) || 0);
+    const safeLimit = Math.max(0, Number(limit) || 0);
+    const topK = safeOffset + safeLimit;
+    if (safeLimit === 0) return [];
+
     // SQLite's lower() on both sides: LIKE folds ASCII case only.
-    const runRelevanceQuery = (combinator: 'AND' | 'OR') => this.db.prepare(`
+    const iterateRelevanceQuery = (combinator: 'AND' | 'OR') => this.db.prepare(`
       WITH scope AS MATERIALIZED (
         SELECT up.id, up.created_at_epoch, length(up.prompt_text) AS len,
           ${index.map(i => `(up.prompt_text LIKE ? ESCAPE '\\') AS m${i}`).join(', ')}
@@ -1091,44 +1130,99 @@ export class SessionSearch {
       CROSS JOIN stats
       JOIN user_prompts up ON up.id = scope.id
       WHERE ${index.map(i => `scope.m${i}`).join(` ${combinator} `)}
-    `).all(...patterns, ...scopeParams, ...terms) as Array<Record<string, number>>;
-
-    let rows = runRelevanceQuery('AND');
-    if (rows.length === 0 && terms.length >= SessionSearch.MIN_ANY_TERM_TOKENS) {
-      rows = runRelevanceQuery('OR');
-    }
-    if (rows.length === 0) return [];
+    `).iterate(...patterns, ...scopeParams, ...terms) as IterableIterator<Record<string, number>>;
 
     const k1 = 1.2;
     const b = 0.75;
-    const n = rows[0].n;
-    const avgLength = rows[0].avg_len || 1;
-    const idf = index.map(i => Math.log(1 + (n - rows[0][`df${i}`] + 0.5) / (rows[0][`df${i}`] + 0.5)));
     // SQLite's length() counts code points; a JS string's length counts UTF-16
     // units, so a supplementary character such as 𠮷 would count as half an occurrence.
     const termLengths = terms.map(term => Array.from(term).length);
-    const ranked = rows.map(row => {
-      const norm = k1 * (1 - b + b * row.len / avgLength);
-      const score = index.reduce((sum, i) => {
-        const tf = row[`c${i}`] / termLengths[i];
-        return sum + idf[i] * tf * (k1 + 1) / (tf + norm);
-      }, 0);
-      return { id: row.id, createdAt: row.created_at_epoch, score };
-    }).sort((x, y) => y.score - x.score || y.createdAt - x.createdAt || y.id - x.id)
-      .slice(offset, offset + limit);
-    if (ranked.length === 0) return [];
 
-    const byId = new Map((this.db.prepare(`
-      SELECT
-        up.*,
-        s.project,
-        s.memory_session_id,
-        COALESCE(NULLIF(s.platform_source, ''), '${DEFAULT_PLATFORM_SOURCE}') as platform_source
-      FROM user_prompts up
-      JOIN sdk_sessions s ON up.session_db_id = s.id
-      WHERE up.id IN (${ranked.map(() => '?').join(', ')})
-    `).all(...ranked.map(row => row.id)) as UserPromptSearchResult[]).map(row => [row.id, row]));
-    return ranked.flatMap(row => byId.get(row.id) ?? []);
+    type RankedPrompt = { id: number; createdAt: number; score: number };
+    const isBetter = (a: RankedPrompt, c: RankedPrompt): boolean =>
+      a.score !== c.score ? a.score > c.score : a.createdAt !== c.createdAt ? a.createdAt > c.createdAt : a.id > c.id;
+
+    const collectTopK = (combinator: 'AND' | 'OR'): RankedPrompt[] => {
+      // Min-heap of size <= topK where heap[0] is the worst retained entry.
+      const heap: RankedPrompt[] = [];
+      let avgLength = 1;
+      let idf: number[] | null = null;
+      const siftUp = (pos: number) => {
+        while (pos > 0) {
+          const parent = (pos - 1) >> 1;
+          if (!isBetter(heap[parent], heap[pos])) break;
+          [heap[parent], heap[pos]] = [heap[pos], heap[parent]];
+          pos = parent;
+        }
+      };
+      const siftDown = (pos: number) => {
+        const len = heap.length;
+        for (;;) {
+          const left = pos * 2 + 1;
+          const right = left + 1;
+          let worst = pos;
+          if (left < len && isBetter(heap[worst], heap[left])) worst = left;
+          if (right < len && isBetter(heap[worst], heap[right])) worst = right;
+          if (worst === pos) break;
+          [heap[pos], heap[worst]] = [heap[worst], heap[pos]];
+          pos = worst;
+        }
+      };
+
+      for (const row of iterateRelevanceQuery(combinator)) {
+        if (!idf) {
+          const n = row.n;
+          avgLength = row.avg_len || 1;
+          idf = index.map(i => Math.log(1 + (n - row[`df${i}`] + 0.5) / (row[`df${i}`] + 0.5)));
+        }
+        const norm = k1 * (1 - b + b * row.len / avgLength);
+        const score = index.reduce((sum, i) => {
+          const tf = row[`c${i}`] / termLengths[i];
+          return sum + idf![i] * tf * (k1 + 1) / (tf + norm);
+        }, 0);
+        const item: RankedPrompt = { id: row.id, createdAt: row.created_at_epoch, score };
+        if (heap.length < topK) {
+          heap.push(item);
+          siftUp(heap.length - 1);
+        } else if (isBetter(item, heap[0])) {
+          heap[0] = item;
+          siftDown(0);
+        }
+      }
+      return heap.sort((x, y) => y.score - x.score || y.createdAt - x.createdAt || y.id - x.id);
+    };
+
+    const run = (): UserPromptSearchResult[] => {
+      let top = collectTopK('AND');
+      if (top.length === 0 && terms.length >= SessionSearch.MIN_ANY_TERM_TOKENS) {
+        top = collectTopK('OR');
+      }
+      const ranked = top.slice(safeOffset, safeOffset + safeLimit);
+      if (ranked.length === 0) return [];
+
+      const byId = new Map((this.db.prepare(`
+        SELECT
+          up.*,
+          s.project,
+          s.memory_session_id,
+          COALESCE(NULLIF(s.platform_source, ''), '${DEFAULT_PLATFORM_SOURCE}') as platform_source
+        FROM user_prompts up
+        JOIN sdk_sessions s ON up.session_db_id = s.id
+        WHERE up.id IN (${ranked.map(() => '?').join(', ')})
+      `).all(...ranked.map(row => row.id)) as UserPromptSearchResult[]).map(row => [row.id, row]));
+      return ranked.flatMap(row => byId.get(row.id) ?? []);
+    };
+
+    if (this.db.inTransaction) return run();
+    this.db.exec('BEGIN');
+    try {
+      const result = run();
+      this.db.exec('COMMIT');
+      return result;
+    } catch (error) {
+      if (this.db.inTransaction) this.db.exec('ROLLBACK');
+      throw error;
+    }
   }
 
   close(): void {

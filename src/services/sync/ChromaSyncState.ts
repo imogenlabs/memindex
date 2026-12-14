@@ -504,8 +504,14 @@ export const ChromaSyncState = {
   recordAppliedFactMode(mode: ChromaFactMode): void {
     load();
     if (appliedFactModeCache === mode) return;
+    const previous = appliedFactModeCache;
     appliedFactModeCache = mode;
-    persistOrThrow();
+    try {
+      persistOrThrow();
+    } catch (error) {
+      appliedFactModeCache = previous;
+      throw error;
+    }
   },
 
   isTitleOnlyRequeued(project: string): boolean {

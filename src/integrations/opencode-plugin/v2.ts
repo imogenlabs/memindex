@@ -4,11 +4,16 @@ import {
   guidanceForPaths,
   hintForPath,
   MAX_ENRICHMENT_CHARS,
-  parseValidationIssues,
   renderKeyList,
-  type ValidationIssue,
 } from "./tool-call-guidance.js";
 import { createCore, type MemIndexCore, type CoreContext } from "./core.js";
+import { parseValidationIssues, type ValidationIssue } from "../tool-call-issues.js";
+import { REAL_OPENCODE_V2_EVENT_TYPES } from "./contract.js";
+import {
+  appendResultNote,
+  createDroppedArgumentsTracker,
+  type DroppedArgumentsTracker,
+} from "./dropped-arguments.js";
 
 export const MEMINDEX_PLUGIN_ID = "memindex";
 
@@ -17,7 +22,10 @@ export interface V2Registration {
 }
 
 export interface V2ToolExecuteAfterEvent {
+  /** Correlates the call with the raw `session.tool.called` bus event. */
   id?: string;
+  /** Code Mode nested calls have no bus row and are deliberately not matched. */
+  codemode?: boolean;
   status?: string;
   tool?: string;
   sessionID?: string;
@@ -57,6 +65,9 @@ export interface V2BusEvent {
   data?: {
     sessionID?: string;
     text?: string;
+    /** `session.tool.called`: the call id and the raw model input. */
+    id?: string;
+    input?: Record<string, unknown>;
   };
   location?: { directory?: string } | null;
 }
@@ -105,7 +116,10 @@ export interface OpenCodePluginContextV2 extends CoreContext {
     context?: (input: { sessionID: string }) => Promise<readonly unknown[]>;
   };
   event?: {
-    subscribe?: (options?: { signal?: AbortSignal }) => AsyncIterable<V2BusEvent>;
+    subscribe?: (options?: {
+      signal?: AbortSignal;
+      types?: readonly string[];
+    }) => AsyncIterable<V2BusEvent>;
   };
 }
 
@@ -135,15 +149,55 @@ function waitUnlessAborted(milliseconds: number, signal: AbortSignal): Promise<v
   });
 }
 
+const TRACKED_CALL_WAIT_MS = 50;
+const TRACKED_CALL_POLL_MS = 1;
+
+async function waitForTrackedCall(
+  tracker: DroppedArgumentsTracker,
+  id: string,
+  timeoutMs = TRACKED_CALL_WAIT_MS,
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (!tracker.has(id) && Date.now() < deadline) {
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, Math.min(TRACKED_CALL_POLL_MS, timeoutMs));
+      (timer as { unref?: () => void }).unref?.();
+    });
+  }
+}
+
+function declaredKeys(schema: unknown): Set<string> | undefined {
+  if (!schema || (typeof schema !== "object" && typeof schema !== "function")) return undefined;
+  const ast = (schema as { ast?: { _tag?: unknown; propertySignatures?: unknown } }).ast;
+  if (ast && typeof ast === "object" && ast._tag === "Objects" && Array.isArray(ast.propertySignatures)) {
+    const names = ast.propertySignatures
+      .map((sig: unknown) => (sig && typeof sig === "object" ? (sig as { name?: unknown }).name : undefined))
+      .filter((name): name is string => typeof name === "string");
+    return new Set(names);
+  }
+  if (Array.isArray(schema)) return undefined;
+  const record = schema as Record<string, unknown>;
+  if ("$ref" in record || "anyOf" in record || "oneOf" in record || "allOf" in record) return undefined;
+  const properties = record.properties;
+  if (!properties || typeof properties !== "object" || Array.isArray(properties)) return undefined;
+  return new Set(Object.keys(properties));
+}
+
 async function consumeBus(
-  subscribe: (options: { signal: AbortSignal }) => AsyncIterable<V2BusEvent>,
+  subscribe: (options: {
+    signal: AbortSignal;
+    types?: readonly string[];
+  }) => AsyncIterable<V2BusEvent>,
   onEvent: (event: V2BusEvent) => void,
   signal: AbortSignal,
   resubscribeDelayMs: number,
 ): Promise<void> {
   while (!signal.aborted) {
     try {
-      for await (const event of subscribe({ signal })) {
+      for await (const event of subscribe({
+        signal,
+        types: REAL_OPENCODE_V2_EVENT_TYPES,
+      })) {
         if (signal.aborted) break;
         onEvent(event);
       }
@@ -183,7 +237,10 @@ export function missingRequiredKeys(schema: unknown, input: Record<string, unkno
  * bound. The error object and every other event field keep their identity; no
  * input is repaired or replayed and no argument value is logged.
  */
-export function enrichValidationError(event: V2ToolExecuteAfterEvent): boolean {
+export function enrichValidationError(
+  event: V2ToolExecuteAfterEvent,
+  droppedKeys: string[] = [],
+): boolean {
   if (event.status !== "error") return false;
   const error = event.error;
   if (!error || typeof error !== "object" || typeof error.message !== "string") return false;
@@ -214,6 +271,12 @@ export function enrichValidationError(event: V2ToolExecuteAfterEvent): boolean {
     }
   }
 
+  const dropped = new Set(droppedKeys);
+  if (issues.length > 0 && dropped.size > 0) {
+    const ignored = renderKeyList(dropped);
+    if (ignored) lines.push(`ignored: ${ignored}`);
+  }
+
   for (const issue of kept) {
     const hint = hintForPath(schema, issue.path);
     lines.push(`- ${issue.path}: ${issue.message}${hint ? ` (${hint})` : ""}`);
@@ -234,7 +297,7 @@ export function enrichValidationError(event: V2ToolExecuteAfterEvent): boolean {
           const properties = (schema as { properties?: unknown } | null)?.properties;
           if (properties && typeof properties === "object" && !Array.isArray(properties)) {
             const undeclared = Object.keys(provided).filter(
-              (key) => !Object.prototype.hasOwnProperty.call(properties, key),
+              (key) => !Object.prototype.hasOwnProperty.call(properties, key) && !dropped.has(key),
             );
             const names = renderKeyList(undeclared);
             if (names) lines.push(`undeclared: ${names}`);
@@ -295,6 +358,7 @@ export async function setupV2(
 
   console.log(`[memindex] OpenCode plugin loading (directory: ${ctx.directory})`);
   const core: MemIndexCore = createCore(ctx);
+  const dropped = createDroppedArgumentsTracker();
   const registrations: V2Registration[] = [];
 
   const replyBySessionId = new Map<string, string>();
@@ -386,10 +450,39 @@ export async function setupV2(
           ...(typeof event.id === "string" ? { toolUseId: event.id } : {}), failed: event.status === "error",
           ...(tool !== event.tool ? { nativeToolName: event.tool } : {}),
         });
+        const trackable = memIndexCall && !event.codemode;
+        if (trackable && event.id) {
+          await waitForTrackedCall(dropped, event.id);
+        }
+        const repaired = event.input && typeof event.input === "object" && !Array.isArray(event.input)
+          ? event.input
+          : undefined;
+        const droppedKeys = dropped.consume(
+          event.id ?? "",
+          sessionID,
+          trackable && repaired !== undefined,
+          repaired ? Object.keys(repaired) : [],
+          declaredKeys(event.info?.input),
+        );
         // The observation above holds the host's original error; enrich only
         // the event the model sees, after capture, with its own schema's guidance.
         if (event.status === "error" && memIndexCall) {
-          enrichValidationError(event);
+          const enriched = enrichValidationError(event, droppedKeys);
+          if (enriched && droppedKeys.length > 0) {
+            const names = renderKeyList(droppedKeys);
+            if (names) {
+              console.warn(`[memindex] dropped tool arguments: ${names} status=${event.status}`);
+            }
+          }
+          return;
+        }
+        if (event.status === "completed" && trackable && droppedKeys.length > 0) {
+          const names = renderKeyList(droppedKeys);
+          if (!names) return;
+          const line = `Ignored unknown argument(s): ${names}`.slice(0, MAX_ENRICHMENT_CHARS);
+          const annotated = appendResultNote(event.result, line);
+          if (annotated !== event.result) event.result = annotated;
+          console.warn(`[memindex] dropped tool arguments: ${names} status=${event.status}`);
         }
       }),
     );
@@ -461,8 +554,17 @@ export async function setupV2(
     switch (event.type) {
       case "session.deleted":
         replyBySessionId.delete(sessionID);
+        dropped.forgetSession(sessionID);
         core.forgetSession(sessionID);
         return;
+      case "session.tool.called": {
+        const id = event.data?.id;
+        if (!id) return;
+        const input = event.data?.input;
+        if (!input || typeof input !== "object" || Array.isArray(input)) return;
+        dropped.trackCalled(id, sessionID, Object.keys(input));
+        return;
+      }
       case "session.text.ended":
         if (replyBySessionId.has(sessionID) && typeof event.data?.text === "string") {
           replyBySessionId.set(sessionID, event.data.text);

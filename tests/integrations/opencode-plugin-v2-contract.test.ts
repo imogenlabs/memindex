@@ -41,13 +41,15 @@ interface RegisteredHook {
 class FakeEventStream {
   subscriptions = 0;
   closed = 0;
+  subscriptionOptions: Array<{ signal?: AbortSignal; types?: readonly string[] } | undefined> = [];
   private pending:
     | { resolve: (result: IteratorResult<V2BusEvent>) => void; reject: (error: Error) => void }
     | undefined;
   private buffered: V2BusEvent[] = [];
 
-  subscribe = (options?: { signal?: AbortSignal }): AsyncIterable<V2BusEvent> => {
+  subscribe = (options?: { signal?: AbortSignal; types?: readonly string[] }): AsyncIterable<V2BusEvent> => {
     this.subscriptions++;
+    this.subscriptionOptions.push(options);
     const signal = options?.signal;
     let finished = false;
     const finish = (): IteratorResult<V2BusEvent> => {
@@ -760,5 +762,145 @@ describe("OpenCode V2 setup with a context that is not a plugin context", () => 
     expect(warnings.length).toBe(1);
     expect(registered).toBe(0);
     expect(worker.requests).toEqual([]);
+  });
+});
+
+describe("OpenCode V2 dropped arguments", () => {
+  const schema = {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      list: { type: "string" },
+      fields: { type: "object" },
+    },
+    required: ["list", "fields"],
+  };
+  let worker: ReturnType<typeof recordWorkerRequests>;
+  let cleanups: Array<() => Promise<void>>;
+  let warnings: string[];
+  let originalWarn: typeof console.warn;
+
+  beforeEach(() => {
+    worker = recordWorkerRequests();
+    cleanups = [];
+    warnings = [];
+    originalWarn = console.warn;
+    console.warn = (...args: unknown[]) => { warnings.push(args.join(" ")); };
+  });
+
+  afterEach(async () => {
+    for (const cleanup of cleanups) await cleanup();
+    console.warn = originalWarn;
+    worker.restore();
+  });
+
+  const start = async () => {
+    const host = createV2Host("/repo/app");
+    cleanups.push(await setupV2(host.ctx, { resubscribeDelayMs: 1 }));
+    return host;
+  };
+
+  const sendCalled = (host: ReturnType<typeof createV2Host>, input: Record<string, unknown>, id = "call_1") => {
+    host.stream.send({
+      type: "session.tool.called",
+      data: { sessionID: "ses_drop", id, input },
+      location: { directory: "/repo/app" },
+    });
+  };
+
+  const afterEvent = (overrides: Record<string, unknown> = {}) => ({
+    id: "call_1",
+    status: "completed",
+    tool: "memindex_work_state_write",
+    sessionID: "ses_drop",
+    info: { name: "work_state_write", input: schema },
+    input: { list: "probe", fields: { task: "one" } },
+    result: { content: [{ type: "text", text: "saved" }] },
+    ...overrides,
+  });
+
+  it("annotates a successful memindex result when the host dropped an undeclared key", async () => {
+    const host = await start();
+    sendCalled(host, { list: "probe", fields: { task: "one" }, items: [{ task: "two" }] });
+    const event = afterEvent();
+    await host.call("tool.execute.after", event);
+
+    expect((event.result as { content: unknown[] }).content[0]).toEqual({
+      type: "text",
+      text: "Ignored unknown argument(s): items",
+    });
+    expect(warnings.join("\n")).toContain("dropped tool arguments: items status=completed");
+    expect(warnings.join("\n")).not.toContain("two");
+  });
+
+  it("names a dropped key when the host hands an Effect Schema instead of a JSON Schema", async () => {
+    const effectSchema = Object.assign(() => {}, {
+      ast: {
+        _tag: "Objects",
+        propertySignatures: [
+          { name: "list", type: { _tag: "String" } },
+          { name: "fields", type: { _tag: "Objects", propertySignatures: [], indexSignatures: [] } },
+        ],
+        indexSignatures: [],
+      },
+    });
+    const host = await start();
+    sendCalled(host, { list: "probe", fields: { task: "one" }, items: [{ task: "two" }] });
+    const event = afterEvent({ info: { name: "work_state_write", input: effectSchema } });
+    await host.call("tool.execute.after", event);
+
+    expect((event.result as { content: unknown[] }).content[0]).toEqual({
+      type: "text",
+      text: "Ignored unknown argument(s): items",
+    });
+    expect(warnings.join("\n")).not.toContain("two");
+  });
+
+  it("stays silent for a non-memindex tool or a Code Mode call", async () => {
+    const host = await start();
+    sendCalled(host, { list: "probe", fields: { task: "one" }, items: [] }, "call_non_mi");
+    const nonMi = afterEvent({ id: "call_non_mi", tool: "read", info: { name: "read", input: schema } });
+    await host.call("tool.execute.after", nonMi);
+    expect((nonMi.result as { content: unknown[] }).content).toEqual([{ type: "text", text: "saved" }]);
+
+    sendCalled(host, { list: "probe", fields: { task: "one" }, items: [] }, "call_cm");
+    const cm = afterEvent({ id: "call_cm", codemode: true });
+    await host.call("tool.execute.after", cm);
+    expect((cm.result as { content: unknown[] }).content).toEqual([{ type: "text", text: "saved" }]);
+  });
+
+  it("adds ignored to a validation error after the host dropped the key and subtracts it from undeclared", async () => {
+    const host = await start();
+    sendCalled(host, { list: "x", fields: 42, items: [{ task: "one" }] }, "call_invalid");
+    const original = [
+      'Invalid arguments for tool "work_state_write":',
+      "- fields: Invalid option: expected object",
+      "",
+      "Arguments provided:",
+      JSON.stringify({ list: "x", fields: 42 }, null, 2),
+      "",
+      "Update the arguments and call the tool again.",
+    ].join("\n");
+    const error = { message: original };
+    const event = afterEvent({
+      id: "call_invalid",
+      input: { list: "x", fields: 42 },
+      status: "error",
+      error,
+    });
+    await host.call("tool.execute.after", event);
+
+    expect(error.message).toContain("ignored: items");
+    expect(error.message).not.toContain("undeclared: items");
+    expect(warnings.join("\n")).toContain("dropped tool arguments: items status=error");
+  });
+
+  it("subscribes with session.tool.called in the contract types", async () => {
+    const host = await start();
+
+    expect(REAL_OPENCODE_V2_EVENT_TYPES).toContain("session.tool.called");
+    expect(host.stream.subscriptionOptions.at(-1)?.types).toEqual([
+      ...REAL_OPENCODE_V2_EVENT_TYPES,
+    ]);
   });
 });

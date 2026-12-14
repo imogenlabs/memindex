@@ -51,6 +51,10 @@ export function installDshTranscriptWatch(packageDir: string): void {
   // Follow the selected host home only for the watch owned by MemIndex.
   if (managedWatch) {
     managedWatch.path = sessions;
+    if (!config.watches.some(watch => watch.schema === 'dsh' && watch !== managedWatch)) {
+      config.schemas ??= {};
+      config.schemas.dsh = schema;
+    }
   } else if (!config.watches.some(watch => watch.schema === 'dsh')) {
     if (config.watches.some(watch => watch.name === WATCH_NAME)) throw new Error('A different watch already uses the name dsh.');
     config.schemas ??= {};

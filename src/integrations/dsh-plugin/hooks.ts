@@ -1,6 +1,8 @@
 import { basename } from 'node:path';
 import { createUserMessage } from './vendor/sdk.mjs';
 import { createHarnessWorkerClient } from '../harness-worker.js';
+import { stripMemoryTags } from '../../utils/tag-stripping.js';
+import { boundValidationIssues, MAX_TOOL_ERROR_CHARS, parseValidationIssues } from '../tool-call-issues.js';
 import type { Agent, Context, ToolExecution, ToolExecutionResult } from './sdk-contract.js';
 import type { WorkerClient } from './worker.js';
 
@@ -37,16 +39,26 @@ export function applyMemoryHooks(ctx: Context, worker: WorkerClient, config: Hoo
   if (config.ingest) {
     const selected = new Set(config.toolFilter.names);
     ctx.on('tools/result', async (execution: ToolExecution, outcome: Readonly<ToolExecutionResult>) => {
-      if (outcome.isError || !execution.agent || !selected.has(execution.name)) return;
-      const text = outcome.content.flatMap(block => block.type === 'text' && typeof block.text === 'string' ? [block.text] : []).join('\n').trim();
+      if (!execution.agent || !selected.has(execution.name)) return;
+      const rawText = outcome.content.flatMap(block => block.type === 'text' && typeof block.text === 'string' ? [block.text] : []).join('\n').trim();
+      const text = stripMemoryTags(rawText);
       if (!text) return;
+      const isError = outcome.isError === true;
+      const storedText = isError ? text.slice(0, MAX_TOOL_ERROR_CHARS) : text;
+      const issues = isError ? boundValidationIssues(parseValidationIssues(storedText)) : [];
       try {
         const cwd = execution.agent.session.header.cwd;
         const project = config.project?.trim() ? config.project : cwd?.trim() ? undefined : 'dsh';
-        await worker.save({ text: `[${execution.name}] ${text}`,
+        const metadata: Record<string, unknown> = {
+          ...scope,
+          ...(isError ? { is_error: true } : {}),
+          ...(issues.length > 0 ? { validationIssues: issues } : {}),
+        };
+        await worker.save({
+          text: `[${execution.name}] ${storedText}`,
           ...(project !== undefined ? { project } : {}),
           ...(cwd?.trim() ? { cwd } : {}),
-          ...(config.platformSource ? { metadata: scope } : {}),
+          ...(Object.keys(metadata).length > 0 ? { metadata } : {}),
         });
       } catch {
       }

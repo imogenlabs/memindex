@@ -1877,12 +1877,14 @@ export class ServerV1PostgresRoutes implements RouteHandler {
           WHERE id = $1 AND project_id = $2 AND team_id = $3
             AND status = 'queued'
             AND payload->>'retry_attempt_id' = $5
+            AND attempts = $6
           RETURNING attempts
         `,
         [
           id, current.projectId, teamId,
           JSON.stringify({ reason: 'retry_republish_failed', error: reason }),
           retryAttemptId,
+          (updatedRow as { attempts: number }).attempts,
         ],
       );
       if (unpublished.rows.length > 0) {

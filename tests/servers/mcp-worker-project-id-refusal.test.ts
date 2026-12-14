@@ -116,4 +116,22 @@ describe('worker recall project scope', () => {
       expect(batch?.body.project).toBe('memory-practice');
     });
   }, 30_000);
+
+  it('get_observations accepts an explicit non-empty projects list alongside projectId and still refuses blank projects', async () => {
+    await withWorkerMcp(async (client, requests) => {
+      const allowed = await client.callTool({
+        name: 'get_observations',
+        arguments: { ids: [1], projects: ['memory-practice'], projectId: 'server-project' },
+      });
+      expect(allowed.isError).toBeFalsy();
+      const batch = requests.find(request => request.path === '/api/observations/batch');
+      expect(batch?.body.projects).toEqual(['memory-practice']);
+
+      const blank = await client.callTool({
+        name: 'get_observations',
+        arguments: { ids: [1], projects: ['  '], projectId: 'server-project' },
+      });
+      expect(blank.isError).toBe(true);
+    });
+  }, 30_000);
 });

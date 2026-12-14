@@ -1,6 +1,6 @@
 
 import { logger } from './logger.js';
-import { getRedactionConfig, redactForLog, redactSensitive } from './redaction.js';
+import { BUILTIN_REDACTION_PATTERNS, MAX_INPUT_CHARS, getRedactionConfig, redactForLog, redactSensitive } from './redaction.js';
 
 import { TAG_NAMES, stripBalancedMemoryTags, type TagName } from './memory-tags.js';
 
@@ -51,13 +51,82 @@ export function stripMemoryTags(content: string): string {
  * Every log line that carries tool input reads this one form, so a new call
  * site cannot keep the tags by running redaction alone.
  */
+const LOG_BUILTINS_ONLY = { enabled: true, customPatterns: [] as { name: string; regex: string }[], logMatches: false };
+
+// Up to this many removed spans, each one is also tried alone as a join and
+// alone as a separator; beyond it only "all separators" and "all joined" run.
+const MAX_SPANS_TRIED_ONE_BY_ONE = 16;
+
+/**
+ * Where built-in secret patterns match in `parts` joined, when the removed
+ * spans between them are read as `separator[k]` (a non-word character) or as
+ * nothing. Returns ranges in the joined text.
+ */
+function builtinMatchRanges(parts: string[], separator: boolean[]): Array<{ start: number; end: number; name: string }> {
+  let view = '';
+  const toJoined: number[] = [];
+  let joinedAt = 0;
+  for (let i = 0; i < parts.length; i++) {
+    if (i > 0 && separator[i - 1]) { toJoined.push(joinedAt); view += '\0'; }
+    for (const ch of parts[i]) { for (let u = 0; u < ch.length; u++) toJoined.push(joinedAt + u); view += ch; joinedAt += ch.length; }
+  }
+  toJoined.push(joinedAt);
+  const ranges: Array<{ start: number; end: number; name: string }> = [];
+  for (const pattern of BUILTIN_REDACTION_PATTERNS) {
+    let scope = view.length;
+    if (pattern.endMarker) {
+      scope = 0;
+      for (const m of view.matchAll(new RegExp(pattern.endMarker.source, pattern.endMarker.flags.includes('g') ? pattern.endMarker.flags : pattern.endMarker.flags + 'g'))) scope = m.index + m[0].length;
+    }
+    if (scope === 0) continue;
+    const regex = new RegExp(pattern.regex.source, pattern.regex.flags.includes('g') ? pattern.regex.flags : pattern.regex.flags + 'g');
+    for (const m of view.slice(0, scope).matchAll(regex)) {
+      if (m[0].length === 0) continue;
+      if (pattern.name === 'generic_token' && /^\$[A-Za-z_][A-Za-z0-9_]*$/.test(m[0])) continue;
+      ranges.push({ start: toJoined[m.index]!, end: toJoined[m.index + m[0].length]!, name: pattern.name });
+    }
+  }
+  return ranges;
+}
+
 export function logSafeToolSummary(toolName: string, toolInput: unknown): string {
-  // Strip private spans without running custom redaction first, replacing each
-  // removed span with a non-word sentinel so adjacent secrets keep their word
-  // boundaries during mandatory built-in redaction in redactForLog.
-  const withoutTags = stripBalancedMemoryTags(logger.formatTool(toolName, toolInput), { replacement: '\0' }).text;
-  const redacted = redactForLog(withoutTags).replaceAll('\0', '');
-  return stripTags(redacted, { redact: false }).stripped;
+  // Strip private spans without running custom redaction first. A secret can
+  // sit beside a removed span (it needs the span read as a separator to keep
+  // its word boundary) or be split across one (it needs the span read as
+  // nothing), or both at once. So built-in patterns run on several readings
+  // of the spans: all separators, all joined, and each span alone joined or
+  // alone a separator. Every character any reading matches is masked in the
+  // joined text. Built-in redaction then runs on the result as usual, and
+  // redactForLog runs custom patterns last.
+  const withSentinel = stripBalancedMemoryTags(logger.formatTool(toolName, toolInput), { replacement: '\0' }).text;
+  const parts = withSentinel.split('\0');
+  const joinedText = parts.join('');
+  let masked = joinedText;
+  // Text over the redaction size cap is replaced whole by redactSensitive, so the readings are skipped.
+  if (parts.length > 1 && joinedText.length <= MAX_INPUT_CHARS) {
+    const spans = parts.length - 1;
+    const readings: boolean[][] = [Array(spans).fill(true), Array(spans).fill(false)];
+    if (spans <= MAX_SPANS_TRIED_ONE_BY_ONE) {
+      for (let k = 0; k < spans; k++) {
+        readings.push(Array.from({ length: spans }, (_, i) => i !== k));
+        readings.push(Array.from({ length: spans }, (_, i) => i === k));
+      }
+    }
+    const ranges = readings.flatMap(reading => builtinMatchRanges(parts, reading)).sort((a, b) => a.start - b.start || b.end - a.end);
+    let out = '';
+    let at = 0;
+    for (let r = 0; r < ranges.length;) {
+      const { start, name } = ranges[r]!;
+      let end = ranges[r]!.end;
+      while (r < ranges.length && ranges[r]!.start <= end) { end = Math.max(end, ranges[r]!.end); r++; }
+      if (start < at) { at = Math.max(at, end); continue; }
+      out += joinedText.slice(at, start) + `<redacted type='${name}'/>`;
+      at = end;
+    }
+    masked = out + joinedText.slice(at);
+  }
+  const builtins = redactSensitive(masked, LOG_BUILTINS_ONLY).redacted;
+  return stripTags(redactForLog(builtins), { redact: false }).stripped;
 }
 
 function hasMemoryTagOpener(text: string): boolean {

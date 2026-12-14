@@ -162,10 +162,19 @@ describe('tool summaries in logs are redacted while redaction is on', () => {
   it('logSafeToolSummary applies built-in redaction before custom patterns and preserves word boundaries across removed private spans', () => {
     const savedEnabled = process.env.MEMINDEX_REDACT_ENABLED;
     const savedCustom = process.env.MEMINDEX_REDACT_CUSTOM_PATTERNS;
+    const customPatterns = JSON.stringify([{ name: 'prefix', regex: 'sk-' }]);
     process.env.MEMINDEX_REDACT_ENABLED = 'true';
-    process.env.MEMINDEX_REDACT_CUSTOM_PATTERNS = JSON.stringify([{ name: 'prefix', regex: 'sk-' }]);
+    process.env.MEMINDEX_REDACT_CUSTOM_PATTERNS = customPatterns;
+    loadSpy.mockImplementation(() => ({
+      ...SettingsDefaultsManager.getAllDefaults(),
+      MEMINDEX_REDACT_ENABLED: 'true',
+      MEMINDEX_REDACT_CUSTOM_PATTERNS: customPatterns,
+    }));
     _resetRedactionConfigCache();
     try {
+      const customOnly = logSafeToolSummary('Bash', { command: 'echo sk-short' });
+      expect(customOnly).toContain("<redacted type='prefix'/>");
+
       const customCase = logSafeToolSummary('Bash', { command: `echo ${OPENAI_KEY}` });
       expect(customCase).not.toContain(OPENAI_KEY.slice(3));
       expect(customCase).toContain(MARKER);
@@ -174,6 +183,13 @@ describe('tool summaries in logs are redacted while redaction is on', () => {
       expect(boundaryCase).not.toContain('hidden');
       expect(boundaryCase).not.toContain(OPENAI_KEY.slice(3));
       expect(boundaryCase).toContain(MARKER);
+
+      const splitSecretCase = logSafeToolSummary('Bash', {
+        command: `echo ${OPENAI_KEY}<private>hidden</private>abcdef`,
+      });
+      expect(splitSecretCase).not.toContain('hidden');
+      expect(splitSecretCase).not.toContain('abcdef');
+      expect(splitSecretCase).toContain(MARKER);
     } finally {
       if (savedEnabled === undefined) delete process.env.MEMINDEX_REDACT_ENABLED;
       else process.env.MEMINDEX_REDACT_ENABLED = savedEnabled;

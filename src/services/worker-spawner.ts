@@ -179,7 +179,10 @@ async function startWorker(
     });
   };
   const resultAfterWait = async (ready: boolean): Promise<WorkerStartResult> => {
-    if (ready) return 'ready';
+    if (ready) {
+      markWorkerLastReady(SettingsDefaultsManager.get('MEMINDEX_DATA_DIR'));
+      return 'ready';
+    }
     if (!options?.waitWhileInitializing) return 'warming';
     return isStartedWorkerAlive() || await waitForHealth(port, 1000) ? 'warming' : 'dead';
   };
@@ -215,6 +218,7 @@ async function startWorker(
     const ready = await waitUntilReady();
     if (ready) {
       clearWorkerSpawnAttempted();
+      markWorkerLastReady(SettingsDefaultsManager.get('MEMINDEX_DATA_DIR'));
       logger.info('SYSTEM', 'Worker became ready while waiting on live PID');
       return 'ready';
     }

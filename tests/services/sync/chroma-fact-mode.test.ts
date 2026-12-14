@@ -6,9 +6,10 @@
  * drive the live sync entrypoint and inspect the documents it writes.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { chmodSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { removeTree } from '../../../src/shared/safe-remove.js';
 import { ChromaSync } from '../../../src/services/sync/ChromaSync.js';
 import { ChromaMcpManager } from '../../../src/services/sync/ChromaMcpManager.js';
 import { ChromaSyncState } from '../../../src/services/sync/ChromaSyncState.js';
@@ -45,7 +46,7 @@ afterEach(() => {
   else process.env.MEMINDEX_DATA_DIR = priorDataDir;
   if (priorFactMode === undefined) delete process.env.MEMINDEX_CHROMA_FACT_MODE;
   else process.env.MEMINDEX_CHROMA_FACT_MODE = priorFactMode;
-  rmSync(dataDir, { recursive: true, force: true });
+  removeTree(dataDir, tmpdir());
 });
 
 async function syncObservation(): Promise<Array<{ id: string; document: string; metadata: Record<string, unknown> }>> {
@@ -121,6 +122,7 @@ let collections: Map<string, Map<string, StoredDocument>>;
 let toolCalls: string[];
 let addedIds: string[];
 let failDelete: Error | null;
+let onBeforeDelete: (() => void) | null;
 let priorPauseRatio: string | undefined;
 
 function installFakeChroma(): void {
@@ -137,6 +139,7 @@ function installFakeChroma(): void {
           if (!collection) collections.set(name, new Map());
           return {};
         case 'chroma_delete_collection':
+          onBeforeDelete?.();
           if (failDelete) throw failDelete;
           collections.delete(name);
           return {};
@@ -202,6 +205,7 @@ describe('ChromaSync fact mode change on an existing index (#6818)', () => {
     toolCalls = [];
     addedIds = [];
     failDelete = null;
+    onBeforeDelete = null;
     priorPauseRatio = process.env.MEMINDEX_CHROMA_BACKFILL_PAUSE_RATIO;
     // The pacing has its own tests; here it would only slow the sweep down.
     process.env.MEMINDEX_CHROMA_BACKFILL_PAUSE_RATIO = '0';
@@ -321,6 +325,85 @@ describe('ChromaSync fact mode change on an existing index (#6818)', () => {
       expect(deletes()).toBe(2);
       expect(ChromaSyncState.getAppliedFactMode()).toBe('joined');
       expect(indexedIds()).toEqual(['obs_1_facts', 'obs_1_narrative']);
+    } finally {
+      store.close();
+    }
+  });
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'restores appliedFactModeCache when persisting fails so a retry writes to disk',
+    () => {
+      chmodSync(dataDir, 0o555);
+      try {
+        expect(() => ChromaSyncState.recordAppliedFactMode('off')).toThrow();
+        expect(ChromaSyncState.getAppliedFactMode()).toBeNull();
+      } finally {
+        chmodSync(dataDir, 0o755);
+      }
+
+      ChromaSyncState.recordAppliedFactMode('off');
+      ChromaSyncState.resetCacheForTests();
+      expect(ChromaSyncState.getAppliedFactMode()).toBe('off');
+    },
+  );
+
+  it('existing live ChromaSync writers adopt the rebuilt mode after a transition', async () => {
+    const store = storeWithObservations(1);
+    try {
+      expect(await ChromaSync.backfillAllProjects(store)).toBe(true);
+      const written: Array<{ id: string }> = [];
+      const liveWriter = new ChromaSync(project) as ChromaSync & {
+        addDocuments: (docs: Array<{ id: string }>) => Promise<number>;
+      };
+      liveWriter.addDocuments = async docs => {
+        written.push(...docs);
+        return docs.length;
+      };
+
+      await liveWriter.syncObservation(2, 'mem-1', project, observation, 2, 1_700_000_000_002, 'claude');
+      expect(written.map(d => d.id)).toContain('obs_2_fact_0');
+
+      process.env.MEMINDEX_CHROMA_FACT_MODE = 'off';
+      expect(await ChromaSync.backfillAllProjects(store)).toBe(true);
+
+      written.length = 0;
+      await liveWriter.syncObservation(3, 'mem-1', project, observation, 3, 1_700_000_000_003, 'claude');
+      expect(written.map(d => d.id)).toEqual(['obs_3_narrative']);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('reports an incomplete backfill when collection deletion fails during a mode transition', async () => {
+    const store = storeWithObservations(1);
+    try {
+      expect(await ChromaSync.backfillAllProjects(store)).toBe(true);
+      process.env.MEMINDEX_CHROMA_FACT_MODE = 'off';
+      failDelete = new Error('chroma-mcp refused the delete');
+
+      expect(await ChromaSync.backfillAllProjects(store)).toBe(false);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('rebuilds a project whose first live write completes between markAllForRebuild and collection deletion', async () => {
+    const store = storeWithObservations(1);
+    try {
+      expect(await ChromaSync.backfillAllProjects(store)).toBe(true);
+
+      const newProject = 'first-live-write-project';
+      const newSessionId = store.createSDKSession('content-2', newProject, 'first prompt');
+      store.updateMemorySessionId(newSessionId, 'mem-2');
+      const obs2 = store.storeObservation('mem-2', newProject, { ...observation, title: 'Queued live write' });
+
+      process.env.MEMINDEX_CHROMA_FACT_MODE = 'off';
+      onBeforeDelete = () => {
+        ChromaSyncState.bump(newProject, 'observations', obs2.id);
+      };
+
+      expect(await ChromaSync.backfillAllProjects(store)).toBe(true);
+      expect(indexedIds()).toContain(`obs_${obs2.id}_narrative`);
     } finally {
       store.close();
     }

@@ -148,4 +148,16 @@ describe('smart unfold takes only comment `#` lines above a symbol', () => {
     expect(unfoldSymbol(js, 'multiline-dot-if.js', 'target'))
       .toBe('// 📍 multiline-dot-if.js L3-5\nBare prose\n */\nfunction target() {}');
   }, 120000);
+
+  test('ellipsis across a newline does not set member-access state before typeof regex', () => {
+    const js = 'const values = [...\n  typeof /`/.source];\n/**\nBare prose\n */\nfunction target() {}\n';
+    expect(unfoldSymbol(js, 'multiline-ellipsis-typeof.js', 'target'))
+      .toBe('// 📍 multiline-ellipsis-typeof.js L3-6\n/**\nBare prose\n */\nfunction target() {}');
+  }, 120000);
+
+  test('nested brace body inside a for-of header does not treat type identifier of as the for-of operator', () => {
+    const ts = 'type of = number;\nfor (const {x = function() { let a = 1; const ratio = a as of / 2; /*\nBare prose\n */\nfunction target() {}\n}} of values) {}\n';
+    expect(unfoldSymbol(ts, 'nested-body-of.ts', 'target'))
+      .toBe('// 📍 nested-body-of.ts L3-5\nBare prose\n */\nfunction target() {}');
+  }, 120000);
 });

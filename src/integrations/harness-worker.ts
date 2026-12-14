@@ -13,16 +13,20 @@ import { resolveWorkerScript } from '../shared/worker-script-resolution.js';
 const TIMEOUT_MS = 5_000;
 const CONTEXT_TIMEOUT_BOUNDS = { min: 500, max: 300_000 } as const;
 
-function harnessSetting(): (key: string, fallback: string) => string {
+function readHarnessSettingsFile(): Record<string, unknown> {
   const dataDir = expandHome(process.env.MEMINDEX_DATA_DIR || process.env.AGENT_MEM_DATA_DIR || join(homedir(), '.memindex'));
-  let settings: Record<string, unknown> = {};
   try {
     const document = JSON.parse(readFileSync(join(dataDir, 'settings.json'), 'utf8').replace(/^\uFEFF/, ''));
     const nested = document?.env;
-    settings = nested && typeof nested === 'object' && !Array.isArray(nested)
+    return nested && typeof nested === 'object' && !Array.isArray(nested)
       && Object.keys(nested).some(isMemindexKey) ? nested : document ?? {};
   } catch {
+    return {};
   }
+}
+
+function harnessSetting(): (key: string, fallback: string) => string {
+  const settings = readHarnessSettingsFile();
   const stored = (key: string): string => {
     const value = settings[key];
     return typeof value === 'string' || (typeof value === 'number' && Number.isFinite(value))
@@ -30,6 +34,22 @@ function harnessSetting(): (key: string, fallback: string) => string {
   };
   return (key: string, fallback: string): string =>
     process.env[key] || legacyNamesOf(key).map(name => process.env[name]).find(Boolean) || stored(key) || legacyNamesOf(key).map(stored).find(Boolean) || fallback;
+}
+
+export function readHarnessBooleanSetting(key: string, fallback = false): boolean {
+  const envKeys = [key, ...legacyNamesOf(key)];
+  for (const name of envKeys) {
+    const envVal = process.env[name];
+    if (envVal === 'true') return true;
+    if (envVal === 'false') return false;
+  }
+  const settings = readHarnessSettingsFile();
+  for (const name of envKeys) {
+    const saved = settings[name];
+    if (saved === true || saved === 'true') return true;
+    if (saved === false || saved === 'false') return false;
+  }
+  return fallback;
 }
 
 export function resolveHarnessContextTimeoutMs(): number {

@@ -273,6 +273,7 @@ export async function sweepStaleAppServerWorkdirs(options: SweepStaleAppServerWo
         if (!ownerStat.isFile() || ownerStat.size > 4096) continue;
         const owner = JSON.parse(await readFile(ownerPath, 'utf8'));
         if (owner?.version !== 1 || !Number.isSafeInteger(owner.pid) || owner.pid <= 0) continue;
+        if (owner.retainedAuth === true) continue;
         if (isPidAlive(owner.pid) !== false) continue;
         const current = await lstat(root);
         if (!current.isDirectory() || current.ino !== before.ino || current.dev !== before.dev) continue;
@@ -1171,6 +1172,13 @@ export class CodexAppServerClient {
         if (published) {
           try { removeTree(privateRoot, dirname(privateRoot)); } catch { }
         } else {
+          try {
+            writeFileSync(
+              join(privateRoot, APP_SERVER_OWNER_FILE),
+              `${JSON.stringify({ version: 1, pid: process.pid, retainedAuth: true })}\n`,
+              { mode: 0o600 },
+            );
+          } catch { }
           logger.warn('SDK', 'Retaining Codex private home because final auth publication failed', {
             privateRoot,
             scopedAuth: generationAuth?.scoped,

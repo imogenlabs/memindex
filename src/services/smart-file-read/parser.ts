@@ -187,6 +187,8 @@ ${FUNCTION_INITIALIZERS_QUERY}
 
   python: `
 (decorated_definition definition: (_) @decorated_inner) @decorated_outer
+(decorated_definition (decorator (identifier) @python_property_factory) definition: (function_definition) @python_accessor_definition)
+(decorated_definition (decorator (attribute attribute: (identifier) @python_property_accessor)) definition: (function_definition) @python_accessor_definition)
 (function_definition name: (identifier) @name type_parameters: (_)? @sig_end parameters: (_) @sig_end return_type: (_)? @sig_end) @func
 (class_definition name: (identifier) @name type_parameters: (_)? @sig_end superclasses: (_)? @sig_end) @cls
 (function_definition body: (block . (expression_statement (string) @python_docstring))) @python_doc_owner
@@ -912,10 +914,12 @@ function buildSymbols(matches: RawMatch[], lines: string[], language: string): {
   const unfoldWrappers = new Map<string, RawCapture>();
   const signatureTerminators = new Map<string, RawCapture>();
   const pythonDocstrings = new Map<string, string>();
+  const pythonAccessors = new Map<string, string>();
   const swiftParameters = new Map<string, string[]>();
   const swiftHeaders = new Map<string, { generics?: string; constraints?: string }>();
   const haskellSignatures = new Set<CodeSymbol>();
   const callableNames = new Map<CodeSymbol, string>();
+  const cppDefinitionNames = new Map<CodeSymbol, string>();
   const haskellDefaults: RawCapture[] = [];
   const ranges = new Map<CodeSymbol, RawCapture>();
   const aliasedTypes = new Map<CodeSymbol, RawCapture>();
@@ -927,6 +931,15 @@ function buildSymbols(matches: RawMatch[], lines: string[], language: string): {
   const rangeKey = (range: RawCapture) => `${range.startRow}:${range.startCol}:${range.endRow}:${range.endCol}`;
 
   for (const match of matches) {
+    const pythonDefinition = match.captures.find(c => c.tag === "python_accessor_definition");
+    if (pythonDefinition) {
+      const factory = match.captures.find(c => c.tag === "python_property_factory");
+      const accessor = match.captures.find(c => c.tag === "python_property_accessor");
+      const decorator = accessor ? captureText(lines, accessor) : factory && captureText(lines, factory);
+      const keyword = factory ? (decorator === "property" ? "get" : undefined)
+        : decorator === "getter" ? "get" : decorator === "setter" ? "set" : decorator === "deleter" ? "delete" : undefined;
+      if (keyword) pythonAccessors.set(`${pythonDefinition.startRow}:${pythonDefinition.startCol}`, keyword);
+    }
     const initializerFunction = match.captures.find(c => c.tag === "initializer_function");
     const initializerBody = match.captures.find(c => c.tag === "initializer_body");
     if (initializerFunction && initializerBody) initializerBodies.set(captureKey(initializerFunction), initializerBody);
@@ -1099,6 +1112,13 @@ function buildSymbols(matches: RawMatch[], lines: string[], language: string): {
       : kindCapture.endRow;
     let kind = kindCapture.tag === "default_export" ? "export" : KIND_MAP[kindCapture.tag];
     let name = kindCapture.tag === "default_export" ? "default" : (nameCapture && captureText(lines, nameCapture)) || "anonymous";
+    let shortName: string | undefined;
+    const pythonAccessor = pythonAccessors.get(`${startRow}:${kindCapture.startCol}`);
+    if (pythonAccessor) {
+      shortName = name;
+      name = `${pythonAccessor} ${name}`;
+      kind = pythonAccessor === "get" ? "getter" : pythonAccessor === "set" ? "setter" : "method";
+    }
     if (kind === "method" && ["javascript", "typescript", "tsx"].includes(language)) {
       const accessor = captureLines(lines, kindCapture)[0]?.match(/^(?:(?:public|private|protected|static|override|abstract)\s+)*(get|set)\s+/);
       if (accessor) {
@@ -1207,6 +1227,7 @@ function buildSymbols(matches: RawMatch[], lines: string[], language: string): {
 
     const sym: CodeSymbol = {
       name,
+      ...(shortName ? { shortName } : {}),
       kind,
       signature,
       jsdoc: [docstring, comment].filter(Boolean).join("\n") || undefined,
@@ -1222,6 +1243,10 @@ function buildSymbols(matches: RawMatch[], lines: string[], language: string): {
 
     if (kindCapture.tag === "haskell_signature") haskellSignatures.add(sym);
     if (kindCapture.tag === "c_declaration" && namedDeclarator) callableNames.set(sym, captureText(lines, namedDeclarator));
+    if (language === "cpp" && kindCapture.tag === "func" && nameCapture) {
+      const declarator = namedDeclarators.get(nameCapture);
+      if (declarator) cppDefinitionNames.set(sym, captureText(lines, declarator));
+    }
     const parameters = match.captures.find(c => c.tag === "overload_parameters");
     if (parameters) callableNames.set(sym, name + captureText(lines, parameters).replace(/\s+/g, " "));
     ranges.set(sym, decoratedRanges.get(`${startRow}:${kindCapture.startCol}`) ?? kindCapture);
@@ -1344,19 +1369,32 @@ function buildSymbols(matches: RawMatch[], lines: string[], language: string): {
   }
 
   const roots = symbols.filter(s => !nested.has(s));
-  if (callableNames.size) {
+  if (callableNames.size || cppDefinitionNames.size) {
     // Keep the existing bare name when it is unambiguous. Declarations and
     // Java methods sharing a sibling name gain their native parameter spelling:
     // overloads remain addressable, and a prototype cannot shadow the old
     // bare-name lookup of a function body in the same source file.
     const disambiguate = (siblings: CodeSymbol[]) => {
       const counts = new Map<string, number>();
-      for (const symbol of siblings) counts.set(symbol.name, (counts.get(symbol.name) ?? 0) + 1);
+      const definitionCounts = new Map<string, number>();
+      const declarationNames = new Set<string>();
       for (const symbol of siblings) {
-        const callableName = callableNames.get(symbol);
+        counts.set(symbol.name, (counts.get(symbol.name) ?? 0) + 1);
+        if (cppDefinitionNames.has(symbol)) definitionCounts.set(symbol.name, (definitionCounts.get(symbol.name) ?? 0) + 1);
+        else if (callableNames.has(symbol)) declarationNames.add(callableNames.get(symbol)!);
+      }
+      for (const symbol of siblings) {
+        // A lone definition keeps its bare name even when a prototype precedes
+        // it. Multiple C++ bodies need their full native declarators (including
+        // const/ref qualifiers); keep existing prototype identities if one has
+        // exactly the same spelling as a definition.
+        const overloadedDefinition = (definitionCounts.get(symbol.name) ?? 0) > 1
+          ? cppDefinitionNames.get(symbol) : undefined;
+        const callableName = overloadedDefinition ?? callableNames.get(symbol);
         if (callableName && counts.get(symbol.name)! > 1) {
-          if (language === "java") symbol.shortName = symbol.name;
-          symbol.name = callableName;
+          if (language === "java" || overloadedDefinition) symbol.shortName = symbol.name;
+          symbol.name = overloadedDefinition && declarationNames.has(callableName)
+            ? `definition ${callableName}` : callableName;
         }
         if (symbol.children) disambiguate(symbol.children);
       }
@@ -1859,6 +1897,12 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
                 afterDot = false;
                 lastWord = "";
                 lastWasForBindingKeyword = false;
+              } else if (ch === "." && line[k + 1] === "." && line[k + 2] === ".") {
+                k += 2;
+                afterDot = false;
+                lastWord = "";
+                lastWasForBindingKeyword = false;
+                regexAllowed = true;
               } else if (IDENT_START_RE.test(ch)) {
                 let end = k + 1;
                 while (end < line.length && IDENT_CONT_RE.test(line[end])) end++;
@@ -1868,7 +1912,7 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
                   word === "of" &&
                   !afterDot &&
                   !regexAllowed &&
-                  Boolean(topParen?.isForHeader) &&
+                  Boolean(topParen?.isForHeader && topParen.braceDepth === 0) &&
                   !lastWasForBindingKeyword;
                 regexAllowed = afterDot
                   ? false
