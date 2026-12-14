@@ -170,12 +170,25 @@ export class SearchOrchestrator {
     });
 
     const semantic = chromaResult.results;
+    const voteLimit = SEARCH_CONSTANTS.KEYWORD_LEG_CANDIDATES;
     const fuse = <T extends { id: number; created_at_epoch: number }>(
       category: SearchCategory, semanticRows: T[], keywordRows: T[]
-    ): T[] => isCategoryRequested(options.searchType, category)
-      ? fuseByReciprocalRank([semanticRows, keywordRows])
-        .slice(0, keepSemanticWindow ? Math.max(limit, semanticRows.length) : limit)
-      : semanticRows;
+    ): T[] => {
+      if (!isCategoryRequested(options.searchType, category)) return semanticRows;
+      const fused = fuseByReciprocalRank([
+        semanticRows.slice(0, voteLimit),
+        keywordRows.slice(0, voteLimit),
+      ]);
+      const seen = new Set(fused.map(row => row.id));
+      for (const tail of [semanticRows.slice(voteLimit), keywordRows.slice(voteLimit)]) {
+        for (const row of tail) {
+          if (seen.has(row.id)) continue;
+          seen.add(row.id);
+          fused.push(row);
+        }
+      }
+      return fused.slice(0, keepSemanticWindow ? Math.max(limit, semanticRows.length) : limit);
+    };
     const results: SearchResults = {
       observations: fuse('observations', semantic.observations, keyword.results.observations),
       sessions: fuse('sessions', semantic.sessions, keyword.results.sessions),

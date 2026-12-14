@@ -225,4 +225,56 @@ describe('worker relevance search fuses Chroma with keyword matches', () => {
     expect(result.observations).toHaveLength(10);
     expect(substringCalls).toBe(0);
   });
+
+  it('keeps page boundaries stable when offset + limit exceeds the 100-row voting prefix', async () => {
+    const sessionDbId = store.createSDKSession('content-deep', 'app', 'deep paging');
+    store.ensureMemorySessionIdRegistered(sessionDbId, 'memory-deep');
+    const now = Date.now();
+    const semanticOnly: number[] = [];
+    for (let i = 0; i < 100; i++) {
+      semanticOnly.push(store.storeObservation('memory-deep', 'app', {
+        type: 'discovery', title: `Semantic only ${i}`, subtitle: null, facts: [],
+        narrative: `Purely semantic observation ${i}.`, concepts: [], files_read: [], files_modified: [],
+      }, i + 1, 0, now - (i + 1) * 1000, undefined, { skipTitleDedup: true }).id);
+    }
+    for (let i = 0; i < 100; i++) {
+      store.storeObservation('memory-deep', 'app', {
+        type: 'discovery', title: `${IDENTIFIER} ${IDENTIFIER} keyword ${i}`, subtitle: null, facts: [],
+        narrative: `${IDENTIFIER} ${IDENTIFIER} keyword match ${i}.`, concepts: [], files_read: [], files_modified: [],
+      }, 200 + i, 0, now - (200 + i) * 1000, undefined, { skipTitleDedup: true });
+    }
+    const lateSharedId = store.storeObservation('memory-deep', 'app', {
+      type: 'discovery', title: 'Late shared row', subtitle: null, facts: [],
+      narrative: `Mentions ${IDENTIFIER} once at the end.`, concepts: [], files_read: [], files_modified: [],
+    }, 400, 0, now - 400 * 1000, undefined, { skipTitleDedup: true }).id;
+
+    const ranking = [...semanticOnly, lateSharedId];
+    const chromaSync = {
+      async queryChroma(_query: string, limit: number) {
+        const ids = ranking.slice(0, limit);
+        const rows = store.getObservationsByIds(ids, {});
+        const epochById = new Map(rows.map(row => [row.id, row.created_at_epoch]));
+        return {
+          ids,
+          distances: ids.map((_, index) => 0.1 + index / 1000),
+          metadatas: ids.map(id => ({
+            sqlite_id: id, doc_type: 'observation', project: 'app', created_at_epoch: epochById.get(id),
+          })),
+        };
+      },
+    };
+    const searchManager = new SearchManager(search, store, chromaSync as any, {} as any, {} as any);
+
+    const page1 = await searchManager.search({ ...args, limit: 100, offset: 0 });
+    const page2 = await searchManager.search({ ...args, limit: 100, offset: 100 });
+    const page3 = await searchManager.search({ ...args, limit: 10, offset: 200 });
+    const page1Ids = page1.observations.map((row: { id: number }) => row.id);
+    const page2Ids = page2.observations.map((row: { id: number }) => row.id);
+    const page3Ids = page3.observations.map((row: { id: number }) => row.id);
+    const overlap = page2Ids.filter((id: number) => page1Ids.includes(id));
+
+    expect(page1Ids).toHaveLength(100);
+    expect(overlap).toEqual([]);
+    expect(page3Ids).toContain(lateSharedId);
+  });
 });
