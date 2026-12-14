@@ -35,5 +35,6 @@ describe('release announcement message', () => {
   it('lets technical terms and plain numbers through', () => {
     expect(build('v1.8.7', '- Hashes use SHA-256 and text is UTF-8.', URL).reason).toBeUndefined();
     expect(build('v1.8.7', '- Search now handles 10000000 records.', URL).reason).toBeUndefined();
+    expect(build('v1.8.7', '- Reverted commit 8872084.', URL).reason).toContain('8872084');
   });
 });

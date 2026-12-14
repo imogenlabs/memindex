@@ -18,6 +18,8 @@ const STABLE_TAG = /^v\d+\.\d+\.\d+$/;
 const DISCORD_LIMIT = 2000;
 // A hash has both letters and digits, so a plain number (10000000) is not one.
 const COMMIT_HASH = /\b(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b/g;
+// An all-digit hash still counts when the text calls it a commit.
+const NAMED_COMMIT = /\bcommits?\s+[0-9a-f]{7,40}\b/gi;
 const RECEIPT = /<!-- announced in Discord:[^>]*-->/g;
 
 // The release notes' bullet lines, one note each (continuation lines join the note above).
@@ -49,7 +51,7 @@ function compose(tag, notes, url) {
 // UTF-8 or SHA-256 pass) and commit hashes.
 function problems(text) {
   const words = text.replace(/https?:\/\/\S+/g, '');
-  return [...new Set([...(words.match(TICKET_KEYS) || []), ...(words.match(COMMIT_HASH) || [])])].sort();
+  return [...new Set([...(words.match(TICKET_KEYS) || []), ...(words.match(COMMIT_HASH) || []), ...(words.match(NAMED_COMMIT) || [])])].sort();
 }
 
 function build(tag, body, url) {
