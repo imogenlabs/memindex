@@ -139,7 +139,7 @@ export class ChromaSearchStrategy {
 
     while (true) {
       const progress: ChromaQueryProgress = {};
-      let chromaResults: Awaited<ReturnType<IChromaSync['queryChroma']>>;
+      let chromaResults: Awaited<ReturnType<ChromaSync['queryChroma']>>;
       try {
         chromaResults = await this.chromaSync.queryChroma(query, candidateLimit, whereFilter, progress, deadline);
       } catch (error) {
