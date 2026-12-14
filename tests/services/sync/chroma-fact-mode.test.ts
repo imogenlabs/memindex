@@ -408,4 +408,72 @@ describe('ChromaSync fact mode change on an existing index (#6818)', () => {
       store.close();
     }
   });
+
+  it('keeps a running default-mode writer stable when settings change before a rebuild transition', async () => {
+    const store = storeWithObservations(1);
+    try {
+      expect(await ChromaSync.backfillAllProjects(store)).toBe(true);
+      expect(ChromaSyncState.getAppliedFactMode()).toBeNull();
+
+      const liveWriter = new ChromaSync('memindex');
+      await liveWriter.syncObservation(2, 'mem-1', project, observation, 2, 1_700_000_000_002, 'claude');
+      expect(indexedIds()).toContain('obs_2_fact_0');
+
+      // Change configured mode without triggering a rebuild transition.
+      process.env.MEMINDEX_CHROMA_FACT_MODE = 'joined';
+      await liveWriter.syncObservation(3, 'mem-1', project, observation, 3, 1_700_000_000_003, 'claude');
+      expect(indexedIds()).toContain('obs_3_fact_0');
+      expect(indexedIds()).not.toContain('obs_3_facts');
+    } finally {
+      store.close();
+    }
+  });
+
+  it('fences in-flight live writes across a fact-mode transition to off so stale fact docs cannot land after deletion', async () => {
+    process.env.MEMINDEX_CHROMA_FACT_MODE = 'joined';
+    const store = storeWithObservations(1);
+    try {
+      expect(await ChromaSync.backfillAllProjects(store)).toBe(true);
+      expect(indexedIds()).toEqual(['obs_1_facts', 'obs_1_narrative']);
+
+      const obs2 = store.storeObservation('mem-1', project, { ...observation, title: 'In-flight live write' });
+      const liveWriter = new ChromaSync('memindex');
+
+      let releaseInFlightGet: (() => void) | null = null;
+      let inFlightGetStarted: (() => void) | null = null;
+      const inFlightGetReady = new Promise<void>(resolve => { inFlightGetStarted = resolve; });
+      const fakeInstance = managerStatics.instance as { callTool: (name: string, args: Record<string, unknown>) => Promise<unknown> };
+      const origCallTool = fakeInstance.callTool;
+      let pausedOnce = false;
+      fakeInstance.callTool = async (name: string, args: Record<string, unknown>) => {
+        if (name === 'chroma_get_documents' && !pausedOnce && Array.isArray(args.ids) && args.ids.includes(`obs_${obs2.id}_facts`)) {
+          pausedOnce = true;
+          inFlightGetStarted?.();
+          await new Promise<void>(resolve => { releaseInFlightGet = resolve; });
+        }
+        return origCallTool(name, args);
+      };
+
+      try {
+        const liveWritePromise = liveWriter.syncObservation(obs2.id, 'mem-1', project, observation, 2, 1_700_000_000_002, 'claude');
+        await inFlightGetReady;
+
+        process.env.MEMINDEX_CHROMA_FACT_MODE = 'off';
+        const backfillPromise = ChromaSync.backfillAllProjects(store);
+
+        // Give backfill a chance to reach deleteCollection if it isn't fenced.
+        await new Promise(resolve => setTimeout(resolve, 25));
+        releaseInFlightGet?.();
+
+        await liveWritePromise;
+        expect(await backfillPromise).toBe(true);
+        expect(indexedIds().filter(id => id.includes('_fact'))).toEqual([]);
+        expect(indexedIds()).toContain(`obs_${obs2.id}_narrative`);
+      } finally {
+        fakeInstance.callTool = origCallTool;
+      }
+    } finally {
+      store.close();
+    }
+  });
 });
