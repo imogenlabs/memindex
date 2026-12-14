@@ -50,4 +50,14 @@ describe('Claude settings proxy inheritance', () => {
     addMissingClaudeSettingsEnv(exported, settings({ NODE_EXTRA_CA_CERTS: '/etc/ssl/corp-ca.pem' }));
     expect(exported.NODE_EXTRA_CA_CERTS).toBe('/etc/ssl/exported-ca.pem');
   });
+
+  it('does not let lowercase node_extra_ca_certs suppress NODE_EXTRA_CA_CERTS on case-sensitive platforms', () => {
+    const env: Record<string, string> = { node_extra_ca_certs: '/tmp/ignored.pem' };
+    addMissingClaudeSettingsEnv(env, settings({ NODE_EXTRA_CA_CERTS: '/etc/ssl/corp-ca.pem' }));
+    if (process.platform === 'win32') {
+      expect(env.NODE_EXTRA_CA_CERTS).toBeUndefined();
+    } else {
+      expect(env.NODE_EXTRA_CA_CERTS).toBe('/etc/ssl/corp-ca.pem');
+    }
+  });
 });
