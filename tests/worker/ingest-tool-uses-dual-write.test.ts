@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, mock, spyOn } from 'bun:test';
 import { Database } from 'bun:sqlite';
+import { win32 } from 'node:path';
 import { SessionStore } from '../../src/services/sqlite/SessionStore.js';
 import { setIngestContext, ingestObservation } from '../../src/services/worker/http/shared.js';
 import { logger } from '../../src/utils/logger.js';
@@ -194,5 +195,42 @@ describe('ingestObservation dual-write to tool_uses', () => {
     expect(result).toEqual({ ok: true, status: 'skipped', reason: 'session_deleted' });
     expect(store!.queryToolUses({ contentSessionId: 'content-session-1' })).toHaveLength(0);
     expect(queued).toHaveLength(0);
+  });
+
+  it('captures source files whose name contains session-memory while still skipping session-memory/ metadata paths', async () => {
+    const sourceResult = await ingestObservation(payload({
+      toolUseId: 'toolu_session_source',
+      toolName: 'Read',
+      toolInput: { file_path: '/tmp/proj/session-memory.ts' },
+    }));
+    const testsResult = await ingestObservation(payload({
+      toolUseId: 'toolu_session_tests',
+      toolName: 'Read',
+      toolInput: { file_path: '/tmp/proj/session-memory-tests/index.ts' },
+    }));
+    const indexResult = await ingestObservation(payload({
+      toolUseId: 'toolu_index',
+      toolName: 'Read',
+      toolInput: { file_path: '/tmp/proj/index.ts' },
+    }));
+
+    expect(sourceResult).toMatchObject({ ok: true });
+    expect(sourceResult).not.toHaveProperty('status', 'skipped');
+    expect(testsResult).toMatchObject({ ok: true });
+    expect(testsResult).not.toHaveProperty('status', 'skipped');
+    expect(indexResult).toMatchObject({ ok: true });
+    expect(indexResult).not.toHaveProperty('status', 'skipped');
+
+    for (const metadataPath of ['session-memory/summary.md', win32.join('C:\\Users\\dev', 'session-memory', 'summary.md')]) {
+      const skipped = await ingestObservation(payload({
+        toolUseId: 'toolu_metadata',
+        toolName: 'Read',
+        toolInput: { file_path: metadataPath },
+      }));
+      expect(skipped).toEqual({ ok: true, status: 'skipped', reason: 'session_memory_meta' });
+    }
+
+    const rows = store!.queryToolUses({ contentSessionId: 'content-session-1', orderBy: 'date_asc' });
+    expect(rows.map(row => row.tool_use_id)).toEqual(['toolu_session_source', 'toolu_session_tests', 'toolu_index']);
   });
 });
