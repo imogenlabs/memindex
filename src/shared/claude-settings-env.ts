@@ -7,7 +7,7 @@ const PROXY_VAR = /^(?:https?|all|no)_proxy$|^npm_config_(?:proxy|https_proxy|no
 const BETAS_VAR = 'CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS';
 
 function isPassedThrough(key: string): boolean {
-  return PROXY_VAR.test(key) || key === 'NODE_USE_ENV_PROXY' || key === BETAS_VAR;
+  return PROXY_VAR.test(key) || key === 'NODE_USE_ENV_PROXY' || key === 'NODE_EXTRA_CA_CERTS' || key === BETAS_VAR;
 }
 
 export function readClaudeSettingsEnv(configDir: string): Record<string, string> {
