@@ -5,7 +5,9 @@ import { DatabaseManager } from './DatabaseManager.js';
 import { logger } from '../../utils/logger.js';
 import { OBSERVER_SESSIONS_PROJECT } from '../../shared/paths.js';
 import { USER_PROMPT_DEDUPE_WINDOW_MS } from '../../shared/user-prompts.js';
+import { projectScopeSql } from '../sqlite/project-read-keys.js';
 import type { PaginatedResult, Observation, Summary, UserPrompt } from '../worker-types.js';
+import { projectReadKeysFor } from './search/project-where-filter.js';
 
 export class PaginationHelper {
   private dbManager: DatabaseManager;
@@ -177,7 +179,8 @@ export class PaginationHelper {
   }
 
   getPrompts(offset: number, limit: number, project?: string, platformSource?: string, contentSessionId?: string): PaginatedResult<UserPrompt> {
-    const db = this.dbManager.getSessionStore().db;
+    const store = this.dbManager.getSessionStore();
+    const db = store.db;
 
     let query = `
       SELECT
@@ -197,8 +200,9 @@ export class PaginationHelper {
     const conditions: string[] = [];
 
     if (project) {
-      conditions.push('s.project COLLATE NOCASE = ?');
-      params.push(project);
+      const scope = projectScopeSql('s', projectReadKeysFor(store, project, undefined), { includeMerged: false });
+      conditions.push(scope.sql);
+      params.push(...scope.params);
     } else {
       conditions.push('s.project != ?');
       params.push(OBSERVER_SESSIONS_PROJECT);
