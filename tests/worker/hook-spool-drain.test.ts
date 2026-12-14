@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:te
 import { Database } from 'bun:sqlite';
 import { mkdtempSync, readdirSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
-import { join } from 'path';
+import { basename, join } from 'path';
 import { SessionStore } from '../../src/services/sqlite/SessionStore.js';
 import * as ingestShared from '../../src/services/worker/http/shared.js';
 import { setIngestContext } from '../../src/services/worker/http/shared.js';
@@ -132,11 +132,11 @@ describe('drainHookSpool', () => {
     const spool = new HookSpool(join(spoolDir, 'spool'));
     const staleEpochMs = Date.now() - HOOK_SPOOL_SESSION_END_UNKNOWN_GRACE_MS - 60_000;
     spool.enqueue('session_end', { contentSessionId: 'never-registered', platformSource: 'claude' }, staleEpochMs);
-    spool.enqueue('summarize', { contentSessionId: 'never-registered', platformSource: 'claude', lastAssistantMessage: 'hello' }, staleEpochMs);
+    const summarizePath = spool.enqueue('summarize', { contentSessionId: 'never-registered', platformSource: 'claude', lastAssistantMessage: 'hello' }, staleEpochMs);
 
     expect(await drainHookSpool(spool)).toEqual({ drained: 0, retained: 0, quarantined: 0, expired: 2 });
     expect(spoolFiles(spool)).toEqual([]);
-    expect(readdirSync(spool.expiredDirectory)).toHaveLength(2);
+    expect(readdirSync(spool.expiredDirectory)).toEqual([basename(summarizePath)]);
     expect(sessionManager.requestSessionWrapup).not.toHaveBeenCalled();
 
     const fresh = new HookSpool(join(spoolDir, 'spool-fresh'));
