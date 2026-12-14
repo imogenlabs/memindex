@@ -188,5 +188,7 @@ describe('ensureWorkerRunning — occupied port with no owned PID file', () => {
     const notice = await workerUtils.consumeWorkerOutageNotice('session-zombie-port');
     expect(notice).toContain(String(workerUtils.getWorkerPort()));
     expect(notice).toContain('MEMINDEX_WORKER_PORT');
+    // A restart cannot bind a stuck port, so the agent is not told to run one.
+    expect(notice).not.toContain('npx memindex restart');
   }, 30000);
 });

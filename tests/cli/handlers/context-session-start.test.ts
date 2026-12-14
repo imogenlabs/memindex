@@ -458,7 +458,7 @@ describe('contextHandler SessionStart path', () => {
     }
   });
 
-  it('shows the worker-outage notice as systemMessage when SessionStart falls back', async () => {
+  it('shows the worker-outage notice to the user and the agent when SessionStart falls back', async () => {
     calls.length = 0;
     outageNoticeRequests.length = 0;
     workerUnreachable = true;
@@ -470,7 +470,8 @@ describe('contextHandler SessionStart path', () => {
         platform: 'claude-code',
       });
 
-      expect(result.hookSpecificOutput?.additionalContext).toBe('');
+      // The agent reads the notice too: when it says to restart, the agent restarts.
+      expect(result.hookSpecificOutput?.additionalContext).toBe('memindex worker unreachable for 3 consecutive hooks');
       expect(result.systemMessage).toBe('memindex worker unreachable for 3 consecutive hooks');
       expect(outageNoticeRequests).toEqual(['session-outage']);
     } finally {

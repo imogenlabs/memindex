@@ -94,6 +94,9 @@ describe('consumeWorkerOutageNotice', () => {
     expect(result.output.first).toContain('memindex worker unreachable for 3 consecutive hooks');
     expect(result.output.first).toContain('your prompts are not blocked');
     expect(result.output.first).toContain('npx memindex restart');
+    // The agent reads this notice too, and is told to run the restart itself.
+    expect(result.output.first).toContain('(Assistant: restart the worker yourself right now');
+    expect(result.output.first).toContain('npx memindex status');
     expect(result.output.repeat).toBeNull();
     expect(result.output.otherSession).toContain('memindex worker unreachable');
     expect(result.output.otherSessionRepeat).toBeNull();

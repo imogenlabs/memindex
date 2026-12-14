@@ -305,7 +305,12 @@ export const contextHandler: EventHandler = {
     if (isWorkerFallback(contextResult)) {
       const outageNotice = await consumeWorkerOutageNotice(input.sessionId);
       const notice = [saveWarning, outageNotice].filter(Boolean).join('\n\n');
-      return notice ? { ...emptyResult, systemMessage: notice } : emptyResult;
+      const fallbackContext = [outageNotice, memoryInstructions].filter(Boolean).join('\n\n');
+      return {
+        ...emptyResult,
+        hookSpecificOutput: { hookEventName, additionalContext: fallbackContext },
+        ...(notice ? { systemMessage: notice } : {}),
+      };
     }
 
     let additionalContext: string;
@@ -339,7 +344,8 @@ export const contextHandler: EventHandler = {
     }
 
     const platform = input.platform;
-    additionalContext = composeSessionStartContext(additionalContext, memoryInstructions);
+    const contextNotices = [memoryInstructions, workerOutageNotice].filter(Boolean).join('\n\n');
+    additionalContext = composeSessionStartContext(additionalContext, contextNotices);
 
     const displayContent = coloredTimeline || (platform === 'antigravity-cli' ? additionalContext : '');
 
