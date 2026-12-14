@@ -33,6 +33,10 @@ const PINNED_SHIPPED_HAIKU_MODELS: ReadonlySet<string> = new Set([
   'claude-haiku-4-5-20251001',
   'claude-haiku-4-5',
 ]);
+const PINNED_SHIPPED_SONNET_MODELS: ReadonlySet<string> = new Set([
+  'claude-sonnet-4-5',
+  'claude-sonnet-4-6',
+]);
 
 function envFileSetsAnthropicBaseUrl(settingsPath: string): boolean {
   const envFile = process.env.MEMINDEX_ENV_FILE ?? join(dirname(settingsPath), '.env');
@@ -47,17 +51,21 @@ function envFileSetsAnthropicBaseUrl(settingsPath: string): boolean {
   }
 }
 
-function hasPinnedShippedHaiku(flatSettings: Record<string, any>, settingsPath: string): boolean {
+/** The alias a shipped pinned Claude model moves to, or null to leave the model alone. */
+function aliasForPinnedShippedModel(flatSettings: Record<string, any>, settingsPath: string): 'haiku' | 'sonnet' | null {
   const model = flatSettings.MEMINDEX_MODEL;
-  if (typeof model !== 'string' || !PINNED_SHIPPED_HAIKU_MODELS.has(model.trim())) {
-    return false;
-  }
+  if (typeof model !== 'string') return null;
+  const trimmed = model.trim();
+  const alias = PINNED_SHIPPED_HAIKU_MODELS.has(trimmed) ? 'haiku'
+    : PINNED_SHIPPED_SONNET_MODELS.has(trimmed) ? 'sonnet'
+    : null;
+  if (alias === null) return null;
   const authMethod = typeof flatSettings.MEMINDEX_CLAUDE_AUTH_METHOD === 'string'
     ? flatSettings.MEMINDEX_CLAUDE_AUTH_METHOD.trim()
     : '';
   return authMethod !== 'gateway'
     && !process.env.ANTHROPIC_BASE_URL
-    && !envFileSetsAnthropicBaseUrl(settingsPath);
+    && !envFileSetsAnthropicBaseUrl(settingsPath) ? alias : null;
 }
 
 function hasRetiredOpenRouterDefault(flatSettings: Record<string, any>): boolean {
@@ -584,11 +592,12 @@ export class SettingsDefaultsManager {
         }
       }
 
-      if (hasPinnedShippedHaiku(flatSettings, settingsPath)) {
+      const pinnedModelAlias = aliasForPinnedShippedModel(flatSettings, settingsPath);
+      if (pinnedModelAlias !== null) {
         const pinnedModel = String(flatSettings.MEMINDEX_MODEL).trim();
         flatSettings = {
           ...flatSettings,
-          MEMINDEX_MODEL: this.DEFAULTS.MEMINDEX_MODEL,
+          MEMINDEX_MODEL: pinnedModelAlias,
         };
 
         if (!options.readOnly) {
@@ -600,7 +609,7 @@ export class SettingsDefaultsManager {
             );
             // stderr, never stdout — same JSON-on-stdout contract as above.
             console.warn(
-              `[SETTINGS] Migrated Claude model off the pinned ${pinnedModel} to ${this.DEFAULTS.MEMINDEX_MODEL}:`,
+              `[SETTINGS] Migrated Claude model off the pinned ${pinnedModel} to ${pinnedModelAlias}:`,
               settingsPath,
             );
           } catch (error: unknown) {

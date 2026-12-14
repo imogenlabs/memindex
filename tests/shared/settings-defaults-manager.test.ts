@@ -48,7 +48,7 @@ describe('SettingsDefaultsManager', () => {
   });
 
   describe('loadFromFile', () => {
-    describe('pinned Haiku note-taker migration', () => {
+    describe('pinned shipped Claude model migration', () => {
       function migrationWarnings(warnings: string[]): string[] {
         return warnings.filter((line) => line.includes('Migrated Claude model off the pinned'));
       }
@@ -78,6 +78,42 @@ describe('SettingsDefaultsManager', () => {
         const second = captureWarnings(() => SettingsDefaultsManager.loadFromFile(settingsPath));
         expect(second.value.MEMINDEX_MODEL).toBe('haiku');
         expect(migrationWarnings(second.warnings)).toEqual([]);
+      });
+
+      it.each(['claude-sonnet-4-5', 'claude-sonnet-4-6'])('moves a saved shipped %s to sonnet once', (pinned) => {
+        writeFileSync(settingsPath, JSON.stringify({
+          MEMINDEX_PROVIDER: 'claude',
+          MEMINDEX_CLAUDE_AUTH_METHOD: 'subscription',
+          MEMINDEX_MODEL: pinned,
+        }));
+
+        const first = captureWarnings(() => SettingsDefaultsManager.loadFromFile(settingsPath));
+
+        expect(first.value.MEMINDEX_MODEL).toBe('sonnet');
+        const parsed = JSON.parse(readFileSync(settingsPath, 'utf-8'));
+        expect(parsed.MEMINDEX_MODEL).toBe('sonnet');
+        expect(parsed.MEMINDEX_CLAUDE_AUTH_METHOD).toBe('subscription');
+        const [logLine, ...extra] = migrationWarnings(first.warnings);
+        expect(extra).toEqual([]);
+        expect(logLine).toContain(`${pinned} to sonnet`);
+
+        const second = captureWarnings(() => SettingsDefaultsManager.loadFromFile(settingsPath));
+        expect(second.value.MEMINDEX_MODEL).toBe('sonnet');
+        expect(migrationWarnings(second.warnings)).toEqual([]);
+      });
+
+      it('never moves a shipped Sonnet pin on a gateway install', () => {
+        const raw = JSON.stringify({
+          MEMINDEX_CLAUDE_AUTH_METHOD: 'gateway',
+          MEMINDEX_MODEL: 'claude-sonnet-4-5',
+        });
+        writeFileSync(settingsPath, raw);
+
+        const { value, warnings } = captureWarnings(() => SettingsDefaultsManager.loadFromFile(settingsPath));
+
+        expect(value.MEMINDEX_MODEL).toBe('claude-sonnet-4-5');
+        expect(readFileSync(settingsPath, 'utf-8')).toBe(raw);
+        expect(migrationWarnings(warnings)).toEqual([]);
       });
 
       it('keeps a model the user chose', () => {
