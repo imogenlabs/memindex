@@ -26,6 +26,7 @@ describe('smart_search file paths', () => {
       stderr: 'pipe',
       env: {
         ...process.env,
+        CLAUDE_PROJECT_DIR: cwd,
         MEMINDEX_DATA_DIR: dataDir,
         MEMINDEX_WORKER_AUTOSTART: 'false',
         MEMINDEX_RUNTIME: 'worker',
