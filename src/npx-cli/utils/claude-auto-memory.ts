@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'fs';
 import { homedir } from 'os';
 import { join, resolve } from 'path';
+import { parseJsonWithBom } from '../../shared/atomic-json.js';
 import { USER_SETTINGS_PATH } from '../../shared/paths.js';
 import { updateSettingsDocument } from '../../shared/settings-document.js';
 import { claudeSettingsPath } from './paths.js';
@@ -16,7 +17,7 @@ function defaultClaudeSettingsPath(): string {
 function hasAutoMemoryOverride(claudePath: string): boolean {
   try {
     if (!existsSync(claudePath)) return false;
-    const parsed: unknown = JSON.parse(readFileSync(claudePath, 'utf-8'));
+    const parsed: unknown = parseJsonWithBom(readFileSync(claudePath, 'utf-8'));
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return false;
     const env = (parsed as Record<string, unknown>).env;
     if (!env || typeof env !== 'object' || Array.isArray(env)) return false;

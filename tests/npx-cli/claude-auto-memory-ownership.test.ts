@@ -110,4 +110,17 @@ describe('MEMINDEX_CLAUDE_AUTO_MEMORY_DISABLED ownership record', () => {
     expect(ownsClaudeAutoMemoryOverride(settingsPath, defaultProfile, defaultProfile)).toBe(true);
     expect(ownsClaudeAutoMemoryOverride(settingsPath, customProfile, defaultProfile)).toBe(false);
   });
+
+  it('reads a UTF-8 BOM-prefixed default Claude settings.json when preserving legacy ownership', () => {
+    const customProfile = join(dir, 'custom-claude', 'settings.json');
+    const defaultProfile = join(dir, 'default-claude', 'settings.json');
+    mkdirSync(join(dir, 'default-claude'), { recursive: true });
+    writeFileSync(settingsPath, JSON.stringify({ MEMINDEX_CLAUDE_AUTO_MEMORY_DISABLED: 'true' }));
+    writeFileSync(defaultProfile, `\uFEFF${JSON.stringify({ env: { CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' } })}`);
+
+    expect(ownsClaudeAutoMemoryOverride(settingsPath, customProfile, defaultProfile)).toBe(false);
+    recordClaudeAutoMemoryOwnership(settingsPath, customProfile, defaultProfile);
+    expect(ownsClaudeAutoMemoryOverride(settingsPath, defaultProfile, defaultProfile)).toBe(true);
+    expect(ownsClaudeAutoMemoryOverride(settingsPath, customProfile, defaultProfile)).toBe(true);
+  });
 });
