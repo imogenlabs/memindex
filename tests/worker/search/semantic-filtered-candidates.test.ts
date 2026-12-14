@@ -197,7 +197,10 @@ describe('unified semantic candidates after row filtering', () => {
       expect(row.allIds.sessions).toEqual([]);
       expect(row.allIds.observations).toEqual(result.wanted.observations.slice(0, 20));
       expect(row.allIds.prompts).toEqual(result.wanted.prompts.slice(0, 20));
-      expect(row.windows).toEqual([100]);
+      // Relevance-fused pipelines (http/orchestrator) floor each requested
+      // category at KEYWORD_LEG_CANDIDATES (100), so two interleaved requested
+      // categories settle at [100, 200] without expanding for unrequested sessions.
+      expect(row.windows).toEqual(row.pipeline === 'strategy' ? [100] : [100, 200]);
     }
   });
 
