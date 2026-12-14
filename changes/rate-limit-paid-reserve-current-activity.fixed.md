@@ -1,0 +1,1 @@
+Use the current rate-limit event's extra-usage activity flag when evaluating the paid-usage reserve threshold, so a stale inactive cached flag does not bypass the reserve once paid usage becomes active.

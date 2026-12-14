@@ -354,7 +354,9 @@ export function shouldAbortForQuota(
   }
   for (const window of windows) {
     const entry = liveEntry(window);
-    const guard = entry && localGuard(window, entry, utilizationThreshold(window, settings), now);
+    const guard =
+      entry &&
+      localGuard(window, entry, utilizationThreshold(window, settings), now, options.currentEvent?.isUsingOverage);
     if (guard) return guard;
   }
 
@@ -382,10 +384,11 @@ function localGuard(
   entry: RateLimitEntry,
   threshold: number | undefined,
   now: number,
+  currentIsUsingOverage?: boolean,
 ): QuotaDecision | undefined {
   const util = entry.utilization;
   const appliesUtilizationThreshold =
-    window !== 'overage' || entry.isUsingOverage !== false;
+    window !== 'overage' || (currentIsUsingOverage ?? entry.isUsingOverage) !== false;
 
   if (appliesUtilizationThreshold && threshold !== undefined && typeof util === 'number' && util >= threshold) {
     return {
