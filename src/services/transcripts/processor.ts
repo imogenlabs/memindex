@@ -397,9 +397,18 @@ export class TranscriptEventProcessor {
         case 'tool_use':
           await this.handleToolUse(session, watch, fields, file);
           break;
-        case 'tool_result':
+        case 'tool_result': {
+          if (
+            session.platformSource === 'dsh' &&
+            event.fields?.isError === undefined &&
+            fields.isError === undefined &&
+            (getValueByPath(entry, 'data.message.isError') ?? getValueByPath(entry, 'data.message.content[0].isError')) === true
+          ) {
+            fields.isError = true;
+          }
           await this.handleToolResult(session, watch, fields, file);
           break;
+        }
         case 'observation':
           await this.sendObservation(session, watch, fields);
           break;

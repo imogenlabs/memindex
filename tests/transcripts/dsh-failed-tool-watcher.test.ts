@@ -93,7 +93,7 @@ describe("DSH transcript watcher failed tool qualification", () => {
     expect(JSON.parse(empty.message!.tool_response!)).toEqual({ is_error: true, error: "" });
   });
 
-  it("keeps successful lowercase DSH writes as file evidence and leaves legacy schemas without isError unchanged", async () => {
+  it("keeps successful lowercase DSH writes as file evidence and leaves non-error retained schemas unchanged", async () => {
     const ok = await runDshTranscript([
       { type: "tool/call", data: { callId: "call-3", name: "write", arguments: { file_path: "src/app.ts" } } },
       { type: "tool/result", data: { message: { role: "tool", toolCallId: "call-3", isError: false, content: [{ type: "text", text: "ok" }] } } },
@@ -106,9 +106,23 @@ describe("DSH transcript watcher failed tool qualification", () => {
     delete toolResultEvent.fields!.isError;
     const legacy = await runDshTranscript([
       { type: "tool/call", data: { callId: "call-4", name: "read", arguments: { file_path: "src/a.ts" } } },
-      { type: "tool/result", data: { message: { role: "tool", toolCallId: "call-4", isError: true, content: [{ type: "text", text: "err" }] } } },
+      { type: "tool/result", data: { message: { role: "tool", toolCallId: "call-4", content: [{ type: "text", text: "contents" }] } } },
     ], legacySchema);
     expect(legacy.message).not.toBeNull();
-    expect(JSON.parse(legacy.message!.tool_response!)).toEqual([{ type: "text", text: "err" }]);
+    expect(JSON.parse(legacy.message!.tool_response!)).toEqual([{ type: "text", text: "contents" }]);
+  });
+
+  it("preserves failure status on retained DSH schemas without isError so failed writes produce no file evidence", async () => {
+    const retainedSchema: TranscriptSchema = structuredClone(schema);
+    const toolResultEvent = retainedSchema.events.find(e => e.action === "tool_result")!;
+    delete toolResultEvent.fields!.isError;
+    const failedWrite = await runDshTranscript([
+      { type: "tool/call", data: { callId: "call-5", name: "write", arguments: { file_path: "src/app.ts", content: "x" } } },
+      { type: "tool/result", data: { message: { role: "tool", toolCallId: "call-5", isError: true, content: [{ type: "text", text: "Permission denied" }] } } },
+    ], retainedSchema);
+    expect(failedWrite.message).not.toBeNull();
+    expect(failedWrite.message!.tool_name).toBe("Write");
+    expect(extractObservationFileEvidence([failedWrite.message!]).files_modified).toEqual([]);
+    expect(JSON.parse(failedWrite.message!.tool_response!)).toEqual({ is_error: true, error: "Permission denied" });
   });
 });
