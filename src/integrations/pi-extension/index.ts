@@ -332,12 +332,17 @@ export default function memIndexPi(pi: PiExtensionAPI): void {
       } else {
         session.pendingToolHints.delete(toolName);
       }
-      await worker.post('/api/sessions/observations', {
-        contentSessionId: session.id, cwd: session.cwd, platformSource: 'pi',
-        tool_name: toolName, tool_input: toolInput,
-        tool_response: qualified ?? text.slice(0, MAX_TOOL_ERROR_CHARS),
-        tool_use_id: toolCallId,
-      });
+      try {
+        await worker.post('/api/sessions/observations', {
+          contentSessionId: session.id, cwd: session.cwd, platformSource: 'pi',
+          tool_name: toolName, tool_input: toolInput,
+          tool_response: qualified ?? text.slice(0, MAX_TOOL_ERROR_CHARS),
+          tool_use_id: toolCallId,
+        });
+      } catch (error) {
+        if (toolCallId) session.capturedToolResults.delete(toolCallId);
+        throw error;
+      }
     });
   });
   pi.on('message_end', (event, ctx) => {
@@ -362,12 +367,17 @@ export default function memIndexPi(pi: PiExtensionAPI): void {
       } else {
         session.pendingToolHints.delete(toolName);
       }
-      await worker.post('/api/sessions/observations', {
-        contentSessionId: session.id, cwd: session.cwd, platformSource: 'pi',
-        tool_name: toolName, tool_input: {},
-        tool_response: qualified,
-        tool_use_id: toolCallId,
-      });
+      try {
+        await worker.post('/api/sessions/observations', {
+          contentSessionId: session.id, cwd: session.cwd, platformSource: 'pi',
+          tool_name: toolName, tool_input: {},
+          tool_response: qualified,
+          tool_use_id: toolCallId,
+        });
+      } catch (error) {
+        if (toolCallId) session.capturedToolResults.delete(toolCallId);
+        throw error;
+      }
     });
   });
   const summarize = (_event: PiEvent, ctx: PiContext): Promise<void> | undefined => {

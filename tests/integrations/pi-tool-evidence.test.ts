@@ -69,3 +69,56 @@ test('custom tools pass through and memory tools remain excluded', async () => {
   assert.equal(observations[0].tool_name, 'custom_read');
   assert.deepEqual(observations[0].tool_input, input);
 });
+
+test('failed tool_result send releases toolCallId so message_end can retry', async () => {
+  const realFetch = globalThis.fetch;
+  const handlers = new Map<string, (...args: any[]) => any>();
+  const observations: any[] = [];
+  let obsAttempts = 0;
+  globalThis.fetch = answeringWorkerChallenge(async (input: string | URL | Request, init?: RequestInit) => {
+    const route = new URL(String(input)).pathname;
+    const body = typeof init?.body === 'string' ? JSON.parse(init.body) : {};
+    if (route === '/api/sessions/native-prompt-capability') return Response.json({ nativePromptId: 1 });
+    if (route === '/api/sessions/init') return Response.json({
+      sessionDbId: 42, nativePromptId: body.nativePromptId, nativePromptCurrent: true,
+    });
+    if (route === '/api/sessions/observations') {
+      obsAttempts += 1;
+      if (obsAttempts === 1) throw new Error('worker temporarily unavailable');
+      observations.push(body);
+    }
+    return new Response('');
+  }) as typeof fetch;
+  const user = { role: 'user', content: 'Update the file', timestamp: 100 };
+  const context = { cwd: '/work/project', sessionManager: {
+    getSessionId: () => 'pi-retry-session',
+    getBranch: () => [{ type: 'message', id: 'persisted-user', message: user }],
+  } };
+  try {
+    extension({ on: (name, handler) => handlers.set(name, handler), registerTool: () => {} } as PiExtensionAPI);
+    await handlers.get('session_start')!({}, context);
+    await handlers.get('before_agent_start')!({}, context);
+    await handlers.get('context_with_system')!({ messages: [{ role: 'system', content: 'System' }, user] }, context);
+    await handlers.get('tool_result')!({
+      toolCallId: 'call-retry-1',
+      toolName: 'write',
+      input: { path: 'denied.ts' },
+      content: 'Permission denied',
+      isError: true,
+    }, context);
+    await handlers.get('message_end')!({
+      message: {
+        role: 'toolResult',
+        toolCallId: 'call-retry-1',
+        toolName: 'write',
+        content: 'Permission denied',
+        isError: true,
+      },
+    }, context);
+    assert.equal(obsAttempts, 2);
+    assert.equal(observations.length, 1);
+    assert.equal(observations[0].tool_use_id, 'call-retry-1');
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
