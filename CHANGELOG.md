@@ -2,6 +2,44 @@
 
 ## [Unreleased]
 
+## [1.8.7] — Upstream fixes and improvements
+
+### Added
+
+- Chroma: added `MEMINDEX_CHROMA_FACT_MODE` (`separate`, `joined`, or `off`) to tune observation-fact indexing granularity and automatically rebuild the collection once when the mode changes.
+
+### Fixed
+
+- CLI: Claude auto-memory override ownership is now tracked per Claude settings file so uninstalling one profile cannot remove another profile's setting.
+
+- Rank file-search matches across pages with Chroma before applying metadata pagination so older semantically relevant observations are not excluded from page 1.
+
+- MCP: `get_observations` now declares its `project`, `orderBy`, and `limit` worker filters in its schema, and local `search`, `timeline`, and `get_observations` reject `projectId`-only calls instead of querying across all projects.
+
+- Include `NODE_EXTRA_CA_CERTS` in the observer proxy environment allowlist so observers behind TLS-intercepting proxies trust the configured CA bundle.
+
+- OpenClaw: observation notifications now escape Markdown syntax per channel (Telegram and Discord) without adding stray backslashes on plain-text channels.
+
+- Name arguments that OpenCode's host input repair silently drops from MemIndex tool calls so the model sees which keys were ignored.
+
+- Qualify failed tool calls across Pi and DeepSeek Harness (DSH) with structured validation issues, private-tag and argument stripping, canonicalized built-in tool names, and opt-in Pi validation hints.
+
+- Search: multi-term prompt search now matches prompts containing every query term in any order, matching observation and summary search.
+
+- Search: prompt search in relevance order now ranks matching prompts by BM25 instead of returning newest-first.
+
+- Add opt-in `MEMINDEX_QUOTA_ALLOW_EXTRA_USAGE` so Claude subscription observers can continue on paid extra usage when Claude's current rate-limit event confirms extra usage is available.
+
+- Disambiguate overloaded C++ function and method definition bodies in smart_outline, smart_unfold, and smart_search.
+
+- Distinguish Python `@property`, `.getter`, `.setter`, and `.deleter` accessor bodies in smart_outline, smart_unfold, and smart_search.
+
+- Report workspace-relative file paths from `smart_search` when narrowed by `path` so `smart_outline` and `smart_unfold` can open them directly.
+
+- Prevent skipped transcript records (missing, null, or unknown content) in the newest tail-read chunk from latching a blank fallback over an older tool-only synthesis.
+
+- Recovering from a worker that was stopped without cleanup no longer treats unrelated Windows system processes as that worker's leftovers.
+
 ## [1.8.6] — Upstream fixes and improvements
 
 ### Fixed
