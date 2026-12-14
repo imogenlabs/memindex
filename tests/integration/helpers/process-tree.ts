@@ -170,8 +170,10 @@ export function snapshotDescendants(
       const trustedToken = childStartedAfterParent(current.trustedToken, child.startToken)
         ? child.startToken
         : null;
-      queue.push({ pid: child.pid, trustedToken });
+      // A system process is neither reported nor walked: when its stale parent PID matches a fixture
+      // process, its children (every service under services.exe or wininit.exe) are not ours either.
       if (isWindowsRunnerNoise(child.name)) continue;
+      queue.push({ pid: child.pid, trustedToken });
       found.push({
         pid: child.pid,
         startToken: trustedToken,
