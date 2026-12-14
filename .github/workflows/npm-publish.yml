@@ -287,6 +287,9 @@ jobs:
           node scripts/release-notes.cjs "$VERSION" > "$notes"
           case "$VERSION" in *-*) kind=(--prerelease) ;; *) kind=(--prerelease=false --latest) ;; esac
           if gh release view "v${VERSION}" > /dev/null 2>&1; then
+            # Keep the Discord announcement receipt (announce-release.yml), so a rerun does not announce twice.
+            receipt="$(gh release view "v${VERSION}" --json body -q .body | grep -o '<!-- announced in Discord: message [^>]*-->' || true)"
+            [ -z "$receipt" ] || printf '\n\n%s\n' "$receipt" >> "$notes"
             # A draft left by an earlier run is published here, not left behind.
             gh release edit "v${VERSION}" --title "MemIndex ${VERSION}" --notes-file "$notes" --draft=false "${kind[@]}"
           else

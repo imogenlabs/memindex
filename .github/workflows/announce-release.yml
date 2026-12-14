@@ -1,0 +1,144 @@
+name: Announce release
+# "Announce v1.8.7" by hand or after a release run.
+run-name: Announce ${{ inputs.tag || github.event.workflow_run.head_branch }}
+
+# Post one message in the Imogen Labs announcements channel for each MemIndex release, built from the GitHub
+# release's notes by scripts/announce-release.cjs. Copied from Eight.ly OS, the Eight.ly Agent and the Backup
+# Server (.github/workflows/announce-release.yml there); see docs/versioning.md.
+#
+# Its own workflow, never a step in npm-publish.yml: a Discord outage must not be able to fail a release.
+#
+# Why not `on: release: published`: npm-publish.yml creates the release with GITHUB_TOKEN, and GitHub starts no
+# workflow for an event GITHUB_TOKEN caused. `workflow_run` fires when the release run ends, and only from the
+# copy of this file on the default branch (main).
+#
+# The webhook ("MemIndex releases") lives in the repository secret DISCORD_IMOGENLABS_WEBHOOK, the same name
+# the other repositories use. Missing, it fails the run red; it never skips.
+on:
+  workflow_run:
+    workflows: ["Release (npm)"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release to announce, e.g. v1.8.7. Posts ONE message to the public announcements channel.'
+        required: true
+        type: string
+      again:
+        description: 'Post even if this release was already announced (it carries a receipt).'
+        required: false
+        type: boolean
+        default: false
+
+# Two runs for the same tag wait for each other, so the second sees the first one's receipt.
+concurrency:
+  group: announce-${{ inputs.tag || github.event.workflow_run.head_branch }}
+  cancel-in-progress: false
+  queue: max
+
+# contents: write only to add the announcement receipt to the release body.
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  announce:
+    name: Announce in Discord
+    # Release (npm) also runs on pull requests (a dry run); only a tag or a hand-started run publishes.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       contains(fromJSON('["push","workflow_dispatch"]'), github.event.workflow_run.event))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      - name: Which release
+        id: release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DISPATCH_TAG: ${{ inputs.tag }}
+          AGAIN: ${{ inputs.again }}
+          RUN_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          set -euo pipefail
+          OUT="${RUNNER_TEMP}/announce-release.json"
+          api() {
+            curl -sS -o "$2" -w '%{http_code}' \
+              -H "Authorization: Bearer ${GH_TOKEN}" \
+              -H 'Accept: application/vnd.github+json' \
+              -H 'X-GitHub-Api-Version: 2022-11-28' \
+              "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/$1"
+          }
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then TAG="$DISPATCH_TAG"; else TAG="$RUN_BRANCH"; fi
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+              echo "::error::'$TAG' is not a release tag. Nothing was announced."; exit 1
+            fi
+            echo "Release run on '$TAG' is not a tag; nothing to announce."; exit 0
+          fi
+
+          CODE="$(api "releases/tags/${TAG}" "$OUT")"
+          if [ "$CODE" != 200 ]; then
+            if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+              echo "::error::There is no published GitHub release for '$TAG' (HTTP $CODE). Nothing was announced."; exit 1
+            fi
+            # A release run that published nothing (the tag push before its tests ran) leaves no release.
+            echo "No published GitHub release for $TAG after this run; nothing to announce."; exit 0
+          fi
+          if [ "$(jq -r .prerelease "$OUT")" = true ]; then
+            echo "$TAG is a prerelease; prereleases are not announced to customers."; exit 0
+          fi
+          # One post per release: each post leaves a receipt in the release body (npm-publish.yml keeps it when
+          # it rewrites the notes). A hand run posts again only when asked, and never twice from one run.
+          if jq -e --arg run "(run ${GITHUB_RUN_ID})" '(.body // "") | contains($run)' "$OUT" >/dev/null; then
+            echo "$TAG was already announced by an earlier attempt of this run; not posting it again."; exit 0
+          fi
+          if jq -e '(.body // "") | contains("<!-- announced in Discord: message ")' "$OUT" >/dev/null; then
+            if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$AGAIN" = true ]; then
+              echo "$TAG was announced before; posting it again as asked (again: true)."
+            else
+              echo "$TAG was already announced (its release carries the receipt); not posting it again."; exit 0
+            fi
+          fi
+          jq -r '.body // ""' "$OUT" > "${RUNNER_TEMP}/release-notes.md"
+          {
+            echo "tag=$TAG"
+            echo "release_id=$(jq -r .id "$OUT")"
+            echo "url=$(jq -r .html_url "$OUT")"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Post to the Imogen Labs announcements channel
+        if: steps.release.outputs.tag != ''
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_IMOGENLABS_WEBHOOK }}
+          TAG: ${{ steps.release.outputs.tag }}
+          URL: ${{ steps.release.outputs.url }}
+          RELEASE_ID: ${{ steps.release.outputs.release_id }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          LOG="$(node scripts/announce-release.cjs --tag "$TAG" --notes-file "${RUNNER_TEMP}/release-notes.md" --url "$URL")"
+          printf '%s\n' "$LOG"
+          MID="$(printf '%s\n' "$LOG" | sed -n 's/^message-id=//p' | tail -1)"
+
+          # The receipt: appended to the release body as a hidden comment.
+          fail() { echo "::error::$TAG was posted (message ${MID:-unknown}) but its receipt was not written: $1. Do not re-run this; add <!-- announced in Discord: message ${MID:-unknown} --> to the release body by hand."; exit 1; }
+          [ -n "$MID" ] || fail "no message id came back"
+          REL="${RUNNER_TEMP}/announce-release-body.json"
+          gh_api() {
+            curl -sS -o "$REL" -w '%{http_code}' \
+              -H "Authorization: Bearer ${GH_TOKEN}" \
+              -H 'Accept: application/vnd.github+json' \
+              -H 'X-GitHub-Api-Version: 2022-11-28' \
+              "$@" "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}"
+          }
+          [ "$(gh_api)" = 200 ] || fail "the release could not be read"
+          jq --arg r "<!-- announced in Discord: message ${MID} (run ${GITHUB_RUN_ID}) -->" '{body: ((.body // "") + "\n\n" + $r)}' "$REL" > "$REL.patch"
+          [ "$(gh_api -X PATCH --data @"$REL.patch")" = 200 ] || fail "the release could not be updated"
+          echo "Receipt written to the $TAG release (message ${MID})."
