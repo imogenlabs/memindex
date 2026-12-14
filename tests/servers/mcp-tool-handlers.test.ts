@@ -52,6 +52,7 @@ const toolUseId = store.upsertToolUse({
 type Corpus = { name: string; description: string; stats: { observation_count: number; token_estimate: number }; session_id: string | null; system_prompt: string; observations: unknown[]; filter: Record<string, unknown> };
 const corpora = new Map<string, Corpus>();
 const corpusStore = {
+  exists: (name: string) => corpora.has(name),
   read: (name: string) => corpora.get(name) ?? null,
   write: (corpus: Corpus) => { corpora.set(corpus.name, corpus); },
   list: () => [...corpora.values()].map(({ name, description, stats, session_id }) => ({ name, description, stats, session_id })),
@@ -596,6 +597,7 @@ describe('knowledge corpus tools', () => {
     expect(listed.text).toContain('auth — 1 observations; 40 estimated tokens; not primed');
   });
   it('build_corpus builds a corpus and refuses one without a name', async () => {
+    corpora.clear();
     const built = await call('build_corpus', { name: 'auth', description: 'Auth notes', project: PROJECT });
     expect(built.isError).toBe(false);
     expect(built.text).toContain('Corpus ready.');
