@@ -113,6 +113,7 @@ export class ChromaSearchStrategy {
     const acceptsDate = this.recencyFilter(options.dateRange, options.ignoreDefaultRecencyWindow);
     let results: SearchResults = { observations: [], sessions: [], prompts: [] };
     let budgetReached = false;
+    let hasSuccessfulRead = false;
     const deadline = Math.min(deadlineMs ?? Infinity, Date.now() + CHROMA_SEARCH_BUDGET_MS);
     const sqlOptions = {
       orderBy: options.orderBy,
@@ -124,7 +125,15 @@ export class ChromaSearchStrategy {
 
     while (true) {
       const progress: ChromaQueryProgress = {};
-      const chromaResults = await this.chromaSync.queryChroma(query, candidateLimit, whereFilter, progress, deadline);
+      let chromaResults: Awaited<ReturnType<IChromaSync['queryChroma']>>;
+      try {
+        chromaResults = await this.chromaSync.queryChroma(query, candidateLimit, whereFilter, progress, deadline);
+      } catch (error) {
+        if (!hasSuccessfulRead) throw error;
+        budgetReached = true;
+        break;
+      }
+      hasSuccessfulRead = true;
       const categorized = this.categorizeByDocType(chromaResults, options);
       results = {
         observations: this.hydrateCandidates(categorized.obsIds, observationCache, ids =>
