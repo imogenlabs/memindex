@@ -56,7 +56,8 @@ export class SearchManager {
       sessionSearch,
       sessionStore,
       chromaSync,
-      searchRecencyWindowMs
+      searchRecencyWindowMs,
+      contextReader
     );
   }
 
