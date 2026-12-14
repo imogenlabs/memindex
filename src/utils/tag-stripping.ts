@@ -1,6 +1,6 @@
 
 import { logger } from './logger.js';
-import { BUILTIN_REDACTION_PATTERNS, getRedactionConfig, redactForLog, redactSensitive } from './redaction.js';
+import { BUILTIN_REDACTION_PATTERNS, MAX_INPUT_CHARS, getRedactionConfig, redactForLog, redactSensitive } from './redaction.js';
 
 import { TAG_NAMES, stripBalancedMemoryTags, type TagName } from './memory-tags.js';
 
@@ -102,7 +102,8 @@ export function logSafeToolSummary(toolName: string, toolInput: unknown): string
   const parts = withSentinel.split('\0');
   const joinedText = parts.join('');
   let masked = joinedText;
-  if (parts.length > 1) {
+  // Text over the redaction size cap is replaced whole by redactSensitive, so the readings are skipped.
+  if (parts.length > 1 && joinedText.length <= MAX_INPUT_CHARS) {
     const spans = parts.length - 1;
     const readings: boolean[][] = [Array(spans).fill(true), Array(spans).fill(false)];
     if (spans <= MAX_SPANS_TRIED_ONE_BY_ONE) {

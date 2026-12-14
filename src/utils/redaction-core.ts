@@ -133,7 +133,7 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   { name: 'bare_secret', regex: genericBuiltinRegex(keyedLookbehind(String.raw`\b(?:api-key|apikey)`)) },
 ].map(matchAfterEscapedWhitespace);
 
-const MAX_INPUT_CHARS = 1024 * 1024;
+export const MAX_INPUT_CHARS = 1024 * 1024;
 export const OVERSIZE_MARKER = "<redacted type='oversize'/>";
 
 const customPatternCache = new Map<string, RegExp | null>();

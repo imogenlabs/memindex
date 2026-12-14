@@ -66,3 +66,12 @@ describe('logSafeToolSummary masks a key that needs one span as a separator and 
     expect(out).not.toContain('mnopqrstuvwxyz');
   });
 });
+
+describe('logSafeToolSummary on text over the redaction size cap', () => {
+  it('returns the oversize marker without reading each span', () => {
+    const big = 'a'.repeat(1024 * 1024 + 10);
+    const out = logSafeToolSummary('Bash', { command: `${big}<private>x</private>${big}` });
+    expect(out).toContain("<redacted type='oversize'/>");
+    expect(out.length).toBeLessThan(1000);
+  });
+});
