@@ -191,4 +191,21 @@ describe('ensureWorkerRunning — occupied port with no owned PID file', () => {
     // A restart cannot bind a stuck port, so the agent is not told to run one.
     expect(notice).not.toContain('npx memindex restart');
   }, 30000);
+
+  it('preserves the stuck-port diagnosis for a later hook process consuming the persisted outage', async () => {
+    healthSequence = [false];
+
+    const firstHook = await importWorkerUtilsFresh();
+    expect(await firstHook.ensureWorkerRunning()).toBe(false);
+
+    await firstHook.recordWorkerUnreachable();
+    await firstHook.recordWorkerUnreachable();
+    await firstHook.recordWorkerUnreachable();
+
+    const laterHook = await importWorkerUtilsFresh();
+    const notice = await laterHook.consumeWorkerOutageNotice('session-later-hook');
+    expect(notice).toContain(String(firstHook.getWorkerPort()));
+    expect(notice).toContain('MEMINDEX_WORKER_PORT');
+    expect(notice).not.toContain('npx memindex restart');
+  }, 30000);
 });

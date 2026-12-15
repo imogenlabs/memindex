@@ -1657,11 +1657,40 @@ async function waitForWorkerToListen(deadline: number): Promise<boolean> {
   return false;
 }
 
+type PortDiagnosis =
+  | { kind: 'unbindable'; port: number }
+  | { kind: 'orphaned'; port: number };
+
 interface HookFailureState {
   consecutiveFailures: number;
   lastFailureAt: number;
   thresholdTripped: boolean;
   notifiedSessionIds?: string[];
+  portDiagnosis?: PortDiagnosis;
+}
+
+function getCurrentPortDiagnosis(): PortDiagnosis | undefined {
+  if (unbindablePortDiagnosis !== null) {
+    return { kind: 'unbindable', port: unbindablePortDiagnosis };
+  }
+  if (orphanedPortDiagnosis !== null) {
+    return { kind: 'orphaned', port: orphanedPortDiagnosis };
+  }
+  return undefined;
+}
+
+function parsePortDiagnosis(value: unknown): PortDiagnosis | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const candidate = value as { kind?: unknown; port?: unknown };
+  if (
+    (candidate.kind === 'unbindable' || candidate.kind === 'orphaned')
+    && typeof candidate.port === 'number'
+    && Number.isInteger(candidate.port)
+    && candidate.port > 0
+  ) {
+    return { kind: candidate.kind, port: candidate.port };
+  }
+  return undefined;
 }
 
 const FAIL_LOUD_DEFAULT_THRESHOLD = 3;
@@ -1765,6 +1794,7 @@ function parseHookFailureState(raw: string): HookFailureState {
         .filter((sessionId): sessionId is string => typeof sessionId === 'string')
         .slice(-MAX_NOTIFIED_SESSION_IDS)
       : undefined,
+    portDiagnosis: parsePortDiagnosis(parsed.portDiagnosis),
   };
 }
 
@@ -1821,11 +1851,12 @@ export function getActiveHookType(): TelemetryHookType | null {
   return activeHookType;
 }
 
-function buildWorkerOutageNotice(consecutiveFailures: number): string {
-  const recovery = unbindablePortDiagnosis !== null
-    ? `The worker cannot bind port ${unbindablePortDiagnosis} on ${getWorkerHost()}: the system refuses it (EACCES or EADDRNOTAVAIL). ${UNBINDABLE_PORT_REMEDIATION}.`
-    : orphanedPortDiagnosis !== null
-      ? `Port ${orphanedPortDiagnosis} is held by an unreachable process that no PID file claims, so the worker cannot bind it. ${ORPHANED_PORT_REMEDIATION}.`
+function buildWorkerOutageNotice(consecutiveFailures: number, persistedDiagnosis?: PortDiagnosis): string {
+  const diagnosis = getCurrentPortDiagnosis() ?? persistedDiagnosis;
+  const recovery = diagnosis?.kind === 'unbindable'
+    ? `The worker cannot bind port ${diagnosis.port} on ${getWorkerHost()}: the system refuses it (EACCES or EADDRNOTAVAIL). ${UNBINDABLE_PORT_REMEDIATION}.`
+    : diagnosis?.kind === 'orphaned'
+      ? `Port ${diagnosis.port} is held by an unreachable process that no PID file claims, so the worker cannot bind it. ${ORPHANED_PORT_REMEDIATION}.`
       : [
         'Run `npx memindex restart`; if it keeps failing, run `npx memindex doctor`.',
         '(Assistant: restart the worker yourself right now: run `npx memindex restart`, then `npx memindex status`',
@@ -1897,11 +1928,13 @@ export async function recordWorkerUnreachable(): Promise<number> {
   let shouldEscalate = false;
   try {
     const state = readHookFailureState();
+    const portDiagnosis = getCurrentPortDiagnosis() ?? state.portDiagnosis;
     next = {
       consecutiveFailures: state.consecutiveFailures + 1,
       lastFailureAt: Date.now(),
       thresholdTripped: state.thresholdTripped,
       notifiedSessionIds: state.notifiedSessionIds,
+      ...(portDiagnosis ? { portDiagnosis } : {}),
     };
     const threshold = getFailLoudThreshold();
     shouldEscalate = next.consecutiveFailures >= threshold && !next.thresholdTripped;
@@ -1919,7 +1952,7 @@ export async function recordWorkerUnreachable(): Promise<number> {
       consecutive_failures: next.consecutiveFailures,
       threshold_tripped: true,
     });
-    emitDiagnostic(`${buildWorkerOutageNotice(next.consecutiveFailures)}\n`);
+    emitDiagnostic(`${buildWorkerOutageNotice(next.consecutiveFailures, next.portDiagnosis)}\n`);
   }
   return next.consecutiveFailures;
 }
@@ -1936,7 +1969,7 @@ export async function consumeWorkerOutageNotice(sessionId: string | undefined): 
       ...state,
       notifiedSessionIds: [...notifiedSessionIds, sessionId].slice(-MAX_NOTIFIED_SESSION_IDS),
     });
-    return persisted ? buildWorkerOutageNotice(state.consecutiveFailures) : null;
+    return persisted ? buildWorkerOutageNotice(state.consecutiveFailures, state.portDiagnosis) : null;
   } finally {
     releaseHookFailureLock(lockToken);
   }
@@ -1947,7 +1980,7 @@ async function resetWorkerFailureCounter(): Promise<void> {
   if (lockToken === null) return;
   try {
     const state = readHookFailureState();
-    if (state.consecutiveFailures === 0 && !state.thresholdTripped) return;
+    if (state.consecutiveFailures === 0 && !state.thresholdTripped && !state.portDiagnosis) return;
     writeHookFailureStateAtomic({ consecutiveFailures: 0, lastFailureAt: 0, thresholdTripped: false });
   } finally {
     releaseHookFailureLock(lockToken);
