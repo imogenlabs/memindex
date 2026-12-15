@@ -148,9 +148,61 @@ export function isForeignLoopbackBrowserWrite(req: Pick<Request, 'headers'>): bo
   return originPort !== port;
 }
 
+/**
+ * True when a GET comes from a browser page other than the worker's own. A
+ * read that runs something for the caller needs more than the write guard: a
+ * `no-cors` fetch or an `<img src>` sends no Origin, so this also refuses a
+ * foreign Referer and a `same-site`/`cross-site` fetch with neither header
+ * (another localhost port is same-site). Requests with no Origin, Referer or
+ * Sec-Fetch-Site (hooks, the CLI, the MCP server) and `same-origin`/`none`
+ * fetches pass. Exported for tests.
+ */
+export function isForeignBrowserRead(req: Pick<Request, 'headers'>, isOwnOrigin?: (origin: string) => boolean): boolean {
+  const rawOrigin = req.headers?.origin;
+  if (isForeignLoopbackBrowserWrite(req) && !(typeof rawOrigin === 'string' && isOwnOrigin?.(rawOrigin))) return true;
+  const rawReferer = req.headers?.referer;
+  if (Array.isArray(rawReferer)) return true;
+  const hasReferer = typeof rawReferer === 'string' && rawReferer.length > 0;
+  if (hasReferer) {
+    let refererOrigin: string;
+    try {
+      refererOrigin = new URL(rawReferer).origin;
+    } catch {
+      return true;
+    }
+    if (isForeignLoopbackBrowserWrite({ headers: { origin: refererOrigin, host: req.headers.host } }) && !isOwnOrigin?.(refererOrigin)) return true;
+  }
+  const site = req.headers?.['sec-fetch-site'];
+  if (site === 'same-site' || site === 'cross-site') {
+    const hasOrigin = typeof req.headers.origin === 'string' && req.headers.origin.length > 0;
+    if (!hasOrigin && !hasReferer) return true;
+  }
+  return false;
+}
+
+// The worker's Host middleware runs before routes. A TLS terminator can forward
+// over HTTP or change Host, so also recognize the configured public viewer URL.
+// Shared with the viewer's SSE read, which refuses a foreign browser page the
+// same way: the viewer's own page (loopback, LAN, or the published URL) passes,
+// any other page does not.
+export function isOwnViewerOrigin(req: Request, origin: string, publicUrl: string): boolean {
+  const site = req.get('sec-fetch-site');
+  if (site && site !== 'same-origin') return false;
+  if (!URL.canParse(origin)) return false;
+  const viewer = new URL(origin);
+  if (viewer.protocol !== 'http:' && viewer.protocol !== 'https:') return false;
+  const host = req.get('host');
+  if (host && (site === 'same-origin' || viewer.protocol === `${req.protocol}:`)) {
+    const servingUrl = `${viewer.protocol}//${host}`;
+    if (URL.canParse(servingUrl) && new URL(servingUrl).origin === viewer.origin) return true;
+  }
+  return typeof publicUrl === 'string' && URL.canParse(publicUrl) && new URL(publicUrl).origin === viewer.origin;
+}
+
 export class SettingsRoutes extends BaseRouteHandler {
   constructor(
-    private settingsManager: SettingsManager
+    private settingsManager: SettingsManager,
+    private publicViewerUrl = ''
   ) {
     super();
   }
@@ -165,6 +217,13 @@ export class SettingsRoutes extends BaseRouteHandler {
   }
 
   private handleGetSettings = this.wrapHandler((req: Request, res: Response): void => {
+    // Read guard: a page other than the viewer's own must not read the settings
+    // document, even masked. CORS admits any http://localhost:* page, so without
+    // this a co-resident dev server (or an npm postinstall's page) reads config.
+    if (isForeignBrowserRead(req, origin => isOwnViewerOrigin(req, origin, this.publicViewerUrl))) {
+      res.status(403).json({ error: "Settings are only available to the worker's own viewer" });
+      return;
+    }
     const settingsPath = paths.settings();
     ensureSettingsDocument(settingsPath, SettingsDefaultsManager.getAllDefaults());
     const settings = SettingsDefaultsManager.loadFromFile(settingsPath);
