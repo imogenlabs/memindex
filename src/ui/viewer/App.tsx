@@ -259,7 +259,7 @@ export function App() {
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const next = scopeForRoute(route, currentFilter);
     if (next) setFeedScope(prev => (feedScopeKey(prev) === feedScopeKey(next) ? prev : next));
   }, [route, currentFilter]);
@@ -434,7 +434,7 @@ export function App() {
     }
   }
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!isConnected && !connectionWaitExpired) return;
     if (initialReadStartedRef.current && loadedVisitRef.current === feedVersion) return;
     loadedVisitRef.current = feedVersion;
