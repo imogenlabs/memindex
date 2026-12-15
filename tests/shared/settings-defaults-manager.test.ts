@@ -236,6 +236,21 @@ describe('SettingsDefaultsManager', () => {
     });
 
     describe('file does not exist', () => {
+      it('persists the explicit worker port on a fresh install', () => {
+        const previousPort = process.env.MEMINDEX_WORKER_PORT;
+        process.env.MEMINDEX_WORKER_PORT = '43872';
+        try {
+          SettingsDefaultsManager.loadFromFile(settingsPath);
+
+          const saved = JSON.parse(readFileSync(settingsPath, 'utf8'));
+          expect(saved.MEMINDEX_WORKER_PORT).toBe('43872');
+          expect(saved.MEMINDEX_QUEUE_REDIS_PREFIX).toBe('memindex_43872');
+        } finally {
+          if (previousPort === undefined) delete process.env.MEMINDEX_WORKER_PORT;
+          else process.env.MEMINDEX_WORKER_PORT = previousPort;
+        }
+      });
+
       it('should create file with defaults when file does not exist', () => {
         expect(existsSync(settingsPath)).toBe(false);
 

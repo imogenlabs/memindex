@@ -556,10 +556,17 @@ export class SettingsDefaultsManager {
     try {
       if (!existsSync(settingsPath)) {
         const defaults = this.getAllDefaults();
+        const rawWorkerPort = process.env.MEMINDEX_WORKER_PORT?.trim();
+        const parsedWorkerPort = rawWorkerPort && /^\d+$/.test(rawWorkerPort) ? Number(rawWorkerPort) : NaN;
+        const explicitWorkerPort = parsedWorkerPort >= 1 && parsedWorkerPort <= 65535 ? String(parsedWorkerPort) : null;
+        if (explicitWorkerPort) {
+          defaults.MEMINDEX_WORKER_PORT = explicitWorkerPort;
+          defaults.MEMINDEX_QUEUE_REDIS_PREFIX = `memindex_${explicitWorkerPort}`;
+        }
         if (!options.readOnly) {
           try {
             const persisted: Partial<SettingsDefaults> = { ...defaults };
-            if (process.platform === 'win32' && !isIsolatedHome()) {
+            if (!explicitWorkerPort && process.platform === 'win32' && !isIsolatedHome()) {
               delete persisted.MEMINDEX_WORKER_PORT;
               delete persisted.MEMINDEX_QUEUE_REDIS_PREFIX;
             }
