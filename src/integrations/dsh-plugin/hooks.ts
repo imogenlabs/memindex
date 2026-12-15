@@ -2,6 +2,7 @@ import { basename } from 'node:path';
 import { createUserMessage } from './vendor/sdk.mjs';
 import { createHarnessWorkerClient } from '../harness-worker.js';
 import { stripMemoryTags } from '../../utils/tag-stripping.js';
+import { retainTextHeadTail } from '../../shared/text-truncation.js';
 import { boundValidationIssues, MAX_TOOL_ERROR_CHARS, parseValidationIssues } from '../tool-call-issues.js';
 import type { Agent, Context, ToolExecution, ToolExecutionResult } from './sdk-contract.js';
 import type { WorkerClient } from './worker.js';
@@ -44,7 +45,8 @@ export function applyMemoryHooks(ctx: Context, worker: WorkerClient, config: Hoo
       const text = stripMemoryTags(rawText);
       if (!text) return;
       const isError = outcome.isError === true;
-      const storedText = isError ? text.slice(0, MAX_TOOL_ERROR_CHARS) : text;
+      // Whole code points only: a lone surrogate has no UTF-8 form and lands as U+FFFD.
+      const storedText = isError ? retainTextHeadTail(text, MAX_TOOL_ERROR_CHARS, 0).head : text;
       const issues = isError ? boundValidationIssues(parseValidationIssues(storedText)) : [];
       try {
         const cwd = execution.agent.session.header.cwd;
