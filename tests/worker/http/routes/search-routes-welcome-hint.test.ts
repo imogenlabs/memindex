@@ -412,6 +412,40 @@ describe('SearchRoutes Welcome Hint', () => {
   });
   }
 
+  it('keeps the welcome hint when only a global summary exists, while honoring project summaries', async () => {
+    const db = new Database(':memory:');
+    const store = new SessionStore(db);
+    try {
+      db.prepare(`INSERT INTO sdk_sessions (content_session_id, memory_session_id, project, started_at, started_at_epoch)
+        VALUES ('global-sum-content', 'global-sum-session', 'global', '2026-10-12T00:00:00Z', 1)`).run();
+      db.prepare(`INSERT INTO session_summaries (memory_session_id, project, request, created_at, created_at_epoch)
+        VALUES ('global-sum-session', 'global', 'Global summary only', '2026-10-12T00:00:00Z', 1)`).run();
+
+      const handler = captureContextInjectHandler(new SearchRoutes({ getSessionStore: () => store } as any));
+      const emptyRes = createMockRes();
+      handler({ query: { projects: 'empty-project' } } as unknown as Request, emptyRes as unknown as Response);
+      await new Promise(resolve => setImmediate(resolve));
+
+      expect((emptyRes.send as any).mock.calls[0][0]).toContain('# memindex status');
+      expect(generateContextStub).not.toHaveBeenCalled();
+
+      // Project-scoped summary-only presence is still preserved.
+      db.prepare(`INSERT INTO sdk_sessions (content_session_id, memory_session_id, project, started_at, started_at_epoch)
+        VALUES ('proj-sum-content', 'proj-sum-session', 'summary-only-project', '2026-10-12T00:00:01Z', 2)`).run();
+      db.prepare(`INSERT INTO session_summaries (memory_session_id, project, request, created_at, created_at_epoch)
+        VALUES ('proj-sum-session', 'summary-only-project', 'Project summary only', '2026-10-12T00:00:01Z', 2)`).run();
+
+      const projRes = createMockRes();
+      handler({ query: { projects: 'summary-only-project' } } as unknown as Request, projRes as unknown as Response);
+      await new Promise(resolve => setImmediate(resolve));
+
+      expect((projRes.send as any).mock.calls[0][0]).toContain('CONTEXT_FROM_GENERATOR');
+      expect(generateContextStub).toHaveBeenCalledTimes(1);
+    } finally {
+      db.close();
+    }
+  });
+
   it('uses the request-local worker port env override in the welcome hint URL', async () => {
     process.env.MEMINDEX_WORKER_PORT = '43210';
 
