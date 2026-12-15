@@ -1,1 +1,0 @@
-Preserve declaration-order precedence for bare symbol lookups in `smart_unfold` so qualified aliases are checked before unqualified fallback and earlier overloaded or property aliases are not shadowed by later nested symbols.
