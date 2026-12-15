@@ -1,0 +1,72 @@
+name: Daily jobs watch
+# The daily upstream port and the daily release run on the Mac mini and report on the status issue
+# (the one whose body carries <!-- memindex-upstream-port-status -->). A job that never starts (the
+# Mac is off, the scheduler stopped) reports nothing, so this checks from GitHub once a day:
+#   - no port run has finished for more than 26 hours (the issue's "Last run:" line, Mac time), or
+#   - change notes are waiting on main and no release has been published for more than 26 hours.
+# Either one reopens the status issue and mentions the owner.
+on:
+  schedule:
+    - cron: '30 4 * * *'  # 23:30 New York (EST), after the 21:15 release
+  workflow_dispatch:
+    inputs:
+      max_age_hours:
+        description: 'Alert when the last port run or release is older than this many hours.'
+        required: false
+        default: '26'
+      dry_run:
+        description: 'Print the alert instead of posting it.'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check that the daily jobs ran
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MAX_AGE_HOURS: ${{ inputs.max_age_hours || '26' }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || false }}
+          OWNER_LOGIN: smashingtags
+        run: |
+          set -euo pipefail
+          [[ "$MAX_AGE_HOURS" =~ ^[0-9]+$ ]] || { echo "::error::max_age_hours must be a whole number"; exit 1; }
+          now=$(date +%s); limit=$((MAX_AGE_HOURS * 3600)); problems=()
+          marker='<!-- memindex-upstream-port-status -->'
+          issue=$(gh issue list --state all --search "memindex-upstream-port-status in:body" --json number,body \
+            --jq ".[]|select(.body|contains(\"$marker\"))|.number" | head -1)
+          [ -n "$issue" ] || { echo "::error::the status issue was not found"; exit 1; }
+
+          last=$(gh issue view "$issue" --json body -q .body | sed -n 's/^\*\*Last run:\*\* \([0-9-]* [0-9:]*\).*/\1/p' | head -1)
+          if [ -z "$last" ]; then
+            problems+=("the status issue has no 'Last run' line, so no port run has reported")
+          else
+            ran=$(TZ=America/New_York date -d "$last" +%s)
+            age=$(( (now - ran) / 3600 ))
+            echo "last port run: $last New York time ($age hours ago)"
+            [ $((now - ran)) -le "$limit" ] || problems+=("no daily upstream port has finished for $age hours (last run $last); the Mac mini or its scheduler may be down")
+          fi
+
+          waiting=$(find changes -maxdepth 1 -name '*.md' ! -name README.md | wc -l | tr -d ' ')
+          published=$(gh release list --exclude-pre-releases --limit 1 --json publishedAt -q '.[0].publishedAt')
+          rel_age=$(( (now - $(date -d "$published" +%s)) / 3600 ))
+          echo "change notes waiting: $waiting; last release published $published ($rel_age hours ago)"
+          if [ "$waiting" -gt 0 ] && [ $((now - $(date -d "$published" +%s))) -gt "$limit" ]; then
+            problems+=("$waiting change notes are waiting and no release has been published for $rel_age hours; the 21:15 release did not run or did not finish")
+          fi
+
+          if [ ${#problems[@]} -eq 0 ]; then echo "The daily jobs ran."; exit 0; fi
+          body="@$OWNER_LOGIN the daily jobs watch found a problem at $(TZ=America/New_York date '+%F %H:%M'):"
+          for p in "${problems[@]}"; do body+=$'\n'"- $p"; done
+          printf '%s\n' "$body"
+          if [ "$DRY_RUN" = true ]; then echo "(dry run: nothing posted)"; exit 0; fi
+          gh issue reopen "$issue" >/dev/null 2>&1 || true
+          gh issue comment "$issue" --body "$body"
+          exit 1
