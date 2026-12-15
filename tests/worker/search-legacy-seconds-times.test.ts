@@ -92,3 +92,16 @@ test('timeline anchor search dates a seconds row by its real instant', async () 
 
   expect(text).toContain(`- Date: ${formatSystemLocaleDateTime(at)}`);
 });
+
+test('timeline orders mixed seconds and milliseconds rows chronologically within the same day', async () => {
+  const laterSeconds = inSeconds('observations', seedObservation('Later seconds row', at), at);
+  const earlierMillis = seedObservation('Earlier millis row', at - 60_000);
+
+  const text = (await manager.timeline({ anchor: laterSeconds, depth_before: 1, depth_after: 1, project })).content[0].text;
+
+  const earlierIdx = text.indexOf(`#${earlierMillis}`);
+  const laterIdx = text.indexOf(`#${laterSeconds}`);
+  expect(earlierIdx).toBeGreaterThan(-1);
+  expect(laterIdx).toBeGreaterThan(-1);
+  expect(earlierIdx).toBeLessThan(laterIdx);
+});
