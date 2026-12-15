@@ -182,6 +182,7 @@ export class SearchManager {
     });
 
     for (const [day, dayItems] of sortedDays) {
+      dayItems.sort((a, b) => epochMs(a.epoch) - epochMs(b.epoch));
       lines.push(`### ${day}`);
       lines.push('');
 

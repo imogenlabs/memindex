@@ -225,14 +225,20 @@ export function queryObservationsNewest(
 }
 
 /** The welcome hint is for a checkout with neither kind of timeline memory. */
-export function hasContextMemory(db: DatabaseOwner, requestedProjects: string[], platformSource?: string): boolean {
+export function hasContextMemory(
+  db: DatabaseOwner,
+  requestedProjects: string[],
+  platformSource?: string,
+  options?: { includeSummaries?: boolean },
+): boolean {
   const projects = projectReadKeys(db.db, requestedProjects);
   if (projects.length === 0) return false;
   // Reuse the same bindings in each branch. An all-projects request may have
   // many keys, and the first matching row is enough.
   const projectParams = projects.map((_, index) => `?${index + 1}`).join(',');
   const sourceParam = `?${projects.length + 1}`;
-  const branches = ['observations', 'session_summaries'].map(table => `
+  const tables = options?.includeSummaries === false ? ['observations'] : ['observations', 'session_summaries'];
+  const branches = tables.map(table => `
     SELECT 1 FROM ${table} m
     LEFT JOIN sdk_sessions s ON m.memory_session_id = s.memory_session_id
     WHERE (m.project COLLATE NOCASE IN (${projectParams})

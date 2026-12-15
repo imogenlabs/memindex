@@ -159,7 +159,7 @@ export class SearchRoutes extends BaseRouteHandler {
     const hasObservations = this.contextReader
       ? await this.contextReader.hasObservations(projects, platformSource)
       : hasContextMemory(sessionStore, projects, platformSource)
-        || hasContextMemory(sessionStore, [GLOBAL_PROJECT]);
+        || hasContextMemory(sessionStore, [GLOBAL_PROJECT], undefined, { includeSummaries: false });
     if (hasObservations && removalGeneration !== undefined && removalGeneration === this.contextCache?.removalGenerationNow()) {
       this.projectsKnownNonEmpty.add(cacheKey);
     }

@@ -1,11 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import { cursorAdapter } from '../../../src/cli/adapters/cursor.js';
+import { observationHandler } from '../../../src/cli/handlers/observation.js';
+import { settleHookSpoolNudges } from '../../../src/cli/spool-hook-event.js';
 import { SessionStore } from '../../../src/services/sqlite/SessionStore.js';
 import { SessionManager } from '../../../src/services/worker/SessionManager.js';
 import { ingestObservation, setIngestContext } from '../../../src/services/worker/http/shared.js';
 import { extractObservationFileEvidence } from '../../../src/services/worker/agents/ResponseProcessor.js';
 import { SettingsDefaultsManager } from '../../../src/shared/SettingsDefaultsManager.js';
+import { resetHookSettingsCacheForTesting } from '../../../src/shared/hook-settings.js';
+import { HookSpool, type HookSpoolPayloadByKind } from '../../../src/shared/hook-spool.js';
 
 // https://cursor.com/docs/hooks#aftermcpexecution: tool_input and result_json
 // are JSON strings. Decode that host envelope before the worker serializes it.
@@ -38,6 +42,7 @@ describe('Cursor MCP JSON envelopes through local ingestion', () => {
     manager.discardBufferedWork(sessionId);
     store.close();
     settings.mockRestore();
+    resetHookSettingsCacheForTesting();
   });
 
   async function capture(response: Record<string, unknown>) {
@@ -86,4 +91,88 @@ describe('Cursor MCP JSON envelopes through local ingestion', () => {
     expect(mcp.toolInput).toBe(input);
     expect(mcp.toolResponse).toBe(result);
   });
+
+  for (const runtime of ['worker', 'server'] as const) {
+    it(`keeps installed Cursor recall tools out of ${runtime} capture and still observes external search`, async () => {
+      settings.mockReturnValue({
+        ...SettingsDefaultsManager.getAllDefaults(),
+        MEMINDEX_RUNTIME: runtime,
+        MEMINDEX_MEDIA_CAPTURE_ENABLED: 'false',
+        MEMINDEX_WORKER_HOST: '127.0.0.1',
+        MEMINDEX_HOOK_SPOOL_TRANSPORT: 'filesystem',
+        MEMINDEX_SERVER_URL: 'http://127.0.0.1:1',
+        MEMINDEX_SERVER_API_KEY: 'fixture-key',
+        MEMINDEX_SERVER_PROJECT_ID: 'fixture-project',
+      });
+      resetHookSettingsCacheForTesting();
+      const delivered: Array<{ route: string; tool: string }> = [];
+      const spooledPayloads: Array<HookSpoolPayloadByKind['observation']> = [];
+      const enqueueSpy = spyOn(HookSpool.prototype, 'enqueue').mockImplementation((kind, payload) => {
+        if (kind === 'observation') {
+          const obs = payload as HookSpoolPayloadByKind['observation'];
+          spooledPayloads.push(obs);
+          delivered.push({ route: 'spool', tool: obs.toolName });
+        }
+        return '/tmp/fake-spool-entry.json';
+      });
+      const transport = spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+        const route = new URL(String(url)).pathname;
+        if (route === '/api/spool/nudge') {
+          return Response.json({ ok: true });
+        }
+        const body = JSON.parse(String(init?.body));
+        if (route === '/v1/events') {
+          delivered.push({ route, tool: body.payload.tool_name });
+          return Response.json({ event: { id: 'fixture-event', projectId: 'fixture-project', serverSessionId: null } }, { status: 201 });
+        }
+        expect(route).toBe('/api/sessions/observations');
+        delivered.push({ route, tool: body.tool_name });
+        return Response.json(await ingestObservation({
+          contentSessionId: body.contentSessionId, platformSource: body.platformSource, cwd: body.cwd,
+          toolName: body.tool_name, toolInput: body.tool_input, toolResponse: body.tool_response,
+        }));
+      });
+
+      // Same documented afterMCPExecution envelope as capture() above. The
+      // shipped Cursor install and marketplace mcp.json files supply the keys.
+      async function runMcp(server: string, tool: string, args: object) {
+        const input = cursorAdapter.normalizeInput({
+          conversation_id: 'cursor-json-session', workspace_roots: [process.cwd()],
+          hook_event_name: 'afterMCPExecution', mcp_server_name: server, tool_name: tool,
+          tool_input: JSON.stringify(args), result_json: '{"content":[{"type":"text","text":"Search result"}]}',
+        });
+        await observationHandler.execute({ ...input, platform: 'cursor' });
+        await settleHookSpoolNudges();
+      }
+
+      try {
+        await runMcp('memindex', 'search', { query: 'existing fix' });
+        await runMcp('memindex-local', 'timeline', { anchor: 7 });
+        await runMcp('memindex-remote', 'get_observations', { ids: [7] });
+        await runMcp('MemIndex', 'search', { query: 'existing fix' });
+        expect(delivered).toHaveLength(0);
+        expect(started).toEqual([]);
+        expect(manager.getMessageBuffer().getPendingCount(sessionId)).toBe(0);
+
+        await runMcp('docs', 'search', { query: 'existing fix' });
+        expect(delivered).toEqual([{ route: runtime === 'server' ? '/v1/events' : 'spool', tool: 'search' }]);
+        if (runtime === 'worker') {
+          expect(spooledPayloads).toHaveLength(1);
+          const spooled = spooledPayloads[0];
+          await ingestObservation({
+            contentSessionId: spooled.contentSessionId, platformSource: spooled.platformSource, cwd: spooled.cwd,
+            toolName: spooled.toolName, toolInput: spooled.toolInput, toolResponse: spooled.toolResponse,
+          });
+          expect(started).toEqual([sessionId]);
+          const message = manager.getMessageBuffer().claimNextMatching(sessionId, () => true)!;
+          expect(message.tool_name).toBe('search');
+          expect(JSON.parse(message.tool_input!)).toEqual({ query: 'existing fix' });
+          expect(JSON.parse(message.tool_response!)).toEqual({ content: [{ type: 'text', text: 'Search result' }] });
+        }
+      } finally {
+        enqueueSpy.mockRestore();
+        transport.mockRestore();
+      }
+    });
+  }
 });

@@ -443,4 +443,51 @@ describe('SearchOrchestrator per-category SQLite supplement', () => {
     expect(result.results.observations).toHaveLength(150);
     expect(result.results.observations[149].id).toBe(150);
   });
+
+  it('reads keyword rows through the preserved semantic window when keepSemanticWindow is true', async () => {
+    const allKeywordObservations = [
+      ...Array.from({ length: 100 }, (_, index) => ({
+        ...observation,
+        id: index + 1,
+        created_at_epoch: 1000 + index,
+      })),
+      ...Array.from({ length: 20 }, (_, index) => ({
+        ...observation,
+        id: 1001 + index,
+        created_at_epoch: 2000 + index,
+      })),
+    ];
+    const searchObservations = mock((_query: string, opts?: { limit?: number }) =>
+      allKeywordObservations.slice(0, opts?.limit ?? 20)
+    );
+    const orchestrator = buildOrchestrator({ searchObservations });
+    const semanticObservations = Array.from({ length: 150 }, (_, index) => ({
+      ...observation,
+      id: index + 1,
+      created_at_epoch: 1000 + index,
+    }));
+    const chromaResult = {
+      results: { observations: semanticObservations, sessions: [], prompts: [] },
+      usedChroma: true,
+      strategy: 'chroma' as const,
+    };
+
+    const page0 = await orchestrator.fuseWithKeywordMatches(
+      { query: 'auth', searchType: 'observations', orderBy: 'relevance', limit: 20 },
+      chromaResult,
+      { keepSemanticWindow: true, fixedKeywordWindow: false }
+    );
+    const page100 = await orchestrator.fuseWithKeywordMatches(
+      { query: 'auth', searchType: 'observations', orderBy: 'relevance', limit: 120 },
+      chromaResult,
+      { keepSemanticWindow: true, fixedKeywordWindow: false }
+    );
+
+    expect(page0.results.observations.map(row => row.id)).toEqual(
+      page100.results.observations.map(row => row.id)
+    );
+    expect(page0.results.observations.slice(100, 120).map(row => row.id)).toEqual(
+      Array.from({ length: 20 }, (_, index) => 1001 + index)
+    );
+  });
 });

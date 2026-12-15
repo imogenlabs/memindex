@@ -91,7 +91,7 @@ import {
 } from './infrastructure/HealthMonitor.js';
 import { UNBINDABLE_PORT_REMEDIATION } from '../shared/connection-errors.js';
 import { performGracefulShutdown } from './infrastructure/GracefulShutdown.js';
-import { adoptMergedWorktrees, adoptMergedWorktreesForAllKnownRepos, formatAdoptionErrors } from './infrastructure/WorktreeAdoption.js';
+import { adoptMergedWorktrees, adoptMergedWorktreesForAllKnownRepos, emitWorktreeAdoptionInvalidation, formatAdoptionErrors } from './infrastructure/WorktreeAdoption.js';
 import { runProjectMergeCommand } from './infrastructure/ProjectMerge.js';
 import {
   formatProjectSessionMoveResult,
@@ -152,7 +152,6 @@ import { runMemoryCommand } from './memory/cli.js';
 import { SyncApply } from './sync/SyncApply.js';
 import { ContextCacheService } from './worker/ContextCacheService.js';
 import { getContextReadWorker, closeContextReadWorker } from './context/ContextReadWorkerClient.js';
-import { emitContextInvalidation } from '../shared/context-invalidation.js';
 import { SyncClient } from './sync/SyncClient.js';
 
 import { ViewerRoutes } from './worker/http/routes/ViewerRoutes.js';
@@ -285,6 +284,8 @@ export class WorkerService implements WorkerRef {
   private snapshotService: SnapshotService | null = null;
   private stopHeartbeat: (() => void) | null = null;
   private bootWatchdog: ReturnType<typeof setTimeout> | null = null;
+  private initWatchdogTimer: ReturnType<typeof setInterval> | null = null;
+  private initWatchdogStartedAt: number = 0;
   private inStandby = false;
   private standbyExitTimer: ReturnType<typeof setTimeout> | null = null;
   private pendingSessionResumeTimer: ReturnType<typeof setInterval> | null = null;
@@ -774,9 +775,46 @@ export class WorkerService implements WorkerRef {
     }
   }
 
+  /**
+   * Logs a periodic warning while background init has not settled (#6908). A
+   * wedged init is otherwise silent: the worker answers /health and streams
+   * the /api/ready pings from its event loop, so every external probe reports
+   * "alive but booting" and nothing in the log says which step is holding init
+   * up. One warn a minute names the current boot phase and the elapsed time,
+   * so the log answers "which step held it up" on its own. Diagnostics only:
+   * this never fails or restarts the worker — a serving worker that keeps
+   * answering while an await hangs is still the owner's running install.
+   */
+  // 60s: one line a minute keeps a multi-hour stall to about 60 log lines an
+  // hour while still dating the stall to the minute.
+  private startInitWatchdog(intervalMs: number = 60_000): void {
+    this.stopInitWatchdog();
+    this.initWatchdogStartedAt = Date.now();
+    const timer = setInterval(() => {
+      if (this.initializationCompleteFlag || this.isShuttingDown) {
+        this.stopInitWatchdog();
+        return;
+      }
+      logger.warn('WORKER', 'Background initialization still running', {
+        phase: this.initPhaseTracker.getInitPhase().phase,
+        elapsedMs: Date.now() - this.initWatchdogStartedAt,
+      });
+    }, intervalMs);
+    timer.unref?.();
+    this.initWatchdogTimer = timer;
+  }
+
+  private stopInitWatchdog(): void {
+    if (this.initWatchdogTimer != null) {
+      clearInterval(this.initWatchdogTimer);
+      this.initWatchdogTimer = null;
+    }
+  }
+
   private async initializeBackground(): Promise<void> {
     try {
       logger.info('WORKER', 'Background initialization starting...');
+      this.startInitWatchdog();
 
       const { ModeManager } = await import('./domain/ModeManager.js');
       const { SettingsDefaultsManager } = await import('../shared/SettingsDefaultsManager.js');
@@ -846,8 +884,7 @@ export class WorkerService implements WorkerRef {
       adoptMergedWorktreesForAllKnownRepos({}).then(adoptions => {
         if (adoptions) {
           for (const adoption of adoptions) {
-            if (adoption.adoptedObservations > 0 || adoption.adoptedSummaries > 0 || adoption.chromaUpdates > 0) {
-              emitContextInvalidation('all', 'worktree-adoption');
+            if (emitWorktreeAdoptionInvalidation(adoption)) {
               logger.info('SYSTEM', 'Merged worktrees adopted in background', adoption);
             }
             if (adoption.errors.length > 0) {
@@ -1069,6 +1106,10 @@ export class WorkerService implements WorkerRef {
       }
       // Failed starts still answer unknown paths and forwarded errors with JSON.
       if (!this.server.routesFinalized) this.server.finalizeRoutes();
+    } finally {
+      // Success, failure, or an early shutdown return all settle init: stop
+      // the minute-by-minute "still running" warnings with it.
+      this.stopInitWatchdog();
     }
   }
 

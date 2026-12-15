@@ -1,5 +1,10 @@
 import { describe, it, expect, beforeEach, afterAll, mock } from 'bun:test';
+import { readFileSync } from 'fs';
+import { join } from 'path';
+import type { ModeConfig } from '../../src/services/domain/types.js';
 import type { ActiveSession } from '../../src/services/worker-types.js';
+
+const CODE_MODE = JSON.parse(readFileSync(join(import.meta.dir, '../../plugin/modes/code.json'), 'utf8')) as ModeConfig;
 
 // Provider-level coverage: drives ClaudeProvider.startSession over a
 // scripted SDK stream and asserts what the session and the next generation's
@@ -57,12 +62,7 @@ mock.module('../../src/services/domain/ModeManager.js', () => ({
   ...actualModeManager,
   ModeManager: {
     getInstance: () => ({
-      getActiveMode: () => ({
-        name: 'code',
-        prompts: { init: 'init prompt', observation: 'obs prompt', summary: 'summary prompt' },
-        observation_types: [{ id: 'discovery' }],
-        observation_concepts: [],
-      }),
+      getActiveMode: () => CODE_MODE,
     }),
   },
 }));

@@ -1851,8 +1851,12 @@ export function getActiveHookType(): TelemetryHookType | null {
   return activeHookType;
 }
 
+function matchingPortDiagnosis(diagnosis?: PortDiagnosis): PortDiagnosis | undefined {
+  return diagnosis && diagnosis.port === getWorkerPort() ? diagnosis : undefined;
+}
+
 function buildWorkerOutageNotice(consecutiveFailures: number, persistedDiagnosis?: PortDiagnosis): string {
-  const diagnosis = getCurrentPortDiagnosis() ?? persistedDiagnosis;
+  const diagnosis = getCurrentPortDiagnosis() ?? matchingPortDiagnosis(persistedDiagnosis);
   const recovery = diagnosis?.kind === 'unbindable'
     ? `The worker cannot bind port ${diagnosis.port} on ${getWorkerHost()}: the system refuses it (EACCES or EADDRNOTAVAIL). ${UNBINDABLE_PORT_REMEDIATION}.`
     : diagnosis?.kind === 'orphaned'
@@ -1928,7 +1932,7 @@ export async function recordWorkerUnreachable(): Promise<number> {
   let shouldEscalate = false;
   try {
     const state = readHookFailureState();
-    const portDiagnosis = getCurrentPortDiagnosis() ?? state.portDiagnosis;
+    const portDiagnosis = getCurrentPortDiagnosis() ?? matchingPortDiagnosis(state.portDiagnosis);
     next = {
       consecutiveFailures: state.consecutiveFailures + 1,
       lastFailureAt: Date.now(),

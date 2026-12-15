@@ -84,6 +84,7 @@ export function App() {
   const contentGenerationRef = useRef(0);
   const initialReadStartedRef = useRef(false);
   const loadedVisitRef = useRef(-1);
+  const clearedVisitRef = useRef(-1);
   const resyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const resyncBusyRef = useRef(false);
   const resyncPausedRef = useRef(false);
@@ -435,19 +436,22 @@ export function App() {
   }
 
   useLayoutEffect(() => {
+    if (clearedVisitRef.current !== feedVersion) {
+      clearedVisitRef.current = feedVersion;
+      contentGenerationRef.current++;
+      pendingResyncRef.current.clear(); failedResyncRef.current.clear();
+      refreshLatestRef.current = false;
+      resyncPausedRef.current = false; resyncInterruptionsRef.current = 0;
+      setShowLatestRefresh(false); setFeedRefreshNotice(null);
+      if (resyncTimerRef.current) clearTimeout(resyncTimerRef.current);
+      resyncTimerRef.current = null;
+      setPaginatedObservations([]);
+      setPaginatedSummaries([]);
+      setPaginatedPrompts([]);
+    }
     if (!isConnected && !connectionWaitExpired) return;
     if (initialReadStartedRef.current && loadedVisitRef.current === feedVersion) return;
     loadedVisitRef.current = feedVersion;
-    contentGenerationRef.current++;
-    pendingResyncRef.current.clear(); failedResyncRef.current.clear();
-    refreshLatestRef.current = false;
-    resyncPausedRef.current = false; resyncInterruptionsRef.current = 0;
-    setShowLatestRefresh(false); setFeedRefreshNotice(null);
-    if (resyncTimerRef.current) clearTimeout(resyncTimerRef.current);
-    resyncTimerRef.current = null;
-    setPaginatedObservations([]);
-    setPaginatedSummaries([]);
-    setPaginatedPrompts([]);
     handleLoadMore();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [feedScopeKey(feedScope), isConnected, connectionWaitExpired]);

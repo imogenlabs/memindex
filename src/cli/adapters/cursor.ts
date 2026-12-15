@@ -2,9 +2,12 @@ import { existsSync } from 'fs';
 import { homedir } from 'os';
 import { join } from 'path';
 import type { PlatformAdapter, NormalizedHookInput, HookResult } from '../types.js';
+import { isRecursiveMemoryTool } from '../../shared/memory-retrieval-tools.js';
 import { AdapterRejectedInput, isValidCwd } from './errors.js';
 
 const SAFE_SESSION_ID_RE = /^[A-Za-z0-9_-]+$/;
+// MCP keys from the CLI installer and the Cursor marketplace manifests.
+const MEMINDEX_MCP_SERVERS = new Set(['memindex', 'memindex-local', 'memindex-remote', 'MemIndex']);
 
 export function deriveCursorTranscriptPath(cwd: string | undefined, sessionId: string | undefined): string | undefined {
   if (!cwd || !sessionId) return undefined;
@@ -33,6 +36,12 @@ export const cursorAdapter: PlatformAdapter = {
       throw new AdapterRejectedInput('invalid_cwd');
     }
     const sessionId = r.conversation_id || r.generation_id || r.id;
+    let toolName = isShellCommand ? 'Bash' : r.tool_name;
+    if (typeof toolName === 'string' && MEMINDEX_MCP_SERVERS.has(r.mcp_server_name)) {
+      // afterMCPExecution sends the server key separately from the tool name.
+      const qualifiedName = `mcp__${r.mcp_server_name}__${toolName}`;
+      if (isRecursiveMemoryTool(qualifiedName)) toolName = qualifiedName;
+    }
     const failureMessage = typeof r.error_message === 'string' ? r.error_message : undefined;
     const toolResponse = isShellCommand
       ? { output: r.output }
@@ -42,7 +51,7 @@ export const cursorAdapter: PlatformAdapter = {
       sessionId,
       cwd,
       prompt: r.prompt ?? r.query ?? r.input ?? r.message,
-      toolName: isShellCommand ? 'Bash' : r.tool_name,
+      toolName,
       toolInput: isShellCommand ? { command: r.command } : isMcpEvent ? decodeMcpJson(r.tool_input) : r.tool_input,
       toolResponse,
       toolUseId: typeof r.tool_use_id === 'string' ? r.tool_use_id : (typeof r.tool_call_id === 'string' ? r.tool_call_id : undefined),

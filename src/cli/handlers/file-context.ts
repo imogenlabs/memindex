@@ -88,6 +88,15 @@ function deduplicateObservations(
   return scored.slice(0, displayLimit).map(s => s.obs);
 }
 
+const REPL_INNER_TOOL_USE_ID_PREFIX = 'repl_';
+
+/** Whether this event is a tool call a Code Mode REPL script made. */
+export function isReplInnerToolCall(input: Pick<NormalizedHookInput, 'platform' | 'toolUseId'>): boolean {
+  return input.platform === 'claude-code'
+    && typeof input.toolUseId === 'string'
+    && input.toolUseId.startsWith(REPL_INNER_TOOL_USE_ID_PREFIX);
+}
+
 interface FileObservationHistory {
   filePath: string;
   absolutePath: string;
@@ -174,6 +183,16 @@ async function buildFileContext(input: NormalizedHookInput, signal: AbortSignal)
       sessionId: input.sessionId,
       agentId: input.agentId,
       agentType: input.agentType
+    });
+    return { continue: true, suppressOutput: true };
+  }
+  // A REPL helper's whole-file Read (REPL edit()/write() use one) is not a
+  // model Read of the file and its result is not returned to the model.
+  // Skip the timeline lookup.
+  if (isReplInnerToolCall(input)) {
+    logger.debug('HOOK', 'Skipping file context: Code Mode REPL inner tool call', {
+      sessionId: input.sessionId,
+      toolUseId: input.toolUseId,
     });
     return { continue: true, suppressOutput: true };
   }

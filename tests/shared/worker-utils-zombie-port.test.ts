@@ -208,4 +208,24 @@ describe('ensureWorkerRunning — occupied port with no owned PID file', () => {
     expect(notice).toContain('MEMINDEX_WORKER_PORT');
     expect(notice).not.toContain('npx memindex restart');
   }, 30000);
+
+  it('discards a persisted port diagnosis when MEMINDEX_WORKER_PORT changes to a different port', async () => {
+    healthSequence = [false];
+
+    const firstHook = await importWorkerUtilsFresh();
+    const oldPort = firstHook.getWorkerPort();
+    expect(await firstHook.ensureWorkerRunning()).toBe(false);
+
+    await firstHook.recordWorkerUnreachable();
+    await firstHook.recordWorkerUnreachable();
+    await firstHook.recordWorkerUnreachable();
+
+    process.env.MEMINDEX_WORKER_PORT = String(oldPort + 1);
+    const laterHook = await importWorkerUtilsFresh();
+    await laterHook.recordWorkerUnreachable();
+
+    const notice = await laterHook.consumeWorkerOutageNotice('session-changed-port');
+    expect(notice).toContain('npx memindex restart');
+    expect(notice).not.toContain(String(oldPort));
+  }, 30000);
 });

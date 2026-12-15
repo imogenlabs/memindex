@@ -70,7 +70,7 @@ async function execute(request: ContextReadRequest): Promise<unknown> {
     case 'hasObservations':
       // The protocol name also identifies the read in timeout telemetry.
       return readDatabase(db => hasContextMemory({ db }, request.input.projects, request.input.platformSource)
-        || hasContextMemory({ db }, [GLOBAL_PROJECT]));
+        || hasContextMemory({ db }, [GLOBAL_PROJECT], undefined, { includeSummaries: false }));
     case 'searchObservations':
       return keywordSearchReader().searchObservations(request.input.query, request.input.options);
     case 'searchSessions':

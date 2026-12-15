@@ -165,13 +165,21 @@ export class SearchOrchestrator {
     const dateRange = keywordRecencyWindow && !options.dateRange
       && !options.ignoreDefaultRecencyWindow && this.defaultRecencyWindowMs > 0
       ? { start: Date.now() - this.defaultRecencyWindowMs } : options.dateRange;
+    const semantic = chromaResult.results;
+    const maxSemanticWindow = keepSemanticWindow
+      ? Math.max(
+        0,
+        ...SEARCH_CATEGORIES
+          .filter(category => isCategoryRequested(options.searchType, category))
+          .map(category => semantic[category].length),
+      )
+      : 0;
     const keyword = await this.sqliteStrategy.search({
       ...options, dateRange, orderBy: 'relevance', offset: 0,
-      limit: Math.max(limit, SEARCH_CONSTANTS.KEYWORD_LEG_CANDIDATES),
+      limit: Math.max(limit, SEARCH_CONSTANTS.KEYWORD_LEG_CANDIDATES, maxSemanticWindow),
       skipSubstringFallback: true,
     });
 
-    const semantic = chromaResult.results;
     const voteLimit = SEARCH_CONSTANTS.KEYWORD_LEG_CANDIDATES;
     const fuse = <T extends { id: number; created_at_epoch: number }>(
       category: SearchCategory, semanticRows: T[], keywordRows: T[], continuation: T[] = []
