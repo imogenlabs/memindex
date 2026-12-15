@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'bun:test';
-import { redactSensitive, redactJsonStrings, loadRedactionConfig, hasRedactionMarker, OVERSIZE_MARKER } from '../../src/utils/redaction.js';
+import { redactSensitive, redactJsonStrings, loadRedactionConfig, hasRedactionMarker, OVERSIZE_MARKER, BUILTIN_REDACTION_PATTERNS } from '../../src/utils/redaction.js';
 
 describe('redactSensitive', () => {
   it('returns input unchanged when config.enabled is false', () => {
@@ -729,5 +729,90 @@ describe('loadRedactionConfig', () => {
       MEMINDEX_REDACT_CUSTOM_PATTERNS: '{not valid json',
     }));
     expect(cfg.customPatterns).toEqual([]);
+  });
+});
+
+describe('prefilter parity with unconditional pattern execution', () => {
+  const referenceRedact = (input: string): { redacted: string; counts: Record<string, number> } => {
+    const counts: Record<string, number> = {};
+    let working = input;
+    for (const pattern of BUILTIN_REDACTION_PATTERNS) {
+      pattern.regex.lastIndex = 0;
+      working = working.replace(pattern.regex, (match) => {
+        if (pattern.name === 'generic_token' && /^\$[A-Za-z_][A-Za-z0-9_]*$/.test(match)) return match;
+        counts[pattern.name] = (counts[pattern.name] ?? 0) + 1;
+        return `<redacted type='${pattern.name}'/>`;
+      });
+    }
+    return { redacted: working, counts };
+  };
+
+  const samples: Array<{ name: string; input: string }> = [
+    { name: 'url_password', input: 'POSTGRES://user:secretpass@db.example.com/app' },
+    { name: 'cookie', input: 'SET-COOKIE: sid=abcd1234efgh5678' },
+    { name: 'aws_access_key', input: 'AKIA1234567890ABCDEF' },
+    { name: 'aws_secret_key', input: 'AWS_SECRET_ACCESS_KEY=' + 'A'.repeat(40) + ' SecretAccessKey="' + 'B'.repeat(40) + '"' },
+    { name: 'github_pat', input: 'ghp_' + 'a'.repeat(36) + ' github_pat_' + 'b'.repeat(82) },
+    { name: 'openai_key', input: 'sk-' + 'a'.repeat(24) },
+    { name: 'anthropic_key', input: 'sk-ant-' + 'a'.repeat(24) },
+    { name: 'slack_token', input: 'xoxb-' + '1'.repeat(12) + ' xapp-' + '2'.repeat(12) },
+    { name: 'jwt', input: 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abc123def456' },
+    { name: 'private_key_pem', input: '-----BEGIN PRIVATE KEY-----\nMIIE\n-----END PRIVATE KEY-----' },
+    { name: 'stripe_key', input: 'sk_live_' + 'a'.repeat(24) },
+    { name: 'google_api_key', input: 'AIza' + 'a'.repeat(35) },
+    { name: 'google_oauth_secret', input: 'GOCSPX-' + 'a'.repeat(28) },
+    { name: 'google_oauth_token', input: 'ya29.' + 'a'.repeat(24) },
+    { name: 'databricks_token', input: 'dapi' + 'a'.repeat(32) },
+    { name: 'vault_token', input: 'hvs.' + 'a'.repeat(95) + ' hvb.' + 'b'.repeat(145) },
+    { name: 'supabase_token', input: 'sbp_' + 'a'.repeat(40) },
+    { name: 'sentry_token', input: 'sntryu_' + 'a'.repeat(64) + ' sntrys_' + 'A'.repeat(24) + '_' + 'B'.repeat(43) },
+    { name: 'linear_key', input: 'lin_api_' + 'a'.repeat(40) },
+    { name: 'notion_token', input: 'ntn_' + 'a'.repeat(46) + ' secret_' + 'b'.repeat(43) },
+    { name: 'runcrate_key', input: 'rc_live_' + 'a'.repeat(24) },
+    { name: 'nvidia_key', input: 'nvapi-' + 'a'.repeat(32) },
+    { name: 'perplexity_key', input: 'pplx-' + 'a'.repeat(48) },
+    { name: 'gitlab_token', input: 'glpat-' + 'a'.repeat(24) + ' glrt-' + 'b'.repeat(24) },
+    { name: 'huggingface_token', input: 'hf_' + 'a'.repeat(34) },
+    { name: 'npm_token', input: 'npm_' + 'a'.repeat(36) },
+    { name: 'groq_key', input: 'gsk_' + 'a'.repeat(52) },
+    { name: 'xai_key', input: 'xai-' + 'a'.repeat(80) },
+    { name: 'atlassian_token', input: 'ATATT3' + 'a'.repeat(186) },
+    { name: 'heroku_token', input: 'HRKU-AA' + 'a'.repeat(58) },
+    { name: 'grafana_token', input: 'glsa_' + 'a'.repeat(32) + '_1234abcd glc_' + 'A'.repeat(40) },
+    { name: 'postman_token', input: 'PMAK-' + 'a'.repeat(24) + '-' + 'b'.repeat(34) },
+    { name: 'pulumi_token', input: 'pul-' + 'a'.repeat(40) },
+    { name: 'doppler_token', input: 'dp.pt.' + 'a'.repeat(43) },
+    { name: 'slack_webhook', input: 'https://hooks.slack.com/services/T12345678/B12345678/' + 'a'.repeat(24) },
+    { name: 'discord_webhook', input: 'https://ptb.discordapp.com/api/webhooks/123456789012345678/' + 'a'.repeat(64) },
+    { name: 'stripe_webhook_secret', input: 'whsec_' + 'b'.repeat(32) },
+    { name: 'pypi_token', input: 'pypi-AgEIcHlwaS5vcmc' + 'a'.repeat(50) },
+    { name: 'sendgrid_key', input: 'SG.' + 'a'.repeat(22) + '.' + 'b'.repeat(43) },
+    { name: 'digitalocean_token', input: 'dop_v1_' + 'a'.repeat(64) },
+    { name: 'shopify_token', input: 'shpat_' + 'a'.repeat(32) },
+    { name: 'docker_hub_token', input: 'dckr_pat_' + 'a'.repeat(27) },
+    { name: 'aws_temp_access_key', input: 'ASIA1234567890ABCDEF' },
+    { name: 'aws_session_token', input: 'SESSIONTOKEN=' + 'A'.repeat(100) },
+    { name: 'memindex_worker_secret', input: 'X-Memindex-Secret: ' + 'a'.repeat(64) },
+    { name: 'memindex_key', input: 'mi_' + 'a'.repeat(32) },
+    { name: 'generic_password', input: 'DB_PASSWORD=supersecret99 MYSQL_PWD=othersecret99' },
+    { name: 'generic_token', input: 'MY_API_KEY=abcdefgh1234 --api-key=ijklmnop5678' },
+    { name: 'bearer_token', input: 'AUTHORIZATION: BEARER mytokenvalue1234' },
+    { name: 'basic_auth', input: 'AUTHORIZATION: BASIC dXNlcjpwYXNzd29yZA==' },
+    { name: 'cli_flag_secret', input: '--auth-token=myclitoken1234' },
+    { name: 'bare_secret', input: 'API-KEY=mybaresecret1234' },
+  ];
+
+  it('covers every built-in pattern and matches unconditional execution exactly', () => {
+    const covered = new Set(samples.map((s) => s.name));
+    for (const pattern of BUILTIN_REDACTION_PATTERNS) {
+      expect(covered.has(pattern.name)).toBe(true);
+    }
+    for (const sample of samples) {
+      const actual = redactSensitive(sample.input, { enabled: true });
+      const expected = referenceRedact(sample.input);
+      expect(actual.redacted).toBe(expected.redacted);
+      expect(actual.counts).toEqual(expected.counts);
+      expect(actual.counts[sample.name]).toBeGreaterThan(0);
+    }
   });
 });

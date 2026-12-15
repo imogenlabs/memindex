@@ -31,12 +31,84 @@ function genericBuiltinRegex(lookbehind: string): RegExp {
   return new RegExp(`${lookbehind}${GENERIC_VALUE}`, 'gi');
 }
 
-export function matchAfterEscapedWhitespace(pattern: RedactionPattern): RedactionPattern {
+export function matchAfterEscapedWhitespace<T extends RedactionPattern>(pattern: T): T {
   // Tool payloads arrive as JSON text: the n in an escaped newline defeats \b.
   const boundary = String.raw`(?:(?<=\\[nrt])|\b)`;
   const source = pattern.regex.source.replace(/(^|\||\(\?:|\(\?<=)\\b/g, `$1${boundary}`);
   return { ...pattern, regex: new RegExp(source, pattern.regex.flags) };
 }
+
+const PREFILTER_COOKIE = /cookie/i;
+const PREFILTER_AWS_SECRET = /aws_secret_access_key|secretaccesskey/i;
+const PREFILTER_AWS_SESSION = /aws_(?:session|security)_token|sessiontoken/i;
+const PREFILTER_GITHUB_PAT = /gh[oprsu]_|github_pat_/;
+const PREFILTER_GITLAB_TOKEN = /gl(?:pat|ptt|rt|dt|cbt|ft|imt|agent|oas|soat)-/;
+const PREFILTER_SLACK_WEBHOOK = /hooks\.slack\.com/;
+const PREFILTER_DISCORD_WEBHOOK = /discord(?:app)?\.com/;
+const PREFILTER_WORKER_SECRET = /worker-secret=|x-memindex-secret/i;
+const PREFILTER_GENERIC_PASSWORD = /passw|_pwd/i;
+const PREFILTER_GENERIC_TOKEN = /token|secret|api[_-]key/i;
+const PREFILTER_AUTHORIZATION = /authorization/i;
+const PREFILTER_BEARER = /bearer/i;
+const PREFILTER_BASIC = /basic/i;
+const PREFILTER_BARE_SECRET = /api-?key/i;
+
+// Necessary-condition guards for each built-in pattern. Returning false proves
+// the full regex cannot match; omitting a key fails safe by always running it.
+const REDACTION_PREFILTERS: Record<string, (text: string) => boolean> = {
+  url_password: (t) => t.includes('://') && t.includes('@'),
+  cookie: (t) => PREFILTER_COOKIE.test(t),
+  aws_access_key: (t) => t.includes('AKIA'),
+  aws_secret_key: (t) => PREFILTER_AWS_SECRET.test(t),
+  github_pat: (t) => t.includes('_') && PREFILTER_GITHUB_PAT.test(t),
+  openai_key: (t) => t.includes('sk-'),
+  anthropic_key: (t) => t.includes('sk-ant-'),
+  slack_token: (t) => t.includes('xox') || t.includes('xapp-'),
+  jwt: (t) => t.includes('eyJ'),
+  private_key_pem: (t) => t.includes('PRIVATE KEY'),
+  stripe_key: (t) => t.includes('_live_') || t.includes('_test_'),
+  google_api_key: (t) => t.includes('AIza'),
+  google_oauth_secret: (t) => t.includes('GOCSPX-'),
+  google_oauth_token: (t) => t.includes('ya29.'),
+  databricks_token: (t) => t.includes('dapi'),
+  vault_token: (t) => t.includes('hvs.') || t.includes('hvb.'),
+  supabase_token: (t) => t.includes('sbp_'),
+  sentry_token: (t) => t.includes('sntry'),
+  linear_key: (t) => t.includes('lin_api_'),
+  notion_token: (t) => t.includes('ntn_') || t.includes('secret_'),
+  runcrate_key: (t) => t.includes('rc_live_'),
+  nvidia_key: (t) => t.includes('nvapi-'),
+  perplexity_key: (t) => t.includes('pplx-'),
+  gitlab_token: (t) => t.includes('gl') && PREFILTER_GITLAB_TOKEN.test(t),
+  huggingface_token: (t) => t.includes('hf_'),
+  npm_token: (t) => t.includes('npm_'),
+  groq_key: (t) => t.includes('gsk_'),
+  xai_key: (t) => t.includes('xai-'),
+  atlassian_token: (t) => t.includes('ATATT3'),
+  heroku_token: (t) => t.includes('HRKU-AA'),
+  grafana_token: (t) => t.includes('glsa_') || t.includes('glc_'),
+  postman_token: (t) => t.includes('PMAK-'),
+  pulumi_token: (t) => t.includes('pul-'),
+  doppler_token: (t) => t.includes('dp.'),
+  slack_webhook: (t) => PREFILTER_SLACK_WEBHOOK.test(t),
+  discord_webhook: (t) => PREFILTER_DISCORD_WEBHOOK.test(t),
+  stripe_webhook_secret: (t) => t.includes('whsec_'),
+  pypi_token: (t) => t.includes('pypi-AgE'),
+  sendgrid_key: (t) => t.includes('SG.'),
+  digitalocean_token: (t) => t.includes('_v1_'),
+  shopify_token: (t) => t.includes('shp') && t.includes('_'),
+  docker_hub_token: (t) => t.includes('dckr_pat_'),
+  aws_temp_access_key: (t) => t.includes('ASIA'),
+  aws_session_token: (t) => PREFILTER_AWS_SESSION.test(t),
+  memindex_worker_secret: (t) => PREFILTER_WORKER_SECRET.test(t),
+  memindex_key: (t) => t.includes('mi_'),
+  generic_password: (t) => PREFILTER_GENERIC_PASSWORD.test(t),
+  generic_token: (t) => PREFILTER_GENERIC_TOKEN.test(t),
+  bearer_token: (t) => PREFILTER_AUTHORIZATION.test(t) && PREFILTER_BEARER.test(t),
+  basic_auth: (t) => PREFILTER_AUTHORIZATION.test(t) && PREFILTER_BASIC.test(t),
+  cli_flag_secret: (t) => t.includes('--'),
+  bare_secret: (t) => PREFILTER_BARE_SECRET.test(t),
+};
 
 const BOUNDED_SPACE = String.raw`\s{0,8}`;
 const OPTIONAL_QUOTE = String.raw`\\{0,3}["']?`;
@@ -184,13 +256,15 @@ export function redactSensitive(
     return { redacted: OVERSIZE_MARKER, counts: { oversize: 1 }, oversize: true };
   }
 
-  const disabled = new Set(config.disabledBuiltinPatterns ?? []);
+  const disabled = config.disabledBuiltinPatterns && config.disabledBuiltinPatterns.length > 0
+    ? new Set(config.disabledBuiltinPatterns)
+    : null;
   const counts: Record<string, number> = {};
   let working = input;
 
   // Decode individual JSON strings to find complete cookies, but replace only
   // their source spans: re-serializing the payload would round large integers.
-  if (!disabled.has('cookie') && /cookie/i.test(input)) {
+  if (!disabled?.has('cookie') && PREFILTER_COOKIE.test(input)) {
     let isJson = false;
     try { JSON.parse(input); isJson = true; } catch { }
     if (isJson) {
@@ -242,21 +316,28 @@ export function redactSensitive(
     }
   }
 
-  const compiledCustom: RedactionPattern[] = [];
-  for (const cp of config.customPatterns ?? []) {
-    if (!cp.name || cp.name.length === 0) {
-      warnCustomPatternOnce(`nameless\0${cp.regex}`, () =>
-        diagnostics.warn('REDACT', 'custom pattern skipped: missing name, so nothing is being redacted for it', undefined, { pattern: cp }));
-      continue;
+  if (config.customPatterns && config.customPatterns.length > 0) {
+    for (const cp of config.customPatterns) {
+      if (!cp.name || cp.name.length === 0) {
+        warnCustomPatternOnce(`nameless\0${cp.regex}`, () =>
+          diagnostics.warn('REDACT', 'custom pattern skipped: missing name, so nothing is being redacted for it', undefined, { pattern: cp }));
+        continue;
+      }
+      const regex = compileCustomPattern(cp.name, cp.regex, diagnostics);
+      if (!regex || disabled?.has(cp.name)) continue;
+      regex.lastIndex = 0;
+      working = working.replace(regex, () => {
+        counts[cp.name] = (counts[cp.name] ?? 0) + 1;
+        return `<redacted type='${cp.name}'/>`;
+      });
     }
-    const regex = compileCustomPattern(cp.name, cp.regex, diagnostics);
-    if (regex) compiledCustom.push({ name: cp.name, regex });
   }
 
-  const allPatterns: RedactionPattern[] = [...compiledCustom, ...builtins];
-
-  for (const pattern of allPatterns) {
-    if (disabled.has(pattern.name)) continue;
+  for (let i = 0; i < builtins.length; i++) {
+    const pattern = builtins[i];
+    if (disabled?.has(pattern.name)) continue;
+    const prefilter = REDACTION_PREFILTERS[pattern.name];
+    if (prefilter && !prefilter(working)) continue;
     const scope = pattern.endMarker ? endOfLastMatch(working, pattern.endMarker) : working.length;
     if (scope === 0) continue;
     pattern.regex.lastIndex = 0;
