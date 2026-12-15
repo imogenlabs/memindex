@@ -91,6 +91,16 @@ jobs:
       - name: Fresh bundles pass the bundle and version checks
         run: bun test tests/infrastructure/version-consistency.test.ts tests/infrastructure/committed-plugin-bundles.test.ts
 
+      - name: The built command-line tool starts, and no bundle loads jsonc-parser at run time
+        # npx memindex 1.8.4 stopped with 'Dynamic require of "./impl/format" is not supported': the
+        # bundles carried jsonc-parser's UMD build, which loads ./impl/format when commented JSON is
+        # read. --help alone never reaches that code, so the bundles are also searched for that loader.
+        run: |
+          node dist/npx-cli/index.js --help > /dev/null
+          if grep -l '"./impl/format"' dist/npx-cli/index.js plugin/scripts/*.cjs; then
+            echo "::error::a bundle above carries jsonc-parser's UMD build; import jsonc-parser's ESM build instead"; exit 1
+          fi
+
       - name: Committed plugin manifests and lockfile match a fresh build
         run: node scripts/plugin-bundles.cjs other
 
