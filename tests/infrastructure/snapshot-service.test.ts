@@ -54,11 +54,17 @@ function printWhySnapshotsAreMissing(service: SnapshotService): void {
   console.error(child
     ? `[snapshot wait] child ${child.pid} exitCode=${child.exitCode} signal=${child.signalCode}`
     : '[snapshot wait] no snapshot child is running');
+  // Only a report: a log that cannot be read is named and skipped, never a failure of the wait.
   for (const dir of [join(internals.dataDir, 'logs'), join(process.env.MEMINDEX_DATA_DIR ?? '', 'logs')]) {
-    if (!existsSync(dir)) continue;
-    for (const file of readdirSync(dir)) {
-      const lines = readFileSync(join(dir, file), 'utf8').split('\n').filter(line => /snapshot/i.test(line)).slice(-20);
-      console.error(`[snapshot wait] ${join(dir, file)}:\n${lines.join('\n')}`);
+    let files: string[] = [];
+    try { files = existsSync(dir) ? readdirSync(dir) : []; } catch (error) { console.error(`[snapshot wait] cannot list ${dir}: ${String(error)}`); }
+    for (const file of files) {
+      try {
+        const lines = readFileSync(join(dir, file), 'utf8').split('\n').filter(line => /snapshot/i.test(line)).slice(-20);
+        console.error(`[snapshot wait] ${join(dir, file)}:\n${lines.join('\n')}`);
+      } catch (error) {
+        console.error(`[snapshot wait] cannot read ${join(dir, file)}: ${String(error)}`);
+      }
     }
   }
 }
