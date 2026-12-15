@@ -91,7 +91,7 @@ import {
 } from './infrastructure/HealthMonitor.js';
 import { UNBINDABLE_PORT_REMEDIATION } from '../shared/connection-errors.js';
 import { performGracefulShutdown } from './infrastructure/GracefulShutdown.js';
-import { adoptMergedWorktrees, adoptMergedWorktreesForAllKnownRepos, formatAdoptionErrors } from './infrastructure/WorktreeAdoption.js';
+import { adoptMergedWorktrees, adoptMergedWorktreesForAllKnownRepos, emitWorktreeAdoptionInvalidation, formatAdoptionErrors } from './infrastructure/WorktreeAdoption.js';
 import { runProjectMergeCommand } from './infrastructure/ProjectMerge.js';
 import {
   formatProjectSessionMoveResult,
@@ -152,7 +152,6 @@ import { runMemoryCommand } from './memory/cli.js';
 import { SyncApply } from './sync/SyncApply.js';
 import { ContextCacheService } from './worker/ContextCacheService.js';
 import { getContextReadWorker, closeContextReadWorker } from './context/ContextReadWorkerClient.js';
-import { emitContextInvalidation } from '../shared/context-invalidation.js';
 import { SyncClient } from './sync/SyncClient.js';
 
 import { ViewerRoutes } from './worker/http/routes/ViewerRoutes.js';
@@ -846,8 +845,7 @@ export class WorkerService implements WorkerRef {
       adoptMergedWorktreesForAllKnownRepos({}).then(adoptions => {
         if (adoptions) {
           for (const adoption of adoptions) {
-            if (adoption.adoptedObservations > 0 || adoption.adoptedSummaries > 0 || adoption.chromaUpdates > 0) {
-              emitContextInvalidation('all', 'worktree-adoption');
+            if (emitWorktreeAdoptionInvalidation(adoption)) {
               logger.info('SYSTEM', 'Merged worktrees adopted in background', adoption);
             }
             if (adoption.errors.length > 0) {

@@ -13,6 +13,7 @@ import { emitRemapProject, hasSyncLane } from '../sync/remap-outbox.js';
 import { paths, USER_SETTINGS_PATH } from '../../shared/paths.js';
 import { SettingsDefaultsManager } from '../../shared/SettingsDefaultsManager.js';
 import { openConfiguredSqliteDatabase } from '../sqlite/connection.js';
+import { emitContextInvalidation } from '../../shared/context-invalidation.js';
 
 const DEFAULT_DATA_DIR = paths.dataDir();
 
@@ -36,6 +37,20 @@ export interface AdoptionResult {
   chromaFailed: number;
   dryRun: boolean;
   errors: Array<{ worktree: string; error: string }>;
+}
+
+export function emitWorktreeAdoptionInvalidation(
+  adoption: Pick<
+    AdoptionResult,
+    'adoptedObservations' | 'adoptedSummaries' | 'rekeyedSessions' | 'rekeyedObservations' | 'rekeyedSummaries' | 'chromaUpdates'
+  >,
+): boolean {
+  const rekeyed = adoption.rekeyedSessions > 0 || adoption.rekeyedObservations > 0 || adoption.rekeyedSummaries > 0;
+  if (!rekeyed && adoption.adoptedObservations === 0 && adoption.adoptedSummaries === 0 && adoption.chromaUpdates === 0) {
+    return false;
+  }
+  emitContextInvalidation('all', 'worktree-adoption', rekeyed ? 'removal' : 'additive');
+  return true;
 }
 
 export function formatAdoptionErrors(errors: AdoptionResult['errors']): string {

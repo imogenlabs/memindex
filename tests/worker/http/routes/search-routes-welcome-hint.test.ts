@@ -2,6 +2,7 @@ import { Database } from 'bun:sqlite';
 import { SessionStore } from '../../../../src/services/sqlite/SessionStore.js';
 import { DataRoutes } from '../../../../src/services/worker/http/routes/DataRoutes.js';
 import { ContextCacheService } from '../../../../src/services/worker/ContextCacheService.js';
+import { emitWorktreeAdoptionInvalidation } from '../../../../src/services/infrastructure/WorktreeAdoption.js';
 
 import { describe, it, expect, mock, beforeEach, afterEach, afterAll, spyOn } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
@@ -443,6 +444,62 @@ describe('SearchRoutes Welcome Hint', () => {
       expect(generateContextStub).toHaveBeenCalledTimes(1);
     } finally {
       db.close();
+    }
+  });
+
+  it('invalidates cached summary-only presence when worktree adoption rekeys memory', async () => {
+    const db = new Database(':memory:');
+    const store = new SessionStore(db);
+    db.prepare(`INSERT INTO sdk_sessions (content_session_id, memory_session_id, project, started_at, started_at_epoch)
+      VALUES ('rekey-content', 'rekey-session', 'main', '2026-10-12T00:00:00Z', 1)`).run();
+    db.prepare(`INSERT INTO session_summaries (memory_session_id, project, request, created_at, created_at_epoch)
+      VALUES ('rekey-session', 'main', 'Legacy main summary', '2026-10-12T00:00:00Z', 1)`).run();
+
+    const previousDataDir = process.env.MEMINDEX_DATA_DIR;
+    const fixtureDir = mkdtempSync(join(tmpdir(), 'welcome-rekey-context-'));
+    process.env.MEMINDEX_DATA_DIR = fixtureDir;
+    const cache = new ContextCacheService({
+      debounceMs: 60_000,
+      expandProjectReadKeys: projects => projects,
+      renderVariant: async () => ({ body: '', cacheable: false }),
+    });
+    cache.start();
+    try {
+      const handler = captureContextInjectHandler(new SearchRoutes({ getSessionStore: () => store } as any, cache));
+      const request = { query: { projects: 'main' } } as unknown as Request;
+
+      // Prime the positive cache for legacy 'main' via the summary-only branch.
+      const first = createMockRes();
+      handler(request, first as unknown as Response);
+      await new Promise(resolve => setImmediate(resolve));
+      expect(generateContextStub).toHaveBeenCalledTimes(1);
+      expect((first.send as any).mock.calls[0][0]).toContain('CONTEXT_FROM_GENERATOR');
+
+      // Simulate a rekey-only background worktree adoption moving the summary to 'repo/main'.
+      db.prepare(`UPDATE sdk_sessions SET project = 'repo/main' WHERE project = 'main'`).run();
+      db.prepare(`UPDATE session_summaries SET project = 'repo/main' WHERE project = 'main'`).run();
+      expect(emitWorktreeAdoptionInvalidation({
+        adoptedObservations: 0,
+        adoptedSummaries: 0,
+        rekeyedSessions: 1,
+        rekeyedObservations: 0,
+        rekeyedSummaries: 1,
+        chromaUpdates: 0,
+      })).toBe(true);
+      expect(cache.removalGenerationNow()).toBe(1);
+
+      generateContextStub.mockClear();
+      const afterRekey = createMockRes();
+      handler(request, afterRekey as unknown as Response);
+      await new Promise(resolve => setImmediate(resolve));
+      expect((afterRekey.send as any).mock.calls[0][0]).toContain('This project has no memory yet.');
+      expect(generateContextStub).not.toHaveBeenCalled();
+    } finally {
+      cache.stop();
+      db.close();
+      if (previousDataDir === undefined) delete process.env.MEMINDEX_DATA_DIR;
+      else process.env.MEMINDEX_DATA_DIR = previousDataDir;
+      rmSync(fixtureDir, { recursive: true, force: true });
     }
   });
 
