@@ -13,6 +13,7 @@ import { getProjectContextAsync } from '../../utils/project-name.js';
 import { normalizePlatformSource } from '../../shared/platform-source.js';
 import { resolveDateBound } from '../../shared/date-bounds.js';
 import { formatDate, formatTime, formatDateTime, formatSystemLocaleDateTime, extractFirstFile, groupByDate, estimateTokens } from '../../shared/timeline-formatting.js';
+import { epochMs } from '../../shared/epoch-ms.js';
 import { ModeManager } from '../domain/ModeManager.js';
 
 import {
@@ -167,7 +168,7 @@ export class SearchManager {
 
     const dayMap = new Map<string, TimelineItem[]>();
     for (const item of filteredItems) {
-      const day = formatDate(item.epoch);
+      const day = formatDate(epochMs(item.epoch));
       if (!dayMap.has(day)) {
         dayMap.set(day, []);
       }
@@ -206,7 +207,7 @@ export class SearchManager {
           const title = sess.request || 'Session summary';
           const marker = isAnchor ? ' <- **ANCHOR**' : '';
 
-          lines.push(`**🎯 #S${sess.id}** ${title} (${formatDateTime(item.epoch)})${marker}`);
+          lines.push(`**🎯 #S${sess.id}** ${title} (${formatDateTime(epochMs(item.epoch))})${marker}`);
           lines.push('');
         } else if (item.type === 'prompt') {
           if (tableOpen) {
@@ -219,7 +220,7 @@ export class SearchManager {
           const prompt = item.data as UserPromptSearchResult;
           const truncated = prompt.prompt_text.length > 100 ? prompt.prompt_text.substring(0, 100) + '...' : prompt.prompt_text;
 
-          lines.push(`**💬 User Prompt #${prompt.prompt_number}** (${formatDateTime(item.epoch)})`);
+          lines.push(`**💬 User Prompt #${prompt.prompt_number}** (${formatDateTime(epochMs(item.epoch))})`);
           lines.push(`> ${truncated}`);
           lines.push('');
         } else if (item.type === 'observation') {
@@ -242,7 +243,7 @@ export class SearchManager {
 
           const icon = ModeManager.getInstance().getTypeIcon(obs.type);
 
-          const time = formatTime(item.epoch);
+          const time = formatTime(epochMs(item.epoch));
           const title = singleLineTitle(obs.title || 'Untitled');
           const tokens = estimateTokens(obs.narrative);
 
@@ -1197,7 +1198,7 @@ export class SearchManager {
     for (let i = 0; i < results.length; i++) {
       const obs = results[i];
       const title = obs.title || `Observation #${obs.id}`;
-      const date = formatSystemLocaleDateTime(obs.created_at_epoch);
+      const date = formatSystemLocaleDateTime(epochMs(obs.created_at_epoch));
       const type = obs.type ? `[${obs.type}]` : '';
 
       lines.push(`${i + 1}. **${type} ${title}**`);

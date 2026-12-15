@@ -4,6 +4,7 @@ import type { ObservationSearchResult, SessionSummarySearchResult, UserPromptSea
 import { ModeManager } from '../domain/ModeManager.js';
 import { logger } from '../../utils/logger.js';
 import { formatTime } from '../../shared/timeline-formatting.js';
+import { epochMs } from '../../shared/epoch-ms.js';
 
 const CHARS_PER_TOKEN_ESTIMATE = 4;
 
@@ -33,7 +34,7 @@ Tips:
 
   formatObservationIndex(obs: ObservationSearchResult, _index: number): string {
     const id = `#${obs.id}`;
-    const time = formatTime(obs.created_at_epoch);
+    const time = formatTime(epochMs(obs.created_at_epoch));
     const icon = ModeManager.getInstance().getTypeIcon(obs.type);
     const title = singleLineTitle(obs.title || 'Untitled');
     const readTokens = this.estimateReadTokens(obs);
@@ -46,7 +47,7 @@ Tips:
 
   formatSessionIndex(session: SessionSummarySearchResult, _index: number): string {
     const id = `#S${session.id}`;
-    const time = formatTime(session.created_at_epoch);
+    const time = formatTime(epochMs(session.created_at_epoch));
     const icon = '🎯';
     const title = singleLineTitle(session.request || `Session ${session.memory_session_id?.substring(0, 8) || 'unknown'}`);
 
@@ -55,7 +56,7 @@ Tips:
 
   formatUserPromptIndex(prompt: UserPromptSearchResult, _index: number): string {
     const id = `#P${prompt.id}`;
-    const time = formatTime(prompt.created_at_epoch);
+    const time = formatTime(epochMs(prompt.created_at_epoch));
     const icon = '💬';
     const text = singleLineTitle(prompt.prompt_text);
     const title = text.length > 60
@@ -77,7 +78,7 @@ Tips:
 
   formatObservationSearchRow(obs: ObservationSearchResult, lastTime: string): { row: string; time: string } {
     const id = `#${obs.id}`;
-    const time = formatTime(obs.created_at_epoch);
+    const time = formatTime(epochMs(obs.created_at_epoch));
     const icon = ModeManager.getInstance().getTypeIcon(obs.type);
     const title = singleLineTitle(obs.title || 'Untitled');
     const readTokens = this.estimateReadTokens(obs);
@@ -92,7 +93,7 @@ Tips:
 
   formatSessionSearchRow(session: SessionSummarySearchResult, lastTime: string): { row: string; time: string } {
     const id = `#S${session.id}`;
-    const time = formatTime(session.created_at_epoch);
+    const time = formatTime(epochMs(session.created_at_epoch));
     const icon = '🎯';
     const title = singleLineTitle(session.request || `Session ${session.memory_session_id?.substring(0, 8) || 'unknown'}`);
 
@@ -106,7 +107,7 @@ Tips:
 
   formatUserPromptSearchRow(prompt: UserPromptSearchResult, lastTime: string): { row: string; time: string } {
     const id = `#P${prompt.id}`;
-    const time = formatTime(prompt.created_at_epoch);
+    const time = formatTime(epochMs(prompt.created_at_epoch));
     const icon = '💬';
     const text = singleLineTitle(prompt.prompt_text);
     const title = text.length > 60
