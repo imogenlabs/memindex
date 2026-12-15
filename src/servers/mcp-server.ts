@@ -58,7 +58,7 @@ import { progressiveSearchToolError } from '../shared/progressive-search.js';
 import { formatMcpPayload, formatWorkerMcpResponse, formatWorkStateMcpResponse, mcpTextResult, workerFailureText, serverFailureText, type McpTextPurpose } from './mcp-text-format.js';
 import { createStdioCwdResolver, getMcpProjectCwd, withMcpProjectCwd } from './mcp-project-cwd.js';
 import { grokStartupInstructions } from './grok-startup-context.js';
-import { RECORDED_NOTE } from '../shared/mcp-recorded-note.js';
+import { RECORDED_NOTE, serverInstructions } from '../shared/mcp-recorded-note.js';
 import { currentBranch } from '../shared/git-branch.js';
 import { branchMemoryEnabled, sendBranchToHosting } from '../shared/event-branch.js';
 
@@ -1332,10 +1332,10 @@ function checkMarketplaceMarker(): void {
 }
 
 async function main() {
-  const instructions = await grokStartupInstructions(process.argv.slice(2), process.cwd(), mcpServerDir ? resolve(mcpServerDir, 'hook-runner.cjs') : '');
+  const grokContext = await grokStartupInstructions(process.argv.slice(2), process.cwd(), mcpServerDir ? resolve(mcpServerDir, 'hook-runner.cjs') : '');
   const server = new Server(
     { name: 'memindex', version: packageVersion },
-    { capabilities: { tools: {} }, ...(instructions ? { instructions } : {}) },
+    { capabilities: { tools: {} }, instructions: serverInstructions(grokContext) },
   );
   registerToolHandlers(server);
   const transport = new StdioServerTransport();

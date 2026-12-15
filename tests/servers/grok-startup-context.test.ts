@@ -10,6 +10,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { sanitizeEnv } from '../../src/supervisor/env-sanitizer.js';
 import { removeTree } from '../../src/shared/safe-remove.js';
 import { identityProofFor } from '../helpers/worker-identity.js';
+import { RECORDED_NOTE } from '../../src/shared/mcp-recorded-note.js';
 
 interface FixtureOptions {
   grok?: boolean;
@@ -124,7 +125,7 @@ async function expectSearchAvailable(client: Client): Promise<void> {
 describe('Grok --grok MCP startup context over stdio', () => {
   it('--grok injects current project memory into initialize instructions and answers search', async () => {
     await withMcp({ grok: true }, async (client, hits) => {
-      expect(client.getInstructions()).toBe('Fresh Grok project memory 1.');
+      expect(client.getInstructions()).toBe(`${RECORDED_NOTE}\n\nFresh Grok project memory 1.`);
       expect(hits).toHaveLength(1);
       expect(hits[0].searchParams.get('platformSource')).toBe('grok');
       expect(hits[0].searchParams.get('projects')).toContain('grok-project');
@@ -133,9 +134,9 @@ describe('Grok --grok MCP startup context over stdio', () => {
     });
   }, 20_000);
 
-  it('standard MCP launch does not request or advertise startup instructions', async () => {
+  it('standard MCP launch requests no startup context and advertises only the recorded note', async () => {
     await withMcp({}, async (client, hits) => {
-      expect(client.getInstructions()).toBeUndefined();
+      expect(client.getInstructions()).toBe(RECORDED_NOTE);
       expect(hits).toHaveLength(0);
       await expectSearchAvailable(client);
     });
@@ -144,14 +145,14 @@ describe('Grok --grok MCP startup context over stdio', () => {
   it('--grok keeps MCP search available when startup context fails', async () => {
     await withMcp({ grok: true, failContext: true }, async (client, hits) => {
       expect(hits).toHaveLength(1);
-      expect(client.getInstructions()).toBeUndefined();
+      expect(client.getInstructions()).toBe(RECORDED_NOTE);
       await expectSearchAvailable(client);
     });
   }, 20_000);
 
   it('--grok honors excluded projects without requesting context', async () => {
     await withMcp({ grok: true, excluded: true }, async (client, hits) => {
-      expect(client.getInstructions()).toBeUndefined();
+      expect(client.getInstructions()).toBe(RECORDED_NOTE);
       expect(hits).toHaveLength(0);
       await expectSearchAvailable(client);
     });
@@ -160,7 +161,7 @@ describe('Grok --grok MCP startup context over stdio', () => {
   it('--grok keeps MCP search available when the context handler throws', async () => {
     await withMcp({ grok: true, failContext: 'disconnect' }, async (client, hits) => {
       expect(hits.length).toBeGreaterThan(0);
-      expect(client.getInstructions()).toBeUndefined();
+      expect(client.getInstructions()).toBe(RECORDED_NOTE);
       await expectSearchAvailable(client);
     });
   }, 20_000);
@@ -175,7 +176,7 @@ describe('Grok --grok MCP startup context over stdio', () => {
   for (const hookFixture of ['oversize', 'nonzero', 'hang'] as const) {
     it(`--grok keeps Node MCP search available after a ${hookFixture} context subprocess`, async () => {
       await withMcp({ grok: true, hookFixture }, async (client) => {
-        expect(client.getInstructions()).toBeUndefined();
+        expect(client.getInstructions()).toBe(RECORDED_NOTE);
         await expectSearchAvailable(client);
       });
     }, hookFixture === 'hang' ? HUNG_HOOK_TEST_LIMIT_MS : 20_000);
