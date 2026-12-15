@@ -420,4 +420,27 @@ describe('SearchOrchestrator per-category SQLite supplement', () => {
       dateRange,
     }));
   });
+
+  it('preserves semantic rows beyond voteLimit when keepSemanticWindow is true and fixedKeywordWindow is false', async () => {
+    const searchObservations = mock(() => []);
+    const orchestrator = buildOrchestrator({ searchObservations });
+    const semanticObservations = Array.from({ length: 150 }, (_, index) => ({
+      ...observation,
+      id: index + 1,
+      created_at_epoch: 1000 + index,
+    }));
+
+    const result = await orchestrator.fuseWithKeywordMatches(
+      { query: 'auth', searchType: 'observations', orderBy: 'relevance', limit: 20 },
+      {
+        results: { observations: semanticObservations, sessions: [], prompts: [] },
+        usedChroma: true,
+        strategy: 'chroma',
+      },
+      { keepSemanticWindow: true, fixedKeywordWindow: false }
+    );
+
+    expect(result.results.observations).toHaveLength(150);
+    expect(result.results.observations[149].id).toBe(150);
+  });
 });

@@ -183,10 +183,11 @@ export class SearchOrchestrator {
         keywordRows.slice(0, voteLimit),
       ]);
       const seen = new Set<number>();
+      const semanticTail = fixedKeywordWindow ? continuation : [...semanticRows.slice(voteLimit), ...continuation];
       // Read at least `end` keyword rows above. Until that leg is exhausted,
       // its union with the ranked prefix already fills the page, so semantic
       // continuation cannot precede keyword rows discovered by a later page.
-      return [...ranked, ...keywordRows.slice(voteLimit), ...continuation].filter(row => {
+      return [...ranked, ...keywordRows.slice(voteLimit), ...semanticTail].filter(row => {
         if (seen.has(row.id)) return false;
         seen.add(row.id);
         return true;
