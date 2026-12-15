@@ -10,7 +10,7 @@ import { resolveRuntimeContext } from '../hooks/runtime-selector.js';
 import { SQLITE_BUSY_TIMEOUT_MS, openReaderDatabase } from '../sqlite/connection.js';
 import { projectReadKeys } from '../sqlite/project-read-keys.js';
 import { getWorkStateEntries, scopeWorkStateEntries } from '../sqlite/work-state.js';
-import { countObservationsByProjects } from './ObservationCompiler.js';
+import { hasContextMemory } from './ObservationCompiler.js';
 import { generateContextWithStats } from './ContextBuilder.js';
 import type { ContextReadReply, ContextReadRequest } from './ContextReadProtocol.js';
 
@@ -68,8 +68,9 @@ async function execute(request: ContextReadRequest): Promise<unknown> {
         request.input.projects,
       ));
     case 'hasObservations':
-      return readDatabase(db => countObservationsByProjects({ db }, projectReadKeys(db, request.input.projects), request.input.platformSource) > 0
-        || countObservationsByProjects({ db }, [GLOBAL_PROJECT]) > 0);
+      // The protocol name also identifies the read in timeout telemetry.
+      return readDatabase(db => hasContextMemory({ db }, request.input.projects, request.input.platformSource)
+        || hasContextMemory({ db }, [GLOBAL_PROJECT]));
     case 'searchObservations':
       return keywordSearchReader().searchObservations(request.input.query, request.input.options);
     case 'searchSessions':

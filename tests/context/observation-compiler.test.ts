@@ -3,7 +3,7 @@ import { Database } from 'bun:sqlite';
 import { SessionStore } from '../../src/services/sqlite/SessionStore.js';
 import {
   buildTimeline,
-  countObservationsByProjects,
+  hasContextMemory,
   queryObservationsMulti,
   queryObservationsNewest,
   querySummariesMulti,
@@ -243,9 +243,9 @@ describe('context compiler platform scoping', () => {
       expect(codexSummaries.map(summary => summary.request)).toEqual(['CODEX_CONTEXT_SUMMARY']);
       expect(codexSummaries[0].platform_source).toBe('codex');
 
-      expect(countObservationsByProjects(store, ['context-platform-project'], 'codex')).toBe(1);
-      expect(countObservationsByProjects(store, ['context-platform-project'], 'claude')).toBe(1);
-      expect(countObservationsByProjects(store, ['context-platform-project'])).toBe(2);
+      expect(hasContextMemory(store, ['context-platform-project'], 'codex')).toBe(true);
+      expect(hasContextMemory(store, ['context-platform-project'], 'claude')).toBe(true);
+      expect(hasContextMemory(store, ['context-platform-project'])).toBe(true);
     } finally {
       store.close();
     }
@@ -354,7 +354,7 @@ describe('case-insensitive project retrieval (#3531)', () => {
 
       expect(queryObservationsMulti(store, ['pasteypal'], config).map(o => o.title)).toEqual(['CASE_OBS']);
       expect(querySummariesMulti(store, ['pasteypal'], config).map(s => s.request)).toEqual(['CASE_SUMMARY']);
-      expect(countObservationsByProjects(store, ['pasteypal'])).toBe(1);
+      expect(hasContextMemory(store, ['pasteypal'])).toBe(true);
     } finally {
       store.close();
     }
@@ -625,7 +625,7 @@ describe('context compiler main-agent-only injection filtering', () => {
       );
       expect(observations.map(obs => obs.title).sort()).toEqual(['MAIN_OBS', 'SUB_OBS']);
 
-      expect(countObservationsByProjects(store, ['agent-scope-project'])).toBe(2);
+      expect(hasContextMemory(store, ['agent-scope-project'])).toBe(true);
     } finally {
       store.close();
     }

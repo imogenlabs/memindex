@@ -1,0 +1,1 @@
+Check both observations and session summaries (including merged projects) when deciding whether to show the SessionStart welcome hint so projects with only saved summaries still receive context injection.

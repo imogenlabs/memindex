@@ -78,10 +78,23 @@ function captureContextInjectHandler(routes: SearchRoutes): (req: Request, res: 
 }
 
 describe('SearchRoutes Welcome Hint', () => {
-  let countQueryStub: ReturnType<typeof mock>;
+  let presenceQueryStub: ReturnType<typeof mock>;
   let prepareStub: ReturnType<typeof mock>;
   let mockSessionStore: any;
   let mockSearchManager: any;
+
+  const withContextMemory = (present: boolean) => {
+    presenceQueryStub = mock(() => (present ? { 1: 1 } : null));
+    prepareStub = mock(() => ({ all: () => [], get: presenceQueryStub, finalize: () => {} }));
+    mockSessionStore = {
+      ...mockSessionStore,
+      db: {
+        transaction: (run: () => unknown) => run,
+        prepare: prepareStub,
+      },
+    };
+    mockSearchManager = { getSessionStore: () => mockSessionStore };
+  };
 
   beforeEach(() => {
     loggerSpies = [
@@ -92,16 +105,11 @@ describe('SearchRoutes Welcome Hint', () => {
       spyOn(logger, 'failure').mockImplementation(() => {}),
     ];
 
-    countQueryStub = mock(() => ({ count: 0 }));
-    prepareStub = mock(() => ({ get: countQueryStub, finalize: () => {} }));
     mockSessionStore = {
-      db: { prepare: prepareStub },
       getWorkStateEntries: workStateEntriesStub,
       getProjectReadKeys: (projects: string[]) => projects,
     };
-    mockSearchManager = {
-      getSessionStore: () => mockSessionStore,
-    };
+    withContextMemory(false);
 
     generateContextStub.mockClear();
     workStateEntriesStub.mockClear();
@@ -138,7 +146,7 @@ describe('SearchRoutes Welcome Hint', () => {
     expect(body).toContain('/how-it-works');
     expect(body).toContain('http://localhost:');
     expect(body).toContain('Memory injection starts on your second session in a project.');
-    expect(body).toContain('disappears once the first observation lands');
+    expect(body).toContain('disappears once the first observation or session summary lands');
     expect(body).not.toContain('Welcome');
     expect(body).not.toMatch(/trial|\{pro_trial_line\}/i);
     expect(generateContextStub).not.toHaveBeenCalled();
@@ -172,7 +180,7 @@ describe('SearchRoutes Welcome Hint', () => {
     expect(body).toContain("memindex can't save memories right now");
     expect(body).toContain('What to do: It resets on the 1st. Upgrade or add credits to keep going now.');
     expect(body).toContain('# memindex status');
-    expect(body).toContain('disappears once the first observation lands');
+    expect(body).toContain('disappears once the first observation or session summary lands');
     expect(body.indexOf('# memindex status')).toBeLessThan(body.indexOf('What to do:'));
     expect(generateContextStub).not.toHaveBeenCalled();
   });
@@ -217,10 +225,7 @@ describe('SearchRoutes Welcome Hint', () => {
   });
 
   it('skips the welcome hint when at least one observation exists', async () => {
-    countQueryStub = mock(() => ({ count: 7 }));
-    prepareStub = mock(() => ({ get: countQueryStub, finalize: () => {} }));
-    mockSessionStore = { ...mockSessionStore, db: { prepare: prepareStub } };
-    mockSearchManager = { getSessionStore: () => mockSessionStore };
+    withContextMemory(true);
 
     const routes = new SearchRoutes(mockSearchManager);
     const handler = captureContextInjectHandler(routes);
@@ -262,12 +267,9 @@ describe('SearchRoutes Welcome Hint', () => {
     await new Promise(resolve => setImmediate(resolve));
 
     expect(res.send).toHaveBeenCalledTimes(1);
-    expect(countQueryStub).toHaveBeenCalledWith(
+    expect(presenceQueryStub).toHaveBeenCalledWith(
       '/path/parent',
       '/path/worktree',
-      '/path/parent',
-      '/path/worktree',
-      null,
       null,
     );
   });
@@ -283,21 +285,15 @@ describe('SearchRoutes Welcome Hint', () => {
     await new Promise(resolve => setImmediate(resolve));
 
     expect(res.send).toHaveBeenCalledTimes(1);
-    expect(countQueryStub).toHaveBeenCalledWith(
+    expect(presenceQueryStub).toHaveBeenCalledWith(
       '/path/parent',
       ' /path/worktree',
-      '/path/parent',
-      ' /path/worktree',
-      null,
       null,
     );
   });
 
-  it('threads normalized platformSource into observation count and context generation', async () => {
-    countQueryStub = mock(() => ({ count: 2 }));
-    prepareStub = mock(() => ({ get: countQueryStub, finalize: () => {} }));
-    mockSessionStore = { ...mockSessionStore, db: { prepare: prepareStub } };
-    mockSearchManager = { getSessionStore: () => mockSessionStore };
+  it('threads normalized platformSource into the presence check and context generation', async () => {
+    withContextMemory(true);
 
     const routes = new SearchRoutes(mockSearchManager);
     const handler = captureContextInjectHandler(routes);
@@ -312,12 +308,9 @@ describe('SearchRoutes Welcome Hint', () => {
     handler(req, res as unknown as Response);
     await new Promise(resolve => setImmediate(resolve));
 
-    expect(countQueryStub).toHaveBeenCalledWith(
+    expect(presenceQueryStub).toHaveBeenCalledWith(
       '/path/parent',
       '/path/worktree',
-      '/path/parent',
-      '/path/worktree',
-      'cursor',
       'cursor',
     );
     expect(generateContextStub).toHaveBeenCalledWith(
@@ -330,11 +323,8 @@ describe('SearchRoutes Welcome Hint', () => {
     );
   });
 
-  it('does not leak positive observation state across route instances', async () => {
-    countQueryStub = mock(() => ({ count: 3 }));
-    prepareStub = mock(() => ({ get: countQueryStub, finalize: () => {} }));
-    mockSessionStore = { ...mockSessionStore, db: { prepare: prepareStub } };
-    mockSearchManager = { getSessionStore: () => mockSessionStore };
+  it('does not leak positive memory state across route instances', async () => {
+    withContextMemory(true);
 
     const activeRoutes = new SearchRoutes(mockSearchManager);
     const activeHandler = captureContextInjectHandler(activeRoutes);
@@ -346,10 +336,7 @@ describe('SearchRoutes Welcome Hint', () => {
     expect(generateContextStub).toHaveBeenCalledTimes(1);
 
     generateContextStub.mockClear();
-    countQueryStub = mock(() => ({ count: 0 }));
-    prepareStub = mock(() => ({ get: countQueryStub, finalize: () => {} }));
-    mockSessionStore = { ...mockSessionStore, db: { prepare: prepareStub } };
-    mockSearchManager = { getSessionStore: () => mockSessionStore };
+    withContextMemory(false);
 
     const emptyRoutes = new SearchRoutes(mockSearchManager);
     const emptyHandler = captureContextInjectHandler(emptyRoutes);
@@ -448,9 +435,7 @@ describe('SearchRoutes Welcome Hint', () => {
     ];
 
     it('leads the context with what is still open and takes its length off the memory budget', async () => {
-      countQueryStub = mock(() => ({ count: 7 }));
-      prepareStub = mock(() => ({ get: countQueryStub, finalize: () => {} }));
-      mockSessionStore = { ...mockSessionStore, db: { prepare: prepareStub } };
+      withContextMemory(true);
       workStateEntriesStub.mockImplementation(() => releaseEntries().map(entry => ({
         ...entry, scope_project: '/path/worktree',
       })));
@@ -488,9 +473,7 @@ describe('SearchRoutes Welcome Hint', () => {
 
     it('leaves the work state out when MEMINDEX_WORK_STATE_ENABLED=false', async () => {
       process.env.MEMINDEX_WORK_STATE_ENABLED = 'false';
-      countQueryStub = mock(() => ({ count: 7 }));
-      prepareStub = mock(() => ({ get: countQueryStub, finalize: () => {} }));
-      mockSessionStore = { ...mockSessionStore, db: { prepare: prepareStub } };
+      withContextMemory(true);
       workStateEntriesStub.mockImplementation(releaseEntries);
       const handler = captureContextInjectHandler(new SearchRoutes({ getSessionStore: () => mockSessionStore } as any));
       const res = createMockRes();
@@ -518,9 +501,7 @@ describe('SearchRoutes Welcome Hint', () => {
     });
 
     it('leaves the work state out of the colored terminal preview, which is for the human', async () => {
-      countQueryStub = mock(() => ({ count: 7 }));
-      prepareStub = mock(() => ({ get: countQueryStub, finalize: () => {} }));
-      mockSessionStore = { ...mockSessionStore, db: { prepare: prepareStub } };
+      withContextMemory(true);
       workStateEntriesStub.mockImplementation(releaseEntries);
       const handler = captureContextInjectHandler(new SearchRoutes({ getSessionStore: () => mockSessionStore } as any));
       const res = createMockRes();
@@ -539,7 +520,10 @@ describe('SearchRoutes Welcome Hint', () => {
 
     const searchManagerWithObservations = () => ({
       getSessionStore: () => ({
-        db: { prepare: mock(() => ({ get: mock(() => ({ count: 1 })), finalize: () => {} })) },
+        db: {
+          transaction: (run: () => unknown) => run,
+          prepare: mock(() => ({ all: () => [], get: mock(() => ({ 1: 1 })), finalize: () => {} })),
+        },
         getWorkStateEntries: workStateEntriesStub,
         getProjectReadKeys: (projects: string[]) => projects,
       }),
