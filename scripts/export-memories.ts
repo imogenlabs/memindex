@@ -57,8 +57,9 @@ export async function exportMemories(query: string, outputFile: string, project?
 
   console.log(`🔍 Searching for: "${query}"${project ? ` (project: ${project})` : ' (all projects)'}`);
 
+  const observationType = /^type:([a-z0-9]+(?:[-_][a-z0-9]+)*)$/.exec(query)?.[1];
   const params = new URLSearchParams({
-    query,
+    query: observationType ? '' : query,
     // Full-history and keyword exports both use the worker's strict export format.
     format: 'export',
     limit: '999999',
@@ -66,6 +67,10 @@ export async function exportMemories(query: string, outputFile: string, project?
     // The explicit range also permits the documented empty-query full export.
     dateStart: '1970-01-01T00:00:00.000Z',
   });
+  if (observationType) {
+    params.set('type', 'observations');
+    params.set('obs_type', observationType);
+  }
   if (project) params.set('project', project);
 
   console.log('📡 Fetching all memories via hybrid search...');

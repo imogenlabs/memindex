@@ -260,4 +260,55 @@ describe('export-memories script', () => {
       'Worker request timed out after 30000ms',
     );
   });
+
+  it('translates standalone type:<id> queries into observation type filters', async () => {
+    tempDir = mkdtempSync(join(tmpdir(), 'memindex-export-'));
+    process.env.MEMINDEX_DATA_DIR = tempDir;
+    getOrCreateWorkerSecret(tempDir);
+    process.env.MEMINDEX_EXPORT_MEMORIES_NO_MAIN = '1';
+    writeFileSync(join(tempDir, 'settings.json'), JSON.stringify({
+      MEMINDEX_WORKER_PORT: '45678',
+    }));
+
+    consoleSpies.push(
+      spyOn(console, 'log').mockImplementation(() => {}),
+      spyOn(console, 'warn').mockImplementation(() => {}),
+      spyOn(console, 'error').mockImplementation(() => {}),
+    );
+
+    const requestedUrls: string[] = [];
+    const fetchMock = mock(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      requestedUrls.push(url);
+      if (url.startsWith('http://127.0.0.1:45678/api/search?')) {
+        return new Response(JSON.stringify({
+          observations: [{ id: 1, type: 'bugfix', title: 'Repair cache', memory_session_id: 'memory-a' }],
+          sessions: [],
+          prompts: [],
+        }), { status: 200 });
+      }
+      if (url === 'http://127.0.0.1:45678/api/sdk-sessions/batch') {
+        return new Response(JSON.stringify([{ memory_session_id: 'memory-a', project: 'selected=project' }]), { status: 200 });
+      }
+      return new Response('unexpected url', { status: 500 });
+    });
+    globalThis.fetch = fetchMock as typeof fetch;
+
+    const { exportMemories } = await import('../../scripts/export-memories.ts');
+    const outputFile = join(tempDir, 'type-export.json');
+
+    await exportMemories('type:bugfix', outputFile, 'selected=project');
+
+    const searchUrl = new URL(requestedUrls[0]);
+    expect(searchUrl.searchParams.get('query')).toBe('');
+    expect(searchUrl.searchParams.get('type')).toBe('observations');
+    expect(searchUrl.searchParams.get('obs_type')).toBe('bugfix');
+    expect(searchUrl.searchParams.get('project')).toBe('selected=project');
+
+    const exported = JSON.parse(readFileSync(outputFile, 'utf-8'));
+    expect(exported.query).toBe('type:bugfix');
+    expect(exported.totalObservations).toBe(1);
+    expect(exported.totalSummaries).toBe(0);
+    expect(exported.totalPrompts).toBe(0);
+  });
 });
