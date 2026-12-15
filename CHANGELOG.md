@@ -2,6 +2,78 @@
 
 ## [Unreleased]
 
+## [1.8.8] — Upstream fixes and improvements
+
+### Fixed
+
+- Treat `session-memory` as a directory segment when skipping SDK metadata in observation capture, so source files such as `session-memory.ts` or `session-memory-tests/index.ts` are still captured.
+
+- Keep a running ChromaSync writer on its resolved default fact mode until a rebuild transition commits, and drain in-flight live observation writes before deleting the collection during a fact-mode transition.
+
+- Mark projects for Chroma rebuild when changing the observation fact mode even if the collection was already deleted while saved indexing watermarks remain.
+
+- Preserve already-retrieved semantic matches when a subsequent Chroma candidate-expansion query fails or hits the search deadline.
+
+- Read UTF-8 BOM-prefixed Claude `settings.json` files when checking legacy auto-memory ownership.
+
+- Recognize legacy `MEMINDEX_CLAUDE_AUTO_MEMORY_DISABLED` ownership records for non-default `CLAUDE_CONFIG_DIR` profiles when the default Claude profile does not hold the override, so uninstall cleanly restores auto-memory on custom profiles.
+
+- Match `resolveClaudeCredentialIdentity` to the effective OAuth login source so changing an unused `CLAUDE_CODE_OAUTH_TOKEN` in `.env` while a valid stored Claude login is active does not drop an active quota cooldown.
+
+- Compare `NODE_EXTRA_CA_CERTS` and other non-proxy Claude settings env keys case-sensitively on POSIX platforms.
+
+- Forward `NODE_EXTRA_CA_CERTS` from Claude's `settings.json` `env` block to the observer process when not already exported in the environment.
+
+- Preserve trailing comments, spacing, and CRLF line endings when rewriting boolean flags in Codex `config.toml`.
+
+- Refuse duplicate corpus creation with HTTP 409 (`CORPUS_ALREADY_EXISTS`) instead of overwriting an already saved corpus and its filter.
+
+- Preserve DSH tool failure status when a retained transcript schema predates the `isError` field mapping, so failed writes do not record modified-file evidence after tool-name canonicalization.
+
+- Validate structured export responses for full-history exports as well as keyword exports so an older worker's text fallback cannot overwrite an existing archive.
+
+- Drop stale `session_end` hook-spool entries for sessions that never started quietly instead of moving them to `expired/` with an error log.
+
+- Instruct agents to run `npx memindex restart` and `npx memindex status` when a MemIndex outage notice asks for a restart, while guarding against repeated restarts within the same outage streak.
+
+- Keep expanded file contents out of saved OpenCode v1 prompts and per-prompt semantic recall while preserving user-authored line comments.
+
+- Release a Pi tool-call deduplication claim when posting an observation to the worker fails, allowing a subsequent matching callback to retry.
+
+- Preserve captured Pi tool arguments when retrying a failed tool-result send from `message_end`.
+
+- Order shallow progressive-search timelines across mixed legacy epoch-second and current epoch-millisecond rows without full-table scans.
+
+- Preserve the exact anchor timestamp in its own epoch-unit partition during progressive timeline queries so fractional legacy-second anchors do not match themselves.
+
+- Use the current rate-limit event's extra-usage activity flag when evaluating the paid-usage reserve threshold, so a stale inactive cached flag does not bypass the reserve once paid usage becomes active.
+
+- Skip synchronous full-table `LIKE` substring fallback scans on the FTS5 keyword leg during hybrid relevance fusion so zero-match natural-language queries do not stall the worker event loop.
+
+- Use a page-independent candidate floor for relevance fusion in Chroma search so paginating filtered relevance results no longer repeats or skips promoted matches across page boundaries.
+
+- Bound the merged-index pagination window (`offset + limit <= 1000`) in `SearchManager` before loading full category rows.
+
+- Delegate hybrid relevance fusion and empty-category keyword reads in `SQLiteSearchStrategy` to the context read worker so `/health` stays responsive during SQLite scans.
+
+- Page filter-only and Chroma-off mixed-kind text search results as a single merged list when `offset > 0`, using the displayed slice for counts and telemetry.
+
+- Pass validated `limit` and `offset` search pagination parameters as numbers so prompt relevance pagination returns one page instead of concatenating string offsets.
+
+- Keep relevance search pages stable across candidate windows by voting over a fixed 100-rank semantic prefix and appending deeper semantic continuation candidates after keyword matches.
+
+- Keep hybrid relevance pagination stable beyond 100 rows by voting RRF over a fixed 100-row prefix and appending deeper candidates without re-ranking earlier pages.
+
+- Migrate saved retired shipped Sonnet pins (`claude-sonnet-4-5` and `claude-sonnet-4-6`) to the `sonnet` alias on non-gateway installs.
+
+- Preserve declaration-order precedence for bare symbol lookups in `smart_unfold` so qualified aliases are checked before unqualified fallback and earlier overloaded or property aliases are not shadowed by later nested symbols.
+
+- Allow MemIndex hosting sync to upload observations with legacy non-array `facts` and `concepts` values using the same fallback decoding as local indexing.
+
+- Rename the internal protocol payload cap constant to `MAX_PROTOCOL_PAYLOAD_CODE_UNITS` to match its UTF-16 code-unit check and add regression coverage for large CJK frames.
+
+- Include prompts from merged projects in the viewer prompt feed by resolving project read keys in `PaginationHelper.getPrompts` and keeping scoped prompt pages in the viewer.
+
 ## [1.8.7] — Upstream fixes and improvements
 
 ### Added

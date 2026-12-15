@@ -1,1 +1,0 @@
-Keep a running ChromaSync writer on its resolved default fact mode until a rebuild transition commits, and drain in-flight live observation writes before deleting the collection during a fact-mode transition.

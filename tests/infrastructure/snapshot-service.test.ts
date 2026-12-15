@@ -46,9 +46,37 @@ function snapshotCount(service: SnapshotService): number {
   return new Set(service.list().map(snapshot => snapshot.timestamp)).size;
 }
 
+// A scheduled snapshot that fails only logs a warning to a log file, and the service then waits a
+// whole interval. When a wait runs long, print why: the snapshot child's state and the log lines.
+function printWhySnapshotsAreMissing(service: SnapshotService): void {
+  const internals = service as unknown as { dataDir: string; snapshotChild: { pid?: number; exitCode: number | null; signalCode: string | null } | null };
+  const child = internals.snapshotChild;
+  console.error(child
+    ? `[snapshot wait] child ${child.pid} exitCode=${child.exitCode} signal=${child.signalCode}`
+    : '[snapshot wait] no snapshot child is running');
+  // Only a report: a log that cannot be read is named and skipped, never a failure of the wait.
+  for (const dir of [join(internals.dataDir, 'logs'), join(process.env.MEMINDEX_DATA_DIR ?? '', 'logs')]) {
+    let files: string[] = [];
+    try { files = existsSync(dir) ? readdirSync(dir) : []; } catch (error) { console.error(`[snapshot wait] cannot list ${dir}: ${String(error)}`); }
+    for (const file of files) {
+      try {
+        const lines = readFileSync(join(dir, file), 'utf8').split('\n').filter(line => /snapshot/i.test(line)).slice(-20);
+        console.error(`[snapshot wait] ${join(dir, file)}:\n${lines.join('\n')}`);
+      } catch (error) {
+        console.error(`[snapshot wait] cannot read ${join(dir, file)}: ${String(error)}`);
+      }
+    }
+  }
+}
+
 async function waitForSnapshots(service: SnapshotService, count = 1): Promise<void> {
   const deadline = Date.now() + 10000;
-  while (snapshotCount(service) < count && Date.now() < deadline) await Bun.sleep(10);
+  // Report at the halfway mark: several tests' own limit is 10 s, which ends them before this wait.
+  let reported = false;
+  while (snapshotCount(service) < count && Date.now() < deadline) {
+    if (!reported && deadline - Date.now() < 5000) { printWhySnapshotsAreMissing(service); reported = true; }
+    await Bun.sleep(10);
+  }
   expect(service.list().length).toBeGreaterThanOrEqual(count);
 }
 

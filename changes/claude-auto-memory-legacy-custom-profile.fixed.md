@@ -1,1 +1,0 @@
-Recognize legacy `MEMINDEX_CLAUDE_AUTO_MEMORY_DISABLED` ownership records for non-default `CLAUDE_CONFIG_DIR` profiles when the default Claude profile does not hold the override, so uninstall cleanly restores auto-memory on custom profiles.
