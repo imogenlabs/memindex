@@ -300,6 +300,7 @@ const SECRET_SENDERS: Record<string, string> = {
   'src/services/worker/http/routes/ViewerRoutes.ts': 'a page the worker serves, posting back to its own origin',
   'src/ui/tv.html': 'a page the worker serves, reading from its own origin',
   'src/ui/viewer/utils/worker-auth.ts': 'the viewer the worker serves, writing to its own origin',
+  'src/utils/redaction-core.ts': 'a prefilter for the pattern that removes the secret from logs',
   'src/utils/redaction.ts': 'a pattern that removes the secret from logs',
 };
 
