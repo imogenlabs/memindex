@@ -799,12 +799,14 @@ export class SessionRoutes extends BaseRouteHandler {
       contextInjected
     });
 
-    if (platformSource !== 'cursor') {
-      const session = this.sessionManager.initializeSession(sessionDbId, sdkPrompt, promptNumber, project);
+    const observerSession = platformSource === 'cursor'
+      ? undefined
+      : this.sessionManager.initializeSession(sessionDbId, sdkPrompt, promptNumber, project);
 
-      const savedUserPrompt = store.getUserPromptById(savedUserPromptId);
+    const savedUserPrompt = store.getUserPromptById(savedUserPromptId);
 
-      if (savedUserPrompt) {
+    if (savedUserPrompt) {
+      if (observerSession) {
         this.eventBroadcaster.broadcastNewPrompt({
           id: savedUserPrompt.id,
           content_session_id: savedUserPrompt.content_session_id,
@@ -814,38 +816,41 @@ export class SessionRoutes extends BaseRouteHandler {
           prompt_text: savedUserPrompt.prompt_text,
           created_at_epoch: savedUserPrompt.created_at_epoch
         });
-
-        const chromaStart = Date.now();
-        const promptText = savedUserPrompt.prompt_text;
-        this.dbManager.getChromaSync()?.syncUserPrompt(
-          savedUserPrompt.id,
-          savedUserPrompt.memory_session_id,
-          savedUserPrompt.project,
-          promptText,
-          savedUserPrompt.prompt_number,
-          savedUserPrompt.created_at_epoch,
-          savedUserPrompt.platform_source
-        ).then(() => {
-          const chromaDuration = Date.now() - chromaStart;
-          const truncatedPrompt = promptText.length > 60
-            ? promptText.substring(0, 60) + '...'
-            : promptText;
-          logger.debug('CHROMA', 'User prompt synced', {
-            promptId: savedUserPrompt.id,
-            duration: `${chromaDuration}ms`,
-            prompt: truncatedPrompt
-          });
-        }).catch((error) => {
-          logChromaWriteFailure('CHROMA', 'User prompt sync failed, continuing without vector search', {
-            promptId: savedUserPrompt.id,
-            prompt: promptText.length > 60 ? promptText.substring(0, 60) + '...' : promptText
-          }, error);
-        });
       }
 
+      // Index the saved row even when Cursor defers observer startup.
+      const chromaStart = Date.now();
+      const promptText = savedUserPrompt.prompt_text;
+      this.dbManager.getChromaSync()?.syncUserPrompt(
+        savedUserPrompt.id,
+        savedUserPrompt.memory_session_id,
+        savedUserPrompt.project,
+        promptText,
+        savedUserPrompt.prompt_number,
+        savedUserPrompt.created_at_epoch,
+        savedUserPrompt.platform_source
+      ).then(() => {
+        const chromaDuration = Date.now() - chromaStart;
+        const truncatedPrompt = promptText.length > 60
+          ? promptText.substring(0, 60) + '...'
+          : promptText;
+        logger.debug('CHROMA', 'User prompt synced', {
+          promptId: savedUserPrompt.id,
+          duration: `${chromaDuration}ms`,
+          prompt: truncatedPrompt
+        });
+      }).catch((error) => {
+        logChromaWriteFailure('CHROMA', 'User prompt sync failed, continuing without vector search', {
+          promptId: savedUserPrompt.id,
+          prompt: promptText.length > 60 ? promptText.substring(0, 60) + '...' : promptText
+        }, error);
+      });
+    }
+
+    if (observerSession) {
       await this.ensureGeneratorRunning(sessionDbId, 'init');
 
-      this.eventBroadcaster.broadcastSessionStarted(sessionDbId, session.project);
+      this.eventBroadcaster.broadcastSessionStarted(sessionDbId, observerSession.project);
     } else {
       if (this.sessionManager.getSession(sessionDbId)) {
         this.sessionManager.initializeSession(sessionDbId, sdkPrompt, promptNumber, project);

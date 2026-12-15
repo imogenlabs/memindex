@@ -14,7 +14,7 @@ import { scopedProjects } from '../../../sqlite/project-read-keys.js';
 import { validateBody } from '../middleware/validateBody.js';
 import { logger } from '../../../../utils/logger.js';
 import { groupByDate } from '../../../../shared/timeline-formatting.js';
-import { countObservationsByProjects } from '../../../context/ObservationCompiler.js';
+import { hasContextMemory } from '../../../context/ObservationCompiler.js';
 import { observerHealthWarning, withObserverHealthWarning } from '../../../context/ContextBuilder.js';
 import type { ContextInjectStats } from '../../../context/ContextBuilder.js';
 import {
@@ -89,7 +89,7 @@ Memory injection starts on your second session in a project.
 Live activity: {viewer_url}
 How it works: \`/how-it-works\`
 
-This message disappears once the first observation lands.
+This message disappears once the first observation or session summary lands.
 `;
 
 // Keep time for keyword lookup, formatting and delivery before the hook stops waiting.
@@ -158,8 +158,8 @@ export class SearchRoutes extends BaseRouteHandler {
     }
     const hasObservations = this.contextReader
       ? await this.contextReader.hasObservations(projects, platformSource)
-      : countObservationsByProjects(sessionStore, sessionStore.getProjectReadKeys(projects), platformSource) > 0
-        || countObservationsByProjects(sessionStore, [GLOBAL_PROJECT]) > 0;
+      : hasContextMemory(sessionStore, projects, platformSource)
+        || hasContextMemory(sessionStore, [GLOBAL_PROJECT]);
     if (hasObservations && removalGeneration !== undefined && removalGeneration === this.contextCache?.removalGenerationNow()) {
       this.projectsKnownNonEmpty.add(cacheKey);
     }

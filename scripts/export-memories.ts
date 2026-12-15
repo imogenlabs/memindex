@@ -4,6 +4,7 @@ import { statSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
 import { SettingsDefaultsManager } from '../src/shared/SettingsDefaultsManager.js';
+import { WORKER_JSON_BODY_LIMIT_BYTES } from '../src/shared/worker-http-limits.js';
 import { resolveDataDir } from '../src/shared/paths.js';
 import { writeJsonFileAtomic } from '../src/shared/atomic-json.js';
 import { formatHostForUrl } from '../src/shared/worker-url.js';
@@ -50,6 +51,52 @@ async function fetchWithTimeout(url: string, init?: RequestInit): Promise<Respon
   }
 }
 
+async function fetchSdkSessions(baseUrl: string, memorySessionIds: string[], promptIds: number[]): Promise<SdkSessionRecord[]> {
+  const post = async (body: string): Promise<SdkSessionRecord[]> => {
+    const response = await fetchWithTimeout(`${baseUrl}/api/sdk-sessions/batch`, withWorkerAuth({
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body,
+    }));
+    if (response.ok) return response.json();
+    const message = await response.text();
+    throw new Error(`Failed to fetch SDK sessions: ${response.status} ${response.statusText} ${message}`.trim());
+  };
+
+  const body = JSON.stringify({ memorySessionIds, ...(promptIds.length ? { promptIds } : {}) });
+  if (Buffer.byteLength(body) <= WORKER_JSON_BODY_LIMIT_BYTES) return post(body);
+
+  // The worker chunks SQLite bindings only after parsing the HTTP body. Split
+  // larger lookups here, then restore its unique, newest-first session list.
+  const sessions = new Map<number, SdkSessionRecord>();
+  for (const [prefix, ids] of [
+    ['{"memorySessionIds":[', memorySessionIds],
+    ['{"memorySessionIds":[],"promptIds":[', promptIds],
+  ] as const) {
+    const emptySize = Buffer.byteLength(prefix + ']}');
+    let bytes = emptySize;
+    const rows: string[] = [];
+    const flush = async () => {
+      const batch = await post(prefix + rows.join(',') + ']}');
+      for (const session of batch) sessions.set(session.id, session);
+      rows.length = 0;
+      bytes = emptySize;
+    };
+    for (const id of ids) {
+      const encoded = JSON.stringify(id);
+      const size = Buffer.byteLength(encoded);
+      if (emptySize + size > WORKER_JSON_BODY_LIMIT_BYTES) {
+        throw new Error('A session reference exceeds the worker request limit.');
+      }
+      if (bytes + size + (rows.length ? 1 : 0) > WORKER_JSON_BODY_LIMIT_BYTES) await flush();
+      bytes += size + (rows.length ? 1 : 0);
+      rows.push(encoded);
+    }
+    if (rows.length) await flush();
+  }
+  return [...sessions.values()].sort((a, b) => b.started_at_epoch - a.started_at_epoch);
+}
+
 export async function exportMemories(query: string, outputFile: string, project?: string) {
   const settings = SettingsDefaultsManager.loadFromFile(join(resolveDataDir(), 'settings.json'));
   const port = parseWorkerPort(settings.MEMINDEX_WORKER_PORT);
@@ -57,8 +104,9 @@ export async function exportMemories(query: string, outputFile: string, project?
 
   console.log(`🔍 Searching for: "${query}"${project ? ` (project: ${project})` : ' (all projects)'}`);
 
+  const observationType = /^type:([a-z0-9]+(?:[-_][a-z0-9]+)*)$/.exec(query)?.[1];
   const params = new URLSearchParams({
-    query,
+    query: observationType ? '' : query,
     // Full-history and keyword exports both use the worker's strict export format.
     format: 'export',
     limit: '999999',
@@ -66,6 +114,10 @@ export async function exportMemories(query: string, outputFile: string, project?
     // The explicit range also permits the documented empty-query full export.
     dateStart: '1970-01-01T00:00:00.000Z',
   });
+  if (observationType) {
+    params.set('type', 'observations');
+    params.set('obs_type', observationType);
+  }
   if (project) params.set('project', project);
 
   console.log('📡 Fetching all memories via hybrid search...');
@@ -105,17 +157,7 @@ export async function exportMemories(query: string, outputFile: string, project?
   console.log('📡 Fetching SDK sessions metadata...');
   let sessions: SdkSessionRecord[] = [];
   if (memorySessionIds.size > 0 || promptIds.length > 0) {
-    const sessionsResponse = await fetchWithTimeout(`${baseUrl}/api/sdk-sessions/batch`, withWorkerAuth({
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ memorySessionIds: Array.from(memorySessionIds), ...(promptIds.length > 0 ? { promptIds } : {}) })
-    }));
-    if (sessionsResponse.ok) {
-      sessions = await sessionsResponse.json();
-    } else {
-      const body = await sessionsResponse.text();
-      throw new Error(`Failed to fetch SDK sessions: ${sessionsResponse.status} ${sessionsResponse.statusText} ${body}`.trim());
-    }
+    sessions = await fetchSdkSessions(baseUrl, [...memorySessionIds], promptIds);
   }
   console.log(`✅ Found ${sessions.length} SDK sessions`);
 

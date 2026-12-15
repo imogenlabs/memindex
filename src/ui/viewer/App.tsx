@@ -259,7 +259,7 @@ export function App() {
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const next = scopeForRoute(route, currentFilter);
     if (next) setFeedScope(prev => (feedScopeKey(prev) === feedScopeKey(next) ? prev : next));
   }, [route, currentFilter]);
@@ -306,7 +306,7 @@ export function App() {
 
   const visibleSessions = useMemo(() => {
     return catalog.sessions
-      .filter(session => !currentFilter || session.project === currentFilter)
+      .filter(session => !currentFilter || rowInProject(session, currentFilter))
       .sort((a, b) => b.started_at_epoch - a.started_at_epoch);
   }, [catalog.sessions, currentFilter]);
 
@@ -434,7 +434,7 @@ export function App() {
     }
   }
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!isConnected && !connectionWaitExpired) return;
     if (initialReadStartedRef.current && loadedVisitRef.current === feedVersion) return;
     loadedVisitRef.current = feedVersion;

@@ -12,6 +12,7 @@ const LOGGER_IMPORT_EXEMPT = [
   /sync\/(SyncScheduling|SyncQueueEvidence)\.ts$/,
   /worker\/reasoning-budget\.ts$/,
   /worker\/agents\/summary-content\.ts$/,
+  /sqlite\/user-prompt-visibility\.ts$/,
 ];
 
 const EXCLUDED_PATTERNS = [
