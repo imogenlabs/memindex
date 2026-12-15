@@ -13,3 +13,7 @@ export function loadFromFileOnce(): SettingsDefaults {
   cachedSettings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
   return cachedSettings;
 }
+
+export function resetHookSettingsCacheForTesting(): void {
+  cachedSettings = null;
+}
