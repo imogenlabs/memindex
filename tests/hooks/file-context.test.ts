@@ -1137,5 +1137,44 @@ describe('fileContextHandler — additive file history', () => {
     }
   });
 
+  it('skips file context lookup for Code Mode REPL inner tool calls (repl_ tool_use_id)', async () => {
+    const result = await fileContextHandler.execute({
+      sessionId: 'repl-inner-session',
+      platform: 'claude-code',
+      cwd: tmpDir,
+      toolName: 'Read',
+      toolUseId: 'repl_1f0c0a11-7045-4e26-9d4b-2b9f4e4b8d0f',
+      toolInput: { file_path: testFile },
+    });
+
+    expect(result).toEqual({ continue: true, suppressOutput: true });
+    expect(workerFallbackCalls).toHaveLength(0);
+  });
+
+  it('still queries file context for a normal Claude Code Read whose tool_use_id is not a REPL inner call', async () => {
+    fetchSpy = spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
+      observations: [{
+        id: 101,
+        type: 'discovery',
+        title: 'Normal model read context',
+        created_at_epoch: Date.now() + 60_000,
+        memory_session_id: 'sess-normal',
+        files_read: JSON.stringify([testFile]),
+        files_modified: '[]',
+      }],
+      count: 1,
+    }));
+
+    const result = await fileContextHandler.execute({
+      sessionId: 'normal-read-session',
+      platform: 'claude-code',
+      cwd: tmpDir,
+      toolName: 'Read',
+      toolUseId: 'toolu_01ABC123',
+      toolInput: { file_path: testFile },
+    });
+
+    expect(result.hookSpecificOutput?.additionalContext).toContain('Normal model read context');
+  });
 
 });
