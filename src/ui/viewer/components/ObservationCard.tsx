@@ -5,7 +5,7 @@ import { DeleteButton } from './DeleteButton';
 import type { DeletableItemType } from '../utils/feed-deletion';
 import { parseStoredStringList } from '../utils/stored-string-list';
 import { platformSourceLabel } from '../utils/platform-source-label';
-import { unwrapLeadingFieldLabel } from '../../../shared/semantic-context';
+import { unwrapLeadingFieldLabel } from '../utils/field-label';
 
 export type ObservationViewMode = 'summary' | 'facts' | 'narrative';
 interface ObservationCardProps {
