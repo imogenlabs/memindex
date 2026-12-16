@@ -556,7 +556,8 @@ export class SettingsDefaultsManager {
     try {
       if (!existsSync(settingsPath)) {
         const defaults = this.getAllDefaults();
-        const rawWorkerPort = process.env.MEMINDEX_WORKER_PORT?.trim();
+        const isLauncherInjectedPort = process.env.MEMINDEX_WORKER_PORT_FROM_LAUNCHER === '1';
+        const rawWorkerPort = isLauncherInjectedPort ? undefined : process.env.MEMINDEX_WORKER_PORT?.trim();
         const parsedWorkerPort = rawWorkerPort && /^\d+$/.test(rawWorkerPort) ? Number(rawWorkerPort) : NaN;
         const explicitWorkerPort = parsedWorkerPort >= 1 && parsedWorkerPort <= 65535 ? String(parsedWorkerPort) : null;
         if (explicitWorkerPort) {
