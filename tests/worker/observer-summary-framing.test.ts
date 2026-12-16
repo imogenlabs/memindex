@@ -60,6 +60,16 @@ describe('summary prompts frame observed-session text as data (#7041)', () => {
     expect(summaryProtocol).toContain('<summary>...</summary>');
     expect(summaryProtocol).toContain('<skip_summary');
   });
+
+  it('scopes the observation-only footer to observation turns so it does not contradict summary turns', () => {
+    const systemPrompt = buildObserverSystemPrompt(CODE_MODE);
+    const footerIndex = systemPrompt.indexOf(CODE_MODE.prompts.footer);
+    const summaryIndex = systemPrompt.indexOf('PROGRESS SUMMARY TASK');
+
+    expect(footerIndex).toBeGreaterThanOrEqual(0);
+    expect(systemPrompt).toContain('apply to observation turns');
+    expect(summaryIndex).toBeGreaterThan(footerIndex);
+  });
 });
 
 const actualAgentSdk = { ...(await import('@anthropic-ai/claude-agent-sdk')) };

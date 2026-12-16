@@ -104,9 +104,11 @@ ${getPrompt(mode, 'recording_focus')}
 
 ${getPrompt(mode, 'skip_guidance')}
 
-${SUMMARY_TASK_PROTOCOL}
+OBSERVATION TURNS
+The observation XML structure and reminder below apply to observation turns (not progress summary checkpoints):
+${observationSkeleton(mode)}
 
-${observationSkeleton(mode)}`;
+${SUMMARY_TASK_PROTOCOL}`;
 }
 
 /**
