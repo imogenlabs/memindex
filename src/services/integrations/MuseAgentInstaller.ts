@@ -146,6 +146,7 @@ export function buildMemindexWorkerSystemdUnit(options: {
   runtimePath: string;
   scriptPath: string;
   workingDirectory: string;
+  pathEnv?: string;
 }): string {
   const execStart = [
     escapeSystemdExecArg(options.runtimePath),
@@ -162,6 +163,10 @@ export function buildMemindexWorkerSystemdUnit(options: {
     '[Service]',
     'Type=simple',
     `WorkingDirectory=${options.workingDirectory.replace(/%/g, '%%')}`,
+    // A user service starts with a bare PATH; keep the installer's so the worker finds claude, bun and uv.
+    ...(options.pathEnv ? [`Environment=${escapeSystemdExecArg(`PATH=${options.pathEnv}`)}`] : []),
+    // Optional secrets the worker needs (for example CLAUDE_CODE_OAUTH_TOKEN), kept out of the unit file.
+    'EnvironmentFile=-%h/.memindex/worker.env',
     `ExecStart=${execStart}`,
     'Restart=always',
     'RestartSec=5',
@@ -228,6 +233,7 @@ export function installMemindexWorkerSystemdUnit(
     runtimePath: effectiveRuntimePath,
     scriptPath,
     workingDirectory,
+    pathEnv: env.PATH?.trim() || undefined,
   });
   writeFileAtomic(unitPath, unitContent);
   console.log(`  Wrote systemd user unit: ${unitPath}`);

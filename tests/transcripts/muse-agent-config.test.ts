@@ -162,6 +162,7 @@ describe('Muse agent transcript integration', () => {
     const env: NodeJS.ProcessEnv = {
       HOME: fakeHome,
       XDG_RUNTIME_DIR: runtimeDir,
+      PATH: '/home/box/.local/bin:/usr/local/bin:/usr/bin',
     };
     const calls: string[][] = [];
     const logs: string[] = [];
@@ -194,6 +195,8 @@ describe('Muse agent transcript integration', () => {
       expect(unitText).toContain('Type=simple');
       expect(unitText).toContain('ExecStart=/usr/local/bin/bun --no-install /opt/memindex/plugin/scripts/worker-service.cjs --daemon');
       expect(unitText).toContain('WantedBy=default.target');
+      expect(unitText).toContain('Environment=PATH=/home/box/.local/bin:/usr/local/bin:/usr/bin');
+      expect(unitText).toContain('EnvironmentFile=-%h/.memindex/worker.env');
 
       expect(calls).toEqual([
         ['--user', 'daemon-reload'],
