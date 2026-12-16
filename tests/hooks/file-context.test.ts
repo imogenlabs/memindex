@@ -1166,7 +1166,7 @@ describe('fileContextHandler — additive file history', () => {
   });
 
   it('still queries file context for a normal Claude Code Read whose tool_use_id is not a REPL inner call', async () => {
-    fetchSpy = spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
+    fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({
       observations: [{
         id: 101,
         type: 'discovery',
