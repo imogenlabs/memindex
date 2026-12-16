@@ -220,7 +220,7 @@ describe('ensureWorkerRunning — occupied port with no owned PID file', () => {
     await firstHook.recordWorkerUnreachable();
     await firstHook.recordWorkerUnreachable();
 
-    process.env.MEMINDEX_WORKER_PORT = String(oldPort + 1);
+    process.env.MEMINDEX_WORKER_PORT = String(oldPort === 65535 ? 1 : oldPort + 1);
     const laterHook = await importWorkerUtilsFresh();
     await laterHook.recordWorkerUnreachable();
 
