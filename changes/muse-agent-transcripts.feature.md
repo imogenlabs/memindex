@@ -1,1 +1,0 @@
-Record Muse agent sessions automatically from its session log (`~/agents/agent-*/sessions/*.jsonl`) via `npx memindex install --ide muse-agent`, with automatic idle-gap session splitting and a Linux `systemd --user` worker service (`memindex-worker.service`).
