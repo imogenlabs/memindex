@@ -791,7 +791,7 @@ export class WorkerService implements WorkerRef {
     this.stopInitWatchdog();
     this.initWatchdogStartedAt = Date.now();
     const timer = setInterval(() => {
-      if (this.initializationCompleteFlag || this.isShuttingDown) {
+      if (this.isShuttingDown) {
         this.stopInitWatchdog();
         return;
       }

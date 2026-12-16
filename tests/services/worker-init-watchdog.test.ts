@@ -29,13 +29,23 @@ describe('Background init watchdog', () => {
     expect(warns.mock.calls[0][2]).toMatchObject({ phase: 'starting' });
     expect(warns.mock.calls.at(-1)[2].elapsedMs).toBeGreaterThan(0);
 
-    // Settled init (here: the flag directly; initializeBackground's finally
-    // calls the same stop) ends the warnings and clears the timer without
-    // waiting for another tick.
-    worker.initializationCompleteFlag = true;
-    const warnsAtSettle = warns.mock.calls.length;
+    // Shutdown (and initializeBackground's finally via stopInitWatchdog) ends
+    // the warnings and clears the timer.
+    worker.isShuttingDown = true;
+    const warnsAtShutdown = warns.mock.calls.length;
     await new Promise(resolve => setTimeout(resolve, 40));
-    expect(warns.mock.calls.length).toBe(warnsAtSettle);
+    expect(warns.mock.calls.length).toBe(warnsAtShutdown);
+    expect(worker.initWatchdogTimer).toBeNull();
+  });
+
+  it('keeps warning after initializationCompleteFlag flips until stopInitWatchdog settles it', async () => {
+    const worker: any = new WorkerService();
+    worker.initializationCompleteFlag = true;
+    worker.startInitWatchdog(10);
+    await new Promise(resolve => setTimeout(resolve, 40));
+    expect(warns).toHaveBeenCalled();
+    expect(worker.initWatchdogTimer).not.toBeNull();
+    worker.stopInitWatchdog();
     expect(worker.initWatchdogTimer).toBeNull();
   });
 
