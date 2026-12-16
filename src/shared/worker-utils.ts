@@ -1852,7 +1852,12 @@ export function getActiveHookType(): TelemetryHookType | null {
 }
 
 function matchingPortDiagnosis(diagnosis?: PortDiagnosis): PortDiagnosis | undefined {
-  return diagnosis && diagnosis.port === getWorkerPort() ? diagnosis : undefined;
+  if (!diagnosis) return undefined;
+  try {
+    return diagnosis.port === getWorkerPort() ? diagnosis : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function buildWorkerOutageNotice(consecutiveFailures: number, persistedDiagnosis?: PortDiagnosis): string {
