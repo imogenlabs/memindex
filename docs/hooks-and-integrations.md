@@ -1283,6 +1283,16 @@ Each entry describes one agent. Section 8 gives the install steps. Entry 7.1 des
 - **Verification:** Native configuration and hook output contracts were checked without authentication or a model call. The common session payload fields remain partly inferred; an authenticated capture, context and MCP session is still unverified.
 - **Related:** [Setup guide](public/muse-code/setup.mdx), [contract evidence](muse-code-contract.md), 8.23.
 
+### 7.24 Muse agent
+
+- **Name:** `muse-agent`
+- **Synopsis:** Watches Muse agent session logs (`~/agents/agent-*/sessions/*.jsonl`) and records prompts, assistant replies, and tool calls automatically with no action from Muse.
+- **Syntax:** `npx memindex install --ide muse-agent`.
+- **Parameters:** `MUSE_AGENT_HOME` overrides `~` as the root containing `agents/agent-*/sessions/*.jsonl`. `idleSplitMinutes` on the watch sets the idle gap in minutes (default `30`).
+- **Behavior:** The installer writes the `muse-agent` schema and transcript watch with `startAtEnd: true` (so existing history is not replayed) and `idleSplitMinutes: 30`. Because Muse agent appends to one long-running file, MemIndex splits it into separate sessions when 30 minutes pass between lines or with no new line, deriving each session ID from the header's `session_id` (or agent ID) plus the segment's first timestamp. `session_header` lines and `developer` role messages are skipped. On Linux, the installer also writes and enables `~/.config/systemd/user/memindex-worker.service` (`Restart=always`) so the worker survives VM restarts.
+- **Detection:** At least one file matching `~/agents/agent-*/sessions/*.jsonl` exists (honoring `MUSE_AGENT_HOME`).
+- **Related:** 8.24.
+
 ## 8. Install procedures
 
 Each procedure is a Procedure section. All procedures need Node.js and a MemIndex release. The detection hint in each Preconditions list is the test that `npx memindex install` uses when you give no `--ide`.
@@ -1509,6 +1519,16 @@ Preconditions: `muse` is on `PATH`, or its settings file exists (detection hint)
 3. Restart Muse and follow the [session verification steps](public/muse-code/setup.mdx#verify-a-muse-session).
 
 Postconditions: Muse's user settings hold the five managed hooks and the `mcp-search` server. Live capture and recall need the authenticated session check.
+
+### 8.24 Install for Muse agent
+
+Preconditions: Muse agent writes its session log under `~/agents/agent-*/sessions/*.jsonl` (detection hint; set `MUSE_AGENT_HOME` if the root is elsewhere).
+
+1. Run `npx memindex install --ide muse-agent`.
+2. Read the "Watching:" line to confirm the log path. On Linux, check the printed `memindex-worker.service` path and `systemctl --user` commands (or the note if `systemctl --user` is unavailable).
+3. Send a new message to Muse agent; MemIndex captures new turns from the end of the file without replaying older history.
+
+Postconditions: the transcript watch config holds the `muse-agent` schema and watch (`startAtEnd: true`, `idleSplitMinutes: 30`), and on Linux `memindex-worker.service` is written and enabled when `systemctl --user` is available.
 
 ## 9. Plugin skills reference
 
