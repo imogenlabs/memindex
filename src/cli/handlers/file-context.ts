@@ -88,13 +88,14 @@ function deduplicateObservations(
   return scored.slice(0, displayLimit).map(s => s.obs);
 }
 
-const REPL_INNER_TOOL_USE_ID_PREFIX = 'repl_';
+const REPL_INNER_TOOL_USE_ID_PREFIXES = ['repl_', 'toolu_cc_'];
 
 /** Whether this event is a tool call a Code Mode REPL script made. */
 export function isReplInnerToolCall(input: Pick<NormalizedHookInput, 'platform' | 'toolUseId'>): boolean {
+  const { toolUseId } = input;
   return input.platform === 'claude-code'
-    && typeof input.toolUseId === 'string'
-    && input.toolUseId.startsWith(REPL_INNER_TOOL_USE_ID_PREFIX);
+    && typeof toolUseId === 'string'
+    && REPL_INNER_TOOL_USE_ID_PREFIXES.some(prefix => toolUseId.startsWith(prefix));
 }
 
 interface FileObservationHistory {
