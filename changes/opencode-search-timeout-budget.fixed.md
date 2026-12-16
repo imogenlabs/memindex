@@ -1,0 +1,1 @@
+Give OpenCode native memory search enough timeout budget to wait for the worker's Chroma search budget plus keyword fallback, and report incomplete searches accurately instead of claiming the worker is not running.
