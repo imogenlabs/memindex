@@ -1,6 +1,6 @@
 {
   "name": "memindex-plugin",
-  "version": "1.8.8",
+  "version": "1.8.9",
   "private": true,
   "description": "Runtime dependencies for memindex bundled hooks",
   "type": "module",
