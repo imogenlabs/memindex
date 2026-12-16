@@ -5,6 +5,7 @@ import { basename, join, resolve as resolvePath, sep as pathSep } from 'path';
 import { logger } from '../../utils/logger.js';
 import { stripUtf8Bom } from '../../shared/atomic-json.js';
 import { expandHomePath } from './config.js';
+import { matchesRule } from './field-utils.js';
 import { loadWatchState, saveWatchState, type TranscriptWatchState } from './state.js';
 import type { TranscriptCheckpointGate, TranscriptWatchConfig, TranscriptSchema, WatchTarget } from './types.js';
 import {
@@ -91,19 +92,54 @@ async function readFirstLine(filePath: string, isZstd: boolean, limit: number): 
   return newline < 0 ? null : stripUtf8Bom(text.slice(0, newline));
 }
 
+const IDLE_SPLIT_END_MAX_RETRIES = 6;
+const IDLE_SPLIT_END_RETRY_BASE_MS = 60_000;
+const IDLE_SPLIT_END_RETRY_MAX_MS = 30 * 60_000;
+
+function parseRecordTimestampMs(record: unknown): number | null {
+  if (!record || typeof record !== 'object' || Array.isArray(record)) return null;
+  const obj = record as Record<string, unknown>;
+  for (const key of ['created_at', 'timestamp', 'time', 'createdAt']) {
+    const value = obj[key];
+    const ms = typeof value === 'number' ? (value < 1e12 ? value * 1000 : value)
+      : typeof value === 'string' ? Date.parse(value)
+        : Number.NaN;
+    if (Number.isFinite(ms) && ms > 0) return ms;
+  }
+  return null;
+}
+
+export function formatIdleSegmentSessionId(baseSessionId: string, segmentStartMs: number): string {
+  const marker = new Date(segmentStartMs)
+    .toISOString()
+    .replace(/\.000Z$/, 'Z')
+    .replace(/[:.]/g, '-');
+  return `${baseSessionId}-${marker}`;
+}
+
+function extractHeaderBaseSessionId(record: unknown): string | null {
+  if (!record || typeof record !== 'object' || Array.isArray(record)) return null;
+  const obj = record as Record<string, unknown>;
+  if (obj.type !== 'session_header') return null;
+  for (const key of ['session_id', 'agent_id']) {
+    const val = obj[key];
+    if (typeof val === 'string' && val.trim()) return val.trim();
+  }
+  return null;
+}
+
+function fallbackBaseSessionIdFromPath(filePath: string, uuidFromPath: string | null): string {
+  if (uuidFromPath) return uuidFromPath;
+  const name = basename(filePath).replace(/\.jsonl(?:\.zstd)?$/i, '').trim();
+  return name || 'session';
+}
+
 async function firstRecordTimeMs(filePath: string, isZstd: boolean, size: number): Promise<number | null> {
   try {
     const line = await readFirstLine(filePath, isZstd, size);
     if (line === null) return null;
     const record = JSON.parse(line) as Record<string, unknown> | null;
-    for (const key of ['timestamp', 'time', 'createdAt']) {
-      const value = record?.[key];
-      const ms = typeof value === 'number' ? (value < 1e12 ? value * 1000 : value)
-        : typeof value === 'string' ? Date.parse(value)
-          : Number.NaN;
-      if (Number.isFinite(ms) && ms > 0) return ms;
-    }
-    return null;
+    return parseRecordTimestampMs(record);
   } catch {
     return null;
   }
@@ -480,6 +516,10 @@ export class TranscriptWatcher {
   private stopped = false;
   private appendPollTimer: ReturnType<typeof setInterval> | null = null;
   private appendPollInFlight = false;
+  private idleSplitBaseIds = new Map<string, string>();
+  private idleSplitTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private idleSplitEndChains = new Map<string, Promise<void>>();
+  private idleSplitEndAttempts = new Map<string, number>();
 
   constructor(
     private config: TranscriptWatchConfig,
@@ -525,6 +565,9 @@ export class TranscriptWatcher {
     this.heldCheckpoints.clear();
     if (this.appendPollTimer) clearInterval(this.appendPollTimer);
     this.appendPollTimer = null;
+    for (const timer of this.idleSplitTimers.values()) clearTimeout(timer);
+    this.idleSplitTimers.clear();
+    this.idleSplitBaseIds.clear();
   }
 
   private startAppendPoll(): void {
@@ -829,6 +872,11 @@ export class TranscriptWatcher {
         delete this.state.pendingTools[file];
         retired = true;
       }
+      this.clearIdleSplitState(file);
+      if (this.state.segments?.[file]) {
+        delete this.state.segments[file];
+        retired = true;
+      }
     }
     if (retired) saveWatchState(this.statePath, this.state);
   }
@@ -838,6 +886,75 @@ export class TranscriptWatcher {
     this.processor.resetFileContext(fileContext);
     delete this.state.pendingTools?.[filePath];
     delete this.state.cwds?.[filePath];
+    this.clearIdleSplitState(filePath);
+    delete this.state.segments?.[filePath];
+  }
+
+  private clearIdleSplitState(filePath: string): void {
+    const timer = this.idleSplitTimers.get(filePath);
+    if (timer) clearTimeout(timer);
+    this.idleSplitTimers.delete(filePath);
+    this.idleSplitBaseIds.delete(filePath);
+    this.idleSplitEndAttempts.delete(filePath);
+  }
+
+  private scheduleIdleSegmentEnd(
+    filePath: string,
+    watch: WatchTarget,
+    fileContext: TranscriptFileContext,
+    delayMs: number,
+  ): void {
+    const existing = this.idleSplitTimers.get(filePath);
+    if (existing) clearTimeout(existing);
+    if (this.stopped) return;
+    const timer = setTimeout(() => {
+      this.idleSplitTimers.delete(filePath);
+      void this.flushIdleSegmentEnd(filePath, watch, fileContext);
+    }, Math.max(0, delayMs));
+    timer.unref?.();
+    this.idleSplitTimers.set(filePath, timer);
+  }
+
+  private async flushIdleSegmentEnd(
+    filePath: string,
+    watch: WatchTarget,
+    fileContext: TranscriptFileContext,
+  ): Promise<void> {
+    if (this.stopped) return;
+    const segment = this.state.segments?.[filePath];
+    if (!segment || segment.ended) return;
+    const sessionId = formatIdleSegmentSessionId(segment.baseSessionId, segment.segmentStartMs);
+    const run = (this.idleSplitEndChains.get(filePath) ?? Promise.resolve()).then(async () => {
+      if (this.stopped) return;
+      const current = this.state.segments?.[filePath];
+      if (!current || current.ended) return;
+      if (formatIdleSegmentSessionId(current.baseSessionId, current.segmentStartMs) !== sessionId) return;
+      try {
+        await this.processor.endSession(watch, sessionId, fileContext);
+        current.ended = true;
+        this.idleSplitEndAttempts.delete(filePath);
+        saveWatchState(this.statePath, this.state);
+      } catch (error: unknown) {
+        // Retry the same segment with a bounded backoff; the identity check above stops a retry
+        // from ending a newer segment.
+        const attempt = (this.idleSplitEndAttempts.get(filePath) ?? 0) + 1;
+        this.idleSplitEndAttempts.set(filePath, attempt);
+        const retry = attempt <= IDLE_SPLIT_END_MAX_RETRIES;
+        logger.warn('TRANSCRIPT', 'Failed to end idle transcript session segment', {
+          watch: watch.name,
+          file: basename(filePath),
+          sessionId,
+          attempt,
+          retry,
+        }, error instanceof Error ? error : undefined);
+        if (retry && !this.stopped && !this.idleSplitTimers.has(filePath)) {
+          this.scheduleIdleSegmentEnd(filePath, watch, fileContext,
+            Math.min(IDLE_SPLIT_END_RETRY_BASE_MS * 2 ** (attempt - 1), IDLE_SPLIT_END_RETRY_MAX_MS));
+        }
+      }
+    });
+    this.idleSplitEndChains.set(filePath, run);
+    await run;
   }
 
   private addDiscoveredTailers(resolvedPath: string, watch: WatchTarget, schema: TranscriptSchema): void {
@@ -1023,7 +1140,23 @@ export class TranscriptWatcher {
       else if (initialScan) initialScan.stateChanged = true;
     }
 
-    let primeFirstLine = offset > 0 && (Boolean(schema.sessionIdPath) || Boolean(watch.subagentSource) || !fileContext.cwd);
+    let primeFirstLine = offset > 0 && (
+      Boolean(schema.sessionIdPath)
+      || Boolean(watch.subagentSource)
+      || Boolean(watch.idleSplitMinutes)
+      || !fileContext.cwd
+    );
+    if (watch.idleSplitMinutes) {
+      const savedSegment = this.state.segments?.[filePath];
+      if (savedSegment) {
+        this.idleSplitBaseIds.set(filePath, savedSegment.baseSessionId);
+        if (!savedSegment.ended) {
+          const gapMs = watch.idleSplitMinutes * 60 * 1000;
+          const elapsedMs = savedSegment.lastReceivedMs ? Math.max(0, Date.now() - savedSegment.lastReceivedMs) : 0;
+          this.scheduleIdleSegmentEnd(filePath, watch, fileContext, Math.max(0, gapMs - elapsedMs));
+        }
+      }
+    }
     const tailer = new FileTailer(
       filePath,
       offset,
@@ -1129,7 +1262,10 @@ export class TranscriptWatcher {
     try {
       const firstLine = await readFirstLine(filePath, filePath.endsWith(ZSTD_TRANSCRIPT_SUFFIX), resumedAt);
       if (firstLine === null) return;
-      await this.processor.primeSessionContext(JSON.parse(firstLine), watch, schema, sessionIdOverride, fileContext);
+      const parsed = JSON.parse(firstLine);
+      const headerId = extractHeaderBaseSessionId(parsed);
+      if (headerId) this.idleSplitBaseIds.set(filePath, headerId);
+      await this.processor.primeSessionContext(parsed, watch, schema, sessionIdOverride, fileContext);
     } catch (error: unknown) {
       logger.debug('TRANSCRIPT', 'Could not read the first line of a resumed transcript', {
         watch: watch.name,
@@ -1148,6 +1284,69 @@ export class TranscriptWatcher {
   ): Promise<void> {
     try {
       const entry = JSON.parse(line);
+      if (watch.idleSplitMinutes) {
+        const pendingEnd = this.idleSplitEndChains.get(filePath);
+        if (pendingEnd) await pendingEnd;
+
+        const headerId = extractHeaderBaseSessionId(entry);
+        if (headerId) this.idleSplitBaseIds.set(filePath, headerId);
+
+        const matchesAnyEvent = schema.events.some(event => matchesRule(entry, event.match, schema));
+        if (!matchesAnyEvent) return;
+
+        // A new turn: the old idle deadline must not end this segment while the line is processed.
+        const pendingTimer = this.idleSplitTimers.get(filePath);
+        if (pendingTimer) {
+          clearTimeout(pendingTimer);
+          this.idleSplitTimers.delete(filePath);
+        }
+        this.idleSplitEndAttempts.delete(filePath);
+
+        const gapMs = watch.idleSplitMinutes * 60 * 1000;
+        const lineMs = parseRecordTimestampMs(entry);
+        const nowMs = Date.now();
+        let segment = this.state.segments?.[filePath];
+        const baseSessionId = this.idleSplitBaseIds.get(filePath)
+          ?? segment?.baseSessionId
+          ?? fallbackBaseSessionIdFromPath(filePath, sessionIdOverride);
+
+        if (!segment || segment.ended) {
+          const segmentStartMs = lineMs ?? nowMs;
+          segment = {
+            baseSessionId,
+            segmentStartMs,
+            lastEventMs: segmentStartMs,
+            lastReceivedMs: nowMs,
+            ended: false,
+          };
+          (this.state.segments ??= {})[filePath] = segment;
+        } else if (lineMs !== null && lineMs - segment.lastEventMs >= gapMs) {
+          const existingTimer = this.idleSplitTimers.get(filePath);
+          if (existingTimer) {
+            clearTimeout(existingTimer);
+            this.idleSplitTimers.delete(filePath);
+          }
+          const previousSessionId = formatIdleSegmentSessionId(segment.baseSessionId, segment.segmentStartMs);
+          await this.processor.endSession(watch, previousSessionId, fileContext);
+          segment = {
+            baseSessionId,
+            segmentStartMs: lineMs,
+            lastEventMs: lineMs,
+            lastReceivedMs: nowMs,
+            ended: false,
+          };
+          (this.state.segments ??= {})[filePath] = segment;
+        } else {
+          if (lineMs !== null && lineMs > segment.lastEventMs) segment.lastEventMs = lineMs;
+          segment.lastReceivedMs = nowMs;
+        }
+
+        const effectiveSessionId = formatIdleSegmentSessionId(segment.baseSessionId, segment.segmentStartMs);
+        fileContext.sessionId = effectiveSessionId;
+        await this.processor.processEntry(entry, watch, schema, effectiveSessionId, fileContext);
+        this.scheduleIdleSegmentEnd(filePath, watch, fileContext, gapMs);
+        return;
+      }
       await this.processor.processEntry(entry, watch, schema, sessionIdOverride ?? undefined, fileContext);
     } catch (error: unknown) {
       if (error instanceof TranscriptAnchorError || error instanceof TranscriptObservationError || error instanceof TranscriptSummaryError || error instanceof TranscriptSpoolError) {
