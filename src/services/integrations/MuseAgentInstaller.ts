@@ -6,6 +6,7 @@ import { readJsonFileWithBom, writeFileAtomic } from '../../shared/atomic-json.j
 import { BUN_NO_AUTO_INSTALL_FLAG } from '../../shared/bun-auto-install.js';
 import { isWorkerAutostartDisabled } from '../../shared/worker-autostart.js';
 import { resolveWorkerScriptPath } from '../../shared/worker-script-resolution.js';
+import { resolveDataDirFrom } from '../../shared/data-dir.js';
 import {
   daemonWorkingDirectory,
   isUserBusReachable,
@@ -147,6 +148,7 @@ export function buildMemindexWorkerSystemdUnit(options: {
   scriptPath: string;
   workingDirectory: string;
   pathEnv?: string;
+  dataDir?: string;
 }): string {
   const execStart = [
     escapeSystemdExecArg(options.runtimePath),
@@ -165,6 +167,8 @@ export function buildMemindexWorkerSystemdUnit(options: {
     `WorkingDirectory=${options.workingDirectory.replace(/%/g, '%%')}`,
     // A user service starts with a bare PATH; keep the installer's so the worker finds claude, bun and uv.
     ...(options.pathEnv ? [`Environment=${escapeSystemdExecArg(`PATH=${options.pathEnv}`)}`] : []),
+    // The worker must open the same data directory the watch config was written to.
+    ...(options.dataDir ? [`Environment=${escapeSystemdExecArg(`MEMINDEX_DATA_DIR=${options.dataDir}`)}`] : []),
     // Optional secrets the worker needs (for example CLAUDE_CODE_OAUTH_TOKEN), kept out of the unit file.
     'EnvironmentFile=-%h/.memindex/worker.env',
     `ExecStart=${execStart}`,
@@ -184,6 +188,7 @@ export interface SystemdUnitInstallOptions {
   scriptPath?: string | null;
   workingDirectory?: string;
   runSystemctl?: (args: string[], env: NodeJS.ProcessEnv) => Pick<SpawnSyncReturns<string>, 'status' | 'error' | 'stderr'>;
+  runLoginctl?: (args: string[], env: NodeJS.ProcessEnv) => Pick<SpawnSyncReturns<string>, 'status' | 'error' | 'stderr'>;
 }
 
 export interface SystemdUnitInstallResult {
@@ -200,6 +205,10 @@ function defaultRunSystemctl(args: string[], env: NodeJS.ProcessEnv): Pick<Spawn
     env,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
+}
+
+function defaultRunLoginctl(args: string[], env: NodeJS.ProcessEnv): Pick<SpawnSyncReturns<string>, 'status' | 'error' | 'stderr'> {
+  return spawnSync('loginctl', args, { encoding: 'utf-8', env, stdio: ['ignore', 'pipe', 'pipe'], timeout: 10_000 });
 }
 
 export function installMemindexWorkerSystemdUnit(
@@ -234,6 +243,7 @@ export function installMemindexWorkerSystemdUnit(
     scriptPath,
     workingDirectory,
     pathEnv: env.PATH?.trim() || undefined,
+    dataDir: resolveDataDirFrom(env, env.HOME?.trim() || homedir()),
   });
   writeFileAtomic(unitPath, unitContent);
   console.log(`  Wrote systemd user unit: ${unitPath}`);
@@ -251,6 +261,13 @@ export function installMemindexWorkerSystemdUnit(
   }
 
   const runSystemctl = options.runSystemctl ?? defaultRunSystemctl;
+  // Without lingering, a user service waits for a login after a reboot. Ask for it; say so if refused.
+  const linger = (options.runLoginctl ?? defaultRunLoginctl)(['enable-linger'], env);
+  if (linger.error || linger.status !== 0) {
+    console.log('  Note: could not turn on lingering; the worker starts after you log in. To start it at boot: loginctl enable-linger');
+  } else {
+    console.log('  Ran: loginctl enable-linger');
+  }
   const steps: string[][] = [
     ['--user', 'daemon-reload'],
     ['--user', 'enable', '--now', MEMINDEX_WORKER_SYSTEMD_UNIT],

@@ -92,6 +92,10 @@ async function readFirstLine(filePath: string, isZstd: boolean, limit: number): 
   return newline < 0 ? null : stripUtf8Bom(text.slice(0, newline));
 }
 
+const IDLE_SPLIT_END_MAX_RETRIES = 6;
+const IDLE_SPLIT_END_RETRY_BASE_MS = 60_000;
+const IDLE_SPLIT_END_RETRY_MAX_MS = 30 * 60_000;
+
 function parseRecordTimestampMs(record: unknown): number | null {
   if (!record || typeof record !== 'object' || Array.isArray(record)) return null;
   const obj = record as Record<string, unknown>;
@@ -515,6 +519,7 @@ export class TranscriptWatcher {
   private idleSplitBaseIds = new Map<string, string>();
   private idleSplitTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private idleSplitEndChains = new Map<string, Promise<void>>();
+  private idleSplitEndAttempts = new Map<string, number>();
 
   constructor(
     private config: TranscriptWatchConfig,
@@ -890,6 +895,7 @@ export class TranscriptWatcher {
     if (timer) clearTimeout(timer);
     this.idleSplitTimers.delete(filePath);
     this.idleSplitBaseIds.delete(filePath);
+    this.idleSplitEndAttempts.delete(filePath);
   }
 
   private scheduleIdleSegmentEnd(
@@ -926,13 +932,25 @@ export class TranscriptWatcher {
       try {
         await this.processor.endSession(watch, sessionId, fileContext);
         current.ended = true;
+        this.idleSplitEndAttempts.delete(filePath);
         saveWatchState(this.statePath, this.state);
       } catch (error: unknown) {
+        // Retry the same segment with a bounded backoff; the identity check above stops a retry
+        // from ending a newer segment.
+        const attempt = (this.idleSplitEndAttempts.get(filePath) ?? 0) + 1;
+        this.idleSplitEndAttempts.set(filePath, attempt);
+        const retry = attempt <= IDLE_SPLIT_END_MAX_RETRIES;
         logger.warn('TRANSCRIPT', 'Failed to end idle transcript session segment', {
           watch: watch.name,
           file: basename(filePath),
           sessionId,
+          attempt,
+          retry,
         }, error instanceof Error ? error : undefined);
+        if (retry && !this.stopped && !this.idleSplitTimers.has(filePath)) {
+          this.scheduleIdleSegmentEnd(filePath, watch, fileContext,
+            Math.min(IDLE_SPLIT_END_RETRY_BASE_MS * 2 ** (attempt - 1), IDLE_SPLIT_END_RETRY_MAX_MS));
+        }
       }
     });
     this.idleSplitEndChains.set(filePath, run);
@@ -1275,6 +1293,14 @@ export class TranscriptWatcher {
 
         const matchesAnyEvent = schema.events.some(event => matchesRule(entry, event.match, schema));
         if (!matchesAnyEvent) return;
+
+        // A new turn: the old idle deadline must not end this segment while the line is processed.
+        const pendingTimer = this.idleSplitTimers.get(filePath);
+        if (pendingTimer) {
+          clearTimeout(pendingTimer);
+          this.idleSplitTimers.delete(filePath);
+        }
+        this.idleSplitEndAttempts.delete(filePath);
 
         const gapMs = watch.idleSplitMinutes * 60 * 1000;
         const lineMs = parseRecordTimestampMs(entry);

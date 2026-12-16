@@ -165,6 +165,7 @@ describe('Muse agent transcript integration', () => {
       PATH: '/home/box/.local/bin:/usr/local/bin:/usr/bin',
     };
     const calls: string[][] = [];
+    const lingerCalls: string[][] = [];
     const logs: string[] = [];
     const logSpy = spyOn(console, 'log').mockImplementation((...args: unknown[]) => {
       logs.push(args.map(String).join(' '));
@@ -179,6 +180,10 @@ describe('Muse agent transcript integration', () => {
         workingDirectory: path.join(fakeHome, '.memindex'),
         runSystemctl: (args) => {
           calls.push(args);
+          return { status: 0, error: undefined, stderr: '' };
+        },
+        runLoginctl: (args) => {
+          lingerCalls.push(args);
           return { status: 0, error: undefined, stderr: '' };
         },
       });
@@ -197,6 +202,8 @@ describe('Muse agent transcript integration', () => {
       expect(unitText).toContain('WantedBy=default.target');
       expect(unitText).toContain('Environment=PATH=/home/box/.local/bin:/usr/local/bin:/usr/bin');
       expect(unitText).toContain('EnvironmentFile=-%h/.memindex/worker.env');
+      expect(unitText).toContain(`Environment=MEMINDEX_DATA_DIR=${path.join(fakeHome, '.memindex')}`);
+      expect(lingerCalls).toEqual([['enable-linger']]);
 
       expect(calls).toEqual([
         ['--user', 'daemon-reload'],

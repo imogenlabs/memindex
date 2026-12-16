@@ -393,7 +393,13 @@ export function makeIDETask(ideId: string, summary: InstallSummary, dshProfile?:
         task: async (message) => {
           message('Configuring Muse agent transcript watch…');
           const { installMuseAgentIntegration } = await import('../../services/integrations/MuseAgentInstaller.js');
-          const { result, output } = await bufferConsole(async () => installMuseAgentIntegration());
+          let outcome: { result: number; output: string };
+          try {
+            outcome = await bufferConsole(async () => installMuseAgentIntegration());
+          } catch (error) {
+            outcome = { result: 1, output: error instanceof Error ? error.message : String(error) };
+          }
+          const { result, output } = outcome;
           if (result !== 0) {
             recordFailure('Muse agent: transcript watch installation failed', output);
             return `Muse agent: transcript watch installation failed ${styleText('red', 'FAIL')}`;

@@ -247,6 +247,69 @@ describe('Muse agent TranscriptWatcher (AC1-AC4)', () => {
     expect(sessionInitCalls[1].sessionId).toBe(secondSessionId);
   });
 
+  it('AC3: schedules a retry when ending an idle segment fails, instead of dropping its summary', async () => {
+    const logPath = createMuseLog([fixtureLines[0], fixtureLines[1], JSON.stringify({
+      type: 'item', seq: 1, source: 'runtime',
+      item: { type: 'message', role: 'user', text: 'Hello.' },
+      created_at: '2026-09-26T05:27:47.000Z',
+    })]);
+    void logPath;
+    const watcher = new TranscriptWatcher(
+      { version: 1, schemas: { 'muse-agent': MUSE_AGENT_SCHEMA }, watches: [makeWatch({ idleSplitMinutes: 0.002 })] },
+      join(tmpRoot, 'state.json'),
+      'in-process',
+      undefined,
+      0,
+    );
+    activeWatchers.push(watcher);
+    const internals = watcher as unknown as {
+      processor: { endSession: (...args: unknown[]) => Promise<void> };
+      idleSplitTimers: Map<string, unknown>;
+      idleSplitEndAttempts: Map<string, number>;
+    };
+    let failures = 0;
+    internals.processor.endSession = async () => {
+      failures += 1;
+      throw new Error('summary not accepted');
+    };
+    await watcher.start();
+    await waitMs(250);
+
+    expect(failures).toBe(1);
+    expect([...internals.idleSplitEndAttempts.values()]).toEqual([1]);
+    expect(internals.idleSplitTimers.size).toBe(1);
+  });
+
+  it('AC3: a new line cancels the pending idle deadline before it is processed', async () => {
+    const logPath = createMuseLog([fixtureLines[0], fixtureLines[1], JSON.stringify({
+      type: 'item', seq: 1, source: 'runtime',
+      item: { type: 'message', role: 'user', text: 'First.' },
+      created_at: '2026-09-26T05:27:47.000Z',
+    })]);
+    const watcher = new TranscriptWatcher(
+      { version: 1, schemas: { 'muse-agent': MUSE_AGENT_SCHEMA }, watches: [makeWatch({ idleSplitMinutes: 0.003 })] },
+      join(tmpRoot, 'state.json'),
+      'in-process',
+      undefined,
+      0,
+    );
+    activeWatchers.push(watcher);
+    await watcher.start();
+    // Keep the segment alive with lines closer together than the 180 ms idle gap.
+    for (let i = 0; i < 4; i++) {
+      await waitMs(80);
+      appendFileSync(logPath, JSON.stringify({
+        type: 'item', seq: 10 + i, source: 'runtime',
+        item: { type: 'message', role: 'assistant', text: `Reply ${i}` },
+        created_at: '2026-09-26T05:27:47.000Z',
+      }) + '\n', 'utf-8');
+    }
+    await waitMs(60);
+    expect(summarizeCalls).toHaveLength(0);
+    await waitMs(300);
+    expect(summarizeCalls).toHaveLength(1);
+  });
+
   it('AC3: keeps the same segment session ID across watcher restarts within the idle window', async () => {
     const logPath = createMuseLog(fixtureLines);
     const statePath = join(tmpRoot, 'state.json');
