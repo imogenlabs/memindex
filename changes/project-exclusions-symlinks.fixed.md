@@ -1,1 +1,1 @@
-Apply project exclusion patterns to folders reached through symlinks or Windows junctions (such as macOS `/tmp` -> `/private/tmp`) while keeping wildcard characters in symlink target names literal.
+Apply project exclusion patterns to folders reached through symlinks or Windows junctions (such as macOS `/tmp` -> `/private/tmp`); symlink targets containing `*` or `?` are not expanded during prefix resolution so literal wildcard characters cannot turn into globs.
