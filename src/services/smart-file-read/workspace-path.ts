@@ -25,7 +25,7 @@ export async function resolveWithinWorkspace(
   if (root === parse(root).root) {
     throw new Error(
       `MCP file tools are off because this MCP server's workspace is the filesystem root (${root}). ` +
-      'Start the MCP client from a project directory, or have it send MCP roots (or the X-Memindex-Cwd header over HTTP).',
+      'Start the MCP client from a project directory, or have it send MCP roots.',
     );
   }
   const lexicallyResolved = resolve(root, expandLeadingTilde(filePath));
