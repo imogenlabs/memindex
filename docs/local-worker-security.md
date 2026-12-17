@@ -5,8 +5,7 @@
 | Document | local-worker-security.md |
 | Audience | Operator, Developer |
 | Topic type | Concept |
-| Applies to | MemIndex built from the source commit 5ba69b03 |
-| Verified against | 5ba69b03 |
+| Applies to | The current MemIndex release |
 | Status | Current |
 
 ## 1. Purpose and scope

@@ -5,8 +5,7 @@
 | Document | features.md |
 | Audience | Operator, Developer, Administrator |
 | Topic type | Concept (sections 3 to 9), Procedure (section 10) |
-| Applies to | MemIndex built from the source commit given below |
-| Verified against | `5ba69b03` |
+| Applies to | The current MemIndex release |
 | Status | Current |
 
 ## 1. Purpose and scope

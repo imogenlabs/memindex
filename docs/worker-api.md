@@ -5,8 +5,7 @@
 | Document | worker-api.md |
 | Audience | Developer, Administrator |
 | Topic type | Reference |
-| Applies to | MemIndex built from the source commit given below |
-| Verified against | 5ba69b03 |
+| Applies to | The current MemIndex release |
 | Status | Current |
 
 ## 1. Purpose and scope
