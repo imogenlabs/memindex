@@ -69,8 +69,8 @@ The program has no option that applies to every command.
 | Data directory | `~/.memindex` (set `MEMINDEX_DATA_DIR` to change it) |
 | Database | `memindex.db` in the data directory |
 | Settings | `settings.json` in the data directory |
-| Worker address | `127.0.0.1`, port `38700` plus (your user id modulo 100). On Windows the port is 39000 plus a slot from 0 to 499 taken from your profile folder. `MEMINDEX_WORKER_HOST` and `MEMINDEX_WORKER_PORT` override it. |
-| Server base URL for the server runtime | `http://127.0.0.1:38877` plus (your user id modulo 100), so 38877 to 38976 on macOS and Linux. On Windows the port is 39500 plus a slot from 0 to 499 taken from your profile folder, so 39500 to 39999. |
+| Worker address | `127.0.0.1`, port `38700` plus (your user id modulo 100). On Windows the port is 39000 plus a slot from 0 to 499 taken from your profile folder. `MEMINDEX_WORKER_HOST` and `MEMINDEX_WORKER_PORT` override it. If Windows refuses the default port and no port is set, MemIndex picks a free port from 49000 to 65535 and saves it. `npx memindex status` shows the port in use. |
+| Server base URL for the server runtime | `http://127.0.0.1:38877` plus (your user id modulo 100), so 38877 to 38976 on macOS and Linux. On Windows the port is 39500 plus a slot from 0 to 499 taken from your profile folder, so 39500 to 39999. `MEMINDEX_SERVER_PORT` overrides it. |
 | Plugin directory | `plugins` under `~/.claude`, or under `CLAUDE_CONFIG_DIR` when that variable is set |
 
 Secret redaction is on by default, including for existing installs through a one-time settings change. To turn it off afterwards, set `"MEMINDEX_REDACT_ENABLED": "false"` in `settings.json`. The environment override `MEMINDEX_REDACT_ENABLED=false` always turns it off. See [Redaction settings](settings.md#13-redaction-settings).

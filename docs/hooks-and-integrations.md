@@ -61,7 +61,7 @@ Install command form: `npx memindex install --ide <id>`. Valid ids: `claude-code
 | T3 Code | `t3code` | Through its Codex and Claude providers | Same as those agents | Provider home folders |
 | Grok Build | `grok` | Lifecycle hooks | MCP startup context and search | `$GROK_HOME/hooks/memindex.json`, `$GROK_HOME/config.toml` |
 | Grok Bot | `grok-bot` | Transcript watch | MCP, optional memory files | Transcript watch config |
-| Muse agent | `muse-agent` | Transcript watch of `~/agents/agent-*/sessions/*.jsonl`; one log becomes a new session after 30 quiet minutes | MCP | Transcript watch config; on Linux, the `memindex-worker.service` systemd user service |
+| Muse agent | `muse-agent` | Transcript watch of `~/agents/agent-*/sessions/*.jsonl`; one log becomes a new session after 30 quiet minutes | None installed | Transcript watch config; on Linux, the `memindex-worker.service` systemd user service |
 | Cowork | none | Hooks to a configured HTTP server | Injected context, search skill | None (package) |
 | Qoder | none | Hooks (5 events) | `context` hook, MCP | None (plugin manifest) |
 | Copilot CLI | `copilot-cli` | Lifecycle hooks (6 events) | `context` hook, MCP | `~/.copilot/hooks/memindex.json`, `~/.copilot/mcp-config.json` |

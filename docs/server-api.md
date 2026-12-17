@@ -789,7 +789,7 @@ Local worker: `projectId` (required), `query` (optional), `limit` (1 to 50, defa
 | `search` | `query` (required), `projectId`, `limit`, `branch`, `since`, `until` | 20, 100 |
 | `context` | `query` (required), `projectId`, `limit`, `branch` | 10, 50 |
 | `recent` | `projectId`, `limit`, `offset`, `since`, `until` | 20, 100 |
-| `projects` | `projectId` | n/a |
+| `projects` | none; the key decides which projects are listed | n/a |
 | `fetch` | `id` (required), `projectId` | n/a |
 
 - **Behavior:**
@@ -797,7 +797,7 @@ Local worker: `projectId` (required), `query` (optional), `limit` (1 to 50, defa
   2. `projectId` is optional. Without it a tool reads every project the key can read. A project-limited key stays in its own project and gets an error if it names another.
   3. Each tool call reads observations of the key's team and writes an `observation.read` audit row with `via: mcp`.
   4. A tool failure returns an MCP result with `isError: true` and the message text.
-- **Output:** The MCP response. Tool results are JSON text with `observations`. `context` adds `context`.
+- **Output:** The MCP response. `search`, `context` and `recent` return JSON text with `observations` (`context` adds `context`, `recent` adds `hasMore` and `nextOffset`). `projects` returns `projects`, a list. `fetch` returns one memory object, or an error result when the memory is not found.
 - **Errors:**
 
 | Condition | Result |
