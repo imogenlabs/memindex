@@ -3,6 +3,14 @@ import { dirname } from 'path';
 import { logger } from '../../utils/logger.js';
 import { readJsonFileWithBom, writeJsonFileAtomic } from '../../shared/atomic-json.js';
 
+export interface IdleSegmentState {
+  baseSessionId: string;
+  segmentStartMs: number;
+  lastEventMs: number;
+  lastReceivedMs?: number;
+  ended?: boolean;
+}
+
 export interface TranscriptWatchState {
   offsets: Record<string, number>;
   fileIdentities?: Record<string, string>;
@@ -12,6 +20,7 @@ export interface TranscriptWatchState {
   partialBytes?: Record<string, string>;
   frameLines?: Record<string, number>;
   cwds?: Record<string, string>;
+  segments?: Record<string, IdleSegmentState>;
 }
 
 function normalizeMap<T>(value: unknown, valid: (value: unknown) => value is T): Record<string, T> {
@@ -52,6 +61,20 @@ export function loadWatchState(statePath: string): TranscriptWatchState {
       );
     }
     if (parsed.cwds !== undefined) state.cwds = normalizeMap(parsed.cwds, text);
+    if (parsed.segments !== undefined) {
+      const record = (value: unknown): value is Record<string, unknown> =>
+        typeof value === 'object' && value !== null && !Array.isArray(value);
+      const finitePositive = (value: unknown): value is number =>
+        typeof value === 'number' && Number.isFinite(value) && value > 0;
+      const segment = (value: unknown): value is IdleSegmentState =>
+        record(value)
+        && typeof value.baseSessionId === 'string' && value.baseSessionId.length > 0
+        && finitePositive(value.segmentStartMs)
+        && finitePositive(value.lastEventMs)
+        && (value.lastReceivedMs === undefined || finitePositive(value.lastReceivedMs))
+        && (value.ended === undefined || typeof value.ended === 'boolean');
+      state.segments = continuation(normalizeMap(parsed.segments, segment));
+    }
     return state;
   } catch (error) {
     logger.warn('TRANSCRIPT', 'Failed to load watch state, starting fresh', {

@@ -66,6 +66,7 @@ export interface WatchTarget {
   project?: string;
   context?: WatchContextConfig;
   startAtEnd?: boolean;
+  idleSplitMinutes?: number;
   subagentOnly?: boolean;
   subagentSource?: { path: string };
   agentId?: string;

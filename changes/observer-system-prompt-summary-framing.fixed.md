@@ -1,1 +1,0 @@
-Send observer instructions in the Claude SDK system prompt and wrap observed assistant messages as untrusted data in progress-summary prompts so summary requests are not mistaken for injected instructions.

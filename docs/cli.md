@@ -78,7 +78,7 @@ Secret redaction is on by default, including for existing installs through a one
 
 ### 3.5 Integration identifiers
 
-The option `install --ide` accepts these identifiers: `claude-code`, `cursor`, `grok`, `grok-bot`, `opencode`, `openclaw`, `omp`, `hermes`, `pi`, `dsh`, `windsurf`, `codex-cli`, `t3code`, `kimi`, `devin`, `copilot-cli`, `antigravity`, `goose`, `roo-code`, `warp`.
+The option `install --ide` accepts these identifiers: `claude-code`, `cursor`, `grok`, `grok-bot`, `opencode`, `openclaw`, `omp`, `hermes`, `pi`, `dsh`, `windsurf`, `codex-cli`, `t3code`, `kimi`, `devin`, `muse`, `muse-agent`, `copilot-cli`, `antigravity`, `goose`, `roo-code`, `warp`.
 
 These aliases map to an identifier: `claude` to `claude-code`; `t3` and `t3-code` to `t3code`; `pi-mono` to `pi`; `deepseek-harness` to `dsh`.
 

@@ -82,7 +82,7 @@ ${styleText('bold', 'Runtime Commands')} (requires Bun, delegates to installed p
 
 ${styleText('bold', 'IDE Identifiers')}:
   claude-code, cursor, grok, grok-bot, opencode, openclaw, omp, hermes, pi, dsh,
-  windsurf, codex-cli, t3code (aliases: t3, t3-code), kimi, devin, muse, copilot-cli, antigravity, goose,
+  windsurf, codex-cli, t3code (aliases: t3, t3-code), kimi, devin, muse, muse-agent, copilot-cli, antigravity, goose,
   roo-code, warp
 `);
 }

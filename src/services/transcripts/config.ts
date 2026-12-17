@@ -176,6 +176,13 @@ function checkWatch(value: unknown, location: string, schemas: JsonObject | unde
   checkNonEmptyString(value.path, `${location}.path`);
   for (const key of ['workspace', 'project', 'agentId']) checkOptionalString(value[key], `${location}.${key}`);
   for (const key of ['startAtEnd', 'subagentOnly']) checkOptionalBoolean(value[key], `${location}.${key}`);
+  if (value.idleSplitMinutes !== undefined) {
+    check(
+      typeof value.idleSplitMinutes === 'number' && Number.isFinite(value.idleSplitMinutes) && value.idleSplitMinutes > 0,
+      `${location}.idleSplitMinutes`,
+      'must be a positive number',
+    );
+  }
   const { subagentSource, context } = value;
   if (subagentSource !== undefined) {
     check(isJsonObject(subagentSource), `${location}.subagentSource`, 'must be an object');

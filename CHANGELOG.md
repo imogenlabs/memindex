@@ -2,6 +2,70 @@
 
 ## [Unreleased]
 
+## [1.8.10] — Upstream fixes and improvements
+
+### Added
+
+- MemIndex now remembers what your Muse agent does. Run `npx memindex install --ide muse-agent` on Muse's machine: MemIndex reads its conversation log, starts a new session after 30 quiet minutes, and keeps running in the background.
+
+## [1.8.9] — Upstream fixes and improvements
+
+### Changed
+
+- Skip non-matching secret redaction regexes with fast per-pattern prefilters and avoid per-call allocations when no patterns are disabled or customized.
+
+### Fixed
+
+- Check both observations and session summaries (including merged projects) when deciding whether to show the SessionStart welcome hint so projects with only saved summaries still receive context injection.
+
+- Keep MemIndex's own Cursor MCP recall tool calls (`search`, `timeline`, `get_observations`, `get_tool_uses`) out of observation capture by qualifying them with their MCP server key.
+
+- Honor standalone `type:<id>` selectors in `scripts/export-memories.ts` by filtering observation exports with `type=observations` and `obs_type=<id>`.
+
+- Split large `/api/sdk-sessions/batch` lookups in `scripts/export-memories.ts` at the worker JSON body size limit and merge deduplicated sessions newest-first.
+
+- Skip file-context timeline lookups for Claude Code Code Mode REPL inner tool calls (`repl_` tool_use IDs) whose read results are consumed by the script rather than the model.
+
+- Truncate stored tool error text on UTF-16 code point boundaries across Pi and DSH integrations so surrogate pairs are not split into U+FFFD replacement characters.
+
+- Refuse MCP file tool requests when the server workspace is the filesystem root, with an error message explaining how to point the client at a project directory.
+
+- Continue polling Markdown memory folders beyond the first 500 files across subsequent polls instead of stopping permanently after the first 500 entries.
+
+- Send observer instructions in the Claude SDK system prompt and wrap observed assistant messages as untrusted data in progress-summary prompts so summary requests are not mistaken for injected instructions.
+
+- Truncate OpenCode tool-call schema descriptions, examples, and error enrichment notes on UTF-16 code point boundaries so surrogate pairs are not split.
+
+- Persist an explicit `MEMINDEX_WORKER_PORT` on fresh installs and bound Codex plugin-list install verification with a 10-second timeout and scoped JSON query.
+
+- Apply project exclusion patterns to folders reached through symlinks or Windows junctions (such as macOS `/tmp` -> `/private/tmp`) while keeping wildcard characters in symlink target names literal.
+
+- Index newly saved Cursor user prompts in Chroma during `/api/sessions/init` even when observer startup is deferred, without waiting for a later backfill.
+
+- Format legacy second-precision timestamps through `epochMs()` in search index, timeline, and timeline anchor output so older rows display at their real date and time instead of January 1970.
+
+- Preserve semantic search rows beyond the first 100 per category when `limit` is omitted in relevance-ordered searches.
+
+- Pass batch source file paths to `tree-sitter query` via `--paths` instead of command-line arguments so large batches of small files do not hit OS argv limits.
+
+- Refuse tree-sitter asset downloads larger than 64 MiB while streaming instead of buffering unbounded response bodies into memory before digest verification.
+
+- Agents now hear at startup, not only in the search tool, that MemIndex records their sessions, so none of them treats its memory as read-only.
+
+- Clear the previous project's prompts before paint when switching projects in the viewer so stale prompts do not flash for one frame.
+
+- Apply the 10-second legacy user-prompt retry deduplication window consistently across both second-precision and millisecond-precision timestamps in the viewer feed.
+
+- Include sessions from whole-project merges in the viewer Sessions filter while preserving their original project names.
+
+- Cap non-streamed LLM chat-completion success responses at 32 MiB and reject oversized replies as output failures instead of buffering unbounded response bodies.
+
+- Reject cross-origin and foreign-page browser requests to `GET /api/settings` and `GET /stream` with HTTP 403 while continuing to allow same-origin viewer, CLI, hook, and MCP callers.
+
+- Log a warning every minute with the current boot phase and elapsed time while worker background initialization is still running, and clear the watchdog once initialization settles.
+
+- Persist stuck-port outage diagnoses across hook processes so later hooks surface port remediation instead of generic worker restart instructions.
+
 ## [1.8.8] — Upstream fixes and improvements
 
 ### Fixed

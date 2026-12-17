@@ -189,6 +189,27 @@ export class TranscriptEventProcessor {
     }
   }
 
+  async endSession(
+    watch: WatchTarget,
+    sessionId: string,
+    file?: TranscriptFileContext
+  ): Promise<void> {
+    if (file) this.registerFileContext(file);
+    const sessionKey = this.getSessionKey(watch, sessionId);
+    let session = this.sessions.get(sessionKey);
+    if (!session) {
+      session = this.getOrCreateSession(watch, sessionId);
+      if (file?.cwd) session.cwd = file.cwd;
+      else if (watch.workspace) session.cwd = watch.workspace;
+      if (watch.project) session.project = watch.project;
+    }
+    try {
+      await this.handleSessionEnd(session, watch);
+    } finally {
+      if (file) this.snapshotPendingTools(file, session, sessionKey, true);
+    }
+  }
+
   private getSessionKey(watch: WatchTarget, sessionId: string): string {
     return `${watch.name}:${sessionId}`;
   }

@@ -10,6 +10,7 @@ import { devinConfigPath } from '../../services/integrations/DevinHooksInstaller
 import { museSettingsPath } from '../../shared/muse-paths.js';
 import { sanitizeEnv } from '../../supervisor/env-sanitizer.js';
 import { hasAgentsAndTranscripts, wellKnownGrokBotAgentDataDirs } from '../../services/integrations/GrokBotInstaller.js';
+import { hasMuseAgentSessions } from '../../services/integrations/MuseAgentInstaller.js';
 
 export interface IDEInfo {
   id: string;
@@ -109,6 +110,12 @@ export function detectInstalledIDEs(): IDEInfo[] {
       label: 'Muse Code',
       detected: existsSync(museSettingsPath()) || isCommandInPath('muse'),
       hint: 'hooks + MCP integration',
+    },
+    {
+      id: 'muse-agent',
+      label: 'Muse agent',
+      detected: hasMuseAgentSessions(),
+      hint: 'transcript watch integration',
     },
     {
       id: 'cursor',

@@ -387,6 +387,31 @@ export function makeIDETask(ideId: string, summary: InstallSummary, dshProfile?:
       };
     }
 
+    case 'muse-agent': {
+      return {
+        title: 'Muse agent: installing transcript watch',
+        task: async (message) => {
+          message('Configuring Muse agent transcript watch…');
+          const { installMuseAgentIntegration } = await import('../../services/integrations/MuseAgentInstaller.js');
+          let outcome: { result: number; output: string };
+          try {
+            outcome = await bufferConsole(async () => installMuseAgentIntegration());
+          } catch (error) {
+            outcome = { result: 1, output: error instanceof Error ? error.message : String(error) };
+          }
+          const { result, output } = outcome;
+          if (result !== 0) {
+            recordFailure('Muse agent: transcript watch installation failed', output);
+            return `Muse agent: transcript watch installation failed ${styleText('red', 'FAIL')}`;
+          }
+          const details = output.trim();
+          return details
+            ? `Muse agent: transcript watch installed ${styleText('green', 'OK')}\n${details}`
+            : `Muse agent: transcript watch installed ${styleText('green', 'OK')}`;
+        },
+      };
+    }
+
     case 'grok': {
       return {
         title: 'Grok Build: installing hooks + MCP',
