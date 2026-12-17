@@ -1,1 +1,0 @@
-MemIndex now remembers what your Muse agent does. Run `npx memindex install --ide muse-agent` on Muse's machine: MemIndex reads its conversation log, starts a new session after 30 quiet minutes, and keeps running in the background.
