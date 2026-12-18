@@ -751,86 +751,108 @@ export function makeIDETask(ideId: string, summary: InstallSummary, dshProfile?:
   }
 }
 
-/** The line update prints before repairing other tools, or null when none is out of date. */
-export function describeUpdateRepairs(ids: string[], ides: { id: string; label: string }[]): string | null {
-  const labels = new Map(ides.map(ide => [ide.id, ide.label]));
-  const repairing = [...new Set(ids)].map(id => labels.get(id) ?? id);
-  if (repairing.length === 0) return null;
-  const tools = repairing.length === 1 ? 'one other tool' : `${repairing.length} other tools`;
-  return `Repairing MemIndex in ${tools} still set up for an older copy: ${repairing.join(', ')}`;
+export interface RepairReport {
+  repaired: string[];
+  needsYou: { id: string; text: string }[];
+  notRepaired: { id: string; reason: string }[];
+  notCovered: string[];
 }
 
-/** The line update prints after its hook step, naming the tools whose hook commands it changed. */
-export function describeHookRepairs(changedFiles: string[], ides: { id: string; label: string }[]): string | null {
-  const ids = [...new Set(changedFiles.map(file => toolForHookFile(file)).filter((id): id is string => id !== null))];
-  if (ids.length === 0) return null;
-  return `MemIndex hooks updated in: ${ids.map(id => ides.find(ide => ide.id === id)?.label ?? (id === 'gemini-cli' ? 'Gemini CLI' : id)).join(', ')}`;
+/** The block update prints once, after it has repaired the other tools: what it did and what is left for the user. */
+export function describeRepairReport(report: RepairReport, ides: { id: string; label: string }[]): string[] {
+  const label = (id: string) => ides.find(ide => ide.id === id)?.label ?? (id === 'gemini-cli' ? 'Gemini CLI' : id);
+  const lines: string[] = [];
+  if (report.repaired.length) {
+    const tools = report.repaired.length === 1 ? 'one other tool' : `${report.repaired.length} other tools`;
+    lines.push(`Repaired MemIndex in ${tools}: ${report.repaired.map(label).join(', ')}. Restart them if they are open.`);
+  }
+  for (const item of report.needsYou) lines.push(`Needs you: ${label(item.id)}: ${item.text}`);
+  for (const item of report.notRepaired) lines.push(`Not repaired: ${label(item.id)}: ${item.reason}. Run: npx memindex install --ide ${item.id}`);
+  if (report.repaired.length && report.notCovered.length) {
+    lines.push(`Not covered by update: ${report.notCovered.map(label).join(', ')}. If its memory stops working, run: ${report.notCovered.map(id => `npx memindex install --ide ${id}`).join(', ')}`);
+  }
+  return lines;
 }
 
 /**
  * The step `npx memindex update` runs after the new release is in place: repair MemIndex in every
  * other tool whose setup no longer works. Search settings are fixed in place; tools that hold a copy
- * of MemIndex re-run their own setup. A tool is called repaired only when a file changed; one that
- * cannot be repaired is reported as a warning with its fix, and the update still finishes. Tools update
- * cannot repair are named. Returns the tools it repaired.
+ * of MemIndex re-run their own setup; Codex gets a fresh copy only. A tool counts as repaired only
+ * when a file changed or a second look finds it current. Nothing here fails the update. One block at
+ * the end says what was repaired, what needs the user, and what update does not cover.
  */
-export async function repairOutOfDateTools(summary: InstallSummary, ides: { id: string; label: string }[] = detectInstalledIDEs()): Promise<string[]> {
+/** Runs a tool's own setup with its console output held back, terminal or not: update speaks once, in its summary. */
+async function quietly<T>(fn: () => Promise<T>): Promise<T> {
+  const orig = { log: console.log, error: console.error, warn: console.warn };
+  console.log = console.error = console.warn = () => {};
+  try { return await fn(); } finally { Object.assign(console, orig); }
+}
+
+export async function repairOutOfDateTools(
+  summary: InstallSummary,
+  ides: { id: string; label: string }[] = detectInstalledIDEs(),
+  hookFilesChanged: string[] = [],
+): Promise<string[]> {
+  void summary;
   const found = findOutOfDateTools();
-  const label = (id: string) => ides.find(ide => ide.id === id)?.label ?? id;
-  for (const id of found.byHand) log.info(`${label(id)} is not repaired by update. If its memory stops working, run: npx memindex install --ide ${id}`);
-  const line = describeUpdateRepairs([...found.settings, ...found.text, ...found.setup], ides);
-  if (!line) return [];
-  log.info(line);
-  const warn = (id: string, cause: unknown, details?: string) => installerError(ErrorSeverity.WARN_CONTINUE, {
-    component: label(id), phase: 'ide-install', cause: cause instanceof Error ? cause : new Error(String(cause)),
-    remediation: `Run: npx memindex install --ide ${id}`, details,
-  }, summary);
-  const repaired: string[] = [];
+  const repaired = new Set<string>(hookFilesChanged.map(file => toolForHookFile(file)).filter((id): id is string => id !== null));
+  const report: RepairReport = {
+    repaired: [],
+    needsYou: found.manual.map(item => ({ id: item.id, text: `${item.file} ${item.reason}` })),
+    notRepaired: [],
+    notCovered: found.byHand,
+  };
+  const unreadable = new Set(found.manual.map(item => item.id));
   for (const id of found.settings) {
     try {
-      const { changed, unreadable } = repairSettingsInPlace(id);
-      if (unreadable.length) warn(id, new Error(`Could not read ${unreadable.join(', ')} as JSON, so its MemIndex setting was left as it is`));
-      if (changed.length) { repaired.push(id); log.success(`${label(id)}: search setting repaired`); }
-      else if (!unreadable.length) warn(id, new Error(`${label(id)}: its MemIndex setting could not be repaired`));
+      const { changed } = repairSettingsInPlace(id);
+      if (changed.length) repaired.add(id);
+      else if (!unreadable.has(id)) report.notRepaired.push({ id, reason: 'its MemIndex setting could not be changed' });
     } catch (error) {
-      warn(id, error);
+      report.notRepaired.push({ id, reason: error instanceof Error ? error.message : String(error) });
     }
   }
   for (const id of found.text) {
     try {
-      if (repairTextInPlace(id)) { repaired.push(id); log.success(`${label(id)}: search setting repaired`); }
-      else warn(id, new Error(`${label(id)}: its MemIndex setting could not be repaired`));
+      if (repairTextInPlace(id)) repaired.add(id);
+      else report.notRepaired.push({ id, reason: 'its MemIndex setting could not be changed' });
     } catch (error) {
-      warn(id, error);
+      report.notRepaired.push({ id, reason: error instanceof Error ? error.message : String(error) });
     }
   }
-  // Codex: refresh its copy only, and only where the codex command runs.
-  const setup = found.setup.filter(id => id !== 'codex-cli');
+  let codexRan = false;
   if (found.setup.includes('codex-cli')) {
     const { commandExists, refreshCodexPluginCopy } = await import('../../services/integrations/CodexCliInstaller.js');
-    if (!commandExists('codex')) log.info(`${label('codex-cli')} has an older MemIndex copy, but the codex command was not found, so it was left as it is. Run update again where codex works.`);
-    else if (refreshCodexPluginCopy() !== 0) warn('codex-cli', new Error(`${label('codex-cli')}: its MemIndex copy could not be refreshed`));
-  }
-  const toolSummary: InstallSummary = { warnings: [], failedIDEs: [] };
-  const tasks = setup.map(id => makeIDETask(id, toolSummary, undefined, true)).filter((task): task is TaskDescriptor => task !== null);
-  if (tasks.length) await runTasks(tasks);
-  // A tool counts as repaired only when a second look finds it current.
-  const stillOutOfDate = findOutOfDateTools().setup;
-  for (const id of found.setup) {
-    if (id === 'codex-cli' && !stillOutOfDate.includes(id)) { repaired.push(id); continue; }
-    if (id === 'codex-cli') continue;
-    if (toolSummary.failedIDEs.includes(id) || toolSummary.failedIDEs.includes(label(id)) || stillOutOfDate.includes(id)) {
-      const detail = toolSummary.warnings.filter(w => w.component === id || w.component === label(id)).map(w => w.message).join('\n');
-      warn(id, new Error(`${label(id)}: MemIndex could not be repaired`), detail);
+    if (!commandExists('codex')) {
+      report.needsYou.push({ id: 'codex-cli', text: 'not updated, because the codex command is not on this terminal\'s PATH. Run update from a terminal where codex --version works.' });
     } else {
-      repaired.push(id);
+      codexRan = true;
+      const result = await quietly(async () => refreshCodexPluginCopy());
+      if (result !== 0) report.notRepaired.push({ id: 'codex-cli', reason: 'its MemIndex copy could not be refreshed' });
     }
   }
-  const current = getMcpServerAbsolutePath();
-  if (repaired.length && current && /[\\/]plugins[\\/]cache[\\/]memindex[\\/]memindex[\\/]/.test(current)) {
-    log.warn('MemIndex runs from a folder named by its version, because its stable copy is incomplete. Run npx memindex@latest update again after the next release.');
+  const toolSummary: InstallSummary = { warnings: [], failedIDEs: [] };
+  for (const id of found.setup.filter(tool => tool !== 'codex-cli')) {
+    const task = makeIDETask(id, toolSummary, undefined, true);
+    if (task) await quietly(() => task.task(() => {}));
   }
-  return [...new Set(repaired)];
+  const stillOutOfDate = findOutOfDateTools().setup;
+  for (const id of found.setup) {
+    if (id === 'codex-cli' && !codexRan) continue;
+    if (report.notRepaired.some(item => item.id === id)) continue;
+    if (stillOutOfDate.includes(id) || toolSummary.failedIDEs.length && toolSummary.failedIDEs.some(failed => failed === id || failed.startsWith(ides.find(ide => ide.id === id)?.label ?? id))) {
+      report.notRepaired.push({ id, reason: id === 'codex-cli' ? 'codex plugin add ran, but its copy is still not the installed version' : 'its MemIndex copy is still out of date' });
+    } else {
+      repaired.add(id);
+    }
+  }
+  report.repaired = [...repaired];
+  const current = getMcpServerAbsolutePath();
+  if (report.repaired.length && current && /[\\/]plugins[\\/]cache[\\/]memindex[\\/]memindex[\\/]/.test(current)) {
+    report.needsYou.push({ id: 'claude-code', text: 'MemIndex runs from a folder named by its version, because its stable copy is incomplete. Run npx memindex@latest update again after the next release.' });
+  }
+  for (const line of describeRepairReport(report, ides)) log.info(line);
+  return report.repaired;
 }
 
 export function resolveUnconfiguredUpdateIDEs(): string[] {
@@ -2025,14 +2047,10 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
   const hookFilesChanged = migrateInstalledHookCommands({
     hookScriptPath: join(needsMarketplace ? join(marketplaceDir, 'plugin') : pluginCacheDirectory(version), 'scripts', 'hook-runner.cjs'),
   });
-  if (updateRefresh) {
-    const hooksLine = describeHookRepairs(hookFilesChanged, detectInstalledIDEs());
-    if (hooksLine) log.info(hooksLine);
-  }
 
   const failedIDEs = await setupIDEs(selectedIDEs, summary, options.dshProfile, updateRefresh);
   // After the new release is in place, so tools are compared with it (Codex's copy above all).
-  if (updateRefresh) await repairOutOfDateTools(summary);
+  if (updateRefresh) await repairOutOfDateTools(summary, detectInstalledIDEs(), hookFilesChanged);
 
   const codexSelected = selectedIDEs.includes('codex-cli');
   const existingCodex = alreadyInstalled && existsSync(join(homedir(), '.codex', 'config.toml'));

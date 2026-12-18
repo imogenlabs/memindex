@@ -362,6 +362,8 @@ export interface OutOfDateTools {
   hooks: string[];
   /** Set up, but update cannot repair them. */
   byHand: string[];
+  /** Files update will not change and the user must fix by hand, with the reason in plain words. */
+  manual: { id: string; file: string; reason: string }[];
 }
 
 /** The tools whose MemIndex setup will not work after this update. Tools without MemIndex, and current ones, are not listed. */
@@ -373,7 +375,49 @@ export function findOutOfDateTools(home: string = homedir(), env: NodeJS.Process
     setup: SETUP_RERUN_WHEN_OUT_OF_DATE.filter(id => safely(() => probes[id].present() && probes[id].stale())),
     hooks: hooksNeedingRepair(home, env),
     byHand: safely(dshPresent) ? ['dsh'] : [],
+    manual: [...unreadableSettings(home), ...hooksToEditByHand(home, env)],
   };
+}
+
+/** JSON settings files that name MemIndex but are not valid JSON: update leaves them, and only a hand edit fixes them. */
+function unreadableSettings(home: string): OutOfDateTools['manual'] {
+  return SETTINGS_REPAIRED_IN_PLACE.flatMap(id => settingsFiles(id, home).flatMap(({ file }) => {
+    const raw = text(file);
+    return raw !== undefined && /memindex/i.test(raw) && !settingsTextParses(raw)
+      ? [{ id, file, reason: 'is not valid JSON, so update left it as it is. Fix it by hand, then run npx memindex@latest update.' }]
+      : [];
+  }));
+}
+
+/** Every hook file the hook step reads, by tool. */
+function allHookFiles(home: string, env: NodeJS.ProcessEnv): [string, string][] {
+  return [
+    ['cursor', join(home, '.cursor', 'hooks.json')],
+    ['windsurf', join(home, '.codeium', 'windsurf', 'hooks.json')],
+    ['antigravity', join(home, '.gemini', 'config', 'hooks.json')],
+    ['gemini-cli', join(env.GEMINI_CLI_HOME?.trim() ? resolve(env.GEMINI_CLI_HOME.trim()) : home, '.gemini', 'settings.json')],
+    ['copilot-cli', copilotHooksPath()],
+    ['grok', join(resolve(env.GROK_HOME || join(home, '.grok')), 'hooks', 'memindex.json')],
+    ['devin', devinConfigPath()],
+    ['kimi', kimiConfigPath()],
+    ['muse', museSettingsPath()],
+  ];
+}
+
+/**
+ * Hook commands that run a MemIndex script that is gone, written in a form the hook step does not
+ * rewrite (a command the user wrapped, say). Doctor names the file so the user can edit it.
+ */
+function hooksToEditByHand(home: string, env: NodeJS.ProcessEnv): OutOfDateTools['manual'] {
+  const rewritable = new Set(hooksNeedingRepair(home, env));
+  return allHookFiles(home, env).flatMap(([id, file]) => {
+    if (rewritable.has(id)) return [];
+    const content = text(file) ?? '';
+    const scripts = (content.match(/(?:[A-Za-z]:)?[\\/][^"'\s,\]\[]*?[\\/]scripts[\\/](?:hook-runner|worker-service)\.cjs/g) ?? [])
+      .map(script => script.replace(/\\\\/g, '\\'))
+      .filter(script => isMemIndexScript(script) && !existsSync(script));
+    return scripts.length ? [{ id, file, reason: `runs ${scripts[0]}, which no longer exists, in a form update does not rewrite. Edit that hook by hand to point at the installed MemIndex.` }] : [];
+  });
 }
 
 /** Repairs one YAML or TOML tool in place. Returns whether its file changed. */

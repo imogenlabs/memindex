@@ -23,7 +23,7 @@ import { findLegacyMemIndexAlias, type LegacyMemIndexAliasFile } from './uninsta
 import { builtInSearchCheck, readMeaningSearchStatus, runningMeaningSearchCheck, type WorkerMeaningSearchStatus } from './doctor-search.js';
 import { detectInstalledIDEs } from './ide-detection.js';
 import { commandExists } from '../../services/integrations/CodexCliInstaller.js';
-import { detectIntegrationsNeedingRepair } from '../install/set-up-integrations.js';
+import { detectIntegrationsNeedingRepair, findOutOfDateTools } from '../install/set-up-integrations.js';
 
 type CheckStatus = 'ok' | 'warn' | 'fail';
 
@@ -313,19 +313,27 @@ export function legacyAliasCheck(aliasFiles: LegacyMemIndexAliasFile[]): CheckRe
 /** Names each other agent tool whose MemIndex setup no longer works, and the command that repairs it. */
 const EXTRA_LABELS: Record<string, string> = { 'gemini-cli': 'Gemini CLI' };
 
-export function otherToolsCheck(outOfDate: string[], labels: { id: string; label: string }[], codexCommandFound = true): CheckResult {
+export function otherToolsCheck(
+  outOfDate: string[],
+  labels: { id: string; label: string }[],
+  codexCommandFound = true,
+  manual: { id: string; file: string; reason: string }[] = [],
+): CheckResult {
   const name = 'Other agent tools';
-  if (outOfDate.length === 0) return { name, status: 'ok', detail: 'MemIndex is current in every tool it is set up in', required: false };
-  const names = outOfDate.map(id => labels.find(ide => ide.id === id)?.label ?? EXTRA_LABELS[id] ?? id);
-  const codexNote = outOfDate.includes('codex-cli') && !codexCommandFound
-    ? ' Codex: the codex command was not found, so update cannot refresh its copy from here; run update where codex works.'
-    : '';
-  return {
-    name,
-    status: 'warn',
-    detail: `${names.join(', ')} ${names.length === 1 ? 'is' : 'are'} still set up for an older copy of MemIndex, so memory may not work there. Fix: npx memindex@latest update.${codexNote}`,
-    required: false,
-  };
+  const label = (id: string) => labels.find(ide => ide.id === id)?.label ?? EXTRA_LABELS[id] ?? id;
+  const byHand = new Set(manual.map(item => item.id));
+  const forUpdate = outOfDate.filter(id => !byHand.has(id));
+  if (forUpdate.length === 0 && manual.length === 0) return { name, status: 'ok', detail: 'MemIndex is current in every tool it is set up in', required: false };
+  const parts: string[] = [];
+  if (forUpdate.length) {
+    const names = forUpdate.map(label);
+    const codexNote = forUpdate.includes('codex-cli') && !codexCommandFound
+      ? ' Codex: the codex command was not found, so run update from a terminal where codex --version works.'
+      : '';
+    parts.push(`${names.join(', ')} ${names.length === 1 ? 'is' : 'are'} still set up for an older copy of MemIndex, so memory may not work there. Fix: npx memindex@latest update.${codexNote}`);
+  }
+  for (const item of manual) parts.push(`${label(item.id)}: ${item.file} ${item.reason}`);
+  return { name, status: 'warn', detail: parts.join(' '), required: false };
 }
 
 export function pluginRootCheck(resolution: PluginRootResolution | null): CheckResult {
@@ -426,7 +434,7 @@ export async function runDoctorCommand(): Promise<number> {
   const installed = pluginRoot !== null;
   checks.push(pluginRootCheck(pluginRoot));
   checks.push(legacyAliasCheck(findLegacyMemIndexAlias()));
-  checks.push(otherToolsCheck(detectIntegrationsNeedingRepair(), detectInstalledIDEs(), commandExists('codex')));
+  checks.push(otherToolsCheck(detectIntegrationsNeedingRepair(), detectInstalledIDEs(), commandExists('codex'), findOutOfDateTools().manual));
 
   if (pluginRoot) checks.push(await treeSitterCliCheck(pluginRoot.root));
 
