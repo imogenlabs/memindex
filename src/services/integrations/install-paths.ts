@@ -1,4 +1,4 @@
-import path from 'path';
+import path, { delimiter, isAbsolute, join } from 'path';
 import { existsSync, lstatSync, realpathSync } from 'fs';
 import { MARKETPLACE_ROOT, devSourceFromCwdEnabled } from '../../shared/paths.js';
 import { lookupWindowsCommand } from '../../shared/spawn.js';
@@ -122,3 +122,23 @@ export function getNodeAbsolutePath(
   }
   return execPath;
 }
+
+/** The first `name` on PATH that is a link (Homebrew's bin/node), so it survives `brew upgrade`. */
+function runtimeLinkOnPath(name: string, pathEnv = process.env.PATH ?? ''): string | null {
+  for (const dir of pathEnv.split(delimiter)) {
+    if (!dir || !isAbsolute(dir)) continue;
+    const candidate = join(dir, name);
+    try { if (lstatSync(candidate).isSymbolicLink() && existsSync(realpathSync(candidate))) return candidate; } catch { /* next */ }
+  }
+  return null;
+}
+
+/** The runtime to write instead of a Homebrew version-folder runtime, or null to leave the command as it is. */
+export function stableRuntimeFor(command: unknown): string | null {
+  if (typeof command !== 'string') return null;
+  const match = command.replace(/\\\\/g, '\\').replace(/\\/g, '/').match(/\/Cellar\/(?:node|bun)\/[^/]+\/bin\/(node|bun)$/);
+  if (!match) return null;
+  const replacement = existsSync(command) ? getNodeAbsolutePath(command) : runtimeLinkOnPath(match[1]);
+  return replacement && replacement !== command ? replacement : null;
+}
+

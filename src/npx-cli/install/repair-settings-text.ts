@@ -1,8 +1,8 @@
-import { applyEdits, modify, parse, type ParseError } from 'jsonc-parser';
+// The ESM build: the package's default UMD build crashes the command-line bundle (see src/shared/commented-json.ts).
+import { applyEdits, modify, parse, type ParseError } from 'jsonc-parser/lib/esm/main.js';
 
 // The repair `npx memindex update` makes to a tool's MemIndex search setting, kept apart from any
-// file or machine so a property check can run it on every settings file a model can write
-// (verify/repair-settings.check.mjs).
+// file or machine so it can be checked against every kind of settings file.
 
 /** Windows paths read the same whichever slash or doubled backslash a file used. */
 export const normalize = (value: string): string => value.replace(/\\\\/g, '\\').replace(/\\/g, '/');
@@ -11,9 +11,16 @@ export const MEMINDEX_SCRIPT = /\/scripts\/(?:mcp-server|hook-runner|worker-serv
 const VERSION_FOLDER = /\/plugins\/cache\/memindex\/memindex\//;
 export const CELLAR_RUNTIME = /\/Cellar\/(?:node|bun)\/[^/]+\/bin\/(node|bun)$/;
 
-/** A path to one of MemIndex's own scripts (never someone else's server that happens to be called mcp-server.cjs). */
+/**
+ * The folders MemIndex installs its scripts into, as migrate-hook-commands.ts owns them: Claude
+ * Code's marketplace and version folders, and Codex's own copies. A script anywhere else (a
+ * developer's checkout, a fork) belongs to someone else and is never rewritten.
+ */
+const OWNED_FOLDER = /\/plugins\/(?:marketplaces\/memindex\/(?:plugin\/)?|cache\/memindex\/memindex\/[^/]+\/|cache\/memindex-local\/memindex\/[^/]+\/)scripts\//;
+
+/** A path to one of MemIndex's own installed scripts. */
 export const isMemIndexScript = (value: unknown): value is string =>
-  typeof value === 'string' && /memindex/i.test(value) && MEMINDEX_SCRIPT.test(normalize(value));
+  typeof value === 'string' && MEMINDEX_SCRIPT.test(normalize(value)) && OWNED_FOLDER.test(normalize(value));
 
 /** A MemIndex script path that will not work after this update: missing, or inside a version folder. */
 export const isStaleScript = (value: string, exists: (path: string) => boolean): boolean =>

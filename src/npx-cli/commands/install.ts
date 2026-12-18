@@ -173,6 +173,7 @@ import { readOwnedWorkerPidInfo, type PidInfo } from '../../supervisor/process-r
 import { isWorkerAutostartDisabled } from '../../shared/worker-autostart.js';
 import { detectInstalledIDEs } from './ide-detection.js';
 import { findOutOfDateTools, repairSettingsInPlace, repairTextInPlace, toolForHookFile } from '../install/set-up-integrations.js';
+import { getMcpServerAbsolutePath } from '../../services/integrations/install-paths.js';
 import { initialIDESelection } from './ide-detection.js';
 import { canonicalIntegrationId } from '../../shared/integration-id.js';
 import { checkWindowsGitBash } from '../utils/windows-git-bash-preflight.js';
@@ -646,7 +647,7 @@ export function makeIDETask(ideId: string, summary: InstallSummary, dshProfile?:
           const { installT3Code } = await import('../../services/integrations/T3CodeInstaller.js');
           // On update, only T3 Code's own provider homes that have MemIndex and are out of date.
           const onlyHomes = updateRefresh ? (await import('../install/set-up-integrations.js')).staleT3Homes() : undefined;
-          const { result, output } = await bufferConsole(() => installT3Code(marketplaceDirectory(), { onlyHomes }));
+          const { result, output } = await bufferConsole(() => installT3Code(marketplaceDirectory(), { onlyHomes, refreshOnly: updateRefresh }));
           if (result !== 0) {
             recordFailure('T3 Code: integration setup failed', output);
             return `T3 Code: integration setup failed ${styleText('red', 'FAIL')}`;
@@ -763,7 +764,7 @@ export function describeUpdateRepairs(ids: string[], ides: { id: string; label: 
 export function describeHookRepairs(changedFiles: string[], ides: { id: string; label: string }[]): string | null {
   const ids = [...new Set(changedFiles.map(file => toolForHookFile(file)).filter((id): id is string => id !== null))];
   if (ids.length === 0) return null;
-  return `MemIndex hooks updated in: ${ids.map(id => ides.find(ide => ide.id === id)?.label ?? id).join(', ')}`;
+  return `MemIndex hooks updated in: ${ids.map(id => ides.find(ide => ide.id === id)?.label ?? (id === 'gemini-cli' ? 'Gemini CLI' : id)).join(', ')}`;
 }
 
 /**
@@ -803,16 +804,31 @@ export async function repairOutOfDateTools(summary: InstallSummary, ides: { id: 
       warn(id, error);
     }
   }
+  // Codex: refresh its copy only, and only where the codex command runs.
+  const setup = found.setup.filter(id => id !== 'codex-cli');
+  if (found.setup.includes('codex-cli')) {
+    const { commandExists, refreshCodexPluginCopy } = await import('../../services/integrations/CodexCliInstaller.js');
+    if (!commandExists('codex')) log.info(`${label('codex-cli')} has an older MemIndex copy, but the codex command was not found, so it was left as it is. Run update again where codex works.`);
+    else if (refreshCodexPluginCopy() !== 0) warn('codex-cli', new Error(`${label('codex-cli')}: its MemIndex copy could not be refreshed`));
+  }
   const toolSummary: InstallSummary = { warnings: [], failedIDEs: [] };
-  const tasks = found.setup.map(id => makeIDETask(id, toolSummary, undefined, true)).filter((task): task is TaskDescriptor => task !== null);
+  const tasks = setup.map(id => makeIDETask(id, toolSummary, undefined, true)).filter((task): task is TaskDescriptor => task !== null);
   if (tasks.length) await runTasks(tasks);
+  // A tool counts as repaired only when a second look finds it current.
+  const stillOutOfDate = findOutOfDateTools().setup;
   for (const id of found.setup) {
-    if (toolSummary.failedIDEs.includes(id) || toolSummary.failedIDEs.includes(label(id))) {
+    if (id === 'codex-cli' && !stillOutOfDate.includes(id)) { repaired.push(id); continue; }
+    if (id === 'codex-cli') continue;
+    if (toolSummary.failedIDEs.includes(id) || toolSummary.failedIDEs.includes(label(id)) || stillOutOfDate.includes(id)) {
       const detail = toolSummary.warnings.filter(w => w.component === id || w.component === label(id)).map(w => w.message).join('\n');
       warn(id, new Error(`${label(id)}: MemIndex could not be repaired`), detail);
     } else {
       repaired.push(id);
     }
+  }
+  const current = getMcpServerAbsolutePath();
+  if (repaired.length && current && /[\\/]plugins[\\/]cache[\\/]memindex[\\/]memindex[\\/]/.test(current)) {
+    log.warn('MemIndex runs from a folder named by its version, because its stable copy is incomplete. Run npx memindex@latest update again after the next release.');
   }
   return [...new Set(repaired)];
 }

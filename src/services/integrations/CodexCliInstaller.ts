@@ -561,6 +561,21 @@ export async function installCodexCli(marketplaceRootOverride?: string): Promise
   }
 }
 
+/**
+ * Used by `npx memindex update`: replace Codex's copy of the plugin with the installed release and
+ * change nothing else in Codex (no settings, no hook switch). Returns 0 on success.
+ */
+export function refreshCodexPluginCopy(spawn: CodexSpawn = codexSpawn): number {
+  try {
+    runCodex(['plugin', 'add', CODEX_PLUGIN_ID], spawn);
+    console.log(`  Codex copy of MemIndex refreshed (${CODEX_PLUGIN_ID}).`);
+    return 0;
+  } catch (error) {
+    console.error(`  Could not refresh Codex's copy of MemIndex: ${error instanceof Error ? error.message : String(error)}`);
+    return 1;
+  }
+}
+
 export function installCodexPluginForHome(options: {
   marketplaceRoot: string;
   homePath: string;

@@ -2,7 +2,7 @@ import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from '
 import { homedir } from 'node:os';
 import { delimiter, isAbsolute, join, relative, resolve } from 'node:path';
 import { CELLAR_RUNTIME, entryAt, isMemIndexScript, isStaleScript, normalize, repairedEntry, repairSettingsText, settingsTextParses, type RepairDeps } from './repair-settings-text.js';
-import { writeFileAtomic } from '../../shared/atomic-json.js';
+import { writeFileAtomic, writeJsonFileAtomic } from '../../shared/atomic-json.js';
 import { parseCommentedJson } from '../../shared/commented-json.js';
 import { readTomlBooleanInTable } from '../../shared/codex-toml.js';
 import { copilotHooksPath } from '../../shared/copilot-paths.js';
@@ -10,10 +10,11 @@ import { kimiConfigPath, kimiMcpJsonPath } from '../../shared/kimi-paths.js';
 import { museConfigDir, museSettingsPath } from '../../shared/muse-paths.js';
 import { MARKETPLACE_ROOT } from '../../shared/paths.js';
 import { piExtensionDirectory } from '../../shared/pi-paths.js';
-import { getMcpServerAbsolutePath, getNodeAbsolutePath } from '../../services/integrations/install-paths.js';
+import { getHookScriptAbsolutePath, getMcpServerAbsolutePath, stableRuntimeFor } from '../../services/integrations/install-paths.js';
+import { migrateInstalledHookCommands } from './migrate-hook-commands.js';
 import { copilotCliMcpConfigPath } from '../../services/integrations/McpIntegrations.js';
 import { devinConfigPath, devinMcpConfigPath } from '../../services/integrations/DevinHooksInstaller.js';
-import { commandExists } from '../../services/integrations/CodexCliInstaller.js';
+import { GROK_MCP_BEGIN, GROK_MCP_END } from '../../services/integrations/GrokHooksInstaller.js';
 import { SettingsDefaultsManager } from '../../shared/SettingsDefaultsManager.js';
 import { USER_SETTINGS_PATH, expandHome } from '../../shared/paths.js';
 import { findHermesPluginSource, hermesHome, hermesPluginDirectory } from '../../services/integrations/HermesInstaller.js';
@@ -27,12 +28,13 @@ import { discoverT3CodeProviders, t3CodeSettingsPath } from '../../services/inte
  *   the user's own fields (a switched-off server, extra env) and every other key stay. JSON files are
  *   edited with jsonc-parser; YAML and TOML files (Goose, Grok, Hermes) have the path text replaced.
  * - Hook commands are rewritten by migrateInstalledHookCommands(); hookFiles() lets doctor see them.
- * - Tools that hold a copy of MemIndex files (Hermes, Pi, OMP, OpenClaw), Muse (whose install receipt
- *   must match its settings), Codex and T3 Code's own homes re-run their setup, only when out of date.
+ * - Tools that hold a copy of MemIndex files (Hermes, Pi, OMP, OpenClaw), Codex and T3 Code's own
+ *   homes re-run their setup, only when out of date. Muse's search entry is repaired in place and its
+ *   install receipt is told, so uninstall still owns the entry.
  */
-export const SETTINGS_REPAIRED_IN_PLACE = ['cursor', 'antigravity', 'kimi', 'devin', 'copilot-cli', 'warp', 'roo-code'] as const;
+export const SETTINGS_REPAIRED_IN_PLACE = ['cursor', 'antigravity', 'kimi', 'devin', 'copilot-cli', 'warp', 'roo-code', 'muse'] as const;
 export const TEXT_REPAIRED_IN_PLACE = ['goose', 'grok', 'hermes'] as const;
-export const SETUP_RERUN_WHEN_OUT_OF_DATE = ['muse', 'hermes', 'pi', 'omp', 'openclaw', 'codex-cli', 't3code'] as const;
+export const SETUP_RERUN_WHEN_OUT_OF_DATE = ['hermes', 'pi', 'omp', 'openclaw', 'codex-cli', 't3code'] as const;
 /** Set up with choices update cannot know; update and doctor name them instead. */
 export const UPDATE_BY_HAND_INTEGRATIONS = ['dsh'] as const;
 
@@ -53,25 +55,6 @@ const json = (file: string): Record<string, any> | undefined => {
   } catch { return undefined; }
 };
 
-/** The first `name` on PATH that is a link (Homebrew's bin/node), so it survives `brew upgrade`. */
-function runtimeLinkOnPath(name: string, pathEnv = process.env.PATH ?? ''): string | null {
-  for (const dir of pathEnv.split(delimiter)) {
-    if (!dir || !isAbsolute(dir)) continue;
-    const candidate = join(dir, name);
-    try { if (lstatSync(candidate).isSymbolicLink() && existsSync(realpathSync(candidate))) return candidate; } catch { /* next */ }
-  }
-  return null;
-}
-
-/** The runtime to write instead of a Homebrew version-folder runtime, or null to leave the command as it is. */
-export function stableRuntimeFor(command: unknown): string | null {
-  if (typeof command !== 'string') return null;
-  const match = normalize(command).match(CELLAR_RUNTIME);
-  if (!match) return null;
-  const replacement = existsSync(command) ? getNodeAbsolutePath(command) : runtimeLinkOnPath(match[1]);
-  return replacement && replacement !== command ? replacement : null;
-}
-
 interface SettingsFile { file: string; entry: string[] }
 
 function settingsFiles(id: SettingsId, home: string): SettingsFile[] {
@@ -88,6 +71,7 @@ function settingsFiles(id: SettingsId, home: string): SettingsFile[] {
     case 'warp': return [{ file: join(home, '.warp', '.mcp.json'), entry: ['mcpServers', 'memindex'] }];
     // Roo Code keeps MemIndex per project, so update repairs the project it runs in.
     case 'roo-code': return [{ file: join(process.cwd(), '.roo', 'mcp.json'), entry: ['mcpServers', 'memindex'] }];
+    case 'muse': return [{ file: museSettingsPath(), entry: ['mcp_servers', 'mcp-search'] }];
   }
 }
 
@@ -115,48 +99,100 @@ export function repairSettingsInPlace(id: SettingsId, home: string = homedir()):
     const next = repairSettingsText(raw, entry, currentServer, machine);
     if (next !== raw) { writeFileAtomic(file, next); changed.push(file); }
   }
+  if (id === 'muse' && changed.length) recordMuseRepair();
   return { changed, unreadable };
 }
 
-/** The absolute MemIndex script paths a YAML or TOML file names, as written in the file. */
-function scriptTokens(content: string): string[] {
-  const quoted = [...content.matchAll(/["']([^"'\r\n]+)["']/g)].map(match => match[1]);
-  // An unquoted path starts the value: right after a line start, a space, =, :, [ or a quote that a
-  // hook command escapes (never mid-word). An escaped closing quote's backslash is not part of it.
-  const bare = (content.match(/(?<=^|[\s=:\[,"'])(?:[A-Za-z]:)?[\\/][^\s"',\]\[]+/gm) ?? []).map(token => token.replace(/\\+$/, ''));
-  return [...new Set([...quoted, ...bare])]
-    .filter(value => isAbsolute(value.replace(/\\\\/g, '\\')) || /^[A-Za-z]:/.test(value))
-    .filter(isMemIndexScript);
+/**
+ * MemIndex's own block in a YAML or TOML settings file, as [start, end): Grok's marked block, or the
+ * `memindex:` entry under `mcpServers:` (Goose) or `mcp_servers:` (Hermes). Nothing outside it is
+ * read or changed.
+ */
+function memindexBlock(content: string, id: TextId): [number, number] | null {
+  if (id === 'grok') {
+    const begin = content.indexOf(GROK_MCP_BEGIN);
+    const end = begin < 0 ? -1 : content.indexOf(GROK_MCP_END, begin);
+    return begin >= 0 && end > begin ? [begin, end] : null;
+  }
+  const blockAfter = (match: RegExpExecArray | null, from: number): [number, number] | null => {
+    if (!match) return null;
+    const indent = match[1].length;
+    let end = from + match.index + match[0].length;
+    for (const line of content.slice(end).split(/(?<=\n)/)) {
+      if (line.trim() && line.length - line.trimStart().length <= indent) break;
+      end += line.length;
+    }
+    return [from + match.index, end];
+  };
+  const parent = blockAfter(/^([ \t]*)(?:mcpServers|mcp_servers):[ \t]*\r?\n/m.exec(content), 0);
+  if (!parent) return null;
+  const inside = content.slice(parent[0], parent[1]);
+  return blockAfter(/^([ \t]+)memindex:[ \t]*\r?\n/m.exec(inside), parent[0]);
 }
 
-const unescapeToken = (token: string): string => token.replace(/\\\\/g, '\\');
+/** Every whole value in a block: quoted strings, and unquoted values after `:`, `=`, `-`, `[` or `,`. */
+const blockValues = (block: string): string[] => [
+  ...[...block.matchAll(/"((?:[^"\\\r\n]|\\.)*)"|'([^'\r\n]*)'/g)].map(match => match[1] ?? match[2]),
+  ...[...block.matchAll(/(?:^|[:=\-\[,])[ \t]+([^\s"'#,\]\[]+)/gm)].map(match => match[1]),
+];
 
-/** A YAML or TOML settings file that names a MemIndex script that is missing or in a version folder. */
-export function settingsFileIsStale(file: string): boolean {
+const unescapeValue = (value: string): string => value.replace(/\\\\/g, '\\');
+
+/** Replaces `value` where it is a whole value (between quotes, spaces, brackets or line ends) and nowhere else. */
+const replaceWhole = (text: string, value: string, next: string): string => {
+  const escaped = value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return text.replace(new RegExp(`(^|["'\\s\\[,=:-])${escaped}(?=["'\\s,\\]]|$)`, 'gm'), (_, before: string) => before + next);
+};
+
+/** The YAML or TOML text with MemIndex's out-of-date script paths and Homebrew version runtime replaced, inside its own block. */
+function repairTextBlock(content: string, id: TextId, current: string | null): string {
+  const range = memindexBlock(content, id);
+  if (!range) return content;
+  let block = content.slice(range[0], range[1]);
+  for (const value of new Set(blockValues(block))) {
+    const path = unescapeValue(value);
+    const doubled = value.includes('\\\\');
+    const write = (replacement: string) => { block = replaceWhole(block, value, doubled ? replacement.replace(/\\/g, '\\\\') : replacement); };
+    if (current && /mcp-server\.cjs$/.test(path) && isMemIndexScript(path) && path !== current && isStaleScript(path, existsSync)) write(current);
+    else { const runtime = stableRuntimeFor(path); if (runtime) write(runtime); }
+  }
+  return content.slice(0, range[0]) + block + content.slice(range[1]);
+}
+
+/** A YAML or TOML settings file whose MemIndex block names an out-of-date script or a Homebrew version runtime. */
+export function settingsFileIsStale(file: string, id: TextId): boolean {
+  const content = text(file);
+  // With no installed copy to point at, any out-of-date path still counts: a stand-in shows the change.
+  return content !== undefined && repairTextBlock(content, id, getMcpServerAbsolutePath() ?? '\u0000none') !== content;
+}
+
+/** Repairs MemIndex's block in a YAML or TOML file in place. Nothing outside the block changes. */
+export function repairTextPathsInPlace(file: string, id: TextId): boolean {
   const content = text(file);
   if (content === undefined) return false;
-  const current = getMcpServerAbsolutePath();
-  return scriptTokens(content).some(token => unescapeToken(token) !== current && isStaleScript(unescapeToken(token), existsSync));
-}
-
-/**
- * Replaces each out-of-date MemIndex script path in a YAML or TOML file with the current one, written
- * the way the file wrote it (doubled backslashes stay doubled). Nothing else in the file changes.
- */
-export function repairTextPathsInPlace(file: string): boolean {
-  const content = text(file);
-  const current = getMcpServerAbsolutePath();
-  if (content === undefined || !current) return false;
-  let next = content;
-  for (const token of scriptTokens(content)) {
-    const path = unescapeToken(token);
-    if (path === current || !isStaleScript(path, existsSync) || !/mcp-server\.cjs$/.test(path)) continue;
-    const written = token.includes('\\\\') ? current.replace(/\\/g, '\\\\') : current;
-    next = next.split(token).join(written);
-  }
+  const next = repairTextBlock(content, id, getMcpServerAbsolutePath());
   if (next === content) return false;
   writeFileAtomic(file, next);
   return true;
+}
+
+/**
+ * Muse's uninstall removes the search entry only when it equals one its receipt lists, so the
+ * installer's own entry with the new path is added to the receipt, as the hook step adds a rewritten
+ * hook (migrate-hook-commands.ts). An entry the user changed stays theirs, as it was before.
+ */
+function recordMuseRepair(): void {
+  const receiptPath = join(museConfigDir(), '.memindex-install.json');
+  const receipt = json(receiptPath);
+  const current = getMcpServerAbsolutePath();
+  if (!receipt || !Array.isArray(receipt.mcp) || !current) return;
+  const additions = receipt.mcp
+    .filter((owned: any) => Array.isArray(owned?.args) && owned.args.some((arg: unknown) => isMemIndexScript(arg) && arg !== current && isStaleScript(arg, existsSync)))
+    .map((owned: any) => ({ ...owned, args: owned.args.map((arg: unknown) => (isMemIndexScript(arg) && isStaleScript(arg, existsSync) ? current : arg)) }))
+    .filter((added: unknown) => !receipt.mcp.some((owned: unknown) => JSON.stringify(owned) === JSON.stringify(added)));
+  if (additions.length === 0) return;
+  receipt.mcp.push(...additions);
+  writeJsonFileAtomic(receiptPath, receipt);
 }
 
 const sameFile = (a: string, b: string): boolean => {
@@ -226,7 +262,6 @@ function setupProbes(home: string, env: NodeJS.ProcessEnv): Record<SetupId, Setu
   const claudeHome = env.CLAUDE_CONFIG_DIR || join(home, '.claude');
   const piSource = join(MARKETPLACE_ROOT, 'dist', 'pi-extension', 'index.js');
   return {
-    muse: { present: () => existsSync(join(museConfigDir(), '.memindex-install.json')), stale: () => settingsFileIsStale(museSettingsPath()) },
     hermes: { present: () => existsSync(hermesPluginDirectory()), stale: () => !copyMatches(findHermesPluginSource(), hermesPluginDirectory()) },
     pi: { present: () => existsSync(piExtensionDirectory()), stale: () => !sameFile(piSource, join(piExtensionDirectory(), 'index.js')) },
     omp: {
@@ -237,8 +272,8 @@ function setupProbes(home: string, env: NodeJS.ProcessEnv): Record<SetupId, Setu
       present: () => existsSync(getOpenClawMemIndexExtensionDirectory()),
       stale: () => !copyMatches(findPreBuiltPluginDirectory(), join(getOpenClawMemIndexExtensionDirectory(), 'dist')),
     },
-    // Without a codex command update cannot refresh the copy, so it is not counted as out of date.
-    'codex-cli': { present: () => codexPluginEnabled(codexHome), stale: () => commandExists('codex') && codexCopyIsStale(codexHome) },
+    // Out of date whether or not codex runs here; update says when it cannot refresh it.
+    'codex-cli': { present: () => codexPluginEnabled(codexHome), stale: () => codexCopyIsStale(codexHome) },
     t3code: { present: () => t3Providers(codexHome, claudeHome).some(p => p.enabled), stale: () => t3Providers(codexHome, claudeHome).some(p => p.stale) },
   };
 }
@@ -252,18 +287,17 @@ function textFile(id: TextId, home: string, env: NodeJS.ProcessEnv): string {
   return join(hermesHome(), 'config.yaml');
 }
 
-/** The files whose hook commands update's hook step rewrites, by tool, so doctor can see them too. */
-export function hookFiles(home: string = homedir(), env: NodeJS.ProcessEnv = process.env): Record<string, string[]> {
-  return {
-    cursor: [join(home, '.cursor', 'hooks.json')],
-    windsurf: [join(home, '.codeium', 'windsurf', 'hooks.json')],
-    antigravity: [join(home, '.gemini', 'config', 'hooks.json')],
-    'copilot-cli': [copilotHooksPath()],
-    grok: [join(resolve(env.GROK_HOME || join(home, '.grok')), 'hooks', 'memindex.json')],
-    devin: [devinConfigPath()],
-    kimi: [kimiConfigPath()],
-    muse: [museSettingsPath()],
-  };
+/**
+ * The tools whose hook commands update's hook step would rewrite, from a dry run of that same step,
+ * so doctor and update agree on every file and every way a command is written.
+ */
+function hooksNeedingRepair(home: string, env: NodeJS.ProcessEnv): string[] {
+  const hookScript = getHookScriptAbsolutePath();
+  if (!hookScript) return [];
+  try {
+    const files = migrateInstalledHookCommands({ hookScriptPath: hookScript, home, env, dryRun: true });
+    return [...new Set(files.map(file => toolForHookFile(file)).filter((id): id is string => id !== null))];
+  } catch { return []; }
 }
 
 const settingsPresent = (id: SettingsId, home: string): boolean => {
@@ -271,6 +305,7 @@ const settingsPresent = (id: SettingsId, home: string): boolean => {
   if (id === 'copilot-cli' && existsSync(copilotHooksPath())) return true;
   if (id === 'cursor' && /[\\/](?:hook-runner|worker-service)\.cjs/.test(text(join(home, '.cursor', 'hooks.json')) ?? '')) return true;
   if (id === 'antigravity' && json(join(home, '.gemini', 'config', 'hooks.json'))?.memindex) return true;
+  if (id === 'muse' && existsSync(join(museConfigDir(), '.memindex-install.json'))) return true;
   return settingsFiles(id, home).some(({ file, entry }) => {
     const raw = text(file);
     // A settings file that names MemIndex but does not parse still counts, so update can report it.
@@ -294,8 +329,8 @@ const settingsStale = (id: SettingsId, home: string): boolean => {
 const textPresent = (id: TextId, home: string, env: NodeJS.ProcessEnv): boolean => {
   const content = text(textFile(id, home, env)) ?? '';
   if (id === 'goose') return /^\s*memindex:/m.test(content) && content.includes('mcpServers:');
-  if (id === 'grok') return content.includes('memindex') || json(hookFiles(home, env).grok[0])?.memindexManaged === 'memindex-grok-build';
-  return existsSync(hermesPluginDirectory()) && scriptTokens(content).length > 0;
+  if (id === 'grok') return content.includes('memindex') || json(join(resolve(env.GROK_HOME || join(home, '.grok')), 'hooks', 'memindex.json'))?.memindexManaged === 'memindex-grok-build';
+  return existsSync(hermesPluginDirectory()) && memindexBlock(content, 'hermes') !== null;
 };
 
 // The same transcript-watch file DeepSeekHarnessInstaller registers its schema in.
@@ -311,7 +346,7 @@ export function detectSetUpIntegrations(home: string = homedir(), env: NodeJS.Pr
     ...SETTINGS_REPAIRED_IN_PLACE.filter(id => safely(() => settingsPresent(id, home))),
     ...TEXT_REPAIRED_IN_PLACE.filter(id => safely(() => textPresent(id, home, env))),
     ...SETUP_RERUN_WHEN_OUT_OF_DATE.filter(id => safely(() => probes[id].present())),
-    ...(safely(() => /[\\/](?:hook-runner|worker-service)\.cjs/.test(text(hookFiles(home, env).windsurf[0]) ?? '')) ? ['windsurf'] : []),
+    ...(safely(() => /[\\/](?:hook-runner|worker-service)\.cjs/.test(text(join(home, '.codeium', 'windsurf', 'hooks.json')) ?? '')) ? ['windsurf'] : []),
   ];
   return [...new Set(ids)];
 }
@@ -334,16 +369,16 @@ export function findOutOfDateTools(home: string = homedir(), env: NodeJS.Process
   const probes = setupProbes(home, env);
   return {
     settings: SETTINGS_REPAIRED_IN_PLACE.filter(id => safely(() => settingsPresent(id, home) && settingsStale(id, home))),
-    text: TEXT_REPAIRED_IN_PLACE.filter(id => safely(() => textPresent(id, home, env) && settingsFileIsStale(textFile(id, home, env)))),
+    text: TEXT_REPAIRED_IN_PLACE.filter(id => safely(() => textPresent(id, home, env) && settingsFileIsStale(textFile(id, home, env), id))),
     setup: SETUP_RERUN_WHEN_OUT_OF_DATE.filter(id => safely(() => probes[id].present() && probes[id].stale())),
-    hooks: Object.entries(hookFiles(home, env)).filter(([, files]) => files.some(file => safely(() => settingsFileIsStale(file)))).map(([id]) => id),
+    hooks: hooksNeedingRepair(home, env),
     byHand: safely(dshPresent) ? ['dsh'] : [],
   };
 }
 
 /** Repairs one YAML or TOML tool in place. Returns whether its file changed. */
 export function repairTextInPlace(id: TextId, home: string = homedir(), env: NodeJS.ProcessEnv = process.env): boolean {
-  return repairTextPathsInPlace(textFile(id, home, env));
+  return repairTextPathsInPlace(textFile(id, home, env), id);
 }
 
 /** For doctor and tests: every tool whose MemIndex setup is out of date, its hooks included, once. */
@@ -352,8 +387,18 @@ export function detectIntegrationsNeedingRepair(home: string = homedir(), env: N
   return [...new Set([...found.settings, ...found.text, ...found.setup, ...found.hooks])];
 }
 
-/** The tool a hook file belongs to, for the line update prints after its hook step. */
-export function toolForHookFile(file: string, home: string = homedir(), env: NodeJS.ProcessEnv = process.env): string | null {
-  const match = Object.entries(hookFiles(home, env)).find(([, files]) => files.some(candidate => resolve(candidate) === resolve(file)));
-  return match ? match[0] : null;
+/** The tool a hook file belongs to, for the line update prints after its hook step and for doctor. */
+export function toolForHookFile(file: string): string | null {
+  const path = file.replace(/\\/g, '/');
+  const rules: [RegExp, string][] = [
+    [/\/\.cursor\/hooks\.json$|\/Cursor\/hooks\.json$|\/etc\/cursor\/hooks\.json$/i, 'cursor'],
+    [/\/windsurf\/hooks\.json$/, 'windsurf'],
+    [/\/\.gemini\/config\/hooks\.json$/, 'antigravity'],
+    [/\/\.gemini\/settings\.json$/, 'gemini-cli'],
+    [/\/hooks\/memindex\.json$/, path.includes('grok') ? 'grok' : 'copilot-cli'],
+    [/\/devin\/config\.json$/, 'devin'],
+    [/\/config\.toml$/, 'kimi'],
+    [/\/muse\/(?:settings|\.memindex-install)\.json$/, 'muse'],
+  ];
+  return rules.find(([pattern]) => pattern.test(path))?.[1] ?? null;
 }

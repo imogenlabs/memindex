@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync } from 'fs';
 import { parseJsonWithBom, writeFileAtomic } from '../../shared/atomic-json.js';
 import { kimiCodeHome, kimiConfigPath, kimiMcpJsonPath } from '../../shared/kimi-paths.js';
+import { isMemIndexScript } from '../../npx-cli/install/repair-settings-text.js';
 import {
   getBunAbsolutePath,
   getMcpServerAbsolutePath,
@@ -111,8 +112,7 @@ export function configureKimiMcp(): number {
     const existing = config.mcpServers['mcp-search'] as { args?: unknown } | undefined;
     // An entry that starts MemIndex's own search script is rewritten, so an update repairs a path
     // into a deleted version folder. Any other server named mcp-search is someone else's: keep it.
-    const ours = Array.isArray(existing?.args)
-      && existing.args.some(arg => typeof arg === 'string' && /memindex/i.test(arg) && /[\\/]scripts[\\/]mcp-server\.cjs$/.test(arg));
+    const ours = Array.isArray(existing?.args) && existing.args.some(isMemIndexScript);
     if (existing && !ours) {
       console.log('  MCP server mcp-search already configured in mcp.json');
       return 0;

@@ -160,7 +160,7 @@ describe.skipIf(process.platform === 'win32')('npx memindex update repairs every
     // omp and OpenClaw copies already match the release: not copied again, not listed (AC9). Hermes is
     // listed because its config.yaml named the deleted 1.8.2 folder, though its copy is current.
     expect(result.first.printed.find((l: string) => l.includes('Repairing MemIndex'))).toBe(
-      '  Repairing MemIndex in 12 other tools still set up for an older copy: Cursor, Antigravity, Kimi Code, Devin, Copilot CLI, Warp, Goose, Grok Build, Hermes Agent, Muse Code, Pi, Codex CLI');
+      '  Repairing MemIndex in 12 other tools still set up for an older copy: Cursor, Antigravity, Kimi Code, Devin, Copilot CLI, Warp, Muse Code, Goose, Grok Build, Hermes Agent, Pi, Codex CLI');
     expect(result.first.warnings).toEqual([]);
     expect(result.first.failed).toEqual([]);
     expect(result.brokenAfter).toEqual([]);
@@ -402,7 +402,7 @@ describe.skipIf(process.platform === 'win32')('round 1 review findings', () => {
     expect(result.doctor).toEqual([]);
   }, 60_000);
 
-  it('F12: Codex set up on a computer where codex cannot run is not counted out of date', () => {
+  it('F12 and round 2 F7: Codex with an old copy is listed by doctor even where codex cannot run', () => {
     put('.codex/config.toml', '[plugins."memindex@memindex-local"]\nenabled = true\n');
     const result = runChild(`${SETUP}
       writeRelease(join(market, 'plugin'), '1.8.10', true);
@@ -411,7 +411,7 @@ describe.skipIf(process.platform === 'win32')('round 1 review findings', () => {
       console.log('@@' + JSON.stringify({ present: m.detectSetUpIntegrations(), doctor: m.detectIntegrationsNeedingRepair() }));
     `);
     expect(result.present).toContain('codex-cli');
-    expect(result.doctor).toEqual([]);
+    expect(result.doctor).toEqual(['codex-cli']);
   }, 60_000);
 
   it('F15: repairs Roo Code in the project update runs in', () => {
@@ -426,6 +426,136 @@ describe.skipIf(process.platform === 'win32')('round 1 review findings', () => {
     `, project);
     expect(result).toEqual(['roo-code']);
     expect(JSON.parse(readFileSync(path.join(project, '.roo', 'mcp.json'), 'utf8')).mcpServers.memindex.args).toEqual([server()]);
+  }, 60_000);
+});
+
+describe.skipIf(process.platform === 'win32')('round 2 review findings', () => {
+  const stale = () => path.join(home, '.claude/plugins/cache/memindex/memindex/1.8.2/scripts/mcp-server.cjs');
+  const server = () => path.join(home, '.claude/plugins/marketplaces/memindex/plugin/scripts/mcp-server.cjs');
+  const put = (rel: string, text: string) => { mkdirSync(path.dirname(path.join(home, rel)), { recursive: true }); writeFileSync(path.join(home, rel), text); };
+  /** A Homebrew-like runtime: a version folder that does not exist, and a link on PATH that does. */
+  const homebrew = () => {
+    const bin = path.join(root, 'bin');
+    mkdirSync(bin, { recursive: true });
+    const real = path.join(root, 'Cellar-now', 'node');
+    mkdirSync(path.dirname(real), { recursive: true });
+    writeFileSync(real, '');
+    symlinkSync(real, path.join(bin, 'node'));
+    return { gone: '/opt/homebrew/Cellar/node/22.0.0/bin/node', link: path.join(bin, 'node') };
+  };
+  const repair = (extra = '', cwd = root) => runChild(`${SETUP}
+    writeRelease(join(market, 'plugin'), '1.8.10', true);
+    ${extra}
+    const { repairOutOfDateTools } = await import(${JSON.stringify(INSTALL)});
+    const m = await import(${JSON.stringify(REPAIR)});
+    const summary = { warnings: [], failedIDEs: [] };
+    const first = await capture(() => repairOutOfDateTools(summary));
+    const second = await capture(() => repairOutOfDateTools(summary));
+    console.log('@@' + JSON.stringify({ first, second, warnings: summary.warnings.map(w => w.component), doctor: m.detectIntegrationsNeedingRepair() }));
+  `, cwd);
+
+  it('F1: no source file imports the jsonc-parser build that crashes the command-line bundle', () => {
+    const out = spawnSync('git', ['grep', '-n', "from 'jsonc-parser'", '--', 'src'], { cwd: REPO, encoding: 'utf8' });
+    expect(out.stdout).toBe('');
+  });
+
+  it('F2: repairs a Homebrew version runtime inside MemIndex\'s Goose and Grok blocks, and nothing outside them', () => {
+    const { gone, link } = homebrew();
+    const goose = `mcpServers:\n  other:\n    command: "${gone}"\n  memindex:\n    command: "${gone}"\n    args:\n      - "${server()}"\n    enabled: false\n`;
+    const grok = `model = "x"\n[mcp_servers.other]\ncommand = "${gone}"\n# >>> memindex grok MCP >>>\n[mcp_servers.mcp-search]\ncommand = "${gone}"\nargs = ["${stale()}", "--grok"]\n# <<< memindex grok MCP <<<\n`;
+    put('.config/goose/config.yaml', goose);
+    put('.grok/config.toml', grok);
+    const result = repair();
+    expect(result.first).toEqual(['goose', 'grok']);
+    expect(readFileSync(path.join(home, '.config/goose/config.yaml'), 'utf8')).toBe(goose.replace(`  memindex:\n    command: "${gone}"`, `  memindex:\n    command: "${link}"`));
+    expect(readFileSync(path.join(home, '.grok/config.toml'), 'utf8')).toBe(grok
+      .replace(`[mcp_servers.mcp-search]\ncommand = "${gone}"`, `[mcp_servers.mcp-search]\ncommand = "${link}"`)
+      .replace(stale(), server()));
+    expect(result.second).toEqual([]);
+    expect(result.doctor).toEqual([]);
+  }, 60_000);
+
+  it('F3: doctor sees out-of-date hooks in a home whose name has a space, and Gemini CLI hooks', () => {
+    home = path.join(root, 'John Doe');
+    mkdirSync(home, { recursive: true });
+    const runner = path.join(home, '.claude/plugins/cache/memindex/memindex/1.8.2/scripts/hook-runner.cjs');
+    put('.cursor/hooks.json', JSON.stringify({ hooks: { beforeSubmitPrompt: [{ command: `bun "${runner}" hook cursor session-init` }] } }));
+    put('.gemini/settings.json', JSON.stringify({ hooks: { BeforeAgent: [{ hooks: [{ type: 'command', command: `bun "${runner}" hook gemini session-init` }] }] } }));
+    const result = runChild(`${SETUP}
+      writeRelease(join(market, 'plugin'), '1.8.10', true);
+      const m = await import(${JSON.stringify(REPAIR)});
+      console.log('@@' + JSON.stringify(m.detectIntegrationsNeedingRepair()));
+    `);
+    expect(result).toEqual(['cursor', 'gemini-cli']);
+  }, 60_000);
+
+  it('F4: repairs a Muse search entry, keeps a change the user made, and uninstall still owns an untouched one', () => {
+    const owned = { transport: 'stdio', command: 'node', args: [stale()], env: {} };
+    const writeMuse = (entry: Record<string, unknown>) => {
+      put('.config/muse/settings.json', JSON.stringify({ schema_version: 1, mcp_servers: { 'mcp-search': entry } }, null, 2));
+      put('.config/muse/.memindex-install.json', JSON.stringify({ schema_version: 1, hooks: {}, mcp: [owned] }, null, 2));
+    };
+    const phase = (entry: Record<string, unknown>) => {
+      writeMuse(entry);
+      return runChild(`${SETUP}
+        writeRelease(join(market, 'plugin'), '1.8.10', true);
+        const { repairOutOfDateTools } = await import(${JSON.stringify(INSTALL)});
+        const summary = { warnings: [], failedIDEs: [] };
+        const first = await capture(() => repairOutOfDateTools(summary));
+        const entry = JSON.parse(readFileSync(join(home, '.config/muse/settings.json'), 'utf8')).mcp_servers['mcp-search'];
+        const { uninstallMuseHooks } = await import(${JSON.stringify(path.join(REPO, 'src/services/integrations/MuseHooksInstaller.ts'))});
+        const code = await capture(() => uninstallMuseHooks());
+        const after = JSON.parse(readFileSync(join(home, '.config/muse/settings.json'), 'utf8'));
+        console.log('@@' + JSON.stringify({ first, entry, code, removed: !after.mcp_servers?.['mcp-search'], warnings: summary.warnings.length }));
+      `);
+    };
+    const changed = phase({ ...owned, enabled: false });
+    expect(changed.first).toEqual(['muse']);
+    expect(changed.entry).toEqual({ ...owned, args: [server()], enabled: false });
+    expect(changed.code).toBe(0);
+    expect(changed.removed).toBe(false);
+    const untouched = phase(owned);
+    expect(untouched.first).toEqual(['muse']);
+    expect(untouched.entry).toEqual({ ...owned, args: [server()] });
+    expect(untouched.code).toBe(0);
+    expect(untouched.removed).toBe(true);
+  }, 60_000);
+
+  it('F6: a developer checkout on a drive that is not mounted, and a fork in Goose, are left alone', () => {
+    const dev = '/Volumes/NotMounted/repos/memindex/plugin/scripts/mcp-server.cjs';
+    put('.warp/.mcp.json', JSON.stringify({ mcpServers: { memindex: { command: 'node', args: [dev] } } }));
+    const goose = `mcpServers:\n  my-fork:\n    args:\n      - "/Volumes/NotMounted/repos/memindex-fork/plugin/scripts/mcp-server.cjs"\n  memindex:\n    command: node\n    args:\n      - "${stale()}"\n`;
+    put('.config/goose/config.yaml', goose);
+    const result = repair();
+    expect(result.first).toEqual(['goose']);
+    expect(JSON.parse(readFileSync(path.join(home, '.warp/.mcp.json'), 'utf8')).mcpServers.memindex.args).toEqual([dev]);
+    expect(readFileSync(path.join(home, '.config/goose/config.yaml'), 'utf8')).toBe(goose.replace(stale(), server()));
+  }, 60_000);
+
+  it('F9: refreshing Codex on update calls only plugin add and leaves its settings as they were', () => {
+    const calls = fakeCodex('1.8.10');
+    const config = '[plugins."memindex@memindex-local"]\nenabled = true\n[features]\nhooks = false\n';
+    put('.codex/config.toml', config);
+    mkdirSync(path.join(home, '.codex/plugins/cache/memindex-local/memindex/1.7.1'), { recursive: true });
+    const result = repair();
+    expect(result.first).toEqual(['codex-cli']);
+    expect(readFileSync(calls, 'utf8').trim().split('\n')).toEqual(['plugin add memindex@memindex-local']);
+    expect(readFileSync(path.join(home, '.codex/config.toml'), 'utf8')).toBe(config);
+    expect(result.second).toEqual([]);
+  }, 60_000);
+
+  it('F10: names DeepSeek Harness, which update cannot repair, when it is set up', () => {
+    const watch = path.join(home, 'watch.json');
+    put('watch.json', JSON.stringify({ schemas: { dsh: {} } }));
+    put('.memindex/settings.json', JSON.stringify({ MEMINDEX_TRANSCRIPTS_CONFIG_PATH: watch }));
+    put('.cursor/mcp.json', JSON.stringify({ mcpServers: { memindex: { command: 'node', args: [stale()] } } }));
+    const result = runChild(`${SETUP}
+      writeRelease(join(market, 'plugin'), '1.8.10', true);
+      const { repairOutOfDateTools } = await import(${JSON.stringify(INSTALL)});
+      await capture(() => repairOutOfDateTools({ warnings: [], failedIDEs: [] }));
+      console.log('@@' + JSON.stringify(captured));
+    `);
+    expect(result).toContain('  DeepSeek Harness is not repaired by update. If its memory stops working, run: npx memindex install --ide dsh');
   }, 60_000);
 });
 
@@ -453,7 +583,7 @@ describe('settings written on Windows', () => {
     writeFileSync(goose, 'mcpServers:\n  memindex:\n    args:\n      - "C:\\\\Users\\\\me\\\\.claude\\\\plugins\\\\cache\\\\memindex\\\\memindex\\\\1.8.2\\\\scripts\\\\mcp-server.cjs"\n');
     const result = runChild(`
       const m = await import(${JSON.stringify(REPAIR)});
-      console.log('@@' + JSON.stringify(m.settingsFileIsStale(${JSON.stringify(goose)})));
+      console.log('@@' + JSON.stringify(m.settingsFileIsStale(${JSON.stringify(goose)}, 'goose')));
     `);
     expect(result).toBe(true);
   }, 60_000);
@@ -485,7 +615,7 @@ describe('npx memindex doctor', () => {
     const labels = [{ id: 'codex-cli', label: 'Codex CLI' }, { id: 'antigravity', label: 'Antigravity' }];
     expect(otherToolsCheck(['codex-cli', 'antigravity'], labels)).toEqual({
       name: 'Other agent tools', status: 'warn', required: false,
-      detail: 'Codex CLI, Antigravity are still set up for an older copy of MemIndex, so memory may not work there. Fix: npx memindex@latest update',
+      detail: 'Codex CLI, Antigravity are still set up for an older copy of MemIndex, so memory may not work there. Fix: npx memindex@latest update.',
     });
     expect(otherToolsCheck(['antigravity'], labels).detail).toStartWith('Antigravity is still set up');
     expect(otherToolsCheck([], labels)).toEqual({ name: 'Other agent tools', status: 'ok', detail: 'MemIndex is current in every tool it is set up in', required: false });

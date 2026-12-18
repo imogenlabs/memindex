@@ -22,6 +22,7 @@ import { codexHookTrustCheck } from './codex.js';
 import { findLegacyMemIndexAlias, type LegacyMemIndexAliasFile } from './uninstall.js';
 import { builtInSearchCheck, readMeaningSearchStatus, runningMeaningSearchCheck, type WorkerMeaningSearchStatus } from './doctor-search.js';
 import { detectInstalledIDEs } from './ide-detection.js';
+import { commandExists } from '../../services/integrations/CodexCliInstaller.js';
 import { detectIntegrationsNeedingRepair } from '../install/set-up-integrations.js';
 
 type CheckStatus = 'ok' | 'warn' | 'fail';
@@ -310,14 +311,19 @@ export function legacyAliasCheck(aliasFiles: LegacyMemIndexAliasFile[]): CheckRe
 }
 
 /** Names each other agent tool whose MemIndex setup no longer works, and the command that repairs it. */
-export function otherToolsCheck(outOfDate: string[], labels: { id: string; label: string }[]): CheckResult {
+const EXTRA_LABELS: Record<string, string> = { 'gemini-cli': 'Gemini CLI' };
+
+export function otherToolsCheck(outOfDate: string[], labels: { id: string; label: string }[], codexCommandFound = true): CheckResult {
   const name = 'Other agent tools';
   if (outOfDate.length === 0) return { name, status: 'ok', detail: 'MemIndex is current in every tool it is set up in', required: false };
-  const names = outOfDate.map(id => labels.find(ide => ide.id === id)?.label ?? id);
+  const names = outOfDate.map(id => labels.find(ide => ide.id === id)?.label ?? EXTRA_LABELS[id] ?? id);
+  const codexNote = outOfDate.includes('codex-cli') && !codexCommandFound
+    ? ' Codex: the codex command was not found, so update cannot refresh its copy from here; run update where codex works.'
+    : '';
   return {
     name,
     status: 'warn',
-    detail: `${names.join(', ')} ${names.length === 1 ? 'is' : 'are'} still set up for an older copy of MemIndex, so memory may not work there. Fix: npx memindex@latest update`,
+    detail: `${names.join(', ')} ${names.length === 1 ? 'is' : 'are'} still set up for an older copy of MemIndex, so memory may not work there. Fix: npx memindex@latest update.${codexNote}`,
     required: false,
   };
 }
@@ -420,7 +426,7 @@ export async function runDoctorCommand(): Promise<number> {
   const installed = pluginRoot !== null;
   checks.push(pluginRootCheck(pluginRoot));
   checks.push(legacyAliasCheck(findLegacyMemIndexAlias()));
-  checks.push(otherToolsCheck(detectIntegrationsNeedingRepair(), detectInstalledIDEs()));
+  checks.push(otherToolsCheck(detectIntegrationsNeedingRepair(), detectInstalledIDEs(), commandExists('codex')));
 
   if (pluginRoot) checks.push(await treeSitterCliCheck(pluginRoot.root));
 

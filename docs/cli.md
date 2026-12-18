@@ -242,9 +242,9 @@ npx memindex@latest update [--yes]
 2. Keep the saved provider unless `--provider` selects another. Legacy installs without a saved provider use `claude`. Ask only for missing provider credentials.
 3. Keep a saved `worker` or `server` runtime, including the hosting connection, unless `--runtime` selects another. Use `worker` when no valid runtime is saved.
 4. After the new release is in place, repair MemIndex in every other agent tool where it is set up but no longer works: its settings name a missing MemIndex file or one inside a folder named by version, or run it from a Homebrew runtime inside a version folder.
-   - Search settings are fixed in place. Only the out-of-date MemIndex path changes; comments, a server you switched off, its `env` and every other setting stay. This covers JSON settings (Cursor, Antigravity, Kimi Code, Devin, Copilot CLI, Warp, and Roo Code in the folder update runs from) and YAML or TOML settings (Goose, Grok Build, Hermes).
+   - Search settings are fixed in place. Only the out-of-date MemIndex path changes; comments, a server you switched off, its `env` and every other setting stay. This covers JSON settings (Cursor, Antigravity, Kimi Code, Devin, Copilot CLI, Warp, Muse Code, and Roo Code in the folder update runs from) and MemIndex's own block in YAML or TOML settings (Goose, Grok Build, Hermes). Only paths inside MemIndex's install folders count as MemIndex's; a path anywhere else, such as your own checkout, is left alone.
    - Hook commands that name an old copy are rewritten, and update prints the tools whose hooks changed.
-   - Codex, T3 Code's own provider homes, Muse Code, Hermes, Pi, OMP and OpenClaw re-run their own MemIndex setup, and only when their copy is out of date. Codex is skipped when the `codex` command is not on this computer.
+   - Codex and T3 Code's own provider homes get a fresh copy of the plugin (`codex plugin add`) and nothing else in their settings changes; Hermes, Pi, OMP and OpenClaw re-run their own MemIndex setup. Each only when its copy is out of date. When the `codex` command is not found, update says so and leaves Codex as it is.
    - A tool is reported as repaired only when a file changed. A settings file that cannot be read, or a tool that cannot be repaired, is listed as a warning with the command that fixes it, and the update still finishes.
    - Tools without MemIndex, and tools where MemIndex is current, are left alone. Nothing else is written into the folder update runs from.
 
@@ -633,7 +633,7 @@ npx memindex doctor
 | Marketplace runtime | Only when the marketplace copy is the active plugin root | Dependencies or install marker missing or stale. |
 | Marketplace manifest | No | `.claude-plugin/marketplace.json` missing. |
 | Codex hooks | No | OK when all MemIndex hooks are trusted. Otherwise warns with the number needing trust and `npx memindex codex trust-hooks`. Skipped when Codex is not installed; "could not be checked" when Codex cannot report trust. Neither case fails the run. |
-| Other agent tools | No | OK when MemIndex is current in every other tool it is set up in. Otherwise warns with the tools still set up for an older copy and `npx memindex@latest update`. |
+| Other agent tools | No | OK when MemIndex is current in every other tool it is set up in, hooks included. Otherwise warns with the tools still set up for an older copy and `npx memindex@latest update`, and says when the `codex` command is missing so update cannot refresh Codex from there. |
 | Worker daemon | No | No answer from `/api/health` within 3 seconds, or unhealthy. |
 | Note writer | Yes | The note-writing provider cannot work: no Claude login or key, an expired login, a Claude command that will not launch, a selected provider with no key or model (it names the Claude fallback and whether that works), a missing Codex CLI, or a writer that has failed repeatedly (the last error is shown). |
 | Worker dependencies | No | Lists Bun, uv, the tree-sitter CLI, whether the data folder is writable, and what the running worker reports as missing. Any gap is printed as `PROBLEM:`. |

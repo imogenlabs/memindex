@@ -8,7 +8,9 @@ import { parseJsonWithBom, writeFileAtomic } from '../../shared/atomic-json.js';
 import { buildSpawnSyncInvocation, lookupWindowsCommand } from '../../shared/spawn.js';
 import { logger } from '../../utils/logger.js';
 import { CONTEXT_TAG_OPEN, findContextBlockRange } from '../../utils/context-injection.js';
-import { getMcpServerAbsolutePath, getNodeAbsolutePath } from './install-paths.js';
+import { getMcpServerAbsolutePath, getNodeAbsolutePath, stableRuntimeFor } from './install-paths.js';
+import { applyEdits, modify } from 'jsonc-parser/lib/esm/main.js';
+import { isMemIndexScript, isStaleScript } from '../../npx-cli/install/repair-settings-text.js';
 
 const OPENCODE_PLUGIN_CONFIG_PATH = './plugins/memindex.js';
 const OPENCODE_MCP_SERVER_KEY = 'memindex';
@@ -181,19 +183,25 @@ function refreshOpenCodeMcpEntry(): void {
   const configPath = getOpenCodeConfigPath();
   if (!existsSync(configPath)) return;
   try {
-    const config = parseJsonWithBom<OpenCodeConfig>(readFileSync(configPath, 'utf-8'));
-    const mcp = getOpenCodeMcpEntry(config);
-    const entry = mcp[OPENCODE_MCP_SERVER_KEY] as { type?: unknown; command?: unknown } | undefined;
-    // Only an entry that still starts MemIndex's own search script is ours to rewrite; a remote,
-    // a different command or any other field the user set stays exactly as it is.
-    const startsOurScript = entry?.type === 'local' && Array.isArray(entry.command)
-      && entry.command.some(arg => typeof arg === 'string' && /memindex/i.test(arg) && /[\\/]scripts[\\/]mcp-server\.cjs$/.test(arg));
-    const mcpServerPath = getMcpServerAbsolutePath();
-    if (!startsOurScript || !mcpServerPath) return;
-    const command = [getNodeAbsolutePath(), mcpServerPath];
-    if (JSON.stringify(entry!.command) === JSON.stringify(command)) return;
-    const updated = { ...config, mcp: { ...mcp, [OPENCODE_MCP_SERVER_KEY]: { ...entry, command } } };
-    writeFileAtomic(configPath, `${JSON.stringify(updated, null, 2)}\n`);
+    const raw = readFileSync(configPath, 'utf-8');
+    const bom = raw.startsWith('\uFEFF') ? '\uFEFF' : '';
+    const body = raw.slice(bom.length);
+    const entry = (getOpenCodeMcpEntry(parseJsonWithBom<OpenCodeConfig>(raw)))[OPENCODE_MCP_SERVER_KEY] as { type?: unknown; command?: unknown } | undefined;
+    const command = entry?.type === 'local' && Array.isArray(entry.command) ? entry.command : null;
+    const currentServer = getMcpServerAbsolutePath();
+    // Only an out-of-date MemIndex script, and a Homebrew version-folder runtime, change; every
+    // other item, field and the file's layout stay as the user left them.
+    if (!command || !command.some(isMemIndexScript) || !currentServer) return;
+    const edits: [number, string][] = [];
+    command.forEach((item, index) => {
+      if (isMemIndexScript(item) && item !== currentServer && isStaleScript(item, existsSync)) edits.push([index, currentServer]);
+      else if (index === 0) { const runtime = stableRuntimeFor(item); if (runtime) edits.push([index, runtime]); }
+    });
+    if (edits.length === 0) return;
+    const format = { formattingOptions: { insertSpaces: !/^\t/m.test(body), tabSize: (body.match(/^( +)"/m)?.[1].length ?? 2), eol: body.includes('\r\n') ? '\r\n' : '\n' } };
+    let next = body;
+    for (const [index, value] of edits) next = applyEdits(next, modify(next, ['mcp', OPENCODE_MCP_SERVER_KEY, 'command', index], value, format));
+    writeFileAtomic(configPath, bom + next);
     console.log(`  MemIndex search setting refreshed in: ${configPath}`);
   } catch (error) {
     console.warn(`  Could not refresh the MemIndex search setting in ${configPath}: ${error instanceof Error ? error.message : String(error)}`);

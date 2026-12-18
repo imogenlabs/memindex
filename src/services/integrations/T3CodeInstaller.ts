@@ -26,6 +26,8 @@ export interface T3CodeOptions {
   settingsPath?: string;
   /** Only these provider homes (an update refreshing the out-of-date ones); every enabled provider when left out. */
   onlyHomes?: string[];
+  /** Update: refresh MemIndex's copy only, changing no other provider setting. */
+  refreshOnly?: boolean;
   environment?: NodeJS.ProcessEnv;
   spawn?: (provider: T3CodeProvider, args: string[]) => SpawnSyncReturns<string>;
 }
@@ -220,7 +222,9 @@ export async function installT3Code(marketplaceRoot: string, options: T3CodeOpti
       if (installed.has(key)) continue;
       try {
         if (provider.setupError) throw new Error(provider.setupError);
-        if (provider.driver === 'codex') {
+        if (provider.driver === 'codex' && options.refreshOnly) {
+          runProvider(provider, ['plugin', 'add', CODEX_PLUGIN], spawn);
+        } else if (provider.driver === 'codex') {
           installCodexPluginForHome({ marketplaceRoot: root, homePath: provider.homePath, spawn: args => spawn(provider, args) });
         } else {
           const knownPath = join(provider.homePath, 'plugins', 'known_marketplaces.json');

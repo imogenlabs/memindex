@@ -18,7 +18,7 @@ import {
   removeOpenCodeMcpReference,
   removeOpenCodePluginReference,
 } from '../../src/services/integrations/OpenCodeInstaller.js';
-import { getMcpServerAbsolutePath, getNodeAbsolutePath } from '../../src/services/integrations/install-paths.js';
+import { getMcpServerAbsolutePath, getNodeAbsolutePath, stableRuntimeFor } from '../../src/services/integrations/install-paths.js';
 import { logger } from '../../src/utils/logger.js';
 
 const OPENCODE_MCP_FIXTURE_PATH = join(import.meta.dir, '../../fixtures/hosts/opencode-mcp.json');
@@ -359,11 +359,22 @@ describe('OpenCode installer per OpenCode version', () => {
     expect(installOpenCodePlugin([1, 18, 35], { refreshOnly: true })).toBe(0);
     const refreshed = readConfig();
     expect(refreshed.mcp.other).toEqual({ type: 'local', command: ['x'] });
-    expect(refreshed.mcp.memindex).toEqual(serverPath ? { type: 'local', command: [getNodeAbsolutePath(), serverPath] } : stale);
+    // Only the stale script changes, and the runtime only when it is a Homebrew version folder.
+    expect(refreshed.mcp.memindex).toEqual(serverPath ? { type: 'local', command: [stableRuntimeFor(stale.command[0]) ?? stale.command[0], serverPath] } : stale);
 
     writeFileSync(getOpenCodeConfigPath(), JSON.stringify({ $schema: 'https://opencode.ai/config.json', mcp: { other: { type: 'local', command: ['x'] } } }), 'utf-8');
     expect(installOpenCodePlugin([1, 18, 35], { refreshOnly: true })).toBe(0);
     expect(readConfig().mcp).toEqual({ other: { type: 'local', command: ['x'] } });
+  });
+
+  it('leaves a working MemIndex entry, the user runtime, flags and indentation as they are (round 2 F5)', () => {
+    const serverPath = getMcpServerAbsolutePath();
+    mkdirSync(join(getInstalledPluginPath(), '..'), { recursive: true });
+    writeFileSync(getInstalledPluginPath(), '// installed plugin\n', 'utf-8');
+    const text = JSON.stringify({ mcp: { memindex: { type: 'local', command: ['/usr/local/bin/node', '--max-old-space-size=512', serverPath], enabled: false } } }, null, 4) + '\n';
+    writeFileSync(getOpenCodeConfigPath(), text, 'utf-8');
+    expect(installOpenCodePlugin([1, 18, 35], { refreshOnly: true })).toBe(0);
+    expect(readFileSync(getOpenCodeConfigPath(), 'utf-8')).toBe(text);
   });
 
   it('reads the version lines OpenCode prints', () => {
