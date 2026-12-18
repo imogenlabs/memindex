@@ -23,7 +23,7 @@ import { findLegacyMemIndexAlias, type LegacyMemIndexAliasFile } from './uninsta
 import { builtInSearchCheck, readMeaningSearchStatus, runningMeaningSearchCheck, type WorkerMeaningSearchStatus } from './doctor-search.js';
 import { detectInstalledIDEs } from './ide-detection.js';
 import { commandExists } from '../../services/integrations/CodexCliInstaller.js';
-import { detectIntegrationsNeedingRepair, findOutOfDateTools } from '../install/set-up-integrations.js';
+import { detectIntegrationsNeedingRepair, findOutOfDateTools, shortPath, type ManualFix } from '../install/set-up-integrations.js';
 
 type CheckStatus = 'ok' | 'warn' | 'fail';
 
@@ -317,7 +317,7 @@ export function otherToolsCheck(
   outOfDate: string[],
   labels: { id: string; label: string }[],
   codexCommandFound = true,
-  manual: { id: string; file: string; reason: string }[] = [],
+  manual: ManualFix[] = [],
 ): CheckResult {
   const name = 'Other agent tools';
   const label = (id: string) => labels.find(ide => ide.id === id)?.label ?? EXTRA_LABELS[id] ?? id;
@@ -327,13 +327,15 @@ export function otherToolsCheck(
   const parts: string[] = [];
   if (forUpdate.length) {
     const names = forUpdate.map(label);
-    const codexNote = forUpdate.includes('codex-cli') && !codexCommandFound
-      ? ' Codex: the codex command was not found, so run update from a terminal where codex --version works.'
-      : '';
-    parts.push(`${names.join(', ')} ${names.length === 1 ? 'is' : 'are'} still set up for an older copy of MemIndex, so memory may not work there. Fix: npx memindex@latest update.${codexNote}`);
+    parts.push(`${names.join(', ')} ${names.length === 1 ? 'is' : 'are'} set up for an older copy of MemIndex. Fix: npx memindex@latest update.`);
+    if (forUpdate.includes('codex-cli')) {
+      parts.push(codexCommandFound
+        ? 'If update cannot refresh Codex, run codex plugin add memindex@memindex-local to see why.'
+        : 'Codex: run update from a terminal where codex --version works.');
+    }
   }
-  for (const item of manual) parts.push(`${label(item.id)}: ${item.file} ${item.reason}`);
-  return { name, status: 'warn', detail: parts.join(' '), required: false };
+  for (const item of manual) parts.push(`${label(item.id)}: ${item.problem} (${shortPath(item.file)}). ${item.fix}`);
+  return { name, status: 'warn', detail: parts.join('\n'), required: false };
 }
 
 export function pluginRootCheck(resolution: PluginRootResolution | null): CheckResult {

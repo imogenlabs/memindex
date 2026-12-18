@@ -241,19 +241,35 @@ npx memindex@latest update [--yes]
 1. Refresh the installed plugin with the supplied options, keeping completed setup and optional preferences.
 2. Keep the saved provider unless `--provider` selects another. Legacy installs without a saved provider use `claude`. Ask only for missing provider credentials.
 3. Keep a saved `worker` or `server` runtime, including the hosting connection, unless `--runtime` selects another. Use `worker` when no valid runtime is saved.
-4. Repair MemIndex in every other agent tool it is set up in but that would no longer work after this update, then print one block: the tools it repaired (restart them if they are open), anything that needs you, and what update does not cover. In detail, after the new release is in place, a tool counts as out of date when its settings name a missing MemIndex file or one inside a folder named by version, or run it from a Homebrew runtime inside a version folder.
+4. Repair MemIndex in every other agent tool it is set up in but that would no longer work after this update. The closing box gets one "Other tools" row naming the tools it repaired, and the title says "Update Partial" when anything is left for you. Below the box, only when they apply:
+
+   ```text
+   Needs you: Warp: its settings file is not valid JSON.
+       File: ~/.warp/.mcp.json
+       Fix it by hand, then run npx memindex@latest update.
+   Not repaired: Codex CLI: codex plugin add failed: error: marketplace not found.
+       Run: npx memindex install --ide codex-cli
+   Not covered by update: DeepSeek Harness.
+       If its memory stops working, run: npx memindex install --ide dsh
+   ```
+
+   - **Needs you** is a file only you can fix: a settings file that is not valid JSON, one in a folder update may not write, or a hook you changed that runs a MemIndex file that is gone (with the exact path to put in). Codex goes here when the `codex` command is not found. A tool update partly repaired is listed here only.
+   - **Not repaired** is a tool update tried and could not repair, with the reason and the command to run.
+   - **Not covered by update** names DeepSeek Harness when it is set up and this update put a new version in place.
+
+   In detail, after the new release is in place, a tool counts as out of date when its settings name a missing MemIndex file or one inside a folder named by version, or run it from a Homebrew runtime inside a version folder.
    - Search settings are fixed in place. Only the out-of-date MemIndex path changes; comments, a server you switched off, its `env` and every other setting stay. This covers JSON settings (Cursor, Antigravity, Kimi Code, Devin, Copilot CLI, Warp, Muse Code, and Roo Code in the folder update runs from) and MemIndex's own block in YAML or TOML settings (Goose, Grok Build, Hermes). Only paths inside MemIndex's install folders count as MemIndex's; a path anywhere else, such as your own checkout, is left alone.
-   - Hook commands that name an old copy are rewritten, and update prints the tools whose hooks changed.
-   - Codex and T3 Code's own provider homes get a fresh copy of the plugin (`codex plugin add`) and nothing else in their settings changes; Hermes, Pi, OMP and OpenClaw re-run their own MemIndex setup. Each only when its copy is out of date. When the `codex` command is not found, update says so and leaves Codex as it is.
-   - A tool is reported as repaired only when a file changed or a second look finds it current. A settings file that is not valid JSON is listed under "Needs you" with its path, to fix by hand; a tool that could not be repaired is listed under "Not repaired" with the command that fixes it. Neither stops the update.
+   - Hook commands that name an old copy are rewritten, and those tools are named with the rest.
+   - Codex and T3 Code's own provider homes get a fresh copy of the plugin (`codex plugin add`) and nothing else in their settings changes; Hermes, Pi, OMP and OpenClaw re-run their own MemIndex setup. Each only when its copy is out of date.
+   - A tool is reported as repaired only when a file changed or a second look finds it current. Nothing here stops the update.
    - Tools without MemIndex, and tools where MemIndex is current, are left alone. Nothing else is written into the folder update runs from.
 
 `npx memindex@latest update` refreshes the installed plugin while keeping the saved
 provider, model, runtime, hosting endpoint, credentials and optional preferences.
 It asks only for missing provider credentials. Use `--ide` to refresh a specific
 integration. Without `--ide`, update refreshes Claude Code and repairs the other
-tools as behavior step 4 says, printing one line that names them. DeepSeek Harness
-is not repaired automatically; when it is set up, update says so and names
+tools as behavior step 4 says, naming them in the closing box. DeepSeek Harness
+is not repaired automatically; when it is set up and a new version went in, update names
 `npx memindex install --ide dsh`. `npx memindex doctor` lists any tool still set up
 for an older copy, hooks included.
 
@@ -633,7 +649,7 @@ npx memindex doctor
 | Marketplace runtime | Only when the marketplace copy is the active plugin root | Dependencies or install marker missing or stale. |
 | Marketplace manifest | No | `.claude-plugin/marketplace.json` missing. |
 | Codex hooks | No | OK when all MemIndex hooks are trusted. Otherwise warns with the number needing trust and `npx memindex codex trust-hooks`. Skipped when Codex is not installed; "could not be checked" when Codex cannot report trust. Neither case fails the run. |
-| Other agent tools | No | OK when MemIndex is current in every other tool it is set up in, hooks included. Otherwise warns with the tools still set up for an older copy and `npx memindex@latest update`, and says when the `codex` command is missing so update cannot refresh Codex from there. |
+| Other agent tools | No | OK when MemIndex is current in every other tool it is set up in, hooks included. Otherwise warns with the tools set up for an older copy and `npx memindex@latest update`, and on its own line each file only you can fix (not valid JSON, a folder update may not write, a changed hook that runs a MemIndex file that is gone) with what to do. |
 | Worker daemon | No | No answer from `/api/health` within 3 seconds, or unhealthy. |
 | Note writer | Yes | The note-writing provider cannot work: no Claude login or key, an expired login, a Claude command that will not launch, a selected provider with no key or model (it names the Claude fallback and whether that works), a missing Codex CLI, or a writer that has failed repeatedly (the last error is shown). |
 | Worker dependencies | No | Lists Bun, uv, the tree-sitter CLI, whether the data folder is writable, and what the running worker reports as missing. Any gap is printed as `PROBLEM:`. |

@@ -95,7 +95,8 @@ const SETUP = `
   });
   const captured = [];
   const realLog = console.log;
-  const capture = async (fn) => { captured.length = 0; console.log = (...a) => { captured.push(a.join(' ')); }; try { return await fn(); } finally { console.log = realLog; } };
+  const realWarn = console.warn;
+  const capture = async (fn) => { captured.length = 0; console.log = console.warn = (...a) => { captured.push(a.join(' ')); }; try { return await fn(); } finally { console.log = realLog; console.warn = realWarn; } };
 `;
 
 describe.skipIf(process.platform === 'win32')('npx memindex update repairs every tool already set up', () => {
@@ -222,7 +223,7 @@ describe.skipIf(process.platform === 'win32')('npx memindex update repairs every
     expect(existsSync(path.join(home, '.gemini', 'antigravity', 'mcp_config.json'))).toBe(false);
   }, 60_000);
 
-  it('names a tool it may not change, with its fix, and repairs the rest', () => {
+  it('names a settings folder it may not write, with its fix, and repairs the rest', () => {
     const stale = path.join(home, '.claude/plugins/cache/memindex/memindex/1.8.2/scripts/mcp-server.cjs');
     mkdirSync(path.join(home, '.warp'), { recursive: true });
     mkdirSync(path.join(home, '.cursor'), { recursive: true });
@@ -240,9 +241,11 @@ describe.skipIf(process.platform === 'win32')('npx memindex update repairs every
       `);
       expect(result.repaired).toEqual(['cursor']);
       expect(result.failed).toEqual([]);
-      expect(result.printed[0]).toBe('  Repaired MemIndex in one other tool: Cursor. Restart them if they are open.');
-      expect(result.printed[1]).toStartWith('  Not repaired: Warp: ');
-      expect(result.printed[1]).toEndWith('. Run: npx memindex install --ide warp');
+      // A folder update may not write is the user's to fix: plain words, the file, no raw system error.
+      expect(result.printed).toEqual([
+        '  Repaired MemIndex in one other tool: Cursor. Restart it if it is open.',
+        '  Needs you: Warp: its settings file cannot be written.\n    File: ~/.warp/.mcp.json\n    Make it writable, then run npx memindex@latest update.',
+      ]);
     } finally {
       chmodSync(path.join(home, '.warp'), 0o755);
       chmodSync(path.join(home, '.warp', '.mcp.json'), 0o644);
@@ -369,8 +372,8 @@ describe.skipIf(process.platform === 'win32')('round 1 review findings', () => {
     const result = repairChild();
     expect(result.first.repaired).toEqual(['cursor']);
     expect(result.first.printed).toEqual([
-      '  Repaired MemIndex in one other tool: Cursor. Restart them if they are open.',
-      `  Needs you: Warp: ${path.join(home, '.warp/.mcp.json')} is not valid JSON, so update left it as it is. Fix it by hand, then run npx memindex@latest update.`,
+      '  Repaired MemIndex in one other tool: Cursor. Restart it if it is open.',
+      '  Needs you: Warp: its settings file is not valid JSON.\n    File: ~/.warp/.mcp.json\n    Fix it by hand, then run npx memindex@latest update.',
     ]);
     const cursor = readFileSync(path.join(home, '.cursor/mcp.json'), 'utf8');
     expect(cursor.startsWith('\uFEFF')).toBe(true);
@@ -565,10 +568,10 @@ describe.skipIf(process.platform === 'win32')('round 2 review findings', () => {
     const result = runChild(`${SETUP}
       writeRelease(join(market, 'plugin'), '1.8.10', true);
       const { repairOutOfDateTools } = await import(${JSON.stringify(INSTALL)});
-      await capture(() => repairOutOfDateTools({ warnings: [], failedIDEs: [] }));
+      await capture(() => repairOutOfDateTools({ warnings: [], failedIDEs: [] }, undefined, [], { versionChanged: true }));
       console.log('@@' + JSON.stringify(captured));
     `);
-    expect(result).toContain('  Not covered by update: DeepSeek Harness. If its memory stops working, run: npx memindex install --ide dsh');
+    expect(result).toContain('  Not covered by update: DeepSeek Harness.\n    If its memory stops working, run: npx memindex install --ide dsh');
   }, 60_000);
 });
 
@@ -588,8 +591,8 @@ describe.skipIf(process.platform === 'win32')('round 3 review findings', () => {
     `);
     expect(result.manual).toEqual([['warp', path.join(home, '.warp/.mcp.json')], ['cursor', path.join(home, '.cursor/hooks.json')]]);
     expect(result.check.status).toBe('warn');
-    expect(result.check.detail).toContain(`Warp: ${path.join(home, '.warp/.mcp.json')} is not valid JSON, so update left it as it is. Fix it by hand`);
-    expect(result.check.detail).toContain(`Cursor: ${path.join(home, '.cursor/hooks.json')} runs ${runner}, which no longer exists, in a form update does not rewrite`);
+    expect(result.check.detail).toContain('Warp: its settings file is not valid JSON (~/.warp/.mcp.json). Fix it by hand, then run npx memindex@latest update.');
+    expect(result.check.detail).toContain(`Cursor: a hook runs a MemIndex file that no longer exists (~/.cursor/hooks.json). In that hook, replace ${runner} with ${path.join(home, '.claude/plugins/marketplaces/memindex/plugin/scripts/hook-runner.cjs')}.`);
     expect(result.check.detail).not.toContain('install --ide');
   }, 60_000);
 
@@ -606,7 +609,87 @@ describe.skipIf(process.platform === 'win32')('round 3 review findings', () => {
       console.log('@@' + JSON.stringify({ repaired, printed: captured }));
     `);
     expect(result.repaired).toEqual([]);
-    expect(result.printed).toEqual(['  Not repaired: Codex CLI: codex plugin add ran, but its copy is still not the installed version. Run: npx memindex install --ide codex-cli']);
+    expect(result.printed).toEqual(['  Not repaired: Codex CLI: codex plugin add ran, but its copy is still not the installed version.\n    Run: npx memindex install --ide codex-cli']);
+  }, 60_000);
+});
+
+describe.skipIf(process.platform === 'win32')('round 4 review findings', () => {
+  const stale = () => path.join(home, '.claude/plugins/cache/memindex/memindex/1.8.2/scripts/mcp-server.cjs');
+  const put = (rel: string, text: string) => { mkdirSync(path.dirname(path.join(home, rel)), { recursive: true }); writeFileSync(path.join(home, rel), text); };
+  const update = (opts = '{}', extra = '') => runChild(`${SETUP}
+    writeRelease(join(market, 'plugin'), '1.8.10', true);
+    ${extra}
+    const { repairOutOfDateTools } = await import(${JSON.stringify(INSTALL)});
+    const { migrateInstalledHookCommands } = await import(${JSON.stringify(path.join(REPO, 'src/npx-cli/install/migrate-hook-commands.ts'))});
+    const m = await import(${JSON.stringify(REPAIR)});
+    const run = async () => {
+      const hookFiles = migrateInstalledHookCommands({ hookScriptPath: join(market, 'plugin', 'scripts', 'hook-runner.cjs') });
+      const repaired = await capture(() => repairOutOfDateTools({ warnings: [], failedIDEs: [] }, undefined, hookFiles, ${opts}));
+      return { repaired, printed: [...captured] };
+    };
+    const first = await run();
+    const second = await run();
+    console.log('@@' + JSON.stringify({ first, second, doctor: m.detectIntegrationsNeedingRepair(), manual: m.findOutOfDateTools().manual }));
+  `);
+
+  it('F1: in a home whose name has a space, repaired hooks are not reported as needing the user', () => {
+    home = path.join(root, 'John Doe');
+    mkdirSync(home, { recursive: true });
+    const runner = path.join(home, '.claude/plugins/cache/memindex/memindex/1.8.2/scripts/hook-runner.cjs');
+    put('.cursor/hooks.json', JSON.stringify({ hooks: { beforeSubmitPrompt: [{ command: `bun "${runner}" hook cursor session-init` }] } }));
+    put('.codeium/windsurf/hooks.json', JSON.stringify({ hooks: { pre_user_prompt: [{ command: `bun "${runner}" hook windsurf session-init` }] } }));
+    const result = update();
+    expect(result.first.printed).toEqual(['  Repaired MemIndex in 2 other tools: Cursor, Windsurf. Restart them if they are open.']);
+    expect(result.second.printed).toEqual([]);
+    expect(result.doctor).toEqual([]);
+    expect(result.manual).toEqual([]);
+  }, 60_000);
+
+  it('F1: reads a quoted hook path with spaces as one piece', async () => {
+    const { hookScriptPaths } = await import(REPAIR);
+    expect(hookScriptPaths(JSON.stringify({ command: 'bun "/Users/John Doe/.claude/plugins/marketplaces/memindex/plugin/scripts/hook-runner.cjs" hook cursor' })))
+      .toEqual(['/Users/John Doe/.claude/plugins/marketplaces/memindex/plugin/scripts/hook-runner.cjs']);
+    expect(hookScriptPaths('command = "bun /home/u/.claude/plugins/marketplaces/memindex/plugin/scripts/worker-service.cjs start"'))
+      .toEqual(['/home/u/.claude/plugins/marketplaces/memindex/plugin/scripts/worker-service.cjs']);
+  });
+
+  it('F2: doctor names a settings folder update may not write, with the same fix update gives', () => {
+    put('.cursor/mcp.json', JSON.stringify({ mcpServers: { memindex: { command: 'node', args: [stale()] } } }));
+    chmodSync(path.join(home, '.cursor'), 0o555);
+    try {
+      const result = update();
+      expect(result.first.repaired).toEqual([]);
+      expect(result.first.printed).toEqual(['  Needs you: Cursor: its settings file cannot be written.\n    File: ~/.cursor/mcp.json\n    Make it writable, then run npx memindex@latest update.']);
+      expect(result.manual.map((item: { id: string; problem: string; fix: string }) => [item.id, item.problem, item.fix]))
+        .toEqual([['cursor', 'its settings file cannot be written', 'Make it writable, then run npx memindex@latest update.']]);
+    } finally { chmodSync(path.join(home, '.cursor'), 0o755); }
+  }, 60_000);
+
+  it('F4: names DeepSeek Harness whenever a new version went in, even when it is the only other tool', () => {
+    const extra = `writeFileSync(join(home, 'watch.json'), JSON.stringify({ schemas: { dsh: {} } })); mkdirSync(join(home, '.memindex'), { recursive: true }); writeFileSync(join(home, '.memindex/settings.json'), JSON.stringify({ MEMINDEX_TRANSCRIPTS_CONFIG_PATH: join(home, 'watch.json') }));`;
+    const changed = update('{ versionChanged: true }', extra);
+    expect(changed.first.printed).toEqual(['  Not covered by update: DeepSeek Harness.\n    If its memory stops working, run: npx memindex install --ide dsh']);
+    const same = update('{ versionChanged: false }', extra);
+    expect(same.first.printed).toEqual([]);
+  }, 60_000);
+
+  it('F5: a tool with something left to do is listed once, under Needs you, saying what was done', () => {
+    const runner = path.join(home, '.claude/plugins/cache/memindex/memindex/1.8.2/scripts/hook-runner.cjs');
+    put('.cursor/hooks.json', JSON.stringify({ hooks: { beforeSubmitPrompt: [{ command: `bun "${runner}" hook cursor session-init` }] } }));
+    put('.cursor/mcp.json', '{ "mcpServers": { "memindex": ');
+    const result = update();
+    expect(result.first.repaired).toEqual([]);
+    expect(result.first.printed).toEqual(['  Needs you: Cursor: partly repaired, but its settings file is not valid JSON.\n    File: ~/.cursor/mcp.json\n    Fix it by hand, then run npx memindex@latest update.']);
+  }, 60_000);
+
+  it('F6: a failed Codex refresh keeps what codex said', () => {
+    const bin = path.join(root, 'bin');
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(path.join(bin, 'codex'), '#!/bin/sh\necho "error: marketplace not found" >&2\nexit 1\n');
+    chmodSync(path.join(bin, 'codex'), 0o755);
+    put('.codex/config.toml', '[plugins."memindex@memindex-local"]\nenabled = true\n');
+    const result = update();
+    expect(result.first.printed).toEqual(['  Not repaired: Codex CLI: codex plugin add failed: error: marketplace not found.\n    Run: npx memindex install --ide codex-cli']);
   }, 60_000);
 });
 
@@ -666,9 +749,9 @@ describe('npx memindex doctor', () => {
     const labels = [{ id: 'codex-cli', label: 'Codex CLI' }, { id: 'antigravity', label: 'Antigravity' }];
     expect(otherToolsCheck(['codex-cli', 'antigravity'], labels)).toEqual({
       name: 'Other agent tools', status: 'warn', required: false,
-      detail: 'Codex CLI, Antigravity are still set up for an older copy of MemIndex, so memory may not work there. Fix: npx memindex@latest update.',
+      detail: 'Codex CLI, Antigravity are set up for an older copy of MemIndex. Fix: npx memindex@latest update.\nIf update cannot refresh Codex, run codex plugin add memindex@memindex-local to see why.',
     });
-    expect(otherToolsCheck(['antigravity'], labels).detail).toStartWith('Antigravity is still set up');
+    expect(otherToolsCheck(['antigravity'], labels).detail).toBe('Antigravity is set up for an older copy of MemIndex. Fix: npx memindex@latest update.');
     expect(otherToolsCheck([], labels)).toEqual({ name: 'Other agent tools', status: 'ok', detail: 'MemIndex is current in every tool it is set up in', required: false });
   });
 });
@@ -679,17 +762,20 @@ describe('the block update prints after repairing other tools', () => {
     const ides = [{ id: 'cursor', label: 'Cursor' }, { id: 'codex-cli', label: 'Codex CLI' }, { id: 'warp', label: 'Warp' }, { id: 'dsh', label: 'DeepSeek Harness' }];
     expect(describeRepairReport({
       repaired: ['codex-cli', 'cursor', 'gemini-cli'],
-      needsYou: [{ id: 'warp', text: '/h/.warp/.mcp.json is not valid JSON, so update left it as it is. Fix it by hand, then run npx memindex@latest update.' }],
+      needsYou: [{ id: 'warp', problem: 'its settings file is not valid JSON', file: '/h/.warp/.mcp.json', fix: 'Fix it by hand, then run npx memindex@latest update.' }],
       notRepaired: [{ id: 'cursor', reason: 'permission denied' }],
       notCovered: ['dsh'],
+      note: 'MemIndex is running from a folder named by its version.',
     }, ides)).toEqual([
       'Repaired MemIndex in 3 other tools: Codex CLI, Cursor, Gemini CLI. Restart them if they are open.',
-      'Needs you: Warp: /h/.warp/.mcp.json is not valid JSON, so update left it as it is. Fix it by hand, then run npx memindex@latest update.',
-      'Not repaired: Cursor: permission denied. Run: npx memindex install --ide cursor',
-      'Not covered by update: DeepSeek Harness. If its memory stops working, run: npx memindex install --ide dsh',
+      'Needs you: Warp: its settings file is not valid JSON.\n    File: /h/.warp/.mcp.json\n    Fix it by hand, then run npx memindex@latest update.',
+      'Not repaired: Cursor: permission denied.\n    Run: npx memindex install --ide cursor',
+      'Not covered by update: DeepSeek Harness.\n    If its memory stops working, run: npx memindex install --ide dsh',
+      'Note: MemIndex is running from a folder named by its version.',
     ]);
-    // Nothing repaired: no repaired line, and nothing about tools update does not cover.
-    expect(describeRepairReport({ repaired: [], needsYou: [], notRepaired: [], notCovered: ['dsh'] }, ides)).toEqual([]);
+    expect(describeRepairReport({ repaired: ['cursor'], needsYou: [], notRepaired: [], notCovered: [], note: null }, ides))
+      .toEqual(['Repaired MemIndex in one other tool: Cursor. Restart it if it is open.']);
+    expect(describeRepairReport({ repaired: [], needsYou: [], notRepaired: [], notCovered: [], note: null }, ides)).toEqual([]);
   });
 });
 

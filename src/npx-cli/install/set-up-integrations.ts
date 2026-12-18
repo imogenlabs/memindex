@@ -1,6 +1,6 @@
-import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { accessSync, constants as fsConstants, existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { delimiter, isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { CELLAR_RUNTIME, entryAt, isMemIndexScript, isStaleScript, normalize, repairedEntry, repairSettingsText, settingsTextParses, type RepairDeps } from './repair-settings-text.js';
 import { writeFileAtomic, writeJsonFileAtomic } from '../../shared/atomic-json.js';
 import { parseCommentedJson } from '../../shared/commented-json.js';
@@ -84,10 +84,11 @@ export { isMemIndexScript, isStaleScript, repairSettingsText };
  * Returns the files it changed and the files it could not read as JSON. A file it may not write
  * throws, so the caller can report that tool.
  */
-export function repairSettingsInPlace(id: SettingsId, home: string = homedir()): { changed: string[]; unreadable: string[] } {
+export function repairSettingsInPlace(id: SettingsId, home: string = homedir()): { changed: string[]; unreadable: string[]; unwritable: string[] } {
   const currentServer = getMcpServerAbsolutePath();
   const changed: string[] = [];
   const unreadable: string[] = [];
+  const unwritable: string[] = [];
   for (const { file } of settingsFiles(id, home)) {
     const raw = text(file);
     if (raw === undefined) continue;
@@ -97,10 +98,12 @@ export function repairSettingsInPlace(id: SettingsId, home: string = homedir()):
     const raw = text(file);
     if (raw === undefined || unreadable.includes(file)) continue;
     const next = repairSettingsText(raw, entry, currentServer, machine);
-    if (next !== raw) { writeFileAtomic(file, next); changed.push(file); }
+    if (next === raw) continue;
+    try { writeFileAtomic(file, next); changed.push(file); }
+    catch (error) { if (isWriteRefused(error)) unwritable.push(file); else throw error; }
   }
   if (id === 'muse' && changed.length) recordMuseRepair();
-  return { changed, unreadable };
+  return { changed, unreadable, unwritable };
 }
 
 /**
@@ -335,7 +338,7 @@ const textPresent = (id: TextId, home: string, env: NodeJS.ProcessEnv): boolean 
 
 // The same transcript-watch file DeepSeekHarnessInstaller registers its schema in.
 const dshPresent = (): boolean =>
-  /"dsh"/.test(text(expandHome(SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH).MEMINDEX_TRANSCRIPTS_CONFIG_PATH)) ?? '');
+  /"dsh"/.test(text(expandHome(SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH, true, { readOnly: true }).MEMINDEX_TRANSCRIPTS_CONFIG_PATH)) ?? '');
 
 const safely = (check: () => boolean): boolean => { try { return check(); } catch { return false; } };
 
@@ -362,31 +365,78 @@ export interface OutOfDateTools {
   hooks: string[];
   /** Set up, but update cannot repair them. */
   byHand: string[];
-  /** Files update will not change and the user must fix by hand, with the reason in plain words. */
-  manual: { id: string; file: string; reason: string }[];
+  /** Files update will not change and the user must fix by hand. */
+  manual: ManualFix[];
 }
 
 /** The tools whose MemIndex setup will not work after this update. Tools without MemIndex, and current ones, are not listed. */
 export function findOutOfDateTools(home: string = homedir(), env: NodeJS.ProcessEnv = process.env): OutOfDateTools {
   const probes = setupProbes(home, env);
+  const settings = SETTINGS_REPAIRED_IN_PLACE.filter(id => safely(() => settingsPresent(id, home) && settingsStale(id, home)));
+  const textIds = TEXT_REPAIRED_IN_PLACE.filter(id => safely(() => textPresent(id, home, env) && settingsFileIsStale(textFile(id, home, env), id)));
   return {
-    settings: SETTINGS_REPAIRED_IN_PLACE.filter(id => safely(() => settingsPresent(id, home) && settingsStale(id, home))),
-    text: TEXT_REPAIRED_IN_PLACE.filter(id => safely(() => textPresent(id, home, env) && settingsFileIsStale(textFile(id, home, env), id))),
+    settings,
+    text: textIds,
     setup: SETUP_RERUN_WHEN_OUT_OF_DATE.filter(id => safely(() => probes[id].present() && probes[id].stale())),
     hooks: hooksNeedingRepair(home, env),
     byHand: safely(dshPresent) ? ['dsh'] : [],
-    manual: [...unreadableSettings(home), ...hooksToEditByHand(home, env)],
+    manual: [
+      ...orNone(() => settingsToFixByHand(home, env, { settings, text: textIds })),
+      ...orNone(() => hooksToEditByHand(home, env)),
+    ],
   };
 }
 
-/** JSON settings files that name MemIndex but are not valid JSON: update leaves them, and only a hand edit fixes them. */
-function unreadableSettings(home: string): OutOfDateTools['manual'] {
-  return SETTINGS_REPAIRED_IN_PLACE.flatMap(id => settingsFiles(id, home).flatMap(({ file }) => {
-    const raw = text(file);
-    return raw !== undefined && /memindex/i.test(raw) && !settingsTextParses(raw)
-      ? [{ id, file, reason: 'is not valid JSON, so update left it as it is. Fix it by hand, then run npx memindex@latest update.' }]
-      : [];
-  }));
+/** A path under the home folder, written with ~ so the line stays short. */
+export function shortPath(file: string): string {
+  const home = homedir();
+  return file === home || file.startsWith(home + sep) ? '~' + file.slice(home.length) : file;
+}
+
+const orNone = <T>(fn: () => T[]): T[] => { try { return fn(); } catch { return []; } };
+
+/** Something only the user can fix: the problem in a few plain words, the file, and what to do. */
+export interface ManualFix { id: string; file: string; problem: string; fix: string }
+
+/** Whether update may write `file` (it writes a new file beside it, then renames it over the old one). */
+function writable(file: string): boolean {
+  try { accessSync(dirname(file), fsConstants.W_OK); return true; } catch { return false; }
+}
+
+/**
+ * Settings files update will not change: JSON that names MemIndex but does not parse, and out-of-date
+ * settings in a folder update may not write.
+ */
+function settingsToFixByHand(home: string, env: NodeJS.ProcessEnv, outOfDate: { settings: string[]; text: TextId[] }): ManualFix[] {
+  const fixes: ManualFix[] = [];
+  for (const id of SETTINGS_REPAIRED_IN_PLACE) {
+    for (const { file, entry } of settingsFiles(id, home)) {
+      const raw = text(file);
+      if (raw === undefined) continue;
+      if (/memindex/i.test(raw) && !settingsTextParses(raw)) {
+        fixes.push({ id, file, problem: 'its settings file is not valid JSON', fix: 'Fix it by hand, then run npx memindex@latest update.' });
+      } else if (outOfDate.settings.includes(id) && !writable(file) && repairSettingsText(raw, entry, getMcpServerAbsolutePath(), machine) !== raw) {
+        fixes.push({ id, file, problem: 'its settings file cannot be written', fix: 'Make it writable, then run npx memindex@latest update.' });
+      }
+    }
+  }
+  for (const id of outOfDate.text) {
+    const file = textFile(id, home, env);
+    if (!writable(file)) fixes.push({ id, file, problem: 'its settings file cannot be written', fix: 'Make it writable, then run npx memindex@latest update.' });
+  }
+  return fixes;
+}
+
+/**
+ * The MemIndex hook and worker script paths a hook file names, read as the hook step reads them: a
+ * quoted path is one piece, spaces and all; an unquoted path ends at a space.
+ */
+export function hookScriptPaths(content: string): string[] {
+  const plain = content.replace(/\\(["\\])/g, '$1');
+  const script = String.raw`[\\/]scripts[\\/](?:hook-runner|worker-service)\.cjs`;
+  const quoted = [...plain.matchAll(new RegExp(String.raw`["']((?:[A-Za-z]:)?[\\/][^"'\r\n]*?${script})["']`, 'g'))].map(match => match[1]);
+  const bare = [...plain.matchAll(new RegExp(String.raw`(?<=^|[\s=:\[,])((?:[A-Za-z]:)?[\\/][^"'\s,\]\[]*?${script})(?=[\s"',\]]|$)`, 'gm'))].map(match => match[1]);
+  return [...new Set([...quoted, ...bare])];
 }
 
 /** Every hook file the hook step reads, by tool. */
@@ -406,24 +456,33 @@ function allHookFiles(home: string, env: NodeJS.ProcessEnv): [string, string][] 
 
 /**
  * Hook commands that run a MemIndex script that is gone, written in a form the hook step does not
- * rewrite (a command the user wrapped, say). Doctor names the file so the user can edit it.
+ * rewrite (a command the user wrapped, say). Doctor and update name the file and the exact change.
  */
-function hooksToEditByHand(home: string, env: NodeJS.ProcessEnv): OutOfDateTools['manual'] {
+function hooksToEditByHand(home: string, env: NodeJS.ProcessEnv): ManualFix[] {
   const rewritable = new Set(hooksNeedingRepair(home, env));
+  const hookScript = getHookScriptAbsolutePath();
   return allHookFiles(home, env).flatMap(([id, file]) => {
     if (rewritable.has(id)) return [];
-    const content = text(file) ?? '';
-    const scripts = (content.match(/(?:[A-Za-z]:)?[\\/][^"'\s,\]\[]*?[\\/]scripts[\\/](?:hook-runner|worker-service)\.cjs/g) ?? [])
-      .map(script => script.replace(/\\\\/g, '\\'))
-      .filter(script => isMemIndexScript(script) && !existsSync(script));
-    return scripts.length ? [{ id, file, reason: `runs ${scripts[0]}, which no longer exists, in a form update does not rewrite. Edit that hook by hand to point at the installed MemIndex.` }] : [];
+    const gone = hookScriptPaths(text(file) ?? '').filter(script => isMemIndexScript(script) && !existsSync(script));
+    if (!gone.length) return [];
+    const replacement = hookScript ? join(dirname(hookScript), basename(gone[0].replace(/\\/g, '/'))) : null;
+    return [{
+      id, file,
+      problem: 'a hook runs a MemIndex file that no longer exists',
+      fix: replacement ? `In that hook, replace ${gone[0]} with ${replacement}.` : 'Point that hook at the installed MemIndex.',
+    }];
   });
 }
 
 /** Repairs one YAML or TOML tool in place. Returns whether its file changed. */
 export function repairTextInPlace(id: TextId, home: string = homedir(), env: NodeJS.ProcessEnv = process.env): boolean {
-  return repairTextPathsInPlace(textFile(id, home, env), id);
+  try { return repairTextPathsInPlace(textFile(id, home, env), id); }
+  catch (error) { if (isWriteRefused(error)) return false; throw error; }
 }
+
+/** The system refused the write (permissions or a read-only disk), as opposed to a bug. */
+export const isWriteRefused = (error: unknown): boolean =>
+  ['EACCES', 'EPERM', 'EROFS'].includes((error as NodeJS.ErrnoException)?.code ?? '');
 
 /** For doctor and tests: every tool whose MemIndex setup is out of date, its hooks included, once. */
 export function detectIntegrationsNeedingRepair(home: string = homedir(), env: NodeJS.ProcessEnv = process.env): string[] {
