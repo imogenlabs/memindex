@@ -1,0 +1,1 @@
+Skip restarting `chroma-mcp` on a read timeout when another call answered on the same transport after the read was sent, and make the Chroma search budget configurable via `MEMINDEX_CHROMA_SEARCH_BUDGET_MS` (5000–25000 ms, default 20000 ms).

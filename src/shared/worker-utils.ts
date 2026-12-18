@@ -16,7 +16,7 @@ import { logger } from "../utils/logger.js";
 import { HOOK_TIMEOUTS, defaultSessionInitRequestTimeoutMs, getTimeout, maxSessionInitRequestTimeoutMs } from "./hook-constants.js";
 import { readSseEvents } from "./sse-reader.js";
 import { SettingsDefaultsManager, type SettingsDefaults } from "./SettingsDefaultsManager.js";
-import { DATA_DIR, resolveDataDir } from "./paths.js";
+import { resolveDataDir } from "./paths.js";
 import { loadFromFileOnce } from "./hook-settings.js";
 import { isWorkerAutostartDisabled } from "./worker-autostart.js";
 import { viewerBaseUrl, viewerSshTunnelHint } from "./viewer-url.js";
@@ -1701,7 +1701,7 @@ const HOOK_FAILURE_LOCK_STALE_MS = 5_000;
 const HOOK_FAILURE_RESET_LOCK_WAIT_MS = HOOK_FAILURE_LOCK_STALE_MS + HOOK_FAILURE_LOCK_WAIT_MS;
 
 function getStateDir(): string {
-  return path.join(DATA_DIR, 'state');
+  return path.join(resolveDataDir(), 'state');
 }
 
 function getHookFailuresPath(): string {
@@ -1852,7 +1852,12 @@ export function getActiveHookType(): TelemetryHookType | null {
 }
 
 function matchingPortDiagnosis(diagnosis?: PortDiagnosis): PortDiagnosis | undefined {
-  return diagnosis && diagnosis.port === getWorkerPort() ? diagnosis : undefined;
+  if (!diagnosis) return undefined;
+  try {
+    return diagnosis.port === getWorkerPort() ? diagnosis : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function buildWorkerOutageNotice(consecutiveFailures: number, persistedDiagnosis?: PortDiagnosis): string {

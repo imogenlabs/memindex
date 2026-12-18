@@ -220,12 +220,30 @@ describe('ensureWorkerRunning — occupied port with no owned PID file', () => {
     await firstHook.recordWorkerUnreachable();
     await firstHook.recordWorkerUnreachable();
 
-    process.env.MEMINDEX_WORKER_PORT = String(oldPort + 1);
+    process.env.MEMINDEX_WORKER_PORT = String(oldPort === 65535 ? 1 : oldPort + 1);
     const laterHook = await importWorkerUtilsFresh();
     await laterHook.recordWorkerUnreachable();
 
     const notice = await laterHook.consumeWorkerOutageNotice('session-changed-port');
     expect(notice).toContain('npx memindex restart');
     expect(notice).not.toContain(String(oldPort));
+  }, 30000);
+
+  it('treats an invalid configured port as no matching diagnosis instead of throwing', async () => {
+    healthSequence = [false];
+
+    const firstHook = await importWorkerUtilsFresh();
+    expect(await firstHook.ensureWorkerRunning()).toBe(false);
+
+    await firstHook.recordWorkerUnreachable();
+    await firstHook.recordWorkerUnreachable();
+    await firstHook.recordWorkerUnreachable();
+
+    process.env.MEMINDEX_WORKER_PORT = 'abc';
+    const laterHook = await importWorkerUtilsFresh();
+    await expect(laterHook.recordWorkerUnreachable()).resolves.toBe(4);
+
+    const notice = await laterHook.consumeWorkerOutageNotice('session-invalid-port');
+    expect(notice).toContain('npx memindex restart');
   }, 30000);
 });

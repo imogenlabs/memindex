@@ -673,10 +673,16 @@ export function spawnDaemon(
   lastWorkerDaemonLaunchError = undefined;
   getSupervisor().assertCanSpawn('worker daemon');
 
+  const launcherInjectedPort =
+    process.env.MEMINDEX_WORKER_PORT === undefined
+    && extraEnv.MEMINDEX_WORKER_PORT === undefined;
   const env = sanitizeEnv({
     ...process.env,
     MEMINDEX_WORKER_PORT: String(port),
-    ...extraEnv
+    ...extraEnv,
+    ...(launcherInjectedPort
+      ? { MEMINDEX_WORKER_PORT_FROM_LAUNCHER: '1' }
+      : { MEMINDEX_WORKER_PORT_FROM_LAUNCHER: '' }),
   });
 
   const runtimePath = resolveWorkerRuntimePath();
