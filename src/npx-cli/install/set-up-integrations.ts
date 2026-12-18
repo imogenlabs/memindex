@@ -1,7 +1,7 @@
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, isAbsolute, join, relative, resolve } from 'node:path';
-import { applyEdits, modify, parse, type ParseError } from 'jsonc-parser';
+import { CELLAR_RUNTIME, entryAt, isMemIndexScript, isStaleScript, normalize, repairedEntry, repairSettingsText, type RepairDeps } from './repair-settings-text.js';
 import { writeFileAtomic } from '../../shared/atomic-json.js';
 import { parseCommentedJson } from '../../shared/commented-json.js';
 import { readTomlBooleanInTable } from '../../shared/codex-toml.js';
@@ -49,21 +49,6 @@ const json = (file: string): Record<string, any> | undefined => {
   } catch { return undefined; }
 };
 
-/** Windows paths read the same whichever slash or doubled backslash a file used. */
-const normalize = (value: string): string => value.replace(/\\\\/g, '\\').replace(/\\/g, '/');
-
-const MEMINDEX_SCRIPT = /\/scripts\/(?:mcp-server|hook-runner|worker-service)\.cjs$/;
-const VERSION_FOLDER = /\/plugins\/cache\/memindex\/memindex\//;
-const CELLAR_RUNTIME = /\/Cellar\/(?:node|bun)\/[^/]+\/bin\/(node|bun)$/;
-
-/** A path to one of MemIndex's own scripts (never someone else's server that happens to be called mcp-server.cjs). */
-export const isMemIndexScript = (value: unknown): value is string =>
-  typeof value === 'string' && /memindex/i.test(value) && MEMINDEX_SCRIPT.test(normalize(value));
-
-/** A MemIndex script path that will not work after this update: missing, or inside a version folder. */
-export const isStaleScript = (value: string): boolean =>
-  VERSION_FOLDER.test(normalize(value)) || !existsSync(value);
-
 /** The first `name` on PATH that is a link (Homebrew's bin/node), so it survives `brew upgrade`. */
 function runtimeLinkOnPath(name: string, pathEnv = process.env.PATH ?? ''): string | null {
   for (const dir of pathEnv.split(delimiter)) {
@@ -100,23 +85,9 @@ function settingsFiles(id: SettingsId, home: string): SettingsFile[] {
   }
 }
 
-const entryAt = (document: Record<string, any> | undefined, path: string[]): Record<string, any> | undefined => {
-  let value: any = document;
-  for (const key of path) value = value && typeof value === 'object' ? value[key] : undefined;
-  return value && typeof value === 'object' && !Array.isArray(value) ? value : undefined;
-};
+const machine: RepairDeps = { exists: existsSync, stableRuntime: stableRuntimeFor };
 
-/** The new args and command for one MemIndex search entry, or null when it needs nothing. */
-function repairedEntry(entry: Record<string, any> | undefined, currentServer: string | null): { args?: unknown[]; command?: string } | null {
-  if (!entry || !Array.isArray(entry.args) || !entry.args.some(isMemIndexScript)) return null;
-  const staleArgs = entry.args.some(arg => isMemIndexScript(arg) && isStaleScript(arg));
-  const runtime = stableRuntimeFor(entry.command);
-  if ((!staleArgs || !currentServer) && !runtime) return null;
-  return {
-    ...(staleArgs && currentServer ? { args: entry.args.map(arg => isMemIndexScript(arg) && isStaleScript(arg) ? currentServer : arg) } : {}),
-    ...(runtime ? { command: runtime } : {}),
-  };
-}
+export { isMemIndexScript, isStaleScript, repairSettingsText };
 
 /**
  * Rewrites only the out-of-date paths inside MemIndex's own search entry in this tool's settings.
@@ -128,15 +99,7 @@ export function repairSettingsInPlace(id: SettingsId, home: string = homedir()):
   for (const { file, entry } of settingsFiles(id, home)) {
     const raw = text(file);
     if (raw === undefined) continue;
-    const errors: ParseError[] = [];
-    const document = parse(raw, errors, { allowTrailingComma: true });
-    if (errors.length) continue;
-    const repair = repairedEntry(entryAt(document, entry), currentServer);
-    if (!repair) continue;
-    const format = { formattingOptions: { insertSpaces: !/^\t/m.test(raw), tabSize: 2, eol: raw.includes('\r\n') ? '\r\n' : '\n' } };
-    let next = raw;
-    if (repair.args) next = applyEdits(next, modify(next, [...entry, 'args'], repair.args, format));
-    if (repair.command) next = applyEdits(next, modify(next, [...entry, 'command'], repair.command, format));
+    const next = repairSettingsText(raw, entry, currentServer, machine);
     if (next !== raw) { writeFileAtomic(file, next); changed.push(file); }
   }
   return changed;
@@ -150,7 +113,7 @@ export function settingsFileIsStale(file: string): boolean {
   // An unquoted path starts the value: right after a line start, a space, =, : or [ (never mid-word).
   const bare = content.match(/(?<=^|[\s=:\[,])(?:[A-Za-z]:)?[\\/][^\s"',\]\[]+/gm) ?? [];
   const scripts = [...quoted, ...bare].filter(value => isAbsolute(value.replace(/\\\\/g, '\\')) || /^[A-Za-z]:/.test(value)).filter(isMemIndexScript);
-  if (scripts.some(script => isStaleScript(script.replace(/\\\\/g, '\\')))) return true;
+  if (scripts.some(script => isStaleScript(script.replace(/\\\\/g, '\\'), existsSync))) return true;
   return scripts.length > 0 && [...quoted, ...bare].some(value => CELLAR_RUNTIME.test(normalize(value)));
 }
 
@@ -258,7 +221,7 @@ const settingsPresent = (id: SettingsId, home: string): boolean => {
 
 const settingsStale = (id: SettingsId, home: string): boolean => {
   const currentServer = getMcpServerAbsolutePath();
-  return settingsFiles(id, home).some(({ file, entry }) => repairedEntry(entryAt(json(file), entry), currentServer) !== null);
+  return settingsFiles(id, home).some(({ file, entry }) => repairedEntry(entryAt(json(file), entry), currentServer, machine) !== null);
 };
 
 const safely = (check: () => boolean): boolean => { try { return check(); } catch { return false; } };
