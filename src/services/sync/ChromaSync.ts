@@ -2495,6 +2495,8 @@ export class ChromaSync {
           continue;
         }
         try {
+          const state = ChromaSyncState.get(project);
+          sync.requeueTitleOnlyObservationsOnce(store, project, state.rebuildPending ? 0 : state.observations);
           remaining.set(project, estimateBacklogRemaining(ChromaSyncState.get(project), (kind, watermark) => {
             const row = countStatements[kind].get(project, watermark) as { count: number };
             return row.count;
