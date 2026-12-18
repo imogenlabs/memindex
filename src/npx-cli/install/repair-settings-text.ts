@@ -31,33 +31,45 @@ export interface RepairDeps {
   stableRuntime: (command: unknown) => string | null;
 }
 
-/** The new args and command for one MemIndex search entry, or null when it needs nothing. */
-export function repairedEntry(entry: Record<string, any> | undefined, currentServer: string | null, deps: RepairDeps): { args?: unknown[]; command?: string } | null {
+/**
+ * The repair for one MemIndex search entry: the index and new value of each out-of-date script in its
+ * args, and a new command when it runs from a Homebrew version folder. Null when it needs nothing.
+ * The path MemIndex would write now is never out of date, even when it is itself in a version folder.
+ */
+export function repairedEntry(entry: Record<string, any> | undefined, currentServer: string | null, deps: RepairDeps): { args?: [number, string][]; command?: string } | null {
   if (!entry || !Array.isArray(entry.args) || !entry.args.some(isMemIndexScript)) return null;
-  const stale = (arg: unknown) => isMemIndexScript(arg) && isStaleScript(arg, deps.exists);
-  const staleArgs = entry.args.some(stale);
+  const stale = (arg: unknown) => isMemIndexScript(arg) && arg !== currentServer && isStaleScript(arg, deps.exists);
+  const args = currentServer ? entry.args.flatMap((arg, index): [number, string][] => stale(arg) ? [[index, currentServer]] : []) : [];
   const runtime = deps.stableRuntime(entry.command);
-  if ((!staleArgs || !currentServer) && !runtime) return null;
-  return {
-    ...(staleArgs && currentServer ? { args: entry.args.map(arg => stale(arg) ? currentServer : arg) } : {}),
-    ...(runtime ? { command: runtime } : {}),
-  };
+  if (args.length === 0 && !runtime) return null;
+  return { ...(args.length ? { args } : {}), ...(runtime ? { command: runtime } : {}) };
 }
 
+const BOM = '\uFEFF';
+
 /**
- * The settings text with only the out-of-date paths inside MemIndex's own entry rewritten. Text that
- * does not parse, or has no MemIndex entry, or nothing out of date, comes back exactly as it was.
+ * The settings text with only the out-of-date paths inside MemIndex's own entry rewritten, one value at
+ * a time, so comments and layout around them stay. Text that does not parse, or has no MemIndex entry,
+ * or nothing out of date, comes back exactly as it was. A leading byte-order mark is kept.
  */
 export function repairSettingsText(raw: string, entry: string[], currentServer: string | null, deps: RepairDeps): string {
+  const bom = raw.startsWith(BOM) ? BOM : '';
+  const body = raw.slice(bom.length);
   const errors: ParseError[] = [];
-  const document = parse(raw, errors, { allowTrailingComma: true });
+  const document = parse(body, errors, { allowTrailingComma: true });
   if (errors.length) return raw;
   const repair = repairedEntry(entryAt(document, entry), currentServer, deps);
   if (!repair) return raw;
-  const format = { formattingOptions: { insertSpaces: !/^\t/m.test(raw), tabSize: 2, eol: raw.includes('\r\n') ? '\r\n' : '\n' } };
-  let next = raw;
-  if (repair.args) next = applyEdits(next, modify(next, [...entry, 'args'], repair.args, format));
+  const format = { formattingOptions: { insertSpaces: !/^\t/m.test(body), tabSize: 2, eol: body.includes('\r\n') ? '\r\n' : '\n' } };
+  let next = body;
+  for (const [index, value] of repair.args ?? []) next = applyEdits(next, modify(next, [...entry, 'args', index], value, format));
   if (repair.command) next = applyEdits(next, modify(next, [...entry, 'command'], repair.command, format));
-  return next;
+  return bom + next;
 }
 
+/** Whether the settings text parses (a leading byte-order mark allowed), so a skipped file can be reported. */
+export function settingsTextParses(raw: string): boolean {
+  const errors: ParseError[] = [];
+  parse(raw.startsWith(BOM) ? raw.slice(1) : raw, errors, { allowTrailingComma: true });
+  return errors.length === 0;
+}

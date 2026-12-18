@@ -24,6 +24,8 @@ export interface T3CodeProvider {
 
 export interface T3CodeOptions {
   settingsPath?: string;
+  /** Only these provider homes (an update refreshing the out-of-date ones); every enabled provider when left out. */
+  onlyHomes?: string[];
   environment?: NodeJS.ProcessEnv;
   spawn?: (provider: T3CodeProvider, args: string[]) => SpawnSyncReturns<string>;
 }
@@ -206,7 +208,8 @@ export async function installT3Code(marketplaceRoot: string, options: T3CodeOpti
     for (const file of ['.claude-plugin/marketplace.json', 'plugin/.claude-plugin/plugin.json', 'plugin/scripts/worker-service.cjs', 'plugin/scripts/hook-runner.cjs', 'plugin/scripts/mcp-server.cjs']) {
       if (!existsSync(join(root, file))) throw new Error(`MemIndex plugin bundle is missing ${file}; rerun the main installer.`);
     }
-    const providers = discoverT3CodeProviders(t3CodeSettingsPath(options), options.environment);
+    const providers = discoverT3CodeProviders(t3CodeSettingsPath(options), options.environment)
+      .filter(provider => !options.onlyHomes || options.onlyHomes.includes(resolve(provider.homePath)));
     if (providers.length === 0) throw new Error('No enabled Codex or Claude Code provider found in T3 Code settings.');
     providers.forEach(assertT3CodePluginLoading);
     const spawn = options.spawn ?? spawnProvider;

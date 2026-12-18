@@ -13,6 +13,7 @@ describe('npx memindex status release check', () => {
   it('compares versions by number, not as text', async () => {
     expect((await checkLatestRelease('1.8.9', answer('1.8.10'))).state).toBe('behind');
     expect((await checkLatestRelease('1.10.0', answer('1.9.9'))).state).toBe('current');
+    expect((await checkLatestRelease('1.8.10-beta.1', answer('1.8.10'))).state).toBe('behind');
   });
 
   it('prints nothing when the computer has the latest release, or a newer one', async () => {

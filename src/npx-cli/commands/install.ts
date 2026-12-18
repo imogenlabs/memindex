@@ -172,7 +172,7 @@ import { holdSpawnLock, SPAWN_LOCK_STALE_MS } from '../../shared/worker-spawn-ga
 import { readOwnedWorkerPidInfo, type PidInfo } from '../../supervisor/process-registry.js';
 import { isWorkerAutostartDisabled } from '../../shared/worker-autostart.js';
 import { detectInstalledIDEs } from './ide-detection.js';
-import { findOutOfDateTools, repairSettingsInPlace } from '../install/set-up-integrations.js';
+import { findOutOfDateTools, repairSettingsInPlace, repairTextInPlace, toolForHookFile } from '../install/set-up-integrations.js';
 import { initialIDESelection } from './ide-detection.js';
 import { canonicalIntegrationId } from '../../shared/integration-id.js';
 import { checkWindowsGitBash } from '../utils/windows-git-bash-preflight.js';
@@ -644,7 +644,9 @@ export function makeIDETask(ideId: string, summary: InstallSummary, dshProfile?:
         task: async (message) => {
           message('Installing hooks and MCP for T3 Code providers…');
           const { installT3Code } = await import('../../services/integrations/T3CodeInstaller.js');
-          const { result, output } = await bufferConsole(() => installT3Code(marketplaceDirectory()));
+          // On update, only T3 Code's own provider homes that have MemIndex and are out of date.
+          const onlyHomes = updateRefresh ? (await import('../install/set-up-integrations.js')).staleT3Homes() : undefined;
+          const { result, output } = await bufferConsole(() => installT3Code(marketplaceDirectory(), { onlyHomes }));
           if (result !== 0) {
             recordFailure('T3 Code: integration setup failed', output);
             return `T3 Code: integration setup failed ${styleText('red', 'FAIL')}`;
@@ -751,24 +753,33 @@ export function makeIDETask(ideId: string, summary: InstallSummary, dshProfile?:
 /** The line update prints before repairing other tools, or null when none is out of date. */
 export function describeUpdateRepairs(ids: string[], ides: { id: string; label: string }[]): string | null {
   const labels = new Map(ides.map(ide => [ide.id, ide.label]));
-  const repairing = ids.map(id => labels.get(id) ?? id);
+  const repairing = [...new Set(ids)].map(id => labels.get(id) ?? id);
   if (repairing.length === 0) return null;
   const tools = repairing.length === 1 ? 'one other tool' : `${repairing.length} other tools`;
   return `Repairing MemIndex in ${tools} still set up for an older copy: ${repairing.join(', ')}`;
 }
 
+/** The line update prints after its hook step, naming the tools whose hook commands it changed. */
+export function describeHookRepairs(changedFiles: string[], ides: { id: string; label: string }[]): string | null {
+  const ids = [...new Set(changedFiles.map(file => toolForHookFile(file)).filter((id): id is string => id !== null))];
+  if (ids.length === 0) return null;
+  return `MemIndex hooks updated in: ${ids.map(id => ides.find(ide => ide.id === id)?.label ?? id).join(', ')}`;
+}
+
 /**
  * The step `npx memindex update` runs after the new release is in place: repair MemIndex in every
  * other tool whose setup no longer works. Search settings are fixed in place; tools that hold a copy
- * of MemIndex re-run their own setup. A tool that cannot be repaired is reported as a warning with
- * its fix, and the update still finishes. Returns the tools it repaired.
+ * of MemIndex re-run their own setup. A tool is called repaired only when a file changed; one that
+ * cannot be repaired is reported as a warning with its fix, and the update still finishes. Tools update
+ * cannot repair are named. Returns the tools it repaired.
  */
 export async function repairOutOfDateTools(summary: InstallSummary, ides: { id: string; label: string }[] = detectInstalledIDEs()): Promise<string[]> {
   const found = findOutOfDateTools();
-  const line = describeUpdateRepairs([...found.settings, ...found.setup], ides);
+  const label = (id: string) => ides.find(ide => ide.id === id)?.label ?? id;
+  for (const id of found.byHand) log.info(`${label(id)} is not repaired by update. If its memory stops working, run: npx memindex install --ide ${id}`);
+  const line = describeUpdateRepairs([...found.settings, ...found.text, ...found.setup], ides);
   if (!line) return [];
   log.info(line);
-  const label = (id: string) => ides.find(ide => ide.id === id)?.label ?? id;
   const warn = (id: string, cause: unknown, details?: string) => installerError(ErrorSeverity.WARN_CONTINUE, {
     component: label(id), phase: 'ide-install', cause: cause instanceof Error ? cause : new Error(String(cause)),
     remediation: `Run: npx memindex install --ide ${id}`, details,
@@ -776,9 +787,18 @@ export async function repairOutOfDateTools(summary: InstallSummary, ides: { id: 
   const repaired: string[] = [];
   for (const id of found.settings) {
     try {
-      repairSettingsInPlace(id);
-      repaired.push(id);
-      log.success(`${label(id)}: search setting repaired`);
+      const { changed, unreadable } = repairSettingsInPlace(id);
+      if (unreadable.length) warn(id, new Error(`Could not read ${unreadable.join(', ')} as JSON, so its MemIndex setting was left as it is`));
+      if (changed.length) { repaired.push(id); log.success(`${label(id)}: search setting repaired`); }
+      else if (!unreadable.length) warn(id, new Error(`${label(id)}: its MemIndex setting could not be repaired`));
+    } catch (error) {
+      warn(id, error);
+    }
+  }
+  for (const id of found.text) {
+    try {
+      if (repairTextInPlace(id)) { repaired.push(id); log.success(`${label(id)}: search setting repaired`); }
+      else warn(id, new Error(`${label(id)}: its MemIndex setting could not be repaired`));
     } catch (error) {
       warn(id, error);
     }
@@ -794,7 +814,7 @@ export async function repairOutOfDateTools(summary: InstallSummary, ides: { id: 
       repaired.push(id);
     }
   }
-  return repaired;
+  return [...new Set(repaired)];
 }
 
 export function resolveUnconfiguredUpdateIDEs(): string[] {
@@ -1986,9 +2006,13 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
     }
   }
 
-  migrateInstalledHookCommands({
+  const hookFilesChanged = migrateInstalledHookCommands({
     hookScriptPath: join(needsMarketplace ? join(marketplaceDir, 'plugin') : pluginCacheDirectory(version), 'scripts', 'hook-runner.cjs'),
   });
+  if (updateRefresh) {
+    const hooksLine = describeHookRepairs(hookFilesChanged, detectInstalledIDEs());
+    if (hooksLine) log.info(hooksLine);
+  }
 
   const failedIDEs = await setupIDEs(selectedIDEs, summary, options.dshProfile, updateRefresh);
   // After the new release is in place, so tools are compared with it (Codex's copy above all).

@@ -41,6 +41,9 @@ export async function checkLatestRelease(
   for (let i = 0; i < 3; i++) {
     if (theirs[i] !== mine[i]) return theirs[i] > mine[i] ? { state: 'behind', installed, latest } : { state: 'current', installed, latest };
   }
+  // 1.8.10-beta.1 comes before 1.8.10, so a pre-release of the latest release is behind it.
+  const preRelease = (version: string) => /^v?\d+\.\d+\.\d+-/.test(version.trim());
+  if (preRelease(installed) && !preRelease(latest)) return { state: 'behind', installed, latest };
   return { state: 'current', installed, latest };
 }
 

@@ -241,20 +241,21 @@ npx memindex@latest update [--yes]
 1. Refresh the installed plugin with the supplied options, keeping completed setup and optional preferences.
 2. Keep the saved provider unless `--provider` selects another. Legacy installs without a saved provider use `claude`. Ask only for missing provider credentials.
 3. Keep a saved `worker` or `server` runtime, including the hosting connection, unless `--runtime` selects another. Use `worker` when no valid runtime is saved.
-4. After the new release is in place, repair MemIndex in every other agent tool where it is set up but no longer works: its settings name a missing MemIndex file, one inside a folder named by version, or a Homebrew runtime inside a version folder.
-   - Search settings in JSON files are fixed in place. Only the path inside MemIndex's entry changes; comments, a server you switched off, its `env` and every other setting stay.
-   - Codex, T3 Code, Muse Code, Grok Build, Goose, Hermes, Pi, OMP and OpenClaw re-run their own MemIndex setup, and only when their copy or entry is out of date.
-   - Tools without MemIndex, and tools where MemIndex is current, are left alone. Nothing is written into the folder update runs from.
-   - A tool that cannot be repaired is listed as a warning with the command that fixes it, and the update still finishes.
+4. After the new release is in place, repair MemIndex in every other agent tool where it is set up but no longer works: its settings name a missing MemIndex file or one inside a folder named by version, or run it from a Homebrew runtime inside a version folder.
+   - Search settings are fixed in place. Only the out-of-date MemIndex path changes; comments, a server you switched off, its `env` and every other setting stay. This covers JSON settings (Cursor, Antigravity, Kimi Code, Devin, Copilot CLI, Warp, and Roo Code in the folder update runs from) and YAML or TOML settings (Goose, Grok Build, Hermes).
+   - Hook commands that name an old copy are rewritten, and update prints the tools whose hooks changed.
+   - Codex, T3 Code's own provider homes, Muse Code, Hermes, Pi, OMP and OpenClaw re-run their own MemIndex setup, and only when their copy is out of date. Codex is skipped when the `codex` command is not on this computer.
+   - A tool is reported as repaired only when a file changed. A settings file that cannot be read, or a tool that cannot be repaired, is listed as a warning with the command that fixes it, and the update still finishes.
+   - Tools without MemIndex, and tools where MemIndex is current, are left alone. Nothing else is written into the folder update runs from.
 
 `npx memindex@latest update` refreshes the installed plugin while keeping the saved
 provider, model, runtime, hosting endpoint, credentials and optional preferences.
 It asks only for missing provider credentials. Use `--ide` to refresh a specific
 integration. Without `--ide`, update refreshes Claude Code and repairs the other
-tools as behavior step 4 says, printing one line that names them. Roo Code (set up
-per project) and DeepSeek Harness are not repaired automatically; run
-`npx memindex install --ide <id>` again for those after an update. `npx memindex
-doctor` lists any tool still set up for an older copy.
+tools as behavior step 4 says, printing one line that names them. DeepSeek Harness
+is not repaired automatically; when it is set up, update says so and names
+`npx memindex install --ide dsh`. `npx memindex doctor` lists any tool still set up
+for an older copy, hooks included.
 
 New installs write the stable MemIndex folder
 (`~/.claude/plugins/marketplaces/memindex/plugin`) into each tool's settings when its
