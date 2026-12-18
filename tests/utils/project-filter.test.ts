@@ -2,7 +2,7 @@
 import { afterAll, beforeAll, describe, it, expect } from 'bun:test';
 import { isProjectExcluded, matchesAnyGlob } from '../../src/utils/project-filter.js';
 import { homedir, tmpdir } from 'os';
-import { mkdirSync, mkdtempSync, realpathSync, symlinkSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync } from 'fs';
 import { join } from 'path';
 import { removeTree } from '../../src/shared/safe-remove.js';
 
@@ -248,8 +248,10 @@ describe('Project Filter', () => {
       it.skipIf(process.platform === 'win32')('does not double the separator when a symlink points to the filesystem root', () => {
         const rootLink = join(root, 'link-to-root');
         symlinkSync('/', rootLink);
-        expect(isProjectExcluded('/work', `${rootLink}/*`)).toBe(true);
-        expect(isProjectExcluded('/work/nested', `${rootLink}/*`)).toBe(false);
+        const nonexistentRootEntry = `/memindex-nonexistent-root-${process.pid}-${Date.now()}`;
+        expect(existsSync(nonexistentRootEntry)).toBe(false);
+        expect(isProjectExcluded(nonexistentRootEntry, `${rootLink}/*`)).toBe(true);
+        expect(isProjectExcluded(`${nonexistentRootEntry}/nested`, `${rootLink}/*`)).toBe(false);
       });
     });
   });
