@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { unwrapLeadingFieldLabel } from '../../src/shared/semantic-context.js';
+import { unwrapLeadingFieldLabel as unwrapViewerFieldLabel } from '../../src/ui/viewer/utils/field-label.js';
 
 describe('unwrapLeadingFieldLabel', () => {
   it('unwraps the complete label wrapper for the emitting field', () => {
@@ -32,5 +33,13 @@ describe('unwrapLeadingFieldLabel', () => {
     expect(unwrapLeadingFieldLabel('**title**:   ', 'title', true)).toBe('**title**:   ');
     expect(unwrapLeadingFieldLabel(null, 'title', true)).toBe('');
     expect(unwrapLeadingFieldLabel(undefined, 'title', true)).toBe('');
+  });
+  it('handles malformed unclosed wrappers with long whitespace runs in linear time', () => {
+    const malformed = '[**narrative**: ' + ' '.repeat(3200) + 'x';
+    for (const helper of [unwrapLeadingFieldLabel, unwrapViewerFieldLabel]) {
+      const start = performance.now();
+      expect(helper(malformed, 'narrative', false)).toBe(malformed);
+      expect(performance.now() - start).toBeLessThan(100);
+    }
   });
 });
