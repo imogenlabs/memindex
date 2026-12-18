@@ -241,16 +241,20 @@ npx memindex@latest update [--yes]
 1. Refresh the installed plugin with the supplied options, keeping completed setup and optional preferences.
 2. Keep the saved provider unless `--provider` selects another. Legacy installs without a saved provider use `claude`. Ask only for missing provider credentials.
 3. Keep a saved `worker` or `server` runtime, including the hosting connection, unless `--runtime` selects another. Use `worker` when no valid runtime is saved.
-4. Repair every other agent tool that already has MemIndex set up and whose MemIndex settings are out of date: a setting that names a missing MemIndex file or one inside a folder named by version (`plugins/cache/memindex/memindex/<version>/`), or that starts it through a Homebrew runtime inside a version folder (`Cellar/node/<version>/`). Update re-runs that tool's own setup, which rewrites only MemIndex's entries. Codex is refreshed when its copy of the plugin is not the installed version. Hermes, Pi, omp and OpenClaw hold a copy of MemIndex files and are refreshed every time. Tools without MemIndex, and tools whose MemIndex paths are current, are left alone, so a change you made to a current entry stays.
-5. Write no context file into the folder update runs from: Copilot CLI and Warp get their search setting only.
+4. After the new release is in place, repair MemIndex in every other agent tool where it is set up but no longer works: its settings name a missing MemIndex file, one inside a folder named by version, or a Homebrew runtime inside a version folder.
+   - Search settings in JSON files are fixed in place. Only the path inside MemIndex's entry changes; comments, a server you switched off, its `env` and every other setting stay.
+   - Codex, T3 Code, Muse Code, Grok Build, Goose, Hermes, Pi, OMP and OpenClaw re-run their own MemIndex setup, and only when their copy or entry is out of date.
+   - Tools without MemIndex, and tools where MemIndex is current, are left alone. Nothing is written into the folder update runs from.
+   - A tool that cannot be repaired is listed as a warning with the command that fixes it, and the update still finishes.
 
 `npx memindex@latest update` refreshes the installed plugin while keeping the saved
 provider, model, runtime, hosting endpoint, credentials and optional preferences.
 It asks only for missing provider credentials. Use `--ide` to refresh a specific
-integration. Without `--ide`, update refreshes Claude Code and repairs each tool
-listed in behavior step 4. Roo Code (set up per project), T3 Code and DeepSeek
-Harness are not repaired automatically; run `npx memindex install --ide <id>` again
-for those after an update.
+integration. Without `--ide`, update refreshes Claude Code and repairs the other
+tools as behavior step 4 says, printing one line that names them. Roo Code (set up
+per project) and DeepSeek Harness are not repaired automatically; run
+`npx memindex install --ide <id>` again for those after an update. `npx memindex
+doctor` lists any tool still set up for an older copy.
 
 New installs write the stable MemIndex folder
 (`~/.claude/plugins/marketplaces/memindex/plugin`) into each tool's settings when its
@@ -628,6 +632,7 @@ npx memindex doctor
 | Marketplace runtime | Only when the marketplace copy is the active plugin root | Dependencies or install marker missing or stale. |
 | Marketplace manifest | No | `.claude-plugin/marketplace.json` missing. |
 | Codex hooks | No | OK when all MemIndex hooks are trusted. Otherwise warns with the number needing trust and `npx memindex codex trust-hooks`. Skipped when Codex is not installed; "could not be checked" when Codex cannot report trust. Neither case fails the run. |
+| Other agent tools | No | OK when MemIndex is current in every other tool it is set up in. Otherwise warns with the tools still set up for an older copy and `npx memindex@latest update`. |
 | Worker daemon | No | No answer from `/api/health` within 3 seconds, or unhealthy. |
 | Note writer | Yes | The note-writing provider cannot work: no Claude login or key, an expired login, a Claude command that will not launch, a selected provider with no key or model (it names the Claude fallback and whether that works), a missing Codex CLI, or a writer that has failed repeatedly (the last error is shown). |
 | Worker dependencies | No | Lists Bun, uv, the tree-sitter CLI, whether the data folder is writable, and what the running worker reports as missing. Any gap is printed as `PROBLEM:`. |

@@ -172,7 +172,7 @@ import { holdSpawnLock, SPAWN_LOCK_STALE_MS } from '../../shared/worker-spawn-ga
 import { readOwnedWorkerPidInfo, type PidInfo } from '../../supervisor/process-registry.js';
 import { isWorkerAutostartDisabled } from '../../shared/worker-autostart.js';
 import { detectInstalledIDEs } from './ide-detection.js';
-import { detectIntegrationsNeedingRepair } from '../install/set-up-integrations.js';
+import { findOutOfDateTools, repairSettingsInPlace } from '../install/set-up-integrations.js';
 import { initialIDESelection } from './ide-detection.js';
 import { canonicalIntegrationId } from '../../shared/integration-id.js';
 import { checkWindowsGitBash } from '../utils/windows-git-bash-preflight.js';
@@ -693,8 +693,8 @@ export function makeIDETask(ideId: string, summary: InstallSummary, dshProfile?:
         title: 'Copilot CLI: installing hooks + MCP',
         task: async (message) => {
           message('Loading MCP installer…');
-          const { MCP_IDE_INSTALLERS, MCP_IDE_REPAIRERS } = await import('../../services/integrations/McpIntegrations.js');
-          const mcpInstaller = (updateRefresh ? MCP_IDE_REPAIRERS : MCP_IDE_INSTALLERS)['copilot-cli'];
+          const { MCP_IDE_INSTALLERS } = await import('../../services/integrations/McpIntegrations.js');
+          const mcpInstaller = MCP_IDE_INSTALLERS['copilot-cli'];
           if (!mcpInstaller) {
             return `Copilot CLI: MCP installer not found ${styleText('yellow', '!')}`;
           }
@@ -726,8 +726,8 @@ export function makeIDETask(ideId: string, summary: InstallSummary, dshProfile?:
         title: `${ideLabel}: installing MCP integration`,
         task: async (message) => {
           message('Loading MCP installer…');
-          const { MCP_IDE_INSTALLERS, MCP_IDE_REPAIRERS } = await import('../../services/integrations/McpIntegrations.js');
-          const mcpInstaller = (updateRefresh ? MCP_IDE_REPAIRERS : MCP_IDE_INSTALLERS)[ideId];
+          const { MCP_IDE_INSTALLERS } = await import('../../services/integrations/McpIntegrations.js');
+          const mcpInstaller = MCP_IDE_INSTALLERS[ideId];
           if (!mcpInstaller) {
             return `${ideLabel}: MCP installer not found ${styleText('yellow', '!')}`;
           }
@@ -748,25 +748,58 @@ export function makeIDETask(ideId: string, summary: InstallSummary, dshProfile?:
   }
 }
 
-/**
- * What `npx memindex update` refreshes: Claude Code, an installed OpenCode plugin, and every other
- * tool whose MemIndex setup is out of date. Re-running a tool's installer rewrites only MemIndex's
- * own entries, so old version-numbered paths are repaired in place; tools without MemIndex, and
- * tools whose MemIndex paths are already current, are left alone.
- */
-/** The line update prints before repairing other tools, or null when it repairs none. */
-export function describeUpdateRepairs(selectedIDEs: string[], ides: { id: string; label: string }[]): string | null {
+/** The line update prints before repairing other tools, or null when none is out of date. */
+export function describeUpdateRepairs(ids: string[], ides: { id: string; label: string }[]): string | null {
   const labels = new Map(ides.map(ide => [ide.id, ide.label]));
-  const repairing = selectedIDEs.filter(id => id !== 'claude-code' && id !== 'opencode').map(id => labels.get(id) ?? id);
+  const repairing = ids.map(id => labels.get(id) ?? id);
   if (repairing.length === 0) return null;
-  const tools = repairing.length === 1 ? 'one other tool that uses' : `${repairing.length} other tools that use`;
-  return `Updating MemIndex in ${tools} an older copy: ${repairing.join(', ')}`;
+  const tools = repairing.length === 1 ? 'one other tool' : `${repairing.length} other tools`;
+  return `Repairing MemIndex in ${tools} still set up for an older copy: ${repairing.join(', ')}`;
+}
+
+/**
+ * The step `npx memindex update` runs after the new release is in place: repair MemIndex in every
+ * other tool whose setup no longer works. Search settings are fixed in place; tools that hold a copy
+ * of MemIndex re-run their own setup. A tool that cannot be repaired is reported as a warning with
+ * its fix, and the update still finishes. Returns the tools it repaired.
+ */
+export async function repairOutOfDateTools(summary: InstallSummary, ides: { id: string; label: string }[] = detectInstalledIDEs()): Promise<string[]> {
+  const found = findOutOfDateTools();
+  const line = describeUpdateRepairs([...found.settings, ...found.setup], ides);
+  if (!line) return [];
+  log.info(line);
+  const label = (id: string) => ides.find(ide => ide.id === id)?.label ?? id;
+  const warn = (id: string, cause: unknown, details?: string) => installerError(ErrorSeverity.WARN_CONTINUE, {
+    component: label(id), phase: 'ide-install', cause: cause instanceof Error ? cause : new Error(String(cause)),
+    remediation: `Run: npx memindex install --ide ${id}`, details,
+  }, summary);
+  const repaired: string[] = [];
+  for (const id of found.settings) {
+    try {
+      repairSettingsInPlace(id);
+      repaired.push(id);
+      log.success(`${label(id)}: search setting repaired`);
+    } catch (error) {
+      warn(id, error);
+    }
+  }
+  const toolSummary: InstallSummary = { warnings: [], failedIDEs: [] };
+  const tasks = found.setup.map(id => makeIDETask(id, toolSummary, undefined, true)).filter((task): task is TaskDescriptor => task !== null);
+  if (tasks.length) await runTasks(tasks);
+  for (const id of found.setup) {
+    if (toolSummary.failedIDEs.includes(id) || toolSummary.failedIDEs.includes(label(id))) {
+      const detail = toolSummary.warnings.filter(w => w.component === id || w.component === label(id)).map(w => w.message).join('\n');
+      warn(id, new Error(`${label(id)}: MemIndex could not be repaired`), detail);
+    } else {
+      repaired.push(id);
+    }
+  }
+  return repaired;
 }
 
 export function resolveUnconfiguredUpdateIDEs(): string[] {
   const selected = ['claude-code'];
   if (existsSync(getInstalledPluginPath())) selected.push('opencode');
-  selected.push(...detectIntegrationsNeedingRepair());
   return selected;
 }
 
@@ -1831,8 +1864,6 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
     // With no recorded agents, refresh the shared plugin, any OpenCode copy and out-of-date tools.
     selectedIDEs = resolveUnconfiguredUpdateIDEs();
     updateRefresh = true;
-    const repairing = describeUpdateRepairs(selectedIDEs, detectInstalledIDEs());
-    if (repairing) log.info(repairing);
   } else if (isInteractive) {
     selectedIDEs = await promptForIDESelection();
   } else {
@@ -1960,6 +1991,8 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
   });
 
   const failedIDEs = await setupIDEs(selectedIDEs, summary, options.dshProfile, updateRefresh);
+  // After the new release is in place, so tools are compared with it (Codex's copy above all).
+  if (updateRefresh) await repairOutOfDateTools(summary);
 
   const codexSelected = selectedIDEs.includes('codex-cli');
   const existingCodex = alreadyInstalled && existsSync(join(homedir(), '.codex', 'config.toml'));

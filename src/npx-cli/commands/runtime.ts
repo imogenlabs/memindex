@@ -233,7 +233,8 @@ export function runStatusCommand(extraArgs: string[] = []): void {
   const json = extraArgs.includes('--json');
   const installed = resolvePluginRoot()?.version;
   // Runs while the worker answers, so status waits at most the check's own time limit.
-  const trailer = json || !installed ? undefined : checkLatestRelease(installed).then(describeReleaseCheck);
+  // A checkout or unreleased copy has no release version to compare, so nothing is said about releases.
+  const trailer = json || !installed || !/^\d+\.\d+\.\d+/.test(installed) ? undefined : checkLatestRelease(installed).then(describeReleaseCheck);
   spawnWorkerCommand('status', json, trailer);
 }
 

@@ -21,6 +21,8 @@ import { checkCodexHookTrust } from '../../services/integrations/CodexHookTrust.
 import { codexHookTrustCheck } from './codex.js';
 import { findLegacyMemIndexAlias, type LegacyMemIndexAliasFile } from './uninstall.js';
 import { builtInSearchCheck, readMeaningSearchStatus, runningMeaningSearchCheck, type WorkerMeaningSearchStatus } from './doctor-search.js';
+import { detectInstalledIDEs } from './ide-detection.js';
+import { detectIntegrationsNeedingRepair } from '../install/set-up-integrations.js';
 
 type CheckStatus = 'ok' | 'warn' | 'fail';
 
@@ -307,6 +309,19 @@ export function legacyAliasCheck(aliasFiles: LegacyMemIndexAliasFile[]): CheckRe
   };
 }
 
+/** Names each other agent tool whose MemIndex setup no longer works, and the command that repairs it. */
+export function otherToolsCheck(outOfDate: string[], labels: { id: string; label: string }[]): CheckResult {
+  const name = 'Other agent tools';
+  if (outOfDate.length === 0) return { name, status: 'ok', detail: 'MemIndex is current in every tool it is set up in', required: false };
+  const names = outOfDate.map(id => labels.find(ide => ide.id === id)?.label ?? id);
+  return {
+    name,
+    status: 'warn',
+    detail: `${names.join(', ')} ${names.length === 1 ? 'is' : 'are'} still set up for an older copy of MemIndex, so memory may not work there. Fix: npx memindex@latest update`,
+    required: false,
+  };
+}
+
 export function pluginRootCheck(resolution: PluginRootResolution | null): CheckResult {
   const name = 'Plugin installed';
   if (!resolution) {
@@ -405,6 +420,7 @@ export async function runDoctorCommand(): Promise<number> {
   const installed = pluginRoot !== null;
   checks.push(pluginRootCheck(pluginRoot));
   checks.push(legacyAliasCheck(findLegacyMemIndexAlias()));
+  checks.push(otherToolsCheck(detectIntegrationsNeedingRepair(), detectInstalledIDEs()));
 
   if (pluginRoot) checks.push(await treeSitterCliCheck(pluginRoot.root));
 

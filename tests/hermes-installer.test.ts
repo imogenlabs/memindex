@@ -1,3 +1,4 @@
+import { getNodeAbsolutePath } from '../src/services/integrations/install-paths.js';
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'fs';
 import { homedir, tmpdir } from 'os';
@@ -108,7 +109,7 @@ describe('Hermes installer', () => {
     const parsed = parseYaml(config());
     expect(parsed.memory).toEqual({ provider: 'memindex', memory_enabled: true, user_profile_enabled: true, memory_char_limit: 2200 });
     expect(parsed.mcp_servers['other-tool']).toEqual({ command: 'node', args: ['/opt/other/server.js'], enabled: true });
-    expect(parsed.mcp_servers.memindex.command).toBe(process.execPath);
+    expect(parsed.mcp_servers.memindex.command).toBe(getNodeAbsolutePath());
     expect(parsed.mcp_servers.memindex.args).toHaveLength(1);
     expect(parsed.mcp_servers.memindex.args[0]).toBe(join(process.cwd(), 'plugin', 'scripts', 'mcp-server.cjs'));
     expect(existsSync(parsed.mcp_servers.memindex.args[0])).toBe(true);

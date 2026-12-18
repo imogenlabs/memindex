@@ -17,6 +17,7 @@ import {
 } from '../../src/services/integrations/DevinHooksInstaller.js';
 
 import { removeTree } from '../../src/shared/safe-remove.js';
+import { getNodeAbsolutePath } from '../../src/services/integrations/install-paths.js';
 const originalPluginRoot = process.env.CLAUDE_PLUGIN_ROOT;
 let scratch: string | undefined;
 
@@ -293,7 +294,7 @@ describe('configureDevinMcp', () => {
     const mcpPath = scratchMcpPath();
     expect(configureDevinMcp(mcpPath)).toBe(0);
     const config = readConfig(mcpPath);
-    expect(config.mcpServers['memindex'].command).toBe(process.execPath);
+    expect(config.mcpServers['memindex'].command).toBe(getNodeAbsolutePath());
     expect(String(config.mcpServers['memindex'].args[0])).toContain('mcp-server.cjs');
 
     writeFileSync(mcpPath, JSON.stringify({ mcpServers: { other: { command: 'y' } } }));
