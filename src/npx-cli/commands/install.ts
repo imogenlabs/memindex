@@ -754,6 +754,15 @@ export function makeIDETask(ideId: string, summary: InstallSummary, dshProfile?:
  * own entries, so old version-numbered paths are repaired in place; tools without MemIndex, and
  * tools whose MemIndex paths are already current, are left alone.
  */
+/** The line update prints before repairing other tools, or null when it repairs none. */
+export function describeUpdateRepairs(selectedIDEs: string[], ides: { id: string; label: string }[]): string | null {
+  const labels = new Map(ides.map(ide => [ide.id, ide.label]));
+  const repairing = selectedIDEs.filter(id => id !== 'claude-code' && id !== 'opencode').map(id => labels.get(id) ?? id);
+  if (repairing.length === 0) return null;
+  const tools = repairing.length === 1 ? 'one other tool that uses' : `${repairing.length} other tools that use`;
+  return `Updating MemIndex in ${tools} an older copy: ${repairing.join(', ')}`;
+}
+
 export function resolveUnconfiguredUpdateIDEs(): string[] {
   const selected = ['claude-code'];
   if (existsSync(getInstalledPluginPath())) selected.push('opencode');
@@ -1819,9 +1828,11 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
       process.exit(1);
     }
   } else if (options.update && (alreadyInstalled || options.providerSource === 'persisted')) {
-    // With no recorded agents, refresh the shared plugin and any existing OpenCode copy.
+    // With no recorded agents, refresh the shared plugin, any OpenCode copy and out-of-date tools.
     selectedIDEs = resolveUnconfiguredUpdateIDEs();
     updateRefresh = true;
+    const repairing = describeUpdateRepairs(selectedIDEs, detectInstalledIDEs());
+    if (repairing) log.info(repairing);
   } else if (isInteractive) {
     selectedIDEs = await promptForIDESelection();
   } else {

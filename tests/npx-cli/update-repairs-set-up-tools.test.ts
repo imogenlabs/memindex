@@ -217,6 +217,17 @@ describe.skipIf(process.platform === 'win32')('which set-up tools update re-runs
   }, 60_000);
 });
 
+describe('the line update prints before repairing other tools', () => {
+  it('names the tools by their labels and says why, and prints nothing when only Claude Code is refreshed', async () => {
+    const { describeUpdateRepairs } = await import(INSTALL);
+    const ides = [{ id: 'cursor', label: 'Cursor' }, { id: 'codex-cli', label: 'Codex CLI' }, { id: 'antigravity', label: 'Antigravity' }];
+    expect(describeUpdateRepairs(['claude-code', 'opencode', 'codex-cli', 'antigravity'], ides))
+      .toBe('Updating MemIndex in 2 other tools that use an older copy: Codex CLI, Antigravity');
+    expect(describeUpdateRepairs(['claude-code', 'cursor'], ides)).toBe('Updating MemIndex in one other tool that uses an older copy: Cursor');
+    expect(describeUpdateRepairs(['claude-code', 'opencode'], ides)).toBeNull();
+  });
+});
+
 describe.skipIf(process.platform === 'win32')('getNodeAbsolutePath', () => {
   it('writes the PATH link instead of a Homebrew version folder', () => {
     const cellar = path.join(root, 'Cellar', 'node', '25.8.1_1', 'bin');
