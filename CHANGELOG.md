@@ -2,6 +2,30 @@
 
 ## [Unreleased]
 
+## [1.8.11] — Upstream fixes and improvements
+
+### Fixed
+
+- Schedule Chroma backfill projects by remaining backlog in a sliding concurrency window so small projects are not starved behind large backlogs.
+
+- Skip restarting `chroma-mcp` on a read timeout when another call answered on the same transport after the read was sent, and make the Chroma search budget configurable via `MEMINDEX_CHROMA_SEARCH_BUDGET_MS` (5000–25000 ms, default 20000 ms).
+
+- Select the newest observations and summaries accurately across mixed historical seconds and milliseconds timestamps while keeping indexed seeks.
+
+- Format memory ingest dry-run prose sizes using B, KiB, MiB, and GiB, stepping up when rounding reaches 1024.
+
+- Give OpenCode native memory search enough timeout budget to wait for the worker's Chroma search budget plus keyword fallback, and report incomplete searches accurately instead of claiming the worker is not running.
+
+- Deduplicate each `projectReadKeys` UNION arm with `SELECT DISTINCT` before sorting to avoid large SQLite temp-file spills on big projects.
+
+- Preserve plain-string stored facts and file paths in `parseJsonArray` and folder `CLAUDE.md` headings instead of dropping them or falling back to `General`.
+
+- Unwrap echoed field labels (such as `**title**: ...` and `[**field**: ...]`) across XML parsing, semantic recall context, and viewer observation cards.
+
+- Refuse foreign browser reads on `GET /api/logs` and `GET /api/chroma/status` with 403 while keeping viewer, CLI, hook, and MCP callers working.
+
+- Always close the stdio transport in a `finally` block during the worker's MCP loopback self-check so a connect timeout or error does not leave an orphaned MCP child process running.
+
 ## [1.8.10] — Upstream fixes and improvements
 
 ### Added
