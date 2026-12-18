@@ -172,7 +172,7 @@ import { holdSpawnLock, SPAWN_LOCK_STALE_MS } from '../../shared/worker-spawn-ga
 import { readOwnedWorkerPidInfo, type PidInfo } from '../../supervisor/process-registry.js';
 import { isWorkerAutostartDisabled } from '../../shared/worker-autostart.js';
 import { detectInstalledIDEs } from './ide-detection.js';
-import { detectSetUpIntegrations } from '../install/set-up-integrations.js';
+import { detectIntegrationsNeedingRepair } from '../install/set-up-integrations.js';
 import { initialIDESelection } from './ide-detection.js';
 import { canonicalIntegrationId } from '../../shared/integration-id.js';
 import { checkWindowsGitBash } from '../utils/windows-git-bash-preflight.js';
@@ -317,7 +317,7 @@ async function resolveClaudeAutoMemoryChoice(
   return choice;
 }
 
-export function makeIDETask(ideId: string, summary: InstallSummary, dshProfile?: string, refreshOpenCodeOnly = false): TaskDescriptor | null {
+export function makeIDETask(ideId: string, summary: InstallSummary, dshProfile?: string, updateRefresh = false): TaskDescriptor | null {
   const recordFailure = (label: string, output: string) => {
     installerError(ErrorSeverity.FAIL_LOUD_PER_IDE, {
       component: label,
@@ -496,7 +496,7 @@ export function makeIDETask(ideId: string, summary: InstallSummary, dshProfile?:
             OPENCODE_MCP_REGISTRATION_INCOMPLETE,
             OPENCODE_OLD_CONTEXT_BLOCK_LEFT,
           } = await import('../../services/integrations/OpenCodeInstaller.js');
-          if (refreshOpenCodeOnly) {
+          if (updateRefresh) {
             const { result, output } = await bufferConsole(async () => installOpenCodePlugin(undefined, { refreshOnly: true }));
             if (result !== 0) recordFailure('OpenCode: plugin refresh failed', output);
             return result === 0 ? 'OpenCode: plugin refreshed' : 'OpenCode: plugin refresh failed';
@@ -693,8 +693,8 @@ export function makeIDETask(ideId: string, summary: InstallSummary, dshProfile?:
         title: 'Copilot CLI: installing hooks + MCP',
         task: async (message) => {
           message('Loading MCP installer…');
-          const { MCP_IDE_INSTALLERS } = await import('../../services/integrations/McpIntegrations.js');
-          const mcpInstaller = MCP_IDE_INSTALLERS['copilot-cli'];
+          const { MCP_IDE_INSTALLERS, MCP_IDE_REPAIRERS } = await import('../../services/integrations/McpIntegrations.js');
+          const mcpInstaller = (updateRefresh ? MCP_IDE_REPAIRERS : MCP_IDE_INSTALLERS)['copilot-cli'];
           if (!mcpInstaller) {
             return `Copilot CLI: MCP installer not found ${styleText('yellow', '!')}`;
           }
@@ -726,8 +726,8 @@ export function makeIDETask(ideId: string, summary: InstallSummary, dshProfile?:
         title: `${ideLabel}: installing MCP integration`,
         task: async (message) => {
           message('Loading MCP installer…');
-          const { MCP_IDE_INSTALLERS } = await import('../../services/integrations/McpIntegrations.js');
-          const mcpInstaller = MCP_IDE_INSTALLERS[ideId];
+          const { MCP_IDE_INSTALLERS, MCP_IDE_REPAIRERS } = await import('../../services/integrations/McpIntegrations.js');
+          const mcpInstaller = (updateRefresh ? MCP_IDE_REPAIRERS : MCP_IDE_INSTALLERS)[ideId];
           if (!mcpInstaller) {
             return `${ideLabel}: MCP installer not found ${styleText('yellow', '!')}`;
           }
@@ -750,21 +750,21 @@ export function makeIDETask(ideId: string, summary: InstallSummary, dshProfile?:
 
 /**
  * What `npx memindex update` refreshes: Claude Code, an installed OpenCode plugin, and every other
- * tool whose settings already hold MemIndex. Re-running a tool's installer rewrites only MemIndex's
- * own entries, so old version-numbered paths are repaired in place; tools without MemIndex are left
- * alone.
+ * tool whose MemIndex setup is out of date. Re-running a tool's installer rewrites only MemIndex's
+ * own entries, so old version-numbered paths are repaired in place; tools without MemIndex, and
+ * tools whose MemIndex paths are already current, are left alone.
  */
 export function resolveUnconfiguredUpdateIDEs(): string[] {
   const selected = ['claude-code'];
   if (existsSync(getInstalledPluginPath())) selected.push('opencode');
-  selected.push(...detectSetUpIntegrations());
+  selected.push(...detectIntegrationsNeedingRepair());
   return selected;
 }
 
-async function setupIDEs(selectedIDEs: string[], summary: InstallSummary, dshProfile?: string, refreshOpenCodeOnly = false): Promise<string[]> {
+async function setupIDEs(selectedIDEs: string[], summary: InstallSummary, dshProfile?: string, updateRefresh = false): Promise<string[]> {
   const tasks: TaskDescriptor[] = [];
   for (const ideId of selectedIDEs) {
-    const taskDescriptor = makeIDETask(ideId, summary, dshProfile, refreshOpenCodeOnly);
+    const taskDescriptor = makeIDETask(ideId, summary, dshProfile, updateRefresh);
     if (taskDescriptor) tasks.push(taskDescriptor);
   }
 
@@ -1807,7 +1807,7 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
   stripLegacyMemIndexAlias();
 
   let selectedIDEs: string[];
-  let refreshOpenCodeOnly = false;
+  let updateRefresh = false;
   if (options.ide) {
     const ideId = canonicalIntegrationId(options.ide);
     selectedIDEs = [ideId];
@@ -1821,7 +1821,7 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
   } else if (options.update && (alreadyInstalled || options.providerSource === 'persisted')) {
     // With no recorded agents, refresh the shared plugin and any existing OpenCode copy.
     selectedIDEs = resolveUnconfiguredUpdateIDEs();
-    refreshOpenCodeOnly = true;
+    updateRefresh = true;
   } else if (isInteractive) {
     selectedIDEs = await promptForIDESelection();
   } else {
@@ -1948,7 +1948,7 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
     hookScriptPath: join(needsMarketplace ? join(marketplaceDir, 'plugin') : pluginCacheDirectory(version), 'scripts', 'hook-runner.cjs'),
   });
 
-  const failedIDEs = await setupIDEs(selectedIDEs, summary, options.dshProfile, refreshOpenCodeOnly);
+  const failedIDEs = await setupIDEs(selectedIDEs, summary, options.dshProfile, updateRefresh);
 
   const codexSelected = selectedIDEs.includes('codex-cli');
   const existingCodex = alreadyInstalled && existsSync(join(homedir(), '.codex', 'config.toml'));

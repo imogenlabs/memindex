@@ -11,6 +11,7 @@ import { isConnectionRefusedError } from '../../shared/connection-errors.js';
 import { expandHome } from '../../shared/expand-home.js';
 import { defaultExportFileName } from '../../services/import/export-file-name.js';
 import { BUN_NO_AUTO_INSTALL_FLAG } from '../../shared/bun-auto-install.js';
+import { checkLatestRelease, describeReleaseCheck } from './release-check.js';
 
 function pluginRootOrExit(): string {
   const resolved = resolvePluginRoot();
@@ -178,7 +179,7 @@ export function describeWorkerJson(command: WorkerCommand, childExitCode: number
   return json({ ok: false, message: trimmed || `${command} failed with exit code ${childExitCode}` }, childExitCode === 0 ? 1 : childExitCode);
 }
 
-function spawnWorkerCommand(command: WorkerCommand, json: boolean): void {
+function spawnWorkerCommand(command: WorkerCommand, json: boolean, trailer?: Promise<string | null>): void {
   const pluginRoot = pluginRootOrExit();
   const bunPath = resolveBunOrExit();
   const workerScript = workerServiceScriptPath(pluginRoot);
@@ -202,7 +203,7 @@ function spawnWorkerCommand(command: WorkerCommand, json: boolean): void {
     console.error(styleText('red', `Failed to start Bun: ${error.message}`));
     process.exit(1);
   });
-  child.on('close', (exitCode) => {
+  child.on('close', async (exitCode) => {
     if (json) {
       const result = describeWorkerJson(command, exitCode ?? 0, stdout);
       console.log(result.text);
@@ -210,6 +211,8 @@ function spawnWorkerCommand(command: WorkerCommand, json: boolean): void {
     }
     const result = describeWorkerOutput(command, exitCode ?? 0, stdout);
     if (result.text) (result.exitCode === 0 ? console.log : console.error)(result.text);
+    const line = trailer ? await trailer.catch(() => null) : null;
+    if (line) console.log(line);
     process.exit(result.exitCode);
   });
 }
@@ -227,7 +230,11 @@ export function runRestartCommand(extraArgs: string[] = []): void {
 }
 
 export function runStatusCommand(extraArgs: string[] = []): void {
-  spawnWorkerCommand('status', extraArgs.includes('--json'));
+  const json = extraArgs.includes('--json');
+  const installed = resolvePluginRoot()?.version;
+  // Runs while the worker answers, so status waits at most the check's own time limit.
+  const trailer = json || !installed ? undefined : checkLatestRelease(installed).then(describeReleaseCheck);
+  spawnWorkerCommand('status', json, trailer);
 }
 
 export function runServerApiKeyCommand(extraArgs: string[] = []): void {

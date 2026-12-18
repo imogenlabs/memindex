@@ -173,6 +173,33 @@ export function removeOpenCodeMcpReference(config: OpenCodeConfig): OpenCodeConf
   return next;
 }
 
+/**
+ * On update, rewrite an existing MemIndex search entry with the current paths, so it never points at
+ * a deleted version folder. A config without the entry is left as it is: update does not add one.
+ */
+function refreshOpenCodeMcpEntry(): void {
+  const configPath = getOpenCodeConfigPath();
+  if (!existsSync(configPath)) return;
+  try {
+    const config = parseJsonWithBom<OpenCodeConfig>(readFileSync(configPath, 'utf-8'));
+    const mcp = getOpenCodeMcpEntry(config);
+    const entry = mcp[OPENCODE_MCP_SERVER_KEY] as { type?: unknown; command?: unknown } | undefined;
+    // Only an entry that still starts MemIndex's own search script is ours to rewrite; a remote,
+    // a different command or any other field the user set stays exactly as it is.
+    const startsOurScript = entry?.type === 'local' && Array.isArray(entry.command)
+      && entry.command.some(arg => typeof arg === 'string' && /memindex/i.test(arg) && /[\\/]scripts[\\/]mcp-server\.cjs$/.test(arg));
+    const mcpServerPath = getMcpServerAbsolutePath();
+    if (!startsOurScript || !mcpServerPath) return;
+    const command = [getNodeAbsolutePath(), mcpServerPath];
+    if (JSON.stringify(entry!.command) === JSON.stringify(command)) return;
+    const updated = { ...config, mcp: { ...mcp, [OPENCODE_MCP_SERVER_KEY]: { ...entry, command } } };
+    writeFileAtomic(configPath, `${JSON.stringify(updated, null, 2)}\n`);
+    console.log(`  MemIndex search setting refreshed in: ${configPath}`);
+  } catch (error) {
+    console.warn(`  Could not refresh the MemIndex search setting in ${configPath}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
 export function registerOpenCodePluginInConfig(api: OpenCodePluginApi = 1): number {
   const configPath = getOpenCodeConfigPath();
   const defaultConfig: OpenCodeConfig = {
@@ -276,7 +303,10 @@ export function installOpenCodePlugin(version: OpenCodeVersion | null = detectOp
     console.log(`  Plugin installed to: ${destinationPath}`);
     logger.info('OPENCODE', 'Plugin installed', { destination: destinationPath });
 
-    if (options.refreshOnly) return 0;
+    if (options.refreshOnly) {
+      refreshOpenCodeMcpEntry();
+      return 0;
+    }
     const registerResult = registerOpenCodePluginInConfig(openCodePluginApiFor(version));
     if (registerResult !== 0) {
       return registerResult;

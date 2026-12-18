@@ -305,3 +305,13 @@ export const MCP_IDE_INSTALLERS: Record<string, () => Promise<number>> = {
   'roo-code': installMcpIntegration(ROO_CODE_CONFIG),
   'warp': installMcpIntegration(WARP_CONFIG),
 };
+
+/**
+ * Used by `npx memindex update`: rewrites the tool's MemIndex search setting with current paths,
+ * but writes no context file into the folder update was started from (that belongs to install).
+ */
+export const MCP_IDE_REPAIRERS: Record<string, () => Promise<number>> = {
+  'copilot-cli': installMcpIntegration({ ...COPILOT_CLI_CONFIG, configPath: copilotCliMcpConfigPath(), contextPath: undefined }),
+  'goose': installGooseMcpIntegration,
+  'warp': installMcpIntegration({ ...WARP_CONFIG, contextPath: undefined }),
+};

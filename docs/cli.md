@@ -241,12 +241,21 @@ npx memindex@latest update [--yes]
 1. Refresh the installed plugin with the supplied options, keeping completed setup and optional preferences.
 2. Keep the saved provider unless `--provider` selects another. Legacy installs without a saved provider use `claude`. Ask only for missing provider credentials.
 3. Keep a saved `worker` or `server` runtime, including the hosting connection, unless `--runtime` selects another. Use `worker` when no valid runtime is saved.
+4. Repair every other agent tool that already has MemIndex set up and whose MemIndex settings are out of date: a setting that names a missing MemIndex file or one inside a folder named by version (`plugins/cache/memindex/memindex/<version>/`), or that starts it through a Homebrew runtime inside a version folder (`Cellar/node/<version>/`). Update re-runs that tool's own setup, which rewrites only MemIndex's entries. Codex is refreshed when its copy of the plugin is not the installed version. Hermes, Pi, omp and OpenClaw hold a copy of MemIndex files and are refreshed every time. Tools without MemIndex, and tools whose MemIndex paths are current, are left alone, so a change you made to a current entry stays.
+5. Write no context file into the folder update runs from: Copilot CLI and Warp get their search setting only.
 
 `npx memindex@latest update` refreshes the installed plugin while keeping the saved
 provider, model, runtime, hosting endpoint, credentials and optional preferences.
 It asks only for missing provider credentials. Use `--ide` to refresh a specific
-integration; older installs without saved agent selections refresh the shared
-Claude Code plugin by default.
+integration. Without `--ide`, update refreshes Claude Code and repairs each tool
+listed in behavior step 4. Roo Code (set up per project), T3 Code and DeepSeek
+Harness are not repaired automatically; run `npx memindex install --ide <id>` again
+for those after an update.
+
+New installs write the stable MemIndex folder
+(`~/.claude/plugins/marketplaces/memindex/plugin`) into each tool's settings when its
+dependencies are complete, and the PATH link to Node or Bun instead of a Homebrew
+version folder, so their paths survive later releases.
 
 For Codex CLI, updates check hook trust again because a release can change the hooks' fingerprint. Until the changed hooks are trusted, Codex records no memory. See `codex trust-hooks` (5.34).
 
@@ -576,11 +585,11 @@ npx memindex status [--json]
 3. When the port is in use but health does not answer, print that the worker is wedged or booting.
 4. Otherwise print that the worker is not running.
 
-**Output:** By default one sentence, for example `MemIndex is running (version 1.8.0, port 38777, process 4242).` or `MemIndex is not running. Start it with: npx memindex start`. Where the worker's own report is shown (the worker script run by hand), it reads `Worker is running`, then the lines `PID`, `Port`, `Version`, `Uptime` (seconds) and `Worker path`, then a dependency hint and queue counts when they apply. Other outputs: `Worker port <n> is in use but health is unreachable (worker may be wedged or still booting)` and `Worker is not running`.
+**Output:** By default one sentence, for example `MemIndex is running (version 1.8.0, port 38777, process 4242).` or `MemIndex is not running. Start it with: npx memindex start`. Then, when a newer release is on npm, `MemIndex <latest> is out; this computer has <installed>. Update with: npx memindex@latest update`, or, when npm did not answer within 3 seconds, `Could not check for a newer MemIndex release.` Nothing is added when this computer has the latest release, or with `--json`. Where the worker's own report is shown (the worker script run by hand), it reads `Worker is running`, then the lines `PID`, `Port`, `Version`, `Uptime` (seconds) and `Worker path`, then a dependency hint and queue counts when they apply. Other outputs: `Worker port <n> is in use but health is unreachable (worker may be wedged or still booting)` and `Worker is not running`.
 
 **Errors:** Plugin or Bun missing: exit 1 as in 5.7. Every worker state exits 0.
 
-**Side effects:** None.
+**Side effects:** One request to `https://registry.npmjs.org/memindex/latest` for the release check, without `--json`.
 
 **Security:** None.
 
