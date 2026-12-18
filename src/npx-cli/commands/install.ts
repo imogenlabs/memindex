@@ -172,6 +172,7 @@ import { holdSpawnLock, SPAWN_LOCK_STALE_MS } from '../../shared/worker-spawn-ga
 import { readOwnedWorkerPidInfo, type PidInfo } from '../../supervisor/process-registry.js';
 import { isWorkerAutostartDisabled } from '../../shared/worker-autostart.js';
 import { detectInstalledIDEs } from './ide-detection.js';
+import { detectSetUpIntegrations } from '../install/set-up-integrations.js';
 import { initialIDESelection } from './ide-detection.js';
 import { canonicalIntegrationId } from '../../shared/integration-id.js';
 import { checkWindowsGitBash } from '../utils/windows-git-bash-preflight.js';
@@ -747,9 +748,16 @@ export function makeIDETask(ideId: string, summary: InstallSummary, dshProfile?:
   }
 }
 
+/**
+ * What `npx memindex update` refreshes: Claude Code, an installed OpenCode plugin, and every other
+ * tool whose settings already hold MemIndex. Re-running a tool's installer rewrites only MemIndex's
+ * own entries, so old version-numbered paths are repaired in place; tools without MemIndex are left
+ * alone.
+ */
 export function resolveUnconfiguredUpdateIDEs(): string[] {
   const selected = ['claude-code'];
   if (existsSync(getInstalledPluginPath())) selected.push('opencode');
+  selected.push(...detectSetUpIntegrations());
   return selected;
 }
 
