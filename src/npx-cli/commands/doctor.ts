@@ -323,7 +323,7 @@ export function otherToolsCheck(
   const label = (id: string) => labels.find(ide => ide.id === id)?.label ?? EXTRA_LABELS[id] ?? id;
   const byHand = new Set(manual.map(item => item.id));
   const forUpdate = outOfDate.filter(id => !byHand.has(id));
-  if (forUpdate.length === 0 && manual.length === 0) return { name, status: 'ok', detail: 'MemIndex is current in every tool it is set up in', required: false };
+  if (forUpdate.length === 0 && manual.length === 0) return { name, status: 'ok', detail: 'MemIndex is current in every tool doctor checks', required: false };
   const parts: string[] = [];
   if (forUpdate.length) {
     const names = forUpdate.map(label);

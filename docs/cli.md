@@ -256,6 +256,9 @@ npx memindex@latest update [--yes]
    - **Needs you** is a file only you can fix: a settings file that is not valid JSON, one in a folder update may not write, or a hook you changed that runs a MemIndex file that is gone (with the exact path to put in). Codex goes here when the `codex` command is not found. A tool update partly repaired is listed here only.
    - **Not repaired** is a tool update tried and could not repair, with the reason and the command to run.
    - **Not covered by update** names DeepSeek Harness when it is set up and this update put a new version in place.
+   - **Needs you: Codex CLI: not updated, because the codex command is not on this terminal's PATH** appears when Codex has an older copy but `codex` cannot run from this terminal.
+   - **Note:** appears when MemIndex itself runs from a version folder because its main copy is incomplete; run update again after the next release.
+   - Roo Code is set up per project, so update and doctor check it only in the folder they run from.
 
    In detail, after the new release is in place, a tool counts as out of date when its settings name a missing MemIndex file or one inside a folder named by version, or run it from a Homebrew runtime inside a version folder.
    - Search settings are fixed in place. Only the out-of-date MemIndex path changes; comments, a server you switched off, its `env` and every other setting stay. This covers JSON settings (Cursor, Antigravity, Kimi Code, Devin, Copilot CLI, Warp, Muse Code, and Roo Code in the folder update runs from) and MemIndex's own block in YAML or TOML settings (Goose, Grok Build, Hermes). Only paths inside MemIndex's install folders count as MemIndex's; a path anywhere else, such as your own checkout, is left alone.
@@ -649,7 +652,7 @@ npx memindex doctor
 | Marketplace runtime | Only when the marketplace copy is the active plugin root | Dependencies or install marker missing or stale. |
 | Marketplace manifest | No | `.claude-plugin/marketplace.json` missing. |
 | Codex hooks | No | OK when all MemIndex hooks are trusted. Otherwise warns with the number needing trust and `npx memindex codex trust-hooks`. Skipped when Codex is not installed; "could not be checked" when Codex cannot report trust. Neither case fails the run. |
-| Other agent tools | No | OK when MemIndex is current in every other tool it is set up in, hooks included. Otherwise warns with the tools set up for an older copy and `npx memindex@latest update`, and on its own line each file only you can fix (not valid JSON, a folder update may not write, a changed hook that runs a MemIndex file that is gone) with what to do. |
+| Other agent tools | No | OK when MemIndex is current in every other tool doctor checks, hooks included (Roo Code only in the folder doctor runs from). Otherwise warns with the tools set up for an older copy and `npx memindex@latest update`, and on its own line each file only you can fix (not valid JSON, a folder update may not write, a changed hook that runs a MemIndex file that is gone) with what to do. |
 | Worker daemon | No | No answer from `/api/health` within 3 seconds, or unhealthy. |
 | Note writer | Yes | The note-writing provider cannot work: no Claude login or key, an expired login, a Claude command that will not launch, a selected provider with no key or model (it names the Claude fallback and whether that works), a missing Codex CLI, or a writer that has failed repeatedly (the last error is shown). |
 | Worker dependencies | No | Lists Bun, uv, the tree-sitter CLI, whether the data folder is writable, and what the running worker reports as missing. Any gap is printed as `PROBLEM:`. |

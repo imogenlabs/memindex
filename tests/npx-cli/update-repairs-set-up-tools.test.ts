@@ -609,7 +609,7 @@ describe.skipIf(process.platform === 'win32')('round 3 review findings', () => {
       console.log('@@' + JSON.stringify({ repaired, printed: captured }));
     `);
     expect(result.repaired).toEqual([]);
-    expect(result.printed).toEqual(['  Not repaired: Codex CLI: codex plugin add ran, but its copy is still not the installed version.\n    Run: npx memindex install --ide codex-cli']);
+    expect(result.printed).toEqual(['  Not repaired: Codex CLI: codex plugin add ran, but its copy is still not the installed version.\n    Run: codex plugin add memindex@memindex-local']);
   }, 60_000);
 });
 
@@ -689,7 +689,63 @@ describe.skipIf(process.platform === 'win32')('round 4 review findings', () => {
     chmodSync(path.join(bin, 'codex'), 0o755);
     put('.codex/config.toml', '[plugins."memindex@memindex-local"]\nenabled = true\n');
     const result = update();
-    expect(result.first.printed).toEqual(['  Not repaired: Codex CLI: codex plugin add failed: error: marketplace not found.\n    Run: npx memindex install --ide codex-cli']);
+    expect(result.first.printed).toEqual(['  Not repaired: Codex CLI: codex plugin add failed: error: marketplace not found.\n    Run: codex plugin add memindex@memindex-local']);
+  }, 60_000);
+});
+
+describe.skipIf(process.platform === 'win32')('round 5 review findings', () => {
+  const stale = () => path.join(home, '.claude/plugins/cache/memindex/memindex/1.8.2/scripts/mcp-server.cjs');
+  const put = (rel: string, text: string) => { mkdirSync(path.dirname(path.join(home, rel)), { recursive: true }); writeFileSync(path.join(home, rel), text); };
+  const check = (extra = '') => runChild(`${SETUP}
+    writeRelease(join(market, 'plugin'), '1.8.10', true);
+    ${extra}
+    const m = await import(${JSON.stringify(REPAIR)});
+    console.log('@@' + JSON.stringify({ doctor: m.detectIntegrationsNeedingRepair(), manual: m.findOutOfDateTools().manual.map(i => [i.id, i.problem]) }));
+  `);
+
+  it('F1: the closing box names the repaired tools and says Partial only when something is left', async () => {
+    const { repairBoxRows } = await import(INSTALL);
+    const ides = [{ id: 'cursor', label: 'Cursor' }, { id: 'warp', label: 'Warp' }];
+    const base = { repaired: [], needsYou: [], notRepaired: [], notCovered: [], note: null };
+    expect(repairBoxRows(undefined, ides)).toEqual({ row: null, somethingLeft: false });
+    expect(repairBoxRows(base, ides)).toEqual({ row: null, somethingLeft: false });
+    expect(repairBoxRows({ ...base, repaired: ['cursor'] }, ides)).toEqual({ row: 'Other tools: Cursor repaired; restart it if open', somethingLeft: false });
+    expect(repairBoxRows({ ...base, repaired: ['cursor', 'warp'], needsYou: [{ id: 'warp', problem: 'x', fix: 'y' }] }, ides))
+      .toEqual({ row: 'Other tools: Cursor, Warp repaired; restart them if open', somethingLeft: true });
+    expect(repairBoxRows({ ...base, notCovered: ['dsh'] }, ides)).toEqual({ row: null, somethingLeft: false });
+    expect(repairBoxRows({ ...base, notRepaired: [{ id: 'cursor', reason: 'r' }] }, ides).somethingLeft).toBe(true);
+  });
+
+  it('F2: the Muse agent worker service that names a deleted version folder is out of date; one at the stable folder is not', () => {
+    const unit = '.config/systemd/user/memindex-worker.service';
+    put(unit, `[Service]\nExecStart="/usr/bin/bun" "${path.join(home, '.claude/plugins/cache/memindex/memindex/1.8.2/scripts/worker-service.cjs')}" --daemon\n`);
+    expect(check().doctor).toEqual(['muse-agent']);
+    put(unit, `[Service]\nExecStart="/usr/bin/bun" "${path.join(home, '.claude/plugins/marketplaces/memindex/plugin/scripts/worker-service.cjs')}" --daemon\n`);
+    expect(check().doctor).toEqual([]);
+  }, 60_000);
+
+  it('F3: doctor sees an OpenCode search setting that names a deleted folder', () => {
+    put('.config/opencode/opencode.json', JSON.stringify({ mcp: { memindex: { type: 'local', command: ['node', stale()] } } }));
+    expect(check().doctor).toEqual(['opencode']);
+    put('.config/opencode/opencode.json', JSON.stringify({ mcp: { memindex: { type: 'local', command: ['node', path.join(home, '.claude/plugins/marketplaces/memindex/plugin/scripts/mcp-server.cjs')] } } }));
+    expect(check().doctor).toEqual([]);
+  }, 60_000);
+
+  it('F4: a hook file update may not write is named under Needs you, not sent back to update', () => {
+    const runner = path.join(home, '.claude/plugins/cache/memindex/memindex/1.8.2/scripts/hook-runner.cjs');
+    put('.cursor/hooks.json', JSON.stringify({ hooks: { beforeSubmitPrompt: [{ command: `bun "${runner}" hook cursor session-init` }] } }));
+    chmodSync(path.join(home, '.cursor'), 0o555);
+    try { expect(check().manual).toEqual([['cursor', 'its hook file cannot be written']]); }
+    finally { chmodSync(path.join(home, '.cursor'), 0o755); }
+  }, 60_000);
+
+  it('F9: a settings file the owner marked read-only is left alone and named', () => {
+    put('.cursor/mcp.json', JSON.stringify({ mcpServers: { memindex: { command: 'node', args: [stale()] } } }));
+    chmodSync(path.join(home, '.cursor/mcp.json'), 0o444);
+    try {
+      expect(check().manual).toEqual([['cursor', 'its settings file cannot be written']]);
+      expect(JSON.parse(readFileSync(path.join(home, '.cursor/mcp.json'), 'utf8')).mcpServers.memindex.args).toEqual([stale()]);
+    } finally { chmodSync(path.join(home, '.cursor/mcp.json'), 0o644); }
   }, 60_000);
 });
 
@@ -752,7 +808,7 @@ describe('npx memindex doctor', () => {
       detail: 'Codex CLI, Antigravity are set up for an older copy of MemIndex. Fix: npx memindex@latest update.\nIf update cannot refresh Codex, run codex plugin add memindex@memindex-local to see why.',
     });
     expect(otherToolsCheck(['antigravity'], labels).detail).toBe('Antigravity is set up for an older copy of MemIndex. Fix: npx memindex@latest update.');
-    expect(otherToolsCheck([], labels)).toEqual({ name: 'Other agent tools', status: 'ok', detail: 'MemIndex is current in every tool it is set up in', required: false });
+    expect(otherToolsCheck([], labels)).toEqual({ name: 'Other agent tools', status: 'ok', detail: 'MemIndex is current in every tool doctor checks', required: false });
   });
 });
 

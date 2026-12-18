@@ -10,7 +10,9 @@ import { kimiConfigPath, kimiMcpJsonPath } from '../../shared/kimi-paths.js';
 import { museConfigDir, museSettingsPath } from '../../shared/muse-paths.js';
 import { MARKETPLACE_ROOT } from '../../shared/paths.js';
 import { piExtensionDirectory } from '../../shared/pi-paths.js';
-import { getHookScriptAbsolutePath, getMcpServerAbsolutePath, stableRuntimeFor } from '../../services/integrations/install-paths.js';
+import { getHookScriptAbsolutePath, getMcpServerAbsolutePath, getWorkerServiceAbsolutePath, stableRuntimeFor } from '../../services/integrations/install-paths.js';
+import { getOpenCodeConfigPath } from '../../services/integrations/OpenCodeInstaller.js';
+import { resolveSystemdUserUnitPath } from '../../services/integrations/MuseAgentInstaller.js';
 import { migrateInstalledHookCommands } from './migrate-hook-commands.js';
 import { copilotCliMcpConfigPath } from '../../services/integrations/McpIntegrations.js';
 import { devinConfigPath, devinMcpConfigPath } from '../../services/integrations/DevinHooksInstaller.js';
@@ -34,7 +36,7 @@ import { discoverT3CodeProviders, t3CodeSettingsPath } from '../../services/inte
  */
 export const SETTINGS_REPAIRED_IN_PLACE = ['cursor', 'antigravity', 'kimi', 'devin', 'copilot-cli', 'warp', 'roo-code', 'muse'] as const;
 export const TEXT_REPAIRED_IN_PLACE = ['goose', 'grok', 'hermes'] as const;
-export const SETUP_RERUN_WHEN_OUT_OF_DATE = ['hermes', 'pi', 'omp', 'openclaw', 'codex-cli', 't3code'] as const;
+export const SETUP_RERUN_WHEN_OUT_OF_DATE = ['hermes', 'pi', 'omp', 'openclaw', 'codex-cli', 't3code', 'opencode', 'muse-agent'] as const;
 /** Set up with choices update cannot know; update and doctor name them instead. */
 export const UPDATE_BY_HAND_INTEGRATIONS = ['dsh'] as const;
 
@@ -99,6 +101,7 @@ export function repairSettingsInPlace(id: SettingsId, home: string = homedir()):
     if (raw === undefined || unreadable.includes(file)) continue;
     const next = repairSettingsText(raw, entry, currentServer, machine);
     if (next === raw) continue;
+    if (!writable(file)) { unwritable.push(file); continue; }
     try { writeFileAtomic(file, next); changed.push(file); }
     catch (error) { if (isWriteRefused(error)) unwritable.push(file); else throw error; }
   }
@@ -260,11 +263,30 @@ export function staleT3Homes(home: string = homedir(), env: NodeJS.ProcessEnv = 
 
 interface SetupProbe { present: () => boolean; stale: () => boolean }
 
+/** OpenCode's MemIndex `command` list, when it is a local entry that starts MemIndex's script. */
+function openCodeCommand(): unknown[] | null {
+  const entry = json(getOpenCodeConfigPath())?.mcp?.memindex;
+  return entry?.type === 'local' && Array.isArray(entry.command) && entry.command.some(isMemIndexScript) ? entry.command : null;
+}
+
+/** A command that runs an out-of-date MemIndex script, or starts from a Homebrew version runtime. */
+function commandIsStale(items: unknown[], current: string | null): boolean {
+  return items.some((item, index) =>
+    (isMemIndexScript(item) && item !== current && isStaleScript(item, existsSync)) || (index === 0 && stableRuntimeFor(item) !== null));
+}
+
 function setupProbes(home: string, env: NodeJS.ProcessEnv): Record<SetupId, SetupProbe> {
   const codexHome = env.CODEX_HOME || join(home, '.codex');
   const claudeHome = env.CLAUDE_CONFIG_DIR || join(home, '.claude');
   const piSource = join(MARKETPLACE_ROOT, 'dist', 'pi-extension', 'index.js');
   return {
+    // OpenCode: its MemIndex entry names MemIndex's script in a `command` list, refreshed by its own update step.
+    opencode: { present: () => openCodeCommand() !== null, stale: () => commandIsStale(openCodeCommand() ?? [], getMcpServerAbsolutePath()) },
+    // The Muse agent's Linux worker service names worker-service.cjs in its ExecStart line.
+    'muse-agent': {
+      present: () => hookScriptPaths(text(resolveSystemdUserUnitPath(env)) ?? '').some(isMemIndexScript),
+      stale: () => commandIsStale(hookScriptPaths(text(resolveSystemdUserUnitPath(env)) ?? ''), getWorkerServiceAbsolutePath()),
+    },
     hermes: { present: () => existsSync(hermesPluginDirectory()), stale: () => !copyMatches(findHermesPluginSource(), hermesPluginDirectory()) },
     pi: { present: () => existsSync(piExtensionDirectory()), stale: () => !sameFile(piSource, join(piExtensionDirectory(), 'index.js')) },
     omp: {
@@ -295,12 +317,14 @@ function textFile(id: TextId, home: string, env: NodeJS.ProcessEnv): string {
  * so doctor and update agree on every file and every way a command is written.
  */
 function hooksNeedingRepair(home: string, env: NodeJS.ProcessEnv): string[] {
+  return [...new Set(hookFilesNeedingRepair(home, env).map(file => toolForHookFile(file)).filter((id): id is string => id !== null))];
+}
+
+/** The hook files update's hook step would rewrite, from a dry run of that step. */
+function hookFilesNeedingRepair(home: string, env: NodeJS.ProcessEnv): string[] {
   const hookScript = getHookScriptAbsolutePath();
   if (!hookScript) return [];
-  try {
-    const files = migrateInstalledHookCommands({ hookScriptPath: hookScript, home, env, dryRun: true });
-    return [...new Set(files.map(file => toolForHookFile(file)).filter((id): id is string => id !== null))];
-  } catch { return []; }
+  try { return migrateInstalledHookCommands({ hookScriptPath: hookScript, home, env, dryRun: true }); } catch { return []; }
 }
 
 const settingsPresent = (id: SettingsId, home: string): boolean => {
@@ -398,9 +422,17 @@ const orNone = <T>(fn: () => T[]): T[] => { try { return fn(); } catch { return 
 /** Something only the user can fix: the problem in a few plain words, the file, and what to do. */
 export interface ManualFix { id: string; file: string; problem: string; fix: string }
 
-/** Whether update may write `file` (it writes a new file beside it, then renames it over the old one). */
-function writable(file: string): boolean {
-  try { accessSync(dirname(file), fsConstants.W_OK); return true; } catch { return false; }
+/**
+ * Whether update may write `file`: it writes a new file beside the real file and renames it over it,
+ * so the real file's folder must be writable, and a file the owner marked read-only is left alone.
+ */
+export function writable(file: string): boolean {
+  try {
+    const real = existsSync(file) ? realpathSync(file) : file;
+    accessSync(dirname(real), fsConstants.W_OK);
+    if (existsSync(real)) accessSync(real, fsConstants.W_OK);
+    return true;
+  } catch { return false; }
 }
 
 /**
@@ -459,9 +491,14 @@ function allHookFiles(home: string, env: NodeJS.ProcessEnv): [string, string][] 
  * rewrite (a command the user wrapped, say). Doctor and update name the file and the exact change.
  */
 function hooksToEditByHand(home: string, env: NodeJS.ProcessEnv): ManualFix[] {
+  const pending = hookFilesNeedingRepair(home, env);
+  const blocked: ManualFix[] = pending.filter(file => !writable(file)).map(file => ({
+    id: toolForHookFile(file) ?? 'hooks', file,
+    problem: 'its hook file cannot be written', fix: 'Make it writable, then run npx memindex@latest update.',
+  }));
   const rewritable = new Set(hooksNeedingRepair(home, env));
   const hookScript = getHookScriptAbsolutePath();
-  return allHookFiles(home, env).flatMap(([id, file]) => {
+  return [...blocked, ...allHookFiles(home, env).flatMap(([id, file]) => {
     if (rewritable.has(id)) return [];
     const gone = hookScriptPaths(text(file) ?? '').filter(script => isMemIndexScript(script) && !existsSync(script));
     if (!gone.length) return [];
@@ -471,11 +508,12 @@ function hooksToEditByHand(home: string, env: NodeJS.ProcessEnv): ManualFix[] {
       problem: 'a hook runs a MemIndex file that no longer exists',
       fix: replacement ? `In that hook, replace ${gone[0]} with ${replacement}.` : 'Point that hook at the installed MemIndex.',
     }];
-  });
+  })];
 }
 
 /** Repairs one YAML or TOML tool in place. Returns whether its file changed. */
 export function repairTextInPlace(id: TextId, home: string = homedir(), env: NodeJS.ProcessEnv = process.env): boolean {
+  if (!writable(textFile(id, home, env))) return false;
   try { return repairTextPathsInPlace(textFile(id, home, env), id); }
   catch (error) { if (isWriteRefused(error)) return false; throw error; }
 }
