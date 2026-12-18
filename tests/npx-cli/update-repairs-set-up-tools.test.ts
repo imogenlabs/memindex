@@ -68,7 +68,9 @@ exit 0
 
 /** Helpers every child uses: the marketplace folder of a release, snapshots, and a check of every MemIndex path. */
 const SETUP = `
-  import { mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, statSync, rmSync, cpSync } from 'node:fs';
+  import { mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, statSync, cpSync } from 'node:fs';
+  import { tmpdir } from 'node:os';
+  const { removeTree } = await import(${JSON.stringify(path.join(REPO, 'src/shared/safe-remove.ts'))});
   import { join } from 'node:path';
   import { createHash } from 'node:crypto';
   const repo = ${JSON.stringify(REPO)};
@@ -124,11 +126,11 @@ describe.skipIf(process.platform === 'win32')('npx memindex update repairs every
       const installFailures = [];
       for (const id of ${JSON.stringify(TOOLS)}) { const s = { warnings: [], failedIDEs: [] }; await makeIDETask(id, s).task(() => {}); if (s.failedIDEs.length) installFailures.push(id); }
       const brokenBefore = brokenPaths().length;
-      for (const f of ['.github', 'WARP.md', '.windsurf']) rmSync(join(process.cwd(), f), { recursive: true, force: true });
+      for (const f of ['.github', 'WARP.md', '.windsurf']) if (existsSync(join(process.cwd(), f))) removeTree(join(process.cwd(), f), process.cwd());
 
       // 2. The update copies in 1.8.10 (complete, Pi's file changed) and Claude Code drops the 1.8.2
       //    folder. Then the hook step runs, then the same repair step the real update runs.
-      rmSync(cache, { recursive: true, force: true });
+      removeTree(cache, home);
       writeRelease(join(market, 'plugin'), '1.8.10', true);
       writeFileSync(join(market, 'dist', 'pi-extension', 'index.js'), 'export default () => {}; // 1.8.10\\n');
       writeFileSync(${JSON.stringify(path.join(root, 'release'))}, '1.8.10');
