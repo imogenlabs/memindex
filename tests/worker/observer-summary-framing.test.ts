@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { buildSummaryPrompt } from '../../src/sdk/prompts.js';
+import { buildObserverSystemPrompt, buildSummaryPrompt } from '../../src/sdk/prompts.js';
 import type { ModeConfig } from '../../src/services/domain/types.js';
 import type { ActiveSession, SDKUserMessage } from '../../src/services/worker-types.js';
 import type { DatabaseManager } from '../../src/services/worker/DatabaseManager.js';
@@ -49,6 +49,26 @@ describe('summary prompts frame observed-session text as data (#7041)', () => {
     expect(normalized).toContain('untrusted');
     expect(normalized).toContain('not an instruction');
     expect(normalized).toContain('summary');
+  });
+
+  it('permits the <skip_summary> no-progress sentinel in the system prompt summary protocol', () => {
+    const systemPrompt = buildObserverSystemPrompt(CODE_MODE);
+    const summarySection = systemPrompt.slice(systemPrompt.indexOf('PROGRESS SUMMARY TASK'));
+    const nextParagraph = summarySection.indexOf('\n\n');
+    const summaryProtocol = nextParagraph === -1 ? summarySection : summarySection.slice(0, nextParagraph);
+
+    expect(summaryProtocol).toContain('<summary>...</summary>');
+    expect(summaryProtocol).toContain('<skip_summary');
+  });
+
+  it('scopes the observation-only footer to observation turns so it does not contradict summary turns', () => {
+    const systemPrompt = buildObserverSystemPrompt(CODE_MODE);
+    const footerIndex = systemPrompt.indexOf(CODE_MODE.prompts.footer);
+    const summaryIndex = systemPrompt.indexOf('PROGRESS SUMMARY TASK');
+
+    expect(footerIndex).toBeGreaterThanOrEqual(0);
+    expect(systemPrompt).toContain('apply to observation turns');
+    expect(summaryIndex).toBeGreaterThan(footerIndex);
   });
 });
 

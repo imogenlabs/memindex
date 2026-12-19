@@ -15,6 +15,7 @@ import { validateBody } from '../middleware/validateBody.js';
 import { logger } from '../../../../utils/logger.js';
 import { groupByDate } from '../../../../shared/timeline-formatting.js';
 import { hasContextMemory } from '../../../context/ObservationCompiler.js';
+import { unwrapLeadingFieldLabel } from '../../../../shared/semantic-context.js';
 import { observerHealthWarning, withObserverHealthWarning } from '../../../context/ContextBuilder.js';
 import type { ContextInjectStats } from '../../../context/ContextBuilder.js';
 import {
@@ -605,7 +606,9 @@ export class SearchRoutes extends BaseRouteHandler {
       const lines: string[] = ['## Relevant Past Work (semantic match)\n'];
       for (const obs of observations.slice(0, limit)) {
         const date = obs.created_at?.slice(0, 10) || '';
-        lines.push(`- #${obs.id} ${obs.title || 'Observation'}${obs.subtitle ? ` — ${obs.subtitle}` : ''} (${date})`);
+        const indexTitle = unwrapLeadingFieldLabel(obs.title, 'title', true);
+        const indexSubtitle = obs.subtitle ? unwrapLeadingFieldLabel(obs.subtitle, 'subtitle', true) : '';
+        lines.push(`- #${obs.id} ${indexTitle || 'Observation'}${indexSubtitle ? ` — ${indexSubtitle}` : ''} (${date})`);
       }
       lines.push('', 'Call get_observations with the ids above to read the full details of any that bear on this prompt.');
       res.json({ context: lines.join('\n'), count: observations.length });
@@ -634,8 +637,10 @@ export class SearchRoutes extends BaseRouteHandler {
       ? `${text.slice(0, SearchRoutes.RECALL_ITEM_MAX_CHARS)}...`
       : text;
     const day = (row: any): string => row.created_at?.slice(0, 10) || '';
-    const fromObservation = (obs: any): string =>
-      [`### ${obs.title || 'Observation'} (${day(obs)})`, obs.narrative].filter(Boolean).join('\n');
+    const fromObservation = (obs: any): string => {
+      const title = unwrapLeadingFieldLabel(obs.title, 'title', true);
+      return [`### ${title || 'Observation'} (${day(obs)})`, obs.narrative].filter(Boolean).join('\n');
+    };
     const fromSession = (row: any): string => {
       const fields: Array<[string, unknown]> = [
         ['Asked', row.request], ['Learned', row.learned], ['Done', row.completed], ['Next', row.next_steps], ['Notes', row.notes],

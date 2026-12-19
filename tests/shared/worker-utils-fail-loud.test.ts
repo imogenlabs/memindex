@@ -3,14 +3,20 @@ import { existsSync, mkdirSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
-import { DATA_DIR } from '../../src/shared/paths.js';
+import { resolveDataDir } from '../../src/shared/paths.js';
 
-const STATE_DIR = join(DATA_DIR, 'state');
-const FAILURES_PATH = join(STATE_DIR, 'hook-failures.json');
+function getStateDir(): string {
+  return join(resolveDataDir(), 'state');
+}
+
+function getFailuresPath(): string {
+  return join(getStateDir(), 'hook-failures.json');
+}
 
 function resetStateFile(): void {
-  if (existsSync(FAILURES_PATH)) {
-    rmSync(FAILURES_PATH);
+  const failuresPath = getFailuresPath();
+  if (existsSync(failuresPath)) {
+    rmSync(failuresPath);
   }
 }
 
@@ -25,7 +31,7 @@ describe('recordWorkerUnreachable — per-process dedupe', () => {
 
   beforeEach(() => {
     process.env.MEMINDEX_TELEMETRY = '0';
-    mkdirSync(STATE_DIR, { recursive: true });
+    mkdirSync(getStateDir(), { recursive: true });
     resetStateFile();
     exitCalls = [];
     exitSpy = spyOn(process, 'exit').mockImplementation((code?: number) => {

@@ -276,6 +276,8 @@ export class WorkerService implements WorkerRef {
   private previousUptimeSeconds: number | null = null;
   private tvToken: string = '';
   private mcpClient: Client;
+  /** How long the loopback self-check waits for the MCP child to answer. */
+  private mcpLoopbackTimeoutMs: number = 60000;
 
   private mcpReady: boolean = false;
   private initializationCompleteFlag: boolean = false;
@@ -791,7 +793,7 @@ export class WorkerService implements WorkerRef {
     this.stopInitWatchdog();
     this.initWatchdogStartedAt = Date.now();
     const timer = setInterval(() => {
-      if (this.initializationCompleteFlag || this.isShuttingDown) {
+      if (this.isShuttingDown) {
         this.stopInitWatchdog();
         return;
       }
@@ -1131,20 +1133,23 @@ export class WorkerService implements WorkerRef {
       ) as Record<string, string>
     });
 
-    const MCP_INIT_TIMEOUT_MS = 60000;
     const mcpConnectionPromise = this.mcpClient.connect(transport);
 
     const timeoutPromise = new Promise<never>((_, reject) => {
       setTimeout(
         () => reject(new Error('MCP connection timeout')),
-        MCP_INIT_TIMEOUT_MS
+        this.mcpLoopbackTimeoutMs
       );
     });
 
-    await Promise.race([mcpConnectionPromise, timeoutPromise]);
-    logger.info('WORKER', 'MCP loopback self-check connected successfully');
-
-    await transport.close();
+    try {
+      await Promise.race([mcpConnectionPromise, timeoutPromise]);
+      logger.info('WORKER', 'MCP loopback self-check connected successfully');
+    } finally {
+      // Closing only after a successful race left the child this transport spawned
+      // running when the connect timed out.
+      await transport.close();
+    }
   }
 
   private async startTranscriptWatcher(settings: ReturnType<typeof SettingsDefaultsManager.loadFromFile>): Promise<void> {

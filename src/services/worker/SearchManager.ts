@@ -3,7 +3,7 @@ import { SessionSearch } from '../sqlite/SessionSearch.js';
 import { SessionStore } from '../sqlite/SessionStore.js';
 import type { ContextReadWorkerClient } from '../context/ContextReadWorkerClient.js';
 import { ChromaSync, type ChromaQueryProgress } from '../sync/ChromaSync.js';
-import { CHROMA_SEARCH_BUDGET_MS, withinSearchBudget } from '../sync/chroma-search-budget.js';
+import { getChromaSearchBudgetMs, withinSearchBudget } from '../sync/chroma-search-budget.js';
 import { FormattingService, singleLineTitle } from './FormattingService.js';
 import { TimelineService } from './TimelineService.js';
 import type { TimelineItem } from './TimelineService.js';
@@ -120,7 +120,7 @@ export class SearchManager {
     const maxCandidates = 1600;
     const visited = new Set<number>();
     const hydrated = new Map<number, T>();
-    const deadline = Date.now() + CHROMA_SEARCH_BUDGET_MS;
+    const deadline = Date.now() + getChromaSearchBudgetMs();
 
     while (true) {
       const progress: ChromaQueryProgress = {};
@@ -470,7 +470,7 @@ export class SearchManager {
 
       try {
         const deadline = chromaDeadlineMs === undefined ? undefined
-          : Math.min(chromaDeadlineMs, Date.now() + CHROMA_SEARCH_BUDGET_MS);
+          : Math.min(chromaDeadlineMs, Date.now() + getChromaSearchBudgetMs());
         chromaResult = await withinSearchBudget(() => this.orchestrator.searchChroma({
           ...candidateOptions,
           // The strategy resolves stored project keys itself; do not expand
