@@ -312,6 +312,7 @@ export class WorkerService implements WorkerRef {
   private corpusStore: CorpusStore;
 
   private searchRoutes: SearchRoutes | null = null;
+  private publicViewerUrl = '';
 
   private chromaMcpManager: ChromaMcpManager | null = null;
   private transcriptWatcher: TranscriptWatcher | null = null;
@@ -379,6 +380,7 @@ export class WorkerService implements WorkerRef {
     const workerSettings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
     const tvToken = (workerSettings.MEMINDEX_TV_TOKEN ?? '').trim();
     this.tvToken = tvToken;
+    this.publicViewerUrl = (workerSettings.MEMINDEX_PUBLIC_URL ?? '').trim();
 
     this.server = new Server({
       localWorkerDataDir: DATA_DIR,
@@ -557,7 +559,7 @@ export class WorkerService implements WorkerRef {
 
   private registerRoutes(): void {
 
-    this.server.registerRoutes(new ChromaRoutes());
+    this.server.registerRoutes(new ChromaRoutes(this.publicViewerUrl));
 
     this.server.app.get('/api/context/inject', async (req, res, next) => {
       if (!this.initializationCompleteFlag || !this.searchRoutes) {
@@ -597,7 +599,7 @@ export class WorkerService implements WorkerRef {
 
     this.server.registerRoutes(new HookSpoolRoutes(this.hookSpoolDrainer, this.dbManager));
 
-    this.server.registerRoutes(new ViewerRoutes(this.sseBroadcaster, this.dbManager, this.sessionManager, () => this.viewerSync.getSnapshot()));
+    this.server.registerRoutes(new ViewerRoutes(this.sseBroadcaster, this.dbManager, this.sessionManager, () => this.viewerSync.getSnapshot(), this.publicViewerUrl));
     const sessionRoutes = new SessionRoutes(this.sessionManager, this.dbManager, this.sdkAgent, this.geminiAgent, this.openRouterAgent, this.sessionEventBroadcaster, this, this.completionHandler, this.codexAgent, this.openAICompatAgent);
     this.server.registerRoutes(sessionRoutes);
     this.startPendingSessionResume(sessionRoutes);
@@ -608,8 +610,8 @@ export class WorkerService implements WorkerRef {
     this.server.registerRoutes(new AdvisorRoutes(this.dbManager));
     this.server.registerRoutes(new WorkStateRoutes(this.dbManager));
     this.server.registerRoutes(new BottleRoutes(this.dbManager));
-    this.server.registerRoutes(new SettingsRoutes(this.settingsManager));
-    this.server.registerRoutes(new LogsRoutes());
+    this.server.registerRoutes(new SettingsRoutes(this.settingsManager, this.publicViewerUrl));
+    this.server.registerRoutes(new LogsRoutes(this.publicViewerUrl));
     this.server.registerRoutes(new MemoryRoutes(this.dbManager, 'memindex'));
     this.server.registerRoutes(new MemoryIngestRoutes(this.dbManager));
     this.server.registerRoutes(new PinRoutes(this.dbManager));

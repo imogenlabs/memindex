@@ -654,6 +654,48 @@ describe('ChromaMcpManager singleton enforcement (#2313)', () => {
     expect(transportInstances[0].closed).toBe(false);
   });
 
+  it('notifies connection-recovery listeners on the next successful call after a skipped-restart read timeout', async () => {
+    const mgr = ChromaMcpManager.getInstance();
+    await mgr.callTool('chroma_list_collections', { limit: 1 });
+    killProcessTreeCalls.length = 0;
+
+    let recovered = 0;
+    const unsubscribe = mgr.onConnectionRecovered(() => {
+      recovered += 1;
+    });
+    try {
+      let timeOutQueuedRead: (() => void) | null = null;
+      callToolImpl = async request => {
+        if (request?.name === 'chroma_get_documents') {
+          return new Promise((_, reject) => {
+            timeOutQueuedRead = () => reject(new McpError(ErrorCode.RequestTimeout, 'Request timed out', { timeout: 60000 }));
+          });
+        }
+        return { content: [{ type: 'text', text: '{}' }] };
+      };
+
+      const queued = mgr.callTool('chroma_get_documents', { ids: ['deleted-1'] });
+      await waitForCondition(() => timeOutQueuedRead !== null);
+      await mgr.callTool('chroma_list_collections', { limit: 1 });
+      timeOutQueuedRead!();
+      await expect(queued).rejects.toBeInstanceOf(ChromaUnavailableError);
+
+      expect(transportInstances[0].closed).toBe(false);
+      expect(recovered).toBe(0);
+
+      await mgr.callTool('chroma_list_collections', { limit: 1 });
+      expect(transportInstances.length).toBe(1);
+      expect(transportInstances[0].closed).toBe(false);
+      expect(recovered).toBe(1);
+
+      // Recovery fires only once per skipped-restart timeout.
+      await mgr.callTool('chroma_list_collections', { limit: 1 });
+      expect(recovered).toBe(1);
+    } finally {
+      unsubscribe();
+    }
+  });
+
   it('does not let an answer from an old transport suppress a restart on the new one', async () => {
     const mgr = ChromaMcpManager.getInstance();
     await mgr.callTool('chroma_list_collections', { limit: 1 });

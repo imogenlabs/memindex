@@ -148,3 +148,34 @@ describe('GET /api/chroma/status origin guard', () => {
     });
   }
 });
+
+describe('WorkerService publicViewerUrl wiring for origin-guarded routes', () => {
+  it('passes MEMINDEX_PUBLIC_URL to ChromaRoutes and LogsRoutes in WorkerService.registerRoutes', async () => {
+    const fs = await import('fs');
+    const path = await import('path');
+    const src = fs.readFileSync(
+      path.join(process.cwd(), 'src/services/worker-service.ts'),
+      'utf8',
+    );
+    expect(src).toMatch(/new ChromaRoutes\(this\.publicViewerUrl\)/);
+    expect(src).toMatch(/new LogsRoutes\(this\.publicViewerUrl\)/);
+
+    const publicUrl = 'https://viewer.example.com';
+    const proxiedHeaders = {
+      host: '127.0.0.1:37777',
+      origin: publicUrl,
+      'sec-fetch-site': 'same-origin',
+    };
+    const logsHandler = captureGetHandler(new LogsRoutes(publicUrl), '/api/logs');
+    const logsRes = captureResponse();
+    logsHandler(request({}, proxiedHeaders), logsRes.res);
+    await logsRes.done;
+    expect(logsRes.statusCode()).toBe(200);
+
+    const chromaHandler = captureGetHandler(new ChromaRoutes(publicUrl), '/api/chroma/status');
+    const chromaRes = captureResponse();
+    chromaHandler(request({}, proxiedHeaders), chromaRes.res);
+    await chromaRes.done;
+    expect(chromaRes.statusCode()).toBe(200);
+  });
+});
