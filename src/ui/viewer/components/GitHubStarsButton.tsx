@@ -5,9 +5,10 @@ interface GitHubStarsButtonProps {
   className?: string;
 }
 
-function formatStarCount(count: number): string {
+export function formatStarCount(count: number): string {
   if (count < 1000) return count.toString();
-  if (count < 1000000) return `${(count / 1000).toFixed(1)}k`;
+  const thousands = (count / 1000).toFixed(1);
+  if (Number(thousands) < 1000) return `${thousands}k`;
   return `${(count / 1000000).toFixed(1)}M`;
 }
 

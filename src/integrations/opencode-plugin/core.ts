@@ -101,8 +101,12 @@ function warnUnverified(error: WorkerIdentityError): void {
 async function postToWorker(fetchImpl: typeof fetch, path: string, payload: string): Promise<boolean> {
   try {
     const url = `${currentWorkerBaseUrl()}${path}`;
-    const init = await verifiedWorkerAuth(url, { method: "POST", headers: JSON_HEADERS, body: payload },
-      { fetchImpl, timeoutMs: WORKER_REQUEST_TIMEOUT_MS });
+    const init = await verifiedWorkerAuth(url, {
+      method: "POST",
+      keepalive: false, // Bun before 1.4 can resend a POST when a reused socket closes before the reply.
+      headers: JSON_HEADERS,
+      body: payload,
+    }, { fetchImpl, timeoutMs: WORKER_REQUEST_TIMEOUT_MS });
     const response = await fetchImpl(url, { ...init, signal: AbortSignal.timeout(WORKER_REQUEST_TIMEOUT_MS) });
     if (!response.ok) {
       console.warn(`[memindex] Worker POST ${path} returned ${response.status}`);

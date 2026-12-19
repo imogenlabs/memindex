@@ -126,4 +126,16 @@ describe('getChromaSearchBudgetMs', () => {
     expect(getChromaSearchBudgetMs(settingsPath)).toBe(20_000);
     expect(existsSync(settingsPath)).toBe(false);
   });
+
+  it('does not hardcode the default 20000 ms duration in budget-timeout error messages', async () => {
+    let caught: unknown;
+    try {
+      await withinSearchBudget(() => new Promise(() => {}), Date.now() + 20);
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(Error);
+    expect((caught as Error).message).not.toContain('20000 ms');
+    expect((caught as Error).message).toContain('search budget');
+  });
 });

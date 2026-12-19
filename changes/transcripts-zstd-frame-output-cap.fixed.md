@@ -1,0 +1,1 @@
+Capped Zstandard transcript frame decompression to 64 MiB (checking both declared header content size and decoder output length) and skipped oversized frames instead of stalling the transcript watcher.

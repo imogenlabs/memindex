@@ -21,6 +21,7 @@ import { recordObserverFailure, recordObserverSuccess } from '../../../shared/ob
 import { clearQuotaCooldown, routeAroundUnservableProviderIfLoaded, syncObserverHealthQuotaCooldown } from '../../../shared/quota-cooldown.js';
 import { recycleObserverConversation } from '../session/recycle-conversation.js';
 import { clearRejectedOutput, recordRejectedOutput } from '../session/OutputRecovery.js';
+import { isClaimedBatchOutOfPaidSends } from '../paid-send-budget.js';
 import { SettingsDefaultsManager } from '../../../shared/SettingsDefaultsManager.js';
 import { noteBranchAt } from '../../../shared/event-branch.js';
 import { providerNameFor } from '../../../shared/note-writer-switches.js';
@@ -592,7 +593,7 @@ export async function processAgentResponse(
     };
 
     const answersQueuedWork = session.lastGeneratorSource !== 'init' && session.claimedMessageIds.length > 0;
-    if (answersQueuedWork && recordRejectedOutput(session) === 'retry') {
+    if (answersQueuedWork && recordRejectedOutput(session) === 'retry' && !isClaimedBatchOutOfPaidSends(session)) {
       logger.warn('PARSER', `${agentName} returned non-XML ${outputClass} response — asking for the queued batch again in a fresh generation`, {
         sessionId: session.sessionDbId,
         outputClass,
@@ -614,13 +615,13 @@ export async function processAgentResponse(
       const fallback = session.currentProvider
         ? routeAroundUnservableProviderIfLoaded(
           session.currentProvider,
-          `The observer answered a queued batch twice without observation XML (${outputClass})`,
+          `The observer gave no usable output for a queued batch in two tries (${outputClass})`,
           'unavailable',
           session.observerProfile,
         )
         : null;
       if (fallback !== null) {
-        logger.warn('PARSER', `${agentName} returned non-XML ${outputClass} response again for the same queued batch — handing it to the ${fallback} fallback`, {
+        logger.warn('PARSER', `${agentName} returned non-XML ${outputClass} response and the queued batch has no paid send left — not sending it again; new activity goes to the ${fallback} fallback`, {
           sessionId: session.sessionDbId,
           outputClass,
           preview,
@@ -635,13 +636,13 @@ export async function processAgentResponse(
         worker?.broadcastProcessingStatus?.();
         return null;
       }
-      logger.error('PARSER', `${agentName} returned non-XML ${outputClass} response again for the same queued batch — dropping it`, {
+      logger.error('PARSER', `${agentName} returned non-XML ${outputClass} response and the queued batch has no try left — dropping it`, {
         sessionId: session.sessionDbId,
         outputClass,
         preview,
         ...replyDiagnostics,
       });
-      recordObserverFailure(providerName, `The observer answered a queued batch twice without observation XML (${outputClass}); the batch was dropped`);
+      recordObserverFailure(providerName, `The observer gave no usable output for a queued batch in two tries (${outputClass}); the batch was dropped`);
     } else {
       logger.warn('PARSER', `${agentName} returned non-XML ${outputClass} response to a prompt with no queued batch`, {
         sessionId: session.sessionDbId,
