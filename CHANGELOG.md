@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [1.8.13] — Upstream fixes and improvements
+
+### Fixed
+
+- Antigravity no longer piles up memory hooks while MemIndex is starting. Each hook now gives up after about a second if MemIndex is not ready, so your Mac is not flooded with waiting processes, and MemIndex tells you when it cannot be reached instead of failing quietly.
+
 ## [1.8.12] — Upstream fixes and improvements
 
 ### Added
