@@ -120,7 +120,7 @@ function writeMcpConfigAndContext(
   console.log(summaryLines.join('\n'));
 }
 
-function copilotCliMcpConfigPath(): string {
+export function copilotCliMcpConfigPath(): string {
   return path.join(copilotHomeDir(), 'mcp-config.json');
 }
 

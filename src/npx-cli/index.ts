@@ -32,7 +32,7 @@ ${styleText('bold', 'Install Commands')} (no Bun required):
   ${styleText('cyan', 'npx memindex install --runtime server --server-url <url>')}   Point the hosting runtime at a specific base URL
   ${styleText('cyan', 'npx memindex repair')}                Repair runtime (re-runs Bun/uv setup and bun install in plugin cache)
   ${styleText('cyan', 'npx memindex prune [--dry-run] [--keep <n>]')}   Remove superseded plugin cache versions (keeps newest 2 + live worker + registered install)
-  ${styleText('cyan', 'npx memindex@latest update')}        Update while keeping your setup; asks only for missing configuration
+  ${styleText('cyan', 'npx memindex@latest update')}        Update MemIndex and repair it in every agent tool it is set up in; keeps your setup
   ${styleText('cyan', 'npx memindex codex trust-hooks [--yes]')}   Trust MemIndex hooks so Codex can record memory
   ${styleText('cyan', 'npx memindex uninstall')}            Remove plugin and configs
   ${styleText('cyan', 'npx memindex version')}              Print version
@@ -43,7 +43,7 @@ ${styleText('bold', 'Runtime Commands')} (requires Bun, delegates to installed p
   ${styleText('cyan', 'npx memindex restart')}              Restart worker service
   ${styleText('cyan', 'npx memindex status')}               Show worker status
   ${styleText('cyan', 'npx memindex viewer [--print]')}     Open the memory viewer in your browser (--print shows the full sign-in link instead)
-  ${styleText('cyan', 'npx memindex doctor')}               Diagnose install/runtime health (bun, uv, worker)
+  ${styleText('cyan', 'npx memindex doctor')}               Diagnose install/runtime health (bun, uv, worker, other agent tools)
   ${styleText('cyan', 'npx memindex telemetry status|enable|disable')}   Manage anonymous usage reporting (on by default)
   ${styleText('cyan', 'npx memindex server api-key create|list|revoke')}   Manage local REST API keys
   ${styleText('cyan', 'npx memindex worker start|stop|restart|status')}    Worker compatibility aliases

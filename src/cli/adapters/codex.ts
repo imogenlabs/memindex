@@ -111,6 +111,7 @@ export const codexAdapter: PlatformAdapter = {
       permissionMode: stringOrUndefined(r.permission_mode),
       model: stringOrUndefined(r.model),
       sessionSource,
+      hookEventName,
     };
   },
 

@@ -27,8 +27,9 @@ describe('installer absolute plugin paths',()=>{
     { name: 'optional-complete', older: ['fixture-library', '@huggingface/transformers'], newer: ['fixture-library'], newest: false },
     { name: 'required-complete', older: ['fixture-library'], newer: [], newest: false },
     { name: 'newest required-complete', older: ['fixture-library'], newer: ['fixture-library'], newest: true },
-    { name: 'newest installed fallback', older: [], newer: [], newest: true },
-  ])('registers scripts from the $name cache', ({ older, newer: newerDependencies, newest }) => {
+    { name: 'stable marketplace fallback', older: [], newer: [], newest: false, marketplace: true },
+    { name: 'complete marketplace over complete newer', older: ['fixture-library'], newer: ['fixture-library'], newest: false, marketplace: true, marketplaceComplete: true },
+  ])('registers scripts from the $name cache', ({ older, newer: newerDependencies, newest, marketplace: marketplaceWins = false, marketplaceComplete = false }) => {
     root = mkdtempSync(join(tmpdir(), 'memindex-installer-worker-path-'));
     const config = join(root, 'claude');
     const marketplace = join(config, 'plugins/marketplaces/memindex');
@@ -42,7 +43,9 @@ describe('installer absolute plugin paths',()=>{
       for (const script of ['worker-service.cjs', 'hook-runner.cjs', 'mcp-server.cjs']) writeFileSync(join(folder, 'scripts', script), '');
     }
     writeFileSync(join(marketplace, 'package.json'), '{"version":"1.7.3"}');
-    for (const [folder, dependencies] of [[complete, older], [newer, newerDependencies]] as const) {
+    // The marketplace folder keeps its path across releases, so it wins whenever it is complete,
+    // and also when no folder is complete. A cache folder wins only by completeness.
+    for (const [folder, dependencies] of [[complete, older], [newer, newerDependencies], [join(marketplace, 'plugin'), marketplaceComplete ? ['fixture-library', '@huggingface/transformers'] : []]] as const) {
       for (const name of dependencies) {
         mkdirSync(join(folder, 'node_modules', name), { recursive: true });
         writeFileSync(join(folder, 'node_modules', name, 'package.json'), '{}');
@@ -58,7 +61,7 @@ describe('installer absolute plugin paths',()=>{
     } });
     expect(child.error).toBeUndefined();
     expect(child.status).toBe(0);
-    const selected = newest ? newer : complete;
+    const selected = marketplaceWins ? join(marketplace, 'plugin') : newest ? newer : complete;
     expect(JSON.parse(child.stdout)).toEqual([
       selected, ...['worker-service.cjs', 'hook-runner.cjs', 'mcp-server.cjs'].map(script => join(selected, 'scripts', script)),
     ]);

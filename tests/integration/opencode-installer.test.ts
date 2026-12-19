@@ -18,7 +18,7 @@ import {
   removeOpenCodeMcpReference,
   removeOpenCodePluginReference,
 } from '../../src/services/integrations/OpenCodeInstaller.js';
-import { getMcpServerAbsolutePath } from '../../src/services/integrations/install-paths.js';
+import { getMcpServerAbsolutePath, getNodeAbsolutePath, stableRuntimeFor } from '../../src/services/integrations/install-paths.js';
 import { logger } from '../../src/utils/logger.js';
 
 const OPENCODE_MCP_FIXTURE_PATH = join(import.meta.dir, '../../fixtures/hosts/opencode-mcp.json');
@@ -111,7 +111,7 @@ describe('OpenCode installer config registration', () => {
     expect(config.plugin).toEqual(['./plugins/memindex.js']);
     expect(config.mcp?.['memindex']).toMatchObject({ type: 'local' });
     const mcpCommand = config.mcp['memindex'].command as string[];
-    expect(mcpCommand[0]).toBe(process.execPath);
+    expect(mcpCommand[0]).toBe(getNodeAbsolutePath());
     expect(mcpCommand[1]).toBe(getMcpServerAbsolutePath());
   });
 
@@ -156,7 +156,7 @@ describe('OpenCode installer config registration', () => {
     expect(config.mcp).toMatchObject({ context7: { enabled: true } });
     expect(config.mcp?.['memindex']).toMatchObject({ type: 'local' });
     const mcpCommand = (config.mcp?.['memindex'] as { command: string[] }).command;
-    expect(mcpCommand[0]).toBe(process.execPath);
+    expect(mcpCommand[0]).toBe(getNodeAbsolutePath());
     expect(mcpCommand[1]).toBe(getMcpServerAbsolutePath());
   });
 
@@ -165,7 +165,7 @@ describe('OpenCode installer config registration', () => {
       $schema: 'https://opencode.ai/config.json',
       plugin: ['./plugins/memindex.js'],
       mcp: {
-        'memindex': { type: 'local', command: [process.execPath, getMcpServerAbsolutePath()!] },
+        'memindex': { type: 'local', command: [getNodeAbsolutePath(), getMcpServerAbsolutePath()!] },
         context7: { enabled: true },
       },
     };
@@ -316,7 +316,7 @@ describe('OpenCode MCP entry host contract (plan-23 step 1)', () => {
     const command = entry!.command as string[];
     expect(Array.isArray(command)).toBe(true);
     expect(command.length).toBeGreaterThanOrEqual(schema.command.min_items);
-    expect(command[0]).toBe(process.execPath);
+    expect(command[0]).toBe(getNodeAbsolutePath());
     expect(command[1]).toBe(getMcpServerAbsolutePath());
   });
 });
@@ -349,6 +349,33 @@ describe('OpenCode installer per OpenCode version', () => {
   });
 
   const readConfig = () => JSON.parse(readFileSync(getOpenCodeConfigPath(), 'utf-8'));
+
+  it('refreshes an existing MemIndex search entry on update and adds none where there was none', () => {
+    const serverPath = getMcpServerAbsolutePath();
+    mkdirSync(join(getInstalledPluginPath(), '..'), { recursive: true });
+    writeFileSync(getInstalledPluginPath(), '// installed plugin\n', 'utf-8');
+    const stale = { type: 'local', command: ['/opt/homebrew/Cellar/node/25.8.1_1/bin/node', '/gone/plugins/cache/memindex/memindex/1.8.2/scripts/mcp-server.cjs'] };
+    writeFileSync(getOpenCodeConfigPath(), JSON.stringify({ $schema: 'https://opencode.ai/config.json', mcp: { memindex: stale, other: { type: 'local', command: ['x'] } } }), 'utf-8');
+    expect(installOpenCodePlugin([1, 18, 35], { refreshOnly: true })).toBe(0);
+    const refreshed = readConfig();
+    expect(refreshed.mcp.other).toEqual({ type: 'local', command: ['x'] });
+    // Only the stale script changes, and the runtime only when it is a Homebrew version folder.
+    expect(refreshed.mcp.memindex).toEqual(serverPath ? { type: 'local', command: [stableRuntimeFor(stale.command[0]) ?? stale.command[0], serverPath] } : stale);
+
+    writeFileSync(getOpenCodeConfigPath(), JSON.stringify({ $schema: 'https://opencode.ai/config.json', mcp: { other: { type: 'local', command: ['x'] } } }), 'utf-8');
+    expect(installOpenCodePlugin([1, 18, 35], { refreshOnly: true })).toBe(0);
+    expect(readConfig().mcp).toEqual({ other: { type: 'local', command: ['x'] } });
+  });
+
+  it('leaves a working MemIndex entry, the user runtime, flags and indentation as they are (round 2 F5)', () => {
+    const serverPath = getMcpServerAbsolutePath();
+    mkdirSync(join(getInstalledPluginPath(), '..'), { recursive: true });
+    writeFileSync(getInstalledPluginPath(), '// installed plugin\n', 'utf-8');
+    const text = JSON.stringify({ mcp: { memindex: { type: 'local', command: ['/usr/local/bin/node', '--max-old-space-size=512', serverPath], enabled: false } } }, null, 4) + '\n';
+    writeFileSync(getOpenCodeConfigPath(), text, 'utf-8');
+    expect(installOpenCodePlugin([1, 18, 35], { refreshOnly: true })).toBe(0);
+    expect(readFileSync(getOpenCodeConfigPath(), 'utf-8')).toBe(text);
+  });
 
   it('reads the version lines OpenCode prints', () => {
     expect(parseOpenCodeVersion('1.18.35\n')).toEqual([1, 18, 35]);
