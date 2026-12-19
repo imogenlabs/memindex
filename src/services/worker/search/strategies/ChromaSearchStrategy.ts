@@ -15,7 +15,7 @@ import {
   UserPromptSearchResult
 } from '../types.js';
 import { ChromaSync, type ChromaQueryProgress } from '../../../sync/ChromaSync.js';
-import { CHROMA_SEARCH_BUDGET_MS } from '../../../sync/chroma-search-budget.js';
+import { getChromaSearchBudgetMs } from '../../../sync/chroma-search-budget.js';
 import { SessionStore } from '../../../sqlite/SessionStore.js';
 import { logger } from '../../../../utils/logger.js';
 import { normalizePlatformSource } from '../../../../shared/platform-source.js';
@@ -119,7 +119,7 @@ export class ChromaSearchStrategy {
     let semanticContinuation: SearchResults | undefined;
     let budgetReached = false;
     let hasSuccessfulRead = false;
-    const deadline = Math.min(deadlineMs ?? Infinity, Date.now() + CHROMA_SEARCH_BUDGET_MS);
+    const deadline = Math.min(deadlineMs ?? Infinity, Date.now() + getChromaSearchBudgetMs());
     const sqlOptions = {
       orderBy: options.orderBy,
       project: options.project,

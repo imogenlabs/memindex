@@ -37,7 +37,11 @@ function resolvePatternSymlinks(pattern: string): string {
   const prefix = pattern.slice(0, prefixEnd);
   if (!isAbsolute(prefix)) return pattern;
   const resolvedPrefix = realpathOrSelf(prefix);
-  return /[*?]/.test(resolvedPrefix) ? pattern : `${resolvedPrefix}${pattern.slice(prefixEnd)}`;
+  if (/[*?]/.test(resolvedPrefix)) return pattern;
+  const suffix = pattern.slice(prefixEnd);
+  return resolvedPrefix.endsWith('/') && suffix.startsWith('/')
+    ? `${resolvedPrefix}${suffix.slice(1)}`
+    : `${resolvedPrefix}${suffix}`;
 }
 
 function globToRegex(pattern: string): RegExp {

@@ -10,7 +10,7 @@ import * as realProcessManager from '../../src/services/infrastructure/ProcessMa
 import * as realKillProcessTree from '../../src/shared/kill-process-tree.js';
 import * as realPortReclaim from '../../src/shared/port-reclaim.js';
 import * as realSpawnGate from '../../src/shared/worker-spawn-gate.js';
-import { DATA_DIR } from '../../src/shared/paths.js';
+import { resolveDataDir } from '../../src/shared/paths.js';
 import { isWorkerAutostartDisabled } from '../../src/shared/worker-autostart.js';
 
 const realHookSettingsSnapshot = { ...realHookSettings };
@@ -98,7 +98,7 @@ function jsonResponse(body: Record<string, unknown>): Response {
 }
 
 function hookFailureCount(): number {
-  const statePath = join(DATA_DIR, 'state', 'hook-failures.json');
+  const statePath = join(resolveDataDir(), 'state', 'hook-failures.json');
   if (!existsSync(statePath)) return 0;
   try {
     return Number((JSON.parse(readFileSync(statePath, 'utf-8')) as { consecutiveFailures?: unknown }).consecutiveFailures ?? 0);

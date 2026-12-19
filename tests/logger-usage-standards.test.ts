@@ -9,7 +9,7 @@ const SRC_DIR = join(PROJECT_ROOT, "src");
 // Pure calculations and SQL fragment/read helpers have no logging side effects, so they need no
 // logger import. They are still scanned for console output like every other background file.
 const LOGGER_IMPORT_EXEMPT = [
-  /sync\/(SyncScheduling|SyncQueueEvidence)\.ts$/,
+  /sync\/(SyncScheduling|SyncQueueEvidence|backfill-scheduler)\.ts$/,
   /worker\/reasoning-budget\.ts$/,
   /worker\/agents\/summary-content\.ts$/,
   /sqlite\/user-prompt-visibility\.ts$/,

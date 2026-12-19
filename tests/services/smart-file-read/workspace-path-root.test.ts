@@ -32,6 +32,18 @@ describe('filesystem-root workspaces', () => {
     await expect(resolveWithinWorkspace(join(realpathSync(workspace), 'missing.txt'), root)).rejects.toThrow(/filesystem root/);
   });
 
+  it('omits unsupported HTTP header guidance from the filesystem-root error message', async () => {
+    let message = '';
+    try {
+      await resolveWithinWorkspace(file, root);
+    } catch (error) {
+      message = error instanceof Error ? error.message : String(error);
+    }
+    expect(message).toContain('project directory');
+    expect(message).toContain('MCP roots');
+    expect(message).not.toContain('X-Memindex-Cwd');
+  });
+
   it('still refuses a sibling whose name starts with the workspace name', async () => {
     const sibling = `${workspace}-sibling`;
     mkdirSync(sibling);

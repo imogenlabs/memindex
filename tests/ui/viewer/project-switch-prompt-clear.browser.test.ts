@@ -174,11 +174,10 @@ if (process.env.CI && !chrome) throw new Error('CI requires Chrome or Chromium f
 
         // Drop SSE before the 250ms connection-wait timer expires.
         await fetch('/drop-stream', { method: 'POST' });
-        await until(() => document.querySelector('.status-dot')?.getAttribute('data-connected') === 'false'
-          || document.body.textContent.includes('Disconnected')
-          || document.body.textContent.includes('Reconnecting')
-          || true, 'stream dropped');
-        await new Promise(resolve => realSetTimeout(resolve, 50));
+        await until(
+          () => document.querySelector('span[data-sync-state]')?.textContent?.includes('Feed disconnected') === true,
+          'stream dropped',
+        );
 
         select.value = 'B';
         select.dispatchEvent(new Event('change', { bubbles: true }));

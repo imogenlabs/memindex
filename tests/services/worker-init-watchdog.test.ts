@@ -29,26 +29,52 @@ describe('Background init watchdog', () => {
     expect(warns.mock.calls[0][2]).toMatchObject({ phase: 'starting' });
     expect(warns.mock.calls.at(-1)[2].elapsedMs).toBeGreaterThan(0);
 
-    // Settled init (here: the flag directly; initializeBackground's finally
-    // calls the same stop) ends the warnings and clears the timer without
-    // waiting for another tick.
-    worker.initializationCompleteFlag = true;
-    const warnsAtSettle = warns.mock.calls.length;
+    // Shutdown (and initializeBackground's finally via stopInitWatchdog) ends
+    // the warnings and clears the timer.
+    worker.isShuttingDown = true;
+    const warnsAtShutdown = warns.mock.calls.length;
     await new Promise(resolve => setTimeout(resolve, 40));
-    expect(warns.mock.calls.length).toBe(warnsAtSettle);
+    expect(warns.mock.calls.length).toBe(warnsAtShutdown);
     expect(worker.initWatchdogTimer).toBeNull();
   });
 
-  it('restarts cleanly: a second start replaces the first timer instead of doubling the warnings', async () => {
+  it('keeps warning after initializationCompleteFlag flips until stopInitWatchdog settles it', async () => {
     const worker: any = new WorkerService();
-    worker.startInitWatchdog(10);
+    worker.initializationCompleteFlag = true;
     worker.startInitWatchdog(10);
     await new Promise(resolve => setTimeout(resolve, 40));
-    // One warn per tick, not two — the first timer was stopped by the restart.
-    const tickCount = warns.mock.calls.length;
-    await new Promise(resolve => setTimeout(resolve, 20));
-    expect(warns.mock.calls.length).toBeLessThanOrEqual(tickCount + 2);
+    expect(warns).toHaveBeenCalled();
+    expect(worker.initWatchdogTimer).not.toBeNull();
     worker.stopInitWatchdog();
+    expect(worker.initWatchdogTimer).toBeNull();
+  });
+
+  it('restarts cleanly: a second start replaces the first timer instead of doubling the warnings', () => {
+    const worker: any = new WorkerService();
+    const callbacks = new Map<number, () => void>();
+    let nextId = 1;
+    const setIntervalSpy = spyOn(globalThis, 'setInterval').mockImplementation(((fn: () => void) => {
+      const id = nextId++;
+      callbacks.set(id, fn);
+      return id as unknown as ReturnType<typeof setInterval>;
+    }) as typeof setInterval);
+    const clearIntervalSpy = spyOn(globalThis, 'clearInterval').mockImplementation(((id: unknown) => {
+      callbacks.delete(id as number);
+    }) as typeof clearInterval);
+
+    worker.startInitWatchdog(10);
+    worker.startInitWatchdog(10);
+
+    expect(setIntervalSpy).toHaveBeenCalledTimes(2);
+    expect(clearIntervalSpy).toHaveBeenCalledTimes(1);
+    expect(callbacks.size).toBe(1);
+
+    for (const cb of callbacks.values()) cb();
+    for (const cb of callbacks.values()) cb();
+    expect(warns).toHaveBeenCalledTimes(2);
+
+    worker.stopInitWatchdog();
+    expect(callbacks.size).toBe(0);
     expect(worker.initWatchdogTimer).toBeNull();
   });
 });
