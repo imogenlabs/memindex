@@ -21,7 +21,7 @@ import { normalizePlatformSource } from '../../shared/platform-source.js';
 import { MEMORY_PLUGIN_INSTRUCTIONS } from '../../shared/memory-instructions.js';
 import { resolveRuntimeContext, type ServerRuntimeContext } from '../../services/hooks/runtime-selector.js';
 import type { ContextInput } from '../../services/context/types.js';
-import { geminiHookDeadline, serverSessionStartBudgetMs } from '../../shared/host-hook-limits.js';
+import { geminiHookDeadline, serverSessionStartBudgetMs, unwaitedHookDeadline, unwaitedHookWorkerOptions } from '../../shared/host-hook-limits.js';
 import {
   contextCacheKeys, fillContextPlaceholders, readContextCache,
   readContextProjectCatalog, saveContextProjectCatalog,
@@ -158,6 +158,7 @@ export async function resolveSessionStartProjects(
 export const contextHandler: EventHandler = {
   async execute(input: NormalizedHookInput): Promise<HookResult> {
     const deadline = geminiHookDeadline(input);
+    const unwaitedDeadline = unwaitedHookDeadline(input);
     // Devin drops context replies that name a different lifecycle event.
     const hookEventName = input.platform === 'devin' && input.hookEventName === 'PostCompaction'
       ? 'PostCompaction' : 'SessionStart';
@@ -249,7 +250,7 @@ export const contextHandler: EventHandler = {
     const storedHit = priorScope && !preferLiveContext ? readCachedVariant(priorScope, false) : null;
     const scopeProjects = priorScope && storedHit !== null
       ? priorScope
-      : await resolveSessionStartProjects(settings, context.allProjects, runtime.runtime, deadline);
+      : await resolveSessionStartProjects(settings, context.allProjects, runtime.runtime, deadline ?? unwaitedDeadline);
     // A successful live lookup replaces the stored list. On an outage its old
     // all-project variant is still tried before the current checkout's variant.
     const fallbackScope = serverRuntime ? null : storedCatalogScope(settings, context.allProjects);
@@ -286,7 +287,9 @@ export const contextHandler: EventHandler = {
 
     const cachedModelContext = preferLiveContext ? null : storedHit ?? readCachedRender(false);
 
-    const workerOptions = input.platform === 'codex'
+    const workerOptions = unwaitedDeadline !== undefined
+      ? unwaitedHookWorkerOptions(unwaitedDeadline)
+      : input.platform === 'codex'
       ? { workerStartupTimeoutMs: HOOK_TIMEOUTS.POST_SPAWN_WAIT, timeoutMs: 2_000 }
       : deadline === undefined ? undefined : {
           deadlineEpochMs: deadline,
