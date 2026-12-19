@@ -322,6 +322,8 @@ async function request(path: string, init: RequestInit = {}, rt = runtime()): Pr
 
 function postJson(path: string, body: unknown, rt = runtime()): Promise<Response> {
   return request(path, {
+    // A lost acknowledgement must not replay a live handoff on Bun before 1.4.
+    keepalive: false,
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),

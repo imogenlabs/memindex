@@ -365,7 +365,15 @@ export async function startGeneratorWithProvider(
       if (reason === 'overflow:recycle') {
         resumeGeneratorLater(session, 0, 'overflow-recycle', ensureGeneratorRunning);
       }
-      if (normalizedReason === 'output_retry') {
+      // A fresh generation, including a fallback after rejected output, shares
+      // the batch's remaining sends. A spent batch is parked and never resent;
+      // only work behind it, if any, is resumed.
+      const parked = normalizedReason === 'output_retry' || reason === 'transport:response_stall'
+        ? sessionManager.parkBatchOnSpentPaidSendBudget?.(session) ?? []
+        : [];
+      const nothingLeftAfterParking = parked.length > 0
+        && sessionManager.getMessageBuffer().getPendingCount(session.sessionDbId) === 0;
+      if (normalizedReason === 'output_retry' && !nothingLeftAfterParking) {
         resumeGeneratorLater(session, 0, 'output-retry', ensureGeneratorRunning);
       }
       if (reason === PROVIDER_SWITCH_BOUNDARY_ABORT_REASON) {
@@ -375,11 +383,6 @@ export async function startGeneratorWithProvider(
         resumeGeneratorLater(session, 0, 'schema-drift', ensureGeneratorRunning);
       }
 
-      const parkedOnStall = reason === 'transport:response_stall'
-        ? sessionManager.parkBatchOnSpentPaidSendBudget?.(session) ?? []
-        : [];
-      const nothingLeftAfterParking = parkedOnStall.length > 0
-        && sessionManager.getMessageBuffer().getPendingCount(session.sessionDbId) === 0;
       if (reason === 'transport:response_stall' && !nothingLeftAfterParking) {
         const { resume, attempts } = planResponseStallResume(session);
         if (!resume) {
