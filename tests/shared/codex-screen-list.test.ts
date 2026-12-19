@@ -3,7 +3,7 @@ import { codexScreenList } from '../../src/shared/codex-screen-list.js';
 
 const rendered = [
   '# Work state: your to-do lists and working state',
-  '- [todo] INFRA-297: give the repos the short rules',
+  '- [todo] give the repos the short rules',
   '- 12 more lines',
   '',
   '# [memindex] recent context · dev · eightly-os · 2026-12-19 4:47pm EST',
@@ -59,7 +59,7 @@ describe('codexScreenList', () => {
 
   it('keeps instructions, legend, stats and the session write-up off the list', () => {
     const list = codexScreenList(rendered)!;
-    for (const hidden of ['Work state', 'INFRA-297', 'Legend', 'Stats', 'Investigated', 'Access 345k']) {
+    for (const hidden of ['Work state', 'give the repos', 'Legend', 'Stats', 'Investigated', 'Access 345k']) {
       expect(list).not.toContain(hidden);
     }
   });
