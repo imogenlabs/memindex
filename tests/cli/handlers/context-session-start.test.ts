@@ -5,6 +5,7 @@ import * as realOauthToken from '../../../src/shared/oauth-token.js';
 import * as realProjectName from '../../../src/utils/project-name.js';
 import * as realWorkerUtils from '../../../src/shared/worker-utils.js';
 import * as realSaveStatus from '../../../src/shared/save-status.js';
+import * as realHealthNotice from '../../../src/shared/health-notice.js';
 import { SettingsDefaultsManager } from '../../../src/shared/SettingsDefaultsManager.js';
 import { contextCacheKeys, writeContextCache, removeContextCache } from '../../../src/shared/context-cache.js';
 
@@ -13,6 +14,24 @@ const realOauthTokenSnapshot = { ...realOauthToken };
 const realProjectNameSnapshot = { ...realProjectName };
 const realWorkerUtilsSnapshot = { ...realWorkerUtils };
 const realSaveStatusSnapshot = { ...realSaveStatus };
+const realHealthNoticeSnapshot = { ...realHealthNotice };
+const CODEX_RENDERED_CONTEXT = [
+  '# Work state: your to-do lists and working state',
+  '- [todo] finish the thing',
+  '',
+  '# [memindex] recent context · dev · repo-project · 2026-12-19 4:47pm EST',
+  'Legend: 🎯session ●bugfix ◆feature',
+  'Stats: 20 obs (5,629t read) | 345,015t work | 98% estimated savings',
+  '',
+  '### Dec 15, 2026',
+  '202482 8:30p ○ Codex hooks are installed and enforce SDLC and sprint gates',
+  '202483 " ○ MemIndex Codex hooks are enabled ⎇ feat/x',
+  '### Dec 16, 2026',
+  'S19421 Review the specified commit range. (Dec 16 at 1:29 PM)',
+  '**Investigated**: All 15 files.',
+  '',
+  'Access 345k tokens of past work via get_observations([IDs]) or mem-search skill.',
+].join('\n');
 let saveWarning: string | null = null;
 let workerContext = 'context from worker';
 
@@ -27,6 +46,7 @@ let workerUnreachable = false;
 let provider = 'claude';
 let quotaFallbackProvider = '';
 let staleReason: string | null = null;
+let healthNotice = '';
 let memoryInstructions: string | undefined = 'false';
 const outageNoticeRequests: Array<string | undefined> = [];
 
@@ -45,6 +65,7 @@ mock.module('../../../src/shared/hook-settings.js', () => ({
   }),
 }));
 
+mock.module('../../../src/shared/health-notice.js', () => ({ currentHealthNotice: () => healthNotice }));
 mock.module('../../../src/shared/save-status.js', () => ({
   ...realSaveStatusSnapshot,
   sessionStartSaveWarning: async () => saveWarning,
@@ -84,6 +105,7 @@ afterAll(() => {
   mock.module('../../../src/utils/project-name.js', () => realProjectNameSnapshot);
   mock.module('../../../src/shared/worker-utils.js', () => realWorkerUtilsSnapshot);
   mock.module('../../../src/shared/save-status.js', () => realSaveStatusSnapshot);
+  mock.module('../../../src/shared/health-notice.js', () => realHealthNoticeSnapshot);
 });
 
 beforeEach(() => {
@@ -264,9 +286,10 @@ describe('contextHandler SessionStart path', () => {
     });
   }
 
-  it('shows the memory list on screen at a Codex session start, through the Codex adapter', async () => {
+  it('shows a short memory list on screen at a Codex session start, through the Codex adapter', async () => {
     calls.length = 0;
     showTerminalOutput = true;
+    workerContext = CODEX_RENDERED_CONTEXT;
     try {
       const { contextHandler } = await import('../../../src/cli/handlers/context.js');
       const { codexAdapter } = await import('../../../src/cli/adapters/codex.js');
@@ -276,9 +299,48 @@ describe('contextHandler SessionStart path', () => {
       const output = codexAdapter.formatOutput(await contextHandler.execute({ ...input, platform: 'codex' })) as {
         systemMessage?: string; hookSpecificOutput?: { additionalContext?: string };
       };
-      expect(output.hookSpecificOutput?.additionalContext).toContain('context from worker');
-      expect(output.systemMessage).toContain('context from worker');
-      expect(output.systemMessage).toContain('View Observations Live @');
+      // The model still gets the whole rendered context.
+      expect(output.hookSpecificOutput?.additionalContext).toContain('Legend:');
+      expect(output.hookSpecificOutput?.additionalContext).toContain('Stats:');
+      // The screen gets the project, the newest notes and the hosting offer, nothing else.
+      const screen = output.systemMessage ?? '';
+      expect(screen.split('\n')[0]).toBe('MemIndex · repo-project (dev) · newest notes');
+      expect(screen).toContain('Dec 16 1:29p');
+      expect(screen).toContain('Codex hooks are installed');
+      expect(screen).toContain('memindex.ai/pricing');
+      for (const hidden of ['View Observations Live', 'worker-secret', 'Legend:', 'Stats:', 'Work state', '**Investigated**', 'Over SSH?']) {
+        expect(screen).not.toContain(hidden);
+      }
+      expect(screen.split('\n').length).toBeLessThanOrEqual(14);
+    } finally {
+      showTerminalOutput = false;
+    }
+  });
+
+  it('shows a cloud sync or cooldown warning on the Codex screen above the short list', async () => {
+    showTerminalOutput = true;
+    workerContext = CODEX_RENDERED_CONTEXT;
+    healthNotice = '[memindex] Cloud sync is paused: the sync key was rejected.';
+    try {
+      const { contextHandler } = await import('../../../src/cli/handlers/context.js');
+      const result = await contextHandler.execute({ platform: 'codex', sessionId: 'codex-health', cwd: '/tmp/repo', hookEventName: 'SessionStart' } as never);
+      const screen = result.systemMessage ?? '';
+      expect(screen.startsWith('[memindex] Cloud sync is paused')).toBe(true);
+      expect(screen).toContain('MemIndex · repo-project (dev) · newest notes');
+    } finally {
+      showTerminalOutput = false;
+      healthNotice = '';
+    }
+  });
+
+  it('keeps the hosting offer on a Codex screen even when the list cannot be read', async () => {
+    showTerminalOutput = true;
+    try {
+      const { contextHandler } = await import('../../../src/cli/handlers/context.js');
+      const result = await contextHandler.execute({ platform: 'codex', sessionId: 'codex-unreadable', cwd: '/tmp/repo', hookEventName: 'SessionStart' } as never);
+      expect(result.hookSpecificOutput?.additionalContext).toContain('context from worker');
+      expect(result.systemMessage ?? '').not.toContain('context from worker');
+      expect(result.systemMessage ?? '').toContain('memindex.ai/pricing');
     } finally {
       showTerminalOutput = false;
     }

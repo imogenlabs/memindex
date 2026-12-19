@@ -2117,7 +2117,7 @@ The request has the time that the host SessionStart limit leaves. When the serve
 
 ### 8.13 Terminal output
 
-When `MEMINDEX_CONTEXT_SHOW_TERMINAL_OUTPUT` is `true`, the hook also shows a colored copy to the user in `systemMessage`. The copy ends with `View Observations Live @ <viewer address>`. The hook requests the colored copy with `colors=true` for Claude Code only. For Codex it shows nothing, because a second copy pushes the output past the Codex hook output limit.
+When `MEMINDEX_CONTEXT_SHOW_TERMINAL_OUTPUT` is `true`, the hook also shows a colored copy to the user in `systemMessage`. The copy ends with `View Observations Live @ <viewer address>`. The hook requests the colored copy with `colors=true` for Claude Code only. Codex prints `systemMessage` in full under the first prompt, so for Codex the copy is a short list: the project and branch, the eight newest notes one per line with their date and time, how many more there are, and the hosting offer. It has no viewer link, because that link carries the worker secret. The model still gets the whole block in `additionalContext`.
 
 ### 8.14 Settings
 

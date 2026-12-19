@@ -36,6 +36,8 @@ import { clearTimelinePending } from '../../shared/codex-compaction-gate.js';
 import { DATA_DIR } from '../../shared/paths.js';
 import { CONTEXT_OUTPUT_LIMIT } from '../../services/context/ContextBudget.js';
 import { retainTextHeadTail } from '../../shared/text-truncation.js';
+import { codexScreenList } from '../../shared/codex-screen-list.js';
+import { currentHealthNotice } from '../../shared/health-notice.js';
 
 export function sessionStartBannerFooter(viewerUrl: string, hostingOffer: string | null, tunnelHint: string | null): string {
   return `\n\nView Observations Live @ ${viewerUrl}${hostingOffer ? `\n${hostingOffer}` : ''}${tunnelHint ? `\n${tunnelHint}` : ''}`;
@@ -357,6 +359,25 @@ export const contextHandler: EventHandler = {
     additionalContext = composeSessionStartContext(additionalContext, contextNotices);
 
     const displayContent = coloredTimeline || (platform === 'antigravity-cli' ? additionalContext : '');
+
+    if (platform === 'codex') {
+      // Codex prints the systemMessage in full under the first prompt, so the
+      // screen gets the short list and the hosting offer; the model still gets
+      // the full context above. No viewer link: it carries the worker secret.
+      const shortList = showTerminalOutput && displayContent ? codexScreenList(displayContent) : null;
+      const codexOffer = showTerminalOutput && !serverRuntime
+        ? sessionStartOfferLine(settings.MEMINDEX_HOSTING_OFFER, false)
+        : '';
+      // The full render carried outage warnings (observer, quota cooldown,
+      // cloud sync) that the short list leaves out; show them on their own.
+      const healthNotice = serverRuntime ? '' : currentHealthNotice();
+      const codexNotices = [saveWarning, workerOutageNotice, healthNotice].filter(Boolean).join('\n\n');
+      const codexMessage = [codexNotices, shortList, codexOffer].filter(Boolean).join('\n\n');
+      return {
+        hookSpecificOutput: { hookEventName, additionalContext },
+        ...(codexMessage ? { systemMessage: codexMessage } : {}),
+      };
+    }
 
     const printsLinks = !serverRuntime && showTerminalOutput && Boolean(displayContent);
     const viewerUrl = serverRuntime

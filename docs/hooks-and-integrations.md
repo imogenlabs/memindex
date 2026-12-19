@@ -253,7 +253,7 @@ All 10 events use the invocation `worker-service.cjs hook <platform> <event>`. S
   5. Otherwise it calls `GET /api/context/inject?projects=<projects>&platformSource=<source>&cwd=<cwd>`. It adds `&sessionId=` when show-last-message is on and `&colors=true` for Claude Code. It omits `platformSource` when `MEMINDEX_SESSION_START_INCLUDE_ALL_SOURCES` is `true`.
   6. In server runtime it reads `/v1/context` directly with a 10,000-character budget. It never starts a worker.
   7. It builds `additionalContext` from the timeline and the memory instruction block. It adds a hint first when the Claude provider token is stale.
-- **Output:** Envelope `{hookSpecificOutput: {hookEventName: "SessionStart", additionalContext}, systemMessage?}`. `systemMessage` holds the colored timeline and the line "View Observations Live @ <viewer URL>" when `MEMINDEX_CONTEXT_SHOW_TERMINAL_OUTPUT` is `true`. Codex gets no `systemMessage`. Antigravity uses the plain `additionalContext` as the terminal copy. Kimi gets the `additionalContext` as plain text.
+- **Output:** Envelope `{hookSpecificOutput: {hookEventName: "SessionStart", additionalContext}, systemMessage?}`. `systemMessage` holds the colored timeline and the line "View Observations Live @ <viewer URL>" when `MEMINDEX_CONTEXT_SHOW_TERMINAL_OUTPUT` is `true`. Codex gets a short list instead: the project and branch, the eight newest notes one per line, how many more there are, and the hosting offer, with no viewer link. Codex shows it under the first prompt, because Codex runs no hook before the first message. Antigravity uses the plain `additionalContext` as the terminal copy. Kimi gets the `additionalContext` as plain text.
 - **Errors:**
 
 | Condition | Result |
