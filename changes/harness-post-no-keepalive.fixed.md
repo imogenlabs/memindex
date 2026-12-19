@@ -1,1 +1,0 @@
-Harness capture POST requests (shared harness client, OMP, OpenCode, and DSH) now set `keepalive: false` so Bun does not transparently replay live handoffs when a reused socket closes before the worker replies.
