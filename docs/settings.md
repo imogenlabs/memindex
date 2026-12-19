@@ -355,7 +355,7 @@ Search by meaning runs inside the worker. It needs no Python, no `uv` and no `ch
 | `MEMINDEX_CONTEXT_SHOW_WORK_TOKENS` | boolean | No | `false` | Shows the work-token column. |
 | `MEMINDEX_CONTEXT_SHOW_SAVINGS_AMOUNT` | boolean | No | `false` | Shows the estimated savings amount. |
 | `MEMINDEX_CONTEXT_SHOW_SAVINGS_PERCENT` | boolean | No | `true` | Shows the estimated savings percentage. |
-| `MEMINDEX_CONTEXT_SHOW_TERMINAL_OUTPUT` | boolean | No | `true` | Adds the coloured terminal render as a system message. Not used for Codex. |
+| `MEMINDEX_CONTEXT_SHOW_TERMINAL_OUTPUT` | boolean | No | `true` | Adds the coloured terminal render as a system message. Codex gets a short list of the newest notes instead. |
 | `MEMINDEX_CONTEXT_OBSERVATION_TYPES` | list | No | empty | Comma-separated. Narrows the type list of the active mode. An id that is not in the mode is ignored with a warning. An empty or all-invalid value gives the full list. |
 | `MEMINDEX_CONTEXT_OBSERVATION_CONCEPTS` | list | No | empty | Same rule, for concepts. |
 | `MEMINDEX_CONTEXT_MAIN_AGENT_ONLY` | boolean | No | `true` | Excludes observations of subagents. Any value other than `false` means `true`. |

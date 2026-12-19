@@ -6,7 +6,6 @@ import {
   type CodexHookTrustResult,
 } from '../../services/integrations/CodexHookTrust.js';
 import type { CheckResult } from './doctor.js';
-import { runCodexLauncherCommand } from './codex-launcher.js';
 
 const TRUST_COMMAND = 'npx memindex codex trust-hooks';
 
@@ -87,11 +86,8 @@ export async function runCodexCommand(args: string[]): Promise<number> {
     options: { yes: { type: 'boolean', short: 'y' } },
     allowPositionals: true,
   });
-  if (positionals[0] === 'launcher' && positionals.length <= 2) {
-    return runCodexLauncherCommand(positionals[1]);
-  }
   if (positionals.length !== 1 || positionals[0] !== 'trust-hooks') {
-    console.error(`Usage: ${TRUST_COMMAND} [--yes]\n       npx memindex codex launcher [on|off|status]`);
+    console.error(`Usage: ${TRUST_COMMAND} [--yes]`);
     return 1;
   }
   await offerCodexHookTrust({ interactive: process.stdin.isTTY === true, yes: values.yes === true });

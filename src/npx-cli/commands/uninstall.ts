@@ -1,5 +1,4 @@
 import * as p from '@clack/prompts';
-import { launcherPaths, switchLauncherOff } from './codex-launcher.js';
 import { styleText } from 'node:util';
 import { existsSync, readFileSync, readdirSync } from 'fs';
 import { homedir } from 'os';
@@ -481,13 +480,6 @@ export async function runUninstallCommand(): Promise<void> {
       task: async () => {
         stripLegacyMemIndexAlias();
         return `Legacy alias check complete ${styleText('green', 'OK')}`;
-      },
-    },
-    {
-      title: 'Removing the codex launcher',
-      task: async () => {
-        const removed = switchLauncherOff(launcherPaths());
-        return `${removed ? 'Codex launcher removed' : 'No codex launcher'} ${styleText('green', 'OK')}`;
       },
     },
     {
