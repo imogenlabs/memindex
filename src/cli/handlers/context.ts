@@ -197,9 +197,15 @@ export const contextHandler: EventHandler = {
     const branch = settings.MEMINDEX_BRANCH_MEMORY_ENABLED === 'false' ? null : currentBranch(cwd);
 
     emptyResult.hookSpecificOutput!.additionalContext = memoryInstructions;
+    // Codex shows a SessionStart systemMessage under the prompt as "Hook ·" and
+    // still hands the model the additionalContext (measured on Codex 0.177.3:
+    // 9,000 characters of context beside an 8,000 character systemMessage
+    // reached the model whole; longer context is cut to its start and end,
+    // never dropped). Subagent starts and the timeline re-sent after
+    // compaction stay off screen.
     const showTerminalOutput =
       settings.MEMINDEX_CONTEXT_SHOW_TERMINAL_OUTPUT === 'true'
-      && input.platform !== 'codex';
+      && (input.platform !== 'codex' || input.hookEventName === 'SessionStart');
 
     const runtime = resolveRuntimeContext();
     const serverRuntime = runtime.runtime === 'server' ? runtime : null;
