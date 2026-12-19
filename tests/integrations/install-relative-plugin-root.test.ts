@@ -44,7 +44,7 @@ describe('installer absolute plugin paths',()=>{
     }
     writeFileSync(join(marketplace, 'package.json'), '{"version":"1.7.3"}');
     // The marketplace folder keeps its path across releases, so it wins whenever it is complete,
-    // and also when no folder is complete (AMEM-435). A cache folder wins only by completeness.
+    // and also when no folder is complete. A cache folder wins only by completeness.
     for (const [folder, dependencies] of [[complete, older], [newer, newerDependencies], [join(marketplace, 'plugin'), marketplaceComplete ? ['fixture-library', '@huggingface/transformers'] : []]] as const) {
       for (const name of dependencies) {
         mkdirSync(join(folder, 'node_modules', name), { recursive: true });
