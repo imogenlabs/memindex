@@ -8,7 +8,9 @@ import { parseJsonWithBom, writeFileAtomic } from '../../shared/atomic-json.js';
 import { buildSpawnSyncInvocation, lookupWindowsCommand } from '../../shared/spawn.js';
 import { logger } from '../../utils/logger.js';
 import { CONTEXT_TAG_OPEN, findContextBlockRange } from '../../utils/context-injection.js';
-import { getMcpServerAbsolutePath, getNodeAbsolutePath } from './install-paths.js';
+import { getMcpServerAbsolutePath, getNodeAbsolutePath, stableRuntimeFor } from './install-paths.js';
+import { applyEdits, modify } from 'jsonc-parser/lib/esm/main.js';
+import { isMemIndexScript, isStaleScript } from '../../npx-cli/install/repair-settings-text.js';
 
 const OPENCODE_PLUGIN_CONFIG_PATH = './plugins/memindex.js';
 const OPENCODE_MCP_SERVER_KEY = 'memindex';
@@ -173,6 +175,39 @@ export function removeOpenCodeMcpReference(config: OpenCodeConfig): OpenCodeConf
   return next;
 }
 
+/**
+ * On update, rewrite an existing MemIndex search entry with the current paths, so it never points at
+ * a deleted version folder. A config without the entry is left as it is: update does not add one.
+ */
+function refreshOpenCodeMcpEntry(): void {
+  const configPath = getOpenCodeConfigPath();
+  if (!existsSync(configPath)) return;
+  try {
+    const raw = readFileSync(configPath, 'utf-8');
+    const bom = raw.startsWith('\uFEFF') ? '\uFEFF' : '';
+    const body = raw.slice(bom.length);
+    const entry = (getOpenCodeMcpEntry(parseJsonWithBom<OpenCodeConfig>(raw)))[OPENCODE_MCP_SERVER_KEY] as { type?: unknown; command?: unknown } | undefined;
+    const command = entry?.type === 'local' && Array.isArray(entry.command) ? entry.command : null;
+    const currentServer = getMcpServerAbsolutePath();
+    // Only an out-of-date MemIndex script, and a Homebrew version-folder runtime, change; every
+    // other item, field and the file's layout stay as the user left them.
+    if (!command || !command.some(isMemIndexScript) || !currentServer) return;
+    const edits: [number, string][] = [];
+    command.forEach((item, index) => {
+      if (isMemIndexScript(item) && item !== currentServer && isStaleScript(item, existsSync)) edits.push([index, currentServer]);
+      else if (index === 0) { const runtime = stableRuntimeFor(item); if (runtime) edits.push([index, runtime]); }
+    });
+    if (edits.length === 0) return;
+    const format = { formattingOptions: { insertSpaces: !/^\t/m.test(body), tabSize: (body.match(/^( +)"/m)?.[1].length ?? 2), eol: body.includes('\r\n') ? '\r\n' : '\n' } };
+    let next = body;
+    for (const [index, value] of edits) next = applyEdits(next, modify(next, ['mcp', OPENCODE_MCP_SERVER_KEY, 'command', index], value, format));
+    writeFileAtomic(configPath, bom + next);
+    console.log(`  MemIndex search setting refreshed in: ${configPath}`);
+  } catch (error) {
+    console.warn(`  Could not refresh the MemIndex search setting in ${configPath}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
 export function registerOpenCodePluginInConfig(api: OpenCodePluginApi = 1): number {
   const configPath = getOpenCodeConfigPath();
   const defaultConfig: OpenCodeConfig = {
@@ -276,7 +311,10 @@ export function installOpenCodePlugin(version: OpenCodeVersion | null = detectOp
     console.log(`  Plugin installed to: ${destinationPath}`);
     logger.info('OPENCODE', 'Plugin installed', { destination: destinationPath });
 
-    if (options.refreshOnly) return 0;
+    if (options.refreshOnly) {
+      refreshOpenCodeMcpEntry();
+      return 0;
+    }
     const registerResult = registerOpenCodePluginInConfig(openCodePluginApiFor(version));
     if (registerResult !== 0) {
       return registerResult;

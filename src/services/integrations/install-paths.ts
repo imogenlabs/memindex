@@ -1,5 +1,5 @@
-import path from 'path';
-import { existsSync } from 'fs';
+import path, { delimiter, isAbsolute, join } from 'path';
+import { existsSync, lstatSync, realpathSync } from 'fs';
 import { MARKETPLACE_ROOT, devSourceFromCwdEnabled } from '../../shared/paths.js';
 import { lookupWindowsCommand } from '../../shared/spawn.js';
 import { bunCommonPaths, isExecutableFile, spawnVersionProbe } from '../../npx-cli/install/tool-path.js';
@@ -29,9 +29,13 @@ function pluginRoots(): string[] {
   if (explicit) return existsSync(path.join(explicit, 'scripts')) ? [explicit] : [];
 
   const devRoots = devCheckoutRoots();
+  // The marketplace folder keeps its path across releases, so it goes first: tools whose settings
+  // name it keep working after an update. A cache folder (named by version, deleted by Claude Code
+  // after an update) is used only when the marketplace copy is missing or its dependencies are not
+  // complete; completeRootFirst() makes that choice.
   const candidates = [
-    ...sortPluginRootsByVersion(cacheWorkerScriptCandidates().map(candidate => pluginRootOfWorkerScript(candidate.scriptPath))),
     path.join(MARKETPLACE_ROOT, 'plugin'),
+    ...sortPluginRootsByVersion(cacheWorkerScriptCandidates().map(candidate => pluginRootOfWorkerScript(candidate.scriptPath))),
   ];
 
   const installed = [...new Set(candidates.map(normalizePluginRoot))]
@@ -95,6 +99,46 @@ export function getBunAbsolutePath(commonPaths: string[] = bunCommonPaths()): st
     ?? 'bun';
 }
 
-export function getNodeAbsolutePath(): string {
-  return process.execPath;
+/**
+ * The runtime to write into a tool's settings. Homebrew's process.execPath is inside a folder named
+ * by version (Cellar/node/25.8.1_1/bin/node) that the next `brew upgrade` deletes, so when the same
+ * name on PATH (node, or bun when the installer runs under Bun) is a link to this same program, that
+ * link is written instead.
+ */
+export function getNodeAbsolutePath(
+  execPath: string = process.execPath,
+  pathEnv: string = process.env.PATH ?? '',
+): string {
+  if (process.platform === 'win32') return execPath;
+  let real: string;
+  try { real = realpathSync(execPath); } catch { return execPath; }
+  for (const dir of pathEnv.split(path.delimiter)) {
+    if (!dir || !path.isAbsolute(dir)) continue;
+    const candidate = path.join(dir, path.basename(execPath));
+    if (candidate === execPath) continue;
+    try {
+      if (lstatSync(candidate).isSymbolicLink() && realpathSync(candidate) === real) return candidate;
+    } catch { /* not on this PATH entry */ }
+  }
+  return execPath;
 }
+
+/** The first `name` on PATH that is a link (Homebrew's bin/node), so it survives `brew upgrade`. */
+function runtimeLinkOnPath(name: string, pathEnv = process.env.PATH ?? ''): string | null {
+  for (const dir of pathEnv.split(delimiter)) {
+    if (!dir || !isAbsolute(dir)) continue;
+    const candidate = join(dir, name);
+    try { if (lstatSync(candidate).isSymbolicLink() && existsSync(realpathSync(candidate))) return candidate; } catch { /* next */ }
+  }
+  return null;
+}
+
+/** The runtime to write instead of a Homebrew version-folder runtime, or null to leave the command as it is. */
+export function stableRuntimeFor(command: unknown): string | null {
+  if (typeof command !== 'string') return null;
+  const match = command.replace(/\\\\/g, '\\').replace(/\\/g, '/').match(/\/Cellar\/(?:node|bun)\/[^/]+\/bin\/(node|bun)$/);
+  if (!match) return null;
+  const replacement = existsSync(command) ? getNodeAbsolutePath(command) : runtimeLinkOnPath(match[1]);
+  return replacement && replacement !== command ? replacement : null;
+}
+

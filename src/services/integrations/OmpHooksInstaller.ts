@@ -41,7 +41,7 @@ function ompHooksPreDir(): string {
   return path.join(agentDir, 'hooks', 'pre');
 }
 
-function ompHookDestination(): string {
+export function ompHookDestination(): string {
   return path.join(ompHooksPreDir(), OMP_HOOK_FILENAME);
 }
 

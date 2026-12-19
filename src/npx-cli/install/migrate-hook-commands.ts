@@ -8,6 +8,8 @@ import { toSpaceFreePath } from '../../services/integrations/AntigravityCliHooks
 
 interface MigrationOptions {
   hookScriptPath: string;
+  /** Report the files that would change, and write none of them (npx memindex doctor). */
+  dryRun?: boolean;
   home?: string;
   env?: NodeJS.ProcessEnv;
   cwd?: string;
@@ -75,6 +77,7 @@ export function migrateInstalledHookCommands(options: MigrationOptions): string[
   // A file this user may not change (an administrator's Cursor hooks, a read-only mount) is
   // skipped with a warning so install and repair still finish and update every other file.
   const write = (file: string, save: () => void): boolean => {
+    if (options.dryRun) return true;
     try { save(); return true; } catch (error) {
       if (!['EACCES', 'EPERM', 'EROFS'].includes((error as NodeJS.ErrnoException)?.code ?? '')) throw error;
       console.warn(`memindex: could not update ${file} (no permission). Its MemIndex hooks still use the old bundle; run the install again with permission to change that file.`);

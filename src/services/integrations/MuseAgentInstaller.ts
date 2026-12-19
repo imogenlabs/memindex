@@ -6,6 +6,7 @@ import { readJsonFileWithBom, writeFileAtomic } from '../../shared/atomic-json.j
 import { BUN_NO_AUTO_INSTALL_FLAG } from '../../shared/bun-auto-install.js';
 import { isWorkerAutostartDisabled } from '../../shared/worker-autostart.js';
 import { resolveWorkerScriptPath } from '../../shared/worker-script-resolution.js';
+import { getWorkerServiceAbsolutePath } from './install-paths.js';
 import { resolveDataDirFrom } from '../../shared/data-dir.js';
 import {
   daemonWorkingDirectory,
@@ -220,7 +221,8 @@ export function installMemindexWorkerSystemdUnit(
   }
 
   const env = options.env ?? process.env;
-  const scriptPath = options.scriptPath !== undefined ? options.scriptPath : resolveWorkerScriptPath();
+  // The stable folder's script first, so the unit still starts after the next update removes this version's folder.
+  const scriptPath = options.scriptPath !== undefined ? options.scriptPath : (getWorkerServiceAbsolutePath() ?? resolveWorkerScriptPath());
   if (!scriptPath) {
     const note = 'Could not locate worker-service.cjs; skipped writing systemd user unit.';
     console.log(`  Note: ${note}`);

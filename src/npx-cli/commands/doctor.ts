@@ -21,6 +21,9 @@ import { checkCodexHookTrust } from '../../services/integrations/CodexHookTrust.
 import { codexHookTrustCheck } from './codex.js';
 import { findLegacyMemIndexAlias, type LegacyMemIndexAliasFile } from './uninstall.js';
 import { builtInSearchCheck, readMeaningSearchStatus, runningMeaningSearchCheck, type WorkerMeaningSearchStatus } from './doctor-search.js';
+import { detectInstalledIDEs } from './ide-detection.js';
+import { commandExists } from '../../services/integrations/CodexCliInstaller.js';
+import { detectIntegrationsNeedingRepair, findOutOfDateTools, shortPath, type ManualFix } from '../install/set-up-integrations.js';
 
 type CheckStatus = 'ok' | 'warn' | 'fail';
 
@@ -307,6 +310,34 @@ export function legacyAliasCheck(aliasFiles: LegacyMemIndexAliasFile[]): CheckRe
   };
 }
 
+/** Names each other agent tool whose MemIndex setup no longer works, and the command that repairs it. */
+const EXTRA_LABELS: Record<string, string> = { 'gemini-cli': 'Gemini CLI' };
+
+export function otherToolsCheck(
+  outOfDate: string[],
+  labels: { id: string; label: string }[],
+  codexCommandFound = true,
+  manual: ManualFix[] = [],
+): CheckResult {
+  const name = 'Other agent tools';
+  const label = (id: string) => labels.find(ide => ide.id === id)?.label ?? EXTRA_LABELS[id] ?? id;
+  const byHand = new Set(manual.map(item => item.id));
+  const forUpdate = outOfDate.filter(id => !byHand.has(id));
+  if (forUpdate.length === 0 && manual.length === 0) return { name, status: 'ok', detail: 'MemIndex is current in every tool doctor checks', required: false };
+  const parts: string[] = [];
+  if (forUpdate.length) {
+    const names = forUpdate.map(label);
+    parts.push(`${names.join(', ')} ${names.length === 1 ? 'is' : 'are'} set up for an older copy of MemIndex. Fix: npx memindex@latest update.`);
+    if (forUpdate.includes('codex-cli')) {
+      parts.push(codexCommandFound
+        ? 'If update cannot refresh Codex, run codex plugin add memindex@memindex-local to see why.'
+        : 'Codex: run update from a terminal where codex --version works.');
+    }
+  }
+  for (const item of manual) parts.push(`${label(item.id)}: ${item.problem} (${shortPath(item.file)}). ${item.fix}`);
+  return { name, status: 'warn', detail: parts.join('\n'), required: false };
+}
+
 export function pluginRootCheck(resolution: PluginRootResolution | null): CheckResult {
   const name = 'Plugin installed';
   if (!resolution) {
@@ -405,6 +436,7 @@ export async function runDoctorCommand(): Promise<number> {
   const installed = pluginRoot !== null;
   checks.push(pluginRootCheck(pluginRoot));
   checks.push(legacyAliasCheck(findLegacyMemIndexAlias()));
+  checks.push(otherToolsCheck(detectIntegrationsNeedingRepair(), detectInstalledIDEs(), commandExists('codex'), findOutOfDateTools().manual));
 
   if (pluginRoot) checks.push(await treeSitterCliCheck(pluginRoot.root));
 

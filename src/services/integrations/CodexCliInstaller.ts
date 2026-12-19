@@ -561,6 +561,27 @@ export async function installCodexCli(marketplaceRootOverride?: string): Promise
   }
 }
 
+/**
+ * Used by `npx memindex update`: replace Codex's copy of the plugin with the installed release and
+ * change nothing else in Codex (no settings, no hook switch). Returns null on success, or the reason
+ * in one line, with the first thing codex itself said.
+ */
+/** Update waits this long for `codex plugin add`, then stops it and moves on. */
+export const CODEX_REFRESH_TIMEOUT_MS = 60_000;
+
+export function refreshCodexPluginCopy(
+  spawn: CodexSpawn = args => codexSpawn(args, CODEX_REFRESH_TIMEOUT_MS),
+): string | null {
+  const result = spawn(['plugin', 'add', CODEX_PLUGIN_ID]);
+  if ((result.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT') {
+    return `codex plugin add did not finish within ${CODEX_REFRESH_TIMEOUT_MS / 1000} seconds`;
+  }
+  if (result.error) return `codex plugin add could not run: ${result.error.message}`;
+  if (result.status === 0) return null;
+  const said = `${result.stderr ?? ''}\n${result.stdout ?? ''}`.split('\n').map(line => line.trim()).find(Boolean);
+  return `codex plugin add failed${said ? `: ${said}` : ` with exit code ${result.status ?? 'unknown'}`}`;
+}
+
 export function installCodexPluginForHome(options: {
   marketplaceRoot: string;
   homePath: string;

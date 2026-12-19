@@ -1,9 +1,9 @@
 import { existsSync, readFileSync, rmSync, readdirSync, rmdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { homedir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { MARKETPLACE_ROOT, devSourceFromCwdEnabled } from '../../shared/paths.js';
 import { replaceOwnedFiles, type OwnedFile } from '../../shared/owned-file-install.js';
+import { piExtensionDirectory } from '../../shared/pi-paths.js';
 
 const PI_CAPTURE_GUIDANCE =
   'Automatic memory capture is not verified by installation or status. Pi 0.79.6 provides manual recall only. ' +
@@ -12,9 +12,7 @@ const PI_CAPTURE_GUIDANCE =
 
 const PI_OWNED_FILES = ['index.js', 'package.json', 'LICENSE.txt', 'UPSTREAM-LICENSE.txt', 'UPSTREAM-NOTICE.txt', 'TYPEBOX-LICENSE.txt', 'TYPEBOX-PROVENANCE.json'];
 
-export function piExtensionDirectory(): string {
-  return join(process.env.PI_CODING_AGENT_DIR || join(homedir(), '.pi', 'agent'), 'extensions', 'memindex');
-}
+export { piExtensionDirectory };
 export function piExtensionPath(): string { return join(piExtensionDirectory(), 'index.js'); }
 
 export function findPiExtensionSource(): string | null {
