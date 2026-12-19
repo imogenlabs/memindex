@@ -5,6 +5,7 @@ import { DeleteButton } from './DeleteButton';
 import type { DeletableItemType } from '../utils/feed-deletion';
 import { parseStoredStringList } from '../utils/stored-string-list';
 import { platformSourceLabel } from '../utils/platform-source-label';
+import { unwrapLeadingFieldLabel } from '../utils/field-label';
 
 export type ObservationViewMode = 'summary' | 'facts' | 'narrative';
 interface ObservationCardProps {
@@ -109,12 +110,12 @@ export function ObservationCard({ observation, onDeleted, viewMode, onViewModeCh
       </div>
 
       {}
-      <div className="card-title">{observation.title || 'Untitled'}</div>
+      <div className="card-title">{unwrapLeadingFieldLabel(observation.title?.trim(), 'title', true) || 'Untitled'}</div>
 
       {}
       <div className="view-mode-content">
         {!showFacts && !showNarrative && observation.subtitle && (
-          <div className="card-subtitle">{observation.subtitle}</div>
+          <div className="card-subtitle">{unwrapLeadingFieldLabel(observation.subtitle, 'subtitle', true)}</div>
         )}
         {showFacts && facts.length > 0 && (
           <ul className="facts-list">

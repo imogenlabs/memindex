@@ -271,34 +271,11 @@ function findObservationsByFolders(
 }
 
 function extractRelevantFile(obs: ObservationRow, isFolderChild: (file: string) => boolean): string {
-  if (obs.files_modified) {
-    try {
-      const modified = JSON.parse(obs.files_modified);
-      if (Array.isArray(modified)) {
-        for (const file of modified) {
-          if (typeof file === 'string' && isFolderChild(file)) {
-            return path.posix.basename(normalizePath(file));
-          }
-        }
-      }
-    } catch (error) {
-      logger.warn('CLAUDE_MD', 'Failed to parse files_modified JSON', { error: error instanceof Error ? error.message : String(error) });
-    }
-  }
-
-  if (obs.files_read) {
-    try {
-      const read = JSON.parse(obs.files_read);
-      if (Array.isArray(read)) {
-        for (const file of read) {
-          if (typeof file === 'string' && isFolderChild(file)) {
-            return path.posix.basename(normalizePath(file));
-          }
-        }
-      }
-    } catch (error) {
-      logger.warn('CLAUDE_MD', 'Failed to parse files_read JSON', { error: error instanceof Error ? error.message : String(error) });
-    }
+  // Same parser that selected the row (findObservationsByFolders), so a
+  // plain-string stored path headings under its file name, not 'General'.
+  for (const filesJson of [obs.files_modified, obs.files_read]) {
+    const file = parseJsonArray(filesJson).find(entry => isFolderChild(entry));
+    if (file) return path.posix.basename(normalizePath(file));
   }
 
   return 'General';

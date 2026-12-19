@@ -244,6 +244,13 @@ describe('Project Filter', () => {
           expect(isProjectExcluded(unrelated, link)).toBe(false);
         }
       });
+
+      it.skipIf(process.platform === 'win32')('does not double the separator when a symlink points to the filesystem root', () => {
+        const rootLink = join(root, 'link-to-root');
+        symlinkSync('/', rootLink);
+        expect(isProjectExcluded('/work', `${rootLink}/*`)).toBe(true);
+        expect(isProjectExcluded('/work/nested', `${rootLink}/*`)).toBe(false);
+      });
     });
   });
 });

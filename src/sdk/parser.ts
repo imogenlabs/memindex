@@ -1,6 +1,7 @@
 
 import { logger } from '../utils/logger.js';
 import { ModeManager } from '../services/domain/ModeManager.js';
+import { unwrapLeadingFieldLabel } from '../shared/semantic-context.js';
 
 function stripCodeFences(text: string): string {
   const match = text.match(/^\s*```(?:xml)?\s*\n([\s\S]*?)\n```\s*$/i);
@@ -189,9 +190,9 @@ function parseObservationBlocks(
     const obsContent = originalElementBody(text, match);
 
     const type = extractTypeField(obsContent);
-    const title = unwrapLabelWrappedTitle(extractField(obsContent, 'title'));
-    const subtitle = extractField(obsContent, 'subtitle');
-    const narrative = extractField(obsContent, 'narrative');
+    const title = unwrapEchoedFieldLabel(extractField(obsContent, 'title'), 'title', true);
+    const subtitle = unwrapEchoedFieldLabel(extractField(obsContent, 'subtitle'), 'subtitle', false);
+    const narrative = unwrapEchoedFieldLabel(extractField(obsContent, 'narrative'), 'narrative', false);
     const facts = extractArrayElements(obsContent, 'facts', 'fact');
     const concepts = extractArrayElements(obsContent, 'concepts', 'concept');
     const files_read = extractArrayElements(obsContent, 'files_read', 'file');
@@ -273,12 +274,12 @@ function parseSummaryBlock(text: string, correlationId?: string | number): Parse
 
   const summaryContent = originalElementBody(text, summaryMatch);
 
-  const request = extractField(summaryContent, 'request');
-  const investigated = extractField(summaryContent, 'investigated');
-  const learned = extractField(summaryContent, 'learned');
-  const completed = extractField(summaryContent, 'completed');
-  const next_steps = extractField(summaryContent, 'next_steps');
-  const notes = extractField(summaryContent, 'notes'); 
+  const request = unwrapEchoedFieldLabel(extractField(summaryContent, 'request'), 'request', false);
+  const investigated = unwrapEchoedFieldLabel(extractField(summaryContent, 'investigated'), 'investigated', false);
+  const learned = unwrapEchoedFieldLabel(extractField(summaryContent, 'learned'), 'learned', false);
+  const completed = unwrapEchoedFieldLabel(extractField(summaryContent, 'completed'), 'completed', false);
+  const next_steps = unwrapEchoedFieldLabel(extractField(summaryContent, 'next_steps'), 'next_steps', false);
+  const notes = unwrapEchoedFieldLabel(extractField(summaryContent, 'notes'), 'notes', false); 
 
   if (!request && !investigated && !learned && !completed && !next_steps && !notes) {
     logger.warn('PARSER', 'Summary block has no sub-tags — rejecting false positive', { correlationId });
@@ -295,14 +296,8 @@ function parseSummaryBlock(text: string, correlationId?: string | number): Parse
   };
 }
 
-const LABEL_WRAPPED_TITLE = /^\[\*\*title\*\*:\s*([\s\S]+?)\s*\]$/;
-
-function unwrapLabelWrappedTitle(title: string | null): string | null {
-  if (title === null) return null;
-  const match = LABEL_WRAPPED_TITLE.exec(title);
-  if (!match) return title;
-  const inner = match[1].trim();
-  return inner === '' ? title : inner;
+function unwrapEchoedFieldLabel(value: string | null, field: string, allowPartial: boolean): string | null {
+  return value === null ? null : unwrapLeadingFieldLabel(value, field, allowPartial);
 }
 
 const XML_ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
@@ -370,7 +365,7 @@ function extractArrayElements(content: string, arrayName: string, elementName: s
   while ((elementMatch = elementRegex.exec(arrayMarkup)) !== null) {
     const trimmed = decodeXmlReferences(originalElementBody(arrayContent, elementMatch).trim());
     if (trimmed.trim()) {
-      elements.push(trimmed);
+      elements.push(unwrapLeadingFieldLabel(trimmed, elementName, false));
     }
   }
 
