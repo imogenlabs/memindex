@@ -1,1 +1,0 @@
-Observation deduplication now orders historical seconds-epoch rows by their true timestamp rather than raw numeric value, keeping the oldest canonical row in Tier-0 merges and including recent legacy rows in Tier-1 candidate scans.

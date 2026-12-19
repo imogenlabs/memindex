@@ -1,1 +1,0 @@
-Shared the live paid-send budget across Claude SDK exits, retries, and provider fallback so a batch whose two sends are spent is parked and reported instead of resent, while keeping pre-inference 429 and context-overflow refusals free.

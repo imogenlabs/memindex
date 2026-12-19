@@ -2,6 +2,32 @@
 
 ## [Unreleased]
 
+## [1.8.12] — Upstream fixes and improvements
+
+### Added
+
+- Codex now shows your recent memories on screen when a session starts, as Claude Code does. To turn it off, set `MEMINDEX_CONTEXT_SHOW_TERMINAL_OUTPUT` to `false`. Subagents and the memories sent again after compaction stay off screen.
+
+### Fixed
+
+- Observation deduplication now orders historical seconds-epoch rows by their true timestamp rather than raw numeric value, keeping the oldest canonical row in Tier-0 merges and including recent legacy rows in Tier-1 candidate scans.
+
+- Harness capture POST requests (shared harness client, OMP, OpenCode, and DSH) now set `keepalive: false` so Bun does not transparently replay live handoffs when a reused socket closes before the worker replies.
+
+- Shared the live paid-send budget across Claude SDK exits, retries, and provider fallback so a batch whose two sends are spent is parked and reported instead of resent, while keeping pre-inference 429 and context-overflow refusals free.
+
+- Pi memory tools (`mem_search`, `mem_timeline`, `mem_get_observations`) now wait up to the worker search fallback budget instead of timing out at 5 seconds on large Chroma stores.
+
+- Keyword search now includes decomposed/extended Hangul jamo and Myanmar extension script blocks in unsegmented-script substring matching.
+
+- Bounded MemIndex hosting sync hub responses to 32 MiB (and error bodies to 64 KiB) and automatically halved pull page size when a valid page exceeds the byte cap.
+
+- Capped Zstandard transcript frame decompression to 64 MiB (checking both declared header content size and decoder output length) and skipped oversized frames instead of stalling the transcript watcher.
+
+- MemIndex keeps working in your other agent tools after an update. Before, `npx memindex update` refreshed only Claude Code. Codex, Antigravity, Cursor, Goose and the rest kept pointing at a folder the update had removed, so memory stopped working there. Now update repairs each of those tools and changes only the broken path. Your own settings stay. The closing box names the tools it repaired, and anything only you can fix is listed below it. `npx memindex doctor` lists any tool still set up for an older copy. `npx memindex status` says when a newer release is out.
+
+- Viewer GitHub star counts between 999,950 and 999,999 now render as `1.0M` instead of `1000.0k`.
+
 ## [1.8.11] — Upstream fixes and improvements
 
 ### Fixed
