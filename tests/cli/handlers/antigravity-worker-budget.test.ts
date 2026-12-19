@@ -76,9 +76,12 @@ describe('Antigravity hooks do not wait on a booting worker', () => {
     try {
       const before = Date.now();
       await contextHandler.execute({ platform: 'antigravity-cli', sessionId: 'budget-context', cwd: '/synthetic/project' } as any);
+      const after = Date.now();
       expect(calls.length).toBeGreaterThanOrEqual(2);
       const deadline = calls[0][3].deadlineEpochMs;
-      expect(deadline - before).toBeLessThanOrEqual(UNWAITED_HOOK_WORKER_BUDGET_MS);
+      // The deadline is set once, during the run: budget after its start, never more.
+      expect(deadline).toBeGreaterThanOrEqual(before + UNWAITED_HOOK_WORKER_BUDGET_MS);
+      expect(deadline).toBeLessThanOrEqual(after + UNWAITED_HOOK_WORKER_BUDGET_MS);
       for (const call of calls) {
         expect(call[3].deadlineEpochMs).toBe(deadline);
         expect(call[3].workerStartupTimeoutMs).toBeLessThanOrEqual(UNWAITED_HOOK_WORKER_BUDGET_MS);
