@@ -1,0 +1,1 @@
+Codex now shows your recent memories on screen when a session starts, as Claude Code does. To turn it off, set `MEMINDEX_CONTEXT_SHOW_TERMINAL_OUTPUT` to `false`. Subagents and the memories sent again after compaction stay off screen.
