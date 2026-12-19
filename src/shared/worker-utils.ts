@@ -2090,7 +2090,7 @@ export async function executeWithWorkerFallback<T = unknown>(
     logger.debug('SYSTEM', 'Worker unavailable for best-effort hook call', {
       error: error instanceof Error ? error.message : String(error),
     });
-    if (recordOutage) await recordWorkerUnreachable();
+    if (options.reportOutage) await recordWorkerUnreachable();
     return { continue: true, reason: 'worker_unreachable', [WORKER_FALLBACK_BRAND]: true };
   }
   if (!response.ok) {
