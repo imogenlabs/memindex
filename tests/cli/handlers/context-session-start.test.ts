@@ -264,6 +264,57 @@ describe('contextHandler SessionStart path', () => {
     });
   }
 
+  it('shows the memory list on screen at a Codex session start, through the Codex adapter', async () => {
+    calls.length = 0;
+    showTerminalOutput = true;
+    try {
+      const { contextHandler } = await import('../../../src/cli/handlers/context.js');
+      const { codexAdapter } = await import('../../../src/cli/adapters/codex.js');
+      const input = codexAdapter.normalizeInput({
+        session_id: 'codex-on-screen', hook_event_name: 'SessionStart', source: 'startup', cwd: '/tmp/repo',
+      });
+      const output = codexAdapter.formatOutput(await contextHandler.execute({ ...input, platform: 'codex' })) as {
+        systemMessage?: string; hookSpecificOutput?: { additionalContext?: string };
+      };
+      expect(output.hookSpecificOutput?.additionalContext).toContain('context from worker');
+      expect(output.systemMessage).toContain('context from worker');
+      expect(output.systemMessage).toContain('View Observations Live @');
+    } finally {
+      showTerminalOutput = false;
+    }
+  });
+
+  it('keeps the Codex memory list off screen when the setting is off', async () => {
+    showTerminalOutput = false;
+    const { contextHandler } = await import('../../../src/cli/handlers/context.js');
+    const { codexAdapter } = await import('../../../src/cli/adapters/codex.js');
+    const input = codexAdapter.normalizeInput({
+      session_id: 'codex-off-screen', hook_event_name: 'SessionStart', source: 'startup', cwd: '/tmp/repo',
+    });
+    const result = await contextHandler.execute({ ...input, platform: 'codex' });
+    expect(result.hookSpecificOutput?.additionalContext).toContain('context from worker');
+    expect(result.systemMessage ?? '').not.toContain('context from worker');
+  });
+
+  it('keeps a Codex subagent start off screen while it still gets the memory', async () => {
+    showTerminalOutput = true;
+    try {
+      const { getEventHandler } = await import('../../../src/cli/handlers/index.js');
+      const { codexAdapter } = await import('../../../src/cli/adapters/codex.js');
+      const result = await getEventHandler('subagent-context').execute({
+        ...codexAdapter.normalizeInput({
+          session_id: 'parent-on-screen', agent_id: 'child-on-screen',
+          hook_event_name: 'SubagentStart', cwd: '/tmp/repo',
+        }),
+        platform: 'codex',
+      });
+      expect(result.hookSpecificOutput?.additionalContext).toBe('context from worker');
+      expect(result.systemMessage ?? '').not.toContain('context from worker');
+    } finally {
+      showTerminalOutput = false;
+    }
+  });
+
   it('keeps context injection for Codex resume', async () => {
     calls.length = 0;
     const { contextHandler } = await import('../../../src/cli/handlers/context.js');
