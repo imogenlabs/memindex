@@ -5,6 +5,7 @@ import * as realOauthToken from '../../../src/shared/oauth-token.js';
 import * as realProjectName from '../../../src/utils/project-name.js';
 import * as realWorkerUtils from '../../../src/shared/worker-utils.js';
 import * as realSaveStatus from '../../../src/shared/save-status.js';
+import * as realHealthNotice from '../../../src/shared/health-notice.js';
 import { SettingsDefaultsManager } from '../../../src/shared/SettingsDefaultsManager.js';
 import { contextCacheKeys, writeContextCache, removeContextCache } from '../../../src/shared/context-cache.js';
 
@@ -13,6 +14,7 @@ const realOauthTokenSnapshot = { ...realOauthToken };
 const realProjectNameSnapshot = { ...realProjectName };
 const realWorkerUtilsSnapshot = { ...realWorkerUtils };
 const realSaveStatusSnapshot = { ...realSaveStatus };
+const realHealthNoticeSnapshot = { ...realHealthNotice };
 const CODEX_RENDERED_CONTEXT = [
   '# Work state: your to-do lists and working state',
   '- [todo] finish the thing',
@@ -44,6 +46,7 @@ let workerUnreachable = false;
 let provider = 'claude';
 let quotaFallbackProvider = '';
 let staleReason: string | null = null;
+let healthNotice = '';
 let memoryInstructions: string | undefined = 'false';
 const outageNoticeRequests: Array<string | undefined> = [];
 
@@ -62,6 +65,7 @@ mock.module('../../../src/shared/hook-settings.js', () => ({
   }),
 }));
 
+mock.module('../../../src/shared/health-notice.js', () => ({ currentHealthNotice: () => healthNotice }));
 mock.module('../../../src/shared/save-status.js', () => ({
   ...realSaveStatusSnapshot,
   sessionStartSaveWarning: async () => saveWarning,
@@ -101,6 +105,7 @@ afterAll(() => {
   mock.module('../../../src/utils/project-name.js', () => realProjectNameSnapshot);
   mock.module('../../../src/shared/worker-utils.js', () => realWorkerUtilsSnapshot);
   mock.module('../../../src/shared/save-status.js', () => realSaveStatusSnapshot);
+  mock.module('../../../src/shared/health-notice.js', () => realHealthNoticeSnapshot);
 });
 
 beforeEach(() => {
@@ -309,6 +314,22 @@ describe('contextHandler SessionStart path', () => {
       expect(screen.split('\n').length).toBeLessThanOrEqual(14);
     } finally {
       showTerminalOutput = false;
+    }
+  });
+
+  it('shows a cloud sync or cooldown warning on the Codex screen above the short list', async () => {
+    showTerminalOutput = true;
+    workerContext = CODEX_RENDERED_CONTEXT;
+    healthNotice = '[memindex] Cloud sync is paused: the sync key was rejected.';
+    try {
+      const { contextHandler } = await import('../../../src/cli/handlers/context.js');
+      const result = await contextHandler.execute({ platform: 'codex', sessionId: 'codex-health', cwd: '/tmp/repo', hookEventName: 'SessionStart' } as never);
+      const screen = result.systemMessage ?? '';
+      expect(screen.startsWith('[memindex] Cloud sync is paused')).toBe(true);
+      expect(screen).toContain('MemIndex · repo-project (dev) · newest notes');
+    } finally {
+      showTerminalOutput = false;
+      healthNotice = '';
     }
   });
 

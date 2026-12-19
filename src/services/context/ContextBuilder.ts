@@ -37,16 +37,7 @@ import { shouldShowSummary, renderSummaryFields } from './sections/SummaryRender
 import { renderPreviouslySection, renderFooter } from './sections/FooterRenderer.js';
 import { renderAgentEmptyState } from './formatters/AgentFormatter.js';
 import { renderHumanEmptyState } from './formatters/HumanFormatter.js';
-import {
-  readObserverHealth,
-  isObserverUnhealthy,
-  isObserverQuotaCooldownActive,
-  readWorkerStartedAtMs,
-  renderObserverHealthWarning,
-  renderObserverQuotaCooldownNotice,
-} from '../../shared/observer-health.js';
-import { cooldownAppliesToCurrentAccount } from '../../shared/quota-cooldown.js';
-import { readSyncHealth, renderSyncHealthWarning } from '../../shared/sync-health.js';
+import { currentHealthNotice } from '../../shared/health-notice.js';
 import { resolveRuntimeContext, type ServerRuntimeContext } from '../hooks/runtime-selector.js';
 import { fetchServerContextRows, type ServerContextRows } from './ServerContextRows.js';
 import { ModeManager } from '../domain/ModeManager.js';
@@ -232,20 +223,7 @@ export function withObserverHealthWarning(text: string, forHuman: boolean = fals
 }
 
 export function observerHealthWarning(forHuman: boolean = false): string {
-  const health = readObserverHealth();
-  const cooldown = health?.quotaCooldown;
-  let notice: string | null = null;
-  if (isObserverUnhealthy(health)) {
-    notice = renderObserverHealthWarning(health, Date.now(), readWorkerStartedAtMs());
-  } else if (isObserverQuotaCooldownActive(health) && cooldown && cooldownAppliesToCurrentAccount(cooldown)) {
-    notice = renderObserverQuotaCooldownNotice(health);
-  }
-  // Cloud sync health rides the same slot: a paused (401/403) or long-failing
-  // sync is the other outage users otherwise discover only by missing memories.
-  const syncNotice = renderSyncHealthWarning(readSyncHealth());
-  if (syncNotice) {
-    notice = notice ? `${notice}\n\n${syncNotice}` : syncNotice;
-  }
+  const notice = currentHealthNotice();
   if (!notice) {
     return '';
   }

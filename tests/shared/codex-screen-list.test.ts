@@ -81,4 +81,23 @@ describe('codexScreenList', () => {
       'MemIndex · memindex (main) · newest notes\n  Dec 19 1:00p  A note',
     );
   });
+
+  it('reads the summary time the renderer writes with a comma', () => {
+    const list = codexScreenList('# [memindex] recent context · main · x · now\n### Dec 16, 2026\nS5 Ship the fix. (Dec 16, 1:29 PM)')!;
+    expect(list).toBe('MemIndex · x (main) · newest notes\n  Dec 16 1:29p  Ship the fix.');
+  });
+
+  it('reads full-observation rows with a bold id and title, and keeps the next ditto time right', () => {
+    const list = codexScreenList([
+      '# [memindex] recent context · main · x · now',
+      '### Dec 16, 2026',
+      '1 9:00a ○ Early note',
+      '**2** 4:05p ● **Bold full note**',
+      '3 " ○ Ditto after the bold row',
+    ].join('\n'))!;
+    expect(list).toContain('Dec 16 4:05p  Bold full note');
+    expect(list).toContain('Dec 16 4:05p  Ditto after the bold row');
+    expect(list).not.toContain('**');
+  });
 });
+

@@ -11,8 +11,10 @@
 const PANEL_HEADER = /^#\s*\[memindex\] recent context · (.+)$/;
 const PLAIN_HEADER = /^#\s*\[(.+?)\] recent context, /;
 const DAY_HEADING = /^###\s+([A-Z][a-z]{2}) (\d{1,2}), \d{4}\s*$/;
-const NOTE_LINE = /^(\d+) (\S+) \S+ (.+)$/;
-const SESSION_LINE = /^S\d+ (.+?) \(([A-Z][a-z]{2} \d{1,2}) at (\d{1,2}:\d{2}) ?([AP]M)\)\s*$/;
+// Full-observation rows bold the id and title: **123** 4:05p ● **Title**
+const NOTE_LINE = /^\*{0,2}(\d+)\*{0,2} (\S+) \S+ (.+)$/;
+// The summary time reads "Dec 16 at 1:29 PM" or, from Intl, "Dec 16, 1:29 PM".
+const SESSION_LINE = /^S\d+ (.+?) \(([A-Z][a-z]{2} \d{1,2})(?:,| at) (\d{1,2}:\d{2})\s?([AP]M)\)\s*$/;
 const BRANCH_SUFFIX = /\s+⎇\s+\S+\s*$/;
 const TITLE_MAX = 90;
 
@@ -68,7 +70,7 @@ function listedNotes(lines: string[]): ListedNote[] {
     if (note && day) {
       const time = note[2] === '"' ? lastTime : note[2];
       lastTime = time;
-      notes.push({ day, time, title: shorten(note[3].replace(BRANCH_SUFFIX, '')) });
+      notes.push({ day, time, title: shorten(note[3].replace(BRANCH_SUFFIX, '').replace(/\*\*/g, '')) });
     }
   }
   return notes;
