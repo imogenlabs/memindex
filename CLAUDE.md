@@ -38,7 +38,7 @@ test data and guards filesystem operations. Keep fixtures in disposable temporar
 directories; never point tests at an existing memory database.
 
 Focused suites include `npm run test:sqlite`, `test:agents`, `test:search`,
-`test:context`, `test:infra`, and `test:server`. Service-dependent checks need
+`test:context`, and `test:infra`. Service-dependent checks need
 their supporting services; see `docs/ci.md` and `docs/coverage-gate.md`.
 
 ## Run the local worker

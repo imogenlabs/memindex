@@ -5,8 +5,7 @@
 | Document | README.md |
 | Audience | All readers |
 | Topic type | Reference |
-| Applies to | MemIndex built from the source commit 5ba69b03 |
-| Verified against | 5ba69b03 |
+| Applies to | The current MemIndex release |
 | Status | Current |
 
 ## 1. Purpose and scope
@@ -33,6 +32,16 @@ This folder documents every feature of MemIndex. Each document follows the same 
 | [local-worker-security.md](local-worker-security.md) | The checks that protect the local worker. |
 | [ci.md](ci.md), [coverage-gate.md](coverage-gate.md) | How changes are checked. |
 | [repository-layout.md](repository-layout.md) | Where the code is. |
+| [server.md](server.md) | The server runtime for team memory. |
+| [server-api.md](server-api.md) | Every HTTP route of the server runtime. |
+| [versioning.md](versioning.md) | How MemIndex versions are chosen and released. |
+| [upstream-watch.md](upstream-watch.md) | How upstream changes are watched and brought in. |
+| [snapshot-session-deletions.md](snapshot-session-deletions.md) | How session deletions interact with local snapshots. |
+| [test-isolation.md](test-isolation.md) | How tests stay apart from your real memory. |
+| [inherited-reliability-verification.md](inherited-reliability-verification.md) | Review record for a set of inherited reliability fixes. |
+| [examples/](examples) | An example session move plan (`session-move.json`). |
+| [architecture/summary-content.md](architecture/summary-content.md), [architecture/tool-error-qualification.md](architecture/tool-error-qualification.md) | Design notes on summary content and tool error handling. |
+| [public/](public) | User-facing guides: [cloud sync](public/cloud-sync.mdx), [Devin](public/devin-integration.mdx), [eve](public/eve-integration.mdx), [Gemini CLI](public/gemini-cli/setup.mdx), [Grok Build](public/grok-build/setup.mdx), [Antigravity CLI](public/antigravity-cli/setup.mdx) and [Muse Code](public/muse-code/setup.mdx). |
 | [transcript-watch.example.json](transcript-watch.example.json) | An example transcript watch configuration. The transcript tests read it. |
 
 ## 3. Conventions
@@ -44,4 +53,4 @@ This folder documents every feature of MemIndex. Each document follows the same 
 
 ## 4. Source
 
-The documents are written from the source code at commit 5ba69b03.
+The documents are written from the source code in this repository.

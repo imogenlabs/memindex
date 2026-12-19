@@ -5,8 +5,7 @@
 | Document | mcp-tools.md |
 | Audience | Operator, Developer |
 | Topic type | Reference (sections 3 to 8 are Concept, section 9 is a Procedure, sections 10 to 12 are Reference) |
-| Applies to | MemIndex built from the source commit given below |
-| Verified against | 5ba69b03 |
+| Applies to | The current MemIndex release |
 | Status | Current |
 
 ## 1. Purpose and scope
@@ -63,7 +62,7 @@ The worker route `GET /api/mcp/status` returns `{ "enabled": true }` or `{ "enab
 
 ### 3.2 The hosted endpoint
 
-A MemIndex server offers a read-only MCP server at `POST /v1/mcp` and `GET /v1/mcp`. It defines 3 tools: `search`, `context` and `recent`. It needs no MemIndex installation on the client.
+A MemIndex server offers a read-only MCP server at `POST /v1/mcp` and `GET /v1/mcp`. It defines 5 tools: `search`, `context`, `recent`, `projects` and `fetch`. It needs no MemIndex installation on the client.
 
 ### 3.3 Differences
 
@@ -183,7 +182,7 @@ MemIndex discloses memory in layers. Each layer costs more tokens than the previ
 - **Guided mode** is the default. The agent chooses the records at each step.
 - **Auto mode** runs all three layers in one call. It ranks index rows by how many query words occur in the title. It does not judge relevance. Different Unicode spellings of the same accented word match each other. Titles stay as saved, and different accents remain distinct.
 
-On the `server` runtime, only two layers exist: `observation_search` returns an index and `observation_context` returns evidence for a focused query. The hosted endpoint offers `search`, `context` and `recent`.
+On the `server` runtime, only two layers exist: `observation_search` returns an index and `observation_context` returns evidence for a focused query. The hosted endpoint offers `search`, `context`, `recent`, `projects` and `fetch`.
 
 ## 8. How the layers behave
 
@@ -1133,31 +1132,34 @@ The five tools in this section work only when `MEMINDEX_RUNTIME` is `server` and
 
 Topic type: Reference.
 
-The hosted endpoint serves three tools at `POST /v1/mcp` and `GET /v1/mcp`.
+The hosted endpoint serves five tools at `POST /v1/mcp` and `GET /v1/mcp`.
 
 **Connection.** `GET /v1/connect` returns `mcpUrl`, `connectCommand` and a `hint`. The command has the form `claude mcp add --transport http memindex <base>/v1/mcp --header "Authorization: Bearer <YOUR_API_KEY>"`. `<base>` is `MEMINDEX_PUBLIC_URL` when it is set, and the address of the request otherwise. `POST /v1/keys` creates a read-only key (scope `memories:read`). Its answer contains `id`, `apiKey`, `scopes`, `expiresAt`, `mcpUrl` and `connectCommand`. The server shows the key once.
 
-**Rules for all three tools.**
+**Rules for all five tools.**
 
 1. The route needs read permission on memory.
 2. The server builds a new MCP server and transport for each request. No session state remains.
 3. The server limits every read to the team of the key. A key limited to one project returns the error `API key is scoped to a different project` for another project.
-4. The server writes an audit record of type `observation.read` for each call. The record names the mode (`search`, `context` or `recent`), the limit, the result count and the observation ids.
+4. The server writes an audit record of type `observation.read` for each call. The record names the mode (`search`, `context`, `recent`, `projects` or `fetch`), the limit, the result count and the observation ids.
 5. A `limit` that is missing or not a finite number takes the default. Otherwise the server rounds the value down and holds it between 1 and the maximum.
 6. A missing or blank required argument returns the error result `"<name>" is required`. An unknown tool returns `Unknown tool: <name>`.
 
 #### 11.1 `search` (hosted)
 
 - **Name:** `search` (hosted endpoint)
-- **Synopsis:** Runs a full-text search of one project and returns observations, most relevant first.
-- **Syntax:** `tools/call` with name `search` and arguments `{ "projectId": "<id>", "query": "<text>", "limit": 20 }`
+- **Synopsis:** Runs a full-text search of one project, or of every project the key can read, and returns observations, most relevant first.
+- **Syntax:** `tools/call` with name `search` and arguments `{ "query": "<text>", "limit": 20 }`, plus optional `projectId`, `branch`, `since` and `until`
 - **Parameters:**
 
 | Name | Type | Required | Default | Constraints |
 |---|---|---|---|---|
-| `projectId` | string | Yes | None | Not blank. |
+| `projectId` | string | No | All projects the key can read | A project id from `projects`. A key limited to one project stays in that project. |
 | `query` | string | Yes | None | Not blank. |
 | `limit` | integer | No | 20 | 1 to 100. |
+| `branch` | string | No | None | A Git branch. Notes written on it rank first at equal relevance. No note is hidden. |
+| `since` | string | No | None | A date (`YYYY-MM-DD`, start of day in UTC) or an ISO date-time with `Z` or an offset. Filters by creation time. |
+| `until` | string | No | None | A date (the whole UTC day) or an inclusive ISO date-time with `Z` or an offset. |
 
 - **Behavior:**
   1. The server checks the permission and the project scope.
@@ -1168,7 +1170,7 @@ The hosted endpoint serves three tools at `POST /v1/mcp` and `GET /v1/mcp`.
 
 | Condition | Result |
 |---|---|
-| `projectId` or `query` is blank | Error result `"projectId" is required` or `"query" is required`. |
+| `query` is blank | Error result `"query" is required`. |
 | The key is limited to another project | Error result `API key is scoped to a different project`. |
 | The key is missing or invalid | The route guard refuses the request before any tool runs. |
 
@@ -1181,14 +1183,15 @@ The hosted endpoint serves three tools at `POST /v1/mcp` and `GET /v1/mcp`.
 
 - **Name:** `context` (hosted endpoint)
 - **Synopsis:** Runs the same search as `search` and adds one text that is ready to place in a prompt.
-- **Syntax:** `tools/call` with name `context` and arguments `{ "projectId": "<id>", "query": "<text>", "limit": 10 }`
+- **Syntax:** `tools/call` with name `context` and arguments `{ "query": "<text>", "limit": 10 }`, plus optional `projectId` and `branch`
 - **Parameters:**
 
 | Name | Type | Required | Default | Constraints |
 |---|---|---|---|---|
-| `projectId` | string | Yes | None | Not blank. |
+| `projectId` | string | No | All projects the key can read | A project id from `projects`. A key limited to one project stays in that project. |
 | `query` | string | Yes | None | Not blank. |
 | `limit` | integer | No | 10 | 1 to 50. |
+| `branch` | string | No | None | A Git branch. Notes written on it rank first at equal relevance. |
 
 - **Behavior:**
   1. The server checks the permission and the project scope.
@@ -1200,7 +1203,7 @@ The hosted endpoint serves three tools at `POST /v1/mcp` and `GET /v1/mcp`.
 
 | Condition | Result |
 |---|---|
-| `projectId` or `query` is blank | Error result `"projectId" is required` or `"query" is required`. |
+| `query` is blank | Error result `"query" is required`. |
 | The key is limited to another project | Error result `API key is scoped to a different project`. |
 
 - **Side effects:** One audit record on the server.
@@ -1211,31 +1214,68 @@ The hosted endpoint serves three tools at `POST /v1/mcp` and `GET /v1/mcp`.
 #### 11.3 `recent` (hosted)
 
 - **Name:** `recent` (hosted endpoint)
-- **Synopsis:** Lists the newest observations of one project, newest first.
-- **Syntax:** `tools/call` with name `recent` and arguments `{ "projectId": "<id>", "limit": 20 }`
+- **Synopsis:** Lists the newest observations of one project, or of every project the key can read, newest first.
+- **Syntax:** `tools/call` with name `recent` and arguments `{ "limit": 20 }`, plus optional `projectId`, `offset`, `since` and `until`
 - **Parameters:**
 
 | Name | Type | Required | Default | Constraints |
 |---|---|---|---|---|
-| `projectId` | string | Yes | None | Not blank. |
+| `projectId` | string | No | All projects the key can read | A project id from `projects`. A key limited to one project stays in that project. |
 | `limit` | integer | No | 20 | 1 to 100. |
+| `offset` | integer | No | 0 | Notes to skip. Use `nextOffset` from the previous page. |
+| `since` | string | No | None | As for `search`. |
+| `until` | string | No | None | As for `search`. |
 
 - **Behavior:**
   1. The server checks the permission and the project scope.
   2. The server lists the observations of the project and the team, newest first.
   3. The server writes the audit record with the mode `recent`.
-- **Output:** JSON text: `{ "observations": [ ... ] }`.
+- **Output:** JSON text: `{ "observations": [ ... ], "hasMore": <boolean>, "nextOffset": <number or null> }`.
 - **Errors:**
 
 | Condition | Result |
 |---|---|
-| `projectId` is blank | Error result `"projectId" is required`. |
 | The key is limited to another project | Error result `API key is scoped to a different project`. |
 
 - **Side effects:** One audit record on the server.
 - **Security:** The same as 11.1.
 - **Example:** Arguments `{ "projectId": "proj_1", "limit": 5 }`. Output `{ "observations": [ ... ] }`.
 - **Related:** 11.1 `search` (hosted).
+
+#### 11.4 `projects` (hosted)
+
+- **Name:** `projects` (hosted endpoint)
+- **Synopsis:** Lists the projects the key can read, so a client can find a project id.
+- **Syntax:** `tools/call` with name `projects` and no required arguments
+- **Parameters:** None needed. A key limited to one project sees only that project.
+- **Output:** JSON text: `{ "projects": [ ... ] }`.
+- **Side effects:** One audit record on the server.
+- **Security:** The same as 11.1.
+- **Related:** 11.1 `search` (hosted), 11.5 `fetch` (hosted).
+
+#### 11.5 `fetch` (hosted)
+
+- **Name:** `fetch` (hosted endpoint)
+- **Synopsis:** Returns the full text of one memory by id.
+- **Syntax:** `tools/call` with name `fetch` and arguments `{ "id": "<id>" }`, plus optional `projectId`
+- **Parameters:**
+
+| Name | Type | Required | Default | Constraints |
+|---|---|---|---|---|
+| `id` | string | Yes | None | A memory id from `search`, `context` or `recent`. Not blank. |
+| `projectId` | string | No | None | Returns the memory only if it belongs to this project. |
+
+- **Output:** JSON text of the memory.
+- **Errors:**
+
+| Condition | Result |
+|---|---|
+| `id` is blank | Error result `"id" is required`. |
+| No such memory | Error result `Memory not found`. |
+| The key is limited to another project | Error result `API key is scoped to a different project`. |
+
+- **Security:** The same as 11.1.
+- **Related:** 11.1 `search` (hosted), 11.4 `projects` (hosted).
 
 ## 12. Reference: choosing a tool
 
@@ -1256,7 +1296,7 @@ Topic type: Reference.
 | Refresh or reset a corpus | `rebuild_corpus`, `reprime_corpus`, `list_corpora` |
 | Search team memory from a `server` runtime | `observation_search`, `observation_context` |
 | Record an event on the server | `observation_record_event`, `observation_generation_status` |
-| Read team memory from a client without MemIndex | hosted `search`, `context`, `recent` |
+| Read team memory from a client without MemIndex | hosted `search`, `context`, `recent`, `projects`, `fetch` |
 
 ## 13. Source
 

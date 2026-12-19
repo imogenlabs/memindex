@@ -5,8 +5,7 @@
 | Document | hooks-and-integrations.md |
 | Audience | Operator, Developer |
 | Topic type | Reference (with Concept and Procedure sections, each kept separate) |
-| Applies to | MemIndex built from the source commit given in the next row |
-| Verified against | 5ba69b03 |
+| Applies to | The current MemIndex release |
 | Status | Current |
 
 ## 1. Purpose and scope
@@ -40,7 +39,7 @@ This document describes how MemIndex connects to coding agents. It covers the 10
 
 ## 3. Comparison of integrations
 
-Install command form: `npx memindex install --ide <id>`. Valid ids: `claude-code`, `cursor`, `grok`, `grok-bot`, `opencode`, `openclaw`, `omp`, `hermes`, `pi`, `dsh`, `windsurf`, `codex-cli`, `t3code` (aliases `t3`, `t3-code`), `kimi`, `devin`, `copilot-cli`, `antigravity`, `goose`, `roo-code`, `warp`.
+Install command form: `npx memindex install --ide <id>`. Valid ids: `claude-code`, `cursor`, `grok`, `grok-bot`, `muse`, `muse-agent`, `opencode`, `openclaw`, `omp`, `hermes`, `pi`, `dsh`, `windsurf`, `codex-cli`, `t3code` (aliases `t3`, `t3-code`), `kimi`, `devin`, `copilot-cli`, `antigravity`, `goose`, `roo-code`, `warp`.
 
 | Integration | Install id | Capture | Recall | Installer file written |
 |---|---|---|---|---|
@@ -62,6 +61,7 @@ Install command form: `npx memindex install --ide <id>`. Valid ids: `claude-code
 | T3 Code | `t3code` | Through its Codex and Claude providers | Same as those agents | Provider home folders |
 | Grok Build | `grok` | Lifecycle hooks | MCP startup context and search | `$GROK_HOME/hooks/memindex.json`, `$GROK_HOME/config.toml` |
 | Grok Bot | `grok-bot` | Transcript watch | MCP, optional memory files | Transcript watch config |
+| Muse agent | `muse-agent` | Transcript watch of `~/agents/agent-*/sessions/*.jsonl`; one log becomes a new session after 30 quiet minutes | None installed | Transcript watch config; on Linux, the `memindex-worker.service` systemd user service |
 | Cowork | none | Hooks to a configured HTTP server | Injected context, search skill | None (package) |
 | Qoder | none | Hooks (5 events) | `context` hook, MCP | None (plugin manifest) |
 | Copilot CLI | `copilot-cli` | Lifecycle hooks (6 events) | `context` hook, MCP | `~/.copilot/hooks/memindex.json`, `~/.copilot/mcp-config.json` |

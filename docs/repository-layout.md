@@ -5,8 +5,7 @@
 | Document | repository-layout.md |
 | Audience | Developer |
 | Topic type | Reference |
-| Applies to | MemIndex built from the source commit 5ba69b03 |
-| Verified against | 5ba69b03 |
+| Applies to | The current MemIndex release |
 | Status | Current |
 
 ## 1. Purpose and scope
@@ -37,4 +36,4 @@ This document lists the folders of `src/` and the top-level packages. The [repos
 
 ## 4. Source
 
-The folder tree of the repository at commit 5ba69b03.
+The folder tree of the repository.

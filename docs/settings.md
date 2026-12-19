@@ -5,8 +5,7 @@
 | Document | settings.md |
 | Audience | Operator, Administrator |
 | Topic type | Reference |
-| Applies to | MemIndex built from the source commit given below |
-| Verified against | 5ba69b03 |
+| Applies to | The current MemIndex release |
 | Status | Current |
 
 ## 1. Purpose and scope
@@ -199,7 +198,7 @@ Knowledge agents use `MEMINDEX_PROVIDER` for priming and answering questions, wi
 | Name | Type | Required | Default | Constraints |
 |---|---|---|---|---|
 | `MEMINDEX_PROVIDER` | string | No | `claude` | `claude`, `gemini`, `openrouter`, `codex` or `openai-compatible`. The note writer chooses in this order: `codex` when selected; `openrouter` when selected and usable; `gemini` when selected and a key exists; `openai-compatible` when selected and available; otherwise `claude`. For note writing, a provider that is not ready falls through to `claude` without an error. Knowledge agents require the selected provider to be configured and return its failures as errors. |
-| `MEMINDEX_MODEL` | string | No | `claude-haiku-4-5-20251001` | A model id. The aliases `$TIER:fast`, `$TIER:smart`, `$TIER:simple` and `$TIER:summary` resolve at request time to the matching tier key. Only the `claude` provider reads a model override. |
+| `MEMINDEX_MODEL` | string | No | `haiku` | A model id. The aliases `$TIER:fast`, `$TIER:smart`, `$TIER:simple` and `$TIER:summary` resolve at request time to the matching tier key. Only the `claude` provider reads a model override. |
 | `MEMINDEX_TIER_ROUTING_ENABLED` | boolean | No | `true` | `false` turns off the per-batch model override. |
 | `MEMINDEX_TIER_SIMPLE_MODEL` | string | No | `haiku` | Model for a batch that holds only Read, Glob, Grep, LS or ListMcpResourcesTool events. |
 | `MEMINDEX_TIER_SUMMARY_MODEL` | string | No | empty | Model for summaries. Empty means the default model. |
@@ -218,6 +217,7 @@ Knowledge agents use `MEMINDEX_PROVIDER` for priming and answering questions, wi
 | `CLAUDE_CODE_PATH` | path | No | empty | Path to the Claude Code program. File or environment only. `~` is expanded. The path MUST exist and pass a version check. Empty or invalid means auto-detect. |
 | `MEMINDEX_CLAUDE_CONFIG_DIR` | path | No | empty | Selects the credential profile. On macOS the keychain service is `Claude Code-credentials-<first 8 hex characters of the SHA-256 of the folder>`. MemIndex sets `CLAUDE_CONFIG_DIR` to this value for the SDK subprocess. |
 | `MEMINDEX_OBSERVER_CLAUDE_CONFIG_DIR` | path | No | empty | Sets `CLAUDE_CONFIG_DIR` for the subprocess for transcripts only. MemIndex honors it only when `MEMINDEX_CLAUDE_CONFIG_DIR` is empty. It keeps internal session transcripts out of `~/.claude/projects`. |
+| `MEMINDEX_CLAUDE_AUTO_MEMORY_DISABLED` | string | No | empty | Set by the installer, not by you. `true` means the install turned off Claude Code's own auto memory itself, so uninstall turns it back on only then. |
 
 When the observer cannot read your Claude Code sign-in, the worker warning names the credential store it checked (including the macOS keychain service and account). If `claude auth status` shows you are signed in, check whether the terminal uses a different `CLAUDE_CONFIG_DIR` or `CLAUDE_SECURESTORAGE_CONFIG_DIR`. A token from `claude setup-token` in `~/.memindex/.env` as `CLAUDE_CODE_OAUTH_TOKEN` lets the worker use that sign-in. A login the CLI has ended, with cleared tokens, needs a fresh login or explicit credential; it cannot refresh itself.
 
@@ -277,6 +277,7 @@ Presets (id, base URL, default model): `nvidia-nim` (`https://integrate.api.nvid
 |---|---|---|---|---|
 | `MEMINDEX_QUOTA_FALLBACK_PROVIDER` | string | No | `claude` | `claude` (empty also means `claude`), `codex`, `gemini`, `openrouter`, `openai-compatible` or `off`. An unrecognized value turns the fallback off. When the breaker of the selected provider holds, the worker routes work to the fallback if it is ready. It probes the primary again after the window. |
 | `MEMINDEX_QUOTA_FALLBACK_MODEL` | string | No | empty | Claude model for a Claude fallback run only. Empty means `MEMINDEX_MODEL` with tier routing. |
+| `MEMINDEX_QUOTA_ALLOW_EXTRA_USAGE` | boolean | No | `false` | Only the text `true` turns it on. Then Claude subscription note writing continues on paid extra usage, and only while Claude reports that extra usage is available. Otherwise the included windows stop it as usual. |
 | `MEMINDEX_QUOTA_THRESHOLD_FIVE_HOUR` | number | No | `0.95` | A fraction from 0 to 1 of the window use at which a subscription observer stops. |
 | `MEMINDEX_QUOTA_THRESHOLD_SEVEN_DAY` | number | No | `0.93` | Same rule, for the seven-day window. |
 | `MEMINDEX_QUOTA_THRESHOLD_SEVEN_DAY_OPUS` | number | No | `0.93` | Same rule, for the Opus window. |
@@ -314,6 +315,7 @@ Search by meaning runs inside the worker. It needs no Python, no `uv` and no `ch
 | `MEMINDEX_CHROMA_TENANT` | string | No | `default_tenant` | Remote mode only. |
 | `MEMINDEX_CHROMA_DATABASE` | string | No | `default_database` | Remote mode only. MemIndex passes it only when it differs from the default. |
 | `MEMINDEX_CHROMA_API_KEY` | secret | No | empty | Remote mode only. Set it in the file or the environment. |
+| `MEMINDEX_CHROMA_SEARCH_BUDGET_MS` | number | No | `20000` | How long one search waits on search by meaning, in milliseconds, before it answers from word search instead. 5000 to 25000; a whole number outside that range is held to it, and anything else uses the default. |
 | `MEMINDEX_CHROMA_PREWARM_TIMEOUT_MS` | number | No | `120000` | chroma-mcp only. 1 to 600000. The environment is read first. An invalid value gives a warning. |
 | `MEMINDEX_CHROMA_MUTATION_TIMEOUT_MS` | number | No | `600000` | chroma-mcp only. Clamped to 60000 to 3600000. |
 | `MEMINDEX_CHROMA_MAX_PENDING_MUTATIONS` | number | No | `5000` | chroma-mcp only. A positive integer. |
@@ -321,6 +323,8 @@ Search by meaning runs inside the worker. It needs no Python, no `uv` and no `ch
 | `MEMINDEX_CHROMA_PROCESS_NICE` | integer | No | `10` | chroma-mcp only. Linux and macOS launch it as `nice -n N uvx ...` when `nice` is executable on PATH. `0` disables this; 0 to 19 are allowed. Invalid values use `10` and warn once. Windows is unchanged. Restart the worker after changing it. |
 | `MEMINDEX_CHROMA_MEMORY_LIMIT_MB` | number | No | `2048` | chroma-mcp only. `0` turns the cap off. The minimum is 256. Local mode only. MemIndex checks every 60 seconds and restarts the process at most once per 15 minutes. A value that is not an integer gives `2048`. |
 | `MEMINDEX_CHROMA_EMBEDDING_FUNCTION` | string | No | `default` | `default` (all-MiniLM-L6-v2, local, built in), `openai`, `cohere`, `jina`, `voyageai` or `roboflow`. Any value but `default` uses `chroma-mcp`. It applies to new collections only. Another value gives an error when a collection is created. |
+| `MEMINDEX_CHROMA_FACT_MODE` | string | No | `separate` | How the facts of a note enter the search index. `separate` indexes one document per fact. `joined` indexes one document for all the facts of a note. `off` leaves facts out and indexes the narrative and the other fields. Changing it rebuilds the index from your notes once, at the next worker start. |
+| `MEMINDEX_CHROMA_EXCLUDE_NEWER` | string | No | `default` | chroma-mcp only. A date (`YYYY-MM-DD`) or timestamp that limits which package releases `uvx` may use, so one cutoff always resolves to one environment. `default` uses the cutoff shipped with MemIndex. An empty string turns the cutoff off, for a package index that publishes no upload times; if the worker's environment has `UV_EXCLUDE_NEWER` set, `uvx` uses that cutoff instead, so unset it too. An invalid value warns and uses the default. |
 | `MEMINDEX_CHROMA_UVX_PATH` | path | No | empty | chroma-mcp only. The `uvx` program or its folder. File or environment only. Empty searches `UV_INSTALL_DIR`, `XDG_BIN_HOME`, `~/.local/bin`, `~/.cargo/bin`, the macOS Homebrew folders and then `PATH`. |
 | `MEMINDEX_SEARCH_RECENCY_DAYS` | number | No | `90` | A date-less semantic search ranks only Chroma matches from the last N days; in relevance order, `search` and `search_observations` also rank exact keyword (FTS5) matches of any age, while per-prompt injection applies the window to keyword matches too. `0` turns the window off. An explicit `dateStart` or `dateEnd` wins. A malformed value keeps `90` with a warning. Restart the worker after a change. |
 
@@ -362,7 +366,7 @@ Search by meaning runs inside the worker. It needs no Python, no `uv` and no `ch
 | `MEMINDEX_WORK_STATE_ENABLED` | boolean | No | `true` | `false` removes the work-state section and the `work_state_*` MCP tools. |
 | `MEMINDEX_ENDLESS_MODE_ENABLED` | boolean | No | `true` | After a compaction MemIndex injects a pointer to the session record. `false` turns it off. The bottle routes also check it. |
 | `MEMINDEX_FILE_READ_GATE_ENABLED` | boolean | No | `true` | MemIndex validates and stores it. No code reads it to act. The file-context hook adds the file timeline as context and never blocks a read. The setting has no effect. The files checked are `src/cli/handlers/file-context.ts` and a search of `src`. |
-| `MEMINDEX_SEMANTIC_INJECT` | boolean | No | `false` | Only the text `true` (any case) turns it on. On each prompt of at least 20 characters (not `[media prompt]`) the hook calls `POST /api/context/semantic`. |
+| `MEMINDEX_SEMANTIC_INJECT` | string | No | `auto` | `true` (any case) turns it on. `auto` turns it on only when `MEMINDEX_MODE` is `personal`. Any other value turns it off. On each prompt of at least 20 characters (not `[media prompt]`) the hook calls `POST /api/context/semantic`. |
 | `MEMINDEX_SEMANTIC_INJECT_LIMIT` | number | No | `5` | The worker clamps it to 1 to 20. The server runtime path caps it at 200. The injected text is capped at 10,000 characters. |
 | `MEMINDEX_SEMANTIC_INJECT_FORMAT` | string | No | `narrative` | `narrative` gives title and narrative per match. `index` gives id, title and subtitle lines. Expand them with `get_observations`. |
 

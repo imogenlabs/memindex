@@ -5,8 +5,7 @@
 | Document | memory-pipeline.md |
 | Audience | Operator, Developer |
 | Topic type | Concept |
-| Applies to | MemIndex built from the source commit given in the next row |
-| Verified against | 5ba69b03 |
+| Applies to | The current MemIndex release |
 | Status | Current |
 
 ## 1. Purpose and scope

@@ -5,8 +5,7 @@
 | Document | server.md |
 | Audience | Operator, Administrator |
 | Topic type | Concept, with Procedures in section 13 |
-| Applies to | MemIndex built from the source commit given below |
-| Verified against | 5ba69b03 |
+| Applies to | The current MemIndex release |
 | Status | Current |
 
 ## 1. Purpose and scope

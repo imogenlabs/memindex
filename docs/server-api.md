@@ -5,8 +5,7 @@
 | Document | server-api.md |
 | Audience | Developer, Administrator |
 | Topic type | Reference |
-| Applies to | MemIndex built from the source commit given below |
-| Verified against | 5ba69b03 |
+| Applies to | The current MemIndex release |
 | Status | Current |
 
 ## 1. Purpose and scope
@@ -783,20 +782,22 @@ Local worker: `projectId` (required), `query` (optional), `limit` (1 to 50, defa
 - **Name:** `POST /v1/mcp`
 - **Synopsis:** Accepts MCP JSON-RPC calls over streamable HTTP.
 - **Syntax:** `POST /v1/mcp` with a JSON-RPC body.
-- **Parameters:** A JSON-RPC 2.0 request. The server offers three read-only tools:
+- **Parameters:** A JSON-RPC 2.0 request. The server offers five read-only tools:
 
 | Tool | Arguments | Limit (default, maximum) |
 |------|-----------|--------------------------|
-| `search` | `projectId` (required), `query` (required), `limit`, `branch` | 20, 100 |
-| `context` | `projectId` (required), `query` (required), `limit`, `branch` | 10, 50 |
-| `recent` | `projectId` (required), `limit` | 20, 100 |
+| `search` | `query` (required), `projectId`, `limit`, `branch`, `since`, `until` | 20, 100 |
+| `context` | `query` (required), `projectId`, `limit`, `branch` | 10, 50 |
+| `recent` | `projectId`, `limit`, `offset`, `since`, `until` | 20, 100 |
+| `projects` | none; the key decides which projects are listed | n/a |
+| `fetch` | `id` (required), `projectId` | n/a |
 
 - **Behavior:**
   1. The route builds one MCP server and one transport for each request. It keeps no session.
-  2. A project-limited key MUST name its own project in each tool call.
+  2. `projectId` is optional. Without it a tool reads every project the key can read. A project-limited key stays in its own project and gets an error if it names another.
   3. Each tool call reads observations of the key's team and writes an `observation.read` audit row with `via: mcp`.
   4. A tool failure returns an MCP result with `isError: true` and the message text.
-- **Output:** The MCP response. Tool results are JSON text with `observations`. `context` adds `context`.
+- **Output:** The MCP response. `search`, `context` and `recent` return JSON text with `observations` (`context` adds `context`, `recent` adds `hasMore` and `nextOffset`). `projects` returns `projects`, a list. `fetch` returns one memory object, or an error result when the memory is not found.
 - **Errors:**
 
 | Condition | Result |
