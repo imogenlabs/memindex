@@ -46,3 +46,10 @@ export function paidSendBudgetForClaimedBatch(session: ActiveSession): PaidSendB
   }
   return session.paidSendBudget;
 }
+
+/**
+ * Whether the claimed batch may not be sent again.
+ */
+export function isClaimedBatchOutOfPaidSends(session: ActiveSession): boolean {
+  return paidSendBudgetForClaimedBatch(session)?.hasRemainingPaidSend() === false;
+}

@@ -4,7 +4,7 @@ import { SettingsDefaultsManager } from '../../src/shared/SettingsDefaultsManage
 import { mainAgentRowSql } from '../../src/shared/subagent-predicate.js';
 import { createHash } from 'node:crypto';
 
-const ENV_KEYS = ['MEMINDEX_DEDUP_ENABLED', 'MEMINDEX_DEDUP_MIN_PROJECT_DOCS'] as const;
+const ENV_KEYS = ['MEMINDEX_DEDUP_ENABLED', 'MEMINDEX_DEDUP_MIN_PROJECT_DOCS', 'MEMINDEX_DEDUP_MAX_SCAN'] as const;
 const saved: Record<string, string | undefined> = {};
 
 function obs(title: string, narrative = 'n') {
@@ -55,6 +55,51 @@ describe('storeObservation dedup integration (#3038)', () => {
     expect(rowCount()).toBe(1);
     const occ = (store.db.prepare('SELECT occurrence_count FROM observations WHERE id = ?').get(a.id) as any).occurrence_count;
     expect(occ).toBe(2);
+  });
+
+  it('Tier-0: keeps a legacy seconds row newer than a millisecond row, so the canonical row stays the oldest', () => {
+    process.env.MEMINDEX_DEDUP_ENABLED = 'true';
+    const title = 'Warm the cache';
+    const oldestMs = Date.UTC(2023, 0, 1);
+    const legacyMs = Date.UTC(2025, 0, 1);
+    const first = store.storeObservation(session('s1'), 'p', obs(title), 1, 0, oldestMs);
+    // A revision that authored its own row, then was stored before the millisecond epoch.
+    const legacy = store.storeObservation(session('s2'), 'p', obs(title), 1, 0, legacyMs, undefined, { skipTitleDedup: true });
+    store.db.run('UPDATE observations SET created_at_epoch = ? WHERE id = ?', [legacyMs / 1000, legacy.id]);
+    // The next duplicate belongs to the oldest row; raw seconds sort below every millisecond row.
+    const merged = store.storeObservation(session('s3'), 'p', obs(title), 1, 0, Date.now());
+    expect(merged.id).toBe(first.id);
+    expect(merged.mergedIntoExisting).toBe(true);
+    const counts = store.db
+      .query('SELECT id, occurrence_count FROM observations ORDER BY id')
+      .all() as { id: number; occurrence_count: number }[];
+    expect(counts).toEqual([
+      { id: first.id, occurrence_count: 2 },
+      { id: legacy.id, occurrence_count: 1 },
+    ]);
+  });
+
+  it('Tier-1: the candidate window reaches a legacy seconds row that is newer than a full millisecond window', () => {
+    process.env.MEMINDEX_DEDUP_ENABLED = 'true';
+    process.env.MEMINDEX_DEDUP_MIN_PROJECT_DOCS = '2';
+    process.env.MEMINDEX_DEDUP_MAX_SCAN = '2';
+    const mem = session('s1');
+    let t = Date.now() - 60_000;
+    store.storeObservation(mem, 'p', obs('alpha bravo'), 1, 0, t++);
+    store.storeObservation(mem, 'p', obs('charlie delta'), 1, 0, t++);
+    // The newest memory of the project, stored before the millisecond epoch.
+    const newest = Date.now();
+    const legacy = store.storeObservation(mem, 'p', obs('build the worker service module'), 1, 0, newest, undefined, {
+      skipTitleDedup: true,
+    });
+    store.db.run('UPDATE observations SET created_at_epoch = ? WHERE id = ?', [Math.floor(newest / 1000), legacy.id]);
+    const reorder = store.storeObservation(mem, 'p', obs('worker build the service module'), 1, 0, newest + 1000);
+    expect(reorder.id).not.toBe(legacy.id); // a reorder is not a Tier-0 exact match
+    const cand = store.db.prepare(
+      'SELECT method, status FROM observation_dedup_candidates WHERE observation_id = ? AND duplicate_of_id = ?'
+    ).get(reorder.id, legacy.id) as any;
+    expect(cand?.method).toBe('idf_cosine');
+    expect(cand?.status).toBe('pending');
   });
 
   it('Tier-0 never merges different code identifiers whose punctuation normalizes alike', () => {

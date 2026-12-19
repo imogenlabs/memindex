@@ -9,6 +9,7 @@ import {
 } from '../tool-call-issues.js';
 import { MAX_ENRICHMENT_CHARS } from '../opencode-plugin/tool-call-guidance.js';
 import { stripMemoryTags } from '../../utils/tag-stripping.js';
+import { MEMORY_SEARCH_CALLER_TIMEOUT_MS } from '../../services/sync/chroma-search-budget.js';
 import { retainTextHeadTail } from '../../shared/text-truncation.js';
 
 interface PiMessage {
@@ -444,7 +445,7 @@ export default function memIndexPi(pi: PiExtensionAPI): void {
   tool('mem_search', 'Memory search', 'Search memory for an index of IDs; use timeline, then fetch only useful observations.',
     Type.Object({ query: Type.String(), limit }), (params, signal) => {
       const query = new URLSearchParams({ query: String(params.query), limit: String(params.limit ?? 10) });
-      return worker.request('/api/search?' + query, { signal });
+      return worker.request('/api/search?' + query, { signal }, MEMORY_SEARCH_CALLER_TIMEOUT_MS);
     });
   tool('mem_timeline', 'Memory timeline', 'Inspect the neighborhood of an observation ID or search query. Supply anchor or query.',
     Type.Object({
@@ -454,11 +455,11 @@ export default function memIndexPi(pi: PiExtensionAPI): void {
     }), (params, signal) => {
       if ((params.anchor === undefined) === (params.query === undefined)) throw new Error('Supply exactly one of anchor or query.');
       const query = new URLSearchParams(Object.entries(params).filter(([, value]) => value !== undefined).map(([key, value]): [string, string] => [key, String(value)]));
-      return worker.request('/api/timeline?' + query, { signal });
+      return worker.request('/api/timeline?' + query, { signal }, MEMORY_SEARCH_CALLER_TIMEOUT_MS);
     });
   tool('mem_get_observations', 'Memory observations', 'Fetch full records for IDs found by mem_search.',
     Type.Object({ ids: Type.Array(Type.Integer({ minimum: 1 }), { minItems: 1, maxItems: 100 }) }),
     (params, signal) => worker.request('/api/observations/batch', {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(params), signal,
-    }));
+    }, MEMORY_SEARCH_CALLER_TIMEOUT_MS));
 }

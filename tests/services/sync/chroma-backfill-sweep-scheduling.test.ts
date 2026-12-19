@@ -280,4 +280,22 @@ describe('chroma backfill sweep scheduling', () => {
     const projects = orderLogProjects();
     expect(projects.find(p => p.project === 'small')?.remaining).toBe(1);
   });
+
+  it('includes title-only observations below watermark in the backlog estimate when titleOnlyRequeued is unset', async () => {
+    // Convert big1/big2/big3 observations into title-only rows below their watermarks
+    // with titleOnlyRequeued unset, while small has 1 remaining observation.
+    store.db.prepare(`UPDATE observations SET narrative = NULL, text = NULL, facts = NULL WHERE project IN ('big1', 'big2', 'big3')`).run();
+    for (const [project, watermark] of [['big1', 50], ['big2', 100], ['big3', 150]] as const) {
+      ChromaSyncState.replace(project, {
+        observations: watermark, summaries: 0, prompts: 0, pending: {},
+      });
+    }
+
+    const sweep = statics.sweepAllProjects(store, statics.collectionGeneration);
+    currentSweep = sweep;
+    await expect(sweep).resolves.toBe(true);
+    const projects = orderLogProjects();
+    expect(projects.map(p => p.project)).toEqual(['small', 'big1', 'big2', 'big3']);
+    expect(projects.map(p => p.remaining)).toEqual([1, 50, 50, 50]);
+  });
 });

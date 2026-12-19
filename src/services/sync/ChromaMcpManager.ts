@@ -1371,6 +1371,7 @@ export class ChromaMcpManager {
         arguments: toolArguments
       }, undefined, requestOptions);
       this.noteAnswer(callTransport);
+      this.reportConnectionRecovered();
       if (this.timedOutWriteTransport === callTransport) {
         // chroma-mcp answered again, so the write that timed out has finished.
         this.timedOutWriteTransport = null;
@@ -1382,6 +1383,7 @@ export class ChromaMcpManager {
           this.timedOutWriteTransport = callTransport;
         } else if (this.mutationCallsInFlight === 0 && this.timedOutWriteTransport !== callTransport) {
           if (this.lastAnswer?.transport === callTransport && this.lastAnswer.at > sentAt) {
+            this.recoveryPending = true;
             logger.warn('CHROMA_MCP', `chroma-mcp "${toolName}" timed out; restart skipped because chroma-mcp answered another call since this read was sent`);
           } else {
             await this.restartHungSubprocess(toolName, callTransport);
