@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [1.8.14] — Upstream fixes and improvements
+
+### Changed
+
+- Codex now shows a short memory list when a session starts: the project, the eight newest notes one per line, and how many more there are. It used to print about 70 lines, including instructions meant for the model and a private viewer link. Codex still gets the full memory behind the scenes.
+
 ## [1.8.13] — Upstream fixes and improvements
 
 ### Fixed
