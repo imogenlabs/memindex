@@ -246,6 +246,7 @@ export interface SettingsDefaults {
   MEMINDEX_CHROMA_TENANT: string;
   MEMINDEX_CHROMA_DATABASE: string;
   MEMINDEX_CHROMA_PREWARM_TIMEOUT_MS: string;
+  MEMINDEX_CHROMA_SEARCH_BUDGET_MS: string;
   MEMINDEX_CHROMA_MUTATION_TIMEOUT_MS: string;
   MEMINDEX_CHROMA_MAX_PENDING_MUTATIONS: string;
   MEMINDEX_CHROMA_BACKFILL_PAUSE_RATIO: string;
@@ -435,6 +436,7 @@ export class SettingsDefaultsManager {
     MEMINDEX_CHROMA_TENANT: 'default_tenant',
     MEMINDEX_CHROMA_DATABASE: 'default_database',
     MEMINDEX_CHROMA_PREWARM_TIMEOUT_MS: '120000',
+    MEMINDEX_CHROMA_SEARCH_BUDGET_MS: '20000',
     MEMINDEX_CHROMA_MUTATION_TIMEOUT_MS: '600000',
     MEMINDEX_CHROMA_MAX_PENDING_MUTATIONS: '5000',
     MEMINDEX_CHROMA_BACKFILL_PAUSE_RATIO: '1',
@@ -556,7 +558,8 @@ export class SettingsDefaultsManager {
     try {
       if (!existsSync(settingsPath)) {
         const defaults = this.getAllDefaults();
-        const rawWorkerPort = process.env.MEMINDEX_WORKER_PORT?.trim();
+        const isLauncherInjectedPort = process.env.MEMINDEX_WORKER_PORT_FROM_LAUNCHER === '1';
+        const rawWorkerPort = isLauncherInjectedPort ? undefined : process.env.MEMINDEX_WORKER_PORT?.trim();
         const parsedWorkerPort = rawWorkerPort && /^\d+$/.test(rawWorkerPort) ? Number(rawWorkerPort) : NaN;
         const explicitWorkerPort = parsedWorkerPort >= 1 && parsedWorkerPort <= 65535 ? String(parsedWorkerPort) : null;
         if (explicitWorkerPort) {

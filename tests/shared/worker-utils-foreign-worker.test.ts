@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { existsSync, mkdirSync, readFileSync } from 'fs';
 import { join } from 'path';
-import { DATA_DIR, resolveDataDir } from '../../src/shared/paths.js';
+import { resolveDataDir } from '../../src/shared/paths.js';
 import {
   __resetWorkerFailureCounterForTesting,
   clearPortCache,
@@ -16,7 +16,7 @@ let requested: string[] = [];
 let sentSecret: string[] = [];
 
 function consecutiveFailures(): number {
-  const statePath = join(DATA_DIR, 'state', 'hook-failures.json');
+  const statePath = join(resolveDataDir(), 'state', 'hook-failures.json');
   if (!existsSync(statePath)) return 0;
   return Number((JSON.parse(readFileSync(statePath, 'utf-8')) as { consecutiveFailures?: unknown }).consecutiveFailures ?? 0);
 }

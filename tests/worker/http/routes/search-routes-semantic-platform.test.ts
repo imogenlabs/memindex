@@ -128,4 +128,38 @@ describe('/api/context/semantic platform scoping', () => {
       expect(body.context).not.toContain('CLAUDE_CROSS_PLATFORM_OBS');
     });
   }
+
+  it('unwraps echoed field labels in semantic index-only and full recall renders', async () => {
+    const search = mock(async () => ({
+      observations: [{
+        id: 42,
+        title: '**title**: Stored legacy title',
+        subtitle: '**subtitle**: Stored legacy subtitle',
+        narrative: 'Body quoting **title**: mid-text stays.',
+        created_at: '2026-06-02T00:00:00.000Z',
+      }],
+    }));
+    const routes = new SearchRoutes({ search } as any);
+    const handler = captureSemanticHandler(routes);
+
+    const indexRes = makeResponse();
+    handler(makeRequest({
+      body: { q: LONG_QUERY, project: 'semantic-platform-project', format: 'index' },
+    }), indexRes.res);
+    await flushAsyncHandlers();
+    const indexBody = (indexRes.json as any).mock.calls[0][0] as { context: string };
+    expect(indexBody.context).toContain('#42 Stored legacy title — Stored legacy subtitle (2026-06-02)');
+    expect(indexBody.context).not.toContain('**title**:');
+    expect(indexBody.context).not.toContain('**subtitle**:');
+
+    const fullRes = makeResponse();
+    handler(makeRequest({
+      body: { q: LONG_QUERY, project: 'semantic-platform-project' },
+    }), fullRes.res);
+    await flushAsyncHandlers();
+    const fullBody = (fullRes.json as any).mock.calls[0][0] as { context: string };
+    expect(fullBody.context).toContain('### Stored legacy title (2026-06-02)');
+    expect(fullBody.context).toContain('Body quoting **title**: mid-text stays.');
+    expect(fullBody.context).not.toContain('**title**: Stored legacy title');
+  });
 });

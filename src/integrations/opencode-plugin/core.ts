@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { canonicalCaptureToolName } from "../../shared/capture-tool-names.js";
 import { SettingsDefaultsManager } from "../../shared/SettingsDefaultsManager.js";
 import { parseSearchResponse } from "./contract.js";
+import { MEMORY_SEARCH_CALLER_TIMEOUT_MS } from "../../services/sync/chroma-search-budget.js";
 import { normalizePlatformSource } from "../../shared/platform-source.js";
 import { isConnectionRefusedError } from "../../shared/connection-errors.js";
 import { formatHostForUrl } from "../../shared/worker-url.js";
@@ -76,6 +77,11 @@ const PLATFORM_SOURCE = "opencode";
 const JSON_HEADERS: Record<string, string> = { "Content-Type": "application/json" };
 
 const WORKER_REQUEST_TIMEOUT_MS = 5_000;
+// An explicit observation search must allow the full Chroma read budget plus
+// time for the worker's keyword fallback, like the MCP search tool. Like the
+// viewer, this caller cannot read worker settings: it assumes the default
+// budget and waits 30 s, so a configured budget must stay at or below 25 s.
+const WORKER_SEARCH_TIMEOUT_MS = MEMORY_SEARCH_CALLER_TIMEOUT_MS;
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -125,11 +131,11 @@ async function workerPost(path: string, body: Record<string, unknown>): Promise<
   }
 }
 
-async function workerGetText(path: string): Promise<string | null> {
+async function workerGetText(path: string, timeoutMs = WORKER_REQUEST_TIMEOUT_MS): Promise<string | null> {
   try {
     const url = `${currentWorkerBaseUrl()}${path}`;
     const init = await verifiedWorkerAuth(url, { headers: JSON_HEADERS }, { timeoutMs: WORKER_REQUEST_TIMEOUT_MS });
-    const response = await fetch(url, { ...init, signal: AbortSignal.timeout(WORKER_REQUEST_TIMEOUT_MS) });
+    const response = await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
     if (!response.ok) {
       console.warn(`[memindex] Worker GET ${path} returned ${response.status}`);
       await response.body?.cancel();
@@ -330,9 +336,10 @@ export function createCore(ctx: CoreContext): MemIndexCore {
       if (!query) return "Please provide a search query.";
       const text = await workerGetText(
         `/api/search/observations?query=${encodeURIComponent(query)}&limit=10`,
+        WORKER_SEARCH_TIMEOUT_MS,
       );
       if (!text) {
-        return "memindex worker is not running. Start it with: npx memindex start";
+        return "Memory search did not complete. Check the worker with: npx memindex status";
       }
       return parseSearchResponse(text, query);
     },

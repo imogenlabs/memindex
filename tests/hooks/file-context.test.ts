@@ -1151,8 +1151,22 @@ describe('fileContextHandler — additive file history', () => {
     expect(workerFallbackCalls).toHaveLength(0);
   });
 
+  it('skips file context lookup for Code Mode REPL inner tool calls (toolu_cc_ tool_use_id)', async () => {
+    const result = await fileContextHandler.execute({
+      sessionId: 'repl-inner-cc-session',
+      platform: 'claude-code',
+      cwd: tmpDir,
+      toolName: 'Read',
+      toolUseId: 'toolu_cc_1f0c0a11-7045-4e26-9d4b-2b9f4e4b8d0f',
+      toolInput: { file_path: testFile },
+    });
+
+    expect(result).toEqual({ continue: true, suppressOutput: true });
+    expect(workerFallbackCalls).toHaveLength(0);
+  });
+
   it('still queries file context for a normal Claude Code Read whose tool_use_id is not a REPL inner call', async () => {
-    fetchSpy = spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
+    fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({
       observations: [{
         id: 101,
         type: 'discovery',

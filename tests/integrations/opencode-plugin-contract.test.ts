@@ -10,6 +10,7 @@ import {
   REGISTERED_OPENCODE_HOOKS,
   REAL_OPENCODE_EVENT_TYPES,
 } from "../../src/integrations/opencode-plugin/contract";
+import { CHROMA_SEARCH_BUDGET_MS } from "../../src/services/sync/chroma-search-budget";
 import { normalizePlatformSource } from "../../src/shared/platform-source";
 import { ingestObservation, setIngestContext } from "../../src/services/worker/http/shared";
 import { isConnectionRefusedError } from "../../src/shared/connection-errors";
@@ -432,6 +433,26 @@ describe("OpenCode plugin event contract", () => {
     expect(REAL_OPENCODE_EVENT_TYPES).toContain("session.deleted");
     for (const phantom of PHANTOM_BUS_EVENT_NAMES) {
       expect(REAL_OPENCODE_EVENT_TYPES as readonly string[]).not.toContain(phantom);
+    }
+  });
+
+  it("allows native search to wait for the worker keyword fallback and reports a real timeout accurately", async () => {
+    const originalFetch = globalThis.fetch;
+    const timeout = spyOn(AbortSignal, "timeout");
+    globalThis.fetch = answeringWorkerChallenge(async () => {
+      throw new DOMException("Test worker read timed out", "TimeoutError");
+    }) as typeof fetch;
+
+    try {
+      const plugin = await MemIndexPlugin.server(pluginCtx);
+      timeout.mockClear();
+      const result = await plugin.tool.memindex_search.execute({ query: "auth" });
+      expect(timeout).toHaveBeenCalledWith(CHROMA_SEARCH_BUDGET_MS + 10_000);
+      expect(result).toContain("Memory search did not complete");
+      expect(result).not.toContain("worker is not running");
+    } finally {
+      globalThis.fetch = originalFetch;
+      timeout.mockRestore();
     }
   });
 

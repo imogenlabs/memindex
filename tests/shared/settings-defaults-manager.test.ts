@@ -251,6 +251,26 @@ describe('SettingsDefaultsManager', () => {
         }
       });
 
+      it('does not persist a launcher-injected worker port as user configuration', () => {
+        const previousPort = process.env.MEMINDEX_WORKER_PORT;
+        const previousInjected = process.env.MEMINDEX_WORKER_PORT_FROM_LAUNCHER;
+        process.env.MEMINDEX_WORKER_PORT = '43872';
+        process.env.MEMINDEX_WORKER_PORT_FROM_LAUNCHER = '1';
+        try {
+          const loaded = SettingsDefaultsManager.loadFromFile(settingsPath);
+
+          expect(loaded.MEMINDEX_WORKER_PORT).toBe('43872');
+          const saved = JSON.parse(readFileSync(settingsPath, 'utf8'));
+          expect(saved.MEMINDEX_WORKER_PORT).not.toBe('43872');
+          expect(saved.MEMINDEX_QUEUE_REDIS_PREFIX).not.toBe('memindex_43872');
+        } finally {
+          if (previousPort === undefined) delete process.env.MEMINDEX_WORKER_PORT;
+          else process.env.MEMINDEX_WORKER_PORT = previousPort;
+          if (previousInjected === undefined) delete process.env.MEMINDEX_WORKER_PORT_FROM_LAUNCHER;
+          else process.env.MEMINDEX_WORKER_PORT_FROM_LAUNCHER = previousInjected;
+        }
+      });
+
       it('should create file with defaults when file does not exist', () => {
         expect(existsSync(settingsPath)).toBe(false);
 
