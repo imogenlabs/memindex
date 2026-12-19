@@ -2018,6 +2018,8 @@ export interface WorkerFallbackOptions {
   timeoutMs?: number;
   workerStartupTimeoutMs?: number;
   deadlineEpochMs?: number;
+  /** A bounded call still counts a failed attempt toward the "memindex is down" notice. */
+  reportOutage?: boolean;
 }
 
 export async function executeWithWorkerFallback<T = unknown>(
@@ -2029,8 +2031,12 @@ export async function executeWithWorkerFallback<T = unknown>(
   const startedAt = Date.now();
   const remaining = () => options.deadlineEpochMs === undefined ? Infinity : options.deadlineEpochMs - Date.now();
   const exhausted = (): WorkerFallback => ({ continue: true, reason: 'worker_budget_exhausted', [WORKER_FALLBACK_BRAND]: true });
-  if (remaining() < MIN_WORKER_BUDGET_MS) return exhausted();
+  if (remaining() < MIN_WORKER_BUDGET_MS) {
+    if (options.reportOutage) await recordWorkerUnreachable();
+    return exhausted();
+  }
   const boundedStartup = options.workerStartupTimeoutMs !== undefined;
+  const recordOutage = !boundedStartup || options.reportOutage === true;
   const alive = boundedStartup
     ? await ensureWorkerReadyWithin(Math.min(options.workerStartupTimeoutMs!, remaining()))
     : await ensureWorkerAliveOnce(options.timeoutMs);
@@ -2038,7 +2044,7 @@ export async function executeWithWorkerFallback<T = unknown>(
     if (isWorkerAutostartDisabled(loadFromFileOnce())) {
       return { continue: true, reason: 'worker_autostart_disabled', [WORKER_FALLBACK_BRAND]: true };
     }
-    if (!boundedStartup) {
+    if (recordOutage) {
       await recordWorkerUnreachable();
     }
     return { continue: true, reason: 'worker_unreachable', [WORKER_FALLBACK_BRAND]: true };
@@ -2064,7 +2070,7 @@ export async function executeWithWorkerFallback<T = unknown>(
       : options.timeoutMs - (Date.now() - startedAt));
     if (requestTimeoutMs < MIN_WORKER_BUDGET_MS) {
       logger.debug('SYSTEM', 'Hook budget spent before the worker request; skipping it', { url });
-      if (!boundedStartup) {
+      if (recordOutage) {
         await recordWorkerUnreachable();
       }
       return { continue: true, reason: 'worker_budget_exhausted', [WORKER_FALLBACK_BRAND]: true };
@@ -2084,6 +2090,7 @@ export async function executeWithWorkerFallback<T = unknown>(
     logger.debug('SYSTEM', 'Worker unavailable for best-effort hook call', {
       error: error instanceof Error ? error.message : String(error),
     });
+    if (options.reportOutage) await recordWorkerUnreachable();
     return { continue: true, reason: 'worker_unreachable', [WORKER_FALLBACK_BRAND]: true };
   }
   if (!response.ok) {
@@ -2112,7 +2119,7 @@ export async function executeWithWorkerFallback<T = unknown>(
     logger.debug('SYSTEM', 'Worker response body could not be read; treating the worker as unreachable', {
       error: error instanceof Error ? error.message : String(error),
     });
-    if (!boundedStartup) {
+    if (recordOutage) {
       await recordWorkerUnreachable();
     }
     return { continue: true, reason: 'worker_body_read_failed', [WORKER_FALLBACK_BRAND]: true };

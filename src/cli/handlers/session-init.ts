@@ -12,6 +12,7 @@ import { HOOK_EXIT_CODES, HOOK_TIMEOUTS } from '../../shared/hook-constants.js';
 import { shouldTrackProject as defaultShouldTrackProject } from '../../shared/should-track-project.js';
 import { loadFromFileOnce as defaultLoadFromFileOnce } from '../../shared/hook-settings.js';
 import { normalizePlatformSource } from '../../shared/platform-source.js';
+import { isUnwaitedHookHost, unwaitedHookWorkerOptions, UNWAITED_HOOK_WORKER_BUDGET_MS } from '../../shared/host-hook-limits.js';
 import { SERVER_CONTEXT_MAX_LIMIT } from '../../shared/server-context-limits.js';
 import { isCodexInternalPrompt, isInternalProtocolPayload } from '../../utils/tag-stripping.js';
 import {
@@ -255,7 +256,7 @@ const sessionInit = {
         projectKeySource: projectContext.keySource,
         eventOccurredAtEpochMs,
       },
-      workerSessionInitOptions(platformSource, initTimeoutMs),
+      workerSessionInitOptions(platformSource, initTimeoutMs, sessionInitStartedAt),
     );
 
     if (dependencies.isWorkerFallback(initResult)) {
@@ -417,7 +418,7 @@ async function readWorkerSemanticContext(
     logger.warn('HOOK', 'session-init: skipping semantic injection because the prompt budget is spent', { project, remainingMs: timeoutMs });
     return '';
   }
-  const semanticOptions = workerSessionInitOptions(platformSource, timeoutMs);
+  const semanticOptions = workerSessionInitOptions(platformSource, timeoutMs, startedAt);
   const result = await dependencies.executeWithWorkerFallback<SemanticContextResponse>(
     '/api/context/semantic',
     'POST',
@@ -439,7 +440,10 @@ function remainingSessionInitTimeoutMs(startedAt: number, timeoutMs: number): nu
   return Math.max(0, timeoutMs - (Date.now() - startedAt));
 }
 
-function workerSessionInitOptions(platformSource: string, budgetLeftMs: number): WorkerFallbackOptions {
+function workerSessionInitOptions(platformSource: string, budgetLeftMs: number, startedAt: number): WorkerFallbackOptions {
+  if (isUnwaitedHookHost(platformSource)) {
+    return unwaitedHookWorkerOptions(Math.min(startedAt + UNWAITED_HOOK_WORKER_BUDGET_MS, Date.now() + budgetLeftMs));
+  }
   if (platformSource === 'codex') {
     return {
       workerStartupTimeoutMs: HOOK_TIMEOUTS.POST_SPAWN_WAIT,
