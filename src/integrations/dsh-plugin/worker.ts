@@ -87,6 +87,8 @@ export class WorkerClient {
     }, this.settings.timeoutMs) : undefined
     try {
       const options: RequestInit = { signal: controller.signal, method: body === undefined ? 'GET' : 'POST' }
+      // Bun before 1.4 can resend a POST when a reused socket closes before the reply.
+      if (options.method === 'POST') options.keepalive = false
       if (body !== undefined) {
         options.headers = { 'Content-Type': 'application/json' }
         options.body = JSON.stringify(body)

@@ -48,6 +48,7 @@ import { logger } from '../../utils/logger.js';
 import { updateSettingsDocument } from '../../shared/settings-document.js';
 import { SettingsDefaultsManager, type SettingsDefaults } from '../../shared/SettingsDefaultsManager.js';
 import { USER_SETTINGS_PATH } from '../../shared/paths.js';
+import { readSyncErrorBody, readSyncJson } from './http-body.js';
 import {
   assertCanonicalDecimal,
   buildContentOperation,
@@ -1043,7 +1044,7 @@ export class CloudSync {
       checkedAt = Date.now();
       this.statusProbeSyncMode = response.headers.get('X-Sync-Mode');
       if (!response.ok) {
-        const rawBody = await response.text().catch(() => '');
+        const rawBody = await readSyncErrorBody(response).catch(() => '');
         const body = rawBody.slice(0, 200);
         throw new HubHttpError(
           'sync hub status',
@@ -1056,9 +1057,10 @@ export class CloudSync {
 
       let parsed: unknown;
       try {
-        parsed = await response.json();
-      } catch {
+        parsed = await readSyncJson<unknown>(response);
+      } catch (error) {
         if (signal.aborted) throw signal.reason;
+        if (!(error instanceof SyntaxError)) throw error;
         throw new Error('sync hub status: response is not JSON');
       }
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
@@ -1806,7 +1808,7 @@ export class CloudSync {
       this.emitSyncMode(syncMode);
     }
     if (!res.ok) {
-      const rawBody = await res.text().catch(() => '');
+      const rawBody = await readSyncErrorBody(res).catch(() => '');
       const body = rawBody.slice(0, 200);
       throw new HubHttpError(
         'sync hub push',
@@ -1818,8 +1820,9 @@ export class CloudSync {
     }
     let parsed: unknown;
     try {
-      parsed = await res.json();
-    } catch {
+      parsed = await readSyncJson<unknown>(res);
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
       throw new Error('sync hub push: response is not JSON');
     }
     const acked = (parsed as { acked?: unknown } | null)?.acked;
