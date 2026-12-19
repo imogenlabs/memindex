@@ -315,6 +315,7 @@ Search by meaning runs inside the worker. It needs no Python, no `uv` and no `ch
 | `MEMINDEX_CHROMA_TENANT` | string | No | `default_tenant` | Remote mode only. |
 | `MEMINDEX_CHROMA_DATABASE` | string | No | `default_database` | Remote mode only. MemIndex passes it only when it differs from the default. |
 | `MEMINDEX_CHROMA_API_KEY` | secret | No | empty | Remote mode only. Set it in the file or the environment. |
+| `MEMINDEX_CHROMA_SEARCH_BUDGET_MS` | number | No | `20000` | How long one search waits on search by meaning, in milliseconds, before it answers from word search instead. 5000 to 25000; a whole number outside that range is held to it, and anything else uses the default. |
 | `MEMINDEX_CHROMA_PREWARM_TIMEOUT_MS` | number | No | `120000` | chroma-mcp only. 1 to 600000. The environment is read first. An invalid value gives a warning. |
 | `MEMINDEX_CHROMA_MUTATION_TIMEOUT_MS` | number | No | `600000` | chroma-mcp only. Clamped to 60000 to 3600000. |
 | `MEMINDEX_CHROMA_MAX_PENDING_MUTATIONS` | number | No | `5000` | chroma-mcp only. A positive integer. |
