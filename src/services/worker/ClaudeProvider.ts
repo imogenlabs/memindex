@@ -35,8 +35,8 @@ import {
 // @ts-ignore - Agent SDK types may not be available
 import { query } from '@anthropic-ai/claude-agent-sdk';
 import { buildHardenedSdkOptions } from '../../sdk/hardened-options.js';
-import { describeObserverOutputShape, formatEmptyOutputReason } from '../../sdk/output-classifier.js';
-import { ClassifiedProviderError, isClassified } from './provider-errors.js';
+import { describeObserverOutputShape, formatEmptyOutputReason, isContextOverflowObserverOutput, isRateLimitedObserverOutput } from '../../sdk/output-classifier.js';
+import { ClassifiedProviderError, isClassified, PAID_SEND_BUDGET_EXHAUSTED_CODE } from './provider-errors.js';
 import { resolveSummaryTierModel, resolveTierAlias } from './model-aliases.js';
 import { accumulateClaudeUsage, observerUsageLogFields } from './observer-usage.js';
 import {
@@ -59,7 +59,22 @@ import { telemetryBuffer } from '../telemetry/buffer.js';
 import { captureEvent } from '../telemetry/telemetry.js';
 import { clearDependencyStatus, recordClaudeCliSetupRequired, OBSERVER_DIR_UNUSABLE_CODE } from '../../shared/dependency-health.js';
 import { clearClaudeCliSelfHealAttempts } from './stale-spawn-recovery.js';
-import { paidSendBudgetForClaimedBatch } from './paid-send-budget.js';
+import { isClaimedBatchOutOfPaidSends, paidSendBudgetForClaimedBatch, type PaidSendBudget } from './paid-send-budget.js';
+
+interface ClaudeTurn {
+  current: ReturnType<typeof snapshotResponseContext>;
+  // Set only when a claimed prompt reaches the SDK. A claim can precede
+  // dispatch by a whole field-compression request.
+  liveSend?: PaidSendBudget;
+}
+
+function settleLiveSend(turn: ClaudeTurn, refusedBeforeInference = false): void {
+  // Text, a result frame and stream termination can all describe one send.
+  // A 429 and "Prompt is too long" end the turn before inference. Clear the
+  // marker so a later frame or stream exit cannot charge the refused send.
+  if (!refusedBeforeInference) turn.liveSend?.recordPaidSend();
+  turn.liveSend = undefined;
+}
 
 let effortHintLogged = false;
 export function __resetEffortHintLatchForTesting(): void {
@@ -319,7 +334,7 @@ export class ClaudeProvider {
     session.observerContextWindowTokens = await resolveContextWindowTokens('claude', String(modelId ?? ''));
     session.lastResultTotalCostUsd = null;
 
-    const activeResponseContext = { current: snapshotResponseContext(session) };
+    const activeResponseContext: ClaudeTurn = { current: snapshotResponseContext(session) };
     const compressField: FieldCompressor = (text, budgetChars, signal) =>
       this.compressField(text, budgetChars, session, modelId, claudePath, signal);
     const pacer = new ObserverResponsePacer();
@@ -566,6 +581,8 @@ export class ClaudeProvider {
           const reportedModel = message.message.model;
           const servedModel = typeof reportedModel === 'string' && reportedModel ? reportedModel : modelId;
 
+          settleLiveSend(activeResponseContext,
+            isRateLimitedObserverOutput(textContent) || isContextOverflowObserverOutput(textContent));
           pacer.processingStarted();
           try {
             const stored = await processAgentResponse(
@@ -669,7 +686,13 @@ export class ClaudeProvider {
               await this.releaseClaimedBatchForTransportExit(session, 'transport:thinking_rejected');
               break;
             }
-            if (resultIsError && !retriedAfterErrorResult) {
+            // A textless error result can carry the same 429 as an assistant
+            // frame. Give it to the normal throttle handler before any retry.
+            const throttled = resultIsError && isRateLimitedObserverOutput(feedback);
+            settleLiveSend(activeResponseContext, throttled);
+            // With no paid send left, a re-queue would only park the batch
+            // unreported: ResponseProcessor reports it and routes around Claude.
+            if (resultIsError && !throttled && !retriedAfterErrorResult && !isClaimedBatchOutOfPaidSends(session)) {
               retriedAfterErrorResult = true;
               logger.warn('SDK', 'SDK turn failed before emitting text, re-queueing the claimed batch', {
                 sessionId: session.sessionDbId,
@@ -680,7 +703,7 @@ export class ClaudeProvider {
               pacer.processingStarted();
               try {
                 await processAgentResponse(
-                  '',
+                  throttled ? feedback : '',
                   session,
                   this.dbManager,
                   this.sessionManager,
@@ -712,6 +735,7 @@ export class ClaudeProvider {
         }
       }
       if (!session.abortReason) {
+        settleLiveSend(activeResponseContext);
         await this.releaseClaimedBatchForTransportExit(session, 'transport:sdk_eof');
       }
     } catch (error) {
@@ -735,6 +759,7 @@ export class ClaudeProvider {
         !isClassified(error) &&
         classifyClaudeError(error).kind === 'transient'
       ) {
+        settleLiveSend(activeResponseContext);
         await this.releaseClaimedBatchForTransportExit(session, 'transport:sdk_stream');
       }
       throw error;
@@ -967,7 +992,7 @@ export class ClaudeProvider {
   private async *createMessageGenerator(
     session: ActiveSession,
     cwdTracker: { lastCwd: string | undefined },
-    activeResponseContext: { current: ReturnType<typeof snapshotResponseContext> },
+    activeResponseContext: ClaudeTurn,
     worker?: WorkerRef,
     compressField?: FieldCompressor,
     pacer: ObserverResponsePacer = new ObserverResponsePacer(),
@@ -984,6 +1009,9 @@ export class ClaudeProvider {
     });
 
     await this.sessionManager.resetProcessingToPending(session.sessionDbId);
+    // A provider switch can arrive with a spent batch at the head. Park it
+    // before claiming or condensing anything, leaving new inputs sendable.
+    this.sessionManager.parkBatchOnSpentPaidSendBudget?.(session);
 
     const priorContext = await loadSessionStartContext(session, cwdTracker.lastCwd);
     const buildFramingPrompt = (includeObserverInstructions: boolean): string => isInitPrompt
@@ -1007,6 +1035,18 @@ export class ClaudeProvider {
       return combined;
     };
 
+    const beginBatchSend = (): boolean => {
+      const budget = paidSendBudgetForClaimedBatch(session);
+      if (!budget) return true;
+      if (!budget.hasRemainingPaidSend()) {
+        session.abortReason = `transport:${PAID_SEND_BUDGET_EXHAUSTED_CODE}`;
+        session.abortController.abort();
+        return false;
+      }
+      activeResponseContext.liveSend = budget;
+      return true;
+    };
+
     let answeredBeforeSend: number;
     if (observeBarePrompt) {
       session.lastPromptSentAt = Date.now();
@@ -1022,7 +1062,7 @@ export class ClaudeProvider {
         parent_tool_use_id: null,
         isSynthetic: true
       };
-      if (!(await this.awaitObserverAnswer(session, pacer, answeredBeforeSend))) return;
+      if (!(await this.awaitObserverAnswer(session, pacer, answeredBeforeSend, activeResponseContext))) return;
     }
 
     for await (const message of this.sessionManager.getMessageIterator(session.sessionDbId)) {
@@ -1071,6 +1111,8 @@ export class ClaudeProvider {
           cwd: message.cwd
         }, fieldMaxChars, takeObserverSchemaReminder(session));
 
+        if (!beginBatchSend()) return;
+
         session.conversationHistory.push({ role: 'user', content: obsPrompt });
 
         session.lastPromptSentAt = Date.now();
@@ -1086,7 +1128,7 @@ export class ClaudeProvider {
           parent_tool_use_id: null,
           isSynthetic: true
         };
-        if (!(await this.awaitObserverAnswer(session, pacer, answeredBeforeSend))) return;
+        if (!(await this.awaitObserverAnswer(session, pacer, answeredBeforeSend, activeResponseContext))) return;
       } else if (message.type === 'summarize') {
         const summaryPrompt = buildSummaryPrompt({
           id: session.sessionDbId,
@@ -1099,6 +1141,8 @@ export class ClaudeProvider {
           ...snapshotResponseContext(session),
           promptNumber: message.prompt_number ?? session.lastPromptNumber,
         };
+
+        if (!beginBatchSend()) return;
 
         session.conversationHistory.push({ role: 'user', content: summaryPrompt });
 
@@ -1116,7 +1160,7 @@ export class ClaudeProvider {
           parent_tool_use_id: null,
           isSynthetic: true
         };
-        if (!(await this.awaitObserverAnswer(session, pacer, answeredBeforeSend))) return;
+        if (!(await this.awaitObserverAnswer(session, pacer, answeredBeforeSend, activeResponseContext))) return;
       }
     }
   }
@@ -1125,6 +1169,7 @@ export class ClaudeProvider {
     session: ActiveSession,
     pacer: ObserverResponsePacer,
     answeredBeforeSend: number,
+    turn: ClaudeTurn,
   ): Promise<boolean> {
     const stallMs = this.responseStallMs();
     const outcome = await pacer.waitForAnswer(answeredBeforeSend, session.abortController.signal, stallMs);
@@ -1136,7 +1181,7 @@ export class ClaudeProvider {
         claimed: session.claimedMessageIds.length,
       });
       session.abortReason = 'transport:response_stall';
-      paidSendBudgetForClaimedBatch(session)?.recordPaidSend();
+      settleLiveSend(turn);
       try {
         session.abortController.abort();
       } catch {

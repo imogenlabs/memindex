@@ -66,7 +66,7 @@ export async function withinSearchBudget<T>(read: () => Promise<T>, deadlineMs: 
   let timer: ReturnType<typeof setTimeout> | undefined;
   const budget = new Promise<never>((_resolve, reject) => {
     timer = setTimeout(() => {
-      const message = `chroma-mcp did not answer within the ${CHROMA_SEARCH_BUDGET_MS} ms search budget; using the keyword fallback`;
+      const message = 'chroma-mcp did not answer within the search budget; using the keyword fallback';
       logger.debug('CHROMA_SYNC', message);
       reject(new ChromaUnavailableError(message));
     }, remainingMs);
