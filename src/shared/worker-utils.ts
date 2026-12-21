@@ -696,13 +696,26 @@ async function pollLegacyWorkerReadiness(timeoutMs: number): Promise<WorkerReady
   return { outcome: 'still_booting', detail: 'legacy /api/readiness never reported ready' };
 }
 
-async function waitForWorkerReadiness(timeoutMs: number = HOOK_READINESS_TIMEOUT_MS): Promise<WorkerReadyResult> {
+/**
+ * `bounded` callers hold a hard deadline, so legacy polling after an
+ * unsupported /api/ready answer gets only what the stream attempt left.
+ */
+async function waitForWorkerReadiness(
+  timeoutMs: number = HOOK_READINESS_TIMEOUT_MS,
+  bounded = false,
+): Promise<WorkerReadyResult> {
+  const startedAt = Date.now();
   const budgetMs = timeoutMs > 0 ? timeoutMs : HEALTH_CHECK_TIMEOUT_MS;
   const read = await readWorkerReadyStream(budgetMs);
   if (read.outcome === 'ready') clearNeverReadyRecycleRecord();
   if (read.outcome !== 'unsupported') return read;
   logger.debug('SYSTEM', 'Worker has no /api/ready stream; falling back to /api/readiness');
-  return pollLegacyWorkerReadiness(timeoutMs);
+  if (!bounded) return pollLegacyWorkerReadiness(timeoutMs);
+  const leftMs = budgetMs - (Date.now() - startedAt);
+  if (leftMs < MIN_WORKER_BUDGET_MS) {
+    return { outcome: 'still_booting', detail: 'budget spent before legacy /api/readiness polling' };
+  }
+  return pollLegacyWorkerReadiness(leftMs);
 }
 
 async function fetchWorkerHealthVersion(timeoutMs: number = HEALTH_CHECK_TIMEOUT_MS): Promise<string | null> {
@@ -1586,7 +1599,7 @@ async function ensureWorkerReadyWithin(timeoutMs: number): Promise<boolean> {
     return true;
   };
 
-  const first = await waitForWorkerReadiness(Math.max(1, remainingMs()));
+  const first = await waitForWorkerReadiness(Math.max(1, remainingMs()), true);
   if (first.outcome === 'ready') return true;
   if (first.outcome === 'still_booting') {
     logger.warn('SYSTEM', 'Worker is still booting; bounded startup budget spent, skipping this call', {
@@ -1642,7 +1655,7 @@ async function ensureWorkerReadyWithin(timeoutMs: number): Promise<boolean> {
 
 async function waitForWorkerToListen(deadline: number): Promise<boolean> {
   while (deadline - Date.now() > 0) {
-    const readiness = await waitForWorkerReadiness(Math.max(1, deadline - Date.now()));
+    const readiness = await waitForWorkerReadiness(Math.max(1, deadline - Date.now()), true);
     if (readiness.outcome === 'ready') return true;
     if (readiness.outcome !== 'not_running') {
       logger.debug('SYSTEM', 'Bounded worker startup did not reach ready', {
@@ -1698,6 +1711,8 @@ const MAX_NOTIFIED_SESSION_IDS = 20;
 const HOOK_FAILURE_LOCK_WAIT_MS = 1_000;
 const HOOK_FAILURE_LOCK_RETRY_MS = 10;
 const HOOK_FAILURE_LOCK_STALE_MS = 5_000;
+// Under a hook deadline a busy lock is given up on quickly; the next hook updates the state instead.
+const HOOK_FAILURE_BOUNDED_LOCK_WAIT_MS = 100;
 const HOOK_FAILURE_RESET_LOCK_WAIT_MS = HOOK_FAILURE_LOCK_STALE_MS + HOOK_FAILURE_LOCK_WAIT_MS;
 
 function getStateDir(): string {
@@ -1920,7 +1935,11 @@ export function resetWorkerUnreachableState(): void {
   workerUnreachableRecordedThisProcess = false;
 }
 
-export async function recordWorkerUnreachable(): Promise<number> {
+/**
+ * `bounded` is for calls under a hard hook deadline: a busy failure lock is not
+ * waited out, and the telemetry event is best effort because the hook may exit first.
+ */
+export async function recordWorkerUnreachable(options: { bounded?: boolean } = {}): Promise<number> {
   if (workerUnreachableScopeActive) {
     if (workerUnreachableRecordedThisProcess) {
       return readHookFailureState().consecutiveFailures;
@@ -1928,7 +1947,7 @@ export async function recordWorkerUnreachable(): Promise<number> {
     workerUnreachableRecordedThisProcess = true;
   }
 
-  const lockToken = await acquireHookFailureLock();
+  const lockToken = await acquireHookFailureLock(options.bounded ? HOOK_FAILURE_BOUNDED_LOCK_WAIT_MS : undefined);
   if (lockToken === null) {
     return readHookFailureState().consecutiveFailures;
   }
@@ -1955,20 +1974,25 @@ export async function recordWorkerUnreachable(): Promise<number> {
   }
 
   if (shouldEscalate) {
-    await captureCliEvent('hook_failed', {
+    const properties = {
       ...(activeHookType !== null ? { hook_type: activeHookType } : {}),
       error_mode: 'worker_unavailable',
       consecutive_failures: next.consecutiveFailures,
       threshold_tripped: true,
-    });
+    };
+    if (options.bounded) void captureCliEvent('hook_failed', properties).catch(() => {});
+    else await captureCliEvent('hook_failed', properties);
     emitDiagnostic(`${buildWorkerOutageNotice(next.consecutiveFailures, next.portDiagnosis)}\n`);
   }
   return next.consecutiveFailures;
 }
 
-export async function consumeWorkerOutageNotice(sessionId: string | undefined): Promise<string | null> {
+export async function consumeWorkerOutageNotice(
+  sessionId: string | undefined,
+  options: { bounded?: boolean } = {},
+): Promise<string | null> {
   if (!sessionId) return null;
-  const lockToken = await acquireHookFailureLock();
+  const lockToken = await acquireHookFailureLock(options.bounded ? HOOK_FAILURE_BOUNDED_LOCK_WAIT_MS : undefined);
   if (lockToken === null) return null;
   try {
     const state = readHookFailureState();
@@ -1984,8 +2008,8 @@ export async function consumeWorkerOutageNotice(sessionId: string | undefined): 
   }
 }
 
-async function resetWorkerFailureCounter(): Promise<void> {
-  const lockToken = await acquireHookFailureLock(HOOK_FAILURE_RESET_LOCK_WAIT_MS);
+async function resetWorkerFailureCounter(bounded = false): Promise<void> {
+  const lockToken = await acquireHookFailureLock(bounded ? HOOK_FAILURE_BOUNDED_LOCK_WAIT_MS : HOOK_FAILURE_RESET_LOCK_WAIT_MS);
   if (lockToken === null) return;
   try {
     const state = readHookFailureState();
@@ -2030,9 +2054,11 @@ export async function executeWithWorkerFallback<T = unknown>(
 ): Promise<WorkerCallResult<T>> {
   const startedAt = Date.now();
   const remaining = () => options.deadlineEpochMs === undefined ? Infinity : options.deadlineEpochMs - Date.now();
+  const bounded = options.deadlineEpochMs !== undefined;
+  const recordUnreachable = () => recordWorkerUnreachable({ bounded });
   const exhausted = (): WorkerFallback => ({ continue: true, reason: 'worker_budget_exhausted', [WORKER_FALLBACK_BRAND]: true });
   if (remaining() < MIN_WORKER_BUDGET_MS) {
-    if (options.reportOutage) await recordWorkerUnreachable();
+    if (options.reportOutage) await recordUnreachable();
     return exhausted();
   }
   const boundedStartup = options.workerStartupTimeoutMs !== undefined;
@@ -2045,17 +2071,20 @@ export async function executeWithWorkerFallback<T = unknown>(
       return { continue: true, reason: 'worker_autostart_disabled', [WORKER_FALLBACK_BRAND]: true };
     }
     if (recordOutage) {
-      await recordWorkerUnreachable();
+      await recordUnreachable();
     }
     return { continue: true, reason: 'worker_unreachable', [WORKER_FALLBACK_BRAND]: true };
   }
 
-  if (remaining() < MIN_WORKER_BUDGET_MS) return exhausted();
+  if (remaining() < MIN_WORKER_BUDGET_MS) {
+    if (options.reportOutage) await recordUnreachable();
+    return exhausted();
+  }
   const identityTimeoutMs = options.timeoutMs === undefined
     ? HEALTH_CHECK_TIMEOUT_MS
     : Math.max(1, Math.min(HEALTH_CHECK_TIMEOUT_MS, options.timeoutMs - (Date.now() - startedAt)));
   if (await readForeignWorkerDataDir(Math.min(identityTimeoutMs, remaining())) !== null) {
-    await recordWorkerUnreachable();
+    await recordUnreachable();
     return { continue: true, reason: 'worker_foreign_data_dir', [WORKER_FALLBACK_BRAND]: true };
   }
 
@@ -2071,7 +2100,7 @@ export async function executeWithWorkerFallback<T = unknown>(
     if (requestTimeoutMs < MIN_WORKER_BUDGET_MS) {
       logger.debug('SYSTEM', 'Hook budget spent before the worker request; skipping it', { url });
       if (recordOutage) {
-        await recordWorkerUnreachable();
+        await recordUnreachable();
       }
       return { continue: true, reason: 'worker_budget_exhausted', [WORKER_FALLBACK_BRAND]: true };
     }
@@ -2083,19 +2112,19 @@ export async function executeWithWorkerFallback<T = unknown>(
     response = await workerHttpRequest(url, init);
   } catch (error) {
     if (error instanceof WorkerIdentityError) {
-      await recordWorkerUnreachable();
+      await recordUnreachable();
       return { continue: true, reason: 'worker_unverified', [WORKER_FALLBACK_BRAND]: true };
     }
     if (!boundedStartup) throw error;
     logger.debug('SYSTEM', 'Worker unavailable for best-effort hook call', {
       error: error instanceof Error ? error.message : String(error),
     });
-    if (options.reportOutage) await recordWorkerUnreachable();
+    if (options.reportOutage) await recordUnreachable();
     return { continue: true, reason: 'worker_unreachable', [WORKER_FALLBACK_BRAND]: true };
   }
   if (!response.ok) {
     const text = await response.text().catch(() => '');
-    await resetWorkerFailureCounter();
+    await resetWorkerFailureCounter(bounded);
     if (response.status === 429 || response.status >= 500) {
       logger.warn('SYSTEM', `Worker API ${method} ${url} returned ${response.status}; skipping hook API call`, {
         body: text.substring(0, 200),
@@ -2120,11 +2149,11 @@ export async function executeWithWorkerFallback<T = unknown>(
       error: error instanceof Error ? error.message : String(error),
     });
     if (recordOutage) {
-      await recordWorkerUnreachable();
+      await recordUnreachable();
     }
     return { continue: true, reason: 'worker_body_read_failed', [WORKER_FALLBACK_BRAND]: true };
   }
-  await resetWorkerFailureCounter();
+  await resetWorkerFailureCounter(bounded);
   if (text.length === 0) return undefined as unknown as T;
   try {
     return JSON.parse(text) as T;
