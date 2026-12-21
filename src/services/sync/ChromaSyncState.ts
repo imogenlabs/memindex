@@ -451,10 +451,6 @@ export const ChromaSyncState = {
     return normalizeProjectWatermarks(all[project] ?? ZERO);
   },
 
-  isPastWatermark(project: string, kind: DocKind, id: number): boolean {
-    return id > (load()[project]?.[kind] ?? 0);
-  },
-
   getPending(project: string, kind: DocKind): number[] {
     return this.get(project).pending?.[kind] ?? [];
   },
@@ -649,14 +645,19 @@ export const ChromaSyncState = {
    * A live write the index did not take. Saved with the next coalesced write,
    * in the same file as the watermarks, so the file never shows a watermark
    * past a row without the row's pending entry: a crash before that write
-   * leaves the older watermark, and the next run finds the row again. A sync
-   * can defer tens of thousands of rows, so this neither rewrites the file nor
+   * leaves the older watermark, and the next run finds the row again. A row the
+   * watermark already passed has only its pending entry, so that one is saved
+   * before returning. A sync can defer tens of thousands of rows, so this neither rewrites the file nor
    * walks the whole list for each one.
    */
   markDeferred(project: string, kind: DocKind, id: number): void {
     if (!Number.isInteger(id) || id <= 0) return;
     const all = load();
     const current = all[project] ??= normalizeProjectWatermarks(ZERO);
+    if (id <= current[kind]) {
+      ChromaSyncState.markPending(project, kind, [id]);
+      return;
+    }
     current.pending ??= {};
     const ids = current.pending[kind] ??= [];
     const low = sortedIndex(ids, id);

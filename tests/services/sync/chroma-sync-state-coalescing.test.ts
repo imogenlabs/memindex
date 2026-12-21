@@ -127,6 +127,15 @@ describe("ChromaSyncState write coalescing", () => {
     expect(ChromaSyncState.get(project)).toMatchObject({ observations: 3, pending: { observations: [2] } });
   });
 
+  it("saves a deferred row at once when the watermark already passed it", () => {
+    ChromaSyncState.bump(project, "observations", 10);
+    ChromaSyncState.flush();
+    ChromaSyncState.markDeferred(project, "observations", 4);
+
+    // Read the file itself, unflushed: after a crash nothing else would lead back to row 4.
+    expect(JSON.parse(readFileSync(statePath(dataDir), "utf8"))[project].pending).toEqual({ observations: [4] });
+  });
+
   it("writes a pending change next to the state it describes, not a later data directory", () => {
     const laterDataDir = mkdtempSync(
       join(tmpdir(), "memindex-state-coalescing-later-"),

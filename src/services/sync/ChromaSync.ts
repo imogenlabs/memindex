@@ -1455,10 +1455,8 @@ export class ChromaSync {
         project
       });
 
-      // Keep older indexed prompts retryable even if collection setup throws. A
-      // new one is past the saved watermark, so the next run finds it anyway.
-      if (ChromaSyncState.isPastWatermark(project, 'prompts', promptId)) ChromaSyncState.markDeferred(project, 'prompts', promptId);
-      else ChromaSyncState.markPending(project, 'prompts', [promptId]);
+      // Keep older indexed prompts retryable even if collection setup throws.
+      ChromaSyncState.markDeferred(project, 'prompts', promptId);
       const written = await this.addDocuments([document]);
       if (written === 1) {
         ChromaSyncState.clearPending(project, 'prompts', [promptId]);
