@@ -21,7 +21,7 @@ import { getSupervisor } from '../../supervisor/index.js';
 import { captureProcessName, captureProcessStartToken, isSameProcess, isSameProcessName, isPidAlive, normalizeProcessName } from '../../supervisor/process-registry.js';
 import { UTC_START_TOKEN_PREFIX } from '../../shared/process-identity.js';
 import { clearDependencyStatus, recordChromaVectorSearchUnavailable, recordUvxVectorSearchUnavailable } from '../../shared/dependency-health.js';
-import { ChromaDeleteOutcomeUnknownError, ChromaUnavailableError } from '../worker/search/errors.js';
+import { ChromaDeleteOutcomeUnknownError, ChromaQueueFullError, ChromaUnavailableError } from '../worker/search/errors.js';
 import type { ChromaCollectionDrop } from './ChromaSync.js';
 import { removeTreeAsync } from '../../shared/safe-remove.js';
 import { ChromaMemoryWatchdog, parseChromaMemoryLimitBytes } from './chroma-memory-cap.js';
@@ -61,6 +61,7 @@ const CHROMA_STORE_RECORD_MAX_BYTES = 64 * 1024;
 const CHROMA_SUPERVISOR_ID = 'chroma-mcp';
 const CHROMA_OUTPUT_TAIL_MAX_CHARS = 2048;
 const DEFAULT_MAX_PENDING_MUTATIONS = 5_000;
+const DEFERRED_LOG_INTERVAL_MS = 60_000;
 const CHROMA_MUTATION_TOOL_PATTERN = /^chroma_(?:add|create|delete|modify|update|upsert)_/;
 
 const CHROMA_MCP_PINNED_VERSION = '0.2.6';
@@ -236,6 +237,9 @@ export class ChromaMcpManager {
   private readonly memoryWatchdog: ChromaMemoryWatchdog | null;
   private builtIn: { store: NativeVectorStore | null } | null = null;
   private targetScope: string | null = null;
+
+  private deferredMutations = 0;
+  private deferredLogTimer: ReturnType<typeof setTimeout> | null = null;
 
   /** The database actually held by the current connection, not reloaded settings. */
   getTargetScope(): string | null {
@@ -1538,15 +1542,29 @@ export class ChromaMcpManager {
     }
   }
 
+  /** A synced memory can defer tens of thousands of writes; one line a minute says how many. */
+  private noteDeferredMutation(): void {
+    this.deferredMutations += 1;
+    if (this.deferredLogTimer) return;
+    const report = (): void => {
+      this.deferredLogTimer = null;
+      if (this.deferredMutations === 0) return;
+      logger.warn('CHROMA_MCP', 'The search index queue is full; leaving notes for a later backfill', {
+        deferredWrites: this.deferredMutations,
+        maxPendingMutations: this.maxPendingMutationCalls,
+      });
+      this.deferredMutations = 0;
+      this.deferredLogTimer = setTimeout(report, DEFERRED_LOG_INTERVAL_MS);
+      this.deferredLogTimer.unref?.();
+    };
+    report();
+  }
+
   private async enqueueMutation<T>(operation: () => Promise<T>, toolName: string): Promise<T> {
     if (this.pendingMutationCalls >= this.maxPendingMutationCalls) {
-      const message = `Chroma mutation queue is full (${this.pendingMutationCalls}/${this.maxPendingMutationCalls}); deferring "${toolName}" to a later backfill`;
-      logger.warn('CHROMA_MCP', message, {
-        toolName,
-        pendingMutations: this.pendingMutationCalls,
-        maxPendingMutations: this.maxPendingMutationCalls
-      });
-      throw new ChromaUnavailableError(message);
+      this.noteDeferredMutation();
+      throw new ChromaQueueFullError(
+        `Chroma mutation queue is full (${this.pendingMutationCalls}/${this.maxPendingMutationCalls}); deferring "${toolName}" to a later backfill`);
     }
 
     this.pendingMutationCalls += 1;

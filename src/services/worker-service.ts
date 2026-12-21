@@ -35,6 +35,8 @@ import { logger } from '../utils/logger.js';
 import { ChromaMcpManager } from './sync/ChromaMcpManager.js';
 import { ChromaSync } from './sync/ChromaSync.js';
 import { getMeaningSearchStatus } from './sync/native-vector/embedder.js';
+import { runEmbedderProcess } from './sync/native-vector/embedder-process.js';
+import { EMBEDDER_COMMAND } from './sync/native-vector/embedder-client.js';
 import { openConfiguredSqliteDatabase, SchemaNewerThanBinaryError } from './sqlite/connection.js';
 import { configureSupervisorSignalHandlers, getSupervisor, startSupervisor } from '../supervisor/index.js';
 import { sanitizeEnv } from '../supervisor/env-sanitizer.js';
@@ -1542,6 +1544,10 @@ function rejectUnknownCliFlags(args: string[], usage: string, booleanFlags: stri
 }
 
 async function main() {
+  if (process.argv[2] === EMBEDDER_COMMAND) {
+    await runEmbedderProcess();
+    return;
+  }
   const { command, args: commandArgs } = parseWorkerServiceCommand(process.argv.slice(2));
   if (command === 'snapshot-stream') {
     try {

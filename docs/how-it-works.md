@@ -52,7 +52,7 @@ Reference: [worker-api.md](worker-api.md), [local-worker-security.md](local-work
 
 1. All data is in `~/.memindex`, unless `MEMINDEX_DATA_DIR` names another folder.
 2. The folder holds a SQLite database and `settings.json`.
-3. Search by meaning runs inside the worker, with no Python and no second program. It is on unless `MEMINDEX_CHROMA_ENABLED` is `false`. The vectors live in `<data directory>/vectors.db`.
+3. Search by meaning is built in, with no Python. The worker runs the model in a process of its own at low priority, so indexing a large memory does not hold up health checks, saves or searches by word. That process starts when it is needed and stops after two idle minutes or with the worker. It is on unless `MEMINDEX_CHROMA_ENABLED` is `false`. The vectors live in `<data directory>/vectors.db`.
 
 Reference: [memory-pipeline.md](memory-pipeline.md), [settings.md](settings.md).
 

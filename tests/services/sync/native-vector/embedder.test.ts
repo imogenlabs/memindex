@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'bun:test';
 import { embedTexts, getMeaningSearchStatus, setExtractorForTesting } from '../../../../src/services/sync/native-vector/embedder.js';
+import { EmbedderGoneError } from '../../../../src/services/sync/native-vector/embedder-client.js';
 import { embedWords, fakeExtractor } from './fake-extractor.js';
 
 afterEach(() => setExtractorForTesting(undefined));
@@ -54,6 +55,11 @@ describe('meaning-search embedder', () => {
     await embedTexts(['question'], { urgent: true });
     expect(mostAtOnce).toBe(2);
     await writes;
+  });
+
+  it('does not blame the notes when the model process stops', async () => {
+    setExtractorForTesting(Object.assign(async () => { throw new EmbedderGoneError(); }, {}));
+    expect(await embedTexts(['good one', 'good two'])).toBeNull();
   });
 
   it('answers null when the model cannot load', async () => {

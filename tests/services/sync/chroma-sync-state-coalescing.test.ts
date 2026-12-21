@@ -98,6 +98,35 @@ describe("ChromaSyncState write coalescing", () => {
     expect(readWatermark(dataDir)).toBe(2);
   });
 
+  it("records tens of thousands of deferred rows without a write or a list walk for each", () => {
+    const rows = 40_000;
+    const startedAt = performance.now();
+    for (let id = rows; id >= 1; id -= 1) ChromaSyncState.markDeferred(project, "observations", id);
+    ChromaSyncState.markDeferred(project, "observations", 7);
+    expect(existsSync(statePath(dataDir))).toBe(false);
+    for (let id = 1; id <= rows; id += 2) ChromaSyncState.bump(project, "observations", id);
+    expect(performance.now() - startedAt).toBeLessThan(3_000);
+
+    ChromaSyncState.flush();
+    ChromaSyncState.resetCacheForTests();
+    const pending = ChromaSyncState.getPending(project, "observations");
+    expect(pending).toHaveLength(rows / 2);
+    expect(pending.slice(0, 3)).toEqual([2, 4, 6]);
+  });
+
+  it("never saves a watermark past a deferred row without the row itself", () => {
+    ChromaSyncState.bump(project, "observations", 1);
+    ChromaSyncState.flush();
+    ChromaSyncState.markDeferred(project, "observations", 2);
+    ChromaSyncState.bump(project, "observations", 3);
+    // A crash here: the file still ends at row 1, so rows 2 and 3 are found again.
+    expect(readWatermark(dataDir)).toBe(1);
+
+    ChromaSyncState.flush();
+    ChromaSyncState.resetCacheForTests();
+    expect(ChromaSyncState.get(project)).toMatchObject({ observations: 3, pending: { observations: [2] } });
+  });
+
   it("writes a pending change next to the state it describes, not a later data directory", () => {
     const laterDataDir = mkdtempSync(
       join(tmpdir(), "memindex-state-coalescing-later-"),

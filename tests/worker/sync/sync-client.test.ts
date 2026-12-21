@@ -74,8 +74,8 @@ describe('SyncClient', () => {
   let apply: SyncApply;
   let clients: SyncClient[];
 
-  function makeClient(fetchImpl: typeof fetch, options: Partial<SyncClientOptions> = {}): SyncClient {
-    const client = new SyncClient(apply, {
+  function makeClient(fetchImpl: typeof fetch, options: Partial<SyncClientOptions> = {}, applier = apply): SyncClient {
+    const client = new SyncClient(applier, {
       hubUrl: 'https://hub.test',
       token: 'test-token-1234',
       userId: 'user-42',
@@ -136,6 +136,35 @@ describe('SyncClient', () => {
     expect(state.requests[0].headers['X-User-Id']).toBe('user-42');
     expect(state.requests[0].headers['X-Device-Id']).toBe(SELF);
     expect(state.requests[0].headers['X-Device-Name']).toBe('test laptop');
+  });
+
+  it('gives waiting requests a turn between the pages of a long catch-up', async () => {
+    const { impl } = makeHub({ epoch: '1', ops: [1, 2, 3].map(seq => hubOp(seq, String(10 + seq))) });
+    const starts: number[] = [];
+    const applied: number[] = [];
+    const slowApply = new Proxy(apply, {
+      get(target, key) {
+        const value = Reflect.get(target, key);
+        if (key !== 'applyOps') return typeof value === 'function' ? value.bind(target) : value;
+        return (...args: Parameters<SyncApply['applyOps']>) => {
+          const until = performance.now() + 80;
+          while (performance.now() < until) { /* a page that holds the thread */ }
+          const result = target.applyOps(...args);
+          applied.push(performance.now());
+          return result;
+        };
+      },
+    });
+    const client = makeClient(((...args: Parameters<typeof fetch>) => {
+      starts.push(performance.now());
+      return impl(...args);
+    }) as typeof fetch, { pageLimit: 1 }, slowApply);
+
+    await client.pullOnce({ timeoutMs: 5_000 });
+
+    expect(apply.getCursor()).toBe('3');
+    expect(starts[1] - applied[0]).toBeGreaterThan(60);
+    expect(starts[2] - applied[1]).toBeGreaterThan(60);
   });
 
   it('loops while more=true, presenting the advanced cursor each page', async () => {

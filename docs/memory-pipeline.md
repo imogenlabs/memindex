@@ -1825,7 +1825,7 @@ The worker restarts for memory at most once every 15 minutes. If the cap is pass
 
 #### 7.12.4 Write queue
 
-In local mode, the worker sends Chroma writes one at a time. `MEMINDEX_CHROMA_MAX_PENDING_MUTATIONS` limits the queue. When the queue is full, a new write fails at once. Its record stays pending for the next backfill. After shutdown starts, the worker accepts no new local writes. In remote mode, writes are not queued.
+In local mode, the worker sends Chroma writes one at a time. `MEMINDEX_CHROMA_MAX_PENDING_MUTATIONS` limits the queue. When the queue is full, a new write fails at once. Its record stays pending for the next backfill, and the log gets one line a minute with the number of deferred writes. The limit also applies to the built-in search. After shutdown starts, the worker accepts no new local writes. In remote mode, writes are not queued.
 
 `MEMINDEX_CHROMA_MUTATION_TIMEOUT_MS` sets the deadline of each write call in both modes. Reads use the default deadline of the MCP client.
 

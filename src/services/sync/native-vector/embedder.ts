@@ -1,14 +1,9 @@
 import { createRequire } from 'module';
-import { existsSync } from 'fs';
-import { cpus } from 'os';
-import { join } from 'path';
 import { logger } from '../../../utils/logger.js';
-import { resolveDataDir } from '../../../shared/paths.js';
+import { EMBEDDING_MODEL, EmbedderGoneError, startEmbedderProcess } from './embedder-client.js';
 
-export const EMBEDDING_MODEL = 'Xenova/all-MiniLM-L6-v2';
 export const EMBEDDING_DIMENSIONS = 384;
 
-const MAX_TOKENS = 256;
 const MAX_CHARS = 1_200;
 const BATCH_SIZE = 8;
 const IDLE_UNLOAD_MS = 120_000;
@@ -17,11 +12,11 @@ const RELEASE_WAIT_MS = 3_000;
 
 export interface Extractor {
   (texts: string[], options: Record<string, unknown>): Promise<{ data: Float32Array; dims: number[] }>;
-  tokenizer: { model_max_length: number };
   dispose?: () => Promise<void>;
 }
 
 let loading: Promise<Extractor | null> | null = null;
+let current: Extractor | null = null;
 let failedAt = 0;
 let idleTimer: ReturnType<typeof setTimeout> | null = null;
 let override: Extractor | null | undefined;
@@ -46,40 +41,17 @@ export function getMeaningSearchStatus(): MeaningSearchStatus {
   return { state, modelLoaded: state === 'loaded', libraryAvailable };
 }
 
-export function modelsDir(): string {
-  return join(resolveDataDir(), 'models');
-}
-
-const MODEL_FILES = ['config.json', 'tokenizer.json', 'tokenizer_config.json', join('onnx', 'model_quantized.onnx')];
-
-function modelIsCached(): boolean {
-  const root = join(modelsDir(), ...EMBEDDING_MODEL.split('/'));
-  return MODEL_FILES.every(file => existsSync(join(root, file)));
-}
-
 async function loadExtractor(): Promise<Extractor | null> {
-  try {
-    const req = createRequire(import.meta.url);
-    const transformers = req('@huggingface/transformers');
-    const cached = modelIsCached();
-    transformers.env.cacheDir = modelsDir();
-    transformers.env.localModelPath = modelsDir();
-    transformers.env.allowLocalModels = cached;
-    transformers.env.allowRemoteModels = !cached;
-    const threads = Math.max(1, Math.min(4, Math.floor(cpus().length / 2)));
-    const extractor = await transformers.pipeline('feature-extraction', EMBEDDING_MODEL, {
-      dtype: 'q8',
-      session_options: { intraOpNumThreads: threads, interOpNumThreads: 1 },
-    }) as Extractor;
-    extractor.tokenizer.model_max_length = MAX_TOKENS;
-    logger.info('CHROMA_SYNC', 'Search by meaning is ready', { model: EMBEDDING_MODEL });
-    return extractor;
-  } catch (error) {
-    logger.warn('CHROMA_SYNC', 'The meaning-search model could not be loaded; search stays word-only until it can', {
-      cacheDir: modelsDir(),
-    }, error instanceof Error ? error : new Error(String(error)));
-    return null;
-  }
+  const extractor: Extractor | null = await startEmbedderProcess(() => {
+    // It stopped on its own: forget it, so the next request starts a new one.
+    if (current !== extractor) return;
+    current = null;
+    loading = null;
+    modelState = 'idle';
+  });
+  current = extractor;
+  if (extractor) logger.info('CHROMA_SYNC', 'Search by meaning is ready', { model: EMBEDDING_MODEL });
+  return extractor;
 }
 
 function getExtractor(): Promise<Extractor | null> {
@@ -115,6 +87,7 @@ export async function releaseEmbedder(): Promise<void> {
   idleTimer = null;
   const pending = loading;
   loading = null;
+  current = null;
   if (modelState === 'loaded' || modelState === 'loading') modelState = 'idle';
   if (!pending) return;
   const settled = pending.catch(() => null);
@@ -166,8 +139,18 @@ async function embedWithModel(texts: string[]): Promise<Array<Float32Array | nul
     const batch = texts.slice(start, start + BATCH_SIZE);
     try {
       vectors.push(...await run(batch));
-    } catch {
-      for (const text of batch) vectors.push(await run([text]).then(([vector]) => vector, () => null));
+    } catch (error) {
+      if (error instanceof EmbedderGoneError) return null;
+      try {
+        for (const text of batch) {
+          vectors.push(await run([text]).then(([vector]) => vector, (failure: unknown) => {
+            if (failure instanceof EmbedderGoneError) throw failure;
+            return null;
+          }));
+        }
+      } catch {
+        return null;
+      }
     }
   }
   return vectors;

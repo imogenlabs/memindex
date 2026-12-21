@@ -10,6 +10,14 @@ export class ChromaUnavailableError extends AppError {
   }
 }
 
+/** Too many index writes are waiting. The queue logs these itself, as one line a minute. */
+export class ChromaQueueFullError extends ChromaUnavailableError {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ChromaQueueFullError';
+  }
+}
+
 /**
  * A collection delete was sent but its final server outcome is unknown. It
  * lives here, not in ChromaMcpManager, so tests that mock that module do not
