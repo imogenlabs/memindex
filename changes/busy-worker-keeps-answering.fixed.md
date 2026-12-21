@@ -1,1 +1,0 @@
-Turning on Cloud Sync with a large memory, or restarting while notes are still being indexed, no longer makes MemIndex look dead. Health checks and saves keep answering while the search index catches up, indexing itself is faster, and the log gets one line a minute instead of several for every waiting note.
