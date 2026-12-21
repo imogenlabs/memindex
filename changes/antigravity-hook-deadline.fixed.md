@@ -1,1 +1,0 @@
-Antigravity: every MemIndex hook now stays inside one short time limit while the memory worker is starting. The combined start hook used by older Antigravity versions could take twice as long, and the session-start save check and outage reporting could run past the limit.

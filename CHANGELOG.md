@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [1.8.15] — Upstream fixes and improvements
+
+### Fixed
+
+- Antigravity: every MemIndex hook now stays inside one short time limit while the memory worker is starting. The combined start hook used by older Antigravity versions could take twice as long, and the session-start save check and outage reporting could run past the limit.
+
+- Turning on Cloud Sync with a large memory, or restarting while notes are still being indexed, no longer makes MemIndex look dead. Health checks and saves keep answering while the search index catches up, indexing itself is faster, and the log gets one line a minute instead of several for every waiting note.
+
+- Setting up Muse agent recording on a Linux machine with no systemd user session no longer leaves a worker that never comes back after the machine is rebuilt. Setup now adds a start script, a shell startup block and, where available, a cron `@reboot` entry, and says plainly which of them will restart the worker and when. If nothing on the machine can restart it, setup now fails with a clear warning instead of reporting success.
+
 ## [1.8.14] — Upstream fixes and improvements
 
 ### Changed
