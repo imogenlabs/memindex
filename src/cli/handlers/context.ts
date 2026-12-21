@@ -306,7 +306,7 @@ export const contextHandler: EventHandler = {
       const cachedFallback = readCachedRender(false);
       if (cachedFallback !== null) {
         contextResult = cachedFallback;
-        workerOutageNotice = await consumeWorkerOutageNotice(input.sessionId);
+        workerOutageNotice = await consumeWorkerOutageNotice(input.sessionId, { bounded: unwaitedDeadline !== undefined });
       }
     }
     // Resolve again after startup may have selected a replacement port.
@@ -316,7 +316,7 @@ export const contextHandler: EventHandler = {
       DATA_DIR, probeHostFor(settings.MEMINDEX_WORKER_HOST), port, Date.now(), unwaitedDeadline,
     );
     if (isWorkerFallback(contextResult)) {
-      const outageNotice = await consumeWorkerOutageNotice(input.sessionId);
+      const outageNotice = await consumeWorkerOutageNotice(input.sessionId, { bounded: unwaitedDeadline !== undefined });
       const notice = [saveWarning, outageNotice].filter(Boolean).join('\n\n');
       const fallbackContext = [outageNotice, memoryInstructions].filter(Boolean).join('\n\n');
       return {

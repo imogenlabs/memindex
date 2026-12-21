@@ -55,7 +55,7 @@ describe('#2292 — fail-loud diagnostic is no longer swallowed', () => {
     const end = src.indexOf('function resetWorkerFailureCounter', start);
     const implementation = src.slice(start, end);
 
-    expect(implementation).toContain('const lockToken = await acquireHookFailureLock()');
+    expect(implementation).toContain('const lockToken = await acquireHookFailureLock(');
     expect(implementation).toContain('next.consecutiveFailures >= threshold && !next.thresholdTripped');
     expect(implementation).not.toContain('next.consecutiveFailures === threshold');
     expect(implementation).toContain('shouldEscalate = shouldEscalate && statePersisted');

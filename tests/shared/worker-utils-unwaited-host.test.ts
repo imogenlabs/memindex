@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
-import { existsSync, mkdirSync, rmSync } from 'fs';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'fs';
 import { join } from 'path';
 
 import * as cliTelemetry from '../../src/services/telemetry/cli-telemetry.js';
@@ -180,6 +180,36 @@ describe('hosts that do not wait for hooks', () => {
       expect(capture).toHaveBeenCalledTimes(1);
       expect(JSON.parse(await Bun.file(failuresPath()).text())).toMatchObject({ consecutiveFailures: 3, thresholdTripped: true });
     } finally { capture.mockRestore(); }
+  });
+
+  it('does not wait out a failure lock another hook holds when under a deadline', async () => {
+    const lockPath = join(resolveDataDir(), 'state', 'hook-failures.lock');
+    writeFileSync(lockPath, JSON.stringify({ pid: 1, token: 'another-hook' }));
+    const healthy = Bun.serve({
+      port: 0,
+      hostname: '127.0.0.1',
+      fetch: req => new URL(req.url).pathname === '/api/ready'
+        ? new Response('event: phase\ndata: {"phase":"ready"}\n\n', { headers: { 'content-type': 'text/event-stream' } })
+        : Response.json({ ok: true }),
+    });
+    try {
+      const workerUtils = await importWorkerUtilsFresh();
+      workerUtils.resetWorkerUnreachableState();
+      const startedAt = Date.now();
+      await workerUtils.executeWithWorkerFallback('/api/x', 'POST', {}, unwaitedHookWorkerOptions(Date.now() - 1));
+      await workerUtils.consumeWorkerOutageNotice('locked-session', { bounded: true });
+      expect(Date.now() - startedAt).toBeLessThan(700);
+
+      process.env.MEMINDEX_WORKER_PORT = String(healthy.port);
+      const fresh = await importWorkerUtilsFresh();
+      const healthyStartedAt = Date.now();
+      await fresh.executeWithWorkerFallback('/api/x', 'POST', {}, unwaitedHookWorkerOptions(Date.now() + UNWAITED_HOOK_WORKER_BUDGET_MS));
+      expect(Date.now() - healthyStartedAt).toBeLessThan(UNWAITED_HOOK_WORKER_BUDGET_MS + 400);
+      expect(existsSync(lockPath)).toBe(true);
+    } finally {
+      void healthy.stop(true);
+      rmSync(lockPath, { force: true });
+    }
   });
 });
 

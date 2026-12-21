@@ -267,7 +267,7 @@ const sessionInit = {
       if (requireRecordedPrompt) {
         throw new SessionPromptNotRecordedError('reason' in initResult ? initResult.reason : 'worker_fallback');
       }
-      const outageNotice = await dependencies.consumeWorkerOutageNotice(sessionId);
+      const outageNotice = await dependencies.consumeWorkerOutageNotice(sessionId, { bounded: unwaitedDeadline !== undefined });
       return {
         continue: true,
         suppressOutput: true,
