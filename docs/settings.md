@@ -302,7 +302,7 @@ Presets (id, base URL, default model): `nvidia-nim` (`https://integrate.api.nvid
 
 **Synopsis**: These keys set up search by meaning and the recency window.
 
-Search by meaning runs inside the worker. It needs no Python, no `uv` and no `chroma-mcp` process. It uses the all-MiniLM-L6-v2 model, the same model Chroma used by default. The model (23 MB) downloads once, the first time the worker needs it, into `<data directory>/models`, and works offline after that. Vectors are stored in `<data directory>/vectors.db`. MemIndex falls back to `chroma-mcp` only when `MEMINDEX_CHROMA_MODE` is `remote` or `MEMINDEX_CHROMA_EMBEDDING_FUNCTION` is not `default`. The keys marked "chroma-mcp only" do nothing otherwise.
+Search by meaning is built into the worker, which runs the model in its own low-priority process. It needs no Python, no `uv` and no `chroma-mcp` process. It uses the all-MiniLM-L6-v2 model, the same model Chroma used by default. The model (23 MB) downloads once, the first time the worker needs it, into `<data directory>/models`, and works offline after that. Vectors are stored in `<data directory>/vectors.db`. MemIndex falls back to `chroma-mcp` only when `MEMINDEX_CHROMA_MODE` is `remote` or `MEMINDEX_CHROMA_EMBEDDING_FUNCTION` is not `default`. The keys marked "chroma-mcp only" do nothing otherwise.
 **Syntax**: `MEMINDEX_CHROMA_*` keys and `MEMINDEX_SEARCH_RECENCY_DAYS`.
 
 | Name | Type | Required | Default | Constraints |
@@ -318,7 +318,7 @@ Search by meaning runs inside the worker. It needs no Python, no `uv` and no `ch
 | `MEMINDEX_CHROMA_SEARCH_BUDGET_MS` | number | No | `20000` | How long one search waits on search by meaning, in milliseconds, before it answers from word search instead. 5000 to 25000; a whole number outside that range is held to it, and anything else uses the default. |
 | `MEMINDEX_CHROMA_PREWARM_TIMEOUT_MS` | number | No | `120000` | chroma-mcp only. 1 to 600000. The environment is read first. An invalid value gives a warning. |
 | `MEMINDEX_CHROMA_MUTATION_TIMEOUT_MS` | number | No | `600000` | chroma-mcp only. Clamped to 60000 to 3600000. |
-| `MEMINDEX_CHROMA_MAX_PENDING_MUTATIONS` | number | No | `5000` | chroma-mcp only. A positive integer. |
+| `MEMINDEX_CHROMA_MAX_PENDING_MUTATIONS` | number | No | `5000` | Index writes allowed to wait, for `chroma-mcp` and the built-in search. A positive integer. |
 | `MEMINDEX_CHROMA_BACKFILL_PAUSE_RATIO` | number | No | `1` | Bulk vector backfill waits between rows for the previous row's write time multiplied by this ratio. Shared across concurrent projects. `0` disables pacing; fractions are allowed, from 0 to 10. Invalid values use `1` and warn once. Live indexing is never paced. Read at the start of each backfill. |
 | `MEMINDEX_CHROMA_PROCESS_NICE` | integer | No | `10` | chroma-mcp only. Linux and macOS launch it as `nice -n N uvx ...` when `nice` is executable on PATH. `0` disables this; 0 to 19 are allowed. Invalid values use `10` and warn once. Windows is unchanged. Restart the worker after changing it. |
 | `MEMINDEX_CHROMA_MEMORY_LIMIT_MB` | number | No | `2048` | chroma-mcp only. `0` turns the cap off. The minimum is 256. Local mode only. MemIndex checks every 60 seconds and restarts the process at most once per 15 minutes. A value that is not an integer gives `2048`. |

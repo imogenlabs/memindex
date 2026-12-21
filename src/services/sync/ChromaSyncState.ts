@@ -366,6 +366,29 @@ function persist(path: string = statePath()): boolean {
   }
 }
 
+/** Where `id` is, or belongs, in a sorted list. Pending lists in the cache are always sorted. */
+function sortedIndex(ids: readonly number[], id: number): number {
+  let low = 0;
+  let high = ids.length;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (ids[mid] < id) low = mid + 1; else high = mid;
+  }
+  return low;
+}
+
+/** Runs for every row indexed, so it must not walk a long pending list. */
+function removePendingId(marks: ProjectWatermarks, kind: DocKind, id: number): boolean {
+  const ids = marks.pending?.[kind];
+  if (!ids) return false;
+  const index = sortedIndex(ids, id);
+  if (ids[index] !== id) return false;
+  ids.splice(index, 1);
+  if (ids.length === 0) delete marks.pending![kind];
+  if (Object.keys(marks.pending!).length === 0) delete marks.pending;
+  return true;
+}
+
 export const ChromaSyncState = {
   resetForRestore(): void {
     if (coalesceTimer) clearTimeout(coalesceTimer);
@@ -583,30 +606,11 @@ export const ChromaSyncState = {
   bump(project: string, kind: DocKind, id: number): void {
     if (!Number.isInteger(id) || id <= 0) return;
     const all = load();
-    const current = normalizeProjectWatermarks(all[project] ?? ZERO);
-    let changed = false;
-
-    if (id > current[kind]) {
-      current[kind] = id;
-      changed = true;
-    }
-
-    const pending = current.pending?.[kind] ?? [];
-    if (pending.includes(id)) {
-      const filtered = pending.filter(pendingId => pendingId !== id);
-      current.pending = current.pending ?? {};
-      if (filtered.length === 0) {
-        delete current.pending[kind];
-      } else {
-        current.pending[kind] = filtered;
-      }
-      if (current.pending && Object.keys(current.pending).length === 0) {
-        delete current.pending;
-      }
-      changed = true;
-    }
-
-    if (!changed) return;
+    const current = all[project] ?? normalizeProjectWatermarks(ZERO);
+    const advanced = id > current[kind];
+    if (advanced) current[kind] = id;
+    const cleared = removePendingId(current, kind, id);
+    if (!advanced && !cleared) return;
     all[project] = current;
     schedulePersist();
   },
@@ -638,6 +642,31 @@ export const ChromaSyncState = {
   },
 
   /**
+   * A live write the index did not take. Saved with the next coalesced write,
+   * in the same file as the watermarks, so the file never shows a watermark
+   * past a row without the row's pending entry: a crash before that write
+   * leaves the older watermark, and the next run finds the row again. A row the
+   * watermark already passed has only its pending entry, so that one is saved
+   * before returning. A sync can defer tens of thousands of rows, so this neither rewrites the file nor
+   * walks the whole list for each one.
+   */
+  markDeferred(project: string, kind: DocKind, id: number): void {
+    if (!Number.isInteger(id) || id <= 0) return;
+    const all = load();
+    const current = all[project] ??= normalizeProjectWatermarks(ZERO);
+    if (id <= current[kind]) {
+      ChromaSyncState.markPending(project, kind, [id]);
+      return;
+    }
+    current.pending ??= {};
+    const ids = current.pending[kind] ??= [];
+    const low = sortedIndex(ids, id);
+    if (ids[low] === id) return;
+    ids.splice(low, 0, id);
+    schedulePersist();
+  },
+
+  /**
    * Throws when the write fails: the caller changes a row's existing documents
    * only after its pending entry and repair flag are on disk, so a restart
    * mid-repair retries the row even below the watermark.
@@ -654,7 +683,7 @@ export const ChromaSyncState = {
   },
 
   needsFragmentReconciliation(project: string, kind: DocKind, id: number): boolean {
-    return this.get(project).fragmentReconciliation?.[kind]?.includes(id) ?? false;
+    return load()[project]?.fragmentReconciliation?.[kind]?.includes(id) ?? false;
   },
 
   clearFragmentReconciliation(project: string, kind: DocKind, id: number): void {
@@ -667,28 +696,10 @@ export const ChromaSyncState = {
   },
 
   clearPending(project: string, kind: DocKind, ids: number[]): void {
-    const normalizedIds = normalizePendingIds(ids);
-    if (normalizedIds.length === 0) return;
-
-    const all = load();
-    const current = normalizeProjectWatermarks(all[project] ?? ZERO);
-    const existing = current.pending?.[kind] ?? [];
-    if (existing.length === 0) return;
-
-    const toRemove = new Set(normalizedIds);
-    const filtered = existing.filter(id => !toRemove.has(id));
-    if (filtered.length === existing.length) return;
-
-    current.pending = current.pending ?? {};
-    if (filtered.length === 0) {
-      delete current.pending[kind];
-    } else {
-      current.pending[kind] = filtered;
-    }
-    if (current.pending && Object.keys(current.pending).length === 0) {
-      delete current.pending;
-    }
-    all[project] = current;
-    schedulePersist();
+    const current = load()[project];
+    if (!current) return;
+    let cleared = false;
+    for (const id of ids) cleared = removePendingId(current, kind, id) || cleared;
+    if (cleared) schedulePersist();
   }
 };

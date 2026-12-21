@@ -1236,6 +1236,11 @@ describe('ChromaMcpManager singleton enforcement (#2313)', () => {
     const secondMutation = mgr.callTool('chroma_add_documents', { ids: ['two'] });
 
     await expect(mgr.callTool('chroma_add_documents', { ids: ['three'] })).rejects.toThrow('mutation queue is full (2/2)');
+    // A synced memory defers thousands of notes: the first is logged, the rest are counted.
+    for (let i = 0; i < 50; i++) {
+      await expect(mgr.callTool('chroma_add_documents', { ids: [`more-${i}`] })).rejects.toThrow('mutation queue is full');
+    }
+    expect(logEntries.filter(entry => entry.level === 'warn' && entry.message.includes('queue is full'))).toHaveLength(1);
 
     mutationReleases[0]();
     await waitForCondition(() => mutationReleases.length === 2);

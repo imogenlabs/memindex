@@ -101,6 +101,9 @@ function localPayload(payload: Record<string, unknown> | null): Record<string, u
   return result;
 }
 
+/** Longest rest between two pages of a catch-up. */
+const MAX_PAGE_PAUSE_MS = 1_000;
+
 export function decodeChanges(values: unknown[]): Array<SyncOp | UndecodableOp> {
   return values.map((value): SyncOp | UndecodableOp => {
     try {
@@ -760,6 +763,7 @@ export class SyncClient {
         if (typeof page.more !== 'boolean') throw new Error('sync hub pull: more must be boolean');
         if (this.stopped) return;
 
+        const applyStartedAt = performance.now();
         const decodedOps = decodeChanges(page.ops);
         const result = this.apply.applyOps(decodedOps, {
           epoch,
@@ -798,6 +802,12 @@ export class SyncClient {
           hitPageCap = true;
           return;
         }
+        // Applying a page and forwarding it to the search index holds the thread.
+        // Give requests as long as the page took before the next one, so a long
+        // catch-up never looks like a dead worker.
+        await new Promise<void>(resolve => setImmediate(resolve));
+        const pauseMs = Math.min(performance.now() - applyStartedAt, MAX_PAGE_PAUSE_MS, deadlineMs - this.now());
+        if (pauseMs > 0) await new Promise<void>(resolve => setTimeout(resolve, pauseMs));
       }
     } catch (error) {
       this.recordFailure(error);

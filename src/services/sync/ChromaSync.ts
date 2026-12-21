@@ -20,7 +20,7 @@ import { ParsedObservation, ParsedSummary } from '../../sdk/parser.js';
 import type { SessionStore as SessionStoreType } from '../sqlite/SessionStore.js';
 import { logger } from '../../utils/logger.js';
 import { parseBoundedNumber, resolveBoundedNumber } from '../../shared/bounded-setting.js';
-import { ChromaCorruptCollectionError, ChromaDeleteOutcomeUnknownError, ChromaUnavailableError } from '../worker/search/errors.js';
+import { ChromaCorruptCollectionError, ChromaDeleteOutcomeUnknownError, ChromaQueueFullError, ChromaUnavailableError } from '../worker/search/errors.js';
 import { SettingsDefaultsManager } from '../../shared/SettingsDefaultsManager.js';
 import { USER_SETTINGS_PATH, paths, resolveDataDir } from '../../shared/paths.js';
 import { normalizePlatformSource } from '../../shared/platform-source.js';
@@ -910,11 +910,13 @@ export class ChromaSync {
       await this.ensureCollectionExists();
     } catch (error) {
       if (error instanceof ChromaUnavailableError) {
-        logger.warn('CHROMA_SYNC', 'Chroma unavailable before write; leaving documents unsynced', {
-          collection: this.collectionName,
-          requested: documents.length,
-          error: error.message
-        });
+        if (!(error instanceof ChromaQueueFullError)) {
+          logger.warn('CHROMA_SYNC', 'Chroma unavailable before write; leaving documents unsynced', {
+            collection: this.collectionName,
+            requested: documents.length,
+            error: error.message
+          });
+        }
         return 0;
       }
       const err = error instanceof Error ? error : new Error(String(error));
@@ -1073,11 +1075,13 @@ export class ChromaSync {
         ChromaSync.corruptSegmentBatches.delete(this.collectionName);
       } catch (error) {
         if (error instanceof ChromaUnavailableError) {
-          logger.warn('CHROMA_SYNC', 'Search by meaning is not available yet; leaving documents unsynced for a later pass', {
-            collection: this.collectionName,
-            requested: documents.length,
-            error: error.message
-          });
+          if (!(error instanceof ChromaQueueFullError)) {
+            logger.warn('CHROMA_SYNC', 'Search by meaning is not available yet; leaving documents unsynced for a later pass', {
+              collection: this.collectionName,
+              requested: documents.length,
+              error: error.message
+            });
+          }
           return written;
         }
         const errMsg = error instanceof Error ? error.message : String(error);
@@ -1320,8 +1324,9 @@ export class ChromaSync {
           ChromaSyncState.clearPending(project, 'observations', [observationId]);
           ChromaSyncState.bump(project, 'observations', observationId);
         } else {
-          ChromaSyncState.markPending(project, 'observations', [observationId]);
-          logger.warn('CHROMA_SYNC', 'Observation watermark bump skipped — partial write, row marked pending', {
+          ChromaSyncState.markDeferred(project, 'observations', observationId);
+          // addDocuments already logged why.
+          logger.debug('CHROMA_SYNC', 'Observation watermark bump skipped — partial write, row marked pending', {
             observationId,
             project,
             requested: documents.length,
@@ -1388,8 +1393,8 @@ export class ChromaSync {
         ChromaSyncState.clearPending(project, 'summaries', [summaryId]);
         ChromaSyncState.bump(project, 'summaries', summaryId);
       } else {
-        ChromaSyncState.markPending(project, 'summaries', [summaryId]);
-        logger.warn('CHROMA_SYNC', 'Summary watermark bump skipped — partial write, row marked pending', {
+        ChromaSyncState.markDeferred(project, 'summaries', summaryId);
+        logger.debug('CHROMA_SYNC', 'Summary watermark bump skipped — partial write, row marked pending', {
           summaryId,
           project,
           requested: documents.length,
@@ -1451,14 +1456,14 @@ export class ChromaSync {
       });
 
       // Keep older indexed prompts retryable even if collection setup throws.
-      ChromaSyncState.markPending(project, 'prompts', [promptId]);
+      ChromaSyncState.markDeferred(project, 'prompts', promptId);
       const written = await this.addDocuments([document]);
       if (written === 1) {
         ChromaSyncState.clearPending(project, 'prompts', [promptId]);
         ChromaSyncState.bump(project, 'prompts', promptId);
       } else {
-        ChromaSyncState.markPending(project, 'prompts', [promptId]);
-        logger.warn('CHROMA_SYNC', 'Prompt watermark bump skipped — write failed, row marked pending', {
+        ChromaSyncState.markDeferred(project, 'prompts', promptId);
+        logger.debug('CHROMA_SYNC', 'Prompt watermark bump skipped — write failed, row marked pending', {
           promptId,
           project,
           written
