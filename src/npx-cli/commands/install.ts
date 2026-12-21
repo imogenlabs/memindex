@@ -394,22 +394,24 @@ export function makeIDETask(ideId: string, summary: InstallSummary, dshProfile?:
         title: 'Muse agent: installing transcript watch',
         task: async (message) => {
           message('Configuring Muse agent transcript watch…');
-          const { installMuseAgentIntegration } = await import('../../services/integrations/MuseAgentInstaller.js');
-          let outcome: { result: number; output: string };
+          const { installMuseAgent } = await import('../../services/integrations/MuseAgentInstaller.js');
+          let outcome: { result: { code: number; restart?: { level: string } }; output: string };
           try {
-            outcome = await bufferConsole(async () => installMuseAgentIntegration());
+            outcome = await bufferConsole(async () => installMuseAgent());
           } catch (error) {
-            outcome = { result: 1, output: error instanceof Error ? error.message : String(error) };
+            outcome = { result: { code: 1 }, output: error instanceof Error ? error.message : String(error) };
           }
           const { result, output } = outcome;
-          if (result !== 0) {
-            recordFailure('Muse agent: transcript watch installation failed', output);
-            return `Muse agent: transcript watch installation failed ${styleText('red', 'FAIL')}`;
+          if (result.code !== 0) {
+            recordFailure('Muse agent: the worker cannot restart itself on this machine', output);
+            return `Muse agent: transcript watch set up, but nothing can restart the worker ${styleText('red', 'FAIL')}\n${output.trim()}`;
           }
+          // Restarting only at login is weaker than at boot: show it as a warning, not a plain OK.
+          const mark = result.restart?.level === 'login' ? styleText('yellow', '!') : styleText('green', 'OK');
           const details = output.trim();
           return details
-            ? `Muse agent: transcript watch installed ${styleText('green', 'OK')}\n${details}`
-            : `Muse agent: transcript watch installed ${styleText('green', 'OK')}`;
+            ? `Muse agent: transcript watch installed ${mark}\n${details}`
+            : `Muse agent: transcript watch installed ${mark}`;
         },
       };
     }
