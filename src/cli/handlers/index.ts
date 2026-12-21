@@ -8,6 +8,7 @@ import { logger } from '../../utils/logger.js';
 import { contextHandler } from './context.js';
 import { sessionInitHandler } from './session-init.js';
 import { hasInjected, markInjected } from '../../shared/kimi-context-gate.js';
+import { unwaitedHookDeadline } from '../../shared/host-hook-limits.js';
 import { takeTimelinePending } from '../../shared/codex-compaction-gate.js';
 import { postCompactHandler } from './post-compact.js';
 import { observationHandler } from './observation.js';
@@ -45,6 +46,8 @@ export const sessionInitWithAntigravityTurnsHandler: EventHandler = {
 
 export const sessionInitContextHandler: EventHandler = {
   async execute(input) {
+    // Stamped here, before session-init may copy the input, so both steps share it.
+    unwaitedHookDeadline(input);
     let sessionInitResult: HookResult | undefined;
     try {
       sessionInitResult = await sessionInitWithAntigravityTurnsHandler.execute(input);

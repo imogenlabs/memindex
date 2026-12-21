@@ -284,3 +284,40 @@ describe('sessionStartSaveWarning', () => {
     expect(await sessionStartSaveWarning(dir, '127.0.0.1', port, NOW)).toContain('npx memindex start');
   });
 });
+
+describe('sessionStartSaveWarning under a hook deadline', () => {
+  async function silentWorker(): Promise<{ port: number; requests: () => number }> {
+    let requests = 0;
+    const server = createServer(() => { requests++; });
+    servers.push(server);
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    return { port: (server.address() as { port: number }).port, requests: () => requests };
+  }
+
+  it('skips the probe when the budget is spent and does not claim the worker is down', async () => {
+    const worker = await silentWorker();
+    expect(await sessionStartSaveWarning(dataDirWithFailures(null), '127.0.0.1', worker.port, NOW, Date.now() - 1)).toBeNull();
+    expect(worker.requests()).toBe(0);
+  });
+
+  it('still reports failures already on record when the probe is skipped', async () => {
+    const worker = await silentWorker();
+    const dir = dataDirWithFailures({ consecutiveFailures: 2, lastFailureAt: NOW - 1000 });
+    expect(await sessionStartSaveWarning(dir, '127.0.0.1', worker.port, NOW, Date.now() - 1)).toContain('2 saves have failed');
+    expect(worker.requests()).toBe(0);
+  });
+
+  it('cuts the probe at the deadline', async () => {
+    const worker = await silentWorker();
+    const startedAt = Date.now();
+    expect(await sessionStartSaveWarning(dataDirWithFailures(null), '127.0.0.1', worker.port, NOW, startedAt + 300)).toBeNull();
+    expect(Date.now() - startedAt).toBeLessThan(800);
+    expect(worker.requests()).toBe(1);
+  });
+
+  it('still says the worker is down when it refuses the connection inside the budget', async () => {
+    const port = await fakeWorker(200, {});
+    servers.pop()!.close();
+    expect(await sessionStartSaveWarning(dataDirWithFailures(null), '127.0.0.1', port, NOW, Date.now() + 900)).toContain('npx memindex start');
+  });
+});

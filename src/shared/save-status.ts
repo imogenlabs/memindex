@@ -179,14 +179,31 @@ function readRefusedPortReason(dataDir: string, port: number): string | null {
   return null;
 }
 
+const SAVE_WARNING_PROBE_MS = 1000;
+const MIN_SAVE_WARNING_PROBE_MS = 100;
+
 // Session start: one plain line when memory is not being saved (saves failing, or the worker not ready), with the reason.
+// Under a hook deadline the probe gets only the time left. A probe that was skipped or cut short
+// proves nothing about the worker, so only failures already on record are reported then.
 export async function sessionStartSaveWarning(
   dataDir: string,
   host: string,
   port: number,
   nowMs: number = Date.now(),
+  deadlineEpochMs?: number,
 ): Promise<string | null> {
-  const probe = await probeReadiness(host, port, 1000);
+  const probeMs = deadlineEpochMs === undefined
+    ? SAVE_WARNING_PROBE_MS
+    : Math.min(SAVE_WARNING_PROBE_MS, deadlineEpochMs - Date.now());
+  const skipProbe = probeMs < MIN_SAVE_WARNING_PROBE_MS;
+  const probeStartedAt = performance.now();
+  const probe: ReadinessProbe = skipProbe ? { reachable: false } : await probeReadiness(host, port, probeMs);
+  // A refused connection answers at once; only a shortened probe that ran out its time is inconclusive.
+  const cutShort = probeMs < SAVE_WARNING_PROBE_MS && performance.now() - probeStartedAt >= probeMs - 5;
+  if (!probe.reachable && (skipProbe || cutShort)) {
+    const known = judgeMemoryStatus({ reachable: true, httpStatus: 200, body: { status: 'ready' } }, readRecentSaveFailures(dataDir, nowMs));
+    return known.saving ? null : `MemIndex is NOT saving your memory right now: ${known.reason}`;
+  }
   const status = judgeMemoryStatus(probe, readRecentSaveFailures(dataDir, nowMs));
   if (!probe.reachable) {
     const reason = readRefusedPortReason(dataDir, port);

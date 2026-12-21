@@ -1,7 +1,8 @@
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { existsSync, mkdirSync, rmSync } from 'fs';
 import { join } from 'path';
 
+import * as cliTelemetry from '../../src/services/telemetry/cli-telemetry.js';
 import { resolveDataDir } from '../../src/shared/paths.js';
 import {
   UNWAITED_HOOK_WORKER_BUDGET_MS,
@@ -105,6 +106,80 @@ describe('hosts that do not wait for hooks', () => {
 
     expect(result).toMatchObject({ reason: 'worker_budget_exhausted' });
     expect(JSON.parse(await Bun.file(failuresPath()).text()).consecutiveFailures).toBe(1);
+  });
+
+  it('gives legacy readiness polling only the budget the ready stream left', async () => {
+    const legacy = Bun.serve({
+      port: 0,
+      hostname: '127.0.0.1',
+      async fetch(req) {
+        const path = new URL(req.url).pathname;
+        if (path === '/api/ready') {
+          await Bun.sleep(700);
+          return new Response('not found', { status: 404 });
+        }
+        return new Response('booting', { status: 503 });
+      },
+    });
+    process.env.MEMINDEX_WORKER_PORT = String(legacy.port);
+    try {
+      const workerUtils = await importWorkerUtilsFresh();
+      workerUtils.resetWorkerUnreachableState();
+      const startedAt = Date.now();
+      const result = await workerUtils.executeWithWorkerFallback(
+        '/api/sessions/init', 'POST', {}, unwaitedHookWorkerOptions(startedAt + UNWAITED_HOOK_WORKER_BUDGET_MS),
+      );
+      expect(workerUtils.isWorkerFallback(result)).toBe(true);
+      // A second full budget after the 700 ms answer would end at 1900 ms.
+      expect(Date.now() - startedAt).toBeLessThan(UNWAITED_HOOK_WORKER_BUDGET_MS + 450);
+    } finally { void legacy.stop(true); }
+  });
+
+  it('counts an outage when the budget runs out right after the worker reports ready', async () => {
+    const realNow = Date.now.bind(Date);
+    let clockShiftMs = 0;
+    let requestsAfterReady = 0;
+    const readyWorker = Bun.serve({
+      port: 0,
+      hostname: '127.0.0.1',
+      fetch(req) {
+        if (new URL(req.url).pathname !== '/api/ready') {
+          requestsAfterReady++;
+          return Response.json({});
+        }
+        clockShiftMs = 60_000;
+        return new Response('event: phase\ndata: {"phase":"ready"}\n\n', { headers: { 'content-type': 'text/event-stream' } });
+      },
+    });
+    process.env.MEMINDEX_WORKER_PORT = String(readyWorker.port);
+    const workerUtils = await importWorkerUtilsFresh();
+    workerUtils.resetWorkerUnreachableState();
+    const clock = spyOn(Date, 'now').mockImplementation(() => realNow() + clockShiftMs);
+    try {
+      const result = await workerUtils.executeWithWorkerFallback(
+        '/api/sessions/init', 'POST', {}, unwaitedHookWorkerOptions(Date.now() + UNWAITED_HOOK_WORKER_BUDGET_MS),
+      );
+      expect(result).toMatchObject({ reason: 'worker_budget_exhausted' });
+      expect(requestsAfterReady).toBe(0);
+      expect(JSON.parse(await Bun.file(failuresPath()).text()).consecutiveFailures).toBe(1);
+    } finally { clock.mockRestore(); void readyWorker.stop(true); }
+  });
+
+  it('does not wait for telemetry when a call under a deadline trips the outage notice', async () => {
+    const capture = spyOn(cliTelemetry, 'captureCliEvent').mockImplementation(() => new Promise<void>(() => {}));
+    try {
+      const startedAt = Date.now();
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const workerUtils = await importWorkerUtilsFresh();
+        workerUtils.resetWorkerUnreachableState();
+        await workerUtils.executeWithWorkerFallback(
+          '/api/sessions/init', 'POST', {}, unwaitedHookWorkerOptions(Date.now() - 1),
+        );
+      }
+      expect(Date.now() - startedAt).toBeLessThan(2_000);
+      expect(capture).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(await Bun.file(failuresPath()).text())).toMatchObject({ consecutiveFailures: 3, thresholdTripped: true });
+    } finally { capture.mockRestore(); }
   });
 });
 

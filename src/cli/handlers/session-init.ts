@@ -12,7 +12,7 @@ import { HOOK_EXIT_CODES, HOOK_TIMEOUTS } from '../../shared/hook-constants.js';
 import { shouldTrackProject as defaultShouldTrackProject } from '../../shared/should-track-project.js';
 import { loadFromFileOnce as defaultLoadFromFileOnce } from '../../shared/hook-settings.js';
 import { normalizePlatformSource } from '../../shared/platform-source.js';
-import { isUnwaitedHookHost, unwaitedHookWorkerOptions, UNWAITED_HOOK_WORKER_BUDGET_MS } from '../../shared/host-hook-limits.js';
+import { unwaitedHookDeadline, unwaitedHookWorkerOptions } from '../../shared/host-hook-limits.js';
 import { SERVER_CONTEXT_MAX_LIMIT } from '../../shared/server-context-limits.js';
 import { isCodexInternalPrompt, isInternalProtocolPayload } from '../../utils/tag-stripping.js';
 import {
@@ -164,6 +164,10 @@ const sessionInit = {
     const runtime = dependencies.resolveRuntimeContext();
     const sessionInitStartedAt = Date.now();
     const sessionInitTimeoutMs = dependencies.getSessionInitRequestTimeoutMs();
+    const unwaitedDeadline = unwaitedHookDeadline(
+      { platform: platformSource, hookDeadlineEpochMs: input.hookDeadlineEpochMs },
+      sessionInitStartedAt,
+    );
     if (runtime.runtime === 'server') {
       const startRequest = buildServerSessionStartRequest(runtime, input, sessionId, platformSource, project, prompt);
       try {
@@ -225,7 +229,7 @@ const sessionInit = {
 
     if (isReadOnlyRecall(dependencies.readHookEnvironment())) {
       const recalled = semanticInject
-        ? await readWorkerSemanticContext(settings, prompt, recallContext.primary, recallContext.allProjects, platformSource, sessionInitStartedAt, sessionInitTimeoutMs)
+        ? await readWorkerSemanticContext(settings, prompt, recallContext.primary, recallContext.allProjects, platformSource, sessionInitStartedAt, sessionInitTimeoutMs, unwaitedDeadline)
         : '';
       return recalled
         ? { continue: true, suppressOutput: true, hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: recalled } }
@@ -256,7 +260,7 @@ const sessionInit = {
         projectKeySource: projectContext.keySource,
         eventOccurredAtEpochMs,
       },
-      workerSessionInitOptions(platformSource, initTimeoutMs, sessionInitStartedAt),
+      workerSessionInitOptions(platformSource, initTimeoutMs, unwaitedDeadline),
     );
 
     if (dependencies.isWorkerFallback(initResult)) {
@@ -295,7 +299,7 @@ const sessionInit = {
     }
 
     const additionalContext = semanticInject
-      ? await readWorkerSemanticContext(settings, prompt, recallContext.primary, recallContext.allProjects, platformSource, sessionInitStartedAt, sessionInitTimeoutMs)
+      ? await readWorkerSemanticContext(settings, prompt, recallContext.primary, recallContext.allProjects, platformSource, sessionInitStartedAt, sessionInitTimeoutMs, unwaitedDeadline)
       : '';
 
     logger.info('HOOK', `INIT_COMPLETE | sessionDbId=${sessionDbId} | promptNumber=${promptNumber} | project=${project}`, {
@@ -411,6 +415,7 @@ async function readWorkerSemanticContext(
   platformSource: string,
   startedAt: number,
   budgetMs: number,
+  unwaitedDeadline: number | undefined,
 ): Promise<string> {
   if (!prompt || prompt.length < 20 || prompt === '[media prompt]') return '';
   const timeoutMs = remainingSessionInitTimeoutMs(startedAt, budgetMs);
@@ -418,7 +423,7 @@ async function readWorkerSemanticContext(
     logger.warn('HOOK', 'session-init: skipping semantic injection because the prompt budget is spent', { project, remainingMs: timeoutMs });
     return '';
   }
-  const semanticOptions = workerSessionInitOptions(platformSource, timeoutMs, startedAt);
+  const semanticOptions = workerSessionInitOptions(platformSource, timeoutMs, unwaitedDeadline);
   const result = await dependencies.executeWithWorkerFallback<SemanticContextResponse>(
     '/api/context/semantic',
     'POST',
@@ -440,9 +445,9 @@ function remainingSessionInitTimeoutMs(startedAt: number, timeoutMs: number): nu
   return Math.max(0, timeoutMs - (Date.now() - startedAt));
 }
 
-function workerSessionInitOptions(platformSource: string, budgetLeftMs: number, startedAt: number): WorkerFallbackOptions {
-  if (isUnwaitedHookHost(platformSource)) {
-    return unwaitedHookWorkerOptions(Math.min(startedAt + UNWAITED_HOOK_WORKER_BUDGET_MS, Date.now() + budgetLeftMs));
+function workerSessionInitOptions(platformSource: string, budgetLeftMs: number, unwaitedDeadline: number | undefined): WorkerFallbackOptions {
+  if (unwaitedDeadline !== undefined) {
+    return unwaitedHookWorkerOptions(Math.min(unwaitedDeadline, Date.now() + budgetLeftMs));
   }
   if (platformSource === 'codex') {
     return {

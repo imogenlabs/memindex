@@ -1935,7 +1935,7 @@ export function resetWorkerUnreachableState(): void {
 
 /**
  * `deferTelemetry` is for calls under a hard hook deadline: the counter and the
- * notice are kept, and the telemetry event is sent without waiting for it.
+ * notice are kept, and the telemetry event is best effort: the hook may exit first.
  */
 export async function recordWorkerUnreachable(options: { deferTelemetry?: boolean } = {}): Promise<number> {
   if (workerUnreachableScopeActive) {
@@ -1972,14 +1972,14 @@ export async function recordWorkerUnreachable(options: { deferTelemetry?: boolea
   }
 
   if (shouldEscalate) {
-    const sent = captureCliEvent('hook_failed', {
+    const properties = {
       ...(activeHookType !== null ? { hook_type: activeHookType } : {}),
       error_mode: 'worker_unavailable',
       consecutive_failures: next.consecutiveFailures,
       threshold_tripped: true,
-    });
-    if (options.deferTelemetry) void sent.catch(() => {});
-    else await sent;
+    };
+    if (options.deferTelemetry) void captureCliEvent('hook_failed', properties).catch(() => {});
+    else await captureCliEvent('hook_failed', properties);
     emitDiagnostic(`${buildWorkerOutageNotice(next.consecutiveFailures, next.portDiagnosis)}\n`);
   }
   return next.consecutiveFailures;
