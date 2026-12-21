@@ -13,6 +13,7 @@ import {
   isUserBusReachable,
   resolveWorkerRuntimePath,
 } from '../infrastructure/ProcessManager.js';
+import { installWorkerAutorestart, type RunCrontab, type WorkerRestartOutcome } from './WorkerAutorestart.js';
 import { DEFAULT_CONFIG_PATH, DEFAULT_STATE_PATH, expandHomePath, SAMPLE_CONFIG } from '../transcripts/config.js';
 import type { TranscriptSchema, TranscriptWatchConfig, WatchTarget } from '../transcripts/types.js';
 
@@ -189,6 +190,7 @@ export interface SystemdUnitInstallOptions {
   scriptPath?: string | null;
   workingDirectory?: string;
   runSystemctl?: (args: string[], env: NodeJS.ProcessEnv) => Pick<SpawnSyncReturns<string>, 'status' | 'error' | 'stderr'>;
+  runCrontab?: RunCrontab;
   runLoginctl?: (args: string[], env: NodeJS.ProcessEnv) => Pick<SpawnSyncReturns<string>, 'status' | 'error' | 'stderr'>;
 }
 
@@ -198,6 +200,12 @@ export interface SystemdUnitInstallResult {
   unitPath?: string;
   commands: string[];
   note?: string;
+  /** True when lingering is on, so the service also starts at boot with nobody logged in. */
+  lingering?: boolean;
+  /** True when MEMINDEX_WORKER_AUTOSTART turned the worker's automatic start off on purpose. */
+  autostartDisabled?: boolean;
+  /** What a fallback restart script needs; absent when the worker script could not be found. */
+  launch?: { runtimePath: string; scriptPath: string; dataDir: string };
 }
 
 function defaultRunSystemctl(args: string[], env: NodeJS.ProcessEnv): Pick<SpawnSyncReturns<string>, 'status' | 'error' | 'stderr'> {
@@ -240,12 +248,14 @@ export function installMemindexWorkerSystemdUnit(
     mkdirSync(unitDir, { recursive: true });
   }
 
+  const dataDir = resolveDataDirFrom(env, env.HOME?.trim() || homedir());
+  const launch = { runtimePath: effectiveRuntimePath, scriptPath, dataDir };
   const unitContent = buildMemindexWorkerSystemdUnit({
     runtimePath: effectiveRuntimePath,
     scriptPath,
     workingDirectory,
     pathEnv: env.PATH?.trim() || undefined,
-    dataDir: resolveDataDirFrom(env, env.HOME?.trim() || homedir()),
+    dataDir,
   });
   writeFileAtomic(unitPath, unitContent);
   console.log(`  Wrote systemd user unit: ${unitPath}`);
@@ -253,19 +263,20 @@ export function installMemindexWorkerSystemdUnit(
   if (isWorkerAutostartDisabled({ MEMINDEX_WORKER_AUTOSTART: env.MEMINDEX_WORKER_AUTOSTART })) {
     const note = `MEMINDEX_WORKER_AUTOSTART=false; skipped systemctl --user enable --now ${MEMINDEX_WORKER_SYSTEMD_UNIT}.`;
     console.log(`  Note: ${note}`);
-    return { written: true, enabled: false, unitPath, commands: [], note };
+    return { written: true, enabled: false, unitPath, commands: [], note, autostartDisabled: true, launch };
   }
 
   if (!isUserBusReachable(env)) {
     const note = `systemctl --user is unavailable (no user D-Bus session); enable it later with: systemctl --user daemon-reload && systemctl --user enable --now ${MEMINDEX_WORKER_SYSTEMD_UNIT}`;
     console.log(`  Note: ${note}`);
-    return { written: true, enabled: false, unitPath, commands: [], note };
+    return { written: true, enabled: false, unitPath, commands: [], note, launch };
   }
 
   const runSystemctl = options.runSystemctl ?? defaultRunSystemctl;
   // Without lingering, a user service waits for a login after a reboot. Ask for it; say so if refused.
   const linger = (options.runLoginctl ?? defaultRunLoginctl)(['enable-linger'], env);
-  if (linger.error || linger.status !== 0) {
+  const lingering = !linger.error && linger.status === 0;
+  if (!lingering) {
     console.log('  Note: could not turn on lingering; the worker starts after you log in. To start it at boot: loginctl enable-linger');
   } else {
     console.log('  Ran: loginctl enable-linger');
@@ -283,13 +294,13 @@ export function installMemindexWorkerSystemdUnit(
       const reason = result.error?.message || String(result.stderr ?? '').trim() || `exit code ${result.status}`;
       const note = `systemctl --user is unavailable (${reason}); unit was written to ${unitPath}.`;
       console.log(`  Note: ${note}`);
-      return { written: true, enabled: false, unitPath, commands: ranCommands, note };
+      return { written: true, enabled: false, unitPath, commands: ranCommands, note, lingering, launch };
     }
     ranCommands.push(commandLabel);
     console.log(`  Ran: ${commandLabel}`);
   }
 
-  return { written: true, enabled: true, unitPath, commands: ranCommands };
+  return { written: true, enabled: true, unitPath, commands: ranCommands, lingering, launch };
 }
 
 function loadOrCreateConfig(configPath: string): TranscriptWatchConfig {
@@ -318,7 +329,13 @@ export interface InstallMuseAgentOptions {
   systemd?: SystemdUnitInstallOptions;
 }
 
-export function installMuseAgentIntegration(options: InstallMuseAgentOptions = {}): number {
+export interface MuseAgentInstallResult {
+  code: number;
+  /** Set on Linux: what, if anything, will start the worker again after a restart of the machine. */
+  restart?: WorkerRestartOutcome;
+}
+
+export function installMuseAgent(options: InstallMuseAgentOptions = {}): MuseAgentInstallResult {
   const env = options.systemd?.env ?? process.env;
   const museAgentHome = options.museAgentHome?.trim()
     ? expandHomePath(options.museAgentHome.trim())
@@ -345,6 +362,35 @@ export function installMuseAgentIntegration(options: InstallMuseAgentOptions = {
   console.log(`  Configured Muse agent transcript watcher: ${resolvedConfigPath}`);
   console.log(`  Watching: ${museAgentWatch.path}`);
 
-  installMemindexWorkerSystemdUnit(options.systemd);
-  return 0;
+  const platform = options.systemd?.platform ?? process.platform;
+  const systemd = installMemindexWorkerSystemdUnit(options.systemd);
+  if (platform !== 'linux') return { code: 0 };
+
+  const restart = resolveWorkerRestart(systemd, env, options.systemd?.runCrontab);
+  const label = restart.level === 'none' ? 'WARNING' : 'Worker restart';
+  console.log(`  ${label}: ${restart.summary}`);
+  return { code: restart.level === 'none' ? 1 : 0, restart };
+}
+
+function resolveWorkerRestart(
+  systemd: SystemdUnitInstallResult,
+  env: NodeJS.ProcessEnv,
+  runCrontab: RunCrontab | undefined,
+): WorkerRestartOutcome {
+  if (systemd.autostartDisabled) {
+    return { level: 'off', summary: 'MEMINDEX_WORKER_AUTOSTART is off, so the worker is not started automatically, by design.' };
+  }
+  if (systemd.enabled) {
+    return systemd.lingering
+      ? { level: 'boot', summary: `The ${MEMINDEX_WORKER_SYSTEMD_UNIT} user service starts it at boot.` }
+      : { level: 'login', summary: `The ${MEMINDEX_WORKER_SYSTEMD_UNIT} user service starts it when you log in; lingering is off, so not at boot.` };
+  }
+  if (!systemd.launch) {
+    return { level: 'none', summary: 'Nothing can restart the worker: its program file was not found, so no start script could be written.' };
+  }
+  return installWorkerAutorestart({ env, ...systemd.launch, runCrontab });
+}
+
+export function installMuseAgentIntegration(options: InstallMuseAgentOptions = {}): number {
+  return installMuseAgent(options).code;
 }
