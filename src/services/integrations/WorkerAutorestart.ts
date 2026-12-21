@@ -154,12 +154,12 @@ export function installWorkerAutorestart(options: WorkerAutorestartOptions): Wor
       level: 'login',
       summary: `Nothing starts the worker at boot here (${cronProblem}). It starts only when a login or interactive shell opens `
         + `(block in ${profiled.join(' and ')}); a program that runs commands without a login shell will not trigger it. `
-        + `To start it yourself: /bin/sh ${starterPath}`,
+        + `To start it yourself, or from your agent's own scheduler every few minutes: /bin/sh ${starterPath}. It does nothing when the worker is already running.`,
     };
   }
   return {
     level: 'none',
     summary: `Nothing on this machine can restart the worker: no systemd user session, ${cronProblem}, and no shell startup file could be written. `
-      + `After a restart of the machine, start it yourself: /bin/sh ${starterPath}`,
+      + `After a restart of the machine, start it yourself, or from your agent's own scheduler every few minutes if it has one: /bin/sh ${starterPath}. It does nothing when the worker is already running.`,
   };
 }

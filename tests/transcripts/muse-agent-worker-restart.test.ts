@@ -142,6 +142,7 @@ describe('Muse agent: the worker comes back without systemd', () => {
     expect(result.restart?.level).toBe('login');
     expect(result.restart?.summary).toContain('Nothing starts the worker at boot');
     expect(result.restart?.summary).toContain('only when a login or interactive shell opens');
+    expect(result.restart?.summary).toContain("your agent's own scheduler");
     expect(readFileSync(path.join(home, '.profile'), 'utf-8')).toContain(WORKER_START_BLOCK_BEGIN);
   });
 
@@ -152,6 +153,7 @@ describe('Muse agent: the worker comes back without systemd', () => {
     expect(result.code).toBe(1);
     expect(result.restart?.level).toBe('none');
     expect(result.restart?.summary).toContain('Nothing on this machine can restart the worker');
+    expect(result.restart?.summary).toContain(`/bin/sh ${path.join(dataDir, 'start-worker.sh')}`);
     expect(logged.join('\n')).toContain('WARNING: Nothing on this machine can restart the worker');
     // The transcript watch itself was still written.
     expect(existsSync(configPath)).toBe(true);
