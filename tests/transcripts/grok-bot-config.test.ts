@@ -2,7 +2,8 @@ import { describe, expect, it } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import path from 'path';
-import { buildGrokBotWatch, GROK_BOT_SCHEMA, installGrokBotIntegration, resolveGrokBotProject } from '../../src/services/integrations/GrokBotInstaller.js';
+import { removeTree } from '../../src/shared/safe-remove.js';
+import { buildGrokBotWatch, GROK_BOT_SCHEMA, inspectGrokBot, installGrokBotIntegration, isGrokBotAgentData, resolveGrokBotProject, setUpGrokBot } from '../../src/services/integrations/GrokBotInstaller.js';
 
 const fixturePath = path.join(__dirname, '..', 'fixtures', 'grok-bot-session.jsonl');
 
@@ -195,5 +196,100 @@ describe('Grok Bot transcript integration', () => {
     } finally {
       rmSync(tempRoot, { recursive: true, force: true });
     }
+  });
+
+  describe('a Grok Bot that keeps its chats in store.db', () => {
+    const storeId = 'bbbbbbbb-bbbb-4bbb-8bbb-000000000001';
+    const writerId = 'bbbbbbbb-bbbb-4bbb-8bbb-000000000002';
+    const withTemp = (run: (tempRoot: string, root: string, configPath: string) => void): void => {
+      const tempRoot = mkdtempSync(path.join(tmpdir(), 'grok-bot-store-'));
+      try {
+        run(tempRoot, path.join(tempRoot, 'agent-host'), path.join(tempRoot, 'transcript-watch.json'));
+      } finally {
+        removeTree(tempRoot, tmpdir());
+      }
+    };
+    const writeStoreAgent = (root: string, id: string): void => {
+      mkdirSync(path.join(root, 'agents', id), { recursive: true });
+      writeFileSync(path.join(root, 'agents', id, 'store.db'), '');
+    };
+    const writeTranscript = (root: string, id: string): void => {
+      mkdirSync(path.join(root, 'agent-transcripts', id), { recursive: true });
+      writeFileSync(path.join(root, 'agent-transcripts', id, 'chat.jsonl'), fs_line);
+    };
+    const fs_line = readFileSync(fixturePath, 'utf-8');
+
+    it('is found as agent data without an agent-transcripts folder', () => {
+      withTemp((_temp, root) => {
+        writeStoreAgent(root, storeId);
+        expect(isGrokBotAgentData(root)).toBe(true);
+        expect(inspectGrokBot({ GROK_BOT_AGENT_DATA: root }, root)).toEqual({ watchable: 0, unrecordable: 1 });
+      });
+    });
+
+    it('creates no folders, no watch and no config, and says the chats cannot be recorded', () => {
+      withTemp((_temp, root, configPath) => {
+        writeStoreAgent(root, storeId);
+        const result = setUpGrokBot(configPath, root);
+        expect(result.watches).toEqual([]);
+        expect(result.unrecordable.map((agent) => agent.id)).toEqual([storeId]);
+        expect(existsSync(path.join(root, 'agent-transcripts'))).toBe(false);
+        expect(existsSync(path.join(root, '.memindex-projects'))).toBe(false);
+        expect(existsSync(configPath)).toBe(false);
+      });
+    });
+
+    it('does not count an empty transcript folder an older setup made', () => {
+      withTemp((_temp, root, configPath) => {
+        writeStoreAgent(root, storeId);
+        mkdirSync(path.join(root, 'agent-transcripts', storeId), { recursive: true });
+        const result = setUpGrokBot(configPath, root);
+        expect(result.watches).toEqual([]);
+        expect(result.unrecordable).toHaveLength(1);
+        expect(existsSync(configPath)).toBe(false);
+      });
+    });
+
+    it('removes the grok-bot watch an earlier setup left and keeps every other watch', () => {
+      withTemp((_temp, root, configPath) => {
+        writeStoreAgent(root, storeId);
+        mkdirSync(path.join(root, 'agent-transcripts', storeId), { recursive: true });
+        writeFileSync(configPath, JSON.stringify({
+          version: 1,
+          schemas: { cursor: { name: 'cursor', events: [] }, 'grok-bot': GROK_BOT_SCHEMA },
+          watches: [
+            { name: 'cursor', path: '/tmp/cursor.jsonl', schema: 'cursor' },
+            { name: 'grok-bot', path: path.join(root, 'agent-transcripts', storeId, '*.jsonl'), schema: 'grok-bot', agentId: storeId },
+          ],
+        }));
+        expect(installGrokBotIntegration(configPath, root)).toBe(0);
+        const parsed = JSON.parse(readFileSync(configPath, 'utf-8'));
+        expect(parsed.watches.map((watch: { name: string }) => watch.name)).toEqual(['cursor']);
+      });
+    });
+
+    it('still watches an agent that writes transcript files, even when it also has a store.db', () => {
+      withTemp((_temp, root, configPath) => {
+        writeStoreAgent(root, storeId);
+        writeStoreAgent(root, writerId);
+        writeFileSync(path.join(root, 'agents', writerId, 'profile.json'), JSON.stringify({ name: 'Writer' }));
+        writeTranscript(root, writerId);
+        const result = setUpGrokBot(configPath, root);
+        expect(result.watches.map((watch) => watch.agentId)).toEqual([writerId]);
+        expect(result.unrecordable.map((agent) => agent.id)).toEqual([storeId]);
+        expect(existsSync(path.join(root, 'agent-transcripts', storeId))).toBe(false);
+        expect(inspectGrokBot({ GROK_BOT_AGENT_DATA: root }, root)).toEqual({ watchable: 1, unrecordable: 1 });
+      });
+    });
+
+    it('treats a brand-new agent with neither store.db nor transcripts as one that may record later', () => {
+      withTemp((_temp, root, configPath) => {
+        writeAgent(root, storeId, 'Fresh');
+        const result = setUpGrokBot(configPath, root);
+        expect(result.unrecordable).toEqual([]);
+        expect(result.watches).toHaveLength(1);
+        expect(result.watches[0].agentId).toBe(storeId);
+      });
+    });
   });
 });

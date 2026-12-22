@@ -79,6 +79,8 @@ Secret redaction is on by default, including for existing installs through a one
 
 The option `install --ide` accepts these identifiers: `claude-code`, `cursor`, `grok`, `grok-bot`, `opencode`, `openclaw`, `omp`, `hermes`, `pi`, `dsh`, `windsurf`, `codex-cli`, `t3code`, `kimi`, `devin`, `muse`, `muse-agent`, `copilot-cli`, `antigravity`, `goose`, `roo-code`, `warp`.
 
+The identifier `grok-bot` sets up a transcript watch only for Grok Bot agents that write transcript files. On a bot that keeps its chats in a `store.db`, setup installs no watch and says its chats cannot be recorded on this machine; the bot saves notes with the `save_memory` tool. See [7.15](hooks-and-integrations.md#715-grok-bot).
+
 These aliases map to an identifier: `claude` to `claude-code`; `t3` and `t3-code` to `t3code`; `pi-mono` to `pi`; `deepseek-harness` to `dsh`.
 
 ## 4. Command index

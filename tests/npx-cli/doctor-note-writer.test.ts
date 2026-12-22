@@ -6,10 +6,12 @@ import { dirname, join } from 'path';
 import { removeTree } from '../../src/shared/safe-remove.js';
 import { recordObserverFailure, recordObserverSuccess } from '../../src/shared/observer-health.js';
 import {
+  judgeGrokBot,
   judgeNoteWriter,
   judgeQuotaFallback,
   judgeWorkerDependencies,
   noteWriterWarning,
+  nothingRecordsChats,
   type NoteWriterFacts,
   type WorkerDependencyFacts,
 } from '../../src/npx-cli/commands/doctor-note-writer.js';
@@ -306,4 +308,39 @@ describe('checkNoteWriter reads this computer', () => {
     expect(check(settings)).toContain('bad key');
     expect(check(settings, undefined, '{ configurationOnly: true }')).toBeNull();
   }, 70_000);
+});
+
+describe('doctor: Grok Bot that keeps its chats where MemIndex cannot read them', () => {
+  it('does not call a missing AI sign-in an error when no tool records chats', () => {
+    const check = judgeNoteWriter(facts({ claude: { hasCredentials: false }, nothingRecorded: true }));
+    expect(check.status).toBe('ok');
+    expect(check.required).toBe(false);
+    expect(check.detail).toContain('save_memory');
+    expect(noteWriterWarning(facts({ claude: { hasCredentials: false }, nothingRecorded: true }))).toBeNull();
+  });
+
+  it('still warns when other tools record and no AI sign-in exists', () => {
+    expect(judgeNoteWriter(facts({ claude: { hasCredentials: false }, nothingRecorded: false })).status).toBe('fail');
+    expect(noteWriterWarning(facts({ claude: { hasCredentials: false } }))).toContain('Chats are recorded, but no notes are being written');
+  });
+
+  it('says plainly that the chats cannot be recorded and what the bot can do instead', () => {
+    const check = judgeGrokBot({ watchable: 0, unrecordable: 1 });
+    expect(check?.status).toBe('warn');
+    expect(check?.required).toBe(false);
+    expect(check?.detail).toContain('cannot be recorded on this machine');
+    expect(check?.detail).toContain('save_memory');
+    expect(judgeGrokBot({ watchable: 2, unrecordable: 0 })).toBeNull();
+    expect(judgeGrokBot({ watchable: 1, unrecordable: 1 })?.detail).toContain('1 Grok Bot agent(s)');
+  });
+
+  it('counts as nothing recorded only when Grok Bot is all there is', () => {
+    const alone = { grokBot: { watchable: 0, unrecordable: 1 }, otherToolsSetUp: 0, otherToolsInstalled: 0, otherWatches: 0 };
+    expect(nothingRecordsChats(alone)).toBe(true);
+    expect(nothingRecordsChats({ ...alone, otherToolsSetUp: 1 })).toBe(false);
+    expect(nothingRecordsChats({ ...alone, otherToolsInstalled: 1 })).toBe(false);
+    expect(nothingRecordsChats({ ...alone, otherWatches: 1 })).toBe(false);
+    expect(nothingRecordsChats({ ...alone, grokBot: { watchable: 1, unrecordable: 1 } })).toBe(false);
+    expect(nothingRecordsChats({ ...alone, grokBot: { watchable: 0, unrecordable: 0 } })).toBe(false);
+  });
 });

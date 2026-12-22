@@ -18,6 +18,11 @@ import { findClaudeExecutable, stopClaudeProbes } from '../../shared/find-claude
 import { isObserverUnhealthy, readObserverHealth, type ObserverHealthState } from '../../shared/observer-health.js';
 import type { DependencyStatus } from '../../shared/dependency-health.js';
 import { hasCodexChatGptLogin } from '../../services/worker/CodexAppServerClient.js';
+import { GROK_BOT_STANDING_INSTRUCTION, inspectGrokBot } from '../../services/integrations/GrokBotInstaller.js';
+import { DEFAULT_CONFIG_PATH, expandHomePath } from '../../services/transcripts/config.js';
+import { readJsonFileWithBom } from '../../shared/atomic-json.js';
+import { detectInstalledIDEs } from './ide-detection.js';
+import { detectSetUpIntegrations } from '../install/set-up-integrations.js';
 import type { CheckResult } from './doctor.js';
 
 const PROVIDERS = ['claude', 'gemini', 'openrouter', 'codex', 'openai-compatible'] as const;
@@ -32,6 +37,8 @@ export interface NoteWriterFacts {
   openaiCompatible: { label: string; hasUrl: boolean; hasModel: boolean; needsKey: boolean; hasKey: boolean };
   codex: { found: boolean; path: string; hasChatGptLogin: boolean };
   lastFailure: Pick<ObserverHealthState, 'lastErrorMessage' | 'lastErrorAction' | 'lastErrorProvider' | 'consecutiveFailures'> | null;
+  /** No tool on this machine records chats, so there is nothing for a note writer to turn into notes. */
+  nothingRecorded?: boolean;
 }
 
 const NAME = 'Note writer';
@@ -73,6 +80,9 @@ export function judgeQuotaFallback(facts: NoteWriterFacts): CheckResult | null {
 }
 
 export function judgeNoteWriter(facts: NoteWriterFacts): CheckResult {
+  if (facts.nothingRecorded) {
+    return { name: NAME, status: 'ok', required: false, detail: 'not needed: no tool on this machine records chats. A Grok Bot saves notes itself with the save_memory tool, which needs no AI provider' };
+  }
   const named = (PROVIDERS as readonly string[]).includes(facts.configured) ? facts.configured as Provider : null;
   if (named === null) {
     return {
@@ -149,6 +159,51 @@ export function noteWriterWarning(facts: NoteWriterFacts): string | null {
   if (check.status !== 'fail') return null;
   const reason = check.detail.replace(/^cannot write notes: /, '').replace(/\.$/, '');
   return `Chats are recorded, but no notes are being written from them: ${reason}. Then check it with: npx memindex doctor`;
+}
+
+/** The doctor line for a Grok Bot whose chats MemIndex cannot read; null when every agent can be recorded. */
+export function judgeGrokBot(found: { watchable: number; unrecordable: number }): CheckResult | null {
+  if (found.unrecordable === 0) return null;
+  const scope = found.watchable === 0
+    ? 'Chats on this Grok Bot cannot be recorded on this machine: it keeps them in a store MemIndex cannot read'
+    : `${found.unrecordable} Grok Bot agent(s) keep chats in a store MemIndex cannot read, so those chats cannot be recorded on this machine`;
+  return {
+    name: 'Grok Bot',
+    status: 'warn',
+    required: false,
+    detail: `${scope}. The bot can still search memory and save notes with the save_memory tool. Give it this standing instruction: "${GROK_BOT_STANDING_INSTRUCTION}"`,
+  };
+}
+
+export interface RecordingFacts {
+  grokBot: { watchable: number; unrecordable: number };
+  otherToolsSetUp: number;
+  otherToolsInstalled: number;
+  otherWatches: number;
+}
+
+/**
+ * True only when Grok Bot is all there is: its chats cannot be recorded, none of its agents can be,
+ * and no other tool is set up, installed or watched here. Any doubt keeps the note writer check on.
+ */
+export function nothingRecordsChats(facts: RecordingFacts): boolean {
+  return facts.grokBot.unrecordable > 0 && facts.grokBot.watchable === 0
+    && facts.otherToolsSetUp === 0 && facts.otherToolsInstalled === 0 && facts.otherWatches === 0;
+}
+
+function gatherNothingRecordsChats(): boolean {
+  try {
+    const configPath = expandHomePath(DEFAULT_CONFIG_PATH);
+    const config = existsSync(configPath) ? readJsonFileWithBom<{ watches?: { name?: string }[] }>(configPath) : {};
+    return nothingRecordsChats({
+      grokBot: inspectGrokBot(),
+      otherToolsSetUp: detectSetUpIntegrations().length,
+      otherToolsInstalled: detectInstalledIDEs().filter((ide) => ide.id !== 'grok-bot' && ide.detected).length,
+      otherWatches: (config.watches ?? []).filter((watch) => watch.name !== 'grok-bot').length,
+    });
+  } catch {
+    return false;
+  }
 }
 
 const NOTE_WRITER_CHECK_LIMIT_MS = 5_000;
@@ -249,6 +304,7 @@ export async function gatherNoteWriterFacts(): Promise<NoteWriterFacts> {
       hasKey: keyed(settings.MEMINDEX_OPENAI_COMPAT_API_KEY, settings.MEMINDEX_OPENAI_COMPAT_API_KEYS, 'OPENAI_COMPAT_API_KEY', 'OPENAI_COMPAT_API_KEYS'),
     },
     codex: { found: needsCodex ? onPath(codexPath) : true, path: codexPath, hasChatGptLogin: needsCodex ? hasCodexChatGptLogin() : false },
+    nothingRecorded: gatherNothingRecordsChats(),
     lastFailure: isObserverUnhealthy(health)
       ? {
           lastErrorMessage: health.lastErrorMessage,

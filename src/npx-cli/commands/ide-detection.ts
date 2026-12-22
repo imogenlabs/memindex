@@ -9,7 +9,7 @@ import { hermesHome } from '../../services/integrations/HermesInstaller.js';
 import { devinConfigPath } from '../../services/integrations/DevinHooksInstaller.js';
 import { museSettingsPath } from '../../shared/muse-paths.js';
 import { sanitizeEnv } from '../../supervisor/env-sanitizer.js';
-import { hasAgentsAndTranscripts, wellKnownGrokBotAgentDataDirs } from '../../services/integrations/GrokBotInstaller.js';
+import { isGrokBotAgentData, wellKnownGrokBotAgentDataDirs } from '../../services/integrations/GrokBotInstaller.js';
 import { hasMuseAgentSessions } from '../../services/integrations/MuseAgentInstaller.js';
 
 export interface IDEInfo {
@@ -134,7 +134,7 @@ export function detectInstalledIDEs(): IDEInfo[] {
       label: 'Grok Bot',
       detected: grokBotAgentData
         ? existsSync(grokBotAgentData)
-        : wellKnownGrokBotAgentDataDirs().some(hasAgentsAndTranscripts),
+        : wellKnownGrokBotAgentDataDirs().some(isGrokBotAgentData),
       hint: 'transcript watch + MCP integration',
     },
     {
