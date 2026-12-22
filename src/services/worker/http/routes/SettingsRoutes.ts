@@ -34,52 +34,6 @@ const updateSettingsSchema = z.object({}).passthrough();
 // MEMINDEX_CONTEXT_SHOW_READ_TOKENS / SHOW_WORK_TOKENS (boolean display prefs)
 // and corrupt them on every GET.
 
-function maskSecretString(value: string): string {
-  if (value.length <= 4) return '*'.repeat(value.length);
-  return `${'*'.repeat(value.length - 4)}${value.slice(-4)}`;
-}
-
-// Keys that only say whether a value is set; not even its last characters are shown.
-const PRESENCE_ONLY_KEYS = new Set(['MEMINDEX_JIRA_API_TOKEN']);
-const PRESENCE_MASK = '[set]';
-
-function maskSecretValue(value: unknown, key = ''): unknown {
-  if (value === undefined || value === null || value === '') return value;
-  if (PRESENCE_ONLY_KEYS.has(key)) return PRESENCE_MASK;
-  if (typeof value === 'string') return maskSecretString(value);
-  if (Array.isArray(value)) return value.map(entry => (typeof entry === 'string' ? maskSecretString(entry) : '****'));
-  return '****';
-}
-
-function isUnchangedMaskedSecret(incoming: unknown, stored: unknown, key = ''): boolean {
-  if (incoming === undefined || incoming === null || incoming === '') return false;
-  return JSON.stringify(incoming) === JSON.stringify(maskSecretValue(stored, key));
-}
-
-function settingsChangedBy(posted: Record<string, unknown>, onDisk: Record<string, unknown>): Record<string, unknown> {
-  return Object.fromEntries(
-    Object.entries(posted).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(onDisk[key])),
-  );
-}
-
-function redactSecretSettings<T extends object>(settings: T): T {
-  const redacted: Record<string, unknown> = { ...(settings as Record<string, unknown>) };
-  for (const key of SECRET_SETTING_KEYS) {
-    if (key in redacted) {
-      redacted[key] = maskSecretValue(redacted[key], key);
-    }
-  }
-  return redacted as T;
-}
-
-function withoutEnvironmentEchoes(posted: Record<string, unknown>, settingsPath: string): Record<string, unknown> {
-  const shown = redactSecretSettings(SettingsDefaultsManager.loadFromFile(settingsPath)) as unknown as Record<string, unknown>;
-  return Object.fromEntries(
-    Object.entries(posted).filter(([key, value]) =>
-      process.env[key] === undefined || JSON.stringify(value) !== JSON.stringify(shown[key])),
-  );
-}
-
 export const FILE_ONLY_SETTING_KEYS = new Set([
   'MEMINDEX_DATA_DIR',
   'MEMINDEX_WORKER_HOST',
@@ -130,6 +84,52 @@ export const SECRET_SETTING_KEYS: ReadonlySet<string> = new Set<string>([
   'MEMINDEX_GROK_BOT_WEBHOOK_SECRET',
   'MEMINDEX_GROK_BOT_WEBHOOK_URL',
 ]);
+
+function maskSecretString(value: string): string {
+  if (value.length <= 4) return '*'.repeat(value.length);
+  return `${'*'.repeat(value.length - 4)}${value.slice(-4)}`;
+}
+
+// Keys that only say whether a value is set; not even its last characters are shown.
+const PRESENCE_ONLY_KEYS = new Set(['MEMINDEX_JIRA_API_TOKEN']);
+const PRESENCE_MASK = '[set]';
+
+function maskSecretValue(value: unknown, key = ''): unknown {
+  if (value === undefined || value === null || value === '') return value;
+  if (PRESENCE_ONLY_KEYS.has(key)) return PRESENCE_MASK;
+  if (typeof value === 'string') return maskSecretString(value);
+  if (Array.isArray(value)) return value.map(entry => (typeof entry === 'string' ? maskSecretString(entry) : '****'));
+  return '****';
+}
+
+function isUnchangedMaskedSecret(incoming: unknown, stored: unknown, key = ''): boolean {
+  if (incoming === undefined || incoming === null || incoming === '') return false;
+  return JSON.stringify(incoming) === JSON.stringify(maskSecretValue(stored, key));
+}
+
+function settingsChangedBy(posted: Record<string, unknown>, onDisk: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(posted).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(onDisk[key])),
+  );
+}
+
+function redactSecretSettings<T extends object>(settings: T): T {
+  const redacted: Record<string, unknown> = { ...(settings as Record<string, unknown>) };
+  for (const key of SECRET_SETTING_KEYS) {
+    if (key in redacted) {
+      redacted[key] = maskSecretValue(redacted[key], key);
+    }
+  }
+  return redacted as T;
+}
+
+function withoutEnvironmentEchoes(posted: Record<string, unknown>, settingsPath: string): Record<string, unknown> {
+  const shown = redactSecretSettings(SettingsDefaultsManager.loadFromFile(settingsPath)) as unknown as Record<string, unknown>;
+  return Object.fromEntries(
+    Object.entries(posted).filter(([key, value]) =>
+      process.env[key] === undefined || JSON.stringify(value) !== JSON.stringify(shown[key])),
+  );
+}
 
 const LOOPBACK_HOSTNAMES = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
 
