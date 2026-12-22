@@ -41,6 +41,8 @@ export interface InstallWarning {
 export interface InstallSummary {
   warnings: InstallWarning[];
   failedIDEs: string[];
+  /** Setup stopped a running worker and has not started it again yet. */
+  workerStopped?: boolean;
 }
 
 export function createInstallSummary(): InstallSummary {

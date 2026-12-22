@@ -59,7 +59,6 @@ const commandEnvironment = spyOn(childProcess, 'execFileSync').mockImplementatio
 );
 
 const prompts = await import('@clack/prompts');
-const banner = await import('../../src/npx-cli/banner.js');
 const spawnGate = await import('../../src/shared/worker-spawn-gate.js');
 const cliPaths = await import('../../src/npx-cli/utils/paths.js');
 const packageVersion = JSON.parse(readFileSync(join(import.meta.dir, '..', '..', 'package.json'), 'utf8')).version;
@@ -93,7 +92,6 @@ mock.module('@clack/prompts', () => ({
   tasks: async () => { taskBatches++; throw reachedTasks; },
   log: Object.fromEntries(['info', 'success', 'warn', 'error', 'message'].map(key => [key, (value: string) => lines.push(value)])),
 }));
-mock.module('../../src/npx-cli/banner.js', () => ({ ...banner, playBanner: async () => {} }));
 mock.module('../../src/shared/worker-spawn-gate.js', () => ({ ...spawnGate, holdSpawnLock: async () => () => {} }));
 mock.module('../../src/services/integrations/PiInstaller.js', () => ({
   installPiExtension: () => { piCalls++; return piResult; },
@@ -148,7 +146,6 @@ afterAll(() => {
   loadSettings.mockRestore(); exit.mockRestore(); http.mockRestore();
   stdout.mockRestore();
   mock.module('@clack/prompts', () => prompts);
-  mock.module('../../src/npx-cli/banner.js', () => banner);
   mock.module('../../src/shared/worker-spawn-gate.js', () => spawnGate);
   mock.module('os', () => realOs);
   mock.module('node:os', () => realOs);

@@ -42,7 +42,6 @@ const EXCLUDED_PATTERNS = [
   /services\/transcripts\/transcript-watcher-entry\.ts$/,
   /npx-cli\/commands\//,
   /npx-cli\/install\//,
-  /npx-cli\/banner\.ts$/,
   /integrations\/McpIntegrations\.ts$/,
   /errors\.ts$/,
   /worker\/provider-errors\.ts$/,

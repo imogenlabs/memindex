@@ -1,7 +1,7 @@
 import { getOrCreateWorkerSecret, verifiedWorkerAuth } from '../../shared/worker-auth.js';
 import * as p from '@clack/prompts';
 import { styleText } from 'node:util';
-import { spawnSync } from 'child_process';
+import { spawn, spawnSync } from 'child_process';
 import { printTelemetryNotice } from './telemetry.js';
 import { captureCliEvent } from '../../services/telemetry/cli-telemetry.js';
 import { buildSpawnSyncInvocation, lookupWindowsCommand, spawnHidden } from '../../shared/spawn.js';
@@ -25,7 +25,6 @@ import {
   writeInstallMarker,
   isInstallCurrent,
 } from '../install/setup-runtime.js';
-import { playBanner } from '../banner.js';
 import { normalizeRuntimeFlag } from './server-runtime-setup.js';
 import { checkNoteWriter } from './doctor-note-writer.js';
 import { inspectGrokBot } from '../../services/integrations/GrokBotInstaller.js';
@@ -1086,11 +1085,10 @@ async function promptForIDESelection(): Promise<string[]> {
   }
 
   const options = detectedIDEs.map((ide) => {
-    const detectedTag = ide.detected ? ' [detected]' : '';
     return {
       value: ide.id,
       label: ide.label,
-      hint: `${ide.hint}${detectedTag}`,
+      hint: [ide.hint, ide.detected ? '[detected]' : ''].filter(Boolean).join(' ') || undefined,
     };
   });
 
@@ -1729,6 +1727,9 @@ export async function requireWorkerStopped(
       }, summary);
     }
 
+    // A rebound port means the old worker did exit and something else took its place.
+    if (result.workerWasRunning && (result.stopped || result.blocker.kind === 'port-rebound')) summary.workerStopped = true;
+
     const stopMessage = result.stopped
       ? result.workerWasRunning
         ? 'Stopped running worker before configuration cutover.'
@@ -1877,9 +1878,34 @@ export function validateNonInteractiveProvider(
   }
 }
 
+/**
+ * Setup stops the worker to replace its files. If it then fails or is cancelled, start the worker
+ * again. Runs while the process exits, so it only launches `memindex start` and cannot wait for it.
+ */
+export function restartStoppedWorker(summary: InstallSummary, launch: typeof spawn = spawn): void {
+  if (!summary.workerStopped) return;
+  summary.workerStopped = false;
+  try {
+    const child = launch(process.execPath, [process.argv[1], 'start'], { detached: true, stdio: 'ignore', windowsHide: true });
+    child.on('error', () => {});
+    child.unref();
+    console.error('\n  Setup did not finish, so MemIndex is starting again. Check it with: npx memindex status');
+  } catch {
+    console.error('\n  Setup did not finish and MemIndex is stopped. Start it with: npx memindex start');
+  }
+}
+
 export async function runInstallCommand(options: InstallOptions = {}): Promise<void> {
   printTelemetryNotice();
   const summary = createInstallSummary();
+  const restartWorker = () => { if (!options.noAutoStart) restartStoppedWorker(summary); };
+  // Node ends on a signal without an 'exit' event, so turn both into a normal exit.
+  const interrupted = () => process.exit(130);
+  const terminated = () => process.exit(143);
+  // Prompts leave through process.exit when the person cancels, so this is the one place all exits pass.
+  process.once('exit', restartWorker);
+  process.once('SIGINT', interrupted);
+  process.once('SIGTERM', terminated);
   try {
     await runInstallCommandInner(options, summary);
     clearLastInstallError();
@@ -1906,7 +1932,12 @@ export async function runInstallCommand(options: InstallOptions = {}): Promise<v
       }
       process.exit(1);
     }
+    restartWorker();
     throw error;
+  } finally {
+    process.off('exit', restartWorker);
+    process.off('SIGINT', interrupted);
+    process.off('SIGTERM', terminated);
   }
 }
 
@@ -1929,8 +1960,7 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
   let installedUvVersion: string | undefined;
 
   if (isInteractive) {
-    if (!options.update) await playBanner();
-    p.intro(styleText(['bgCyan', 'black'], options.update ? ' memindex update ' : ' memindex install '));
+    p.intro(styleText(['bgCyan', 'black'], options.update ? ' memindex update ' : ' Welcome to MemIndex '));
   } else {
     console.log(options.update ? 'memindex update' : 'memindex install');
   }
@@ -2185,6 +2215,7 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
   }
 
   const autoStartSkipped = options.noAutoStart === true || selectedRuntime === 'server';
+  if (autoStartSkipped) summary.workerStopped = false;
 
   if (!isInteractive) {
     for (const line of describeInstallChoices({
@@ -2209,6 +2240,7 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
         }
         let port = Number(getSetting('MEMINDEX_WORKER_PORT'));
         workerStartResult = await startInstalledWorker(port, summary);
+        summary.workerStopped = false;
         port = Number(getSetting('MEMINDEX_WORKER_PORT'));
         startedWorkerPort = port;
         switch (workerStartResult) {

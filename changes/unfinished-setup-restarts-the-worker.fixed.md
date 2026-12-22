@@ -1,0 +1,1 @@
+Setup that fails, is cancelled or is interrupted partway no longer leaves MemIndex stopped. If setup had stopped it, setup now starts it again and says so. With `--no-auto-start` it stays stopped, as asked.
