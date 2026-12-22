@@ -7,7 +7,7 @@ export interface SyncStatusForDisplay {
   observedAt: number;
   message: string;
   download: { lastSuccessAt: number | null } | null;
-  projection: { remaining: string | null };
+  projection: { remaining: string | null; epoch?: string | null; headSeq?: string | null; projectedSeq?: string | null };
   completeness: { pushQuarantine: number; pullQuarantine: number; excludedNative: number | null; scope: 'eligible' | 'local-history-excluded' | 'unknown' };
 }
 
@@ -36,15 +36,33 @@ export function isSyncStatus(value: unknown): value is SyncStatusForDisplay {
       && (status.download.lastSuccessAt === null || Number.isFinite(status.download.lastSuccessAt))));
 }
 
+/** The hosted reader checks publication against the shared head; it has no device download lane.
+ * Require coherent cursor evidence rather than treating a connected feed or a missing download as proof.
+ */
+function hostedPublicationConfirmed(status: SyncStatusForDisplay): boolean {
+  const { epoch, headSeq, projectedSeq, remaining } = status.projection;
+  const decimal = (value: unknown): value is string => typeof value === 'string' && /^(0|[1-9]\d*)$/.test(value);
+  if (typeof epoch !== 'string' || !epoch || !decimal(headSeq) || !decimal(remaining)
+    || (projectedSeq !== null && !decimal(projectedSeq))) return false;
+  const head = BigInt(headSeq);
+  const applied = projectedSeq === null ? 0n : BigInt(projectedSeq);
+  if (applied > head || head - applied !== BigInt(remaining)) return false;
+  if (status.state === 'catching-up') return applied < head;
+  return projectedSeq !== null && head > 0n && applied === head;
+}
+
 /** Age uses server-relative evidence at receipt plus a browser monotonic clock, never browser wall time. */
-export function presentSync(status: SyncStatusForDisplay | null, receivedAt: number | null, now: number): SyncPresentation {
+export function presentSync(status: SyncStatusForDisplay | null, receivedAt: number | null, now: number, where: 'local' | 'cloud' = 'local'): SyncPresentation {
   if (!status) return { state: 'unknown', label: 'Cloud freshness unknown', detail: 'This worker has not reported synchronization freshness.', tone: 'neutral', isCurrent: false };
   if (!status.configured) return { state: 'unconfigured', label: 'Cloud sync off', detail: status.message, tone: 'neutral', isCurrent: false };
   const checked = status.checkedAt;
   const pulled = status.download?.lastSuccessAt ?? null;
   // A fresh authoritative head equal to the applied cursor proves quiet data is current;
   // the previous HTTP pull may be old when realtime is connected and no writes arrived.
-  const at = checked === null || pulled === null || pulled > status.observedAt ? null : checked;
+  const confirmed = where === 'cloud' && status.download === null
+    ? hostedPublicationConfirmed(status)
+    : pulled !== null && pulled <= status.observedAt;
+  const at = checked === null || !confirmed ? null : checked;
   const ageAtReceipt = at === null ? null : status.observedAt - at;
   const elapsed = receivedAt === null ? null : now - receivedAt;
   let state = status.state;

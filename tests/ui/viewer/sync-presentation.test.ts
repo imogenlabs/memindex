@@ -62,4 +62,28 @@ describe('sync evidence presentation', () => {
     status.download!.lastSuccessAt = status.observedAt + 1;
     expect(presentSync(status, 0, 0).state).toBe('unknown');
   });
+  test('shows authoritative hosted publication lag without inventing a device download', () => {
+    const sync: SyncStatusForDisplay = {
+      configured: true, state: 'catching-up', mode: 'polling',
+      observedAt: 100_000, checkedAt: 99_000, message: 'Updating with your synced work.',
+      download: null,
+      projection: { epoch: '9', headSeq: '1234', projectedSeq: '1000', remaining: '234' },
+      completeness: { pushQuarantine: 0, pullQuarantine: 0, excludedNative: null, scope: 'unknown' },
+    };
+    const shown = presentSync(sync, 99_000, 100_000, 'cloud');
+    expect(shown.state).toBe('catching-up');
+    expect(shown.detail).toContain('Changes remaining: 234.');
+    expect(presentSync(sync, 99_000, 100_000, 'local').state).toBe('unknown');
+    expect(presentSync(sync, 99_000, 160_001, 'cloud').state).toBe('stale');
+    expect(presentSync({ ...sync, projection: { ...sync.projection, projectedSeq: null, remaining: '1234' } }, 99_000, 100_000, 'cloud').state).toBe('catching-up');
+    expect(presentSync({ ...sync, projection: { ...sync.projection, remaining: '999' } }, 99_000, 100_000, 'cloud').state).toBe('unknown');
+    expect(presentSync({ ...sync, projection: { ...sync.projection, headSeq: 'invalid' } }, 99_000, 100_000, 'cloud').state).toBe('unknown');
+    expect(presentSync({ ...sync, projection: { ...sync.projection, epoch: '' } }, 99_000, 100_000, 'cloud').state).toBe('unknown');
+    expect(presentSync({ ...sync, state: 'current' }, 99_000, 100_000, 'cloud').state).toBe('unknown');
+    for (const state of ['current', 'partial'] as const) {
+      const caughtUp: SyncStatusForDisplay = { ...sync, state, projection: { ...sync.projection, projectedSeq: '1234', remaining: '0' } };
+      expect(presentSync(caughtUp, 99_000, 100_000, 'cloud').state).toBe(state);
+      expect(presentSync({ ...caughtUp, projection: { ...caughtUp.projection, projectedSeq: null } }, 99_000, 100_000, 'cloud').state).toBe('unknown');
+    }
+  });
 });
