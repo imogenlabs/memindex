@@ -88,7 +88,12 @@ let probesStopped = false;
  */
 export function stopClaudeProbes(): void {
   probesStopped = true;
-  for (const child of runningProbes) child.kill('SIGKILL');
+  for (const child of runningProbes) {
+    child.kill('SIGKILL');
+    // Something the command started may still hold its output open, which would keep this process alive.
+    child.stdout?.destroy();
+    child.stderr?.destroy();
+  }
 }
 
 async function runProbe(candidate: string, args: readonly string[]): Promise<{ stdout: string } | { error: string; flagRejection: boolean; launchFailed: boolean }> {

@@ -241,8 +241,7 @@ describe('checkNoteWriter reads this computer', () => {
     const env: Record<string, string | undefined> = { ...process.env };
     for (const key of keys) delete env[key];
     const script = `import { checkNoteWriter } from ${JSON.stringify(join(import.meta.dir, '../../src/npx-cli/commands/doctor-note-writer.ts'))};
-      process.stdout.write('RESULT' + JSON.stringify(await checkNoteWriter(${options})));
-      process.exit(0);`;
+      process.stdout.write('RESULT' + JSON.stringify(await checkNoteWriter(${options})));`;
     const run = spawnSync(process.execPath, ['-e', script], {
       env: { ...env, HOME: home, USERPROFILE: home, PATH: '/usr/bin:/bin', MEMINDEX_DATA_DIR: join(home, '.memindex'), MEMINDEX_ENV_FILE: join(home, '.memindex', '.env') },
       encoding: 'utf-8',
@@ -278,11 +277,11 @@ describe('checkNoteWriter reads this computer', () => {
 
   it.skipIf(process.platform === 'win32')('gives up on a Claude command that hangs and ignores being stopped', () => {
     const stuck = join(home, 'claude');
-    writeFileSync(stuck, `#!/bin/sh\ntrap '' TERM\necho $$ >> '${join(home, 'pids')}'\nwhile :; do sleep 1; done\n`);
+    writeFileSync(stuck, `#!/bin/sh\ntrap '' TERM\necho $$ >> '${join(home, 'pids')}'\nsleep 20 &\nwhile :; do sleep 1; done\n`);
     chmodSync(stuck, 0o755);
     const startedAt = Date.now();
     expect(check({ MEMINDEX_PROVIDER: 'claude', CLAUDE_CODE_PATH: stuck }, undefined, '{ limitMs: 500 }')).toBeNull();
-    expect(Date.now() - startedAt).toBeLessThan(15_000);
+    expect(Date.now() - startedAt).toBeLessThan(9_000);
     const pids = readFileSync(join(home, 'pids'), 'utf-8').trim().split('\n').map(Number);
     const running = pids.filter((pid) => { try { process.kill(pid, 0); return true; } catch { return false; } });
     for (const pid of running) process.kill(pid, 'SIGKILL');
