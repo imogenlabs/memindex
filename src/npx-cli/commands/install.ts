@@ -1727,7 +1727,8 @@ export async function requireWorkerStopped(
       }, summary);
     }
 
-    if (result.stopped && result.workerWasRunning) summary.workerStopped = true;
+    // A rebound port means the old worker did exit and something else took its place.
+    if (result.workerWasRunning && (result.stopped || result.blocker.kind === 'port-rebound')) summary.workerStopped = true;
 
     const stopMessage = result.stopped
       ? result.workerWasRunning
@@ -1897,9 +1898,14 @@ export function restartStoppedWorker(summary: InstallSummary, launch: typeof spa
 export async function runInstallCommand(options: InstallOptions = {}): Promise<void> {
   printTelemetryNotice();
   const summary = createInstallSummary();
-  const restartWorker = () => restartStoppedWorker(summary);
+  const restartWorker = () => { if (!options.noAutoStart) restartStoppedWorker(summary); };
+  // Node ends on a signal without an 'exit' event, so turn both into a normal exit.
+  const interrupted = () => process.exit(130);
+  const terminated = () => process.exit(143);
   // Prompts leave through process.exit when the person cancels, so this is the one place all exits pass.
   process.once('exit', restartWorker);
+  process.once('SIGINT', interrupted);
+  process.once('SIGTERM', terminated);
   try {
     await runInstallCommandInner(options, summary);
     clearLastInstallError();
@@ -1930,6 +1936,8 @@ export async function runInstallCommand(options: InstallOptions = {}): Promise<v
     throw error;
   } finally {
     process.off('exit', restartWorker);
+    process.off('SIGINT', interrupted);
+    process.off('SIGTERM', terminated);
   }
 }
 

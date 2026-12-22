@@ -34,12 +34,20 @@ function skippedPath(file) {
 // can hide there. One such line is chance (a table edge, a spinner); two in a row is a drawing.
 const DRAWN_LINE = /[_|/\\]{2}[ _|/\\()`'.]{10,}[_|/\\]{2}/;
 const BLOCK_CHARS = /[\u2580-\u259f\u2800-\u28ff]/g;
+const DRAWING_CHARS = /[ _|/\\()`'.\u2580-\u259f\u2800-\u28ff]/g;
+const ROW_BREAK = /\n|",\s*"|',\s*'|`,\s*`/;
+
+// A long line counts only when it is nearly all drawing, or minified code would look like one.
+function isDrawn(line) {
+  if (!DRAWN_LINE.test(line) && (line.match(BLOCK_CHARS) ?? []).length <= 8) return false;
+  return line.length < 400 || (line.match(DRAWING_CHARS) ?? []).length > line.length * 0.8;
+}
 
 function findDrawing(text) {
   let previous = false;
   let offset = 0;
-  for (const line of text.split(/\n|",\s*"/)) {
-    const drawn = line.length < 400 && (DRAWN_LINE.test(line) || (line.match(BLOCK_CHARS) ?? []).length > 8);
+  for (const line of text.split(ROW_BREAK)) {
+    const drawn = isDrawn(line);
     if (drawn && previous) return Math.max(0, text.indexOf(line, offset));
     previous = drawn;
     offset += line.length;
@@ -47,16 +55,19 @@ function findDrawing(text) {
   return -1;
 }
 
-const PACKED = /[A-Za-z0-9+/]{200,}={0,2}/g;
+// Long runs anywhere, and short ones when they are a whole quoted string.
+const PACKED = /[A-Za-z0-9+/]{200,}={0,2}|(?<=["'`])[A-Za-z0-9+/]{12,}={0,2}(?=["'`])/g;
+const MAX_UNPACKED = 16 * 1024 * 1024;
 
 function unpack(encoded) {
   const raw = Buffer.from(encoded, 'base64');
   for (const inflate of [zlib.inflateRawSync, zlib.inflateSync, zlib.gunzipSync, zlib.brotliDecompressSync]) {
     try {
-      const text = inflate(raw).toString('utf8');
+      const text = inflate(raw, { maxOutputLength: MAX_UNPACKED }).toString('utf8');
       if (text.length > 64 && !/[\ufffd\0]/.test(text)) return { packed: true, text };
-    } catch {
-      // Not packed this way.
+    } catch (error) {
+      if (error.code === 'ERR_BUFFER_TOO_LARGE') return { packed: true, text: '' };
+      // Otherwise it is not packed this way.
     }
   }
   return { packed: false, text: raw.toString('utf8') };
@@ -175,6 +186,12 @@ function selfTest() {
       '  "| (__| | (_| | |_| | (_| |  __/_____| | | | | |  __/ | | | | |",',
     ].join('\n')],
     ['dist/index.js', 'var W=["  ___| | __ _ _   _  __| | ___  ","| (__| | (_| | |_| | (_| |  __/__| | |"];'],
+    ['src/logo.js', "var W=['  ___| | __ _ _   _  __| | ___  ','| (__| | (_| | |_| | (_| |  __/__| | |'];"],
+    ['docs/wide.txt', `${'___| | __ _ _   _  __| | '.repeat(20)}\n${'| (__| | (_| | |_| | (_| |'.repeat(20)}\n`],
+    ['src/note.ts', `const NOTE = "${Buffer.from('claude-mem').toString('base64')}";`],
+    ['src/note.ts', `const NOTE = '${zlib.deflateRawSync('claude-mem '.repeat(100)).toString('base64')}';`],
+    ['src/note.ts', `const NOTE = '${zlib.gzipSync('claude-mem '.repeat(100)).toString('base64')}';`],
+    ['src/bomb.ts', `const B = "${zlib.gzipSync(Buffer.alloc(17 * 1024 * 1024)).toString('base64')}";`],
     ['docs/logo.txt', '\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\n\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\n'],
     ['src/frames.ts', `export const DATA = "${zlib.deflateRawSync(noise).toString('base64')}";`],
     ['src/frames.ts', `export const DATA = "${zlib.gzipSync(noise).toString('base64')}";`],

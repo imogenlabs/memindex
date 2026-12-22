@@ -31,6 +31,15 @@ describe('setup that does not finish', () => {
     }
   });
 
+  it('counts the worker as stopped when another program took its port', async () => {
+    const summary = createInstallSummary();
+    await requireWorkerStopped(38701, 'pre-overwrite', summary, {
+      stopWorker: async () => ({ stopped: false, workerWasRunning: true, blocker: { kind: 'port-rebound' } }) as never,
+      readOwnedWorker: () => null,
+    });
+    expect(summary.workerStopped).toBe(true);
+  });
+
   it('starts nothing when no worker was running before', async () => {
     const summary = createInstallSummary();
     await requireWorkerStopped(38701, 'pre-overwrite', summary, {
