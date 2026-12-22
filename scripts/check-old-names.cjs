@@ -3,6 +3,7 @@
 const { spawnSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
+const zlib = require('zlib');
 const {
   OLD_NAMES,
   TICKET_KEYS,
@@ -29,12 +30,57 @@ function skippedPath(file) {
   return ATTRIBUTION_FILES.some((pattern) => pattern.test(file)) || SOURCE_PATHS.some(({ path: pattern }) => pattern.test(file));
 }
 
+// Letters drawn from slashes and bars, or from block characters. No search can read them, so a name
+// can hide there. One such line is chance (a table edge, a spinner); two in a row is a drawing.
+const DRAWN_LINE = /[_|/\\]{2}[ _|/\\()`'.]{10,}[_|/\\]{2}/;
+const BLOCK_CHARS = /[\u2580-\u259f\u2800-\u28ff]/g;
+
+function findDrawing(text) {
+  let previous = false;
+  let offset = 0;
+  for (const line of text.split(/\n|",\s*"/)) {
+    const drawn = line.length < 400 && (DRAWN_LINE.test(line) || (line.match(BLOCK_CHARS) ?? []).length > 8);
+    if (drawn && previous) return Math.max(0, text.indexOf(line, offset));
+    previous = drawn;
+    offset += line.length;
+  }
+  return -1;
+}
+
+const PACKED = /[A-Za-z0-9+/]{200,}={0,2}/g;
+
+function unpack(encoded) {
+  const raw = Buffer.from(encoded, 'base64');
+  for (const inflate of [zlib.inflateRawSync, zlib.inflateSync, zlib.gunzipSync, zlib.brotliDecompressSync]) {
+    try {
+      const text = inflate(raw).toString('utf8');
+      if (text.length > 64 && !/[\ufffd\0]/.test(text)) return { packed: true, text };
+    } catch {
+      // Not packed this way.
+    }
+  }
+  return { packed: false, text: raw.toString('utf8') };
+}
+
+function findHidden(file, text) {
+  const hits = [];
+  const drawing = findDrawing(text);
+  if (drawing !== -1) hits.push({ path: file.path, line: lineOf(text, drawing), hidden: 'a drawing, which no search can read. Write it as plain words' });
+  for (const match of text.matchAll(PACKED)) {
+    const { packed, text: inside } = unpack(match[0]);
+    if (packed) hits.push({ path: file.path, line: lineOf(text, match.index), hidden: 'compressed text, which no search can read. Store it as plain text' });
+    else if (inside.search(OLD_NAMES) !== -1) hits.push({ path: file.path, line: lineOf(text, match.index), hidden: 'an old name inside encoded text' });
+  }
+  return hits;
+}
+
 function findHits(files) {
   const hits = [];
   for (const file of files) {
     if (!isText(file.buffer)) continue;
     const text = file.buffer.toString('utf8');
     const exempt = skippedPath(file.path);
+    if (!exempt) hits.push(...findHidden(file, text));
     for (const match of exempt ? [] : text.matchAll(OLD_NAMES)) {
       const token = surroundingToken(text, match.index, match.index + match[0].length);
       if (WIRE_TOKENS.has(token)) continue;
@@ -73,7 +119,7 @@ function repoFiles() {
 }
 
 function report(hits) {
-  for (const h of hits) console.error(`${h.path}:${h.line}: ${h.ticket ? 'ticket key' : 'old name in'} "${h.token.slice(0, 100)}"`);
+  for (const h of hits) console.error(h.hidden ? `${h.path}:${h.line}: ${h.hidden}` : `${h.path}:${h.line}: ${h.ticket ? 'ticket key' : 'old name in'} "${h.token.slice(0, 100)}"`);
 }
 
 function selfTest() {
@@ -113,6 +159,27 @@ function selfTest() {
     ['NOTICE', 'Upstream notes, see EOS-' + '3'],
     ['.github/workflows/ci.yml', '      - name: EOS-' + '7 regression guard'],
   ];
+  const words = 'plain words that say nothing about any name at all, repeated for length. '.repeat(12);
+  // Random bytes do not compress, so the encoded text stays long enough to be looked at.
+  const noise = require('crypto').randomBytes(400).toString('hex');
+  allowed.push(
+    file('docs/table.md', '| a | b |\n|---|---|\n| c | d |\n'),
+    file('src/spin.ts', 'const frames = ["\u280b", "\u2819", "\u2839", "\u2838", "\u283c", "\u2834", "\u2826", "\u2827", "\u2807", "\u280f"];\n'),
+    file('src/key.ts', `const KEY = "${Buffer.from(words).toString('base64')}";\n`),
+  );
+  planted.push(
+    // The welcome screen that shipped with the old project's name drawn on it.
+    ['src/npx-cli/banner.ts', [
+      '  "  ___| | __ _ _   _  __| | ___       _ __ ___   ___ _ __ ___  ",',
+      '  " / __| |/ _` | | | |/ _` |/ _ \\\\_____| \'_ ` _ \\\\ / _ \\\\ \'_ ` _ \\\\ ",',
+      '  "| (__| | (_| | |_| | (_| |  __/_____| | | | | |  __/ | | | | |",',
+    ].join('\n')],
+    ['dist/index.js', 'var W=["  ___| | __ _ _   _  __| | ___  ","| (__| | (_| | |_| | (_| |  __/__| | |"];'],
+    ['docs/logo.txt', '\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\n\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\n'],
+    ['src/frames.ts', `export const DATA = "${zlib.deflateRawSync(noise).toString('base64')}";`],
+    ['src/frames.ts', `export const DATA = "${zlib.gzipSync(noise).toString('base64')}";`],
+    ['src/note.ts', `const NOTE = "${Buffer.from(words + 'claude-mem').toString('base64')}";`],
+  );
   let failures = 0;
   const allowedHits = findHits(allowed);
   if (allowedHits.length) {
@@ -127,7 +194,7 @@ function selfTest() {
     }
   }
   if (failures) process.exit(1);
-  console.log(`self-test: ${planted.length} planted old names caught, ${allowed.length} allowed fixtures pass`);
+  console.log(`self-test: ${planted.length} planted old names and hidden texts caught, ${allowed.length} allowed fixtures pass`);
 }
 
 function main() {
@@ -136,7 +203,7 @@ function main() {
   const hits = findHits(files);
   if (hits.length) {
     report(hits);
-    console.error(`\n${hits.length} old name(s) or ticket key(s) found. Name MemIndex instead of the old project, and keep ticket numbers out of the repository.`);
+    console.error(`\n${hits.length} old name(s) or ticket key(s) found. Name MemIndex instead of the old project, keep ticket numbers out of the repository, and never draw or pack text.`);
     process.exit(1);
   }
   console.log(`old names: ${files.length} files clean outside the allowlist`);
