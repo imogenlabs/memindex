@@ -16,13 +16,14 @@ import { findOrphanedChromaRoots, readProcessTablePosix } from '../../supervisor
 import { isPidAlive } from '../../supervisor/process-registry.js';
 import { checkWindowsGitBash } from '../utils/windows-git-bash-preflight.js';
 import type { DependencyStatus } from '../../shared/dependency-health.js';
-import { gatherNoteWriterFacts, isWritableDirectory, judgeNoteWriter, judgeQuotaFallback, judgeWorkerDependencies } from './doctor-note-writer.js';
+import { gatherNoteWriterFacts, isWritableDirectory, judgeGrokBot, judgeNoteWriter, judgeQuotaFallback, judgeWorkerDependencies } from './doctor-note-writer.js';
 import { checkCodexHookTrust } from '../../services/integrations/CodexHookTrust.js';
 import { codexHookTrustCheck } from './codex.js';
 import { findLegacyMemIndexAlias, type LegacyMemIndexAliasFile } from './uninstall.js';
 import { builtInSearchCheck, readMeaningSearchStatus, runningMeaningSearchCheck, type WorkerMeaningSearchStatus } from './doctor-search.js';
 import { detectInstalledIDEs } from './ide-detection.js';
 import { commandExists } from '../../services/integrations/CodexCliInstaller.js';
+import { inspectGrokBot } from '../../services/integrations/GrokBotInstaller.js';
 import { detectIntegrationsNeedingRepair, findOutOfDateTools, shortPath, type ManualFix } from '../install/set-up-integrations.js';
 
 type CheckStatus = 'ok' | 'warn' | 'fail';
@@ -510,6 +511,8 @@ export async function runDoctorCommand(): Promise<number> {
 
   const noteWriterFacts = await gatherNoteWriterFacts();
   checks.push(judgeNoteWriter(noteWriterFacts));
+  const grokBot = judgeGrokBot(inspectGrokBot());
+  if (grokBot) checks.push(grokBot);
   const quotaFallback = judgeQuotaFallback(noteWriterFacts);
   if (quotaFallback) checks.push(quotaFallback);
   checks.push(judgeWorkerDependencies({

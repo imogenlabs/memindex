@@ -28,6 +28,7 @@ import {
 import { playBanner } from '../banner.js';
 import { normalizeRuntimeFlag } from './server-runtime-setup.js';
 import { checkNoteWriter } from './doctor-note-writer.js';
+import { inspectGrokBot } from '../../services/integrations/GrokBotInstaller.js';
 import { ErrorSeverity } from '../install/error-taxonomy.js';
 import {
   clearLastInstallError,
@@ -379,13 +380,20 @@ export function makeIDETask(ideId: string, summary: InstallSummary, dshProfile?:
         title: 'Grok Bot: installing transcript watch',
         task: async (message) => {
           message('Configuring Grok Bot transcript watch…');
-          const { installGrokBotIntegration } = await import('../../services/integrations/GrokBotInstaller.js');
-          const { result, output } = await bufferConsole(async () => installGrokBotIntegration());
-          if (result !== 0) {
-            recordFailure('Grok Bot: transcript watch installation failed', output);
+          const { setUpGrokBot, GROK_BOT_STANDING_INSTRUCTION } = await import('../../services/integrations/GrokBotInstaller.js');
+          let setup: ReturnType<typeof setUpGrokBot>;
+          try {
+            setup = setUpGrokBot();
+          } catch (err) {
+            recordFailure('Grok Bot: transcript watch installation failed', err instanceof Error ? err.message : String(err));
             return `Grok Bot: transcript watch installation failed ${styleText('red', 'FAIL')}`;
           }
-          return `Grok Bot: transcript watch installed ${styleText('green', 'OK')}`;
+          const { watches, unrecordable } = setup;
+          if (unrecordable.length === 0) return `Grok Bot: transcript watch installed ${styleText('green', 'OK')}`;
+          const cannot = watches.length > 0
+            ? `Grok Bot: transcript watch installed for the agents that write transcripts ${styleText('green', 'OK')}\n  ${unrecordable.length} other agent(s) keep chats in a store MemIndex cannot read, so those chats cannot be recorded on this machine.`
+            : 'Grok Bot: chats on this Grok Bot cannot be recorded on this machine, so no transcript watch was installed.';
+          return `${cannot}\n  The bot can still search memory and save notes with the save_memory tool, which needs no AI provider. Give the bot this standing instruction:\n  "${GROK_BOT_STANDING_INSTRUCTION}"`;
         },
       };
     }
@@ -2305,13 +2313,24 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
     : `run ${openViewerCommand}`;
   const hostingLines = hostingOfferLines(getSetting('MEMINDEX_HOSTING_OFFER'));
   const hostingOfferNote = hostingLines.length > 0 ? ['', ...hostingLines] : [];
+  const grokBotNotesOnly = selectedIDEs.length === 1 && selectedIDEs[0] === 'grok-bot' && (() => {
+    const { watchable, unrecordable } = inspectGrokBot();
+    return unrecordable > 0 && watchable === 0;
+  })();
   const nextSteps = options.update ? [nextStepsHeadline] : [
     nextStepsHeadline,
     ``,
-    `${styleText('bold', 'Start working.')} Memory builds passively from your first prompt — observations stream in as Claude reads, edits, and runs commands.`,
-    `To watch them live, ${firstSuccessOpener}.`,
-    ``,
-    `Memory injection starts on your second session in a project.`,
+    ...(grokBotNotesOnly
+      ? [
+          `${styleText('bold', 'Chats are not recorded here.')} Memory grows when the Grok Bot calls the save_memory tool.`,
+          `To see what it saved, ${firstSuccessOpener}.`,
+        ]
+      : [
+          `${styleText('bold', 'Start working.')} Memory builds passively from your first prompt — observations stream in as Claude reads, edits, and runs commands.`,
+          `To watch them live, ${firstSuccessOpener}.`,
+          ``,
+          `Memory injection starts on your second session in a project.`,
+        ]),
     cloudSyncConfigured
       ? 'Memory syncs to the sync hub you configured.'
       : `Your memory stays in ${styleText('cyan', '~/.memindex')} on this machine. Only the AI provider you chose sees your observations, to compress them.`,

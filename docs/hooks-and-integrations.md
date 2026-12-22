@@ -60,7 +60,7 @@ Install command form: `npx memindex install --ide <id>`. Valid ids: `claude-code
 | DeepSeek Harness | `dsh` | Transcript watch | Briefing, 5 tools | `dsh` plugin, transcript watch |
 | T3 Code | `t3code` | Through its Codex and Claude providers | Same as those agents | Provider home folders |
 | Grok Build | `grok` | Lifecycle hooks | MCP startup context and search | `$GROK_HOME/hooks/memindex.json`, `$GROK_HOME/config.toml` |
-| Grok Bot | `grok-bot` | Transcript watch | MCP, optional memory files | Transcript watch config |
+| Grok Bot | `grok-bot` | Transcript watch, only for a bot that writes transcript files; a bot that keeps its chats in `store.db` is not recorded | MCP, optional memory files; that kind of bot saves notes with `save_memory` | Transcript watch config (none for a bot that cannot be recorded) |
 | Muse agent | `muse-agent` | Transcript watch of `~/agents/agent-*/sessions/*.jsonl`; one log becomes a new session after 30 quiet minutes | None installed | Transcript watch config; on Linux, the `memindex-worker.service` systemd user service, or where that cannot run, `~/.memindex/start-worker.sh` with a shell startup block and a cron `@reboot` line |
 | Cowork | none | Hooks to a configured HTTP server | Injected context, search skill | None (package) |
 | Qoder | none | Hooks (5 events) | `context` hook, MCP | None (plugin manifest) |
@@ -1078,26 +1078,29 @@ Each entry describes one agent. Section 8 gives the install steps. Entry 7.1 des
 ### 7.15 Grok Bot
 
 - **Name:** `grok-bot`
-- **Synopsis:** Configures a transcript watch for Grok Bot agent transcripts.
+- **Synopsis:** Configures a transcript watch for each Grok Bot agent that writes transcript files. A Grok Bot has two kinds of agent. One writes `agent-transcripts/<agentId>/*.jsonl` files MemIndex can watch. The other keeps its chats in `agents/<agentId>/store.db` and writes no transcript files; its chats cannot be recorded on this machine, but it can search memory and save notes with the `save_memory` tool.
 - **Syntax:** `npx memindex install --ide grok-bot`
 - **Parameters:** `GROK_BOT_AGENT_DATA` (environment variable, optional) sets the agent data root.
 - **Behavior:**
-  1. The installer finds the agent data root. It uses `GROK_BOT_AGENT_DATA`, else the first of `~/.grok-bot`, `$XDG_DATA_HOME/grok-bot` (default `~/.local/share/grok-bot`), three `Application Support` folders on macOS and `/home/box` that holds both `agents` and `agent-transcripts`. Else it uses `<cwd>/agent-data` or the current folder.
-  2. It adds the schema `grok-bot` to the transcript watch config and one watch for each agent folder. Each watch has `path` `<root>/agent-transcripts/<agentId>/*.jsonl`, `startAtEnd: true` and a project named `memindex_work_<folder-slug>`. Agents named `sand-subagent-*` are skipped. With no agents, one watch covers `agent-transcripts/*.jsonl`.
-  3. It creates one project folder for each project, in a hidden folder of `<root>` folders.
-  4. With `--provider host`, the install sets the host observer provider for Grok Bot.
-- **Output:** "Grok Bot: transcript watch installed OK" and one "Watching: <path>" line for each watch.
+  1. The installer finds the agent data root. It uses `GROK_BOT_AGENT_DATA`, else the first of `~/.grok-bot`, `$XDG_DATA_HOME/grok-bot` (default `~/.local/share/grok-bot`), three `Application Support` folders on macOS and `/home/box` that holds an `agents` folder together with an `agent-transcripts` folder or at least one `agents/<agentId>/store.db`. Else it uses `<cwd>/agent-data` or the current folder.
+  2. It sorts each agent. An agent with at least one `agent-transcripts/<agentId>/*.jsonl` file is recorded. An agent with a `store.db` and no transcript file is not: an empty `agent-transcripts/<agentId>` folder does not count, because older versions of the installer created them. An agent with neither (a new bot) is watched, because it may write transcripts later. Agents named `sand-subagent-*` are skipped.
+  3. It adds the schema `grok-bot` to the transcript watch config and one watch for each recorded or new agent. Each watch has `path` `<root>/agent-transcripts/<agentId>/*.jsonl`, `startAtEnd: true` and a project named `memindex_work_<folder-slug>`. With no agents, one watch covers `agent-transcripts/*.jsonl`. Every earlier `grok-bot` watch is replaced, so one left by an older version for an agent that cannot be recorded is removed. Other watches are not touched.
+  4. It creates a transcript folder and a project folder only for the agents it watches. When no agent can be watched it creates no config file, no transcript folder and no watch.
+  5. With `--provider host`, the install sets the host observer provider for Grok Bot.
+  6. `npx memindex update` does not set up Grok Bot again, so it neither adds a watch nor creates folders. `npx memindex uninstall` does not remove the watch; delete the `grok-bot` entries from the transcript watch config by hand.
+- **Output:** For a bot that writes transcripts: "Grok Bot: transcript watch installed OK". For a bot that cannot be recorded: "Grok Bot: chats on this Grok Bot cannot be recorded on this machine, so no transcript watch was installed." followed by the standing instruction to give the bot: "Before you start work, search MemIndex for what earlier work on this project learned. When you finish, call the save_memory tool with what you did, what you decided and why." When a bot has both kinds of agent, the watch is installed for the agents that write transcripts and the rest are named.
+- **Doctor:** `npx memindex doctor` prints a `Grok Bot` warning with the same text for each agent that cannot be recorded. It is a warning, not an error. When no other tool is installed or set up on the machine, the `Note writer` check reads "not needed", so a missing AI sign-in is not reported; setup and `npx memindex status` print no "Chats are recorded, but no notes are being written" warning. When any other tool is installed or set up, both checks work as usual.
 - **Errors:**
 
 | Condition | Result |
 |---|---|
 | Config write fails | "Grok Bot: transcript watch installation failed". |
 
-- **Side effects:** Writes the transcript watch config (`<data directory>/transcript-watch.json`) and the project folders.
+- **Side effects:** Writes the transcript watch config (`<data directory>/transcript-watch.json`) and the project folders of watched agents.
 - **Security:** `MEMINDEX_MCP_TOKEN` is the bearer token for the remote MCP server.
 - **Example:**
   - Command: `npx memindex install --ide grok-bot`
-  - Capture: user messages, assistant text, tool use and tool results from the transcript files. Grok Bot has no hooks.
+  - Capture: for a bot that writes transcripts, user messages, assistant text, tool use and tool results from the transcript files. Grok Bot has no hooks. For a bot that cannot be recorded, only what the bot saves with `save_memory`.
   - Plugin package `integrations/grok-bot` installs from the plugin store as `memindex-grok-bot`.
   - It holds `mcp.json` (servers `memindex-local` and `memindex-remote`) and the skills `install`, `host-observer`, `mem-search`.
 - **Related:** 8.15.
@@ -1443,13 +1446,13 @@ Postconditions: each provider home holds the MemIndex plugin.
 
 ### 8.15 Install for Grok Bot
 
-Preconditions: the Grok Bot agent data root holds `agents` and `agent-transcripts` folders (detection hint: `GROK_BOT_AGENT_DATA` exists, or one of the well-known roots listed above holds both folders).
+Preconditions: the Grok Bot agent data root holds an `agents` folder together with an `agent-transcripts` folder or at least one `agents/<agentId>/store.db` (detection hint: `GROK_BOT_AGENT_DATA` exists, or one of the well-known roots listed above qualifies).
 
 1. Run `npx memindex install --ide grok-bot`. Set `GROK_BOT_AGENT_DATA` first if the root is in another place.
-2. Read the "Watching:" lines. Each line names one transcript path.
+2. If the output says chats on this Grok Bot cannot be recorded on this machine, no watch was installed. Give the bot the standing instruction the output prints, so it searches memory before work and calls `save_memory` after it. Otherwise the transcript watch config (`<data directory>/transcript-watch.json`) names each watched transcript path in its `grok-bot` entries.
 3. For remote MCP, set `MEMINDEX_MCP_TOKEN`.
 
-Postconditions: the transcript watch config holds one `grok-bot` watch for each agent.
+Postconditions: the transcript watch config holds one `grok-bot` watch for each agent that writes transcript files, and none for an agent that cannot be recorded.
 
 ### 8.16 Set up Cowork
 
