@@ -26,9 +26,9 @@ import { projectScopeSql, scopedProjects } from './project-read-keys.js';
 import { pageMatchingRows } from './stream-rows.js';
 
 const UNSEGMENTED_SCRIPT_RANGES =
-  // Script properties include decomposed/extended jamo and Myanmar extension
-  // blocks outside the original ranges. Detection and run splitting must agree.
-  '\\p{Script=Han}\\p{Script=Hangul}\\p{Script=Myanmar}\\u31F0-\\u31FF\\uFF66-\\uFF9F\\u0E00-\\u0EFF\\u1000-\\u109F\\u1780-\\u17FF\\u3040-\\u30FF\\u3100-\\u318F\\u3400-\\u4DBF\\u4E00-\\u9FFF\\uAC00-\\uD7AF\\uF900-\\uFAFF';
+  // Script properties include supplementary Kana, decomposed/extended jamo and
+  // Myanmar extension blocks outside the original ranges. Detection and run splitting must agree.
+  '\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Hangul}\\p{Script=Myanmar}\\u31F0-\\u31FF\\uFF66-\\uFF9F\\u0E00-\\u0EFF\\u1000-\\u109F\\u1780-\\u17FF\\u3040-\\u30FF\\u3100-\\u318F\\u3400-\\u4DBF\\u4E00-\\u9FFF\\uAC00-\\uD7AF\\uF900-\\uFAFF';
 
 // Match the persistent indexes' existing default, including remove_diacritics=1.
 const MEMORY_FTS_TOKENIZER = 'unicode61';

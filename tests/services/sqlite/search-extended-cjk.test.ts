@@ -28,6 +28,8 @@ describe('extended CJK substring recall', () => {
 
   for (const [name, query, longer] of [
     ['supplementary Han', '𠮷', '𠮷野家'],
+    ['supplementary Hiragana', '\u{1B101}', 'prefix\u{1B100}\u{1B101}\u{1B102}suffix'],
+    ['supplementary Katakana', '\u{1B165}', 'prefix\u{1B164}\u{1B165}\u{1B166}suffix'],
     ['halfwidth Katakana', 'ﾒﾓﾘ', 'ﾒﾓﾘ設定'],
     ['Katakana phonetic extensions', 'ㇰ', 'アイヌㇰ語'],
   ]) {
