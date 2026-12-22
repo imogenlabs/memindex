@@ -428,6 +428,44 @@ describe('work preservation — the SDK stream ends or breaks', () => {
     expect(next?.tool_input).toEqual({ command: 'step 1' });
   });
 
+  it('parks an exhausted batch on textless error result when no fallback is available instead of dropping it', async () => {
+    const h = createHarness(1);
+    liveSessions.push(h.session);
+    process.env.MEMINDEX_OBSERVE_BARE_PROMPTS = 'false';
+    const recordFailure = spyOn(observerHealth, 'recordObserverFailure').mockImplementation(() => {});
+    try {
+      // First generation: ambiguous EOF consumes paid send #1 and preserves the batch.
+      h.session.abortController = new AbortController();
+      h.session.abortReason = null;
+      const run1 = h.provider.startSession(h.session);
+      const stream1 = await sdkStarted();
+      await stream1.until(() => stream1.prompts.length === 1, 'first send');
+      stream1.end();
+      await withTimeout(run1, 'ambiguous EOF');
+      await h.exit();
+      expect(h.session.paidSendBudget?.spentPaidSends).toBe(1);
+
+      // Second generation: textless error result spends paid send #2; with no fallback,
+      // the unanswered batch must remain parked for operator resend rather than dropped.
+      h.session.abortController = new AbortController();
+      h.session.abortReason = null;
+      const previous = currentSdk;
+      const run2 = h.provider.startSession(h.session);
+      const stream2 = await sdkStarted(previous);
+      await stream2.until(() => stream2.prompts.length === 1, 'second send');
+      stream2.failTurn();
+      await stream2.until(() => h.sessionManager.getMessageBuffer().getParkedMessages(SESSION_ID).length === 1 || h.pending() === 0, 'settled exhausted batch');
+      h.session.abortController.abort();
+      await withTimeout(run2, 'abort after exhausted error result');
+
+      expect(h.pending()).toBe(0);
+      expect(h.sessionManager.getMessageBuffer().getParkedMessages(SESSION_ID)).toHaveLength(1);
+      expect(recordFailure).toHaveBeenCalledTimes(1);
+    } finally {
+      recordFailure.mockRestore();
+    }
+  });
+
   it.each(['assistant text', 'error result'])('keeps the last paid send after a 429 in %s', async (frame) => {
     const h = createHarness(1);
     liveSessions.push(h.session);
