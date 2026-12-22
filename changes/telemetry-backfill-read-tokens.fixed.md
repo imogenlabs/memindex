@@ -1,0 +1,1 @@
+Compute historical telemetry backfill read tokens from the live observation content fields (`title`, `subtitle`, `narrative`, `facts`) with `calculateObservationTokens` instead of the unused `text` column.
