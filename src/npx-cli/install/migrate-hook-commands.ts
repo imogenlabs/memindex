@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { parse, quote } from 'shell-quote';
@@ -116,6 +116,11 @@ export function migrateInstalledHookCommands(options: MigrationOptions): string[
     if (value.memindexManaged === 'memindex-grok-build') entries(value.hooks, 'grok');
   });
   update(join(home, '.gemini', 'config', 'hooks.json'), value => entries(value.memindex, 'antigravity-cli', true));
+  // T3 Code runs Antigravity from profile folders of its own.
+  const t3Profiles = join(env.T3CODE_HOME?.trim() || join(home, '.t3'), 'userdata', 'providers', 'antigravity');
+  for (const profile of existsSync(t3Profiles) ? readdirSync(t3Profiles) : []) {
+    update(join(t3Profiles, profile, 'config', 'hooks.json'), value => entries(value.memindex, 'antigravity-cli', true));
+  }
   update(join(env.GEMINI_CLI_HOME?.trim() ? resolve(env.GEMINI_CLI_HOME.trim()) : home, '.gemini', 'settings.json'), value => entries(value.hooks, 'gemini'));
   const devinDir = process.platform === 'win32'
     ? join(env.APPDATA || join(home, 'AppData', 'Roaming'), 'devin')

@@ -58,7 +58,7 @@ Install command form: `npx memindex install --ide <id>`. Valid ids: `claude-code
 | Hermes | `hermes` | Memory provider plugin | System prompt block, prefetch | `$HERMES_HOME/plugins/memindex` |
 | Pi | `pi` | Extension (capture unverified) | Search, timeline, fetch tools | `extensions/memindex` |
 | DeepSeek Harness | `dsh` | Transcript watch | Briefing, 5 tools | `dsh` plugin, transcript watch |
-| T3 Code | `t3code` | Through its Codex and Claude providers | Same as those agents | Provider home folders |
+| T3 Code | `t3code` | Through its Codex, Claude and Antigravity providers | Same as those agents | Provider home folders; for Antigravity, `config/hooks.json` in the profile folder T3 Code runs it from |
 | Grok Build | `grok` | Lifecycle hooks | MCP startup context and search | `$GROK_HOME/hooks/memindex.json`, `$GROK_HOME/config.toml` |
 | Grok Bot | `grok-bot` | Transcript watch | MCP, optional memory files | Transcript watch config |
 | Muse agent | `muse-agent` | Transcript watch of `~/agents/agent-*/sessions/*.jsonl`; one log becomes a new session after 30 quiet minutes | None installed | Transcript watch config; on Linux, the `memindex-worker.service` systemd user service, or where that cannot run, `~/.memindex/start-worker.sh` with a shell startup block and a cron `@reboot` line |
@@ -1044,7 +1044,7 @@ Each entry describes one agent. Section 8 gives the install steps. Entry 7.1 des
 ### 7.14 T3 Code
 
 - **Name:** `t3code`
-- **Synopsis:** Installs hooks and MCP into the Codex and Claude Code providers that T3 Code uses.
+- **Synopsis:** Installs hooks and MCP into the Codex, Claude Code and Antigravity providers that T3 Code uses.
 - **Syntax:** `npx memindex install --ide t3code`; `npx memindex t3code status|uninstall [--settings <path>]`
 - **Parameters:**
 
@@ -1055,20 +1055,23 @@ Each entry describes one agent. Section 8 gives the install steps. Entry 7.1 des
 
 - **Behavior:**
   1. The installer checks that the plugin bundle exists.
-  2. It reads the T3 Code settings and finds enabled providers with driver `codex` or `claudeAgent`. Other drivers are skipped. A managed Codex uses its own binary from the T3 `tools/codex` folder.
+  2. It reads the T3 Code settings and finds enabled providers with driver `codex`, `claudeAgent` or `antigravity`. Other drivers are skipped. A managed Codex uses its own binary from the T3 `tools/codex` folder.
   3. It rejects launch arguments that turn MemIndex off (for Claude: a `--setting-sources` without `user`, `--strict-mcp-config`, `--disable-all-hooks`; for Codex: `--disable hooks` and config overrides that set hooks or the plugin to `false`).
   4. For a Codex provider it installs the plugin as in 7.3, into the provider home. For a Claude provider it adds the `memindex` marketplace (if absent), runs `plugin install memindex@memindex --scope user` and enables it.
-  5. It skips a provider home that it already handled. Each provider command has a 30 s timeout.
+  5. T3 Code runs Antigravity from a profile folder of its own, `<T3CODE_HOME or ~/.t3>/userdata/providers/antigravity/<sha256 of the provider id>`. It links your Antigravity rules and MCP servers there, but not your hooks. For an Antigravity provider the installer adds the MemIndex hooks to `config/hooks.json` in that folder and the MCP server to `~/.gemini/config/mcp_config.json`. Hooks you already have there stay. T3 Code does not use Antigravity to write thread titles and commit messages while its profile has any hook or MCP server.
+  6. A provider whose program is not found is skipped with a line that says so.
+  7. It skips a provider home that it already handled. Each provider command has a 30 s timeout.
 - **Output:** One line for each provider, "T3 Code <id>: hooks + MCP registered in <home>". Then "Restart T3 Code and start a new thread."
 - **Errors:**
 
 | Condition | Result |
 |---|---|
-| No enabled Codex or Claude provider | Error "No enabled Codex or Claude Code provider found in T3 Code settings." |
+| No enabled Codex, Claude or Antigravity provider | Error "No enabled Codex, Claude Code or Antigravity provider found in T3 Code settings." |
+| No enabled provider's program is found | Error "None of the programs for the providers enabled in T3 Code was found." |
 | One provider fails | That line shows the error. The command exits with code 1. |
 | Settings file missing | The command asks you to open T3 Code once, or set `MEMINDEX_T3CODE_SETTINGS_PATH`. |
 
-- **Side effects:** Edits the provider homes (`CODEX_HOME`, `CLAUDE_CONFIG_DIR`, defaults `~/.codex`, `~/.claude`).
+- **Side effects:** Edits the provider homes (`CODEX_HOME`, `CLAUDE_CONFIG_DIR`, defaults `~/.codex`, `~/.claude`), the Antigravity profile folder and `~/.gemini/config/mcp_config.json`. Uninstall leaves a `hooks.json` that is a link alone and says so.
 - **Security:** Provider environment values that are marked sensitive are not copied.
 - **Example:**
   - Command: `npx memindex install --ide t3code`
@@ -1433,13 +1436,13 @@ Postconditions: `<data directory>/integrations/dsh.json` lists the profile. A tr
 
 ### 8.14 Install for T3 Code
 
-Preconditions: you opened T3 Code once. The T3 Code settings file exists. At least one provider with driver `codex` or `claudeAgent` is enabled.
+Preconditions: you opened T3 Code once. The T3 Code settings file exists. At least one provider with driver `codex`, `claudeAgent` or `antigravity` is enabled.
 
 1. Run `npx memindex install --ide t3code`. The command prints one line for each provider.
 2. Run `npx memindex t3code status`. Add `--settings <path>` for a custom settings file.
 3. Restart T3 Code and start a new thread. Trust the MemIndex hooks if the provider asks.
 
-Postconditions: each provider home holds the MemIndex plugin.
+Postconditions: each Codex and Claude provider home holds the MemIndex plugin. The Antigravity profile's `config/hooks.json` holds the MemIndex hooks.
 
 ### 8.15 Install for Grok Bot
 

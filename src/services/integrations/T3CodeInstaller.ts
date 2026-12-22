@@ -1,15 +1,17 @@
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { delimiter, dirname, join, resolve } from 'node:path';
 import { parse as parseShell } from 'shell-quote';
 import { readJsonFileWithBom, writeJsonFileAtomic } from '../../shared/atomic-json.js';
 import { buildSpawnSyncInvocation, lookupWindowsCommand } from '../../shared/spawn.js';
+import { antigravityProfileHookScripts, installAntigravityProfile, uninstallAntigravityProfile } from './AntigravityCliHooksInstaller.js';
 import { disableCodexPluginForHome, installCodexPluginForHome, readTomlBooleanInTable } from './CodexCliInstaller.js';
 
 const CLAUDE_PLUGIN = 'memindex@memindex';
 const CODEX_PLUGIN = 'memindex@memindex-local';
-type Driver = 'codex' | 'claudeAgent';
+type Driver = 'codex' | 'claudeAgent' | 'antigravity';
 type Document = Record<string, unknown>;
 
 export interface T3CodeProvider {
@@ -20,6 +22,8 @@ export interface T3CodeProvider {
   environment: NodeJS.ProcessEnv;
   launchArgs: string;
   setupError?: string;
+  /** The program was not found. T3 Code lists providers whether or not they are on this computer. */
+  notInstalled?: boolean;
 }
 
 export interface T3CodeOptions {
@@ -30,6 +34,8 @@ export interface T3CodeOptions {
   refreshOnly?: boolean;
   environment?: NodeJS.ProcessEnv;
   spawn?: (provider: T3CodeProvider, args: string[]) => SpawnSyncReturns<string>;
+  /** The Antigravity mcp_config.json T3 Code links into its profile; the user's own when left out. */
+  antigravityMcpConfigPath?: string;
 }
 
 function isRecord(value: unknown): value is Document {
@@ -82,7 +88,7 @@ export function discoverT3CodeProviders(settingsPath: string, baseEnv: NodeJS.Pr
     if (!isRecord(value)) throw new Error(`Invalid T3 Code provider instance: ${id}`);
     return [id, value];
   });
-  for (const driver of ['codex', 'claudeAgent'] as const) {
+  for (const driver of ['codex', 'claudeAgent', 'antigravity'] as const) {
     if (Object.hasOwn(instances, driver) || !Object.hasOwn(legacy, driver)) continue;
     if (!isRecord(legacy[driver])) throw new Error(`Invalid T3 Code ${driver} settings.`);
     entries.push([driver, { driver, config: legacy[driver] }]);
@@ -91,11 +97,17 @@ export function discoverT3CodeProviders(settingsPath: string, baseEnv: NodeJS.Pr
 
   const providers: T3CodeProvider[] = [];
   for (const [id, instance] of entries) {
-    if (instance.driver !== 'codex' && instance.driver !== 'claudeAgent') continue;
+    if (instance.driver !== 'codex' && instance.driver !== 'claudeAgent' && instance.driver !== 'antigravity') continue;
     const config = instance.config ?? {};
     if (!isRecord(config)) throw new Error(`Invalid config for T3 Code provider ${id}`);
     if (!forRemoval && (instance.enabled === false || config.enabled === false)) continue;
     const driver = instance.driver;
+    if (driver === 'antigravity') {
+      // T3 Code names the profile folder after the provider instance.
+      const homePath = join(dirname(settingsPath), 'providers', 'antigravity', createHash('sha256').update(id).digest('hex'));
+      providers.push({ id, driver, command: 'agy', homePath, environment: { ...baseEnv }, launchArgs: '' });
+      continue;
+    }
     const environment = { ...baseEnv };
     if (instance.environment !== undefined && !Array.isArray(instance.environment)) {
       throw new Error(`Invalid environment for T3 Code provider ${id}`);
@@ -119,13 +131,25 @@ export function discoverT3CodeProviders(settingsPath: string, baseEnv: NodeJS.Pr
       try { command = managedCodexCommand(settingsPath); }
       catch (error) { setupError = error instanceof Error ? error.message : String(error); }
     }
-    if (process.platform === 'win32' && !/[\/\\]/.test(command)) command = lookupWindowsCommand(command) ?? (/\.(?:cmd|bat|exe|com)$/i.test(command) ? command : `${command}.cmd`);
-    providers.push({ id, driver, command, homePath, environment, launchArgs: stringSetting(config, 'launchArgs'), setupError });
+    let notInstalled = false;
+    if (!/[\/\\]/.test(command)) {
+      if (process.platform === 'win32') {
+        const found = lookupWindowsCommand(command);
+        notInstalled = !found;
+        command = found ?? (/\.(?:cmd|bat|exe|com)$/i.test(command) ? command : `${command}.cmd`);
+      } else {
+        notInstalled = !(environment.PATH ?? '').split(delimiter).some(directory => directory && existsSync(join(directory, command)));
+      }
+    }
+    providers.push({ id, driver, command, homePath, environment, launchArgs: stringSetting(config, 'launchArgs'), setupError, notInstalled });
   }
   return providers;
 }
 
+const antigravityHooksPath = (provider: T3CodeProvider): string => join(provider.homePath, 'config', 'hooks.json');
+
 export function assertT3CodePluginLoading(provider: T3CodeProvider): void {
+  if (provider.driver === 'antigravity') return;
   const tokens = parseShell(provider.launchArgs);
   if (tokens.some(token => typeof token !== 'string')) throw new Error(`Unsupported launch arguments for T3 Code provider ${provider.id}`);
   const args = tokens as string[];
@@ -164,6 +188,7 @@ function runProvider(provider: T3CodeProvider, args: string[], spawn: NonNullabl
 }
 
 function pluginEnabled(provider: T3CodeProvider, requireHooks = true): boolean {
+  if (provider.driver === 'antigravity') return antigravityProfileHookScripts(antigravityHooksPath(provider)).length > 0;
   const file = join(provider.homePath, provider.driver === 'codex' ? 'config.toml' : 'settings.json');
   if (!existsSync(file)) return false;
   if (provider.driver === 'claudeAgent') {
@@ -177,6 +202,7 @@ function pluginEnabled(provider: T3CodeProvider, requireHooks = true): boolean {
 }
 
 function pluginAssetsPresent(provider: T3CodeProvider, spawn: NonNullable<T3CodeOptions['spawn']>): boolean {
+  if (provider.driver === 'antigravity') return antigravityProfileHookScripts(antigravityHooksPath(provider)).every(script => existsSync(script));
   let pluginPath: string | undefined;
   if (provider.driver === 'codex') {
     const plugins = JSON.parse(runProvider(provider, ['plugin', 'list', '--marketplace', 'memindex-local', '--json'], spawn));
@@ -212,17 +238,28 @@ export async function installT3Code(marketplaceRoot: string, options: T3CodeOpti
     }
     const providers = discoverT3CodeProviders(t3CodeSettingsPath(options), options.environment)
       .filter(provider => !options.onlyHomes || options.onlyHomes.includes(resolve(provider.homePath)));
-    if (providers.length === 0) throw new Error('No enabled Codex or Claude Code provider found in T3 Code settings.');
+    if (providers.length === 0) throw new Error('No enabled Codex, Claude Code or Antigravity provider found in T3 Code settings.');
     providers.forEach(assertT3CodePluginLoading);
     const spawn = options.spawn ?? spawnProvider;
     const installed = new Set<string>();
     let failed = false;
+    let notInstalled = 0;
     for (const provider of providers) {
       const key = `${provider.driver}:${provider.homePath}`;
       if (installed.has(key)) continue;
+      if (provider.notInstalled && !options.spawn) {
+        notInstalled++;
+        console.log(`T3 Code ${provider.id}: skipped, the ${provider.driver === 'codex' ? 'codex' : 'claude'} command was not found. If you use it in T3 Code, put it on your PATH and run this again.`);
+        continue;
+      }
       try {
         if (provider.setupError) throw new Error(provider.setupError);
-        if (provider.driver === 'codex' && options.refreshOnly) {
+        if (provider.driver === 'antigravity') {
+          installAntigravityProfile(antigravityHooksPath(provider), {
+            hookRunner: join(root, 'plugin', 'scripts', 'hook-runner.cjs'),
+            mcpServer: join(root, 'plugin', 'scripts', 'mcp-server.cjs'),
+          }, options.antigravityMcpConfigPath);
+        } else if (provider.driver === 'codex' && options.refreshOnly) {
           runProvider(provider, ['plugin', 'add', CODEX_PLUGIN], spawn);
         } else if (provider.driver === 'codex') {
           installCodexPluginForHome({ marketplaceRoot: root, homePath: provider.homePath, spawn: args => spawn(provider, args) });
@@ -249,6 +286,7 @@ export async function installT3Code(marketplaceRoot: string, options: T3CodeOpti
         console.error(`T3 Code ${provider.id}: ${error instanceof Error ? error.message : String(error)}`);
       }
     }
+    if (notInstalled > 0 && installed.size === 0 && !failed) throw new Error('None of the programs for the providers enabled in T3 Code was found. Put codex or claude on your PATH.');
     console.log('Restart T3 Code and start a new thread. Trust MemIndex hooks if your provider prompts for approval.');
     return failed ? 1 : 0;
   } catch (error) {
@@ -264,7 +302,11 @@ export function uninstallT3Code(options: T3CodeOptions = {}): number {
   try {
     for (const provider of discoverT3CodeProviders(file, options.environment, true)) {
       if (!pluginEnabled(provider, false)) continue;
-      if (provider.driver === 'codex') disableCodexPluginForHome(provider.homePath);
+      if (provider.driver === 'antigravity') {
+        if (!uninstallAntigravityProfile(antigravityHooksPath(provider))) {
+          console.log(`T3 Code ${provider.id}: left ${antigravityHooksPath(provider)} alone, it is a link to another hooks file. Remove the link to turn MemIndex off there.`);
+        }
+      } else if (provider.driver === 'codex') disableCodexPluginForHome(provider.homePath);
       else {
         const settingsPath = join(provider.homePath, 'settings.json');
         const settings = readDocument(settingsPath);
@@ -284,12 +326,18 @@ export function t3CodeStatus(options: T3CodeOptions = {}): number {
   try {
     const providers = discoverT3CodeProviders(t3CodeSettingsPath(options), options.environment);
     let complete = providers.length > 0;
+    let checked = 0;
     for (const provider of providers) {
+      if (provider.notInstalled && !options.spawn) {
+        console.log(`T3 Code ${provider.id}: not checked, the ${provider.driver === 'codex' ? 'codex' : 'claude'} command was not found`);
+        continue;
+      }
       try {
         if (provider.setupError) throw new Error(provider.setupError);
         assertT3CodePluginLoading(provider);
         const enabled = pluginEnabled(provider) && pluginAssetsPresent(provider, options.spawn ?? spawnProvider);
         complete &&= enabled;
+        checked++;
         console.log(`T3 Code ${provider.id}: ${enabled ? 'plugin enabled' : 'not installed or missing assets'} (${provider.homePath})`);
       } catch (error) {
         complete = false;
@@ -297,7 +345,7 @@ export function t3CodeStatus(options: T3CodeOptions = {}): number {
       }
     }
     console.log('Hook approval is managed by the native provider; start a new thread to verify capture.');
-    return complete ? 0 : 1;
+    return complete && checked > 0 ? 0 : 1;
   } catch (error) {
     console.error(`T3 Code status failed: ${error instanceof Error ? error.message : String(error)}`);
     return 1;
