@@ -393,7 +393,7 @@ export function makeIDETask(ideId: string, summary: InstallSummary, dshProfile?:
           const cannot = watches.length > 0
             ? `Grok Bot: transcript watch installed for the agents that write transcripts ${styleText('green', 'OK')}\n  ${unrecordable.length} other agent(s) keep chats in a store MemIndex cannot read, so those chats cannot be recorded on this machine.`
             : 'Grok Bot: chats on this Grok Bot cannot be recorded on this machine, so no transcript watch was installed.';
-          return `${cannot}\n  The bot can still search memory and save notes with the save_memory tool, which needs no AI provider. Give the bot this standing instruction:\n  "${GROK_BOT_STANDING_INSTRUCTION}"`;
+          return `${cannot}\n  The bot can still search memory and save notes with the save_memory tool, which needs no AI provider. Give the bot this standing instruction:\n  "${GROK_BOT_STANDING_INSTRUCTION}"\n  A bot that has not chatted yet can look the same. If it writes transcript files later, run this setup again.`;
         },
       };
     }
