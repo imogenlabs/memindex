@@ -135,6 +135,8 @@ describe('start, stop, restart and status speak plainly (AC4)', () => {
     expect(describeWorkerJson('start', 0, ready + '\n')).toEqual({ text: ready, exitCode: 0 });
     expect(JSON.parse(describeWorkerJson('status', 0, 'Worker is running\n  PID: 4242\n  Port: 38777\n  Version: 1.4.0\n').text))
       .toEqual({ running: true, pid: 4242, port: 38777, version: '1.4.0' });
+    expect(JSON.parse(describeWorkerJson('status', 0, 'Worker is running\n  PID: 4242\n', 'no sign-in').text))
+      .toEqual({ running: true, pid: 4242, noteWriterProblem: 'no sign-in' });
     expect(JSON.parse(describeWorkerJson('status', 0, 'Worker is not running\n').text)).toEqual({ running: false });
     expect(JSON.parse(describeWorkerJson('stop', 0, '').text)).toEqual({ stopped: true });
     expect(JSON.parse(describeWorkerJson('restart', 0, 'Worker restart verified (pid: 1, version: 1.4.0)').text)).toEqual({ restarted: true, version: '1.4.0' });

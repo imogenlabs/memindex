@@ -1,6 +1,7 @@
 import { execFileSync } from 'child_process';
-import { accessSync, constants, existsSync, statSync } from 'fs';
-import { isAbsolute } from 'path';
+import { accessSync, constants, existsSync, readFileSync, statSync } from 'fs';
+import { homedir } from 'os';
+import { isAbsolute, join } from 'path';
 import { SettingsDefaultsManager } from '../../shared/SettingsDefaultsManager.js';
 import { USER_SETTINGS_PATH } from '../../shared/paths.js';
 import { getCredential } from '../../shared/EnvManager.js';
@@ -9,6 +10,8 @@ import { resolveOpenAICompatPreset } from '../../shared/openai-compat-presets.js
 import { isLocalEndpointUrl } from '../../shared/local-endpoint-url.js';
 import { hasClaudeCredentials } from '../../shared/claude-fallback-readiness.js';
 import { readStaleMarker } from '../../shared/oauth-token.js';
+import { isObserverEnabled } from '../../shared/note-writer-switches.js';
+import { normalizeRuntimeFlag } from './server-runtime-setup.js';
 import { findClaudeExecutable } from '../../shared/find-claude-executable.js';
 import { isObserverUnhealthy, readObserverHealth, type ObserverHealthState } from '../../shared/observer-health.js';
 import type { DependencyStatus } from '../../shared/dependency-health.js';
@@ -43,7 +46,8 @@ function claudeProblemOf(claude: NoteWriterFacts['claude']): string | undefined 
     return `${claude.staleLoginReason}. Run /login in Claude Code to sign in again, or put a long-lived token from \`claude setup-token\` in ~/.memindex/.env as CLAUDE_CODE_OAUTH_TOKEN`;
   }
   if (!claude.hasCredentials) {
-    return 'no Claude login or API key was found. Run /login in Claude Code, or set ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`) in ~/.memindex/.env';
+    const signIn = 'no Claude login or API key was found. Run /login in Claude Code, or set ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`) in ~/.memindex/.env';
+    return claude.cliProblem ? `${signIn}. Also, ${claude.cliProblem}` : signIn;
   }
   if (claude.cliProblem) return claude.cliProblem;
   return undefined;
@@ -134,6 +138,34 @@ export function judgeNoteWriter(facts: NoteWriterFacts): CheckResult {
   return { name: NAME, status: 'ok', required: false, detail: `${using}${note ? ` (${note})` : ''}` };
 }
 
+/**
+ * The one warning setup and `status` print when chats are recorded but nothing turns them into notes,
+ * or null when notes are being written, are paused on purpose, or are written by a server.
+ */
+export function noteWriterWarning(facts: NoteWriterFacts): string | null {
+  const check = judgeNoteWriter(facts);
+  if (check.status !== 'fail') return null;
+  const reason = check.detail.replace(/^cannot write notes: /, '').replace(/\.$/, '');
+  return `Chats are recorded, but no notes are being written from them: ${reason}. Then check it with: npx memindex doctor`;
+}
+
+/** `configurationOnly` leaves out past failures: setup may just have fixed what caused them. */
+export async function checkNoteWriter(options: { configurationOnly?: boolean } = {}): Promise<string | null> {
+  const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH, true, { readOnly: true });
+  if (!isObserverEnabled(settings) || normalizeRuntimeFlag(settings.MEMINDEX_RUNTIME) === 'server') return null;
+  const facts = await gatherNoteWriterFacts();
+  return noteWriterWarning(options.configurationOnly ? { ...facts, lastFailure: null } : facts);
+}
+
+/** Setup's start script and systemd unit give the worker this file, so this command does not have its variables. */
+function workerEnvFileHasClaudeToken(): boolean {
+  try {
+    return /^\s*(?:export\s+)?CLAUDE_CODE_OAUTH_TOKEN\s*=\s*["']?[^\s"']/m.test(readFileSync(join(homedir(), '.memindex', 'worker.env'), 'utf-8'));
+  } catch {
+    return false;
+  }
+}
+
 async function claudeCliProblem(): Promise<string | undefined> {
   if (!existsSync(USER_SETTINGS_PATH)) return undefined;
   try {
@@ -173,9 +205,9 @@ export async function gatherNoteWriterFacts(): Promise<NoteWriterFacts> {
   const preset = resolveOpenAICompatPreset(settings.MEMINDEX_OPENAI_COMPAT_PRESET);
   const baseUrl = (settings.MEMINDEX_OPENAI_COMPAT_BASE_URL ?? '').trim();
   const codexPath = settings.MEMINDEX_CODEX_PATH?.trim() || 'codex';
-  const claudeCredentials = hasClaudeCredentials();
+  const claudeCredentials = hasClaudeCredentials() || workerEnvFileHasClaudeToken();
   const stale = readStaleMarker();
-  const cliProblem = configured !== 'codex' && claudeCredentials ? await claudeCliProblem() : undefined;
+  const cliProblem = configured !== 'codex' ? await claudeCliProblem() : undefined;
   const health = readObserverHealth();
 
   return {

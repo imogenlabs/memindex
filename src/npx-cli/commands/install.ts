@@ -27,6 +27,7 @@ import {
 } from '../install/setup-runtime.js';
 import { playBanner } from '../banner.js';
 import { normalizeRuntimeFlag } from './server-runtime-setup.js';
+import { checkNoteWriter } from './doctor-note-writer.js';
 import { ErrorSeverity } from '../install/error-taxonomy.js';
 import {
   clearLastInstallError,
@@ -2319,15 +2320,19 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
     `${styleText('dim', 'How it works: /how-it-works')}`,
   ];
 
+  const noteWriterProblem = await checkNoteWriter({ configurationOnly: true }).catch(() => null);
+  const finishedLine = `memindex ${options.update ? 'updated' : 'installed'}${noteWriterProblem ? ', but it cannot write notes yet. See the warning above.' : ' successfully!'}`;
+
   if (isInteractive) {
     p.note(nextSteps.join('\n'), 'Next Steps');
     console.log(`\n  View memory: ${styleText('underline', workerBaseUrl)}  (open it signed in: npx memindex viewer)\n`);
+    if (noteWriterProblem) log.warn(noteWriterProblem);
     if (failedIDEs.length > 0) {
       p.outro(styleText('yellow', 'memindex installed with some IDE setup failures.'));
     } else if (toolsLeft) {
       p.outro(styleText('yellow', UPDATED_WITH_SOMETHING_LEFT));
     } else {
-      p.outro(styleText('green', options.update ? 'memindex updated successfully!' : 'memindex installed successfully!'));
+      p.outro(styleText(noteWriterProblem ? 'yellow' : 'green', finishedLine));
     }
   } else {
     console.log('\n  Next Steps');
@@ -2338,6 +2343,7 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
       for (const line of workerNotReadyMessage(runtimeStartCommand)) console.error(`  ${line}`);
       process.exitCode = 1;
     }
+    if (noteWriterProblem) console.log(`\n  WARNING: ${noteWriterProblem}`);
     if (failedIDEs.length > 0) {
       console.log('\nmemindex installed with some IDE setup failures.');
       process.exitCode = 1;
@@ -2346,7 +2352,7 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
     } else if (toolsLeft) {
       console.log(`\n${UPDATED_WITH_SOMETHING_LEFT}`);
     } else {
-      console.log(options.update ? '\nmemindex updated successfully!' : '\nmemindex installed successfully!');
+      console.log(`\n${finishedLine}`);
     }
   }
 
