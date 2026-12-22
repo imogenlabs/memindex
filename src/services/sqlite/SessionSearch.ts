@@ -610,8 +610,15 @@ export class SessionSearch {
       return this.db.prepare(sql).all(...params) as ObservationSearchResult[];
     }
 
-    if (SessionSearch.UNSEGMENTED_SCRIPT.test(query)) {
-      return this.searchObservationsBySubstring(query, filters, orderBy, limit, offset);
+    const unsegmented = SessionSearch.UNSEGMENTED_SCRIPT.test(query);
+    if (unsegmented) {
+      const substringRows = this.searchObservationsBySubstring(query, filters, orderBy, limit, offset);
+      if (substringRows.length > 0 || (offset > 0 && this.searchObservationsBySubstring(query, filters, orderBy, 1, 0).length > 0)) {
+        return substringRows;
+      }
+      if (!this._fts5Available && !this.canReadFtsIndex('observations_fts')) {
+        return substringRows;
+      }
     }
 
     if (this._fts5Available || this.canReadFtsIndex('observations_fts')) {
@@ -640,7 +647,7 @@ export class SessionSearch {
       if (rows.length > 0 || (offset > 0 && this.db.prepare(sql).all(...params, 1, 0).length > 0)) {
         return rows;
       }
-      if (!skipSubstringFallback) {
+      if (!skipSubstringFallback && !unsegmented) {
         const substringRows = this.searchObservationsBySubstring(query, filters, orderBy, limit, offset);
         if (substringRows.length > 0 || (offset > 0 && this.searchObservationsBySubstring(query, filters, orderBy, 1, 0).length > 0)) {
           return substringRows;
@@ -682,8 +689,15 @@ export class SessionSearch {
       return this.db.prepare(sql).all(...params) as SessionSummarySearchResult[];
     }
 
-    if (SessionSearch.UNSEGMENTED_SCRIPT.test(query)) {
-      return this.searchSessionsBySubstring(query, filters, orderBy, limit, offset);
+    const unsegmented = SessionSearch.UNSEGMENTED_SCRIPT.test(query);
+    if (unsegmented) {
+      const substringRows = this.searchSessionsBySubstring(query, filters, orderBy, limit, offset);
+      if (substringRows.length > 0 || (offset > 0 && this.searchSessionsBySubstring(query, filters, orderBy, 1, 0).length > 0)) {
+        return substringRows;
+      }
+      if (!this._fts5Available && !this.canReadFtsIndex('session_summaries_fts')) {
+        return substringRows;
+      }
     }
 
     if (this._fts5Available || this.canReadFtsIndex('session_summaries_fts')) {
@@ -720,7 +734,7 @@ export class SessionSearch {
       if (rows.length > 0 || (offset > 0 && this.db.prepare(sql).all(...params, 1, 0).length > 0)) {
         return rows;
       }
-      if (!skipSubstringFallback) {
+      if (!skipSubstringFallback && !unsegmented) {
         const substringRows = this.searchSessionsBySubstring(query, filters, orderBy, limit, offset);
         if (substringRows.length > 0 || (offset > 0 && this.searchSessionsBySubstring(query, filters, orderBy, 1, 0).length > 0)) {
           return substringRows;

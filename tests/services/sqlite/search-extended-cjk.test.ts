@@ -63,4 +63,17 @@ describe('extended CJK substring recall', () => {
     expect(search.searchSessions('cache𠮷', { project: 'extended-cjk' }).map(row => row.request))
       .toEqual(['cache changed for 𠮷野']);
   });
+
+  it('falls back to FTS accent folding and any-term matching when unsegmented substring search finds no complete match', () => {
+    seed('accent', 'cafe ᄌ');
+    seed('partial', 'alpha note');
+    expect(search.searchObservations('café ᄌ', { project: 'extended-cjk' }).map(row => row.title))
+      .toEqual(['cafe ᄌ']);
+    expect(search.searchSessions('café ᄌ', { project: 'extended-cjk' }).map(row => row.request))
+      .toEqual(['cafe ᄌ']);
+    expect(search.searchObservations('alpha beta \u110d', { project: 'extended-cjk' }).map(row => row.title))
+      .toEqual(['alpha note']);
+    expect(search.searchSessions('alpha beta \u110d', { project: 'extended-cjk' }).map(row => row.request))
+      .toEqual(['alpha note']);
+  });
 });
