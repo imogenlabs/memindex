@@ -28,21 +28,11 @@ const toggleMcpSchema = z.object({
 
 const updateSettingsSchema = z.object({}).passthrough();
 
-const SECRET_SETTING_KEYS = new Set([
-  'MEMINDEX_GEMINI_API_KEY',
-  'MEMINDEX_GEMINI_API_KEYS',
-  'MEMINDEX_OPENROUTER_API_KEY',
-  'MEMINDEX_OPENROUTER_API_KEYS',
-  'MEMINDEX_OPENAI_COMPAT_API_KEY',
-  'MEMINDEX_OPENAI_COMPAT_API_KEYS',
-  'MEMINDEX_CHROMA_API_KEY',
-  'MEMINDEX_CLOUD_SYNC_TOKEN',
-  'MEMINDEX_SERVER_API_KEY',
-  'MEMINDEX_SERVER_BETA_API_KEY',
-  'MEMINDEX_TV_TOKEN',
-  'MEMINDEX_JIRA_API_TOKEN',
-  'MEMINDEX_REDIS_URL',
-]);
+// GET /api/settings has no auth. Secrets are masked via SECRET_SETTING_KEYS,
+// derived from the file-only set below plus the explicit credential list.
+// A bare /API_KEY|_TOKEN|SECRET/i regex over ALL keys would also match
+// MEMINDEX_CONTEXT_SHOW_READ_TOKENS / SHOW_WORK_TOKENS (boolean display prefs)
+// and corrupt them on every GET.
 
 function maskSecretString(value: string): string {
   if (value.length <= 4) return '*'.repeat(value.length);
@@ -90,7 +80,7 @@ function withoutEnvironmentEchoes(posted: Record<string, unknown>, settingsPath:
   );
 }
 
-const FILE_ONLY_SETTING_KEYS = new Set([
+export const FILE_ONLY_SETTING_KEYS = new Set([
   'MEMINDEX_DATA_DIR',
   'MEMINDEX_WORKER_HOST',
   // The port is a bind-time setting: the running worker binds once at startup
@@ -107,6 +97,38 @@ const FILE_ONLY_SETTING_KEYS = new Set([
   'MEMINDEX_OPENROUTER_BASE_URL',
   'MEMINDEX_OPENAI_COMPAT_BASE_URL',
   'MEMINDEX_OPENAI_COMPAT_PRESET',
+]);
+
+// The GET mask set, derived from every credential-shaped file-only key above
+// plus the explicit credentials that are not file-only. The file-only scope is
+// what makes the shape test safe — display prefs like
+// MEMINDEX_CONTEXT_SHOW_READ_TOKENS are not file-only, so they are never
+// masked. settings-mask-derivation.test.ts pins the derivation.
+const CREDENTIAL_SHAPED_KEY = /TOKEN|SECRET|API_KEY|_KEYS$|PASSWORD|PROFILE/;
+export const SECRET_SETTING_KEYS: ReadonlySet<string> = new Set<string>([
+  ...[...FILE_ONLY_SETTING_KEYS].filter(key => CREDENTIAL_SHAPED_KEY.test(key)),
+  'MEMINDEX_GEMINI_API_KEY',
+  'MEMINDEX_GEMINI_API_KEYS',
+  'MEMINDEX_OPENROUTER_API_KEY',
+  'MEMINDEX_OPENROUTER_API_KEYS',
+  'MEMINDEX_OPENAI_COMPAT_API_KEY',
+  'MEMINDEX_OPENAI_COMPAT_API_KEYS',
+  'MEMINDEX_OPENAI_COMPAT_PROFILES',
+  'MEMINDEX_OPENAI_COMPAT_PRIMARY_PROFILE',
+  'MEMINDEX_OPENAI_COMPAT_FALLBACK_PROFILE',
+  'MEMINDEX_OPENAI_COMPAT_FALLBACK_API_KEY',
+  'MEMINDEX_OPENAI_COMPAT_FALLBACK_API_KEYS',
+  'MEMINDEX_CHROMA_API_KEY',
+  'MEMINDEX_CLOUD_SYNC_TOKEN',
+  'MEMINDEX_SERVER_API_KEY',
+  'MEMINDEX_SERVER_BETA_API_KEY',
+  'MEMINDEX_LOCAL_API_TOKEN',
+  'MEMINDEX_WORKER_INGEST_TOKEN',
+  'MEMINDEX_TV_TOKEN',
+  'MEMINDEX_JIRA_API_TOKEN',
+  'MEMINDEX_REDIS_URL',
+  'MEMINDEX_GROK_BOT_WEBHOOK_SECRET',
+  'MEMINDEX_GROK_BOT_WEBHOOK_URL',
 ]);
 
 const LOOPBACK_HOSTNAMES = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
