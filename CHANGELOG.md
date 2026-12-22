@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [1.8.16] — Upstream fixes and improvements
+
+### Fixed
+
+- Setup and `npx memindex doctor` now tell the truth about a Grok Bot whose chats MemIndex cannot read. Some Grok Bots keep their chats in a private database and write no transcript files. On those, setup used to create empty transcript folders and a watch that saw nothing, so it looked set up while recording nothing. Now it creates no folders and no watch, removes the watch an earlier version left, says in plain words that chats on this Grok Bot cannot be recorded on this machine, and prints the instruction to give the bot: search memory before work and call the `save_memory` tool when it finishes. Doctor shows the same note, and no longer reports a missing AI sign-in as an error on a computer where Grok Bot is the only tool. Grok Bots that write transcript files work as before.
+
+- Setup and `npx memindex status` now say so when chats are being recorded but no notes can be written from them, for example because no AI provider is signed in on that computer, and how to fix it. Before, both looked fine and only `npx memindex doctor` showed the problem.
+
+- Antigravity chats in T3 Code are now recorded. T3 Code runs Antigravity from a settings folder of its own that MemIndex did not set up, so those chats were missing from your memory. Run `npx memindex@latest install --ide t3code` once, then restart T3 Code. Setup also no longer reports a failure when T3 Code lists Claude Code or Codex and you do not have it installed.
+
 ## [1.8.15] — Upstream fixes and improvements
 
 ### Fixed

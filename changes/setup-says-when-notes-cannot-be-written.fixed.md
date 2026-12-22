@@ -1,1 +1,0 @@
-Setup and `npx memindex status` now say so when chats are being recorded but no notes can be written from them, for example because no AI provider is signed in on that computer, and how to fix it. Before, both looked fine and only `npx memindex doctor` showed the problem.
