@@ -150,6 +150,12 @@ export function redactForLog(text: string): string {
   }
 }
 
+/** The start of `text` for a log line. Redacted before the cut, so a secret that crosses it is still recognized. */
+export function redactedLogPreview(text: string, maxCharacters: number): string {
+  const safeText = redactForLog(text);
+  return safeText.length > maxCharacters ? `${safeText.substring(0, maxCharacters)}...` : safeText;
+}
+
 export function _resetRedactionConfigCache(): void {
   resetRedactionPatternCache();
   cachedConfig = null;
