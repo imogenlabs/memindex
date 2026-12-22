@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { SessionStore } from '../sqlite/SessionStore.js';
+import { REJECTED_PARENT_REASON, rejectedMemorySessionIds } from '../../shared/import-session-rejections.js';
 import { normalizePlatformSource } from '../../shared/platform-source.js';
 
 export const OBSERVATION_JSON_FIELDS = ['facts', 'concepts', 'files_read', 'files_modified', 'metadata'] as const;
@@ -106,6 +107,7 @@ export class MemoryRowImporter {
   };
 
   private readonly importedMemorySessionIds = new Map<string, string>();
+  private readonly rejectedParents = new Set<string>();
   private readonly sessionContextByKey = new Map<string, SessionContext>();
   private readonly sessionContextsByContentId = new Map<string, SessionContext[]>();
 
@@ -148,6 +150,7 @@ export class MemoryRowImporter {
     return {
       memorySessionIds: [...this.importedMemorySessionIds],
       contentSessionIds: [...this.sessionContextsByContentId],
+      rejectedMemorySessionIds: [...this.rejectedParents],
     };
   }
 
@@ -161,6 +164,7 @@ export class MemoryRowImporter {
   }
 
   importSessions(rows: unknown, offset = 0): void {
+    const priorRejections = this.rejected.sessions.length;
     this.importEachRow('sessions', rows, offset, (session) => {
       const result = this.store.importSdkSession(session);
       if (result.id === 0) {
@@ -179,6 +183,16 @@ export class MemoryRowImporter {
         this.stats.sessionsSkipped++;
       }
     });
+    if (Array.isArray(rows) && this.rejected.sessions.length > priorRejections) {
+      const newlyRejected = this.rejected.sessions
+        .slice(priorRejections)
+        .map(rejection => ({ index: rejection.index - offset }));
+      for (const id of rejectedMemorySessionIds(rows, newlyRejected, memorySessionId =>
+        this.store.db.query('SELECT content_session_id FROM sdk_sessions WHERE memory_session_id = ?')
+          .get(memorySessionId) as { content_session_id: string } | null)) {
+        this.rejectedParents.add(id);
+      }
+    }
   }
 
   importSummaries(rows: unknown, offset = 0): void {
@@ -257,6 +271,7 @@ export class MemoryRowImporter {
   }
 
   private remapImportedMemorySession<T extends { memory_session_id: string }>(row: T): T {
+    if (this.rejectedParents.has(row.memory_session_id)) throw new Error(REJECTED_PARENT_REASON);
     const memorySessionId = this.importedMemorySessionIds.get(row.memory_session_id);
     return memorySessionId === undefined ? row : { ...row, memory_session_id: memorySessionId };
   }

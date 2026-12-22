@@ -5,6 +5,7 @@ import { SettingsDefaultsManager } from '../src/shared/SettingsDefaultsManager.j
 import { USER_SETTINGS_PATH } from '../src/shared/paths.js';
 import { formatHostForUrl } from '../src/shared/worker-url.js';
 import { WORKER_JSON_BODY_LIMIT_BYTES } from '../src/shared/worker-http-limits.js';
+import { REJECTED_PARENT_REASON } from '../src/shared/import-session-rejections.js';
 import { normalizePlatformSource } from '../src/shared/platform-source.js';
 import { withWorkerAuth } from '../src/shared/worker-auth.js';
 
@@ -45,6 +46,9 @@ async function importExportRows(payload: Record<ImportKind, any[]>) {
   const stats: Record<string, number> = {};
   const rejected: Record<string, Array<{ index: number; reason: string }>> = {};
   const memoryIds = new Map<string, string>();
+  // Only the worker can tell which rejected parents are really another local
+  // session; a child request alone looks like a reference to a local one.
+  const rejectedParents = new Set<string>();
   const contentIds = new Map<string, Array<{ id: number; platformSource: string }>>();
   const remap = (kind: ImportKind, row: any) => {
     if (!row || typeof row !== 'object' || Array.isArray(row)) return row;
@@ -77,27 +81,40 @@ async function importExportRows(payload: Record<ImportKind, any[]>) {
     let start = 0;
     while (start < payload[kind].length) {
       const rows: string[] = [];
+      const sourceIndexes: number[] = [];
       const prefix = envelope(kind);
       let bytes = Buffer.byteLength(prefix) + 2;
       let end = start;
       while (end < payload[kind].length) {
-        const row = JSON.stringify(remap(kind, payload[kind][end]));
+        const source = payload[kind][end];
+        if ((kind === 'summaries' || kind === 'observations') && rejectedParents.has(source?.memory_session_id)) {
+          (rejected[kind] ??= []).push({ index: end, reason: REJECTED_PARENT_REASON });
+          const count = `${kind}Rejected`;
+          stats[count] = (stats[count] ?? 0) + 1;
+          end++;
+          continue;
+        }
+        const row = JSON.stringify(remap(kind, source));
         const size = Buffer.byteLength(row) + (rows.length ? 1 : 0);
         if (bytes + size > WORKER_JSON_BODY_LIMIT_BYTES) {
           if (rows.length === 0) throw new Error(`${kind}[${end}] exceeds the worker's request limit after resolving its session`);
           break;
         }
+        sourceIndexes.push(end);
         rows.push(row); bytes += size; end++;
       }
+      start = end;
+      if (rows.length === 0) continue;
       const result = await postImport(prefix + rows.join(',') + ']}');
       for (const [key, value] of Object.entries(result.stats)) stats[key] = (stats[key] ?? 0) + Number(value);
       for (const [key, entries] of Object.entries(result.rejected ?? {})) {
         (rejected[key] ??= []).push(...(entries as Array<{ index: number; reason: string }>)
-          .map(row => ({ ...row, index: row.index + start })));
+          .map(row => ({ ...row, index: sourceIndexes[row.index] })));
       }
       if (kind === 'sessions') {
-        if (!result.sessionIdentities) throw new Error('Update the worker before importing a file that requires multiple requests; it must return imported session identities.');
+        if (!result.sessionIdentities?.rejectedMemorySessionIds) throw new Error('Update the worker before importing a file that requires multiple requests; it must return imported session identities.');
         for (const [source, local] of result.sessionIdentities.memorySessionIds) memoryIds.set(source, local);
+        for (const id of result.sessionIdentities.rejectedMemorySessionIds) rejectedParents.add(id);
         for (const [content, contexts] of result.sessionIdentities.contentSessionIds) {
           const known = new Map<string, { id: number; platformSource: string }>(
             (contentIds.get(content) ?? []).map(context => [context.platformSource, context]),
@@ -106,8 +123,9 @@ async function importExportRows(payload: Record<ImportKind, any[]>) {
           contentIds.set(content, [...known.values()]);
         }
       }
-      start = end;
     }
+    // Interleave local and worker rejections in the order of the export.
+    if (rejectedParents.size > 0) rejected[kind]?.sort((a, b) => a.index - b.index);
   }
   return { stats, rejected };
 }
