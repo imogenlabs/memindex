@@ -151,6 +151,61 @@ describe('server API key auth', () => {
     expect(req.authContext).toMatchObject({ mode: 'local-dev', scopes: ['local-dev'] });
   });
 
+  // The bypass is a dev-mode identity (mode: 'local-dev', team-pinned by
+  // downstream checks), gated by mode + opt-in + loopback peer/Host — it is
+  // not a scope and satisfies route requirements by design. What must never
+  // pass is the omission hole in the other direction: an unscoped *key*.
+  it('middleware still honors the loopback bypass on a scoped route in local-dev mode', async () => {
+    const middleware = requireServerAuth(() => db, {
+      authMode: 'local-dev',
+      allowLocalDevBypass: true,
+      requiredScopes: ['memories:read'],
+    });
+    const req: any = {
+      ip: '127.0.0.1',
+      socket: { remoteAddress: '127.0.0.1' },
+      header: (name: string) => name.toLowerCase() === 'host' ? '127.0.0.1:38777' : undefined,
+    };
+    const res: any = {
+      status: () => res,
+      json: () => {},
+    };
+    let calledNext = false;
+
+    await middleware(req, res, () => {
+      calledNext = true;
+    });
+
+    expect(calledNext).toBe(true);
+    expect(req.authContext).toMatchObject({ mode: 'local-dev', scopes: ['local-dev'] });
+  });
+
+  it('middleware refuses a bearer key with no required scopes satisfied', async () => {
+    const created = createServerApiKey(db, { name: 'Unscoped key', scopes: [] });
+    const middleware = requireServerAuth(() => db, { authMode: 'api-key' });
+    const req: any = {
+      ip: '10.0.0.5',
+      socket: { remoteAddress: '10.0.0.5' },
+      header: (name: string) => name.toLowerCase() === 'authorization' ? `Bearer ${created.rawKey}` : undefined,
+    };
+    const res: any = {
+      statusCode: 200,
+      status(code: number) {
+        this.statusCode = code;
+        return this;
+      },
+      json: () => {},
+    };
+    let calledNext = false;
+
+    await middleware(req, res, () => {
+      calledNext = true;
+    });
+
+    expect(calledNext).toBe(false);
+    expect(res.statusCode).toBe(403);
+  });
+
   it('middleware requires explicit opt-in before local-dev bypass is honored', async () => {
     const middleware = requireServerAuth(() => db, { authMode: 'local-dev' });
     const req: any = {

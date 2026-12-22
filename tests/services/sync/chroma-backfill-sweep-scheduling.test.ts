@@ -298,4 +298,28 @@ describe('chroma backfill sweep scheduling', () => {
     expect(projects.map(p => p.project)).toEqual(['small', 'big1', 'big2', 'big3']);
     expect(projects.map(p => p.remaining)).toEqual([1, 50, 50, 50]);
   });
+
+  it('does not finalize titleOnlyRequeued during estimation so live watermark advances do not skip title-only rows', async () => {
+    // big3 has rows 101..150 as title-only with watermark 110 and titleOnlyRequeued unset.
+    // big3 has 50 remaining (10 below watermark + 40 above) so it waits behind small, big1, big2.
+    store.db.prepare(`UPDATE observations SET narrative = NULL, text = NULL, facts = NULL WHERE project = 'big3'`).run();
+    ChromaSyncState.replace('big3', {
+      observations: 110, summaries: 0, prompts: 0, pending: {},
+    });
+    gatedProjects = new Set(['small', 'big1', 'big2']);
+    releaseGate = deferred<void>();
+
+    const sweep = statics.sweepAllProjects(store, statics.collectionGeneration);
+    currentSweep = sweep;
+    await waitUntil(() => gatedEntries >= 3);
+
+    // While big3 is still waiting for a slot, a live write advances its watermark to 150.
+    ChromaSyncState.bump('big3', 'observations', 150);
+    releaseGate.resolve();
+    await expect(sweep).resolves.toBe(true);
+
+    // Row 111 (above estimation watermark 110, below live watermark 150) must still be indexed.
+    const indexedIds = new Set([...storedDocs.values()].map(d => d.metadatas.sqlite_id));
+    expect(indexedIds.has(111)).toBe(true);
+  });
 });

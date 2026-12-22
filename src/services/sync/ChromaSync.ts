@@ -1922,19 +1922,23 @@ export class ChromaSync {
     return { writtenDocs, emptyRows, abortReason: null, writeFailures: hadWriteFailures };
   }
 
-  private requeueTitleOnlyObservationsOnce(db: SessionStore, project: string, watermark: number): void {
-    if (ChromaSyncState.isTitleOnlyRequeued(project)) {
-      return;
-    }
+  private findTitleOnlyObservationIds(db: SessionStore, project: string, watermark: number): number[] {
     const candidates = db.db.prepare(`
       SELECT id, title, subtitle, facts
       FROM observations
       WHERE project = ? AND id <= ?
         AND COALESCE(narrative, '') = '' AND COALESCE(text, '') = ''
     `).all(project, watermark) as Array<Pick<StoredObservation, 'id' | 'title' | 'subtitle' | 'facts'>>;
-    const titleOnlyIds = candidates
+    return candidates
       .filter(row => observationTitleText(row) && parseStringListField(row.facts, 'facts', row.id).length === 0)
       .map(row => row.id);
+  }
+
+  private requeueTitleOnlyObservationsOnce(db: SessionStore, project: string, watermark: number): void {
+    if (ChromaSyncState.isTitleOnlyRequeued(project)) {
+      return;
+    }
+    const titleOnlyIds = this.findTitleOnlyObservationIds(db, project, watermark);
 
     ChromaSyncState.markPending(project, 'observations', titleOnlyIds);
     ChromaSyncState.markTitleOnlyRequeued(project);
@@ -2501,8 +2505,12 @@ export class ChromaSync {
         }
         try {
           const state = ChromaSyncState.get(project);
-          sync.requeueTitleOnlyObservationsOnce(store, project, state.rebuildPending ? 0 : state.observations);
-          remaining.set(project, estimateBacklogRemaining(ChromaSyncState.get(project), (kind, watermark) => {
+          const pendingObs = new Set(state.pending?.observations ?? []);
+          const unqueuedTitleOnly = state.titleOnlyRequeued
+            ? 0
+            : sync.findTitleOnlyObservationIds(store, project, state.rebuildPending ? 0 : state.observations)
+              .filter(id => !pendingObs.has(id)).length;
+          remaining.set(project, unqueuedTitleOnly + estimateBacklogRemaining(state, (kind, watermark) => {
             const row = countStatements[kind].get(project, watermark) as { count: number };
             return row.count;
           }, (kind, ids) => selectInChunks([...ids], chunk =>

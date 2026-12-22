@@ -70,17 +70,17 @@ describe('API key last use', () => {
   });
 
   it('records when a key authenticates, at most once a minute', async () => {
-    expect(await verifyPostgresApiKey(client, rawKey, [])).not.toBeNull();
+    expect(await verifyPostgresApiKey(client, rawKey, ['memories:read'])).not.toBeNull();
     const first = await waitFor(() => lastUsed(client, keyId), v => v !== null);
     expect(first).not.toBeNull();
 
-    expect(await verifyPostgresApiKey(client, rawKey, [])).not.toBeNull();
+    expect(await verifyPostgresApiKey(client, rawKey, ['memories:read'])).not.toBeNull();
     await Bun.sleep(200);
     expect((await lastUsed(client, keyId))!.getTime()).toBe(first!.getTime());
 
     await client.query(`UPDATE api_keys SET last_used_at = now() - interval '2 minutes' WHERE id = $1`, [keyId]);
     const stale = (await lastUsed(client, keyId))!.getTime();
-    expect(await verifyPostgresApiKey(client, rawKey, [])).not.toBeNull();
+    expect(await verifyPostgresApiKey(client, rawKey, ['memories:read'])).not.toBeNull();
     const fresh = await waitFor(() => lastUsed(client, keyId), v => v!.getTime() > stale);
     expect(fresh!.getTime()).toBeGreaterThan(stale);
   });

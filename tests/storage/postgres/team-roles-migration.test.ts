@@ -72,7 +72,7 @@ describe('team roles migration', () => {
     const hook = await legacyKey({ teamId: teamB, actorId: 'system:local-hook-bootstrap' });
     const teamless = await legacyKey({ teamId: null, actorId: 'nobody' });
 
-    expect(await verifyPostgresApiKey(pool, cli.raw, [])).toBeNull();
+    expect(await verifyPostgresApiKey(pool, cli.raw, ['memories:read'])).toBeNull();
 
     await bootstrapServerPostgresSchema(pool);
 
@@ -89,15 +89,15 @@ describe('team roles migration', () => {
     expect(await verifyPostgresApiKey(pool, cli.raw, ['memories:write'])).toMatchObject({ teamId: teamA, role: 'owner', actorId: 'system:server-cli' });
     expect(await verifyPostgresApiKey(pool, minted.raw, ['memories:read'])).toMatchObject({ role: 'owner', actorId: 'system:server-cli' });
     expect(await verifyPostgresApiKey(pool, minted.raw, ['memories:write'])).toBeNull();
-    expect(await verifyPostgresApiKey(pool, hook.raw, [])).toMatchObject({ teamId: teamB, role: 'owner' });
-    expect(await verifyPostgresApiKey(pool, viewerKey.raw, [])).toMatchObject({ role: 'viewer' });
-    expect(await verifyPostgresApiKey(pool, teamless.raw, [])).toBeNull();
+    expect(await verifyPostgresApiKey(pool, hook.raw, ['memories:read'])).toMatchObject({ teamId: teamB, role: 'owner' });
+    expect(await verifyPostgresApiKey(pool, viewerKey.raw, ['memories:read'])).toMatchObject({ role: 'viewer' });
+    expect(await verifyPostgresApiKey(pool, teamless.raw, ['memories:read'])).toBeNull();
 
     const later = await legacyKey({ teamId: teamA, actorId: 'removed-later' });
     await bootstrapServerPostgresSchema(pool);
     await bootstrapServerPostgresSchema(pool);
     expect(await members(teamA)).toEqual([['already-viewer', 'viewer'], ['system:server-cli', 'owner']]);
-    expect(await verifyPostgresApiKey(pool, later.raw, [])).toBeNull();
+    expect(await verifyPostgresApiKey(pool, later.raw, ['memories:read'])).toBeNull();
   });
 
   it('on a fresh database the step finds nothing and records itself', async () => {
