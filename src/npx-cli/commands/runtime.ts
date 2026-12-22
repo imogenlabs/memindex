@@ -12,6 +12,7 @@ import { expandHome } from '../../shared/expand-home.js';
 import { defaultExportFileName } from '../../services/import/export-file-name.js';
 import { BUN_NO_AUTO_INSTALL_FLAG } from '../../shared/bun-auto-install.js';
 import { checkLatestRelease, describeReleaseCheck } from './release-check.js';
+import { checkNoteWriter } from './doctor-note-writer.js';
 
 function pluginRootOrExit(): string {
   const resolved = resolvePluginRoot();
@@ -140,7 +141,7 @@ export function describeWorkerOutput(command: WorkerCommand, childExitCode: numb
   return { text: trimmed, exitCode: childExitCode };
 }
 
-export function describeWorkerJson(command: WorkerCommand, childExitCode: number, stdout: string): WorkerCommandResult {
+export function describeWorkerJson(command: WorkerCommand, childExitCode: number, stdout: string, noteWriterProblem: string | null = null): WorkerCommandResult {
   const trimmed = stdout.trim();
   const json = (value: Record<string, unknown>, exitCode = childExitCode): WorkerCommandResult => ({ text: JSON.stringify(value), exitCode });
   switch (command) {
@@ -167,6 +168,7 @@ export function describeWorkerJson(command: WorkerCommand, childExitCode: number
           ...(Number.isFinite(pid) ? { pid } : {}),
           ...(Number.isFinite(port) ? { port } : {}),
           ...(version ? { version } : {}),
+          ...(noteWriterProblem ? { noteWriterProblem } : {}),
         });
       }
       if (/^Worker is not running/m.test(trimmed)) return json({ running: false });
@@ -179,7 +181,7 @@ export function describeWorkerJson(command: WorkerCommand, childExitCode: number
   return json({ ok: false, message: trimmed || `${command} failed with exit code ${childExitCode}` }, childExitCode === 0 ? 1 : childExitCode);
 }
 
-function spawnWorkerCommand(command: WorkerCommand, json: boolean, trailer?: Promise<string | null>): void {
+function spawnWorkerCommand(command: WorkerCommand, json: boolean, trailer?: Promise<string | null>, noteWriter?: Promise<string | null>): void {
   const pluginRoot = pluginRootOrExit();
   const bunPath = resolveBunOrExit();
   const workerScript = workerServiceScriptPath(pluginRoot);
@@ -204,13 +206,15 @@ function spawnWorkerCommand(command: WorkerCommand, json: boolean, trailer?: Pro
     process.exit(1);
   });
   child.on('close', async (exitCode) => {
+    const noteWriterProblem = noteWriter && /^Worker is running/m.test(stdout) ? await noteWriter : null;
     if (json) {
-      const result = describeWorkerJson(command, exitCode ?? 0, stdout);
+      const result = describeWorkerJson(command, exitCode ?? 0, stdout, noteWriterProblem);
       console.log(result.text);
       process.exit(result.exitCode);
     }
     const result = describeWorkerOutput(command, exitCode ?? 0, stdout);
     if (result.text) (result.exitCode === 0 ? console.log : console.error)(result.text);
+    if (noteWriterProblem) console.log(styleText('yellow', `Warning: ${noteWriterProblem}`));
     const line = trailer ? await trailer.catch(() => null) : null;
     if (line) console.log(line);
     process.exit(result.exitCode);
@@ -235,7 +239,7 @@ export function runStatusCommand(extraArgs: string[] = []): void {
   // Runs while the worker answers, so status waits at most the check's own time limit.
   // A checkout or unreleased copy has no release version to compare, so nothing is said about releases.
   const trailer = json || !installed || !/^\d+\.\d+\.\d+/.test(installed) ? undefined : checkLatestRelease(installed).then(describeReleaseCheck);
-  spawnWorkerCommand('status', json, trailer);
+  spawnWorkerCommand('status', json, trailer, checkNoteWriter().catch(() => null));
 }
 
 export function runServerApiKeyCommand(extraArgs: string[] = []): void {

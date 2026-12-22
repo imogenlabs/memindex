@@ -1,8 +1,15 @@
-import { describe, expect, it } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { spawnSync } from 'child_process';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { dirname, join } from 'path';
+import { removeTree } from '../../src/shared/safe-remove.js';
+import { recordObserverFailure, recordObserverSuccess } from '../../src/shared/observer-health.js';
 import {
   judgeNoteWriter,
   judgeQuotaFallback,
   judgeWorkerDependencies,
+  noteWriterWarning,
   type NoteWriterFacts,
   type WorkerDependencyFacts,
 } from '../../src/npx-cli/commands/doctor-note-writer.js';
@@ -195,4 +202,108 @@ describe('doctor: Codex subscription readiness', () => {
     expect(judgeQuotaFallback(ready)).toBeNull();
     expect(judgeQuotaFallback(facts({ configured: 'codex', quotaFallback: 'codex' }))).toBeNull();
   });
+});
+
+describe('the note writer warning setup and status print', () => {
+  it('says nothing when notes can be written', () => {
+    expect(noteWriterWarning(ready)).toBeNull();
+  });
+
+  it('says chats are recorded, that no notes are written, why, and how to check', () => {
+    const warning = noteWriterWarning(facts({ claude: { hasCredentials: false } }));
+    expect(warning).toStartWith('Chats are recorded, but no notes are being written from them: no Claude login or API key was found');
+    expect(warning).toContain('/login');
+    expect(warning).toEndWith('Then check it with: npx memindex doctor');
+    expect(warning).not.toContain('cannot write notes:');
+  });
+
+  it('names both problems when Claude is neither signed in nor installed', () => {
+    const warning = noteWriterWarning(facts({ claude: { hasCredentials: false, cliProblem: 'the Claude Code command was not found' } }));
+    expect(warning).toContain('no Claude login');
+    expect(warning).toContain('Also, the Claude Code command was not found');
+  });
+
+  it('reports a writer that is set up but keeps failing', () => {
+    const lastFailure = { lastErrorMessage: 'Not logged in', lastErrorAction: null, lastErrorProvider: 'claude', consecutiveFailures: 4 };
+    expect(noteWriterWarning(facts({ lastFailure }))).toContain('failed 4 times in a row');
+  });
+});
+
+describe('checkNoteWriter reads this computer', () => {
+  const keys = ['HOME', 'USERPROFILE', 'PATH', 'MEMINDEX_ENV_FILE', 'CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'];
+  let home: string;
+
+  /** A fresh process, because the home folder is read once at start. */
+  function check(settings: Record<string, string>, workerEnv?: string, options = '{}'): string | null {
+    mkdirSync(join(home, '.memindex'), { recursive: true });
+    writeFileSync(join(home, '.memindex', 'settings.json'), JSON.stringify(settings));
+    if (workerEnv !== undefined) writeFileSync(join(home, '.memindex', 'worker.env'), workerEnv);
+    const env: Record<string, string | undefined> = { ...process.env };
+    for (const key of keys) delete env[key];
+    const script = `import { checkNoteWriter } from ${JSON.stringify(join(import.meta.dir, '../../src/npx-cli/commands/doctor-note-writer.ts'))};
+      process.stdout.write('RESULT' + JSON.stringify(await checkNoteWriter(${options})));`;
+    const run = spawnSync(process.execPath, ['-e', script], {
+      env: { ...env, HOME: home, USERPROFILE: home, PATH: '/usr/bin:/bin', MEMINDEX_DATA_DIR: join(home, '.memindex'), MEMINDEX_ENV_FILE: join(home, '.memindex', '.env') },
+      encoding: 'utf-8',
+      timeout: 30_000,
+    });
+    const at = run.stdout.lastIndexOf('RESULT');
+    if (at < 0) throw new Error(run.stderr || run.stdout);
+    return JSON.parse(run.stdout.slice(at + 6));
+  }
+
+  beforeEach(() => { home = mkdtempSync(join(tmpdir(), 'memindex-note-writer-')); });
+  afterEach(() => { removeTree(home, dirname(home)); });
+
+  it('warns when nothing is signed in', () => {
+    expect(check({ MEMINDEX_PROVIDER: 'claude' })).toContain('no Claude login or API key was found');
+  }, 40_000);
+
+  it('stays quiet when note writing is paused on purpose or a server writes the notes', () => {
+    expect(check({ MEMINDEX_PROVIDER: 'claude', MEMINDEX_OBSERVER_ENABLED: 'false' })).toBeNull();
+    expect(check({ MEMINDEX_PROVIDER: 'claude', MEMINDEX_RUNTIME: 'server' })).toBeNull();
+  }, 70_000);
+
+  it('counts a sign-in that only the worker is given', () => {
+    const settings = { MEMINDEX_PROVIDER: 'claude' };
+    const signedIn = 'export CLAUDE_CODE_OAUTH_TOKEN="fixture-value"\n';
+    expect(check(settings, signedIn)).toContain('no Claude login');
+    writeFileSync(join(home, '.memindex', 'start-worker.sh'), '#!/bin/sh\n');
+    expect(check(settings, signedIn) ?? '').not.toContain('no Claude login');
+    for (const empty of ['CLAUDE_CODE_OAUTH_TOKEN=\n', 'CLAUDE_CODE_OAUTH_TOKEN=\n# note\n', 'CLAUDE_CODE_OAUTH_TOKEN=\nOTHER=value\n', 'CLAUDE_CODE_OAUTH_TOKEN=""\n']) {
+      expect(check(settings, empty)).toContain('no Claude login');
+    }
+  }, 70_000);
+
+  it.skipIf(process.platform === 'win32')('gives up on a Claude command that hangs and ignores being stopped', () => {
+    const stuck = join(home, 'claude');
+    writeFileSync(stuck, `#!/bin/sh\ntrap '' TERM\necho $$ >> '${join(home, 'pids')}'\nsleep 20 &\nwhile :; do sleep 1; done\n`);
+    chmodSync(stuck, 0o755);
+    const startedAt = Date.now();
+    expect(check({ MEMINDEX_PROVIDER: 'claude', CLAUDE_CODE_PATH: stuck }, undefined, '{ limitMs: 500 }')).toBeNull();
+    expect(Date.now() - startedAt).toBeLessThan(9_000);
+    const pids = readFileSync(join(home, 'pids'), 'utf-8').trim().split('\n').map(Number);
+    const running = pids.filter((pid) => { try { process.kill(pid, 0); return true; } catch { return false; } });
+    for (const pid of running) process.kill(pid, 'SIGKILL');
+    expect(running).toEqual([]);
+  }, 40_000);
+
+  it('stops warning after the first note that succeeds', () => {
+    const settings = { MEMINDEX_PROVIDER: 'gemini', MEMINDEX_GEMINI_API_KEY: 'fixture-value' };
+    const health = join(home, '.memindex', 'observer-health.json');
+    recordObserverFailure('gemini', { message: 'Not logged in', kind: 'auth_invalid' }, health);
+    expect(check(settings)).toContain('failed once');
+    recordObserverSuccess(health);
+    expect(check(settings)).toBeNull();
+  }, 70_000);
+
+  it('leaves out past failures during setup only', () => {
+    const settings = { MEMINDEX_PROVIDER: 'gemini', MEMINDEX_GEMINI_API_KEY: 'fixture-value' };
+    mkdirSync(join(home, '.memindex'), { recursive: true });
+    writeFileSync(join(home, '.memindex', 'observer-health.json'), JSON.stringify({
+      consecutiveFailures: 5, failingSinceAt: 1, lastErrorAt: Date.now(), lastErrorMessage: 'bad key', lastErrorProvider: 'gemini', lastSuccessAt: null,
+    }));
+    expect(check(settings)).toContain('bad key');
+    expect(check(settings, undefined, '{ configurationOnly: true }')).toBeNull();
+  }, 70_000);
 });

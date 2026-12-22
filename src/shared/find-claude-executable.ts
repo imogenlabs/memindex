@@ -1,4 +1,4 @@
-import { exec, execFile } from 'child_process';
+import { exec, execFile, type ChildProcess } from 'child_process';
 import { promisify } from 'util';
 import { existsSync, lstatSync, readdirSync, readlinkSync, realpathSync } from 'fs';
 import { homedir } from 'os';
@@ -79,13 +79,36 @@ type ProbeResult =
   | { kind: 'incompatible'; version: string; detail: string }
   | { kind: 'broken'; detail: string; launchFailed: boolean };
 
+const runningProbes = new Set<ChildProcess>();
+let probesStopped = false;
+
+/**
+ * Stops version checks still running and starts no more in this process, for a command that is about to finish without them.
+ * Kills directly: on Node an abort signal sends SIGTERM whatever `killSignal` says, and a stuck command can ignore that.
+ */
+export function stopClaudeProbes(): void {
+  probesStopped = true;
+  for (const child of runningProbes) {
+    child.kill('SIGKILL');
+    // Something the command started may still hold its output open, which would keep this process alive.
+    child.stdout?.destroy();
+    child.stderr?.destroy();
+  }
+}
+
 async function runProbe(candidate: string, args: readonly string[]): Promise<{ stdout: string } | { error: string; flagRejection: boolean; launchFailed: boolean }> {
+  if (probesStopped) return { error: 'version check stopped', flagRejection: false, launchFailed: false };
+  let child: ChildProcess | undefined;
   try {
-    const { stdout } = await _internals.execFile(candidate, [...args], {
+    const running = _internals.execFile(candidate, [...args], {
       encoding: 'utf8',
       timeout: VERSION_CHECK_TIMEOUT_MS,
+      killSignal: 'SIGKILL',
       windowsHide: true,
     });
+    child = (running as { child?: ChildProcess }).child;
+    if (child) runningProbes.add(child);
+    const { stdout } = await running;
     return { stdout: stdout.trim() };
   } catch (error) {
     const err = error as { stderr?: unknown; code?: unknown; signal?: unknown; killed?: unknown };
@@ -100,6 +123,8 @@ async function runProbe(candidate: string, args: readonly string[]): Promise<{ s
     const launchFailed = typeof status !== 'number' && err.signal == null && !err.killed;
     logger.debug('SDK', `Probe of "${candidate}" failed: ${firstLine || 'probe failed'}`, { args: [...args], flagRejection, launchFailed }, error);
     return { error: firstLine || 'probe failed', flagRejection, launchFailed };
+  } finally {
+    if (child) runningProbes.delete(child);
   }
 }
 

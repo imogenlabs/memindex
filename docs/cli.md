@@ -185,7 +185,7 @@ The command first prints one usage-reporting notice per install, including witho
 13. Start the worker, unless `--no-auto-start` is set or the runtime is `server`. Without prompts (no terminal, or `--yes`), wait up to 45 seconds for `/api/health` to answer.
 14. Print the next steps and the viewer address without the sign-in secret, with the command `npx memindex viewer` that opens the signed-in link. Without prompts, print the choices made before the install steps; if the worker did not answer in time, print "The worker did not become ready" with the command to run, and exit 1.
 
-**Output:** Task lines per step and a summary block with `Version`, `Plugin dir` and `IDEs`. The status line is `Installation Complete` or `Installation Partial`. On abort: `Installation Aborted: <category>`, the remediation and the cause.
+**Output:** Task lines per step and a summary block with `Version`, `Plugin dir` and `IDEs`. The status line is `Installation Complete` or `Installation Partial`. When the chosen note writer cannot work (no sign-in, or its program is missing), a warning gives the reason and the fix, and the last line reads `memindex installed, but it cannot write notes yet. See the warning above.` The exit code does not change, because chats are still recorded. On abort: `Installation Aborted: <category>`, the remediation and the cause.
 
 **Errors:**
 
@@ -291,7 +291,7 @@ For Codex CLI, updates check hook trust again because a release can change the h
 
 You SHOULD use `@latest` so that `npx` fetches the newest release instead of a cached copy.
 
-**Output:** Task lines and a summary labeled `Update Complete` or `Update Partial`, followed by the worker status. A completed update prints `memindex updated successfully!`.
+**Output:** Task lines and a summary labeled `Update Complete` or `Update Partial`, followed by the worker status. A completed update prints `memindex updated successfully!`, or `memindex updated, but it cannot write notes yet. See the warning above.` when the note writer cannot work.
 
 **Errors:**
 
@@ -606,7 +606,7 @@ npx memindex restart [--json]
 npx memindex status [--json]
 ```
 
-**Parameters:** `--json` (flag, default off), as for `start`. With it, `status` prints `{"running":true,"pid":...,"port":...,"version":"..."}` or `{"running":false}`.
+**Parameters:** `--json` (flag, default off), as for `start`. With it, `status` prints `{"running":true,"pid":...,"port":...,"version":"..."}` or `{"running":false}`. A `noteWriterProblem` field is added when the worker runs but notes cannot be written.
 
 **Behavior:**
 
@@ -615,7 +615,7 @@ npx memindex status [--json]
 3. When the port is in use but health does not answer, print that the worker is wedged or booting.
 4. Otherwise print that the worker is not running.
 
-**Output:** By default one sentence, for example `MemIndex is running (version 1.8.0, port 38777, process 4242).` or `MemIndex is not running. Start it with: npx memindex start`. Then, when a newer release is on npm, `MemIndex <latest> is out; this computer has <installed>. Update with: npx memindex@latest update`, or, when npm did not answer within 3 seconds, `Could not check for a newer MemIndex release.` Nothing is added when this computer has the latest release, or with `--json`. Where the worker's own report is shown (the worker script run by hand), it reads `Worker is running`, then the lines `PID`, `Port`, `Version`, `Uptime` (seconds) and `Worker path`, then a dependency hint and queue counts when they apply. Other outputs: `Worker port <n> is in use but health is unreachable (worker may be wedged or still booting)` and `Worker is not running`.
+**Output:** By default one sentence, for example `MemIndex is running (version 1.8.0, port 38777, process 4242).` or `MemIndex is not running. Start it with: npx memindex start`. When the worker runs but nothing can turn chats into notes (no sign-in, a missing program, or repeated failures), the next line is `Warning: Chats are recorded, but no notes are being written from them:` with the reason and the fix. This is the `Note writer` check of `doctor` (5.11). It is left out when note writing is paused (`MEMINDEX_OBSERVER_ENABLED=false`) and with the server runtime. Then, when a newer release is on npm, `MemIndex <latest> is out; this computer has <installed>. Update with: npx memindex@latest update`, or, when npm did not answer within 3 seconds, `Could not check for a newer MemIndex release.` Nothing is added when this computer has the latest release, or with `--json`. Where the worker's own report is shown (the worker script run by hand), it reads `Worker is running`, then the lines `PID`, `Port`, `Version`, `Uptime` (seconds) and `Worker path`, then a dependency hint and queue counts when they apply. Other outputs: `Worker port <n> is in use but health is unreachable (worker may be wedged or still booting)` and `Worker is not running`.
 
 **Errors:** Plugin or Bun missing: exit 1 as in 5.7. Every worker state exits 0.
 
