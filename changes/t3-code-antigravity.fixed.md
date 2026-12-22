@@ -1,0 +1,1 @@
+Antigravity chats in T3 Code are now recorded. T3 Code runs Antigravity from a settings folder of its own that MemIndex did not set up, so those chats were missing from your memory. Run `npx memindex@latest install --ide t3code` once, then restart T3 Code. Setup also no longer reports a failure when T3 Code lists Claude Code or Codex and you do not have it installed.

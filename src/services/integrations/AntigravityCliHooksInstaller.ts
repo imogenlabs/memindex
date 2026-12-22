@@ -1,7 +1,7 @@
 
 import path from 'path';
 import { homedir, tmpdir } from 'os';
-import { existsSync, readFileSync, mkdirSync, mkdtempSync, linkSync, lstatSync, readlinkSync, symlinkSync, unlinkSync, readdirSync, statSync, rmdirSync } from 'fs';
+import { existsSync, readFileSync, mkdirSync, mkdtempSync, linkSync, lstatSync, readlinkSync, realpathSync, symlinkSync, unlinkSync, readdirSync, statSync, rmdirSync } from 'fs';
 import { parseJsonWithBom, writeFileAtomic } from '../../shared/atomic-json.js';
 import { execFileSync } from 'child_process';
 import { createHash, randomBytes } from 'crypto';
@@ -256,11 +256,11 @@ function writeAntigravitySettings(settings: AntigravitySettingsJson): void {
   writeFileAtomic(GEMINI_SETTINGS_PATH, JSON.stringify(settings, null, 2) + '\n');
 }
 
-function readAntigravityHooksConfig(): AntigravityHooksConfig {
-  if (!existsSync(GEMINI_HOOKS_CONFIG_PATH)) {
+function readAntigravityHooksConfig(hooksPath = GEMINI_HOOKS_CONFIG_PATH): AntigravityHooksConfig {
+  if (!existsSync(hooksPath)) {
     return {};
   }
-  const content = readFileSync(GEMINI_HOOKS_CONFIG_PATH, 'utf-8');
+  const content = readFileSync(hooksPath, 'utf-8');
   if (!content.trim()) {
     return {};
   }
@@ -270,16 +270,57 @@ function readAntigravityHooksConfig(): AntigravityHooksConfig {
     logger.error(
       'WORKER',
       'Corrupt JSON in Antigravity CLI hooks config',
-      { path: GEMINI_HOOKS_CONFIG_PATH },
+      { path: hooksPath },
       error instanceof Error ? error : new Error(String(error)),
     );
-    throw new Error(`Corrupt JSON in ${GEMINI_HOOKS_CONFIG_PATH}, refusing to overwrite user hooks`);
+    throw new Error(`Corrupt JSON in ${hooksPath}, refusing to overwrite user hooks`);
   }
 }
 
-function writeAntigravityHooksConfig(hooksConfig: AntigravityHooksConfig): void {
-  mkdirSync(path.dirname(GEMINI_HOOKS_CONFIG_PATH), { recursive: true });
-  writeFileAtomic(GEMINI_HOOKS_CONFIG_PATH, JSON.stringify(hooksConfig, null, 2) + '\n');
+function writeAntigravityHooksConfig(hooksConfig: AntigravityHooksConfig, hooksPath = GEMINI_HOOKS_CONFIG_PATH): void {
+  mkdirSync(path.dirname(hooksPath), { recursive: true });
+  writeFileAtomic(hooksPath, JSON.stringify(hooksConfig, null, 2) + '\n');
+}
+
+// T3 Code needs Antigravity 1.5.1 or newer, which has the SessionStart hook.
+const T3_CODE_AGY_VERSION = '1.5.1';
+
+/**
+ * T3 Code runs Antigravity from a profile folder of its own. It links the user's rules and MCP
+ * servers into it but not their hooks, so MemIndex adds its hooks there. The MCP server goes in
+ * the user's own mcp_config.json, the file T3 Code links.
+ */
+export function installAntigravityProfile(
+  hooksPath: string,
+  scripts: { hookRunner: string; mcpServer: string },
+  mcpConfigPath = ANTIGRAVITY_MCP_CONFIG_PATHS[1],
+): void {
+  // A linked hooks file is changed where it points, so the link stays.
+  const target = existsSync(hooksPath) ? realpathSync(hooksPath) : hooksPath;
+  const existing = readAntigravityHooksConfig(target);
+  const merged = mergeHooksIntoConfig(existing, buildAntigravityHooksConfig(findBunPath(), scripts.hookRunner, T3_CODE_AGY_VERSION));
+  if (JSON.stringify(merged) !== JSON.stringify(existing)) writeAntigravityHooksConfig(merged, target);
+  seedEmptyMcpConfigFile(mcpConfigPath);
+  writeMcpJsonConfig(mcpConfigPath, scripts.mcpServer);
+}
+
+/** The MemIndex scripts a profile's hooks run; empty when MemIndex is not set up there. */
+export function antigravityProfileHookScripts(hooksPath: string): string[] {
+  const hooks = JSON.stringify(readAntigravityHooksConfig(hooksPath)[HOOK_NAME] ?? {});
+  return [...new Set([...hooks.matchAll(/"command":"\S+ (\S+) hook antigravity-cli /g)].map(match => match[1]))];
+}
+
+/** The MCP server T3 Code links into the profile is set up and its script is there. */
+export function antigravityProfileMcpReady(mcpConfigPath = ANTIGRAVITY_MCP_CONFIG_PATHS[1]): boolean {
+  const args: unknown = readMcpConfigTolerantly(mcpConfigPath).mcpServers?.memindex?.args;
+  return Array.isArray(args) && typeof args[0] === 'string' && existsSync(args[0]);
+}
+
+/** Returns false when the file is a link: its hooks belong to the file it points at. */
+export function uninstallAntigravityProfile(hooksPath: string): boolean {
+  if (lstatSync(hooksPath).isSymbolicLink()) return false;
+  writeAntigravityHooksConfig(removeMemIndexHooks(readAntigravityHooksConfig(hooksPath)).config, hooksPath);
+  return true;
 }
 
 function mergeNamedHook(

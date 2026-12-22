@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, spyOn } from 'bun:test';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import {
@@ -11,6 +12,8 @@ import {
   uninstallT3Code,
   type T3CodeProvider,
 } from '../../src/services/integrations/T3CodeInstaller.js';
+import { migrateInstalledHookCommands } from '../../src/npx-cli/install/migrate-hook-commands.js';
+import { toolForHookFile } from '../../src/npx-cli/install/set-up-integrations.js';
 import { canonicalIntegrationId } from '../../src/shared/integration-id.js';
 
 const temporary: string[] = [];
@@ -293,5 +296,94 @@ describe('T3 Code native plugin installation', () => {
       expect(uninstallT3Code({ settingsPath })).toBe(0);
       expect(readFileSync(join(homePath, 'config.toml'), 'utf-8')).toContain('enabled = false');
     } finally { logSpy.mockRestore(); }
+  });
+});
+
+describe('T3 Code Antigravity provider', () => {
+  function antigravity(instances: Record<string, unknown> = { antigravity: { driver: 'antigravity', enabled: true } }) {
+    const { directory, settingsPath } = fixture({ providerInstances: instances });
+    const profile = join(directory, 'userdata', 'providers', 'antigravity', createHash('sha256').update('antigravity').digest('hex'));
+    return { directory, settingsPath, hooks: join(profile, 'config', 'hooks.json'), mcp: join(directory, 'gemini', 'mcp_config.json') };
+  }
+  const install = (f: ReturnType<typeof antigravity>) => installT3Code(repository, { settingsPath: f.settingsPath, antigravityMcpConfigPath: f.mcp });
+  const quiet = async <T>(run: () => T | Promise<T>): Promise<{ result: T; output: string }> => {
+    const lines: string[] = [];
+    const spies = (['log', 'error'] as const).map(name => spyOn(console, name).mockImplementation((...args: unknown[]) => { lines.push(args.join(' ')); }));
+    try { return { result: await run(), output: lines.join('\n') }; } finally { for (const spy of spies) spy.mockRestore(); }
+  };
+
+  it('adds hooks to the profile T3 Code runs Antigravity from, before its first use, and keeps other hooks', async () => {
+    const f = antigravity();
+    expect((await quiet(() => t3CodeStatus({ settingsPath: f.settingsPath, antigravityMcpConfigPath: f.mcp }))).result).toBe(1);
+    expect((await quiet(() => install(f))).result).toBe(0);
+    const first = readFileSync(f.hooks, 'utf-8');
+    expect(Object.keys(JSON.parse(first).memindex).sort()).toEqual(['PostInvocation', 'PostToolUse', 'PreInvocation', 'SessionStart', 'Stop']);
+    expect(first).toContain(join(repository, 'plugin', 'scripts', 'hook-runner.cjs').replace(/\\/g, '/'));
+    expect(JSON.parse(readFileSync(f.mcp, 'utf-8')).mcpServers.memindex.args).toEqual([join(repository, 'plugin', 'scripts', 'mcp-server.cjs')]);
+    writeFileSync(f.hooks, JSON.stringify({ mine: { Stop: [{ type: 'command', command: 'keep-me' }] }, ...JSON.parse(first) }));
+    expect((await quiet(() => install(f))).result).toBe(0);
+    expect(JSON.parse(readFileSync(f.hooks, 'utf-8')).mine.Stop[0].command).toBe('keep-me');
+    expect((await quiet(() => t3CodeStatus({ settingsPath: f.settingsPath, antigravityMcpConfigPath: f.mcp }))).result).toBe(0);
+    const mcp = readFileSync(f.mcp, 'utf-8');
+    writeFileSync(f.mcp, '{"mcpServers":{}}');
+    expect((await quiet(() => t3CodeStatus({ settingsPath: f.settingsPath, antigravityMcpConfigPath: f.mcp }))).result).toBe(1);
+    writeFileSync(f.mcp, mcp);
+    const removal = await quiet(() => uninstallT3Code({ settingsPath: f.settingsPath }));
+    expect(removal.result).toBe(0);
+    expect(removal.output).toContain('npx memindex antigravity-cli uninstall');
+    expect(Object.keys(JSON.parse(readFileSync(f.hooks, 'utf-8')))).toEqual(['mine']);
+  });
+
+  it.skipIf(process.platform === 'win32')('keeps a hooks file someone linked, and never removes hooks through the link', async () => {
+    const f = antigravity();
+    const main = join(f.directory, 'main-hooks.json');
+    writeFileSync(main, '{}');
+    mkdirSync(dirname(f.hooks), { recursive: true });
+    symlinkSync(main, f.hooks);
+    expect((await quiet(() => install(f))).result).toBe(0);
+    expect(lstatSync(f.hooks).isSymbolicLink()).toBe(true);
+    expect(Object.keys(JSON.parse(readFileSync(main, 'utf-8')))).toEqual(['memindex']);
+    const removal = await quiet(() => uninstallT3Code({ settingsPath: f.settingsPath }));
+    expect(removal.output).toContain('it is a link to another hooks file');
+    expect(Object.keys(JSON.parse(readFileSync(main, 'utf-8')))).toEqual(['memindex']);
+  });
+
+  it('skips a provider whose program is missing, and fails when every one is', async () => {
+    const missing = { driver: 'claudeAgent', config: { binaryPath: 'memindex-no-such-claude' } };
+    const f = antigravity({ antigravity: { driver: 'antigravity' }, claudeAgent: missing });
+    const both = await quiet(() => install(f));
+    expect(both.result).toBe(0);
+    expect(both.output).toContain('T3 Code claudeAgent: skipped, the claude command was not found');
+    expect((await quiet(() => t3CodeStatus({ settingsPath: f.settingsPath, antigravityMcpConfigPath: f.mcp }))).result).toBe(0);
+    const none = antigravity({ claudeAgent: missing });
+    expect((await quiet(() => install(none))).result).toBe(1);
+    expect((await quiet(() => t3CodeStatus({ settingsPath: none.settingsPath }))).result).toBe(1);
+  });
+
+  it('is repaired by update when its hooks run an old MemIndex copy', async () => {
+    const f = antigravity();
+    await quiet(() => install(f));
+    const current = readFileSync(f.hooks, 'utf-8');
+    const old = join(f.directory, '.claude', 'plugins', 'cache', 'memindex', 'memindex', '1.0.0', 'scripts', 'hook-runner.cjs').replace(/\\/g, '/');
+    const target = join(repository, 'plugin', 'scripts', 'hook-runner.cjs');
+    writeFileSync(f.hooks, current.replaceAll(target.replace(/\\/g, '/'), old));
+    const stale = readFileSync(f.hooks, 'utf-8');
+    const repair = (env: NodeJS.ProcessEnv) => migrateInstalledHookCommands({ hookScriptPath: target, home: f.directory, cwd: f.directory, enterpriseDir: null, env });
+    expect(repair({ T3CODE_HOME: f.directory })).toEqual([f.hooks]);
+    writeFileSync(f.hooks, stale);
+    expect(repair({ MEMINDEX_T3CODE_SETTINGS_PATH: f.settingsPath })).toEqual([f.hooks]);
+    expect(toolForHookFile(f.hooks)).toBe('t3code');
+    expect(JSON.parse(readFileSync(f.hooks, 'utf-8'))).toEqual(JSON.parse(current));
+  });
+
+  it('does not stop update when the profiles cannot be listed', async () => {
+    const f = antigravity();
+    mkdirSync(join(f.directory, 'userdata', 'providers'), { recursive: true });
+    writeFileSync(join(f.directory, 'userdata', 'providers', 'antigravity'), 'not a folder');
+    const warn = spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      expect(migrateInstalledHookCommands({ hookScriptPath: join(repository, 'plugin', 'scripts', 'hook-runner.cjs'), home: f.directory, cwd: f.directory, enterpriseDir: null, env: { T3CODE_HOME: f.directory } })).toEqual([]);
+      expect(String(warn.mock.calls[0]?.[0])).toContain('Antigravity in T3 Code were not checked');
+    } finally { warn.mockRestore(); }
   });
 });

@@ -63,10 +63,11 @@ export function isCurrentDirectoryCandidate(candidatePath: string, cwd: string =
   return normalize(dir) === normalize(cwd);
 }
 
-export function lookupWindowsCommandCandidates(command: string, cwd: string = process.cwd()): string[] {
+export function lookupWindowsCommandCandidates(command: string, cwd: string = process.cwd(), env: NodeJS.ProcessEnv = process.env): string[] {
   if (process.platform !== 'win32') return [];
   try {
     const result = spawnSync(windowsWhereExecutablePath(), [command], {
+      env,
       encoding: 'utf-8',
       stdio: ['ignore', 'pipe', 'ignore'],
       windowsHide: true,
@@ -136,9 +137,9 @@ export function resolveVoltaShim(
   }
 }
 
-export function lookupWindowsCommand(command: string): string | null {
+export function lookupWindowsCommand(command: string, env: NodeJS.ProcessEnv = process.env): string | null {
   return selectWindowsCommandCandidate(
-    lookupWindowsCommandCandidates(command),
+    lookupWindowsCommandCandidates(command, process.cwd(), env),
     shimPath => resolveVoltaShim(command, shimPath),
   );
 }

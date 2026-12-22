@@ -236,12 +236,13 @@ const codexPluginEnabled = (codexHome: string): boolean =>
  * T3 Code can run Codex and Claude Code from homes of its own; each MemIndex copy there must be the
  * installed version. A provider using the normal ~/.codex or ~/.claude is left to the Codex and
  * Claude Code steps, so it is not refreshed twice, and a provider without MemIndex is never touched.
+ * Antigravity's hooks there are repaired with the other hook files.
  */
 function t3Providers(codexHome: string, claudeHome: string): { home: string; enabled: boolean; stale: boolean }[] {
   const settings = t3CodeSettingsPath();
   if (!existsSync(settings)) return [];
   const version = installedVersion();
-  const own = discoverT3CodeProviders(settings).filter(provider => resolve(provider.homePath) !== resolve(provider.driver === 'codex' ? codexHome : claudeHome));
+  const own = discoverT3CodeProviders(settings).filter(provider => provider.driver !== 'antigravity' && resolve(provider.homePath) !== resolve(provider.driver === 'codex' ? codexHome : claudeHome));
   return own.map(provider => {
     const home = resolve(provider.homePath);
     if (provider.driver === 'codex') {
@@ -535,6 +536,7 @@ export function toolForHookFile(file: string): string | null {
     [/\/\.cursor\/hooks\.json$|\/Cursor\/hooks\.json$|\/etc\/cursor\/hooks\.json$/i, 'cursor'],
     [/\/windsurf\/hooks\.json$/, 'windsurf'],
     [/\/\.gemini\/config\/hooks\.json$/, 'antigravity'],
+    [/\/providers\/antigravity\/[^/]+\/config\/hooks\.json$/, 't3code'],
     [/\/\.gemini\/settings\.json$/, 'gemini-cli'],
     [/\/hooks\/memindex\.json$/, path.includes('grok') ? 'grok' : 'copilot-cli'],
     [/\/devin\/config\.json$/, 'devin'],

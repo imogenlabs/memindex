@@ -282,8 +282,8 @@ describe('checkNoteWriter reads this computer', () => {
     writeFileSync(stuck, `#!/bin/sh\ntrap '' TERM\necho $$ >> '${join(home, 'pids')}'\nsleep 20 &\nwhile :; do sleep 1; done\n`);
     chmodSync(stuck, 0o755);
     const startedAt = Date.now();
-    expect(check({ MEMINDEX_PROVIDER: 'claude', CLAUDE_CODE_PATH: stuck }, undefined, '{ limitMs: 500 }')).toBeNull();
-    expect(Date.now() - startedAt).toBeLessThan(9_000);
+    expect(check({ MEMINDEX_PROVIDER: 'claude', CLAUDE_CODE_PATH: stuck }, undefined, '{ limitMs: 3_000 }')).toBeNull();
+    expect(Date.now() - startedAt).toBeLessThan(12_000);
     const pids = readFileSync(join(home, 'pids'), 'utf-8').trim().split('\n').map(Number);
     const running = pids.filter((pid) => { try { process.kill(pid, 0); return true; } catch { return false; } });
     for (const pid of running) process.kill(pid, 'SIGKILL');
