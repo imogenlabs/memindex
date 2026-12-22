@@ -4,6 +4,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { parse, quote } from 'shell-quote';
 import { writeFileAtomic, writeJsonFileAtomic } from '../../shared/atomic-json.js';
 import { parseCommentedJson, writeCommentedJsonFileAtomic } from '../../shared/commented-json.js';
+import { t3CodeSettingsPath } from '../../services/integrations/T3CodeInstaller.js';
 import { toSpaceFreePath } from '../../services/integrations/AntigravityCliHooksInstaller.js';
 
 interface MigrationOptions {
@@ -117,8 +118,13 @@ export function migrateInstalledHookCommands(options: MigrationOptions): string[
   });
   update(join(home, '.gemini', 'config', 'hooks.json'), value => entries(value.memindex, 'antigravity-cli', true));
   // T3 Code runs Antigravity from profile folders of its own.
-  const t3Profiles = join(env.T3CODE_HOME?.trim() || join(home, '.t3'), 'userdata', 'providers', 'antigravity');
-  for (const profile of existsSync(t3Profiles) ? readdirSync(t3Profiles) : []) {
+  const t3Settings = env.MEMINDEX_T3CODE_SETTINGS_PATH || env.T3CODE_HOME?.trim() ? t3CodeSettingsPath({ environment: env }) : join(home, '.t3', 'userdata', 'settings.json');
+  const t3Profiles = join(dirname(t3Settings), 'providers', 'antigravity');
+  let profiles: string[] = [];
+  try { profiles = readdirSync(t3Profiles); } catch (error) {
+    if ((error as NodeJS.ErrnoException)?.code !== 'ENOENT') console.warn(`memindex: could not read ${t3Profiles}, so MemIndex's hooks for Antigravity in T3 Code were not checked.`);
+  }
+  for (const profile of profiles) {
     update(join(t3Profiles, profile, 'config', 'hooks.json'), value => entries(value.memindex, 'antigravity-cli', true));
   }
   update(join(env.GEMINI_CLI_HOME?.trim() ? resolve(env.GEMINI_CLI_HOME.trim()) : home, '.gemini', 'settings.json'), value => entries(value.hooks, 'gemini'));

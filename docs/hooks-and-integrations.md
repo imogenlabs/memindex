@@ -1071,7 +1071,7 @@ Each entry describes one agent. Section 8 gives the install steps. Entry 7.1 des
 | One provider fails | That line shows the error. The command exits with code 1. |
 | Settings file missing | The command asks you to open T3 Code once, or set `MEMINDEX_T3CODE_SETTINGS_PATH`. |
 
-- **Side effects:** Edits the provider homes (`CODEX_HOME`, `CLAUDE_CONFIG_DIR`, defaults `~/.codex`, `~/.claude`), the Antigravity profile folder and `~/.gemini/config/mcp_config.json`. Uninstall leaves a `hooks.json` that is a link alone and says so.
+- **Side effects:** Edits the provider homes (`CODEX_HOME`, `CLAUDE_CONFIG_DIR`, defaults `~/.codex`, `~/.claude`), the Antigravity profile folder and `~/.gemini/config/mcp_config.json`. Uninstall leaves a `hooks.json` that is a link alone and says so. It also leaves the MCP server, which Antigravity outside T3 Code shares; `npx memindex antigravity-cli uninstall` removes it.
 - **Security:** Provider environment values that are marked sensitive are not copied.
 - **Example:**
   - Command: `npx memindex install --ide t3code`

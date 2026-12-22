@@ -310,6 +310,12 @@ export function antigravityProfileHookScripts(hooksPath: string): string[] {
   return [...new Set([...hooks.matchAll(/"command":"\S+ (\S+) hook antigravity-cli /g)].map(match => match[1]))];
 }
 
+/** The MCP server T3 Code links into the profile is set up and its script is there. */
+export function antigravityProfileMcpReady(mcpConfigPath = ANTIGRAVITY_MCP_CONFIG_PATHS[1]): boolean {
+  const args: unknown = readMcpConfigTolerantly(mcpConfigPath).mcpServers?.memindex?.args;
+  return Array.isArray(args) && typeof args[0] === 'string' && existsSync(args[0]);
+}
+
 /** Returns false when the file is a link: its hooks belong to the file it points at. */
 export function uninstallAntigravityProfile(hooksPath: string): boolean {
   if (lstatSync(hooksPath).isSymbolicLink()) return false;

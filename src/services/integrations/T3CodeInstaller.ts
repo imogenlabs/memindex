@@ -6,7 +6,7 @@ import { delimiter, dirname, join, resolve } from 'node:path';
 import { parse as parseShell } from 'shell-quote';
 import { readJsonFileWithBom, writeJsonFileAtomic } from '../../shared/atomic-json.js';
 import { buildSpawnSyncInvocation, lookupWindowsCommand } from '../../shared/spawn.js';
-import { antigravityProfileHookScripts, installAntigravityProfile, uninstallAntigravityProfile } from './AntigravityCliHooksInstaller.js';
+import { antigravityProfileHookScripts, antigravityProfileMcpReady, installAntigravityProfile, uninstallAntigravityProfile } from './AntigravityCliHooksInstaller.js';
 import { disableCodexPluginForHome, installCodexPluginForHome, readTomlBooleanInTable } from './CodexCliInstaller.js';
 
 const CLAUDE_PLUGIN = 'memindex@memindex';
@@ -134,7 +134,7 @@ export function discoverT3CodeProviders(settingsPath: string, baseEnv: NodeJS.Pr
     let notInstalled = false;
     if (!/[\/\\]/.test(command)) {
       if (process.platform === 'win32') {
-        const found = lookupWindowsCommand(command);
+        const found = lookupWindowsCommand(command, environment);
         notInstalled = !found;
         command = found ?? (/\.(?:cmd|bat|exe|com)$/i.test(command) ? command : `${command}.cmd`);
       } else {
@@ -201,8 +201,10 @@ function pluginEnabled(provider: T3CodeProvider, requireHooks = true): boolean {
     && (!requireHooks || enabledInTable('[features]', 'hooks'));
 }
 
-function pluginAssetsPresent(provider: T3CodeProvider, spawn: NonNullable<T3CodeOptions['spawn']>): boolean {
-  if (provider.driver === 'antigravity') return antigravityProfileHookScripts(antigravityHooksPath(provider)).every(script => existsSync(script));
+function pluginAssetsPresent(provider: T3CodeProvider, spawn: NonNullable<T3CodeOptions['spawn']>, antigravityMcpConfigPath?: string): boolean {
+  if (provider.driver === 'antigravity') {
+    return antigravityProfileHookScripts(antigravityHooksPath(provider)).every(script => existsSync(script)) && antigravityProfileMcpReady(antigravityMcpConfigPath);
+  }
   let pluginPath: string | undefined;
   if (provider.driver === 'codex') {
     const plugins = JSON.parse(runProvider(provider, ['plugin', 'list', '--marketplace', 'memindex-local', '--json'], spawn));
@@ -299,10 +301,12 @@ export async function installT3Code(marketplaceRoot: string, options: T3CodeOpti
 export function uninstallT3Code(options: T3CodeOptions = {}): number {
   const file = t3CodeSettingsPath(options);
   if (!existsSync(file)) return 0;
+  let antigravity = false;
   try {
     for (const provider of discoverT3CodeProviders(file, options.environment, true)) {
       if (!pluginEnabled(provider, false)) continue;
       if (provider.driver === 'antigravity') {
+        antigravity = true;
         if (!uninstallAntigravityProfile(antigravityHooksPath(provider))) {
           console.log(`T3 Code ${provider.id}: left ${antigravityHooksPath(provider)} alone, it is a link to another hooks file. Remove the link to turn MemIndex off there.`);
         }
@@ -315,6 +319,7 @@ export function uninstallT3Code(options: T3CodeOptions = {}): number {
       }
     }
     console.log('MemIndex disabled in T3 Code provider homes. Restart T3 Code.');
+    if (antigravity) console.log('Memory search stays on for Antigravity, which shares that setting with T3 Code. To remove it from both: npx memindex antigravity-cli uninstall');
     return 0;
   } catch (error) {
     console.error(`T3 Code removal failed: ${error instanceof Error ? error.message : String(error)}`);
@@ -329,13 +334,13 @@ export function t3CodeStatus(options: T3CodeOptions = {}): number {
     let checked = 0;
     for (const provider of providers) {
       if (provider.notInstalled && !options.spawn) {
-        console.log(`T3 Code ${provider.id}: not checked, the ${provider.driver === 'codex' ? 'codex' : 'claude'} command was not found`);
+        console.log(`T3 Code ${provider.id}: ${pluginEnabled(provider) ? 'plugin enabled but not checked' : 'not installed or missing assets'}, the ${provider.driver === 'codex' ? 'codex' : 'claude'} command was not found`);
         continue;
       }
       try {
         if (provider.setupError) throw new Error(provider.setupError);
         assertT3CodePluginLoading(provider);
-        const enabled = pluginEnabled(provider) && pluginAssetsPresent(provider, options.spawn ?? spawnProvider);
+        const enabled = pluginEnabled(provider) && pluginAssetsPresent(provider, options.spawn ?? spawnProvider, options.antigravityMcpConfigPath);
         complete &&= enabled;
         checked++;
         console.log(`T3 Code ${provider.id}: ${enabled ? 'plugin enabled' : 'not installed or missing assets'} (${provider.homePath})`);
