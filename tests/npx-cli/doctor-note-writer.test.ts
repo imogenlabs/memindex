@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { spawnSync } from 'child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { dirname, join } from 'path';
 import { removeTree } from '../../src/shared/safe-remove.js';
@@ -241,7 +241,8 @@ describe('checkNoteWriter reads this computer', () => {
     const env: Record<string, string | undefined> = { ...process.env };
     for (const key of keys) delete env[key];
     const script = `import { checkNoteWriter } from ${JSON.stringify(join(import.meta.dir, '../../src/npx-cli/commands/doctor-note-writer.ts'))};
-      process.stdout.write('RESULT' + JSON.stringify(await checkNoteWriter(${options})));`;
+      process.stdout.write('RESULT' + JSON.stringify(await checkNoteWriter(${options})));
+      process.exit(0);`;
     const run = spawnSync(process.execPath, ['-e', script], {
       env: { ...env, HOME: home, USERPROFILE: home, PATH: '/usr/bin:/bin', MEMINDEX_DATA_DIR: join(home, '.memindex'), MEMINDEX_ENV_FILE: join(home, '.memindex', '.env') },
       encoding: 'utf-8',
@@ -266,9 +267,27 @@ describe('checkNoteWriter reads this computer', () => {
 
   it('counts a sign-in that only the worker is given', () => {
     const settings = { MEMINDEX_PROVIDER: 'claude' };
-    expect(check(settings, 'CLAUDE_CODE_OAUTH_TOKEN=\n')).toContain('no Claude login');
-    expect(check(settings, 'export CLAUDE_CODE_OAUTH_TOKEN="fixture-value"\n') ?? '').not.toContain('no Claude login');
+    const signedIn = 'export CLAUDE_CODE_OAUTH_TOKEN="fixture-value"\n';
+    expect(check(settings, signedIn)).toContain('no Claude login');
+    writeFileSync(join(home, '.memindex', 'start-worker.sh'), '#!/bin/sh\n');
+    expect(check(settings, signedIn) ?? '').not.toContain('no Claude login');
+    for (const empty of ['CLAUDE_CODE_OAUTH_TOKEN=\n', 'CLAUDE_CODE_OAUTH_TOKEN=\n# note\n', 'CLAUDE_CODE_OAUTH_TOKEN=\nOTHER=value\n', 'CLAUDE_CODE_OAUTH_TOKEN=""\n']) {
+      expect(check(settings, empty)).toContain('no Claude login');
+    }
   }, 70_000);
+
+  it.skipIf(process.platform === 'win32')('gives up on a Claude command that hangs and ignores being stopped', () => {
+    const stuck = join(home, 'claude');
+    writeFileSync(stuck, `#!/bin/sh\ntrap '' TERM\necho $$ >> '${join(home, 'pids')}'\nwhile :; do sleep 1; done\n`);
+    chmodSync(stuck, 0o755);
+    const startedAt = Date.now();
+    expect(check({ MEMINDEX_PROVIDER: 'claude', CLAUDE_CODE_PATH: stuck }, undefined, '{ limitMs: 500 }')).toBeNull();
+    expect(Date.now() - startedAt).toBeLessThan(15_000);
+    const pids = readFileSync(join(home, 'pids'), 'utf-8').trim().split('\n').map(Number);
+    const running = pids.filter((pid) => { try { process.kill(pid, 0); return true; } catch { return false; } });
+    for (const pid of running) process.kill(pid, 'SIGKILL');
+    expect(running).toEqual([]);
+  }, 40_000);
 
   it('stops warning after the first note that succeeds', () => {
     const settings = { MEMINDEX_PROVIDER: 'gemini', MEMINDEX_GEMINI_API_KEY: 'fixture-value' };

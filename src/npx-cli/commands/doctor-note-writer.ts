@@ -3,7 +3,7 @@ import { accessSync, constants, existsSync, readFileSync, statSync } from 'fs';
 import { homedir } from 'os';
 import { isAbsolute, join } from 'path';
 import { SettingsDefaultsManager } from '../../shared/SettingsDefaultsManager.js';
-import { USER_SETTINGS_PATH } from '../../shared/paths.js';
+import { paths, USER_SETTINGS_PATH } from '../../shared/paths.js';
 import { getCredential } from '../../shared/EnvManager.js';
 import { buildKeyPool } from '../../shared/api-key-pool.js';
 import { resolveOpenAICompatPreset } from '../../shared/openai-compat-presets.js';
@@ -12,7 +12,9 @@ import { hasClaudeCredentials } from '../../shared/claude-fallback-readiness.js'
 import { readStaleMarker } from '../../shared/oauth-token.js';
 import { isObserverEnabled } from '../../shared/note-writer-switches.js';
 import { normalizeRuntimeFlag } from './server-runtime-setup.js';
-import { findClaudeExecutable } from '../../shared/find-claude-executable.js';
+import { WORKER_STARTER_FILE } from '../../services/integrations/WorkerAutorestart.js';
+import { resolveSystemdUserUnitPath } from '../../services/integrations/MuseAgentInstaller.js';
+import { findClaudeExecutable, stopClaudeProbes } from '../../shared/find-claude-executable.js';
 import { isObserverUnhealthy, readObserverHealth, type ObserverHealthState } from '../../shared/observer-health.js';
 import type { DependencyStatus } from '../../shared/dependency-health.js';
 import { hasCodexChatGptLogin } from '../../services/worker/CodexAppServerClient.js';
@@ -149,18 +151,37 @@ export function noteWriterWarning(facts: NoteWriterFacts): string | null {
   return `Chats are recorded, but no notes are being written from them: ${reason}. Then check it with: npx memindex doctor`;
 }
 
-/** `configurationOnly` leaves out past failures: setup may just have fixed what caused them. */
-export async function checkNoteWriter(options: { configurationOnly?: boolean } = {}): Promise<string | null> {
+const NOTE_WRITER_CHECK_LIMIT_MS = 5_000;
+
+/**
+ * `configurationOnly` leaves out past failures: setup may just have fixed what caused them.
+ * A check that does not finish in time says nothing, so a stuck Claude command cannot hold up setup or `status`.
+ */
+export async function checkNoteWriter(options: { configurationOnly?: boolean; limitMs?: number } = {}): Promise<string | null> {
   const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH, true, { readOnly: true });
   if (!isObserverEnabled(settings) || normalizeRuntimeFlag(settings.MEMINDEX_RUNTIME) === 'server') return null;
-  const facts = await gatherNoteWriterFacts();
-  return noteWriterWarning(options.configurationOnly ? { ...facts, lastFailure: null } : facts);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expired = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), options.limitMs ?? NOTE_WRITER_CHECK_LIMIT_MS); });
+  try {
+    const facts = await Promise.race([gatherNoteWriterFacts(), expired]);
+    if (facts === null) {
+      stopClaudeProbes();
+      return null;
+    }
+    return noteWriterWarning(options.configurationOnly ? { ...facts, lastFailure: null } : facts);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
-/** Setup's start script and systemd unit give the worker this file, so this command does not have its variables. */
+/**
+ * Setup's start script and systemd unit give the worker this file, so this command does not have its variables.
+ * Nothing else loads it: without one of the two, a token in it never reaches the worker.
+ */
 function workerEnvFileHasClaudeToken(): boolean {
+  if (!existsSync(join(paths.dataDir(), WORKER_STARTER_FILE)) && !existsSync(resolveSystemdUserUnitPath())) return false;
   try {
-    return /^\s*(?:export\s+)?CLAUDE_CODE_OAUTH_TOKEN\s*=\s*["']?[^\s"']/m.test(readFileSync(join(homedir(), '.memindex', 'worker.env'), 'utf-8'));
+    return /^[ \t]*(?:export[ \t]+)?CLAUDE_CODE_OAUTH_TOKEN=["']?[^\s"'#]/m.test(readFileSync(join(homedir(), '.memindex', 'worker.env'), 'utf-8'));
   } catch {
     return false;
   }

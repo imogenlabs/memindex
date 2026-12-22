@@ -79,11 +79,21 @@ type ProbeResult =
   | { kind: 'incompatible'; version: string; detail: string }
   | { kind: 'broken'; detail: string; launchFailed: boolean };
 
+let probeStop = new AbortController();
+
+/** Stops version checks still running, for a caller that has stopped waiting for them. */
+export function stopClaudeProbes(): void {
+  probeStop.abort();
+  probeStop = new AbortController();
+}
+
 async function runProbe(candidate: string, args: readonly string[]): Promise<{ stdout: string } | { error: string; flagRejection: boolean; launchFailed: boolean }> {
   try {
     const { stdout } = await _internals.execFile(candidate, [...args], {
       encoding: 'utf8',
       timeout: VERSION_CHECK_TIMEOUT_MS,
+      killSignal: 'SIGKILL',
+      signal: probeStop.signal,
       windowsHide: true,
     });
     return { stdout: stdout.trim() };
