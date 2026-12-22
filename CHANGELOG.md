@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [1.8.17] — Upstream fixes and improvements
+
+### Fixed
+
+- The installer now opens with a plain MemIndex welcome. The animated picture it used to play carried the name of the project MemIndex started from. The agent list no longer shows the word "undefined" next to Windsurf.
+
+- Setup that fails, is cancelled or is interrupted partway no longer leaves MemIndex stopped. If setup had stopped it, setup now starts it again and says so. With `--no-auto-start` it stays stopped, as asked.
+
 ## [1.8.16] — Upstream fixes and improvements
 
 ### Fixed

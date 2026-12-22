@@ -1,1 +1,0 @@
-The installer now opens with a plain MemIndex welcome. The animated picture it used to play carried the name of the project MemIndex started from. The agent list no longer shows the word "undefined" next to Windsurf.
