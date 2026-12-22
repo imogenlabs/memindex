@@ -1,0 +1,1 @@
+Sign server `better-auth` sessions with a resolved persistent secret from `BETTER_AUTH_SECRET` / `AUTH_SECRET` (minimum 32 characters) or an owner-only per-install secret file instead of the default fallback.
