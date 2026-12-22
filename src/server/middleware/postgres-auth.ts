@@ -22,6 +22,7 @@ import {
   parseBearerToken,
 } from './request-auth-helpers.js';
 import { logger } from '../../utils/logger.js';
+import { hasRequiredScopes } from '../auth/required-scopes.js';
 
 /** Ids of the access-token rows sign-in (OAuth) issues; they live in api_keys beside real keys. */
 export const OAUTH_ACCESS_KEY_PREFIX = 'oauth-';
@@ -270,12 +271,6 @@ function normalizeScopes(value: unknown): string[] {
   return value.filter((item): item is string => typeof item === 'string');
 }
 
-function hasRequiredScopes(grantedScopes: string[], requiredScopes: string[]): boolean {
-  if (requiredScopes.length === 0 || grantedScopes.includes('*')) {
-    return true;
-  }
-  return requiredScopes.every(scope => grantedScopes.includes(scope));
-}
 
 function recordKeyUse(pool: PostgresPool, apiKeyId: string): void {
   Promise.resolve().then(() => pool.query(
