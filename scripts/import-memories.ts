@@ -5,7 +5,7 @@ import { SettingsDefaultsManager } from '../src/shared/SettingsDefaultsManager.j
 import { USER_SETTINGS_PATH } from '../src/shared/paths.js';
 import { formatHostForUrl } from '../src/shared/worker-url.js';
 import { WORKER_JSON_BODY_LIMIT_BYTES } from '../src/shared/worker-http-limits.js';
-import { REJECTED_PARENT_REASON } from '../src/shared/import-session-rejections.js';
+import { REJECTED_PARENT_REASON, promptHasRejectedParent } from '../src/shared/import-session-rejections.js';
 import { normalizePlatformSource } from '../src/shared/platform-source.js';
 import { withWorkerAuth } from '../src/shared/worker-auth.js';
 
@@ -49,7 +49,11 @@ async function importExportRows(payload: Record<ImportKind, any[]>) {
   // Only the worker can tell which rejected parents are really another local
   // session; a child request alone looks like a reference to a local one.
   const rejectedParents = new Set<string>();
+  const rejectedContentPlatforms = new Map<string, Set<string>>();
   const contentIds = new Map<string, Array<{ id: number; platformSource: string }>>();
+  const hasRejectedParent = (kind: ImportKind, row: any): boolean => kind === 'prompts'
+    ? promptHasRejectedParent(row, rejectedContentPlatforms)
+    : kind !== 'sessions' && rejectedParents.has(row?.memory_session_id);
   const remap = (kind: ImportKind, row: any) => {
     if (!row || typeof row !== 'object' || Array.isArray(row)) return row;
     if (kind === 'observations' || kind === 'summaries') {
@@ -87,7 +91,7 @@ async function importExportRows(payload: Record<ImportKind, any[]>) {
       let end = start;
       while (end < payload[kind].length) {
         const source = payload[kind][end];
-        if ((kind === 'summaries' || kind === 'observations') && rejectedParents.has(source?.memory_session_id)) {
+        if (hasRejectedParent(kind, source)) {
           (rejected[kind] ??= []).push({ index: end, reason: REJECTED_PARENT_REASON });
           const count = `${kind}Rejected`;
           stats[count] = (stats[count] ?? 0) + 1;
@@ -112,24 +116,39 @@ async function importExportRows(payload: Record<ImportKind, any[]>) {
           .map(row => ({ ...row, index: sourceIndexes[row.index] })));
       }
       if (kind === 'sessions') {
-        if (!result.sessionIdentities?.rejectedMemorySessionIds) throw new Error('Update the worker before importing a file that requires multiple requests; it must return imported session identities.');
+        if (!result.sessionIdentities?.rejectedContentSessionIds) throw new Error('Update the worker before importing a file that requires multiple requests; it must return imported session identities.');
         const currentRejected = new Set(result.sessionIdentities.rejectedMemorySessionIds);
         for (const [source, local] of result.sessionIdentities.memorySessionIds) {
           memoryIds.set(source, local);
           if (!currentRejected.has(source)) rejectedParents.delete(source);
         }
         for (const id of currentRejected) rejectedParents.add(id);
+        const currentRejectedContent = new Map<string, Set<string>>(
+          result.sessionIdentities.rejectedContentSessionIds.map(([content, platforms]: [string, string[]]) => [content, new Set(platforms)]),
+        );
+        for (const [content, platforms] of currentRejectedContent) {
+          rejectedContentPlatforms.set(content, new Set([...(rejectedContentPlatforms.get(content) ?? []), ...platforms]));
+        }
         for (const [content, contexts] of result.sessionIdentities.contentSessionIds) {
           const known = new Map<string, { id: number; platformSource: string }>(
             (contentIds.get(content) ?? []).map(context => [context.platformSource, context]),
           );
-          for (const context of contexts) known.set(context.platformSource, context);
+          for (const context of contexts) {
+            known.set(context.platformSource, context);
+            if (!currentRejectedContent.get(content)?.has(context.platformSource)) {
+              const prev = rejectedContentPlatforms.get(content);
+              if (prev) {
+                prev.delete(context.platformSource);
+                if (prev.size === 0) rejectedContentPlatforms.delete(content);
+              }
+            }
+          }
           contentIds.set(content, [...known.values()]);
         }
       }
     }
     // Interleave local and worker rejections in the order of the export.
-    if (rejectedParents.size > 0) rejected[kind]?.sort((a, b) => a.index - b.index);
+    rejected[kind]?.sort((a, b) => a.index - b.index);
   }
   return { stats, rejected };
 }

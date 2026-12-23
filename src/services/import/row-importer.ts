@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { SessionStore } from '../sqlite/SessionStore.js';
-import { REJECTED_PARENT_REASON, rejectedMemorySessionIds } from '../../shared/import-session-rejections.js';
+import { REJECTED_PARENT_REASON, promptHasRejectedParent, rejectedParentSessions } from '../../shared/import-session-rejections.js';
 import { normalizePlatformSource } from '../../shared/platform-source.js';
 
 export const OBSERVATION_JSON_FIELDS = ['facts', 'concepts', 'files_read', 'files_modified', 'metadata'] as const;
@@ -108,7 +108,8 @@ export class MemoryRowImporter {
 
   private readonly importedMemorySessionIds = new Map<string, string>();
   private readonly rejectedParents = new Set<string>();
-  private readonly rejectedParentRows: Array<{ memory_session_id: string; content_session_id?: unknown }> = [];
+  private readonly rejectedContentPlatforms = new Map<string, Set<string>>();
+  private readonly rejectedParentRows: Array<{ memory_session_id?: unknown; content_session_id?: unknown; platform_source?: unknown }> = [];
   private readonly sessionContextByKey = new Map<string, SessionContext>();
   private readonly sessionContextsByContentId = new Map<string, SessionContext[]>();
 
@@ -152,6 +153,8 @@ export class MemoryRowImporter {
       memorySessionIds: [...this.importedMemorySessionIds],
       contentSessionIds: [...this.sessionContextsByContentId],
       rejectedMemorySessionIds: [...this.rejectedParents],
+      rejectedContentSessionIds: [...this.rejectedContentPlatforms]
+        .map(([contentSessionId, platforms]) => [contentSessionId, [...platforms]]),
     };
   }
 
@@ -186,25 +189,36 @@ export class MemoryRowImporter {
     });
     if (Array.isArray(rows) && this.rejected.sessions.length > priorRejections) {
       for (const rejection of this.rejected.sessions.slice(priorRejections)) {
-        const row = rows[rejection.index - offset] as { memory_session_id?: unknown; content_session_id?: unknown } | null | undefined;
-        if (typeof row?.memory_session_id === 'string') {
+        const row = rows[rejection.index - offset] as {
+          memory_session_id?: unknown;
+          content_session_id?: unknown;
+          platform_source?: unknown;
+        } | null | undefined;
+        if (typeof row?.memory_session_id === 'string' || (typeof row?.content_session_id === 'string' && row.content_session_id !== '')) {
           this.rejectedParentRows.push({
             memory_session_id: row.memory_session_id,
             content_session_id: row.content_session_id,
+            platform_source: row.platform_source,
           });
         }
       }
     }
     if (this.rejectedParentRows.length > 0) {
-      this.rejectedParents.clear();
-      for (const id of rejectedMemorySessionIds(
+      const evaluated = rejectedParentSessions(
         this.rejectedParentRows,
         this.rejectedParentRows.map((_, index) => ({ index })),
         memorySessionId =>
           this.store.db.query('SELECT content_session_id FROM sdk_sessions WHERE memory_session_id = ?')
             .get(memorySessionId) as { content_session_id: string } | null,
-      )) {
-        this.rejectedParents.add(id);
+        (contentSessionId, platformSource) => platformSource === undefined
+          ? this.store.db.query('SELECT 1 FROM sdk_sessions WHERE content_session_id = ? LIMIT 1').get(contentSessionId) !== null
+          : this.store.findSessionDbIdByContentSessionId(contentSessionId, platformSource) !== null,
+      );
+      this.rejectedParents.clear();
+      for (const id of evaluated.memorySessionIds) this.rejectedParents.add(id);
+      this.rejectedContentPlatforms.clear();
+      for (const [contentSessionId, platforms] of evaluated.contentSessionPlatforms) {
+        this.rejectedContentPlatforms.set(contentSessionId, platforms);
       }
     }
   }
@@ -240,6 +254,7 @@ export class MemoryRowImporter {
 
   importPrompts(rows: unknown, offset = 0): void {
     this.importEachRow('prompts', rows, offset, (prompt) => {
+      if (promptHasRejectedParent(prompt, this.rejectedContentPlatforms)) throw new Error(REJECTED_PARENT_REASON);
       let promptToImport = prompt;
       if (prompt && typeof prompt === 'object' && !Array.isArray(prompt)) {
         const promptRecord = prompt as Record<string, unknown>;
