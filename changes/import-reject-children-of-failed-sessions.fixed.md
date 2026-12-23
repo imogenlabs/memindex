@@ -1,1 +1,0 @@
-Reject observations and summaries whose exported parent session was rejected for a different local session across both worker and multi-request CLI imports, while still restoring children when the local session is the same one.

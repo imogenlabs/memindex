@@ -2,6 +2,34 @@
 
 ## [Unreleased]
 
+## [1.8.18] — Upstream fixes and improvements
+
+### Fixed
+
+- Write the credential `.env` file atomically with owner-only `0o600` permissions instead of truncating in place and chmodding afterwards.
+
+- Preserve token-like text (such as `| ~25 |` or `| - |`) inside folder timeline titles when formatting `CLAUDE.md` files.
+
+- Reject observations and summaries whose exported parent session was rejected for a different local session across both worker and multi-request CLI imports, while still restoring children when the local session is the same one.
+
+- Redact secrets from tool input before writing entries to `observer-audit.log`.
+
+- Redact secrets in the observer reply preview before truncating and writing it to worker logs.
+
+- Include supplementary Hiragana and Katakana script blocks in unsegmented-script search detection and run splitting.
+
+- Unify API-key scope admission across SQLite and Postgres server runtimes and deny non-wildcard keys when a route declares an empty required-scopes list.
+
+- Sign server `better-auth` sessions with a resolved persistent secret from `BETTER_AUTH_SECRET` / `AUTH_SECRET` (minimum 32 characters) or an owner-only per-install secret file instead of the default fallback.
+
+- Derive the `GET /api/settings` secret mask from credential-shaped file-only settings alongside explicit credential keys so newly added secret settings are masked automatically.
+
+- Resolve missing-leaf paths through their deepest existing ancestor and follow dangling symlinks before checking workspace containment in smart file reads.
+
+- Compute historical telemetry backfill read tokens from the live observation content fields (`title`, `subtitle`, `narrative`, `facts`) with `calculateObservationTokens` instead of the unused `text` column.
+
+- Confirm authoritative hosted publication lag from coherent projection cursors in sync presentation without requiring a local device download timestamp.
+
 ## [1.8.17] — Upstream fixes and improvements
 
 ### Fixed
