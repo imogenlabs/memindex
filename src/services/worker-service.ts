@@ -736,8 +736,18 @@ export class WorkerService implements WorkerRef {
   }
 
   private finishBoot(host: string, port: number): void {
+    const owner = writePidFile({
+      pid: process.pid,
+      port,
+      startedAt: new Date().toISOString()
+    });
     this.stopHeartbeat?.();
-    this.stopHeartbeat = startWorkerHeartbeat({ readLastResponseAtMs: () => this.server.getLastResponseFinishedAt() });
+    this.stopHeartbeat = startWorkerHeartbeat({
+      owner,
+      pidFilePath: paths.workerPid(),
+      isShuttingDown: () => this.isShuttingDown,
+      readLastResponseAtMs: () => this.server.getLastResponseFinishedAt(),
+    });
     if (this.tvToken) {
       logger.info('SYSTEM', 'Observation TV remote broadcast enabled', {
         host,
@@ -750,12 +760,6 @@ export class WorkerService implements WorkerRef {
         { host }
       );
     }
-
-    writePidFile({
-      pid: process.pid,
-      port,
-      startedAt: new Date().toISOString()
-    });
 
     getSupervisor().registerProcess('worker', {
       pid: process.pid,
