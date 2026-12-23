@@ -69,6 +69,22 @@ describe('resolveWithinWorkspace (#3861)', () => {
       .rejects.toThrow(/Access denied/);
   });
 
+  it('denies a dangling symlink whose target traverses .. through a directory symlink pointing outside', async () => {
+    const outsideDeep = join(outsideDir, 'deep');
+    mkdirSync(outsideDeep, { recursive: true });
+    writeFileSync(join(workspace, 'ghost.ts'), 'export const decoys = true;\n');
+    const dirLink = join(workspace, 'dir-link');
+    const entryLink = join(workspace, 'entry');
+    try {
+      symlinkSync(outsideDeep, dirLink);
+      symlinkSync('dir-link/../ghost.ts', entryLink);
+    } catch {
+      return; // symlink creation unavailable on this host; nothing to prove
+    }
+    await expect(resolveWithinWorkspace('entry', workspace))
+      .rejects.toThrow(/Access denied/);
+  });
+
   it('allows a dangling symlink whose missing target stays inside the workspace', async () => {
     const insideDangling = join(workspace, 'inside-dangling-link');
     try { symlinkSync(join(workspace, 'src', 'later.ts'), insideDangling); }
