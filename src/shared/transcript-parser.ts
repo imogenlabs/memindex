@@ -1,6 +1,6 @@
 import { closeSync, existsSync, fstatSync, openSync, readSync } from 'fs';
 import { logger } from '../utils/logger.js';
-import { stripSystemReminders as removeSystemReminders } from '../utils/tag-stripping.js';
+import { stripMemoryTags, stripSystemReminders as removeSystemReminders } from '../utils/tag-stripping.js';
 
 export const TRANSCRIPT_TAIL_INITIAL_BYTES = 256 * 1024;
 
@@ -314,6 +314,42 @@ function synthesizeToolDescription(msgContent: any[]): string {
   return `[Session ended mid-task. Last tools used: ${labels.join(', ')}]`;
 }
 
+function unwrapAntigravityArg(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.startsWith('"') && trimmed.endsWith('"')) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (typeof parsed === 'string') return parsed.trim() || undefined;
+    } catch {
+      return trimmed.slice(1, -1).trim() || undefined;
+    }
+  }
+  return trimmed;
+}
+
+function synthesizeAntigravityToolDescription(toolCalls: unknown): string {
+  if (!Array.isArray(toolCalls) || toolCalls.length === 0) return '';
+  const labels = toolCalls
+    .filter((t: any) => t && typeof t === 'object' && typeof t.name === 'string' && t.name)
+    .map((t: any) => {
+      const name: string = t.name;
+      const args = (t.args && typeof t.args === 'object' && !Array.isArray(t.args))
+        ? t.args as Record<string, unknown>
+        : {};
+      const rawFilePath = unwrapAntigravityArg(args.file_path ?? args.Path ?? args.path);
+      const filePath = rawFilePath ? stripMemoryTags(rawFilePath) : '';
+      if (filePath) return `${name}(${filePath})`;
+      const rawCommand = unwrapAntigravityArg(args.command ?? args.CommandLine);
+      const command = rawCommand ? stripMemoryTags(rawCommand) : '';
+      if (command) return `${name}(${command.slice(0, 60)})`;
+      return name;
+    });
+  if (labels.length === 0) return '';
+  return `[Session ended mid-task. Last tools used: ${labels.join(', ')}]`;
+}
+
 export function lastAntigravityNodeType(
   transcriptPath: string,
   tailOptions?: TranscriptTailOptions
@@ -381,7 +417,16 @@ function findLastMessageInChunk(
       text = typeof line.data?.content === 'string' ? line.data.content : '';
     } else {
       msgContent = antigravityRole !== undefined ? line.content : line.message?.content;
-      if (msgContent === undefined || msgContent === null) continue;
+      if (msgContent === undefined || msgContent === null) {
+        if (antigravityRole === 'assistant' && lastEmptyText === null && Array.isArray(line.tool_calls)) {
+          const toolSummary = synthesizeAntigravityToolDescription(line.tool_calls);
+          if (toolSummary) {
+            lastEmptyText = toolSummary;
+            lastEmptyKind = 'synthesized';
+          }
+        }
+        continue;
+      }
 
       const extracted = contentToText(msgContent);
       if (extracted === null) continue;
@@ -428,6 +473,13 @@ export function extractLastAssistantModel(
 
 export function extractLastAssistantModelFromJsonl(content: string): string | undefined {
   for (const line of parseJsonlLinesBackward(content)) {
+    const antigravityRole = typeof line.type === 'string'
+      ? ANTIGRAVITY_TYPE_TO_ROLE[line.type]
+      : undefined;
+    if (antigravityRole === 'assistant') {
+      if (typeof line.model === 'string' && line.model) return line.model;
+      continue;
+    }
     if ((line.type ?? line.role) !== 'assistant') continue;
     const model = line.message?.model;
     if (typeof model === 'string' && model) return model;

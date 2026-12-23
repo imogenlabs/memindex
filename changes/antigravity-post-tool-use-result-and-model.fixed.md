@@ -1,0 +1,1 @@
+Preserve Antigravity CLI 1.5+ `PostToolUse` `result` output (including non-zero shell exits and `toolCall.id` fallback), extract top-level `model` from `PLANNER_RESPONSE` entries, and synthesize privacy-stripped fallback summaries for tool-only `PLANNER_RESPONSE` turns.
