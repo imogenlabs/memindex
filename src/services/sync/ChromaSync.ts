@@ -287,7 +287,7 @@ export class ChromaSync {
   private project: string;
   private collectionName: string;
   private collectionEnsuredGeneration = -1;
-  private selectiveFilters = new Map<string, number>();
+  private thinUnfilteredWindows = new Map<string, { size: number; matches: number }>();
   private static readonly SELECTIVE_FILTER_MEMO_CAP = 256;
   private collectionCreation: Promise<void> | null = null;
   private fallbackFactMode: ChromaFactMode | null = null;
@@ -2161,13 +2161,10 @@ export class ChromaSync {
     try {
       const builtIn = ChromaMcpManager.getInstance().usesBuiltInSearch?.() === true;
       const predicate = whereFilter && limit > 0 && !builtIn ? buildClientSidePredicate(whereFilter) : null;
-      const filterKey = whereFilter ? JSON.stringify(whereFilter) : '';
-      const knownSurvivors = this.selectiveFilters.get(filterKey);
-      if (predicate && (knownSurvivors === undefined || knownSurvivors >= limit)) {
-        const overfetch = Math.min(
-          Math.max(limit * CHROMA_OVERFETCH_FACTOR, limit),
-          CHROMA_OVERFETCH_CAP
-        );
+      const overfetch = Math.min(limit * CHROMA_OVERFETCH_FACTOR, CHROMA_OVERFETCH_CAP);
+      const memoKey = predicate ? JSON.stringify([query, whereFilter]) : '';
+      const previousWindow = this.thinUnfilteredWindows.get(memoKey);
+      if (predicate && (previousWindow?.size !== overfetch || previousWindow.matches >= limit)) {
         const raw: any = await runQuery(overfetch, undefined, ['metadatas', 'distances']);
         const rawIds = raw?.ids?.[0] || [];
         const rawMetadatas = raw?.metadatas?.[0] || [];
@@ -2188,7 +2185,7 @@ export class ChromaSync {
         });
 
         if (filtered.ids.length >= limit) {
-          this.selectiveFilters.delete(filterKey);
+          this.thinUnfilteredWindows.delete(memoKey);
           if (progress) progress.exhausted = rawIds.length < overfetch && filtered.ids.length <= limit;
           return {
             ids: filtered.ids.slice(0, limit),
@@ -2197,10 +2194,10 @@ export class ChromaSync {
           };
         }
 
-        if (this.selectiveFilters.size >= ChromaSync.SELECTIVE_FILTER_MEMO_CAP) {
-          this.selectiveFilters.clear();
+        if (this.thinUnfilteredWindows.size >= ChromaSync.SELECTIVE_FILTER_MEMO_CAP) {
+          this.thinUnfilteredWindows.clear();
         }
-        this.selectiveFilters.set(filterKey, filtered.ids.length);
+        this.thinUnfilteredWindows.set(memoKey, { size: overfetch, matches: filtered.ids.length });
       }
 
       if (builtIn && whereFilter && limit > 0) {

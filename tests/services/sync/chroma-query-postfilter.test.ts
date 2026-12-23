@@ -45,7 +45,11 @@ function matches(where: any, meta: any): boolean {
 
 function fakeQuery(args: any) {
   const n = args.n_results ?? 10;
-  const hits = CORPUS.filter(d => matches(args.where, d)).slice(0, n);
+  const queryText = String(args.query_texts?.[0] ?? '');
+  const ranked = queryText.includes('tiny')
+    ? [...CORPUS.filter(d => d.project === 'tiny'), ...CORPUS.filter(d => d.project !== 'tiny')]
+    : CORPUS;
+  const hits = ranked.filter(d => matches(args.where, d)).slice(0, n);
   const include: string[] = args.include ?? ['documents', 'metadatas', 'distances'];
   return {
     ids: [hits.map(d => d.id)],
@@ -329,16 +333,16 @@ describe('ChromaSync.queryChroma with the dual-project $or scoping', () => {
   });
 });
 
-describe('ChromaSync.queryChroma selectivity memo', () => {
+describe('ChromaSync.queryChroma unfiltered window memo', () => {
   const memoOf = (instance: ChromaSync) =>
-    (instance as unknown as { selectiveFilters: Map<string, number> }).selectiveFilters;
+    (instance as unknown as { thinUnfilteredWindows: Map<string, { size: number; matches: number }> }).thinUnfilteredWindows;
 
   beforeEach(() => {
     calls = [];
     sync = new ChromaSync('memindex');
   });
 
-  it('stops paying for the over-fetch once a filter is known to be selective', async () => {
+  it('skips the same unfiltered window after it falls short', async () => {
     await sync.queryChroma('anything', 100, { project: 'tiny' });
     expect(queryCalls().length).toBe(2);
 
@@ -347,6 +351,11 @@ describe('ChromaSync.queryChroma selectivity memo', () => {
     const qs = queryCalls();
     expect(qs.length).toBe(1);
     expect(qs[0].args.where).toEqual({ project: 'tiny' });
+
+    // A larger limit still uses the same capped 2,000-document window.
+    calls = [];
+    await sync.queryChroma('anything', 200, { project: 'tiny' });
+    expect(queryCalls().map(call => call.args.where)).toEqual([{ project: 'tiny' }]);
   });
 
   it('keeps using the fast path for a filter that fills the limit', async () => {
@@ -357,6 +366,26 @@ describe('ChromaSync.queryChroma selectivity memo', () => {
     const qs = queryCalls();
     expect(qs.length).toBe(1);
     expect(qs[0].args.where).toBeUndefined();
+  });
+
+  it('does not send a later query to the filtered fallback because another query missed', async () => {
+    const where = { $and: [{ doc_type: 'observation' }, dualProject('tiny')] };
+    await sync.queryChroma('anything', 10, where);
+    expect(queryCalls().some(call => call.args.where)).toBe(true);
+
+    calls = [];
+    const result = await sync.queryChroma('tiny topic', 10, where);
+    expect(result.ids).toEqual(Array.from({ length: 10 }, (_, i) => 50 * i));
+    expect(queryCalls().map(call => call.args.where)).toEqual([undefined]);
+  });
+
+  it('tries a wider unfiltered window when the previous one fell short', async () => {
+    const where = { project: 'tiny' };
+    await sync.queryChroma('anything', 5, where);
+    calls = [];
+    await sync.queryChroma('anything', 10, where);
+    expect(queryCalls()[0].args.where).toBeUndefined();
+    expect(queryCalls()[0].args.n_results).toBe(200);
   });
 
   it('retries the fast path when a smaller limit could now be satisfied', async () => {
@@ -370,14 +399,14 @@ describe('ChromaSync.queryChroma selectivity memo', () => {
 
   it('forgets a filter once the fast path fills the limit for it again', async () => {
     await sync.queryChroma('anything', 100, { project: 'tiny' });
-    expect(memoOf(sync).get(JSON.stringify({ project: 'tiny' }))).toBe(20);
+    expect(memoOf(sync).get(JSON.stringify(['anything', { project: 'tiny' }]))).toEqual({ size: 2000, matches: 20 });
 
     calls = [];
     const out = await sync.queryChroma('anything', 1, { project: 'tiny' });
 
     expect(queryCalls().length).toBe(1);
     expect(out.ids).toEqual([0]);
-    expect(memoOf(sync).has(JSON.stringify({ project: 'tiny' }))).toBe(false);
+    expect(memoOf(sync).size).toBe(0);
   });
 
   it('clears the memo when it reaches its cap instead of growing without bound', async () => {
@@ -389,6 +418,6 @@ describe('ChromaSync.queryChroma selectivity memo', () => {
     await sync.queryChroma('anything', 1, { project: 'absent-256' });
 
     expect(memoOf(sync).size).toBe(1);
-    expect(memoOf(sync).has(JSON.stringify({ project: 'absent-256' }))).toBe(true);
+    expect(memoOf(sync).has(JSON.stringify(['anything', { project: 'absent-256' }]))).toBe(true);
   });
 });
