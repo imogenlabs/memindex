@@ -251,7 +251,7 @@ To keep your primary note writer and use your ChatGPT subscription only while it
 |---|---|---|---|---|
 | `MEMINDEX_OPENROUTER_API_KEY` | secret | No | empty | Falls back to `OPENROUTER_API_KEY` in `~/.memindex/.env`. |
 | `MEMINDEX_OPENROUTER_API_KEYS` | secret list | No | empty | Extra keys for the rotation pool. The environment variable wins when it is present. |
-| `MEMINDEX_OPENROUTER_MODEL` | string | No | `cohere/north-mini-code:free` | A model id, or a list separated by commas or spaces. The first entry is the model. The other entries go into the `models` fallback array. |
+| `MEMINDEX_OPENROUTER_MODEL` | string | No | `meta/muse-ember-1.1:free` | A model id, or a list separated by commas or spaces. The first entry is the model. The other entries go into the `models` fallback array. |
 | `MEMINDEX_OPENROUTER_BASE_URL` | URL | No | empty | Settings file or environment only. Empty uses `https://openrouter.ai/api/v1/chat/completions`. MemIndex appends `/chat/completions` to a base URL. The provider then works as a generic OpenAI-compatible client. It also reads the environment variable `OPENROUTER_BASE_URL`. |
 | `MEMINDEX_OPENROUTER_TEMPERATURE` | number | No | empty | A number from 0 to 2, merged into the request. |
 | `MEMINDEX_OPENROUTER_SITE_URL` | URL | No | empty | Sent as the `HTTP-Referer` header. Empty sends `https://memindex.ai`. |

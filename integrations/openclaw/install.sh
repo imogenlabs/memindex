@@ -1177,7 +1177,7 @@ write_settings() {
       MEMINDEX_GEMINI_MODEL: 'gemini-flash-latest',
       MEMINDEX_GEMINI_RATE_LIMITING_ENABLED: 'true',
       MEMINDEX_OPENROUTER_API_KEY: '',
-      MEMINDEX_OPENROUTER_MODEL: 'cohere/north-mini-code:free',
+      MEMINDEX_OPENROUTER_MODEL: 'meta/muse-ember-1.1:free',
       MEMINDEX_OPENROUTER_SITE_URL: '',
       MEMINDEX_OPENROUTER_APP_NAME: 'memindex',
       MEMINDEX_DATA_DIR: path.join(homedir, '.memindex'),
@@ -1210,7 +1210,7 @@ write_settings() {
       overrides.MEMINDEX_GEMINI_MODEL = 'gemini-flash-latest';
     } else if (provider === 'openrouter') {
       overrides.MEMINDEX_OPENROUTER_API_KEY = apiKey;
-      overrides.MEMINDEX_OPENROUTER_MODEL = 'cohere/north-mini-code:free';
+      overrides.MEMINDEX_OPENROUTER_MODEL = 'meta/muse-ember-1.1:free';
     }
 
     const settings = Object.assign(defaults, overrides);
@@ -1621,7 +1621,7 @@ print_completion_summary() {
   case "$AI_PROVIDER" in
     claude)    provider_display="Claude Max Plan (CLI authentication)" ;;
     gemini)    provider_display="Gemini (gemini-flash-latest)" ;;
-    openrouter) provider_display="OpenRouter (cohere/north-mini-code:free)" ;;
+    openrouter) provider_display="OpenRouter (meta/muse-ember-1.1:free)" ;;
     *)         provider_display="$AI_PROVIDER" ;;
   esac
 

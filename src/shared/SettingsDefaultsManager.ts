@@ -13,6 +13,8 @@ import { ISOLATED_IDLE_EXIT_SEC, defaultWorkerPort, isIsolatedHome, userServerPo
 
 const RETIRED_OPENROUTER_DEFAULT_MODELS: ReadonlySet<string> = new Set([
   'xiaomi/mimo-v2-flash:free',
+  // OpenRouter lists no endpoint for it any more: every observer call 404s (#7179).
+  'cohere/north-mini-code:free',
 ]);
 
 function coercePersistedSettingValue(value: unknown): unknown {
@@ -344,7 +346,7 @@ export class SettingsDefaultsManager {
     MEMINDEX_GEMINI_RATE_LIMITING_ENABLED: 'true',
     MEMINDEX_OPENROUTER_API_KEY: '',
     MEMINDEX_OPENROUTER_API_KEYS: '',
-    MEMINDEX_OPENROUTER_MODEL: 'cohere/north-mini-code:free',
+    MEMINDEX_OPENROUTER_MODEL: 'meta/muse-ember-1.1:free',
     MEMINDEX_OPENROUTER_BASE_URL: '',
     MEMINDEX_OPENROUTER_TEMPERATURE: '',
     MEMINDEX_OPENROUTER_SITE_URL: '',
