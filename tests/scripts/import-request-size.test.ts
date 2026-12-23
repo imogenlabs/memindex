@@ -20,7 +20,7 @@ describe('memory import request sizes', () => {
   let store: SessionStore;
   let server: Server;
   let requests: number[];
-  let oldWorker: boolean;
+  let missingWorkerFields: string[];
   let rejectRequest: number | undefined;
   let rebuilds: number;
 
@@ -29,7 +29,7 @@ describe('memory import request sizes', () => {
     store = new SessionStore(':memory:');
     new SessionSearch(store.db);
     requests = [];
-    oldWorker = false;
+    missingWorkerFields = [];
     rejectRequest = undefined;
     rebuilds = 0;
     const rebuild = store.rebuildObservationsFTSIndex.bind(store);
@@ -41,9 +41,12 @@ describe('memory import request sizes', () => {
         res.status(503).json({ error: 'fixture worker unavailable' });
         return;
       }
-      if (oldWorker && req.path === '/api/import') {
+      if (missingWorkerFields.length && req.path === '/api/import') {
         const json = res.json.bind(res);
-        res.json = body => { delete body.sessionIdentities; return json(body); };
+        res.json = body => {
+          for (const field of missingWorkerFields) delete body.sessionIdentities[field];
+          return json(body);
+        };
       }
       next();
     });
@@ -253,6 +256,26 @@ describe('memory import request sizes', () => {
     expect(store.db.query('PRAGMA foreign_key_check').all()).toEqual([]);
   }, 30_000);
 
+  it('clears stale CLI parent rejections when a later session request imports the valid duplicate', async () => {
+    const payload = exportedMemory(false);
+    const parent = payload.sessions.find(row => row.platform_source === 'claude')!;
+    const memoryId = parent.memory_session_id!;
+    const invalidFirst = { ...parent, started_at: null, user_prompt: '知识'.repeat(500_000) };
+    const validSecond = { ...parent, user_prompt: '知识'.repeat(500_000) };
+    const result = await run({
+      sessions: [invalidFirst, validSecond],
+      observations: payload.observations.filter(row => row.memory_session_id === memoryId),
+      summaries: payload.summaries.filter(row => row.memory_session_id === memoryId),
+      prompts: [],
+    });
+    expect(requests.length).toBeGreaterThanOrEqual(4);
+    expect(result.stdout).toContain('Sessions:     1 imported, 0 skipped, 1 rejected');
+    expect(result.stdout).toContain('Summaries:    1 imported, 0 skipped, 0 rejected');
+    expect(result.stdout).toContain('Observations: 1 imported, 0 skipped, 0 rejected');
+    expect(store.getObservationsForSession(memoryId).map(row => row.title)).toContain('claude Unicode export');
+    expect(store.getSummaryForSession(memoryId)?.request).toBe('claude request');
+  }, 30_000);
+
   it('sends no empty child requests when a later session chunk rejects the only parent', async () => {
     const payload = exportedMemory(false);
     for (const session of payload.sessions) session.user_prompt = '知识'.repeat(350_000);
@@ -329,8 +352,11 @@ describe('memory import request sizes', () => {
     expect(rebuilds).toBe(0);
   }, 30_000);
 
-  it('requires the worker identity response before importing children in another request', async () => {
-    oldWorker = true;
+  it.each([
+    ['any identities', ['memorySessionIds', 'contentSessionIds', 'rejectedMemorySessionIds', 'rejectedContentSessionIds']],
+    ['the rejected content IDs', ['rejectedContentSessionIds']],
+  ])('refuses to import children in another request when the worker does not return %s', async (_case, fields) => {
+    missingWorkerFields = fields;
     const result = await run(exportedMemory());
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('Update the worker');
@@ -347,5 +373,52 @@ describe('memory import request sizes', () => {
     expect(requests).toHaveLength(2);
     expect(store.db.query('SELECT count(*) AS n FROM observations').get()).toEqual({ n: 0 });
     expect(result.stdout).not.toContain('Import complete!');
+  }, 30_000);
+
+  it('withholds the prompts of a rejected parent across requests', async () => {
+    const payload = exportedMemory();
+    const memoryId = payload.sessions.find(row => row.platform_source === 'cursor')!.memory_session_id;
+    const local = store.createSDKSession('unrelated', 'import-project', 'Local only');
+    store.ensureMemorySessionIdRegistered(local, memoryId);
+
+    const result = await run(payload);
+    expect(result.status, result.stderr).toBe(1);
+    expect(result.stdout).toContain('Prompts:      2 imported, 0 skipped, 1 rejected');
+    expect(store.db.query(`SELECT s.platform_source, p.prompt_text FROM user_prompts p
+      JOIN sdk_sessions s ON s.id = p.session_db_id ORDER BY s.platform_source`).all()).toEqual([
+      { platform_source: 'claude', prompt_text: 'Original claude prompt' },
+      { platform_source: 'codex', prompt_text: 'Original codex prompt' },
+    ]);
+    expect(store.db.query(`SELECT count(*) AS n FROM user_prompts WHERE prompt_text = 'Original cursor prompt'`).get())
+      .toEqual({ n: 0 });
+  }, 30_000);
+
+  it('keeps a Claude prompt with an empty platform when only the Cursor parent is rejected', async () => {
+    const payload = exportedMemory();
+    (payload.sessions.find(row => row.platform_source === 'cursor') as any).started_at = null;
+    (payload.prompts.find(row => row.prompt_text === 'Original claude prompt') as any).platform_source = '';
+
+    const result = await run(payload);
+
+    expect(result.stdout).toContain('Prompts:      2 imported, 0 skipped, 1 rejected');
+    expect(store.db.query(`SELECT s.platform_source FROM user_prompts p JOIN sdk_sessions s ON s.id = p.session_db_id
+      WHERE p.prompt_text = 'Original claude prompt'`).all()).toEqual([{ platform_source: 'claude' }]);
+  }, 30_000);
+
+  it('lists withheld and worker-rejected prompts in export order when no memory ID was rejected', async () => {
+    const payload = exportedMemory();
+    const cursor = payload.sessions.find(row => row.platform_source === 'cursor') as any;
+    const cursorMemoryId = cursor.memory_session_id;
+    Object.assign(cursor, { memory_session_id: null, started_at: null });
+    payload.observations = payload.observations.filter(row => row.memory_session_id !== cursorMemoryId);
+    payload.observations.push({ ...payload.observations[0], title: 'Third large row' });
+    payload.summaries = payload.summaries.filter(row => row.memory_session_id !== cursorMemoryId);
+    const promptOf = (platform: string) => payload.prompts.find(row => row.prompt_text === `Original ${platform} prompt`)!;
+    payload.prompts = [{ ...promptOf('claude'), prompt_text: null } as any, promptOf('cursor'), promptOf('codex')];
+
+    const result = await run(payload);
+
+    expect(result.stdout).toContain('Prompts:      1 imported, 0 skipped, 2 rejected');
+    expect(result.stdout.match(/prompts\[\d\] rejected/g)).toEqual(['prompts[0] rejected', 'prompts[1] rejected']);
   }, 30_000);
 });

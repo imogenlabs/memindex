@@ -1,0 +1,1 @@
+Deliver viewer processing status via SSE push instead of 15-second polling, sending the initial local queue depth synchronously and pushing PostgreSQL queue depth changes over LISTEN/NOTIFY on the server runtime.

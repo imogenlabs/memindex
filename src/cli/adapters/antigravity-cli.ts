@@ -46,10 +46,21 @@ function unwrapAgyMcpCall(toolName: string | undefined, toolInput: unknown): { t
   return { toolName: `mcp__${server.trim()}__${tool.trim()}`, toolInput: args ?? {} };
 }
 
-function agyToolUseId(conversationId: unknown, stepIdx: unknown): string | undefined {
+function agyToolUseId(conversationId: unknown, stepIdx: unknown, toolCallId?: unknown): string | undefined {
   if (typeof conversationId !== 'string' || !conversationId) return undefined;
-  if (typeof stepIdx !== 'number' || !Number.isInteger(stepIdx) || stepIdx < 0) return undefined;
-  return `${conversationId}-step-${stepIdx}`;
+  if (typeof stepIdx === 'number' && Number.isInteger(stepIdx) && stepIdx >= 0) {
+    return `${conversationId}-step-${stepIdx}`;
+  }
+  if (typeof toolCallId === 'string' && toolCallId.trim()) {
+    return `${conversationId}-${toolCallId.trim()}`;
+  }
+  return undefined;
+}
+
+function hasNonEmptyToolResult(value: unknown): boolean {
+  if (value === undefined || value === null) return false;
+  if (typeof value === 'string') return value.trim().length > 0;
+  return true;
 }
 
 export const antigravityCliAdapter: PlatformAdapter = {
@@ -81,7 +92,7 @@ export const antigravityCliAdapter: PlatformAdapter = {
     const mcpCall = unwrapAgyMcpCall(toolName, toolInput);
     if (mcpCall) ({ toolName, toolInput } = mcpCall);
     let toolResponse: unknown = r.tool_response;
-    const toolUseId = hasToolCall ? agyToolUseId(r.conversationId, r.stepIdx) : undefined;
+    const toolUseId = hasToolCall ? agyToolUseId(r.conversationId, r.stepIdx, r.toolCall?.id) : undefined;
 
     const transcriptPrompt = transcriptPath
       ? unwrapAgyUserInput(extractLastMessage(transcriptPath, 'user'))
@@ -95,10 +106,18 @@ export const antigravityCliAdapter: PlatformAdapter = {
       toolResponse = response ? { response } : undefined;
     }
 
-    if (hasToolCall && toolName && !toolResponse) {
-      toolResponse = typeof r.error === 'string' && r.error
-        ? { is_error: true, error: r.error }
-        : { status: 'completed' };
+    if (hasToolCall && toolName && toolResponse === undefined) {
+      const hasError = typeof r.error === 'string' && r.error.length > 0;
+      const hasResult = hasNonEmptyToolResult(r.result);
+      if (hasError) {
+        toolResponse = hasResult
+          ? { is_error: true, error: r.error, result: r.result }
+          : { is_error: true, error: r.error };
+      } else if (hasResult) {
+        toolResponse = r.result;
+      } else {
+        toolResponse = { status: 'completed' };
+      }
     }
 
     return {

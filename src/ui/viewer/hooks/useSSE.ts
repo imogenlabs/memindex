@@ -237,7 +237,7 @@ export function useSSE(handlers: StreamHandlers) {
 
     connect();
     void refreshProcessingStatus();
-    const statusInterval = setInterval(() => void refreshProcessingStatus(), 15_000);
+    // This clock ages already-received sync evidence locally; no network read.
     const syncClock = setInterval(refreshSync, 1000);
     window.addEventListener('focus', refreshProcessingStatus);
     document.addEventListener('visibilitychange', refreshProcessingStatus);
@@ -249,7 +249,6 @@ export function useSSE(handlers: StreamHandlers) {
       clearInterval(syncClock);
       stopActivity();
       processingStatus.close();
-      clearInterval(statusInterval);
       window.removeEventListener('focus', refreshProcessingStatus);
       document.removeEventListener('visibilitychange', refreshProcessingStatus);
       streamRef.current?.close();

@@ -20,6 +20,7 @@ import { SessionStore } from '../../../sqlite/SessionStore.js';
 import { logger } from '../../../../utils/logger.js';
 import { normalizePlatformSource } from '../../../../shared/platform-source.js';
 import { resolveDateBound } from '../../../../shared/date-bounds.js';
+import { epochMs } from '../../../../shared/epoch-ms.js';
 import { buildProjectWhereFilter, projectReadKeysFor } from '../project-where-filter.js';
 
 export class ChromaSearchStrategy {
@@ -204,8 +205,8 @@ export class ChromaSearchStrategy {
       return row ? [row] : [];
     });
     if (orderBy !== 'relevance') rows.sort((a, b) => orderBy === 'date_asc'
-      ? a.created_at_epoch - b.created_at_epoch || a.id - b.id
-      : b.created_at_epoch - a.created_at_epoch || b.id - a.id);
+      ? epochMs(a.created_at_epoch) - epochMs(b.created_at_epoch) || a.id - b.id
+      : epochMs(b.created_at_epoch) - epochMs(a.created_at_epoch) || b.id - a.id);
     return rows;
   }
 
@@ -245,8 +246,8 @@ export class ChromaSearchStrategy {
       startEpoch = Date.now() - this.defaultRecencyWindowMs;
     }
     return row => row.created_at_epoch != null
-      && (startEpoch === undefined || row.created_at_epoch >= startEpoch)
-      && (endEpoch === undefined || row.created_at_epoch <= endEpoch);
+      && (startEpoch === undefined || epochMs(row.created_at_epoch) >= startEpoch)
+      && (endEpoch === undefined || epochMs(row.created_at_epoch) <= endEpoch);
   }
 
   private categorizeByDocType(

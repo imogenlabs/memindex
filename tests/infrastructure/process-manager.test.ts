@@ -80,13 +80,11 @@ describe('ProcessManager', () => {
         startedAt: new Date().toISOString()
       };
 
-      writePidFile(testInfo);
+      const written = writePidFile(testInfo);
 
       expect(existsSync(PID_FILE)).toBe(true);
-      const content = JSON.parse(readFileSync(PID_FILE, 'utf-8'));
-      expect(content.pid).toBe(12345);
-      expect(content.port).toBe(38777);
-      expect(content.startedAt).toBe(testInfo.startedAt);
+      expect(written).toMatchObject(testInfo);
+      expect(readPidFile()).toEqual(written);
     });
 
     it('should overwrite existing PID file', () => {

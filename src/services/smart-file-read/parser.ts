@@ -1979,9 +1979,12 @@ export function unfoldSymbol(content: string, filePath: string, symbolName: stri
       let blockCommentOpeners: Map<number, { line: number; hasLeadingCode: boolean }> | null = null;
       if (includeComments) for (let i = start - 1; i >= 0; i--) {
         const trimmed = lines[i].trim();
+        // The Kotlin grammar can leave annotations outside the declaration.
         if (trimmed === "" || trimmed.startsWith("*") || trimmed.startsWith("/**") ||
             trimmed.startsWith("///") || trimmed.startsWith("//") ||
-            isHashComment(trimmed, i, file.language) || trimmed.startsWith("@") || trimmed === "*/") {
+            isHashComment(trimmed, i, file.language) ||
+            ((DECORATOR_LANGUAGES.has(file.language) || file.language === "kotlin") && trimmed.startsWith("@")) ||
+            trimmed === "*/") {
           start = i;
           if (trimmed.endsWith("*/") && !trimmed.startsWith("/*") &&
               !trimmed.startsWith("//") && !trimmed.startsWith("#")) {

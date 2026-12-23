@@ -1,0 +1,1 @@
+Bound synchronous Git project discovery with a 5-second SIGKILL timeout and 30-second fallback window, recover missing worker PID records from verified heartbeats, and emit bounded `worker_failure_reason` telemetry on hook outages.

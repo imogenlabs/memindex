@@ -13,6 +13,7 @@ import { GLOBAL_PROJECT, globalNotesCap } from '../../shared/global-project.js';
 
 import type { ContextInput, ContextConfig, Observation, SessionSummary, BranchPanel } from './types.js';
 import { colors } from './types.js';
+import { retainTextHeadTail } from '../../shared/text-truncation.js';
 import { loadContextConfig } from './ContextConfigLoader.js';
 import { fitContextToBudget, CONTEXT_OUTPUT_LIMIT , TERMINAL_BANNER_RESERVE_CHARS } from './ContextBudget.js';
 import { calculateTokenEconomics } from './TokenCalculator.js';
@@ -257,7 +258,11 @@ function truncateTerminalPreview(rendered: RenderedContext | string, limit: numb
   const footer = text.slice(previousEnd);
   const summary = text.slice(timelineEnd, summaryEnd);
   const previous = text.slice(summaryEnd, previousEnd);
-  if (!entries) return (prefixWithNotice(false) + text.slice(timelineStart)).slice(0, limit);
+  if (!entries) {
+    const notice = prefixWithNotice(false);
+    const { tail } = retainTextHeadTail(text.slice(timelineStart), 0, Math.max(0, limit - notice.length));
+    return notice + tail;
+  }
 
   let omitted = 0;
   let timeline = renderHumanTimelineEntries(entries).join('\n');
@@ -275,7 +280,7 @@ function truncateTerminalPreview(rendered: RenderedContext | string, limit: numb
   if (previous.length <= previousRoom) {
     keptPrevious = previous;
   } else if (previousRoom > 24) {
-    keptPrevious = previous.slice(0, previousRoom - 1 - colors.reset.length)
+    keptPrevious = retainTextHeadTail(previous, previousRoom - 1 - colors.reset.length, 0).head
       + '…' + colors.reset;
   }
   return prefix + timeline + keptSummary + keptPrevious + footer;

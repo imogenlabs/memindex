@@ -10,6 +10,7 @@ import {
   workerProofMatches,
 } from './worker-auth.js';
 import path from "path";
+import type { WorkerFailureReason } from "../services/telemetry/scrub.js";
 import { randomUUID } from "crypto";
 import { readFileSync, existsSync, writeFileSync, renameSync, mkdirSync, statSync, unlinkSync } from "fs";
 import { logger } from "../utils/logger.js";
@@ -1165,6 +1166,7 @@ async function handOverToStandby(options: {
 
   const incumbent = readOwnedWorkerPidInfo();
   if (incumbent === null || incumbent.port !== getWorkerPort()) {
+    workerFailureReason = 'worker_ownership_unverified';
     logger.error('SYSTEM', 'Stale worker is serving the port but the PID file does not identify it; kill the memindex worker process manually', {
       port: getWorkerPort(),
       pidFilePid: incumbent?.pid ?? null,
@@ -1224,9 +1226,13 @@ async function handOverToStandby(options: {
 let keptNewerWorkerLogged = false;
 
 export async function ensureWorkerRunning(timeoutMs?: number): Promise<boolean> {
+  workerFailureReason = null;
+  orphanedPortDiagnosis = null;
+  unbindablePortDiagnosis = null;
   const deadlineAt = timeoutMs === undefined ? null : Date.now() + timeoutMs;
   const outOfBudget = (step: string): boolean => {
     if (!isBudgetExhausted(deadlineAt)) return false;
+    workerFailureReason = 'recovery_budget_exhausted';
     logger.warn('SYSTEM', 'Worker check ran out of the hook budget; skipping the rest this hook event', {
       step,
       budgetMs: timeoutMs,
@@ -1270,6 +1276,7 @@ export async function ensureWorkerRunning(timeoutMs?: number): Promise<boolean> 
       }
 
       if (readiness.outcome === 'still_booting' || readiness.outcome === 'not_running') {
+        workerFailureReason = 'worker_not_ready';
         logger.warn('SYSTEM', 'Worker is healthy but not ready yet; skipping hook API call', {
           outcome: readiness.outcome,
           detail: readiness.detail,
@@ -1374,10 +1381,12 @@ export async function ensureWorkerRunning(timeoutMs?: number): Promise<boolean> 
       if (!recycledStaleWorker && !(await preSpawnPortIsFree(preSpawnDeadline, deadlineAt, scriptPath))) return false;
       const runtimePath = resolveWorkerRuntimePath();
       if (!runtimePath) {
+        workerFailureReason = 'worker_spawn_failed';
         logger.warn('SYSTEM', 'Cannot lazy-spawn worker: Bun runtime not found (PATH, BUN / BUN_PATH / BUN_INSTALL, or ~/.bun/bin)');
         return false;
       }
       if (!scriptPath) {
+        workerFailureReason = 'worker_spawn_failed';
         logger.warn('SYSTEM', 'Cannot lazy-spawn worker: worker-service.cjs not found in plugin/scripts');
         return false;
       }
@@ -1394,9 +1403,11 @@ export async function ensureWorkerRunning(timeoutMs?: number): Promise<boolean> 
           process.platform,
         );
         if (spawned === undefined) {
+          workerFailureReason = 'worker_spawn_failed';
           return false;
         }
       } catch (error: unknown) {
+        workerFailureReason = 'worker_spawn_failed';
         if (error instanceof Error) {
           logger.error('SYSTEM', 'Lazy-spawn of worker failed', { runtimePath, scriptPath }, error);
         } else {
@@ -1421,7 +1432,7 @@ export async function ensureWorkerRunning(timeoutMs?: number): Promise<boolean> 
         && (await isPortInUse(getWorkerPort(), deadlineAt === null ? undefined : boundedByBudget(5000, deadlineAt)))
       ) {
         orphanedPortDiagnosis = getWorkerPort();
-        logger.error('SYSTEM', 'Worker port is occupied by an unreachable process that no PID file claims (likely an orphaned OS socket); every lazy-spawn on this port will be silently refused', {
+        logger.error('SYSTEM', 'Worker port is occupied but the listener does not answer health and its ownership could not be verified', {
           port: orphanedPortDiagnosis,
           fix: ORPHANED_PORT_REMEDIATION,
         });
@@ -1434,6 +1445,7 @@ export async function ensureWorkerRunning(timeoutMs?: number): Promise<boolean> 
   if (outOfBudget('readiness wait')) return false;
   const readiness = await waitForWorkerReadiness(boundedByBudget(HOOK_READINESS_TIMEOUT_MS, deadlineAt));
   if (readiness.outcome !== 'ready') {
+    workerFailureReason = 'worker_not_ready';
     logger.warn('SYSTEM', 'Worker lazy-spawned but did not become ready before hook readiness timeout', {
       outcome: readiness.outcome,
       detail: readiness.detail,
@@ -1447,7 +1459,15 @@ export async function ensureWorkerRunning(timeoutMs?: number): Promise<boolean> 
 }
 
 const ORPHANED_PORT_REMEDIATION =
-  'Set MEMINDEX_WORKER_PORT to a different port in memindex settings, or reboot to release the stuck port';
+  'Run `npx memindex doctor` and verify which process owns the port before stopping anything. Change MEMINDEX_WORKER_PORT only if another application needs this port';
+
+let workerFailureReason: WorkerFailureReason | null = null;
+
+function currentWorkerFailureReason(): WorkerFailureReason | null {
+  if (unbindablePortDiagnosis !== null) return 'port_unbindable';
+  if (orphanedPortDiagnosis !== null) return 'port_occupied_unknown';
+  return workerFailureReason;
+}
 
 let orphanedPortDiagnosis: number | null = null;
 
@@ -1487,6 +1507,7 @@ async function preSpawnPortIsFree(deadline: number, hookDeadlineAt: number | nul
     return true;
   }
   if (reclaim.reason === 'out-of-budget' && hookDeadlineAt !== null) {
+    workerFailureReason = 'recovery_budget_exhausted';
     handOffReclaimToDaemon(port, scriptPath);
   }
   if (readOwnedWorkerPidInfo() === null) {
@@ -1880,7 +1901,7 @@ function buildWorkerOutageNotice(consecutiveFailures: number, persistedDiagnosis
   const recovery = diagnosis?.kind === 'unbindable'
     ? `The worker cannot bind port ${diagnosis.port} on ${getWorkerHost()}: the system refuses it (EACCES or EADDRNOTAVAIL). ${UNBINDABLE_PORT_REMEDIATION}.`
     : diagnosis?.kind === 'orphaned'
-      ? `Port ${diagnosis.port} is held by an unreachable process that no PID file claims, so the worker cannot bind it. ${ORPHANED_PORT_REMEDIATION}.`
+      ? `Port ${diagnosis.port} is occupied and the listener could not be verified. ${ORPHANED_PORT_REMEDIATION}.`
       : [
         'Run `npx memindex restart`; if it keeps failing, run `npx memindex doctor`.',
         '(Assistant: restart the worker yourself right now: run `npx memindex restart`, then `npx memindex status`',
@@ -1974,7 +1995,9 @@ export async function recordWorkerUnreachable(options: { bounded?: boolean } = {
   }
 
   if (shouldEscalate) {
+    const reason = currentWorkerFailureReason();
     const properties = {
+      ...(reason ? { worker_failure_reason: reason } : {}),
       ...(activeHookType !== null ? { hook_type: activeHookType } : {}),
       error_mode: 'worker_unavailable',
       consecutive_failures: next.consecutiveFailures,

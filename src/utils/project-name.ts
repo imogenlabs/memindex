@@ -23,8 +23,27 @@ export function resolveHookProjectPath(cwd: string | null | undefined): string |
   return cwd;
 }
 
+const GIT_TIMEOUT_FALLBACK_MS = 30_000;
+const MAX_GIT_TIMEOUT_ENTRIES = 128;
+const gitTimeouts = new Map<string, number>();
+
+function projectGitSync(dir: string, args: string[], preservePathOutput = false): GitCommandResult | null {
+  const retryAt = gitTimeouts.get(dir);
+  if (retryAt !== undefined && retryAt > Date.now()) return null;
+  gitTimeouts.delete(dir);
+  const result = gitRunSync(dir, args, undefined, preservePathOutput);
+  if (isGitTimeout(result)) {
+    if (gitTimeouts.size >= MAX_GIT_TIMEOUT_ENTRIES) gitTimeouts.delete(gitTimeouts.keys().next().value!);
+    gitTimeouts.set(dir, Date.now() + GIT_TIMEOUT_FALLBACK_MS);
+    logger.warn('PROJECT_NAME', 'Git project lookup timed out. Using the path fallback for 30 seconds.');
+    return null;
+  }
+  return result;
+}
+
 function findGitRepoRoot(dir: string): string | null {
-  return repoRootFromGit(dir, gitRunSync(dir, ['rev-parse', '--show-toplevel'], undefined, true));
+  const result = projectGitSync(dir, ['rev-parse', '--show-toplevel'], true);
+  return result ? repoRootFromGit(dir, result) : null;
 }
 
 const GIT_ROOT_CACHE_TTL_MS = 30_000;
@@ -225,7 +244,9 @@ const remoteSlugByRepoRoot = new Map<string, string | null>();
 function gitRemoteProjectSlug(repoRoot: string): string | null {
   if (!useGitRemoteProjectNames()) return null;
   if (!remoteSlugByRepoRoot.has(repoRoot)) {
-    remoteSlugByRepoRoot.set(repoRoot, slugFromRemoteResult(repoRoot, gitRunSync(repoRoot, ['remote', 'get-url', 'origin'])));
+    const result = projectGitSync(repoRoot, ['remote', 'get-url', 'origin']);
+    if (!result) return null;
+    remoteSlugByRepoRoot.set(repoRoot, slugFromRemoteResult(repoRoot, result));
   }
   return remoteSlugByRepoRoot.get(repoRoot) ?? null;
 }

@@ -620,7 +620,7 @@ test_write_settings_openrouter() {
 
   local or_model
   or_model="$(node -e "const s = JSON.parse(require('fs').readFileSync('${settings_file}','utf8')); console.log(s.MEMINDEX_OPENROUTER_MODEL);")"
-  assert_eq "cohere/north-mini-code:free" "$or_model" "OpenRouter: model defaults to cohere/north-mini-code:free"
+  assert_eq "meta/muse-ember-1.1:free" "$or_model" "OpenRouter: model defaults to meta/muse-ember-1.1:free"
 
   HOME="$ORIGINAL_HOME"
   rm -rf "$fake_home"

@@ -1,0 +1,1 @@
+Keep non-annotation `@` lines (such as Ruby instance/class variables, CSS at-rules, and PHP error-control operators) out of unfolded symbol ranges in `smart_unfold` while preserving TypeScript/Python/JS decorators and Kotlin annotations.

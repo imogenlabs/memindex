@@ -35,16 +35,19 @@ function checkDependencies(
   const nodeModulesPath = path.join(pluginRoot, 'node_modules');
   const missing = declared.filter(dep => !fs.existsSync(path.join(nodeModulesPath, ...dep.split('/'), 'package.json')));
 
-  if (declared.includes('zod') && !missing.includes('zod')) {
-    const requireFromPlugin = createRequire(path.join(nodeModulesPath, 'noop.js'));
-    const zodDir = realpathOrSelf(path.join(nodeModulesPath, 'zod'));
-    for (const subpath of ['zod/v3', 'zod/v4', 'zod/v4-mini']) {
-      try {
-        const resolved = requireFromPlugin.resolve(subpath, { paths: [nodeModulesPath] });
-        if (!isInsideDir(realpathOrSelf(resolved), zodDir)) missing.push(subpath);
-      } catch {
-        missing.push(subpath);
-      }
+  // Reject partial JS packages and ancestor fallbacks. Compare real paths
+  // on both sides for Bun's linked store. Bin-only and grammar packages
+  // do not necessarily expose a JS entry point.
+  const requireFromPlugin = createRequire(path.join(nodeModulesPath, 'noop.js'));
+  for (const specifier of ['zod/v3', 'zod/v4', 'zod/v4-mini', 'sharp', 'better-auth', '@better-auth/api-key', 'shell-quote']) {
+    const name = specifier.startsWith('zod/') ? 'zod' : specifier;
+    if (!declared.includes(name) || missing.includes(name)) continue;
+    const packageDir = realpathOrSelf(path.join(nodeModulesPath, ...name.split('/')));
+    try {
+      const resolved = requireFromPlugin.resolve(specifier, { paths: [nodeModulesPath] });
+      if (!isInsideDir(realpathOrSelf(resolved), packageDir)) missing.push(specifier);
+    } catch {
+      missing.push(specifier);
     }
   }
   return missing;

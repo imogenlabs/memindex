@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from 'child_process';
+import { GIT_PROBE_TIMEOUT_MS } from '../shared/git-probe-timeout.js';
 import { logger } from './logger.js';
 
 export interface GitCommandResult {
@@ -7,11 +8,12 @@ export interface GitCommandResult {
   error: Error | undefined;
 }
 
-export const DEFAULT_GIT_TIMEOUT_MS = 5000;
-export const MAX_SYNC_GIT_TIMEOUT_MS = 5000;
+export const DEFAULT_GIT_TIMEOUT_MS = GIT_PROBE_TIMEOUT_MS;
+export const MAX_SYNC_GIT_TIMEOUT_MS = GIT_PROBE_TIMEOUT_MS;
 
 export function isGitTimeout(result: GitCommandResult): boolean {
-  return result.error?.name === 'ETIMEDOUT';
+  return result.error?.name === 'ETIMEDOUT'
+    || (result.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT';
 }
 
 export function gitRun(
@@ -85,9 +87,11 @@ export function gitRunSync(
   preservePathOutput: boolean = false
 ): GitCommandResult {
   const result = spawnSync('git', ['-C', cwd, ...args], {
+    cwd,
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'ignore'],
     timeout: Math.min(timeoutMs, MAX_SYNC_GIT_TIMEOUT_MS),
+    killSignal: 'SIGKILL',
     windowsHide: true
   });
   if (result.error) {

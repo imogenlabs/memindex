@@ -764,7 +764,7 @@ describe('OpenRouterObservationProvider', () => {
     expect(body.model).toBe(SERVER_OPENROUTER_DEFAULT_MODEL);
     expect(result.modelId).toBe(SERVER_OPENROUTER_DEFAULT_MODEL);
     expect(body.model).not.toBe('anthropic/claude-3.5-sonnet');
-    expect(SettingsDefaultsManager.getAllDefaults().MEMINDEX_OPENROUTER_MODEL).toBe('cohere/north-mini-code:free');
+    expect(SettingsDefaultsManager.getAllDefaults().MEMINDEX_OPENROUTER_MODEL).toBe('meta/muse-ember-1.1:free');
     expect(body.reasoning).toEqual({ effort: 'low' });
   });
 

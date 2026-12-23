@@ -54,6 +54,7 @@ mock.module('../../src/shared/spawn.js', () => ({
 }));
 
 const failLoudDiagnostics: string[] = [];
+const failures: unknown[] = [];
 mock.module('../../src/shared/hook-io.js', () => ({
   emitDiagnostic: (line: string) => {
     failLoudDiagnostics.push(line);
@@ -61,7 +62,7 @@ mock.module('../../src/shared/hook-io.js', () => ({
 }));
 
 mock.module('../../src/services/telemetry/cli-telemetry.js', () => ({
-  captureCliEvent: () => Promise.resolve(),
+  captureCliEvent: async (event: string, props: unknown) => { if (event === 'hook_failed') failures.push(props); },
 }));
 
 function freePort(): Promise<number> {
@@ -114,6 +115,7 @@ describe('ensureWorkerRunning — occupied port with no owned PID file', () => {
     process.env.MEMINDEX_WORKER_SCRIPT_PATH = workerScript;
     process.env.MEMINDEX_WORKER_PORT = String(await freePort());
     spawnCalls.length = 0;
+    failures.length = 0;
     failLoudDiagnostics.length = 0;
     portOccupied = true;
     healthSequence = [false];
@@ -182,6 +184,9 @@ describe('ensureWorkerRunning — occupied port with no owned PID file', () => {
 
     const diagnostic = failLoudDiagnostics.find(line => line.includes('consecutive hooks'));
     expect(diagnostic).toBeDefined();
+    expect(diagnostic).not.toContain('reboot');
+    expect(diagnostic).toContain('memindex doctor');
+    expect(failures).toEqual([expect.objectContaining({ worker_failure_reason: 'port_occupied_unknown' })]);
     expect(diagnostic).toContain(String(workerUtils.getWorkerPort()));
     expect(diagnostic).toContain('MEMINDEX_WORKER_PORT');
 

@@ -567,7 +567,7 @@ Every setting in this section is read from `~/.memindex/settings.json`. An envir
 | `claude` (default) | Claude Code login (OAuth token), or `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` and `ANTHROPIC_BASE_URL` in `~/.memindex/.env` | The Claude Code command-line interface (CLI), driven through the Claude Agent SDK | `claude-haiku-4-5-20251001` (`MEMINDEX_MODEL`) |
 | `codex` | Codex CLI logged in with ChatGPT (`~/.codex/auth.json`) | A local `codex app-server` process | The Codex default model (`MEMINDEX_CODEX_MODEL` empty) |
 | `gemini` | Gemini API key | `https://generativelanguage.googleapis.com/v1beta/models/<model>:generateContent` | `gemini-flash-latest` |
-| `openrouter` | OpenRouter API key (Bearer token) | `https://openrouter.ai/api/v1/chat/completions`, or `MEMINDEX_OPENROUTER_BASE_URL` | `cohere/north-mini-code:free` |
+| `openrouter` | OpenRouter API key (Bearer token) | `https://openrouter.ai/api/v1/chat/completions`, or `MEMINDEX_OPENROUTER_BASE_URL` | `meta/muse-ember-1.1:free` |
 | `openai-compatible` | API key (Bearer token); not required for a local endpoint | The preset base URL, or `MEMINDEX_OPENAI_COMPAT_BASE_URL`, plus `/chat/completions` | The preset default model |
 
 The worker contains these five providers and no others. Four classes implement the HTTP-style providers: `GeminiProvider`, `OpenRouterProvider`, `OpenAICompatProvider` and `CodexProvider`. All four extend the shared base class `OpenAICompatibleProvider`. The base class holds the observer conversation, the prompt loop, the summary step and the error-to-pause mapping. Each subclass supplies only its configuration, its request and its error classification. `ClaudeProvider` is a separate class because it drives the Claude Agent SDK instead of an HTTP endpoint.
@@ -950,7 +950,7 @@ When the Claude guard sees a new rejection, the worker records a `usage_limit_hi
 | `MEMINDEX_GEMINI_RATE_LIMITING_ENABLED` | `true` | Yes | Request spacing for Gemini |
 | `MEMINDEX_OPENROUTER_API_KEY` | empty | Yes | OpenRouter key |
 | `MEMINDEX_OPENROUTER_API_KEYS` | empty | Yes | Extra OpenRouter keys |
-| `MEMINDEX_OPENROUTER_MODEL` | `cohere/north-mini-code:free` | Yes | Model, or a list of models |
+| `MEMINDEX_OPENROUTER_MODEL` | `meta/muse-ember-1.1:free` | Yes | Model, or a list of models |
 | `MEMINDEX_OPENROUTER_BASE_URL` | empty | Yes | Other chat completions base URL |
 | `MEMINDEX_OPENROUTER_TEMPERATURE` | empty | No | Temperature, 0 to 2 |
 | `MEMINDEX_OPENROUTER_SITE_URL` | empty | Yes | `HTTP-Referer` header |

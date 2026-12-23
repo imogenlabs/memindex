@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
-import { readdirSync, readFileSync, readlinkSync, statSync, promises as fsPromises } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { linkSync, readdirSync, readFileSync, readlinkSync, statSync, promises as fsPromises } from 'node:fs';
 import { promisify } from 'node:util';
 import { logger } from '../utils/logger.js';
 import { killProcessTree } from './kill-process-tree.js';
@@ -348,6 +349,7 @@ export type GhostPortReclaimResult =
     };
 
 interface KillTreeOptions {
+  requireStartToken?: boolean;
   expectedStartToken?: string | null;
   signalMode: 'immediate' | 'graceful';
 }
@@ -358,6 +360,7 @@ export interface ProcessIdentity {
 }
 
 const WORKER_CMDLINE_PATTERN = /worker-service/i;
+const DAEMON_COMMAND = /(?:^|[\\/\s"])worker-service\.cjs"?\s+--daemon(?:\s|$)/i;
 
 const WEDGED_HEALTH_PROBE_TIMEOUT_MS = 1_500;
 const WEDGED_HEALTH_PROBE_SPACING_MS = 1_000;
@@ -402,7 +405,9 @@ async function reclaimWedgedOwnedWorker(
   port: number,
   deps: WedgedReclaimDeps,
 ): Promise<GhostPortReclaimResult | null> {
-  const owned = deps.readOwnedWorker();
+  const primary = deps.readOwnedWorker();
+  const fallback = primary === null ? heartbeatOwner(deps.readHeartbeat()) : null;
+  const owned = primary ?? fallback;
   if (owned === null || owned.port !== port) return null;
   const refuse = (
     reason: 'owner-booting' | 'owner-responding' | 'owner-progressing' | 'owner-identity-mismatch' | 'netstat-unreadable' | 'out-of-budget',
@@ -444,6 +449,14 @@ async function reclaimWedgedOwnedWorker(
   }
 
   const identity = await deps.readIdentity(owned.pid);
+  if (fallback) {
+    const lastBeat = deps.readHeartbeat();
+    const latest = heartbeatOwner(lastBeat);
+    if (listeners.length !== 1 || !identity.cmdline || !DAEMON_COMMAND.test(identity.cmdline)
+      || identity.startToken !== fallback.startToken || latest?.startToken !== fallback.startToken
+      || latest?.pid !== fallback.pid || latest?.port !== port || latest.startedAt !== fallback.startedAt
+      || lastBeat?.beatAtMs !== heartbeat?.beatAtMs || deps.readOwnedWorker() !== null) return refuse('owner-identity-mismatch');
+  }
   const tokenMismatch = owned.startToken !== undefined
     && identity.startToken !== null
     && identity.startToken !== owned.startToken;
@@ -461,6 +474,7 @@ async function reclaimWedgedOwnedWorker(
   try {
     await deps.killTree(owned.pid, {
       expectedStartToken: identity.startToken ?? owned.startToken ?? undefined,
+      ...(fallback ? { requireStartToken: true } : {}),
       signalMode: 'graceful',
     });
   } catch (error) {
@@ -751,10 +765,18 @@ export const WORKER_HEARTBEAT_INTERVAL_MS = 5_000;
 export const MAX_SILENT_PROTECTION_MS = 600_000;
 const WORKER_HEARTBEAT_STALE_DEFAULT_MS = 120_000;
 
-export interface WorkerHeartbeat {
+export interface WorkerHeartbeat extends Partial<Pick<PidInfo, 'port' | 'startedAt' | 'startToken'>> {
   pid: number;
   beatAtMs: number;
   lastResponseAtMs: number;
+}
+
+function heartbeatOwner(beat: WorkerHeartbeat | null): PidInfo | null {
+  if (!beat || !Number.isSafeInteger(beat.pid) || beat.pid <= 0
+    || typeof beat.port !== 'number' || !Number.isInteger(beat.port) || beat.port < 1 || beat.port > 65535
+    || typeof beat.startToken !== 'string' || !beat.startToken.trim()
+    || typeof beat.startedAt !== 'string' || !(Date.parse(beat.startedAt) <= beat.beatAtMs)) return null;
+  return { pid: beat.pid, port: beat.port, startToken: beat.startToken, startedAt: beat.startedAt };
 }
 
 export function readWorkerHeartbeatStaleMs(
@@ -772,38 +794,64 @@ export function readWorkerHeartbeat(heartbeatPath: string = paths.workerHeartbea
   try {
     const parsed = JSON.parse(readFileSync(heartbeatPath, 'utf8')) as Partial<WorkerHeartbeat> | null;
     if (parsed && Number.isSafeInteger(parsed.pid) && Number.isFinite(parsed.beatAtMs) && Number.isFinite(parsed.lastResponseAtMs)) {
-      return { pid: parsed.pid!, beatAtMs: parsed.beatAtMs!, lastResponseAtMs: parsed.lastResponseAtMs! };
+      return { ...heartbeatOwner(parsed as WorkerHeartbeat), pid: parsed.pid!, beatAtMs: parsed.beatAtMs!, lastResponseAtMs: parsed.lastResponseAtMs! };
     }
   } catch { }
   return null;
 }
 
-export function startWorkerHeartbeat(options: {
+export interface WorkerHeartbeatOptions {
+  owner?: PidInfo;
+  pidFilePath?: string;
+  isShuttingDown?: () => boolean;
   readLastResponseAtMs: () => number | null;
   heartbeatPath?: string;
   intervalMs?: number;
   pid?: number;
   now?: () => number;
-}): () => void {
+}
+
+export function startWorkerHeartbeat(options: WorkerHeartbeatOptions): () => void {
   const heartbeatPath = options.heartbeatPath ?? paths.workerHeartbeat();
   const pid = options.pid ?? process.pid;
   const now = options.now ?? Date.now;
   const startedAtMs = now();
-  const tmpPath = `${heartbeatPath}.${pid}.tmp`;
   let writing = false;
+  let stopped = false;
   const beat = () => {
     if (writing) return;
     writing = true;
+    const owner = options.owner;
     const heartbeat: WorkerHeartbeat = {
+      ...(owner?.pid === pid && owner.startToken ? { port: owner.port, startedAt: owner.startedAt, startToken: owner.startToken } : {}),
       pid, beatAtMs: now(), lastResponseAtMs: options.readLastResponseAtMs() ?? startedAtMs,
     };
-    void fsPromises.writeFile(tmpPath, JSON.stringify(heartbeat))
-      .then(() => fsPromises.rename(tmpPath, heartbeatPath))
-      .catch(() => {})
+    const tmpPath = `${heartbeatPath}.${pid}.${randomUUID()}.tmp`;
+    void fsPromises.writeFile(tmpPath, JSON.stringify(heartbeat), { flag: 'wx', mode: 0o600 })
+      .then(async () => {
+        const pidFile = options.pidFilePath;
+        if (pidFile && pid === process.pid && heartbeat.startToken && options.isShuttingDown) {
+          try {
+            await fsPromises.lstat(pidFile);
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code === 'ENOENT' && !stopped && !options.isShuttingDown()) {
+              try {
+                linkSync(tmpPath, pidFile);
+              } catch {
+                // A successor won, or hard links are unavailable. Keep the beat.
+              }
+            }
+          }
+        }
+        await fsPromises.rename(tmpPath, heartbeatPath);
+      })
+      .catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== 'EEXIST') return fsPromises.unlink(tmpPath).catch(() => {});
+      })
       .finally(() => { writing = false; });
   };
   beat();
   const timer = setInterval(beat, options.intervalMs ?? WORKER_HEARTBEAT_INTERVAL_MS);
   timer.unref?.();
-  return () => clearInterval(timer);
+  return () => { stopped = true; clearInterval(timer); };
 }

@@ -50,3 +50,44 @@ it('reads the heartbeat stale threshold without creating settings and honors an 
     expect(read({ MEMINDEX_WORKER_HEARTBEAT_STALE_MS: 'invalid' }, settings)).toBe(120_000);
   } finally { removeTree(root, tmpdir()); }
 });
+
+it('round trips the worker identity but never publishes unrelated fields', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'memindex-heartbeat-identity-'));
+  const file = join(root, 'worker-heartbeat.json');
+  const owner = { pid: 123, port: 1234, startedAt: new Date().toISOString(), startToken: 'test', extra: 'ignore' };
+  const stop = reclaim.startWorkerHeartbeat({ heartbeatPath: file, pid: owner.pid, owner: owner as any, readLastResponseAtMs: () => null });
+  stop();
+  try {
+    for (let i = 0; i < 100 && !reclaim.readWorkerHeartbeat(file); i++) await new Promise(r => setTimeout(r, 5));
+    const saved = reclaim.readWorkerHeartbeat(file);
+    expect(saved).toMatchObject({ port: owner.port, startedAt: owner.startedAt, startToken: owner.startToken });
+    expect(saved).not.toHaveProperty('extra');
+  } finally { removeTree(root, tmpdir()); }
+});
+
+it('restores a missing owner file without replacing a successor or writing after shutdown', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'memindex-heartbeat-restore-'));
+  const heartbeatPath = join(root, 'worker-heartbeat.json');
+  const pidFilePath = join(root, 'worker.pid');
+  const owner = { pid: process.pid, port: 4567, startedAt: new Date().toISOString(), startToken: 'test' };
+  let shuttingDown = false;
+  const stop = reclaim.startWorkerHeartbeat({
+    heartbeatPath, owner, intervalMs: 20, readLastResponseAtMs: () => null,
+    pidFilePath, isShuttingDown: () => shuttingDown,
+  });
+  try {
+    for (let i = 0; i < 100 && !existsSync(pidFilePath); i++) await new Promise(r => setTimeout(r, 5));
+    expect(JSON.parse(readFileSync(pidFilePath, 'utf8'))).toMatchObject(owner);
+    writeFileSync(pidFilePath, 'successor');
+    await Bun.sleep(80);
+    expect(readFileSync(pidFilePath, 'utf8')).toBe('successor');
+    shuttingDown = true;
+    removeTree(pidFilePath, root);
+    await Bun.sleep(80);
+    expect(existsSync(pidFilePath)).toBe(false);
+  } finally {
+    stop();
+    await new Promise(r => setTimeout(r, 20));
+    removeTree(root, tmpdir());
+  }
+});

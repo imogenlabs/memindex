@@ -184,12 +184,13 @@ const DEDUP_SCHEMA_VERSION = 56;
 const REINFORCEMENT_SCHEMA_VERSION = 57;
 
 function appendDateRangeFilter(dateRange: DateRange | undefined, column: string, conditions: string[], params: SQLQueryBindings[]): void {
+  const epoch = asMs(column);
   if (dateRange?.start !== undefined) {
-    conditions.push(`${column} >= ?`);
+    conditions.push(`${epoch} >= ?`);
     params.push(resolveDateBound(dateRange.start, 'start'));
   }
   if (dateRange?.end !== undefined) {
-    conditions.push(`${column} <= ?`);
+    conditions.push(`${epoch} <= ?`);
     params.push(resolveDateBound(dateRange.end, 'end'));
   }
 }

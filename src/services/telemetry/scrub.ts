@@ -1,5 +1,11 @@
 import { redactText } from './error-scrub.js';
 
+export const WORKER_FAILURE_REASONS = [
+  'port_occupied_unknown', 'port_unbindable', 'worker_ownership_unverified',
+  'recovery_budget_exhausted', 'worker_not_ready', 'worker_spawn_failed',
+] as const;
+export type WorkerFailureReason = typeof WORKER_FAILURE_REASONS[number];
+
 export const ALLOWED_PROPERTY_KEYS: Set<string> = new Set([
   'version',
   'os',
@@ -75,6 +81,7 @@ export const ALLOWED_PROPERTY_KEYS: Set<string> = new Set([
   'heap_used_mb',
   'hook_type',
   'error_mode',
+  'worker_failure_reason',
   'consecutive_failures',
   'threshold_tripped',
   'limit_window',
@@ -132,6 +139,8 @@ function copyAllowedProperties(
   for (const key of Object.keys(props)) {
     if (!ALLOWED_PROPERTY_KEYS.has(key)) continue;
     const value = props[key];
+    if (key === 'worker_failure_reason'
+      && !(WORKER_FAILURE_REASONS as readonly unknown[]).includes(value)) continue;
     if (typeof value === 'string') {
       const truncated = value.length > MAX_STRING_LENGTH ? value.slice(0, MAX_STRING_LENGTH) : value;
       scrubbed[key] = redactText(truncated);
