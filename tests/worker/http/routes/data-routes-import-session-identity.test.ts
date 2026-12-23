@@ -7,6 +7,7 @@ import type { Server } from 'node:http';
 import { SessionStore } from '../../../../src/services/sqlite/SessionStore.js';
 import { SessionSearch } from '../../../../src/services/sqlite/SessionSearch.js';
 import { DataRoutes } from '../../../../src/services/worker/http/routes/DataRoutes.js';
+import { MemoryRowImporter } from '../../../../src/services/import/row-importer.js';
 import { applySyncedObservation } from '../../../fixtures/worker/synced-observation.js';
 
 const contentId = 'shared-content-session';
@@ -229,5 +230,41 @@ describe('memory import into an existing content session', () => {
     expect(restored.rejected.summaries[0].reason).toContain('FOREIGN KEY constraint failed');
     expect(store.db.query('SELECT count(*) AS n FROM sdk_sessions').get()).toEqual({ n: 0 });
     expect(syncObservation).not.toHaveBeenCalled();
+  });
+
+  it('reconciles rejected parent IDs when a later session batch imports the matching parent', () => {
+    const payload = exportedMemory();
+    const memoryId = payload.sessions[0].memory_session_id!;
+    const invalidRow = { ...payload.sessions[0], started_at: null };
+    const importer = new MemoryRowImporter(store);
+
+    importer.importSessions([invalidRow], 0);
+    expect(importer.sessionIdentities().rejectedMemorySessionIds).toEqual([memoryId]);
+
+    importer.importSessions([payload.sessions[0]], 1);
+    expect(importer.sessionIdentities().rejectedMemorySessionIds).toEqual([]);
+
+    importer.importSummaries(payload.summaries, 0);
+    importer.importObservations(payload.observations, 0);
+    expect(importer.stats).toMatchObject({
+      sessionsImported: 1, summariesImported: 1, observationsImported: 1,
+    });
+    expect(importer.rejectedCounts()).toMatchObject({
+      sessionsRejected: 1, summariesRejected: 0, observationsRejected: 0,
+    });
+
+    // Unrelated-parent rejections stay intact even if another session imports the same memory ID.
+    const unrelatedStore = new SessionStore(':memory:');
+    try {
+      const unrelatedImporter = new MemoryRowImporter(unrelatedStore);
+      const unrelatedInvalid = { ...payload.sessions[0], content_session_id: 'other-content', started_at: null };
+      unrelatedImporter.importSessions([unrelatedInvalid], 0);
+      unrelatedImporter.importSessions([payload.sessions[0]], 1);
+      expect(unrelatedImporter.sessionIdentities().rejectedMemorySessionIds).toEqual([memoryId]);
+      unrelatedImporter.importObservations(payload.observations, 0);
+      expect(unrelatedImporter.rejectedCounts().observationsRejected).toBe(1);
+    } finally {
+      unrelatedStore.close();
+    }
   });
 });
