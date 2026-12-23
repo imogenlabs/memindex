@@ -47,7 +47,8 @@ function hostedPublicationConfirmed(status: SyncStatusForDisplay): boolean {
   const head = BigInt(headSeq);
   const applied = projectedSeq === null ? 0n : BigInt(projectedSeq);
   if (applied > head || head - applied !== BigInt(remaining)) return false;
-  if (status.state === 'catching-up') return applied < head;
+  // The source cursor can be at head while the hosted board is still being rebuilt.
+  if (status.state === 'catching-up' && applied < head) return true;
   return projectedSeq !== null && head > 0n && applied === head;
 }
 
@@ -81,7 +82,9 @@ export function presentSync(status: SyncStatusForDisplay | null, receivedAt: num
     ? state === 'stale' ? 'The last confirmed cloud check is old; the live connection does not prove the replica is current.' : 'Cloud freshness has not been confirmed.'
     : status.message;
   detail += status.mode === 'realtime' ? ' Mode: realtime with HTTP recovery.' : status.mode === 'polling' ? ' Mode: HTTP polling.' : '';
-  if (state === 'catching-up' && status.projection.remaining !== null) detail += ` Changes remaining: ${status.projection.remaining}.`;
+  // Zero source changes does not describe unfinished hosted publication work.
+  const hostedSameHead = where === 'cloud' && status.download === null && status.projection.remaining === '0';
+  if (state === 'catching-up' && !hostedSameHead && status.projection.remaining !== null) detail += ` Changes remaining: ${status.projection.remaining}.`;
   return { state, label: limitedHistory ? 'Limited sync scope' : labels[state], detail,
     tone: state === 'current' ? 'positive' : limitedHistory || state === 'unknown' ? 'neutral' : 'warning', isCurrent: state === 'current' };
 }

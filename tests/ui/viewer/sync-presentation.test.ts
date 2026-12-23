@@ -86,4 +86,20 @@ describe('sync evidence presentation', () => {
       expect(presentSync({ ...caughtUp, projection: { ...caughtUp.projection, projectedSeq: null } }, 99_000, 100_000, 'cloud').state).toBe('unknown');
     }
   });
+  test('keeps fresh hosted same-head publication repair distinct from unknown or current', () => {
+    const status: SyncStatusForDisplay = {
+      ...current(), state: 'catching-up', mode: 'realtime', download: null,
+      message: 'Updating Work View review data.',
+      projection: { epoch: '1', headSeq: '17', projectedSeq: '17', remaining: '0' },
+    };
+    const shown = presentSync(status, 1000, 1000, 'cloud');
+    expect(shown.state).toBe('catching-up');
+    expect(shown.detail).toContain(status.message);
+    expect(shown.isCurrent).toBe(false);
+    expect(shown.detail).not.toContain('Changes remaining:');
+    expect(presentSync(status, 1000, 60_001, 'cloud').state).toBe('stale');
+    expect(presentSync({ ...status, projection: { ...status.projection, remaining: '1' } }, 1000, 1000, 'cloud').state).toBe('unknown');
+    expect(presentSync({ ...status, projection: { ...status.projection, headSeq: '0', projectedSeq: '0' } }, 1000, 1000, 'cloud').state).toBe('unknown');
+    expect(presentSync({ ...status, projection: { ...status.projection, headSeq: '18', remaining: '1' } }, 1000, 1000, 'cloud').detail).toContain('Changes remaining: 1.');
+  });
 });
