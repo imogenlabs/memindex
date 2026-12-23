@@ -131,9 +131,10 @@ export class SearchManager {
         const batch = newIds.slice(offset, offset + 500);
         for (const id of batch) visited.add(id);
         for (const row of hydrate(batch, readKeys)) {
+          const epoch = epochMs(row.created_at_epoch);
           if (row.created_at_epoch != null
-            && (startEpoch === undefined || row.created_at_epoch >= startEpoch)
-            && (endEpoch === undefined || row.created_at_epoch <= endEpoch)) hydrated.set(row.id, row);
+            && (startEpoch === undefined || epoch >= startEpoch)
+            && (endEpoch === undefined || epoch <= endEpoch)) hydrated.set(row.id, row);
         }
       }
       const rows = candidateIds.flatMap(id => {
@@ -360,8 +361,8 @@ export class SearchManager {
     const limit = options.limit || SEARCH_CONSTANTS.DEFAULT_LIMIT;
     const byDate = (a: { id: number; created_at_epoch: number }, b: { id: number; created_at_epoch: number }) =>
       dateOrder === 'date_desc'
-        ? b.created_at_epoch - a.created_at_epoch || b.id - a.id
-        : a.created_at_epoch - b.created_at_epoch || a.id - b.id;
+        ? epochMs(b.created_at_epoch) - epochMs(a.created_at_epoch) || b.id - a.id
+        : epochMs(a.created_at_epoch) - epochMs(b.created_at_epoch) || a.id - b.id;
     const mergeByDate = <T extends { id: number; created_at_epoch: number }>(chromaRows: T[], keywordRows: T[]): T[] => {
       const rowsById = new Map<number, T>();
       for (const row of [...chromaRows, ...keywordRows]) {

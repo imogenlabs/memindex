@@ -14,6 +14,8 @@ import {
 } from './types.js';
 import { DEFAULT_PLATFORM_SOURCE, normalizePlatformSource } from '../../shared/platform-source.js';
 import { resolveDateBound } from '../../shared/date-bounds.js';
+import { asMs } from '../telemetry/common.js';
+import { epochMs } from '../../shared/epoch-ms.js';
 import {
   applySqliteConnectionPragmas,
   assertSchemaWriterCompatible,
@@ -281,12 +283,13 @@ export class SessionSearch {
 
     if (filters.dateRange) {
       const { start, end } = filters.dateRange;
+      const epoch = asMs(`${tableAlias}.created_at_epoch`);
       if (start != null && start !== '') {
-        conditions.push(`${tableAlias}.created_at_epoch >= ?`);
+        conditions.push(`${epoch} >= ?`);
         params.push(resolveDateBound(start, 'start'));
       }
       if (end != null && end !== '') {
-        conditions.push(`${tableAlias}.created_at_epoch <= ?`);
+        conditions.push(`${epoch} <= ?`);
         params.push(resolveDateBound(end, 'end'));
       }
     }
@@ -518,15 +521,16 @@ export class SessionSearch {
 
 
   private buildOrderClause(orderBy: SearchOptions['orderBy'] = 'relevance', hasFTS: boolean = true, ftsTable: string = 'observations_fts'): string {
+    const epoch = asMs('o.created_at_epoch');
     switch (orderBy) {
       case 'relevance':
-        return hasFTS ? `ORDER BY ${ftsTable}.rank ASC` : 'ORDER BY o.created_at_epoch DESC';
+        return hasFTS ? `ORDER BY ${ftsTable}.rank ASC` : `ORDER BY ${epoch} DESC`;
       case 'date_desc':
-        return 'ORDER BY o.created_at_epoch DESC, o.id DESC';
+        return `ORDER BY ${epoch} DESC, o.id DESC`;
       case 'date_asc':
-        return 'ORDER BY o.created_at_epoch ASC, o.id ASC';
+        return `ORDER BY ${epoch} ASC, o.id ASC`;
       default:
-        return 'ORDER BY o.created_at_epoch DESC';
+        return `ORDER BY ${epoch} DESC`;
     }
   }
 
@@ -570,9 +574,10 @@ export class SessionSearch {
     delete filterOptions.concepts;
     const filterParams: any[] = [];
     const filterClause = this.buildFilterClause(filterOptions, filterParams, 's');
+    const epoch = asMs('s.created_at_epoch');
     const orderClause = orderBy === 'date_asc'
-      ? 'ORDER BY s.created_at_epoch ASC, s.id ASC'
-      : 'ORDER BY s.created_at_epoch DESC, s.id DESC';
+      ? `ORDER BY ${epoch} ASC, s.id ASC`
+      : `ORDER BY ${epoch} DESC, s.id DESC`;
 
     const sql = `
       SELECT s.*, s.discovery_tokens
@@ -674,8 +679,8 @@ export class SessionSearch {
       }
 
       const orderClause = orderBy === 'date_asc'
-        ? 'ORDER BY s.created_at_epoch ASC, s.id ASC'
-        : 'ORDER BY s.created_at_epoch DESC, s.id DESC';
+        ? `ORDER BY ${asMs('s.created_at_epoch')} ASC, s.id ASC`
+        : `ORDER BY ${asMs('s.created_at_epoch')} DESC, s.id DESC`;
 
       const sql = `
         SELECT s.*, s.discovery_tokens
@@ -707,9 +712,9 @@ export class SessionSearch {
       const filterClause = this.buildFilterClause(filterOptions, params, 's');
 
       const orderClause = orderBy === 'date_asc'
-        ? 'ORDER BY s.created_at_epoch ASC, s.id ASC'
+        ? `ORDER BY ${asMs('s.created_at_epoch')} ASC, s.id ASC`
         : orderBy === 'date_desc'
-          ? 'ORDER BY s.created_at_epoch DESC, s.id DESC'
+          ? `ORDER BY ${asMs('s.created_at_epoch')} DESC, s.id DESC`
           : 'ORDER BY session_summaries_fts.rank ASC';
 
       const sql = `
@@ -943,11 +948,11 @@ export class SessionSearch {
     if (sessionFilters.dateRange) {
       const { start, end } = sessionFilters.dateRange;
       if (start != null && start !== '') {
-        baseConditions.push('s.created_at_epoch >= ?');
+        baseConditions.push(`${asMs('s.created_at_epoch')} >= ?`);
         sessionParams.push(resolveDateBound(start, 'start'));
       }
       if (end != null && end !== '') {
-        baseConditions.push('s.created_at_epoch <= ?');
+        baseConditions.push(`${asMs('s.created_at_epoch')} <= ?`);
         sessionParams.push(resolveDateBound(end, 'end'));
       }
     }
@@ -959,7 +964,7 @@ export class SessionSearch {
       SELECT s.*, s.discovery_tokens
       FROM session_summaries s
       WHERE ${baseConditions.join(' AND ')}
-      ORDER BY s.created_at_epoch ${orderBy === 'date_asc' ? 'ASC' : 'DESC'}
+      ORDER BY ${asMs('s.created_at_epoch')} ${orderBy === 'date_asc' ? 'ASC' : 'DESC'}, s.id ${orderBy === 'date_asc' ? 'ASC' : 'DESC'}
       ${paginationSql}
     `;
 
@@ -1021,12 +1026,13 @@ export class SessionSearch {
 
     if (filters.dateRange) {
       const { start, end } = filters.dateRange;
+      const epoch = asMs('up.created_at_epoch');
       if (start != null && start !== '') {
-        baseConditions.push('up.created_at_epoch >= ?');
+        baseConditions.push(`${epoch} >= ?`);
         params.push(resolveDateBound(start, 'start'));
       }
       if (end != null && end !== '') {
-        baseConditions.push('up.created_at_epoch <= ?');
+        baseConditions.push(`${epoch} <= ?`);
         params.push(resolveDateBound(end, 'end'));
       }
     }
@@ -1037,9 +1043,10 @@ export class SessionSearch {
       }
 
       const whereClause = `WHERE ${baseConditions.join(' AND ')}`;
+      const epoch = asMs('up.created_at_epoch');
       const orderClause = orderBy === 'date_asc'
-        ? 'ORDER BY up.created_at_epoch ASC, up.id ASC'
-        : 'ORDER BY up.created_at_epoch DESC, up.id DESC';
+        ? `ORDER BY ${epoch} ASC, up.id ASC`
+        : `ORDER BY ${epoch} DESC, up.id DESC`;
 
       const sql = `
         SELECT
@@ -1065,8 +1072,8 @@ export class SessionSearch {
     }
 
     const orderClause = orderBy === 'date_asc'
-      ? 'ORDER BY up.created_at_epoch ASC, up.id ASC'
-      : 'ORDER BY up.created_at_epoch DESC, up.id DESC';
+      ? `ORDER BY ${asMs('up.created_at_epoch')} ASC, up.id ASC`
+      : `ORDER BY ${asMs('up.created_at_epoch')} DESC, up.id DESC`;
 
     const runDateQuery = (
       combinator: 'AND' | 'OR',
@@ -1202,7 +1209,7 @@ export class SessionSearch {
           const tf = row[`c${i}`] / termLengths[i];
           return sum + idf![i] * tf * (k1 + 1) / (tf + norm);
         }, 0);
-        const item: RankedPrompt = { id: row.id, createdAt: row.created_at_epoch, score };
+        const item: RankedPrompt = { id: row.id, createdAt: epochMs(row.created_at_epoch), score };
         if (heap.length < topK) {
           heap.push(item);
           siftUp(heap.length - 1);

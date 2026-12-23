@@ -18,6 +18,7 @@ import { ChromaUnavailableError } from './errors.js';
 import { projectReadKeysFor } from './project-where-filter.js';
 import { AppError } from '../../server/ErrorHandler.js';
 import { logger } from '../../../utils/logger.js';
+import { epochMs } from '../../../shared/epoch-ms.js';
 import { normalizePlatformSource } from '../../../shared/platform-source.js';
 import { fuseByReciprocalRank } from '../../../shared/reciprocal-rank-fusion.js';
 
@@ -266,8 +267,8 @@ export class SearchOrchestrator {
           })];
           const orderBy = options.orderBy ?? 'date_desc';
           if (orderBy === 'date_asc' || orderBy === 'date_desc') rows.sort((a, b) => orderBy === 'date_asc'
-            ? a.created_at_epoch - b.created_at_epoch || a.id - b.id
-            : b.created_at_epoch - a.created_at_epoch || b.id - a.id);
+            ? epochMs(a.created_at_epoch) - epochMs(b.created_at_epoch) || a.id - b.id
+            : epochMs(b.created_at_epoch) - epochMs(a.created_at_epoch) || b.id - a.id);
           // Each category owns a separate SQLite ID space.
           copyCategory(mergedResults, { ...mergedResults, [category]: rows.slice(0, limit) }, category);
         }
