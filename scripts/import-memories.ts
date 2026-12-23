@@ -113,8 +113,12 @@ async function importExportRows(payload: Record<ImportKind, any[]>) {
       }
       if (kind === 'sessions') {
         if (!result.sessionIdentities?.rejectedMemorySessionIds) throw new Error('Update the worker before importing a file that requires multiple requests; it must return imported session identities.');
-        for (const [source, local] of result.sessionIdentities.memorySessionIds) memoryIds.set(source, local);
-        for (const id of result.sessionIdentities.rejectedMemorySessionIds) rejectedParents.add(id);
+        const currentRejected = new Set(result.sessionIdentities.rejectedMemorySessionIds);
+        for (const [source, local] of result.sessionIdentities.memorySessionIds) {
+          memoryIds.set(source, local);
+          if (!currentRejected.has(source)) rejectedParents.delete(source);
+        }
+        for (const id of currentRejected) rejectedParents.add(id);
         for (const [content, contexts] of result.sessionIdentities.contentSessionIds) {
           const known = new Map<string, { id: number; platformSource: string }>(
             (contentIds.get(content) ?? []).map(context => [context.platformSource, context]),

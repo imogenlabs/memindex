@@ -253,6 +253,26 @@ describe('memory import request sizes', () => {
     expect(store.db.query('PRAGMA foreign_key_check').all()).toEqual([]);
   }, 30_000);
 
+  it('clears stale CLI parent rejections when a later session request imports the valid duplicate', async () => {
+    const payload = exportedMemory(false);
+    const parent = payload.sessions.find(row => row.platform_source === 'claude')!;
+    const memoryId = parent.memory_session_id!;
+    const invalidFirst = { ...parent, started_at: null, user_prompt: '知识'.repeat(500_000) };
+    const validSecond = { ...parent, user_prompt: '知识'.repeat(500_000) };
+    const result = await run({
+      sessions: [invalidFirst, validSecond],
+      observations: payload.observations.filter(row => row.memory_session_id === memoryId),
+      summaries: payload.summaries.filter(row => row.memory_session_id === memoryId),
+      prompts: [],
+    });
+    expect(requests.length).toBeGreaterThanOrEqual(4);
+    expect(result.stdout).toContain('Sessions:     1 imported, 0 skipped, 1 rejected');
+    expect(result.stdout).toContain('Summaries:    1 imported, 0 skipped, 0 rejected');
+    expect(result.stdout).toContain('Observations: 1 imported, 0 skipped, 0 rejected');
+    expect(store.getObservationsForSession(memoryId).map(row => row.title)).toContain('claude Unicode export');
+    expect(store.getSummaryForSession(memoryId)?.request).toBe('claude request');
+  }, 30_000);
+
   it('sends no empty child requests when a later session chunk rejects the only parent', async () => {
     const payload = exportedMemory(false);
     for (const session of payload.sessions) session.user_prompt = '知识'.repeat(350_000);
