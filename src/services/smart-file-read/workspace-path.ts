@@ -1,6 +1,6 @@
 import { lstat, readlink, realpath } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, dirname, join, parse, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, parse, resolve, sep } from 'node:path';
 
 function expandLeadingTilde(filePath: string): string {
   if (filePath === '~') return homedir();
@@ -25,7 +25,26 @@ const MAX_SYMLINK_HOPS = 40;
  * not exist) is followed to where it points: a lexical fallback would call
  * either "inside" whenever the link itself sits under the workspace root.
  */
-async function physicalPathOf(filePath: string, hops = 0): Promise<string> {
+async function resolveSymlinkTarget(
+  physicalParent: string,
+  target: string,
+  hops: { count: number },
+): Promise<string> {
+  const parsed = isAbsolute(target) ? parse(target) : null;
+  let current = parsed ? parsed.root : physicalParent;
+  const tail = parsed ? target.slice(parsed.root.length) : target;
+  for (const segment of tail.split(/[/\\]+/)) {
+    if (!segment || segment === '.') continue;
+    if (segment === '..') {
+      current = dirname(current);
+      continue;
+    }
+    current = await physicalPathOf(join(current, segment), hops);
+  }
+  return current;
+}
+
+async function physicalPathOf(filePath: string, hops = { count: 0 }): Promise<string> {
   try {
     return await realpath(filePath);
   } catch (err) {
@@ -42,10 +61,11 @@ async function physicalPathOf(filePath: string, hops = 0): Promise<string> {
     if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
   }
   if (!isLink) return leaf;
-  if (hops >= MAX_SYMLINK_HOPS) {
+  if (hops.count >= MAX_SYMLINK_HOPS) {
     throw Object.assign(new Error(`Too many symbolic links resolving ${filePath}`), { code: 'ELOOP' });
   }
-  return physicalPathOf(resolve(physicalParent, await readlink(leaf)), hops + 1);
+  hops.count++;
+  return resolveSymlinkTarget(physicalParent, await readlink(leaf), hops);
 }
 
 export async function resolveWithinWorkspace(
