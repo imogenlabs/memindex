@@ -1,4 +1,4 @@
-import { accessSync, constants as fsConstants, existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { parse, quote } from 'shell-quote';
@@ -6,19 +6,7 @@ import { writeFileAtomic, writeJsonFileAtomic } from '../../shared/atomic-json.j
 import { parseCommentedJson, writeCommentedJsonFileAtomic } from '../../shared/commented-json.js';
 import { t3CodeSettingsPath } from '../../services/integrations/T3CodeInstaller.js';
 import { toSpaceFreePath } from '../../services/integrations/AntigravityCliHooksInstaller.js';
-
-/**
- * Whether update may write `file`: it writes a new file beside the real file and renames it over it,
- * so the real file's folder must be writable, and a file the owner marked read-only is left alone.
- */
-export function fileIsWritable(file: string): boolean {
-  try {
-    const real = existsSync(file) ? realpathSync(file) : file;
-    accessSync(dirname(real), fsConstants.W_OK);
-    if (existsSync(real)) accessSync(real, fsConstants.W_OK);
-    return true;
-  } catch { return false; }
-}
+import { fileIsWritable } from '../../shared/file-writable.js';
 
 interface MigrationOptions {
   hookScriptPath: string;
@@ -166,7 +154,7 @@ export function migrateInstalledHookCommands(options: MigrationOptions): string[
     try {
       const before = readFileSync(kimi, 'utf8');
       const after = before.replace(/(# >>> memindex kimi hooks \(managed by memindex; do not edit\) >>>\n)([\s\S]*?)(# <<< memindex kimi hooks <<<)/, (all, begin, body, end) =>
-        begin + body.replace(/^(command\s*=\s*)('([^\n]*)'|"(?:\\.|[^"\n])*")$/gm, (_: string, prefix: string, literal: string, raw: string) => {
+        begin + body.replace(/^(command\s*=\s*)('([^\n]*)'|"(?:\\.|[^"\\\n])*")$/gm, (_: string, prefix: string, literal: string, raw: string) => {
           const text = literal.startsWith("'") ? raw : JSON.parse(literal);
           const next = command(text, 'kimi');
           return next === text ? prefix + literal : prefix + JSON.stringify(next);
