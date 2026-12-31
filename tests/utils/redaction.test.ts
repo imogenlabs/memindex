@@ -351,6 +351,12 @@ text after`;
     // Takes 3 s on an M-series Mac; Bun's default limit of 5 s is too close for CI.
   }, 30_000);
 
+  it('redacts a Replicate API token', () => {
+    const token = 'r' + '8_' + 'aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789a';
+    expect(redactSensitive(`REPLICATE_API_TOKEN=${token} tail`, cfg).redacted)
+      .toBe("REPLICATE_API_TOKEN=<redacted type='replicate_token'/> tail");
+  });
+
   it('redacts a Figma personal access token', () => {
     const body = 'aBcDeFgHiJkLmNoPqRsT' + 'uVwXyZ0123456789_-aB';
     const result = redactSensitive('curl -H "X-Figma-Token: ' + 'fig' + 'd_' + body + '" tail', cfg);
@@ -992,6 +998,7 @@ describe('prefilter parity with unconditional pattern execution', () => {
     { name: 'perplexity_key', input: 'pplx-' + 'a'.repeat(48) },
     { name: 'gitlab_token', input: 'glpat-' + 'a'.repeat(24) + ' glrt-' + 'b'.repeat(24) },
     { name: 'huggingface_token', input: 'hf_' + 'a'.repeat(34) },
+    { name: 'replicate_token', input: 'r8_' + 'a'.repeat(37) },
     { name: 'planetscale_token', input: 'pscale_tkn_' + 'a'.repeat(43) },
     { name: 'npm_token', input: 'npm_' + 'a'.repeat(36) },
     { name: 'groq_key', input: 'gsk_' + 'a'.repeat(52) },

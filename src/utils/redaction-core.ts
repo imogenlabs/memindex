@@ -135,6 +135,7 @@ const REDACTION_PREFILTERS: Record<string, (text: string) => boolean> = {
   perplexity_key: (t) => t.includes('pplx-'),
   gitlab_token: (t) => t.includes('gl') && PREFILTER_GITLAB_TOKEN.test(t),
   huggingface_token: (t) => t.includes('hf_'),
+  replicate_token: (t) => t.includes('r8_'),
   planetscale_token: (t) => t.includes('pscale_'),
   npm_token: (t) => t.includes('npm_'),
   groq_key: (t) => t.includes('gsk_'),
@@ -266,6 +267,10 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   { name: 'perplexity_key',      regex: /\bpplx-[A-Za-z0-9]{32,}(?!\w)/g },
   { name: 'gitlab_token',        regex: /\bgl(?:pat|dt|rtr?|cbt|jsrt|ptt|ft|imt|agent|wt|soat|ffct|hcat|oas)-[A-Za-z0-9_-]{20,}(?:\.[A-Za-z0-9_-]+)*(?![\w-])/g },
   { name: 'huggingface_token',   regex: /\bhf_[A-Za-z0-9]{34,}(?!\w)/g },
+  // Replicate API tokens (`r8_`, 40 characters in all;
+  // https://replicate.com/docs/topics/security/api-tokens), which
+  // REPLICATE_API_TOKEN lines and `curl -H "Authorization: …"` commands print.
+  { name: 'replicate_token',     regex: /\br8_[A-Za-z0-9_-]{37}(?![\w-])/g },
   // PlanetScale service tokens (`pscale_tkn_`), OAuth tokens (`pscale_oauth_`)
   // and database passwords (`pscale_pw_`), which `pscale … --service-token` and
   // `mysql -p…` commands take as an argument with no key name next to them. mysql
