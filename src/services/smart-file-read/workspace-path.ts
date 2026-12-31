@@ -33,7 +33,8 @@ async function resolveSymlinkTarget(
   const parsed = isAbsolute(target) ? parse(target) : null;
   let current = parsed ? parsed.root : physicalParent;
   const tail = parsed ? target.slice(parsed.root.length) : target;
-  for (const segment of tail.split(/[/\\]+/)) {
+  // A backslash is an ordinary filename character everywhere but Windows.
+  for (const segment of tail.split(sep === '\\' ? /[/\\]+/ : /\/+/)) {
     if (!segment || segment === '.') continue;
     if (segment === '..') {
       current = dirname(current);
