@@ -79,6 +79,7 @@ const REDACTION_PREFILTERS: Record<string, (text: string) => boolean> = {
   notion_token: (t) => t.includes('ntn_') || t.includes('secret_'),
   runcrate_key: (t) => t.includes('rc_live_'),
   cloudflare_token: (t) => t.includes('cfk_') || t.includes('cfut_') || t.includes('cfat_'),
+  tailscale_key: (t) => t.includes('tskey-'),
   nvidia_key: (t) => t.includes('nvapi-'),
   perplexity_key: (t) => t.includes('pplx-'),
   gitlab_token: (t) => t.includes('gl') && PREFILTER_GITLAB_TOKEN.test(t),
@@ -202,6 +203,11 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   // (https://developers.cloudflare.com/fundamentals/api/get-started/token-formats/),
   // which CLOUDFLARE_API_TOKEN lines and `curl` commands print.
   { name: 'cloudflare_token', regex: /\bcf(?:k|ut|at)_[A-Za-z0-9_-]{40,}(?!\w)/g },
+  // Tailscale keys: the type, an id and the secret, as in
+  // `tskey-auth-<id>-<secret>`
+  // (https://tailscale.com/docs/reference/key-prefixes), which `tailscale up
+  // --auth-key=…` commands, TS_AUTHKEY lines and Compose files print.
+  { name: 'tailscale_key', regex: /\btskey-[a-z]+-[A-Za-z0-9]{6,}-[A-Za-z0-9]{16,}(?!\w)/g },
   { name: 'nvidia_key',          regex: /\bnvapi-[A-Za-z0-9_-]{32,}(?![\w-])/g },
   { name: 'perplexity_key',      regex: /\bpplx-[A-Za-z0-9]{32,}(?!\w)/g },
   { name: 'gitlab_token',        regex: /\bgl(?:pat|dt|rtr?|cbt|jsrt|ptt|ft|imt|agent|wt|soat|ffct|hcat|oas)-[A-Za-z0-9_-]{20,}(?:\.[A-Za-z0-9_-]+)*(?![\w-])/g },

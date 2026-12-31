@@ -281,6 +281,13 @@ text after`;
     expect(redactSensitive('GOCSPX-your-client-secret', cfg).redacted).toBe('GOCSPX-your-client-secret');
   });
 
+  it('redacts Tailscale keys, and leaves placeholders alone', () => {
+    const key = 'ts' + 'key-auth-k123456CNTRL-' + 'aBcDeFgHiJkLmNoPqRsTuVwXyZ012345';
+    expect(redactSensitive(`tailscale up --auth-key=${key} --ssh`, cfg).redacted)
+      .toBe("tailscale up --auth-key=<redacted type='tailscale_key'/> --ssh");
+    expect(redactSensitive('TS_AUTHKEY=tskey-auth-xxxxx', cfg).redacted).toBe('TS_AUTHKEY=tskey-auth-xxxxx');
+  });
+
   it('redacts a New Relic user API key', () => {
     const key = 'NRAK-' + 'A1B2C3D4E5F6G7H8J9K0L1M2N3P';
     expect(redactSensitive(`newrelic profile add --apiKey ${key} --region us`, cfg).redacted)
@@ -908,6 +915,7 @@ describe('prefilter parity with unconditional pattern execution', () => {
     { name: 'notion_token', input: 'ntn_' + 'a'.repeat(46) + ' secret_' + 'b'.repeat(43) },
     { name: 'runcrate_key', input: 'rc_live_' + 'a'.repeat(24) },
     { name: 'cloudflare_token', input: 'cfut_' + 'a'.repeat(48) },
+    { name: 'tailscale_key', input: 'tskey-auth-' + 'a'.repeat(12) + '-' + 'b'.repeat(32) },
     { name: 'nvidia_key', input: 'nvapi-' + 'a'.repeat(32) },
     { name: 'perplexity_key', input: 'pplx-' + 'a'.repeat(48) },
     { name: 'gitlab_token', input: 'glpat-' + 'a'.repeat(24) + ' glrt-' + 'b'.repeat(24) },
