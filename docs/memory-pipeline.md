@@ -2606,6 +2606,7 @@ Cookie headers in JSON payloads are masked first. The code then applies custom p
 | `langsmith_key` | `lsv2_pt_…` LangSmith personal access tokens and `lsv2_sk_…` service keys (32 hex + `_` + 10 hex). | `<redacted type='langsmith_key'/>` |
 | `private_key_pem` | A full PEM block from `-----BEGIN ... PRIVATE KEY-----` to the matching `-----END ... PRIVATE KEY-----`. The optional key type is `RSA`, `DSA`, `EC`, `OPENSSH` or `PGP`. | `<redacted type='private_key_pem'/>` |
 | `stripe_key` | `sk_`, `pk_` or `rk_`, then `live_` or `test_`, then 24 or more letters or digits. | `<redacted type='stripe_key'/>` |
+| `shippo_token` | `shippo_live_…` and `shippo_test_…` Shippo API tokens (40 hex chars). | `<redacted type='shippo_token'/>` |
 | `google_api_key` | `AIza` followed by 35 letters, digits, `_` or `-`. | `<redacted type='google_api_key'/>` |
 | `pinecone_key` | `pcsk_…` Pinecone API keys (5-6 chars + `_` + 63 chars). | `<redacted type='pinecone_key'/>` |
 | `google_oauth_secret` | `GOCSPX-` followed by 28 letters, digits, `_` or `-` (a Google OAuth client secret). | `<redacted type='google_oauth_secret'/>` |

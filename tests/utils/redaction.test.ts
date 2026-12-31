@@ -595,6 +595,22 @@ text after`;
     }
   });
 
+  it('redacts Shippo API tokens, and leaves key names and placeholders alone', () => {
+    const token = 'ship' + 'po_live_' + '0123456789abcdef0123' + '456789abcdef01234567';
+    const marker = "<redacted type='shippo_token'/>";
+    for (const [input, expected] of [
+      [`SHIPPO_API_KEY=${token} tail`, `SHIPPO_API_KEY=${marker} tail`],
+      [`curl -H "Authorization: ShippoToken ${token}" https://api.goshippo.com/shipments`, `curl -H "Authorization: ShippoToken ${marker}" https://api.goshippo.com/shipments`],
+      [`new Shippo({ apiKeyHeader: "${token}" })`, `new Shippo({ apiKeyHeader: "${marker}" })`],
+      [`SHIPPO_TOKEN=${token.replace('live', 'test')}`, `SHIPPO_TOKEN=${marker}`],
+    ]) {
+      expect(redactSensitive(input, cfg).redacted).toBe(expected);
+    }
+    for (const text of ['ship' + 'po_token: string', 'ship' + 'po_example123', token + 'extra']) {
+      expect(redactSensitive(text, cfg).redacted).toBe(text);
+    }
+  });
+
   it('redacts a New Relic user API key', () => {
     const key = 'NRAK-' + 'A1B2C3D4E5F6G7H8J9K0L1M2N3P';
     expect(redactSensitive(`newrelic profile add --apiKey ${key} --region us`, cfg).redacted)
@@ -1215,6 +1231,7 @@ describe('prefilter parity with unconditional pattern execution', () => {
     { name: 'langsmith_key', input: 'ls' + 'v2_sk_' + 'a'.repeat(32) + '_' + 'b'.repeat(10) },
     { name: 'private_key_pem', input: '-----BEGIN PRIVATE KEY-----\nMIIE\n-----END PRIVATE KEY-----' },
     { name: 'stripe_key', input: 'sk_live_' + 'a'.repeat(24) },
+    { name: 'shippo_token', input: 'ship' + 'po_live_' + 'a'.repeat(40) },
     { name: 'google_api_key', input: 'AIza' + 'a'.repeat(35) },
     { name: 'pinecone_key', input: 'pc' + 'sk_' + 'a'.repeat(5) + '_' + 'b'.repeat(63) },
     { name: 'google_oauth_secret', input: 'GOCSPX-' + 'a'.repeat(28) },

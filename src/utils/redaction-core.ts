@@ -74,6 +74,7 @@ const REDACTION_PREFILTERS: Record<string, (text: string) => boolean> = {
   langsmith_key: (t) => t.includes('lsv2_'),
   private_key_pem: (t) => t.includes('PRIVATE KEY'),
   stripe_key: (t) => t.includes('_live_') || t.includes('_test_'),
+  shippo_token: (t) => t.includes('shippo_'),
   google_api_key: (t) => t.includes('AIza'),
   pinecone_key: (t) => t.includes('pcsk_'),
   google_oauth_secret: (t) => t.includes('GOCSPX-'),
@@ -229,6 +230,10 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
     regex: /-----BEGIN (?:RSA |DSA |EC |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----(?:(?:(?!-----BEGIN )[\s\S])*?-----END (?:RSA |DSA |EC |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----|(?:(?:(?:\\{1,3}r)?\\{1,3}n|\r?\n)+[A-Za-z-]+: [^\r\n\\]*)*(?:(?:(?:(?:\\{1,3}r)?\\{1,3}n|\r?\n)+[A-Za-z0-9+\/]{60,}={0,2}(?=[\s"'\\]|$))+(?:(?:(?:\\{1,3}r)?\\{1,3}n|\r?\n)+[A-Za-z0-9+\/]{16,}={0,2}(?=[\s"'\\]|$))?|(?:(?:\\{1,3}r)?\\{1,3}n|\r?\n)+[A-Za-z0-9+\/]{16,}={0,2}(?=(?:(?:\\{1,3}r)?\\{1,3}n|\r?\n){0,4}(?:\\{0,3}["']|$))))/g,
   },
   { name: 'stripe_key',      regex: /\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{24,}\b/g },
+  // Shippo API tokens (`shippo_live_` / `shippo_test_` + 40 hex, the shape in
+  // Gitleaks `shippo-api-token`), which SHIPPO_API_TOKEN lines and
+  // `Authorization: ShippoToken` headers print.
+  { name: 'shippo_token',    regex: /\bshippo_(?:live|test)_[a-fA-F0-9]{40}(?!\w)/g },
   { name: 'google_api_key',  regex: /\bAIza[0-9A-Za-z_-]{35}(?!\w)/g },
   // Pinecone API keys (`pcsk_` + 5-6 characters + `_` + 63, the format
   // TruffleHog's pinecone detector matches), which PINECONE_API_KEY lines,
