@@ -1,9 +1,9 @@
-import { accessSync, constants as fsConstants, existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { CELLAR_RUNTIME, entryAt, isMemIndexScript, isStaleScript, normalize, repairedEntry, repairSettingsText, settingsTextParses, type RepairDeps } from './repair-settings-text.js';
+import { CELLAR_RUNTIME, entryAt, isMemIndexScript, isStaleScript, normalize, parseSettingsJson, repairedEntry, repairSettingsText, settingsTextParses, type RepairDeps } from './repair-settings-text.js';
 import { writeFileAtomic, writeJsonFileAtomic } from '../../shared/atomic-json.js';
-import { parseCommentedJson } from '../../shared/commented-json.js';
+import { fileIsWritable } from '../../shared/file-writable.js';
 import { readTomlBooleanInTable } from '../../shared/codex-toml.js';
 import { copilotHooksPath } from '../../shared/copilot-paths.js';
 import { kimiConfigPath, kimiMcpJsonPath } from '../../shared/kimi-paths.js';
@@ -12,7 +12,7 @@ import { MARKETPLACE_ROOT } from '../../shared/paths.js';
 import { piExtensionDirectory } from '../../shared/pi-paths.js';
 import { getHookScriptAbsolutePath, getMcpServerAbsolutePath, getWorkerServiceAbsolutePath, stableRuntimeFor } from '../../services/integrations/install-paths.js';
 import { getOpenCodeConfigPath } from '../../services/integrations/OpenCodeInstaller.js';
-import { resolveSystemdUserUnitPath } from '../../services/integrations/MuseAgentInstaller.js';
+import { resolveMuseAgentWorkerScript, resolveSystemdUserUnitPath } from '../../services/integrations/MuseAgentInstaller.js';
 import { migrateInstalledHookCommands } from './migrate-hook-commands.js';
 import { copilotCliMcpConfigPath } from '../../services/integrations/McpIntegrations.js';
 import { devinConfigPath, devinMcpConfigPath } from '../../services/integrations/DevinHooksInstaller.js';
@@ -52,7 +52,7 @@ const json = (file: string): Record<string, any> | undefined => {
   const raw = text(file);
   if (raw === undefined) return undefined;
   try {
-    const value = parseCommentedJson(raw);
+    const value = parseSettingsJson(raw);
     return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, any> : undefined;
   } catch { return undefined; }
 };
@@ -102,10 +102,19 @@ export function repairSettingsInPlace(id: SettingsId, home: string = homedir()):
     const next = repairSettingsText(raw, entry, currentServer, machine);
     if (next === raw) continue;
     if (!writable(file)) { unwritable.push(file); continue; }
+    if (id === 'muse') {
+      const original = entryAt(json(file), entry);
+      const pending = museReceiptAddition(original, repairedEntry(original, currentServer, machine));
+      if (pending) {
+        if (!writable(pending.receiptPath)) { unwritable.push(pending.receiptPath); continue; }
+        pending.receipt.mcp.push(pending.addition);
+        try { writeJsonFileAtomic(pending.receiptPath, pending.receipt); }
+        catch (error) { if (isWriteRefused(error)) { unwritable.push(pending.receiptPath); continue; } throw error; }
+      }
+    }
     try { writeFileAtomic(file, next); changed.push(file); }
     catch (error) { if (isWriteRefused(error)) unwritable.push(file); else throw error; }
   }
-  if (id === 'muse' && changed.length) recordMuseRepair();
   return { changed, unreadable, unwritable };
 }
 
@@ -136,32 +145,123 @@ function memindexBlock(content: string, id: TextId): [number, number] | null {
   return blockAfter(/^([ \t]+)memindex:[ \t]*\r?\n/m.exec(inside), parent[0]);
 }
 
-/** Every whole value in a block: quoted strings, and unquoted values after `:`, `=`, `-`, `[` or `,`. */
-const blockValues = (block: string): string[] => [
-  ...[...block.matchAll(/"((?:[^"\\\r\n]|\\.)*)"|'([^'\r\n]*)'/g)].map(match => match[1] ?? match[2]),
-  ...[...block.matchAll(/(?:^|[:=\-\[,])[ \t]+([^\s"'#,\]\[]+)/gm)].map(match => match[1]),
-];
+const unescapeDoubleQuoted = (value: string): string => value.replace(/\\(["\\])/g, '$1');
+const encodeDoubleQuoted = (value: string): string => `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
 
-const unescapeValue = (value: string): string => value.replace(/\\\\/g, '\\');
-
-/** Replaces `value` where it is a whole value (between quotes, spaces, brackets or line ends) and nowhere else. */
-const replaceWhole = (text: string, value: string, next: string): string => {
-  const escaped = value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return text.replace(new RegExp(`(^|["'\\s\\[,=:-])${escaped}(?=["'\\s,\\]]|$)`, 'gm'), (_, before: string) => before + next);
-};
+/**
+ * Replaces stale MemIndex script paths and Homebrew version runtimes in one YAML or TOML line,
+ * skipping comments and encoding each replacement to match the surrounding quote syntax.
+ */
+function repairTextLine(line: string, isToml: boolean, replaceValue: (path: string) => string | null): string {
+  let out = '';
+  let i = 0;
+  while (i < line.length) {
+    const ch = line[i];
+    if (ch === '#' && (isToml || i === 0 || /\s/.test(line[i - 1]))) {
+      out += line.slice(i);
+      break;
+    }
+    if (isToml && (line.startsWith("'''", i) || line.startsWith('"""', i))) {
+      const quotes = line.slice(i, i + 3);
+      const close = line.indexOf(quotes, i + 3);
+      if (close < 0) { out += line.slice(i); break; }
+      const inner = line.slice(i + 3, close);
+      const replacement = replaceValue(ch === '"' ? unescapeDoubleQuoted(inner) : inner);
+      out += replacement === null ? line.slice(i, close + 3)
+        : quotes + (ch === '"' ? encodeDoubleQuoted(replacement).slice(1, -1) : replacement) + quotes;
+      i = close + 3;
+      continue;
+    }
+    if (ch === '"') {
+      let j = i + 1;
+      while (j < line.length && line[j] !== '"') {
+        if (line[j] === '\\' && j + 1 < line.length) j += 2;
+        else j++;
+      }
+      if (j < line.length) {
+        const inner = line.slice(i + 1, j);
+        const replacement = replaceValue(unescapeDoubleQuoted(inner));
+        out += replacement !== null ? encodeDoubleQuoted(replacement) : line.slice(i, j + 1);
+        i = j + 1;
+        continue;
+      }
+      out += line.slice(i);
+      break;
+    }
+    if (ch === "'") {
+      let j = i + 1;
+      while (j < line.length) {
+        if (line[j] === "'") {
+          if (!isToml && line[j + 1] === "'") { j += 2; continue; }
+          break;
+        }
+        j++;
+      }
+      if (j < line.length) {
+        const inner = line.slice(i + 1, j);
+        const unescaped = isToml ? inner : inner.replace(/''/g, "'");
+        const replacement = replaceValue(unescaped);
+        if (replacement !== null) {
+          out += !replacement.includes("'")
+            ? `'${replacement}'`
+            : isToml ? encodeDoubleQuoted(replacement) : `'${replacement.replace(/'/g, "''")}'`;
+        } else {
+          out += line.slice(i, j + 1);
+        }
+        i = j + 1;
+        continue;
+      }
+      out += line.slice(i);
+      break;
+    }
+    if (/[\s:=\-\[\],]/.test(ch)) {
+      out += ch;
+      i++;
+      continue;
+    }
+    let j = i;
+    while (j < line.length && !/[\s"'\]\[,\r\n]/.test(line[j])) {
+      if (line[j] === '#' && (isToml || (j > 0 && /\s/.test(line[j - 1])))) break;
+      j++;
+    }
+    const token = line.slice(i, j);
+    const replacement = replaceValue(token);
+    if (replacement !== null) {
+      out += /[\s"'#:\[\],\\]/.test(replacement) ? encodeDoubleQuoted(replacement) : replacement;
+    } else {
+      out += token;
+    }
+    i = j;
+  }
+  return out;
+}
 
 /** The YAML or TOML text with MemIndex's out-of-date script paths and Homebrew version runtime replaced, inside its own block. */
 function repairTextBlock(content: string, id: TextId, current: string | null): string {
   const range = memindexBlock(content, id);
   if (!range) return content;
-  let block = content.slice(range[0], range[1]);
-  for (const value of new Set(blockValues(block))) {
-    const path = unescapeValue(value);
-    const doubled = value.includes('\\\\');
-    const write = (replacement: string) => { block = replaceWhole(block, value, doubled ? replacement.replace(/\\/g, '\\\\') : replacement); };
-    if (current && /mcp-server\.cjs$/.test(path) && isMemIndexScript(path) && path !== current && isStaleScript(path, existsSync)) write(current);
-    else { const runtime = stableRuntimeFor(path); if (runtime) write(runtime); }
-  }
+  const normalizedCurrent = current ? normalize(current) : null;
+  const replaceValue = (path: string): string | null => {
+    if (current && /mcp-server\.cjs$/.test(normalize(path)) && isMemIndexScript(path) && normalize(path) !== normalizedCurrent && isStaleScript(path, existsSync)) {
+      return current;
+    }
+    return stableRuntimeFor(path);
+  };
+  const isToml = id === 'grok';
+  // Text under a YAML `>` or `|` is the value itself: quotes added there would become part of the path.
+  let blockTextUnder = -1;
+  const block = content.slice(range[0], range[1]).split(/(?<=\n)/).map(line => {
+    const value = line.trim();
+    if (!isToml && blockTextUnder >= 0) {
+      if (!value) return line;
+      if (line.length - line.trimStart().length > blockTextUnder) {
+        const replacement = replaceValue(value);
+        return replacement === null ? line : line.replace(value, () => replacement);
+      }
+    }
+    blockTextUnder = !isToml && /(?:^|[\s:-])[|>][-+\d]*(?:\s+#.*)?$/.test(value) ? line.length - line.trimStart().length : -1;
+    return repairTextLine(line, isToml, replaceValue);
+  }).join('');
   return content.slice(0, range[0]) + block + content.slice(range[1]);
 }
 
@@ -184,21 +284,27 @@ export function repairTextPathsInPlace(file: string, id: TextId): boolean {
 
 /**
  * Muse's uninstall removes the search entry only when it equals one its receipt lists, so the
- * installer's own entry with the new path is added to the receipt, as the hook step adds a rewritten
- * hook (migrate-hook-commands.ts). An entry the user changed stays theirs, as it was before.
+ * installer's own entry with the repaired args/command is added to the receipt alongside the old
+ * entry before settings are written. An entry the user changed stays theirs, as it was before.
  */
-function recordMuseRepair(): void {
+function museReceiptAddition(
+  original: Record<string, any> | undefined,
+  repair: { args?: [number, string][]; command?: string } | null,
+): { receiptPath: string; receipt: Record<string, any>; addition: Record<string, any> } | null {
+  if (!original || !repair) return null;
   const receiptPath = join(museConfigDir(), '.memindex-install.json');
   const receipt = json(receiptPath);
-  const current = getMcpServerAbsolutePath();
-  if (!receipt || !Array.isArray(receipt.mcp) || !current) return;
-  const additions = receipt.mcp
-    .filter((owned: any) => Array.isArray(owned?.args) && owned.args.some((arg: unknown) => isMemIndexScript(arg) && arg !== current && isStaleScript(arg, existsSync)))
-    .map((owned: any) => ({ ...owned, args: owned.args.map((arg: unknown) => (isMemIndexScript(arg) && isStaleScript(arg, existsSync) ? current : arg)) }))
-    .filter((added: unknown) => !receipt.mcp.some((owned: unknown) => JSON.stringify(owned) === JSON.stringify(added)));
-  if (additions.length === 0) return;
-  receipt.mcp.push(...additions);
-  writeJsonFileAtomic(receiptPath, receipt);
+  if (!receipt || !Array.isArray(receipt.mcp)) return null;
+  const originalJson = JSON.stringify(original);
+  if (!receipt.mcp.some((owned: unknown) => JSON.stringify(owned) === originalJson)) return null;
+  const nextArgs = Array.isArray(original.args) ? [...original.args] : original.args;
+  if (Array.isArray(nextArgs)) {
+    for (const [index, value] of repair.args ?? []) nextArgs[index] = value;
+  }
+  const addition = { ...original, ...(repair.args ? { args: nextArgs } : {}), ...(repair.command ? { command: repair.command } : {}) };
+  const additionJson = JSON.stringify(addition);
+  if (receipt.mcp.some((owned: unknown) => JSON.stringify(owned) === additionJson)) return null;
+  return { receiptPath, receipt, addition };
 }
 
 const sameFile = (a: string, b: string): boolean => {
@@ -219,14 +325,24 @@ const installedVersion = (): string | undefined => {
   return typeof version === 'string' ? version : undefined;
 };
 
-const versionFolders = (dir: string): string[] => {
-  try { return readdirSync(dir); } catch { return []; }
-};
+function pluginCopyIsComplete(dir: string, driver: 'codex' | 'claudeAgent'): boolean {
+  if (!statSync(dir, { throwIfNoEntry: false })?.isDirectory()) return false;
+  const files = [
+    '.mcp.json',
+    'scripts/worker-service.cjs',
+    'scripts/hook-runner.cjs',
+    'scripts/mcp-server.cjs',
+    ...(driver === 'codex'
+      ? ['.codex-plugin/plugin.json', 'hooks/codex-hooks.json']
+      : ['.claude-plugin/plugin.json', 'hooks/hooks.json']),
+  ];
+  return files.every(file => existsSync(join(dir, file)));
+}
 
-/** Codex keeps its own copy of the plugin; it is out of date when no copy is the installed version. */
+/** Codex keeps its own copy of the plugin; it is out of date when no complete copy is the installed version. */
 function codexCopyIsStale(codexHome: string): boolean {
   const version = installedVersion();
-  return !version || !versionFolders(join(codexHome, 'plugins', 'cache', 'memindex-local', 'memindex')).includes(version);
+  return !version || !pluginCopyIsComplete(join(codexHome, 'plugins', 'cache', 'memindex-local', 'memindex', version), 'codex');
 }
 
 const codexPluginEnabled = (codexHome: string): boolean =>
@@ -238,7 +354,7 @@ const codexPluginEnabled = (codexHome: string): boolean =>
  * Claude Code steps, so it is not refreshed twice, and a provider without MemIndex is never touched.
  * Antigravity's hooks there are repaired with the other hook files.
  */
-function t3Providers(codexHome: string, claudeHome: string): { home: string; enabled: boolean; stale: boolean }[] {
+function t3Providers(codexHome: string, claudeHome: string): { driver: 'codex' | 'claudeAgent'; home: string; enabled: boolean; stale: boolean }[] {
   const settings = t3CodeSettingsPath();
   if (!existsSync(settings)) return [];
   const version = installedVersion();
@@ -247,18 +363,20 @@ function t3Providers(codexHome: string, claudeHome: string): { home: string; ena
     const home = resolve(provider.homePath);
     if (provider.driver === 'codex') {
       const enabled = codexPluginEnabled(provider.homePath);
-      return { home, enabled, stale: enabled && codexCopyIsStale(provider.homePath) };
+      return { driver: 'codex', home, enabled, stale: enabled && codexCopyIsStale(provider.homePath) };
     }
     const enabled = json(join(provider.homePath, 'settings.json'))?.enabledPlugins?.['memindex@memindex'] === true;
-    const copies = versionFolders(join(provider.homePath, 'plugins', 'cache', 'memindex', 'memindex'));
-    return { home, enabled, stale: enabled && (!version || !copies.includes(version)) };
+    const copyDir = version ? join(provider.homePath, 'plugins', 'cache', 'memindex', 'memindex', version) : null;
+    return { driver: 'claudeAgent', home, enabled, stale: enabled && (!copyDir || !pluginCopyIsComplete(copyDir, 'claudeAgent')) };
   });
 }
 
-/** The T3 Code provider homes update refreshes: their own, with MemIndex, out of date. */
-export function staleT3Homes(home: string = homedir(), env: NodeJS.ProcessEnv = process.env): string[] {
+/** The T3 Code providers update refreshes: their own homes, with MemIndex, out of date. */
+export function staleT3Providers(home: string = homedir(), env: NodeJS.ProcessEnv = process.env): Array<{ driver: 'codex' | 'claudeAgent'; homePath: string }> {
   try {
-    return t3Providers(env.CODEX_HOME || join(home, '.codex'), env.CLAUDE_CONFIG_DIR || join(home, '.claude')).filter(p => p.stale).map(p => p.home);
+    return t3Providers(env.CODEX_HOME || join(home, '.codex'), env.CLAUDE_CONFIG_DIR || join(home, '.claude'))
+      .filter(p => p.stale)
+      .map(p => ({ driver: p.driver, homePath: p.home }));
   } catch { return []; }
 }
 
@@ -272,8 +390,9 @@ function openCodeCommand(): unknown[] | null {
 
 /** A command that runs an out-of-date MemIndex script, or starts from a Homebrew version runtime. */
 function commandIsStale(items: unknown[], current: string | null): boolean {
+  const normalizedCurrent = current ? normalize(current) : null;
   return items.some((item, index) =>
-    (isMemIndexScript(item) && item !== current && isStaleScript(item, existsSync)) || (index === 0 && stableRuntimeFor(item) !== null));
+    (isMemIndexScript(item) && normalize(item) !== normalizedCurrent && isStaleScript(item, existsSync)) || (index === 0 && stableRuntimeFor(item) !== null));
 }
 
 function setupProbes(home: string, env: NodeJS.ProcessEnv): Record<SetupId, SetupProbe> {
@@ -286,7 +405,7 @@ function setupProbes(home: string, env: NodeJS.ProcessEnv): Record<SetupId, Setu
     // The Muse agent's Linux worker service names worker-service.cjs in its ExecStart line.
     'muse-agent': {
       present: () => hookScriptPaths(text(resolveSystemdUserUnitPath(env)) ?? '').some(isMemIndexScript),
-      stale: () => commandIsStale(hookScriptPaths(text(resolveSystemdUserUnitPath(env)) ?? ''), getWorkerServiceAbsolutePath()),
+      stale: () => commandIsStale(hookScriptPaths(text(resolveSystemdUserUnitPath(env)) ?? ''), resolveMuseAgentWorkerScript(env)),
     },
     hermes: { present: () => existsSync(hermesPluginDirectory()), stale: () => !copyMatches(findHermesPluginSource(), hermesPluginDirectory()) },
     pi: { present: () => existsSync(piExtensionDirectory()), stale: () => !sameFile(piSource, join(piExtensionDirectory(), 'index.js')) },
@@ -321,11 +440,23 @@ function hooksNeedingRepair(home: string, env: NodeJS.ProcessEnv): string[] {
   return [...new Set(hookFilesNeedingRepair(home, env).map(file => toolForHookFile(file)).filter((id): id is string => id !== null))];
 }
 
+/** The hook files update's hook step would rewrite, plus any unreadable hook files and post-migration previews. */
+function inspectHookFiles(home: string, env: NodeJS.ProcessEnv): { pending: string[]; unreadable: string[]; dryRunAfter: Map<string, string> } {
+  const hookScript = getHookScriptAbsolutePath();
+  const unreadable: string[] = [];
+  const dryRunAfter = new Map<string, string>();
+  if (!hookScript) return { pending: [], unreadable, dryRunAfter };
+  try {
+    const pending = migrateInstalledHookCommands({ hookScriptPath: hookScript, home, env, dryRun: true, unreadable, dryRunAfter });
+    return { pending, unreadable, dryRunAfter };
+  } catch {
+    return { pending: [], unreadable, dryRunAfter };
+  }
+}
+
 /** The hook files update's hook step would rewrite, from a dry run of that step. */
 function hookFilesNeedingRepair(home: string, env: NodeJS.ProcessEnv): string[] {
-  const hookScript = getHookScriptAbsolutePath();
-  if (!hookScript) return [];
-  try { return migrateInstalledHookCommands({ hookScriptPath: hookScript, home, env, dryRun: true }); } catch { return []; }
+  return inspectHookFiles(home, env).pending;
 }
 
 const settingsPresent = (id: SettingsId, home: string): boolean => {
@@ -423,18 +554,7 @@ const orNone = <T>(fn: () => T[]): T[] => { try { return fn(); } catch { return 
 /** Something only the user can fix: the problem in a few plain words, the file, and what to do. */
 export interface ManualFix { id: string; file: string; problem: string; fix: string }
 
-/**
- * Whether update may write `file`: it writes a new file beside the real file and renames it over it,
- * so the real file's folder must be writable, and a file the owner marked read-only is left alone.
- */
-export function writable(file: string): boolean {
-  try {
-    const real = existsSync(file) ? realpathSync(file) : file;
-    accessSync(dirname(real), fsConstants.W_OK);
-    if (existsSync(real)) accessSync(real, fsConstants.W_OK);
-    return true;
-  } catch { return false; }
-}
+export const writable = fileIsWritable;
 
 /**
  * Settings files update will not change: JSON that names MemIndex but does not parse, and out-of-date
@@ -450,6 +570,12 @@ function settingsToFixByHand(home: string, env: NodeJS.ProcessEnv, outOfDate: { 
         fixes.push({ id, file, problem: 'its settings file is not valid JSON', fix: 'Fix it by hand, then run npx memindex@latest update.' });
       } else if (outOfDate.settings.includes(id) && !writable(file) && repairSettingsText(raw, entry, getMcpServerAbsolutePath(), machine) !== raw) {
         fixes.push({ id, file, problem: 'its settings file cannot be written', fix: 'Make it writable, then run npx memindex@latest update.' });
+      } else if (id === 'muse' && outOfDate.settings.includes(id)) {
+        const original = entryAt(json(file), entry);
+        const pending = museReceiptAddition(original, repairedEntry(original, getMcpServerAbsolutePath(), machine));
+        if (pending && !writable(pending.receiptPath)) {
+          fixes.push({ id, file: pending.receiptPath, problem: 'its settings file cannot be written', fix: 'Make it writable, then run npx memindex@latest update.' });
+        }
       }
     }
   }
@@ -492,16 +618,19 @@ function allHookFiles(home: string, env: NodeJS.ProcessEnv): [string, string][] 
  * rewrite (a command the user wrapped, say). Doctor and update name the file and the exact change.
  */
 function hooksToEditByHand(home: string, env: NodeJS.ProcessEnv): ManualFix[] {
-  const pending = hookFilesNeedingRepair(home, env);
-  const blocked: ManualFix[] = pending.filter(file => !writable(file)).map(file => ({
+  const { pending, unreadable, dryRunAfter } = inspectHookFiles(home, env);
+  const blocked: ManualFix[] = pending.filter(file => !fileIsWritable(file)).map(file => ({
     id: toolForHookFile(file) ?? 'hooks', file,
     problem: 'its hook file cannot be written', fix: 'Make it writable, then run npx memindex@latest update.',
   }));
-  const rewritable = new Set(hooksNeedingRepair(home, env));
+  const cannotRead: ManualFix[] = unreadable.map(file => ({
+    id: toolForHookFile(file) ?? 'hooks', file,
+    problem: 'its hook file could not be read', fix: 'Fix or restore it, then run npx memindex@latest update.',
+  }));
   const hookScript = getHookScriptAbsolutePath();
-  return [...blocked, ...allHookFiles(home, env).flatMap(([id, file]) => {
-    if (rewritable.has(id)) return [];
-    const gone = hookScriptPaths(text(file) ?? '').filter(script => isMemIndexScript(script) && !existsSync(script));
+  return [...blocked, ...cannotRead, ...allHookFiles(home, env).flatMap(([id, file]) => {
+    const content = dryRunAfter.get(file) ?? text(file) ?? '';
+    const gone = hookScriptPaths(content).filter(script => isMemIndexScript(script) && !existsSync(script));
     if (!gone.length) return [];
     const replacement = hookScript ? join(dirname(hookScript), basename(gone[0].replace(/\\/g, '/'))) : null;
     return [{

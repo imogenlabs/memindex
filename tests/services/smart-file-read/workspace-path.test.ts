@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'bun:test';
 import { mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
-import { join } from 'path';
+import { basename, join } from 'path';
 import { resolveWithinWorkspace } from '../../../src/services/smart-file-read/workspace-path.js';
 
 describe('resolveWithinWorkspace (#3861)', () => {
@@ -47,6 +47,67 @@ describe('resolveWithinWorkspace (#3861)', () => {
   it('denies an in-workspace symlink that realpaths outside', async () => {
     await expect(resolveWithinWorkspace('escape-link', workspace))
       .rejects.toThrow(/Access denied/);
+  });
+
+  it('denies an in-workspace symlink whose missing leaf resolves outside via an existing ancestor', async () => {
+    // The link target directory exists but the leaf does not: realpath of the
+    // whole path fails, so containment must compare the realpath of the
+    // deepest existing ancestor instead of falling back to the lexical path
+    // (which still sits under the workspace root).
+    const missingLeafLink = join(workspace, 'missing-leaf-link');
+    try { symlinkSync(join(outsideDir, 'not-yet-created.txt'), missingLeafLink); }
+    catch { return; } // symlink creation unavailable on this host; nothing to prove
+    await expect(resolveWithinWorkspace('missing-leaf-link', workspace))
+      .rejects.toThrow(/Access denied/);
+  });
+
+  it('denies a missing file under an in-workspace directory symlink that points outside', async () => {
+    const dirLink = join(workspace, 'outside-dir-link');
+    try { symlinkSync(outsideDir, dirLink); }
+    catch { return; } // symlink creation unavailable on this host; nothing to prove
+    await expect(resolveWithinWorkspace('outside-dir-link/not-yet-created.txt', workspace))
+      .rejects.toThrow(/Access denied/);
+  });
+
+  it('denies a dangling symlink whose target traverses .. through a directory symlink pointing outside', async () => {
+    const outsideDeep = join(outsideDir, 'deep');
+    mkdirSync(outsideDeep, { recursive: true });
+    writeFileSync(join(workspace, 'ghost.ts'), 'export const decoys = true;\n');
+    const dirLink = join(workspace, 'dir-link');
+    const entryLink = join(workspace, 'entry');
+    try {
+      symlinkSync(outsideDeep, dirLink);
+      symlinkSync('dir-link/../ghost.ts', entryLink);
+    } catch {
+      return; // symlink creation unavailable on this host; nothing to prove
+    }
+    await expect(resolveWithinWorkspace('entry', workspace))
+      .rejects.toThrow(/Access denied/);
+  });
+
+  it.skipIf(process.platform === 'win32')('keeps a backslash in a symlink target as part of the filename', async () => {
+    mkdirSync(join(workspace, 'dir'), { recursive: true });
+    writeFileSync(join(workspace, 'dir', 'leaf'), 'unrelated\n');
+    symlinkSync('dir\\leaf', join(workspace, 'backslash-link'));
+    expect(basename(await resolveWithinWorkspace('backslash-link', workspace))).toBe('dir\\leaf');
+  });
+
+  it('allows a dangling symlink whose missing target stays inside the workspace', async () => {
+    const insideDangling = join(workspace, 'inside-dangling-link');
+    try { symlinkSync(join(workspace, 'src', 'later.ts'), insideDangling); }
+    catch { return; } // symlink creation unavailable on this host; nothing to prove
+    expect(await resolveWithinWorkspace('inside-dangling-link', workspace))
+      .toBe(join(realpathSync(workspace), 'src', 'later.ts'));
+  });
+
+  it('allows a missing file under a real directory, so the read gets its own ENOENT', async () => {
+    expect(await resolveWithinWorkspace('src/not-written-yet.ts', workspace))
+      .toBe(join(realpathSync(workspace), 'src', 'not-written-yet.ts'));
+  });
+
+  it('surfaces the filesystem error for a path through a file', async () => {
+    await expect(resolveWithinWorkspace('src/app.ts/inner', workspace))
+      .rejects.toMatchObject({ code: 'ENOTDIR' });
   });
 
   it('denies a home-relative credential path', async () => {

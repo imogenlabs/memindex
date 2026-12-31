@@ -593,7 +593,8 @@ export async function processAgentResponse(
     };
 
     const answersQueuedWork = session.lastGeneratorSource !== 'init' && session.claimedMessageIds.length > 0;
-    if (answersQueuedWork && recordRejectedOutput(session) === 'retry' && !isClaimedBatchOutOfPaidSends(session)) {
+    const paidSendsExhausted = answersQueuedWork && isClaimedBatchOutOfPaidSends(session);
+    if (answersQueuedWork && !paidSendsExhausted && recordRejectedOutput(session) === 'retry') {
       logger.warn('PARSER', `${agentName} returned non-XML ${outputClass} response — asking for the queued batch again in a fresh generation`, {
         sessionId: session.sessionDbId,
         outputClass,
@@ -636,13 +637,30 @@ export async function processAgentResponse(
         worker?.broadcastProcessingStatus?.();
         return null;
       }
-      logger.error('PARSER', `${agentName} returned non-XML ${outputClass} response and the queued batch has no try left — dropping it`, {
-        sessionId: session.sessionDbId,
-        outputClass,
-        preview,
-        ...replyDiagnostics,
-      });
-      recordObserverFailure(providerName, `The observer gave no usable output for a queued batch in two tries (${outputClass}); the batch was dropped`);
+      if (paidSendsExhausted) {
+        logger.error('PARSER', `${agentName} returned non-XML ${outputClass} response and the queued batch has no paid send left — parking it`, {
+          sessionId: session.sessionDbId,
+          outputClass,
+          preview,
+          ...replyDiagnostics,
+        });
+        recordObserverFailure(providerName, `The observer gave no usable output for a queued batch with no paid send left (${outputClass}); the batch was parked`);
+        if (typeof sessionManager.parkBatchOnSpentPaidSendBudget === 'function') {
+          await sessionManager.resetProcessingToPending(session.sessionDbId);
+          sessionManager.parkBatchOnSpentPaidSendBudget(session);
+          session.earliestPendingTimestamp = null;
+          worker?.broadcastProcessingStatus?.();
+          return null;
+        }
+      } else {
+        logger.error('PARSER', `${agentName} returned non-XML ${outputClass} response and the queued batch has no try left — dropping it`, {
+          sessionId: session.sessionDbId,
+          outputClass,
+          preview,
+          ...replyDiagnostics,
+        });
+        recordObserverFailure(providerName, `The observer gave no usable output for a queued batch in two tries (${outputClass}); the batch was dropped`);
+      }
     } else {
       logger.warn('PARSER', `${agentName} returned non-XML ${outputClass} response to a prompt with no queued batch`, {
         sessionId: session.sessionDbId,

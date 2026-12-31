@@ -42,7 +42,7 @@ const PREFILTER_COOKIE = /cookie/i;
 const PREFILTER_AWS_SECRET = /aws_secret_access_key|secretaccesskey/i;
 const PREFILTER_AWS_SESSION = /aws_(?:session|security)_token|sessiontoken/i;
 const PREFILTER_GITHUB_PAT = /gh[oprsu]_|github_pat_/;
-const PREFILTER_GITLAB_TOKEN = /gl(?:pat|ptt|rt|dt|cbt|ft|imt|agent|oas|soat)-/;
+const PREFILTER_GITLAB_TOKEN = /gl(?:pat|dt|rtr?|cbt|jsrt|ptt|ft|imt|agent|wt|soat|ffct|hcat|oas)-/;
 const PREFILTER_SLACK_WEBHOOK = /hooks\.slack\.com/;
 const PREFILTER_DISCORD_WEBHOOK = /discord(?:app)?\.com/;
 const PREFILTER_WORKER_SECRET = /worker-secret=|x-memindex-secret/i;
@@ -64,6 +64,7 @@ const REDACTION_PREFILTERS: Record<string, (text: string) => boolean> = {
   openai_key: (t) => t.includes('sk-'),
   anthropic_key: (t) => t.includes('sk-ant-'),
   slack_token: (t) => t.includes('xox') || t.includes('xapp-'),
+  telegram_bot_token: (t) => t.includes(':A'),
   jwt: (t) => t.includes('eyJ'),
   private_key_pem: (t) => t.includes('PRIVATE KEY'),
   stripe_key: (t) => t.includes('_live_') || t.includes('_test_'),
@@ -72,15 +73,17 @@ const REDACTION_PREFILTERS: Record<string, (text: string) => boolean> = {
   google_oauth_token: (t) => t.includes('ya29.'),
   databricks_token: (t) => t.includes('dapi'),
   vault_token: (t) => t.includes('hvs.') || t.includes('hvb.'),
-  supabase_token: (t) => t.includes('sbp_'),
+  supabase_token: (t) => t.includes('sbp_') || t.includes('sb_secret_'),
   sentry_token: (t) => t.includes('sntry'),
   linear_key: (t) => t.includes('lin_api_'),
   notion_token: (t) => t.includes('ntn_') || t.includes('secret_'),
   runcrate_key: (t) => t.includes('rc_live_'),
+  cloudflare_token: (t) => t.includes('cfk_') || t.includes('cfut_') || t.includes('cfat_'),
   nvidia_key: (t) => t.includes('nvapi-'),
   perplexity_key: (t) => t.includes('pplx-'),
   gitlab_token: (t) => t.includes('gl') && PREFILTER_GITLAB_TOKEN.test(t),
   huggingface_token: (t) => t.includes('hf_'),
+  planetscale_token: (t) => t.includes('pscale_'),
   npm_token: (t) => t.includes('npm_'),
   groq_key: (t) => t.includes('gsk_'),
   xai_key: (t) => t.includes('xai-'),
@@ -97,7 +100,7 @@ const REDACTION_PREFILTERS: Record<string, (text: string) => boolean> = {
   sendgrid_key: (t) => t.includes('SG.'),
   digitalocean_token: (t) => t.includes('_v1_'),
   shopify_token: (t) => t.includes('shp') && t.includes('_'),
-  docker_hub_token: (t) => t.includes('dckr_pat_'),
+  docker_hub_token: (t) => t.includes('dckr_'),
   aws_temp_access_key: (t) => t.includes('ASIA'),
   aws_session_token: (t) => PREFILTER_AWS_SESSION.test(t),
   memindex_worker_secret: (t) => PREFILTER_WORKER_SECRET.test(t),
@@ -114,6 +117,15 @@ const BOUNDED_SPACE = String.raw`\s{0,8}`;
 const OPTIONAL_QUOTE = String.raw`\\{0,3}["']?`;
 function keyedLookbehind(key: string): string {
   return `(?<=${key}${OPTIONAL_QUOTE}${BOUNDED_SPACE}[=:]${BOUNDED_SPACE}${OPTIONAL_QUOTE})`;
+}
+
+// The AWS key names are also given as an argument with the value after them:
+// `aws configure set aws_secret_access_key …`, `setx AWS_SECRET_ACCESS_KEY "…"`,
+// `set -gx AWS_SECRET_ACCESS_KEY …` in fish, `ENV AWS_SECRET_ACCESS_KEY …` in a
+// Dockerfile, `SetEnvironmentVariable('AWS_SECRET_ACCESS_KEY', '…')`. In JSON
+// text a tab between them is the two characters `\t`.
+function awsKeyLookbehind(key: string): string {
+  return `(?<=${key}${OPTIONAL_QUOTE}(?:${BOUNDED_SPACE}[=:,]${BOUNDED_SPACE}|(?:[ \\t]|\\\\{1,3}t){1,8})${OPTIONAL_QUOTE})`;
 }
 
 // generic_token takes any `*_TOKEN` / `*_SECRET` / `*_API_KEY` key in every
@@ -146,21 +158,32 @@ const GENERIC_TOKEN_REGEX = new RegExp([
 ].join('|'), 'gi');
 
 export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
-  { name: 'url_password', regex: /(?<=\b[a-z][a-z0-9+.-]*:\/\/[^\s:\/@'\"<>]*:)(?!(?:\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|<[^\s<>@]+>)@)[^\s\/@'\"<>]+(?=@)/gi },
+  { name: 'url_password', regex: /(?<=\b[a-z][a-z0-9+.-]*:\/\/[^\s:\/@'\"<>]*:)(?!(?:\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|<[^\s<>@]+>)@)(?:[^\s\/@'\"<>]+(?:@[^\s\/@?#\\'\"<>]*)*|(?:@[^\s\/@?#\\'\"<>]*)+)(?=@)/gi },
   { name: 'cookie', regex: /(?<=(?:^|[\r\n])[ \t]*(?:[<>][ \t]*)?(?:set-)?cookie[ \t]*:[ \t]*)(?![ \t])[^\r\n<]{4,}|(?<='(?:set-)?cookie[ \t]*:[ \t]*)(?![ \t])[^'\r\n<]{4,}|(?<="(?:set-)?cookie[ \t]*:[ \t]*)(?![ \t])(?:\\.|[^"\\\r\n<]){4,}|(?<=\b(?:set-)?cookie\\{0,2}["']?\s*:\s*\\{0,2}["']?)(?![ \t])[^\\\r\n"'`<]{4,}/gi },
   { name: 'aws_access_key',  regex: /AKIA[0-9A-Z]{16}/g },
-  { name: 'aws_secret_key', regex: new RegExp(`${keyedLookbehind(String.raw`(?:aws_secret_access_key|\bSecretAccessKey)`)}[A-Za-z0-9/+=]{40}`, 'gi') },
+  { name: 'aws_secret_key', regex: new RegExp(`${awsKeyLookbehind(String.raw`(?:aws_secret_access_key|\bSecretAccessKey)`)}[A-Za-z0-9/+=]{40}(?![A-Za-z0-9/+=_-]|[.][A-Za-z0-9])`, 'gi') },
   { name: 'github_pat',      regex: /\bgh[oprsu]_[A-Za-z0-9]{36}\b|\bgithub_pat_[A-Za-z0-9_]{82}\b/g },
   { name: 'openai_key',      regex: /\bsk-(?!ant-)[A-Za-z0-9_-]{20,}(?!\w)/g },
   { name: 'anthropic_key',   regex: /\bsk-ant-[A-Za-z0-9_-]{20,}(?!\w)/g },
   // Slack bot/user/legacy tokens (`xoxb-`, `xoxp-`, …), refresh tokens from
   // token rotation (`xoxe-`) and app-level Socket Mode tokens (`xapp-`).
   { name: 'slack_token',     regex: /\b(?:xox[abeprs]|xapp)-[A-Za-z0-9-]{10,}(?!\w)/g },
+  // Telegram bot tokens (`<bot id>:A` + 34 characters), which
+  // TELEGRAM_BOT_TOKEN lines and `api.telegram.org/bot<token>/…`
+  // URLs print; the `bot` in the URL is kept.
+  { name: 'telegram_bot_token', regex: /(?<=\b|\bbot)[0-9]{6,16}:A[A-Za-z0-9_-]{34}(?![\w-])/g },
   { name: 'jwt',             regex: /\beyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+(?!\w)/g },
+  // First every key block that ends, together with any cut-off key right before it, so the short
+  // last line of the cut one goes too. `endMarker` keeps a text full of BEGIN lines fast.
   {
     name: 'private_key_pem',
     regex: /-----BEGIN (?:RSA |DSA |EC |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----[\s\S]*?-----END (?:RSA |DSA |EC |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----/g,
     endMarker: /-----END (?:RSA |DSA |EC |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----/g,
+  },
+  // Then a key that was cut before its END line.
+  {
+    name: 'private_key_pem',
+    regex: /-----BEGIN (?:RSA |DSA |EC |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----(?:(?:(?!-----BEGIN )[\s\S])*?-----END (?:RSA |DSA |EC |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----|(?:(?:(?:\\{1,3}r)?\\{1,3}n|\r?\n)+[A-Za-z-]+: [^\r\n\\]*)*(?:(?:(?:(?:\\{1,3}r)?\\{1,3}n|\r?\n)+[A-Za-z0-9+\/]{60,}={0,2}(?=[\s"'\\]|$))+(?:(?:(?:\\{1,3}r)?\\{1,3}n|\r?\n)+[A-Za-z0-9+\/]{16,}={0,2}(?=(?:(?:\\{1,3}r)?\\{1,3}n|\r?\n){0,4}(?:\\{0,3}["']|$)))?|(?:(?:\\{1,3}r)?\\{1,3}n|\r?\n)+[A-Za-z0-9+\/]{16,}={0,2}(?=(?:(?:\\{1,3}r)?\\{1,3}n|\r?\n){0,4}(?:\\{0,3}["']|$))))/g,
   },
   { name: 'stripe_key',      regex: /\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{24,}\b/g },
   { name: 'google_api_key',  regex: /\bAIza[0-9A-Za-z_-]{35}(?!\w)/g },
@@ -168,15 +191,25 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   { name: 'google_oauth_token',  regex: /\bya29\.(?:c\.)?[0-9A-Za-z_-]{20,}(?![\w-])/g },
   { name: 'databricks_token',    regex: /\bdapi[a-f0-9]{32}(?:-\d)?(?!\w)/g },
   { name: 'vault_token',         regex: /\b(?:hvs\.[\w-]{24,}|hvb\.[\w-]{138,})(?![\w-])/g },
-  { name: 'supabase_token',      regex: /\bsbp_[a-f0-9]{40}(?!\w)/g },
+  { name: 'supabase_token',      regex: /\b(?:sbp_[a-f0-9]{40}|sb_secret_[A-Za-z0-9_-]{20,})(?!\w)/g },
   { name: 'sentry_token',        regex: /\b(?:sntryu_[a-f0-9]{64}(?!\w)|sntrys_[A-Za-z0-9+/]{20,}={0,2}_[A-Za-z0-9+/]{43}(?![\w+/]))/g },
   { name: 'linear_key',          regex: /\blin_api_[A-Za-z0-9]{40}(?!\w)/g },
   { name: 'notion_token',        regex: /\b(?:ntn_[A-Za-z0-9]{46}|secret_[A-Za-z0-9]{43})(?!\w)/g },
   { name: 'runcrate_key', regex: /\brc_live_[A-Za-z0-9_-]{24,}(?!\w)/g },
+  // Cloudflare global API keys (`cfk_`), user API tokens (`cfut_`) and account
+  // API tokens (`cfat_`): 40 characters plus a checksum
+  // (https://developers.cloudflare.com/fundamentals/api/get-started/token-formats/),
+  // which CLOUDFLARE_API_TOKEN lines and `curl` commands print.
+  { name: 'cloudflare_token', regex: /\bcf(?:k|ut|at)_[A-Za-z0-9_-]{40,}(?!\w)/g },
   { name: 'nvidia_key',          regex: /\bnvapi-[A-Za-z0-9_-]{32,}(?![\w-])/g },
   { name: 'perplexity_key',      regex: /\bpplx-[A-Za-z0-9]{32,}(?!\w)/g },
-  { name: 'gitlab_token',        regex: /\bgl(?:pat|ptt|rt|dt|cbt|ft|imt|agent|oas|soat)-[A-Za-z0-9_-]{20,}(?![\w-])/g },
+  { name: 'gitlab_token',        regex: /\bgl(?:pat|dt|rtr?|cbt|jsrt|ptt|ft|imt|agent|wt|soat|ffct|hcat|oas)-[A-Za-z0-9_-]{20,}(?:\.[A-Za-z0-9_-]+)*(?![\w-])/g },
   { name: 'huggingface_token',   regex: /\bhf_[A-Za-z0-9]{34,}(?!\w)/g },
+  // PlanetScale service tokens (`pscale_tkn_`), OAuth tokens (`pscale_oauth_`)
+  // and database passwords (`pscale_pw_`), which `pscale … --service-token` and
+  // `mysql -p…` commands take as an argument with no key name next to them. mysql
+  // wants its password joined to `-p`, where there is no word boundary.
+  { name: 'planetscale_token',   regex: /(?<=\b|-p)pscale_(?:tkn|oauth|pw)_[A-Za-z0-9_.=-]{32,}(?!\w)/g },
   { name: 'npm_token',           regex: /\bnpm_[A-Za-z0-9]{36}(?!\w)/g },
   { name: 'groq_key',            regex: /\bgsk_[A-Za-z0-9]{40,}(?!\w)/g },
   { name: 'xai_key',             regex: /\bxai-[A-Za-z0-9]{40,}(?![\w-])/g },
@@ -185,7 +218,7 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   { name: 'grafana_token',       regex: /\b(?:glsa_[A-Za-z0-9]{32}_[A-Fa-f0-9]{8}(?!\w)|glc_[A-Za-z0-9+/]{32,400}={0,2}(?![\w+/=]))/g },
   { name: 'postman_token',       regex: /\bPMAK-[a-f0-9]{24}-[a-f0-9]{34}(?!\w)/g },
   { name: 'pulumi_token',        regex: /\bpul-[a-f0-9]{40}(?!\w)/g },
-  { name: 'doppler_token',       regex: /\bdp\.(?:pt|st|ct)\.[A-Za-z0-9_-]{43,}(?![\w-])/g },
+  { name: 'doppler_token',       regex: /\bdp\.(?:(?:pt|ct|sa|said|scim|audit)\.|st\.(?:[a-z0-9_-]{2,35}\.)?)[A-Za-z0-9]{40,44}(?!\w)/g },
   { name: 'slack_webhook',       regex: /https:\/\/hooks\.slack\.com\/(?:services|workflows|triggers)\/[A-Za-z0-9\/_-]{20,}/g },
   { name: 'discord_webhook',     regex: /https:\/\/(?:ptb\.|canary\.)?discord(?:app)?\.com\/api\/(?:v\d+\/)?webhooks\/\d{15,}\/[A-Za-z0-9_-]{40,}/g },
   { name: 'stripe_webhook_secret', regex: /\bwhsec_[A-Za-z0-9]{24,}(?!\w)/g },
@@ -193,9 +226,9 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   { name: 'sendgrid_key',        regex: /\bSG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}(?![\w-])/g },
   { name: 'digitalocean_token',  regex: /\bdo[opr]_v1_[a-f0-9]{64}(?!\w)/g },
   { name: 'shopify_token',       regex: /\bshp(?:at|ca|pa|ss)_[a-fA-F0-9]{32}(?!\w)/g },
-  { name: 'docker_hub_token',    regex: /\bdckr_pat_[A-Za-z0-9_-]{20,}(?![\w-])/g },
+  { name: 'docker_hub_token',    regex: /\bdckr_[po]at_[A-Za-z0-9_-]{20,}(?![\w-])/g },
   { name: 'aws_temp_access_key', regex: /\bASIA[0-9A-Z]{16}\b/g },
-  { name: 'aws_session_token', regex: new RegExp(`${keyedLookbehind(String.raw`\b(?:aws_(?:session|security)_token|SessionToken)`)}[A-Za-z0-9/+=]{100,}`, 'gi') },
+  { name: 'aws_session_token', regex: new RegExp(`${awsKeyLookbehind(String.raw`\b(?:aws_(?:session|security)_token|SessionToken)`)}[A-Za-z0-9/+=]{100,}(?![A-Za-z0-9/+=_-]|[.][A-Za-z0-9])`, 'gi') },
   { name: 'memindex_key',  regex: new RegExp('\\bmi_[A-Za-z0-9_-]{32,}', 'g') },
   { name: 'generic_password', regex: genericBuiltinRegex(keyedLookbehind(String.raw`\b(?:\w*_?(?:password|passwd)|\w+_pwd)`)) },
   { name: 'generic_token', regex: GENERIC_TOKEN_REGEX },
@@ -444,6 +477,64 @@ export function redactJsonStrings<T>(
 export function resetRedactionPatternCache(): void {
   customPatternCache.clear();
   warnedCustomPatterns.clear();
+}
+
+// Commands that print a credential as a bare value with no key name, so no
+// text pattern above can see it: the output of `gh auth token` is just the
+// token. When a captured shell command matches, the whole tool response is
+// replaced by CREDENTIAL_READER_MARKER (see redactCredentialReaderResponse).
+// SEGMENT stays inside one command (`[^|;&\n]`) and is capped, so a long
+// command line cannot make the scan expensive.
+export const CREDENTIAL_READER_PATTERN_NAME = 'credential_reader_output';
+export const CREDENTIAL_READER_MARKER = `<redacted type='${CREDENTIAL_READER_PATTERN_NAME}'/>`;
+const SEGMENT = String.raw`[^|;&\n]{0,500}`;
+const GAP = String.raw`[ \t]+`;
+// Options before the subcommand, each with an optional value: `op --account work read`.
+// At most 20, more than any of these programs has: without a limit, a line that
+// repeats the program name rescans the rest each time (0.8 s for 120 KB).
+const OPTIONS = String.raw`(?:${GAP}-[^\s|;&]+(?:${GAP}[^\s|;&-][^\s|;&]*)?){0,20}`;
+/** `program` run by name or path, in any letter case (Windows ignores case), then `rest`. */
+function reader(program: string, rest: string): RegExp {
+  return new RegExp(String.raw`(?<![\w.-])${program}(?:\.exe)?${rest}`, 'i');
+}
+const CREDENTIAL_READER_COMMANDS: RegExp[] = [
+  // `-w` prints only the password, `-g` prints it to stderr.
+  reader('security', String.raw`${OPTIONS}${GAP}find-(?:generic|internet)-password\b(?=${SEGMENT}\s-[a-z]*[wg]\b)`),
+  reader('gh', String.raw`${OPTIONS}${GAP}auth${GAP}token\b`),
+  reader('aws', String.raw`\s${SEGMENT}\bsecretsmanager${GAP}get-secret-value\b`),
+  reader('aws', String.raw`\s${SEGMENT}\bssm${GAP}get-parameters?(?:-by-path)?\b(?=${SEGMENT}--with-decryption\b)`),
+  // The access key id is no secret and `aws_access_key` covers it.
+  reader('aws', String.raw`\s${SEGMENT}\bconfigure${GAP}get\b${SEGMENT}aws_(?:secret_access_key|session_token)\b`),
+  reader('gcloud', String.raw`\s${SEGMENT}\bsecrets${GAP}versions${GAP}access\b`),
+  reader('az', String.raw`\s${SEGMENT}\bkeyvault${GAP}secret${GAP}show\b`),
+  reader('op', String.raw`${OPTIONS}${GAP}read\b`),
+  reader('bw', String.raw`${OPTIONS}${GAP}get${GAP}(?:item|notes|password|totp)\b`),
+  reader('doppler', String.raw`${OPTIONS}${GAP}secrets${GAP}(?:get\b|download\b(?=${SEGMENT}--no-file\b))`),
+  reader('secret-tool', String.raw`${GAP}lookup\b`),
+  reader('vault', String.raw`${OPTIONS}${GAP}(?:read|kv${OPTIONS}${GAP}get)\b`),
+  reader('(?:kubectl|oc)', String.raw`\s${SEGMENT}\bget\s${SEGMENT}(?<![\w-])secrets?(?![\w-])`),
+  reader('(?:go)?pass', String.raw`${GAP}show\b`),
+];
+
+/** True when the shell command prints a credential that no text pattern can recognize. */
+export function isCredentialReaderCommand(command: string): boolean {
+  // A continued line (`\` in Bash, a backtick in PowerShell, `^` in cmd) is one command.
+  const line = command.replace(/[\\`^]\r?\n/g, ' ');
+  // Quotes can hold a command (`sh -c "gh auth token"`) or one value with
+  // spaces (`op --account "My Team" read`), so both readings are checked.
+  const quotedAsCommand = line.replace(/["']/g, '');
+  const quotedAsValue = line.replace(/"([^"]*)"|'([^']*)'/g, (_, a, b) => (a ?? b).replace(/[\s|;&]/g, '_'));
+  return CREDENTIAL_READER_COMMANDS.some((pattern) => pattern.test(quotedAsCommand) || pattern.test(quotedAsValue));
+}
+
+/**
+ * The marker standing in for the whole response of a credential-reader
+ * command, or null when the command is not one, redaction is off, or the
+ * `credential_reader_output` built-in is disabled by name.
+ */
+export function redactCredentialReaderResponse(command: string, config: RedactionConfig): string | null {
+  if (!config.enabled || config.disabledBuiltinPatterns?.includes(CREDENTIAL_READER_PATTERN_NAME)) return null;
+  return isCredentialReaderCommand(command) ? CREDENTIAL_READER_MARKER : null;
 }
 
 // Hosted clients also redact short assignments. Scan quoted values as a whole,

@@ -1,4 +1,5 @@
-import { isShellCommandSkipped } from '../../../shared/shell-command-skip.js';
+import { isShellCommandSkipped, shellCommandOf } from '../../../shared/shell-command-skip.js';
+import { getRedactionConfig, redactCredentialReaderResponse } from '../../../utils/redaction.js';
 import { isPrivatePrompt } from '../../../shared/advisor-transcript.js';
 
 import { logger } from '../../../utils/logger.js';
@@ -226,9 +227,16 @@ export async function ingestObservation(payload: ObservationPayload, handoff: In
   const cleanedToolInput = payload.toolInput !== undefined
     ? stripMemoryTags(JSON.stringify(payload.toolInput))
     : '{}';
-  const cleanedToolResponse = payload.toolResponse !== undefined
-    ? stripMemoryTags(JSON.stringify(payload.toolResponse))
-    : '{}';
+  // A credential reader (`gh auth token`, `security find-generic-password -w`,
+  // ...) prints a bare value no text pattern can recognize, so its response is
+  // dropped whole. Before the tool_uses write and the observer queue below.
+  const credentialReaderMarker = redactCredentialReaderResponse(
+    shellCommandOf(filterToolName, payload.toolInput), getRedactionConfig());
+  const cleanedToolResponse = credentialReaderMarker !== null
+    ? JSON.stringify(credentialReaderMarker)
+    : payload.toolResponse !== undefined
+      ? stripMemoryTags(JSON.stringify(payload.toolResponse))
+      : '{}';
 
   if (payload.toolUseId) {
     try {

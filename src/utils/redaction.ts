@@ -12,7 +12,16 @@ import {
   resetRedactionPatternCache,
   type RedactionConfig, type RedactionPattern, type RedactionResult,
 } from './redaction-core.js';
-export { MAX_INPUT_CHARS, OVERSIZE_MARKER, REDACTION_MARKER_HINT, hasRedactionMarker } from './redaction-core.js';
+export {
+  MAX_INPUT_CHARS,
+  OVERSIZE_MARKER,
+  REDACTION_MARKER_HINT,
+  hasRedactionMarker,
+  CREDENTIAL_READER_PATTERN_NAME,
+  CREDENTIAL_READER_MARKER,
+  isCredentialReaderCommand,
+  redactCredentialReaderResponse,
+} from './redaction-core.js';
 export type { RedactionPattern, RedactionConfig, RedactionResult } from './redaction-core.js';
 
 // The worker's own secret stays here, the one reviewed file that names its header.
@@ -148,6 +157,12 @@ export function redactForLog(text: string): string {
   } finally {
     redactingLog = false;
   }
+}
+
+/** The start of `text` for a log line. Redacted before the cut, so a secret that crosses it is still recognized. */
+export function redactedLogPreview(text: string, maxCharacters: number): string {
+  const safeText = redactForLog(text);
+  return safeText.length > maxCharacters ? `${safeText.substring(0, maxCharacters)}...` : safeText;
 }
 
 export function _resetRedactionConfigCache(): void {

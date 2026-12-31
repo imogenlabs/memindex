@@ -227,7 +227,7 @@ describe('team server middleware main paths', () => {
       if (sql.includes('SELECT')) return { rows: [member] };
       throw new Error('stamp unavailable');
     });
-    expect(await verifyPostgresApiKey(pool, 'key', [])).toMatchObject({ apiKeyId: 'key-a', role: 'member' });
+    expect(await verifyPostgresApiKey(pool, 'key', ['memories:read'])).toMatchObject({ apiKeyId: 'key-a', role: 'member' });
     await new Promise<void>(resolve => setImmediate(resolve));
     expect(debug).toHaveBeenCalledWith('HTTP', 'could not record API key use', { apiKeyId: 'key-a' }, expect.any(Error));
   });
