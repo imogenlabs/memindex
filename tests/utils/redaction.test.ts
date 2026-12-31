@@ -273,6 +273,14 @@ text after`;
     expect(result.counts.private_key_pem).toBe(1);
   });
 
+  it('redacts a Google OAuth client secret, also in JSON text after a line break', () => {
+    const secret = 'GOC' + 'SPX-aBcDeFgHiJkLmNoPqRsTuVwX_Y-Z';
+    const marker = "<redacted type='google_oauth_secret'/>";
+    expect(redactSensitive(`gcloud login ${secret} tail`, cfg).redacted).toBe(`gcloud login ${marker} tail`);
+    expect(redactSensitive(JSON.stringify(`id\n${secret}`), cfg).redacted).toBe(JSON.stringify(`id\n${marker}`));
+    expect(redactSensitive('GOCSPX-your-client-secret', cfg).redacted).toBe('GOCSPX-your-client-secret');
+  });
+
   it('redacts a New Relic user API key', () => {
     const key = 'NRAK-' + 'A1B2C3D4E5F6G7H8J9K0L1M2N3P';
     expect(redactSensitive(`newrelic profile add --apiKey ${key} --region us`, cfg).redacted)
