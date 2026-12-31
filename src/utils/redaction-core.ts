@@ -418,6 +418,110 @@ function endOfLastMatch(text: string, marker: RegExp): number {
   return end;
 }
 
+interface CompiledPattern {
+  name: string;
+  regex: RegExp;
+  prefilter?: (text: string) => boolean;
+  endMarker?: RegExp;
+}
+
+interface MatchSpan {
+  start: number;
+  end: number;
+  name: string;
+  priority: number;
+}
+
+// Terminal color and erase codes, raw or as JSON.stringify writes them (`\u001b[32m`,
+// with more backslashes when JSON is nested).
+const COLOR_CODE = /(?:\x1b|(?<!\\)\\+u001[bB])\[[0-9;:]*[mK]/g;
+
+/** Every match in `input`, using each pattern's prefilter and endMarker scope. */
+function collectSpans(input: string, patterns: readonly CompiledPattern[]): MatchSpan[] {
+  const spans: MatchSpan[] = [];
+  for (let priority = 0; priority < patterns.length; priority++) {
+    const pattern = patterns[priority];
+    if (pattern.prefilter && !pattern.prefilter(input)) continue;
+    const scope = pattern.endMarker ? endOfLastMatch(input, pattern.endMarker) : input.length;
+    if (scope === 0) continue;
+    const slice = scope === input.length ? input : input.slice(0, scope);
+    for (const match of slice.matchAll(pattern.regex)) {
+      if (match[0].length === 0) continue;
+      if (pattern.name === 'generic_token' && /^\$[A-Za-z_][A-Za-z0-9_]*$/.test(match[0])) continue;
+      spans.push({ start: match.index, end: match.index + match[0].length, name: pattern.name, priority });
+    }
+  }
+  return spans;
+}
+
+/**
+ * Matches that color codes hide, at their positions in `input`. A code ends in a
+ * letter, so a key printed right after one has no word boundary: match with each
+ * code read as `<`, which no key contains. `grep --color=always` also puts codes
+ * inside a key or its name: match the text without them too, as it reads on screen.
+ */
+function collectColoredSpans(input: string, patterns: readonly CompiledPattern[]): MatchSpan[] {
+  const separated = input.replace(COLOR_CODE, (code) => '<'.repeat(code.length));
+  if (separated === input) return [];
+  let visible = '';
+  const positions: number[] = [];
+  let cursor = 0;
+  const keepUntil = (end: number): void => {
+    visible += input.slice(cursor, end);
+    for (; cursor < end; cursor++) positions.push(cursor);
+  };
+  for (const code of input.matchAll(COLOR_CODE)) {
+    keepUntil(code.index);
+    cursor += code[0].length;
+  }
+  keepUntil(input.length);
+  const sepSpans = collectSpans(separated, patterns);
+  const visSpans: MatchSpan[] = [];
+  for (const span of collectSpans(visible, patterns)) {
+    // Skip a lower-priority visible-view span if every visible character it covers
+    // is already covered by strictly higher-priority spans from the separated view
+    // (e.g. generic_token bridging two distinct vendor keys separated by color codes).
+    let coveredByHigher = true;
+    for (let k = span.start; k < span.end; k++) {
+      const pos = positions[k];
+      if (!sepSpans.some((s) => s.priority < span.priority && pos >= s.start && pos < s.end)) {
+        coveredByHigher = false;
+        break;
+      }
+    }
+    if (!coveredByHigher) {
+      visSpans.push({ ...span, start: positions[span.start], end: positions[span.end - 1] + 1 });
+    }
+  }
+  return [...sepSpans, ...visSpans];
+}
+
+/** Write one marker per group of overlapping spans, keeping the text between them. */
+function replaceSpans(input: string, spans: MatchSpan[], marker: (name: string) => string): string {
+  spans.sort((a, b) => a.start - b.start);
+  const merged: MatchSpan[] = [];
+  for (const span of spans) {
+    const last = merged[merged.length - 1];
+    if (!last || span.start >= last.end) {
+      merged.push({ ...span });
+      continue;
+    }
+    last.end = Math.max(last.end, span.end);
+    if (span.priority < last.priority) {
+      last.name = span.name;
+      last.priority = span.priority;
+    }
+  }
+  const parts: string[] = [];
+  let cursor = 0;
+  for (const span of merged) {
+    parts.push(input.slice(cursor, span.start), marker(span.name));
+    cursor = span.end;
+  }
+  parts.push(input.slice(cursor));
+  return parts.join('');
+}
+
 export function redactSensitive(
   input: string,
   config: RedactionConfig,
@@ -495,6 +599,7 @@ export function redactSensitive(
     }
   }
 
+  const compiledCustom: CompiledPattern[] = [];
   if (config.customPatterns && config.customPatterns.length > 0) {
     for (const cp of config.customPatterns) {
       if (!cp.name || cp.name.length === 0) {
@@ -504,12 +609,38 @@ export function redactSensitive(
       }
       const regex = compileCustomPattern(cp.name, cp.regex, diagnostics);
       if (!regex || disabled?.has(cp.name)) continue;
-      regex.lastIndex = 0;
-      working = working.replace(regex, () => {
-        counts[cp.name] = (counts[cp.name] ?? 0) + 1;
-        return `<redacted type='${cp.name}'/>`;
-      });
+      compiledCustom.push({ name: cp.name, regex });
     }
+  }
+
+  const activePatterns: CompiledPattern[] = [
+    ...compiledCustom,
+    ...builtins
+      .filter((pattern) => !disabled?.has(pattern.name))
+      .map((pattern) => ({
+        name: pattern.name,
+        regex: pattern.regex,
+        prefilter: REDACTION_PREFILTERS[pattern.name],
+        endMarker: pattern.endMarker,
+      })),
+  ];
+
+  const coloredSpans = collectColoredSpans(working, activePatterns);
+  if (coloredSpans.length > 0) {
+    const marker = (name: string): string => {
+      counts[name] = (counts[name] ?? 0) + 1;
+      return `<redacted type='${name}'/>`;
+    };
+    // Together with the plain matches, so one that only partly overlaps goes whole.
+    working = replaceSpans(working, [...collectSpans(working, activePatterns), ...coloredSpans], marker);
+  }
+
+  for (const cp of compiledCustom) {
+    cp.regex.lastIndex = 0;
+    working = working.replace(cp.regex, () => {
+      counts[cp.name] = (counts[cp.name] ?? 0) + 1;
+      return `<redacted type='${cp.name}'/>`;
+    });
   }
 
   for (let i = 0; i < builtins.length; i++) {

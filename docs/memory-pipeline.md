@@ -2569,6 +2569,8 @@ Redaction substitutes a marker for each recognized secret in captured text befor
 
 Example: with redaction on, `export OPENAI_API_KEY=sk-abcdefghijklmnopqrstuvwx` stores as `export OPENAI_API_KEY=<redacted type='openai_key'/>`.
 
+Color codes in terminal output, such as those `grep --color=always` adds before or inside a key, do not hide the key.
+
 ### 13.2 Settings
 
 | Setting | Default | Format | Effect |

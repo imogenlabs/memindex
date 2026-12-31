@@ -535,6 +535,44 @@ function redactUriCredentials(text: string): string {
   });
 }
 
+// Terminal color and erase codes, raw or JSON-escaped.
+const COLOR_CODE_RE = /(?:\x1b|(?<!\\)\\+u001[bB])\[[0-9;:]*[mK]/g;
+
+// Secrets that color codes hide, as in the worker's collectColoredSpans
+// (src/utils/redaction-core.ts). A code ends in a letter, so a key printed right
+// after one has no word boundary: match with each code read as `<`, which no
+// key contains. `grep --color=always` also puts codes inside a key: match the
+// text without them too.
+function redactColored(text: string): string {
+  const separated = text.replace(COLOR_CODE_RE, (code) => "<".repeat(code.length));
+  if (separated === text) return text;
+  let visible = "";
+  const positions: number[] = [];
+  let cursor = 0;
+  const keepUntil = (end: number) => {
+    visible += text.slice(cursor, end);
+    for (; cursor < end; cursor++) positions.push(cursor);
+  };
+  for (const code of text.matchAll(COLOR_CODE_RE)) {
+    keepUntil(code.index);
+    cursor += code[0].length;
+  }
+  keepUntil(text.length);
+  const spansIn = (view: string) => SECRET_PATTERNS.flatMap((re) =>
+    Array.from(view.matchAll(re), (match) => ({ start: match.index, end: match.index + match[0].length })));
+  const spans = [
+    ...spansIn(separated),
+    ...spansIn(visible).map(({ start, end }) => ({ start: positions[start], end: positions[end - 1] + 1 }))
+  ].sort((a, b) => a.start - b.start);
+  let out = "";
+  let done = 0;
+  for (const { start, end } of spans) {
+    if (start >= done) out += text.slice(done, start) + REDACTED;
+    done = Math.max(done, end);
+  }
+  return out + text.slice(done);
+}
+
 const PRIVATE_KEY_PATTERNS = BUILTIN_REDACTION_PATTERNS.filter(pattern => pattern.name === 'private_key_pem');
 
 function redactSecrets(text: string): string {
@@ -546,6 +584,7 @@ function redactSecrets(text: string): string {
   out = redactUriCredentials(out);
   out = out.replace(COOKIE_RE, `$1$2${REDACTED}`);
   out = redactCredentialAssignments(out, REDACTED);
+  out = redactColored(out);
   return redactSensitive(out, { enabled: true }).redacted.replace(/<redacted type='[^']*'\/>/g, REDACTED);
 }
 
