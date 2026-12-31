@@ -82,7 +82,8 @@ const SECRET_PATTERNS = [
   /(?<=\\[nrt]|\b)NRAK-[A-Za-z0-9]{27}(?!\w)/g,
   /(?<=\\[nrt]|\b)tskey-[a-z]+-[A-Za-z0-9]{6,}-[A-Za-z0-9]{16,}(?!\w)/g,
   /(?<=\\[nrt]|\b)figd_[A-Za-z0-9_-]{40,}(?!\w)/g,
-  /(?<=\\[nrt]|\b)r8_[A-Za-z0-9_-]{37}(?![\w-])/g
+  /(?<=\\[nrt]|\b)r8_[A-Za-z0-9_-]{37}(?![\w-])/g,
+  /(?<=\\[nrt]|\b)pat[A-Za-z0-9]{14}\.[a-f0-9]{64}(?!\w)/g
 ];
 const KEYVALUE_RE = /((?:api[_-]?key|apikey|access[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|auth[_-]?token|token|credentials?|private[_-]?key)(?:\\?["'])?[ \t]*[:=][ \t]*(?:\\?["'])?)(?!\[memindex-redacted\])(?:[^\n\r"'`,;&\\]|\\(?!["']))+/gi;
 const SECRET_KEY_NAME_RE = /(?:api[_-]?key|apikey|access[_-]?key|secret[_-]?key|client[_-]?secret|private[_-]?key|secret|password|passwd|pwd|token|credentials?)$/i;

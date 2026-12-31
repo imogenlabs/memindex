@@ -2627,6 +2627,7 @@ Cookie headers in JSON payloads are masked first. The code then applies custom p
 | `postman_token` | `PMAK-` API keys. | `<redacted type='postman_token'/>` |
 | `new_relic_key` | `NRAK-` New Relic user API keys (27 trailing characters). | `<redacted type='new_relic_key'/>` |
 | `figma_token` | `figd_…` Figma personal access tokens (40 or more trailing characters). | `<redacted type='figma_token'/>` |
+| `airtable_token` | `pat…` Airtable personal access tokens (`pat` + 14 alphanumerics + `.` + 64 hex chars). | `<redacted type='airtable_token'/>` |
 | `pulumi_token` | `pul-` access tokens. | `<redacted type='pulumi_token'/>` |
 | `doppler_token` | `dp.pt.`, `dp.st.` and `dp.ct.` tokens. | `<redacted type='doppler_token'/>` |
 | `memindex_worker_secret` | The 64-character install secret after `worker-secret=` (the viewer link) or `X-Memindex-Secret:`. | `<redacted type='memindex_worker_secret'/>` |

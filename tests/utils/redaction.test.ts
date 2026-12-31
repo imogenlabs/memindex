@@ -351,6 +351,12 @@ text after`;
     // Takes 3 s on an M-series Mac; Bun's default limit of 5 s is too close for CI.
   }, 30_000);
 
+  it('redacts an Airtable personal access token', () => {
+    const token = 'pa' + 'tAbCdEfGhIjK012' + '.' + '0123456789abcdef'.repeat(4);
+    expect(redactSensitive(`AIRTABLE_API_KEY=${token} tail`, cfg).redacted)
+      .toBe("AIRTABLE_API_KEY=<redacted type='airtable_token'/> tail");
+  });
+
   it('redacts a Replicate API token', () => {
     const token = 'r' + '8_' + 'aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789a';
     expect(redactSensitive(`REPLICATE_API_TOKEN=${token} tail`, cfg).redacted)
@@ -1009,6 +1015,7 @@ describe('prefilter parity with unconditional pattern execution', () => {
     { name: 'postman_token', input: 'PMAK-' + 'a'.repeat(24) + '-' + 'b'.repeat(34) },
     { name: 'new_relic_key', input: 'NRAK-' + 'A'.repeat(27) },
     { name: 'figma_token', input: 'figd_' + 'a'.repeat(40) },
+    { name: 'airtable_token', input: 'pat' + 'a'.repeat(14) + '.' + 'b'.repeat(64) },
     { name: 'pulumi_token', input: 'pul-' + 'a'.repeat(40) },
     { name: 'doppler_token', input: 'dp.pt.' + 'a'.repeat(43) },
     { name: 'slack_webhook', input: 'https://hooks.slack.com/services/T12345678/B12345678/' + 'a'.repeat(24) },
