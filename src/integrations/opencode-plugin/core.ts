@@ -279,6 +279,9 @@ export function createCore(ctx: CoreContext): MemIndexCore {
     sessionID: string,
     options: { lastAssistantMessage?: string } = {},
   ): Promise<void> {
+    // Taken before the reply is read back, which the next prompt can overtake.
+    // Without a time a private turn's reply is filed under the last public prompt.
+    const turnEndedAtEpochMs = Date.now();
     const contentSessionId = resolveContentSessionId(sessionID);
     await workerPost("/api/sessions/summarize", {
       contentSessionId,
@@ -286,6 +289,7 @@ export function createCore(ctx: CoreContext): MemIndexCore {
         options.lastAssistantMessage ?? await latestAssistantText(ctx.client, sessionID, ctx.directory),
       cwd: ctx.directory,
       platform_source: PLATFORM_SOURCE,
+      enqueuedAtEpochMs: turnEndedAtEpochMs,
     });
   }
 
