@@ -799,6 +799,40 @@ describe.skipIf(process.platform === 'win32')('Kimi', () => {
   }, 60_000);
 });
 
+describe('repair edge cases', () => {
+  it('leaves equivalent path spellings of the current script unchanged while repairing older version folders', async () => {
+    const { repairedEntry, repairSettingsText } = await import(path.join(REPO, 'src/npx-cli/install/repair-settings-text.ts'));
+    const currentWin = 'C:\\Users\\me\\.claude\\plugins\\cache\\memindex\\memindex\\1.8.10\\scripts\\mcp-server.cjs';
+    const currentSlash = 'C:/Users/me/.claude/plugins/cache/memindex/memindex/1.8.10/scripts/mcp-server.cjs';
+    const oldSlash = 'C:/Users/me/.claude/plugins/cache/memindex/memindex/1.8.2/scripts/mcp-server.cjs';
+    const deps = { exists: () => true, stableRuntime: () => null };
+    expect(repairedEntry({ command: 'node', args: [currentSlash] }, currentWin, deps)).toBeNull();
+    const raw = `{\n  "mcpServers": {\n    "memindex": { "command": "node", "args": ["${currentSlash}"] }\n  }\n}\n`;
+    expect(repairSettingsText(raw, ['mcpServers', 'memindex'], currentWin, deps)).toBe(raw);
+    expect(repairedEntry({ command: 'node', args: [oldSlash] }, currentWin, deps)).toEqual({ args: [[0, currentWin]] });
+  });
+
+  it.skipIf(process.platform === 'win32')('detects and repairs a JSON settings file with trailing commas and a stale MemIndex path', () => {
+    const stale = path.join(home, '.claude/plugins/cache/memindex/memindex/1.8.2/scripts/mcp-server.cjs');
+    const server = path.join(home, '.claude/plugins/marketplaces/memindex/plugin/scripts/mcp-server.cjs');
+    const cursor = path.join(home, '.cursor', 'mcp.json');
+    mkdirSync(path.dirname(cursor), { recursive: true });
+    writeFileSync(cursor, `{\n  "mcpServers": {\n    "memindex": {\n      "command": "node",\n      "args": [${JSON.stringify(stale)},],\n    },\n  },\n}\n`);
+    const result = runChild(`${SETUP}
+      writeRelease(join(market, 'plugin'), '1.8.10', true);
+      const m = await import(${JSON.stringify(REPAIR)});
+      const { repairOutOfDateTools } = await import(${JSON.stringify(INSTALL)});
+      const present = m.detectSetUpIntegrations();
+      const before = m.detectIntegrationsNeedingRepair();
+      const repaired = await capture(() => repairOutOfDateTools({ warnings: [], failedIDEs: [] }));
+      const after = m.detectIntegrationsNeedingRepair();
+      console.log('@@' + JSON.stringify({ present, before, repaired, after }));
+    `);
+    expect(result).toEqual({ present: ['cursor'], before: ['cursor'], repaired: ['cursor'], after: [] });
+    expect(readFileSync(cursor, 'utf8')).toContain(JSON.stringify(server));
+  }, 60_000);
+});
+
 describe('npx memindex doctor', () => {
   it('names each other tool still set up for an older copy, with the fix, and says ok when there is none', async () => {
     const { otherToolsCheck } = await import(path.join(REPO, 'src/npx-cli/commands/doctor.ts'));

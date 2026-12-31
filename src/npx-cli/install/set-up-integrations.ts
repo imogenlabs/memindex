@@ -1,9 +1,8 @@
 import { accessSync, constants as fsConstants, existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { CELLAR_RUNTIME, entryAt, isMemIndexScript, isStaleScript, normalize, repairedEntry, repairSettingsText, settingsTextParses, type RepairDeps } from './repair-settings-text.js';
+import { CELLAR_RUNTIME, entryAt, isMemIndexScript, isStaleScript, normalize, parseSettingsJson, repairedEntry, repairSettingsText, settingsTextParses, type RepairDeps } from './repair-settings-text.js';
 import { writeFileAtomic, writeJsonFileAtomic } from '../../shared/atomic-json.js';
-import { parseCommentedJson } from '../../shared/commented-json.js';
 import { readTomlBooleanInTable } from '../../shared/codex-toml.js';
 import { copilotHooksPath } from '../../shared/copilot-paths.js';
 import { kimiConfigPath, kimiMcpJsonPath } from '../../shared/kimi-paths.js';
@@ -52,7 +51,7 @@ const json = (file: string): Record<string, any> | undefined => {
   const raw = text(file);
   if (raw === undefined) return undefined;
   try {
-    const value = parseCommentedJson(raw);
+    const value = parseSettingsJson(raw);
     return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, any> : undefined;
   } catch { return undefined; }
 };
@@ -272,8 +271,9 @@ function openCodeCommand(): unknown[] | null {
 
 /** A command that runs an out-of-date MemIndex script, or starts from a Homebrew version runtime. */
 function commandIsStale(items: unknown[], current: string | null): boolean {
+  const normalizedCurrent = current ? normalize(current) : null;
   return items.some((item, index) =>
-    (isMemIndexScript(item) && item !== current && isStaleScript(item, existsSync)) || (index === 0 && stableRuntimeFor(item) !== null));
+    (isMemIndexScript(item) && normalize(item) !== normalizedCurrent && isStaleScript(item, existsSync)) || (index === 0 && stableRuntimeFor(item) !== null));
 }
 
 function setupProbes(home: string, env: NodeJS.ProcessEnv): Record<SetupId, SetupProbe> {

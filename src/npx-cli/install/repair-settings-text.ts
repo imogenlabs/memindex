@@ -45,7 +45,8 @@ export interface RepairDeps {
  */
 export function repairedEntry(entry: Record<string, any> | undefined, currentServer: string | null, deps: RepairDeps): { args?: [number, string][]; command?: string } | null {
   if (!entry || !Array.isArray(entry.args) || !entry.args.some(isMemIndexScript)) return null;
-  const stale = (arg: unknown) => isMemIndexScript(arg) && arg !== currentServer && isStaleScript(arg, deps.exists);
+  const normalizedCurrent = currentServer ? normalize(currentServer) : null;
+  const stale = (arg: unknown) => isMemIndexScript(arg) && normalize(arg) !== normalizedCurrent && isStaleScript(arg, deps.exists);
   const args = currentServer ? entry.args.flatMap((arg, index): [number, string][] => stale(arg) ? [[index, currentServer]] : []) : [];
   const runtime = deps.stableRuntime(entry.command);
   if (args.length === 0 && !runtime) return null;
@@ -53,6 +54,14 @@ export function repairedEntry(entry: Record<string, any> | undefined, currentSer
 }
 
 const BOM = '\uFEFF';
+
+/** JSON with comments and trailing commas, rejecting syntax errors rather than recovering. */
+export function parseSettingsJson(raw: string): unknown {
+  const errors: ParseError[] = [];
+  const value = parse(raw.startsWith(BOM) ? raw.slice(1) : raw, errors, { allowTrailingComma: true });
+  if (errors.length) throw new SyntaxError('Invalid JSON configuration');
+  return value;
+}
 
 /**
  * The settings text with only the out-of-date paths inside MemIndex's own entry rewritten, one value at
@@ -76,7 +85,5 @@ export function repairSettingsText(raw: string, entry: string[], currentServer: 
 
 /** Whether the settings text parses (a leading byte-order mark allowed), so a skipped file can be reported. */
 export function settingsTextParses(raw: string): boolean {
-  const errors: ParseError[] = [];
-  parse(raw.startsWith(BOM) ? raw.slice(1) : raw, errors, { allowTrailingComma: true });
-  return errors.length === 0;
+  try { parseSettingsJson(raw); return true; } catch { return false; }
 }
