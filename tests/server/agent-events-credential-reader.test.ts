@@ -87,6 +87,20 @@ describe('PostgresAgentEventsRepository credential-reader redaction', () => {
     expect(JSON.stringify(stored)).not.toContain(BARE_SECRET);
   });
 
+  it.each([
+    ['whole', JSON.stringify({ command: 'op read "op://vault/item/password"', description: 'read it' })],
+    ['cut short', JSON.stringify({ command: 'op read "op://vault/item/password"', description: 'x'.repeat(50) }).slice(0, 80)],
+    ['cut inside the command', '{"command":"op read \\"op://vault/it'],
+    ['plain text', 'op read op://vault/item/password'],
+  ])('redacts the response when the tool input arrives as text: %s', async (_name, toolInput) => {
+    const { client, insertedPayloads } = createMockQueryable();
+    await new PostgresAgentEventsRepository(client).create({
+      projectId: 'proj-1', teamId: 'team-1', sourceAdapter: 'eve', eventType: 'tool_use', platformSource: 'eve',
+      payload: { tool_name: 'bash', tool_input: toolInput, tool_response: BARE_SECRET }, occurredAt: new Date(),
+    });
+    expect((insertedPayloads[0] as Record<string, unknown>).tool_response).toBe("<redacted type='credential_reader_output'/>");
+  });
+
   it('preserves tool_response for non-credential-reader commands', async () => {
     const { client, insertedPayloads } = createMockQueryable();
     const repo = new PostgresAgentEventsRepository(client);

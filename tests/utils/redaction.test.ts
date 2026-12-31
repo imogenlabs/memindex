@@ -363,6 +363,20 @@ text after`;
     }
   });
 
+  it('redacts a curl cookie that holds escaped characters, up to where the value ends', () => {
+    const marker = "<redacted type='curl_cookie'/>";
+    for (const [command, stored] of [
+      ['curl -b sid=\\$opaque123456789 https://example.test', `curl -b ${marker} https://example.test`],
+      ['curl -b "sid=\\$opaque123456789" https://example.test', `curl -b "${marker}" https://example.test`],
+      ['curl -b sid=abc\\;def456789 https://example.test', `curl -b ${marker} https://example.test`],
+      ['curl -b sid=abc123def456 \\\n  -H x', `curl -b ${marker} \\\n  -H x`],
+      ['curl -b sid=abc123def456\necho finished', `curl -b ${marker}\necho finished`],
+    ]) {
+      expect(redactSensitive(command, cfg).redacted).toBe(stored);
+      expect(JSON.parse(redactSensitive(JSON.stringify({ command }), cfg).redacted)).toEqual({ command: stored });
+    }
+  });
+
   it('looks for curl cookies in time that grows with the text, not faster', () => {
     const time = (size: number): number => Math.min(...[1, 2, 3].map(() => {
       const started = performance.now();
@@ -1747,6 +1761,36 @@ describe('credential-reader commands', () => {
     'ansible-vault view group_vars/all/vault.yml',
     'kubectl config view --minify --raw',
     'op item get github --fields password --reveal',
+    'kubectl --request-timeout 5s get secrets',
+    'kubectl --request-timeout=5s get secrets',
+    'kubectl --as admin get secrets',
+    'kubectl get pods/pod1 secrets/db -o yaml',
+    // Wrappers, with and without option values.
+    'sudo -u alice op read op://vault/item/password',
+    'env -u FOO op read op://vault/item/password',
+    'timeout 5 gh auth token',
+    'watch gh auth token',
+    'nice -n 5 vault read x',
+    'xargs -I {} op read {}',
+    'sudo -u alice env -u FOO timeout 5s gh auth token',
+    // Shell words before a command.
+    'if true; then op read op://vault/item/password; fi',
+    'for i in 1; do op read op://a/b; done',
+    '{ gh auth token; }',
+    'f() { gh auth token; }',
+    '! gh auth token',
+    // PowerShell and cmd.
+    '$t = gh auth token; $t',
+    '$t=gh auth token',
+    'cmd /c gh auth token',
+    'powershell -Command gh auth token',
+    'powershell -ExecutionPolicy Bypass -Command "gh auth token"',
+    // Apostrophes that open no string.
+    `# don't\nop read op://vault/item/password`,
+    `ls # don't\ngh auth token`,
+    `echo it\\'s; gh auth token`,
+    `cat <<EOF\nit's\nEOF\ngh auth token`,
+    `echo $(echo "a)b"; gh auth token)`,
   ];
   const ordinary = [
     'sops -e -i secrets.yaml',
@@ -1788,6 +1832,15 @@ describe('credential-reader commands', () => {
     'rg "gh auth token" src',
     'echo gh auth token',
     'git commit -m "run gh auth token"',
+    'sudo echo gh auth token',
+    'timeout 5 rg "gh auth token" src',
+    'cmd /c rg "gh auth token" src',
+    '# gh auth token',
+    'ls # then gh auth token',
+    'kubectl get pods secrets',
+    'kubectl get pods/secrets',
+    'kubectl --request-timeout 5s get pods',
+    `echo 'it''s fine'; ls`,
   ];
 
   it.each(readers)('matches %s', (command) => {
@@ -1804,6 +1857,16 @@ describe('credential-reader commands', () => {
     expect(redactCredentialReaderResponse('gh auth token', { enabled: true, disabledBuiltinPatterns: ['credential_reader_output'] })).toBeNull();
     expect(redactCredentialReaderResponse('git status', { enabled: true })).toBeNull();
   });
+
+  it('takes time that grows with the text on unfinished command substitutions and wrappers', () => {
+    const time = (repeat: number) => Math.min(...[1, 2, 3].map(() => {
+      const start = performance.now();
+      for (const part of ['$(', '$(a "', '(', "'a\n", 'sudo -u ', '`a', '"$(']) isCredentialReaderCommand(part.repeat(repeat));
+      return performance.now() - start;
+    }));
+    time(2_000);
+    expect(time(40_000)).toBeLessThan(time(20_000) * 3 + 50);
+  }, 30_000);
 
   it('stays fast on a long chained command line', () => {
     const start = performance.now();

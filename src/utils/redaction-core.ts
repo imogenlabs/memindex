@@ -80,11 +80,13 @@ const COOKIE_OPTION = `(?:${CURL_COOKIE_FLAG}|${COOKIE_LONG_OPTION})`;
 // An unquoted value ends where the command does. cmd passes `;` on to curl, so
 // `;` belongs to the value while another `name=` follows without a space.
 const UNQUOTED_COOKIE_CHAR = String.raw`(?:[^\\\s"'\`<;&|]|(?<=\^)[;&|]|(?:;+[^\s=;&|"'\\<]+)+=)`;
+// `\\$` in a value is an escaped character, not its end. `\\n`, `\\r` and `\\t` stay separators: in JSON text they are.
+const ESCAPED_COOKIE_CHAR = String.raw`\\{1,2}[^\\\s"'\`<nrt]`;
 // Each alternative starts with a short check, so the search back runs only right
 // after an option.
 const CURL_COOKIE_REGEX = new RegExp([
-  String.raw`(?<=["'])(?=[^\s=;"'\\<]+=)(?<=${COOKIE_OPTION}[$^]?\\{0,3}["'])${COOKIE_VALUE_CHAR}{4,}`,
-  String.raw`(?<=${FLAG_B}${OPTION_GAP}{0,8}|${COOKIE_LONG_OPTION})(?=[^\s=;"'\\<$^])(?<=${COOKIE_OPTION})(?=[^\s=;"'\\<$^]+=)${UNQUOTED_COOKIE_CHAR}{4,}`,
+  String.raw`(?<=["'])(?=[^\s=;"'\\<]+=)(?<=${COOKIE_OPTION}[$^]?\\{0,3}["'])(?:${COOKIE_VALUE_CHAR}|${ESCAPED_COOKIE_CHAR}){4,}`,
+  String.raw`(?<=${FLAG_B}${OPTION_GAP}{0,8}|${COOKIE_LONG_OPTION})(?=[^\s=;"'\\<$^])(?<=${COOKIE_OPTION})(?=[^\s=;"'\\<$^]+=)(?:${UNQUOTED_COOKIE_CHAR}|${ESCAPED_COOKIE_CHAR}){4,}`,
 ].join('|'), 'g');
 
 const PREFILTER_COOKIE = /cookie/i;
@@ -952,9 +954,9 @@ const CREDENTIAL_READER_COMMANDS: RegExp[] = [
 
 const KUBE_VALUE_FLAGS = new Set([
   '-n', '--namespace', '-l', '--selector', '-o', '--output', '-f', '--filename',
-  '-s', '--server', '-k', '--kustomize', '--context', '--cluster', '--user',
-  '--kubeconfig', '--token', '--field-selector', '--sort-by', '--template',
-  '--chunk-size', '--label-columns', '--output-watch-events', '--raw', '--subresource',
+  '-s', '--server', '-k', '--kustomize', '-L', '--label-columns', '-v', '--v',
+  '--context', '--cluster', '--user', '--kubeconfig', '--token', '--field-selector',
+  '--sort-by', '--template', '--chunk-size', '--raw', '--subresource', '--request-timeout',
 ]);
 
 function isKubeSecretGet(cmd: string): boolean {
@@ -962,26 +964,40 @@ function isKubeSecretGet(cmd: string): boolean {
   const bin = executableBasename(tokens[0] ?? '');
   if (bin !== 'kubectl' && bin !== 'oc') return false;
   let i = 1;
+  // Before the verb, whatever follows an option without `=` and is not `get` is that option's value.
   while (i < tokens.length && tokens[i].startsWith('-')) {
     const flag = tokens[i++];
-    if (!flag.includes('=') && KUBE_VALUE_FLAGS.has(flag) && i < tokens.length) i++;
+    if (!flag.includes('=') && i < tokens.length && !tokens[i].startsWith('-') && tokens[i].toLowerCase() !== 'get') i++;
   }
   if ((tokens[i] ?? '').toLowerCase() !== 'get') return false;
-  i++;
-  while (i < tokens.length && tokens[i].startsWith('-')) {
-    const flag = tokens[i++];
-    if (!flag.includes('=') && KUBE_VALUE_FLAGS.has(flag) && i < tokens.length) i++;
+  let first = true;
+  for (i++; i < tokens.length; i++) {
+    const token = tokens[i];
+    if (token.startsWith('-')) {
+      if (!token.includes('=') && KUBE_VALUE_FLAGS.has(token)) i++;
+      continue;
+    }
+    // The first argument names the types; a later one is an object name unless it is `type/name`.
+    if ((first || token.includes('/')) && token.split(',').some((part) => {
+      const kind = part.split('/')[0].split('.')[0].toLowerCase();
+      return kind === 'secret' || kind === 'secrets';
+    })) return true;
+    first = false;
   }
-  const resource = tokens[i];
-  if (!resource) return false;
-  return resource.split(',').some((part) => {
-    const kind = part.split('/')[0].split('.')[0].toLowerCase();
-    return kind === 'secret' || kind === 'secrets';
-  });
+  return false;
 }
 
-const COMMAND_WRAPPERS = new Set(['sudo', 'env', 'command', 'exec', 'builtin', 'time', 'nohup', 'nice', 'xargs']);
-const SHELL_EXECUTABLES = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'pwsh', 'powershell', 'cmd']);
+// Programs that run the command given to them.
+const COMMAND_WRAPPERS = new Set([
+  'sudo', 'doas', 'env', 'command', 'exec', 'builtin', 'time', 'nohup', 'nice', 'ionice', 'xargs', 'timeout', 'gtimeout',
+  'watch', 'setsid', 'stdbuf', 'unbuffer', 'caffeinate', 'chronic', 'busybox', 'start', 'parallel',
+]);
+// Shell words after which a command starts.
+const COMMAND_KEYWORDS = new Set(['if', 'then', 'elif', 'else', 'while', 'until', 'do', '{', '!', 'coproc']);
+const POSIX_SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish']);
+const WINDOWS_SHELLS = new Set(['pwsh', 'powershell', 'cmd']);
+const MAX_COMMAND_DEPTH = 4;
+const MAX_WRAPPED_POSITIONS = 12;
 
 function executableBasename(token: string): string {
   const slash = Math.max(token.lastIndexOf('/'), token.lastIndexOf('\\'));
@@ -1006,7 +1022,10 @@ function tokenizeSegment(segment: string): string[] {
       }
       continue;
     }
-    if (ch === '"' || ch === "'") {
+    if (ch === '\\' && (segment[i + 1] === '"' || segment[i + 1] === "'")) {
+      current += segment[++i];
+      inToken = true;
+    } else if (ch === '"' || ch === "'") {
       quote = ch;
       inToken = true;
     } else if (ch === ' ' || ch === '\t' || ch === '\r') {
@@ -1024,45 +1043,99 @@ function tokenizeSegment(segment: string): string[] {
   return tokens;
 }
 
+/** Where each `$(` closes, found in one pass, so many unfinished ones cost no more than the text is long. */
+function substitutionEnds(line: string): Map<number, number> {
+  const ends = new Map<number, number>();
+  const stack: Array<{ open: number; quote: string | null; parens: number }> = [{ open: -1, quote: null, parens: 0 }];
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    const top = stack[stack.length - 1];
+    if (top.quote === "'") {
+      if (ch === "'") top.quote = null;
+    } else if (ch === '\\') {
+      i++;
+    } else if (ch === '$' && line[i + 1] === '(') {
+      stack.push({ open: i, quote: null, parens: 0 });
+      i++;
+    } else if (top.quote === '"') {
+      if (ch === '"') top.quote = null;
+    } else if (ch === '"' || ch === "'") {
+      top.quote = ch;
+    } else if (ch === '(') {
+      top.parens++;
+    } else if (ch === ')') {
+      if (top.parens > 0) top.parens--;
+      else if (stack.length > 1) ends.set(stack.pop()!.open, i);
+    }
+  }
+  return ends;
+}
+
+/**
+ * The places in one simple command where a program name can stand. Usually one. After a wrapper such as
+ * `sudo -u alice`, an option may or may not take the next word as its value, so both readings are kept.
+ */
+function commandPositions(tokens: string[]): string[][] {
+  let idx = 0;
+  for (; idx < tokens.length; idx++) {
+    const token = tokens[idx];
+    if (/^[A-Za-z_]\w*\+?=/.test(token) || COMMAND_KEYWORDS.has(token)) continue;
+    if (token === 'function') { idx++; continue; }
+    // PowerShell: `$t = gh auth token`, `$t=gh auth token`.
+    if (/^\$[\w:]+$/.test(token) && /^\+?=$/.test(tokens[idx + 1] ?? '')) { idx++; continue; }
+    const assigned = /^\$[\w:]+\+?=(.+)$/.exec(token);
+    if (assigned) return commandPositions([assigned[1], ...tokens.slice(idx + 1)]);
+    break;
+  }
+  if (idx >= tokens.length) return [];
+  if (!COMMAND_WRAPPERS.has(executableBasename(tokens[idx]))) return [tokens.slice(idx)];
+  const positions: string[][] = [];
+  let afterOption = false;
+  for (idx++; idx < tokens.length && positions.length < MAX_WRAPPED_POSITIONS; idx++) {
+    const token = tokens[idx];
+    if (token.startsWith('-')) { afterOption = !token.includes('='); continue; }
+    if (/^[A-Za-z_]\w*=/.test(token) || /^\d+(?:\.\d+)?[smhd]?$/.test(token)) { afterOption = false; continue; }
+    if (COMMAND_WRAPPERS.has(executableBasename(token))) { afterOption = false; continue; }
+    positions.push(tokens.slice(idx));
+    if (!afterOption) break;
+    afterOption = false;
+  }
+  return positions;
+}
+
 function collectExecutableCommands(input: string, out: string[], depth = 0): void {
-  if (depth > 4) return;
+  if (depth > MAX_COMMAND_DEPTH) {
+    // Too deep to follow: take every piece as a command rather than miss one.
+    for (const piece of input.split(/[;|&\n()`"']/)) if (piece.trim()) out.push(piece.trim().split(/\s+/).join(' '));
+    return;
+  }
   const line = input.replace(/[\\`^]\r?\n/g, ' ');
+  const ends = substitutionEnds(line);
   const rawSegments: string[] = [];
   let start = 0;
   let quote: '"' | "'" | null = null;
+  let quoteStart = 0;
+  // An apostrophe in a here-document or a Windows path ending in `\"` can make later lines look quoted.
+  const closeQuote = (end: number) => {
+    const newline = line.indexOf('\n', quoteStart);
+    if (newline !== -1 && newline < end) collectExecutableCommands(line.slice(newline + 1, end), out, depth + 1);
+    quote = null;
+  };
   for (let i = 0; i < line.length; i++) {
     const ch = line[i];
     if (quote === "'") {
-      if (ch === "'") quote = null;
+      if (ch === "'") closeQuote(i);
       continue;
     }
-    if (ch === '\\' && quote === '"' && i + 1 < line.length) {
+    if (ch === '\\') {
       i++;
       continue;
     }
-    if (ch === '$' && line[i + 1] === '(') {
-      let nest = 1;
-      let j = i + 2;
-      let innerQuote: '"' | "'" | null = null;
-      while (j < line.length && nest > 0) {
-        const c = line[j];
-        if (innerQuote) {
-          if (c === '\\' && innerQuote === '"' && j + 1 < line.length) j++;
-          else if (c === innerQuote) innerQuote = null;
-        } else if (c === '"' || c === "'") {
-          innerQuote = c;
-        } else if (c === '(') {
-          nest++;
-        } else if (c === ')') {
-          nest--;
-        }
-        j++;
-      }
-      if (nest === 0) {
-        collectExecutableCommands(line.slice(i + 2, j - 1), out, depth + 1);
-        i = j - 1;
-        continue;
-      }
+    if (ch === '$' && ends.has(i)) {
+      const end = ends.get(i)!;
+      collectExecutableCommands(line.slice(i + 2, end), out, depth + 1);
+      i = end;
+      continue;
     }
     if (ch === '`') {
       const end = line.indexOf('`', i + 1);
@@ -1073,49 +1146,42 @@ function collectExecutableCommands(input: string, out: string[], depth = 0): voi
       }
     }
     if (quote === '"') {
-      if (ch === '"') quote = null;
+      if (ch === '"') closeQuote(i);
       continue;
     }
     if (ch === '"' || ch === "'") {
       quote = ch;
+      quoteStart = i;
+    } else if (ch === '#' && (i === start || /\s/.test(line[i - 1]))) {
+      // A comment: an apostrophe in it opens nothing.
+      if (i > start) rawSegments.push(line.slice(start, i));
+      const newline = line.indexOf('\n', i);
+      i = newline === -1 ? line.length : newline;
+      start = i + 1;
     } else if (ch === ';' || ch === '|' || ch === '&' || ch === '\n' || ch === '(' || ch === ')') {
       if (i > start) rawSegments.push(line.slice(start, i));
       start = i + 1;
     }
   }
   if (start < line.length) rawSegments.push(line.slice(start));
+  // A quote that never closes is not one: read on from it.
+  if (quote !== null) collectExecutableCommands(line.slice(quoteStart + 1), out, depth + 1);
 
   for (const raw of rawSegments) {
-    const tokens = tokenizeSegment(raw);
-    let idx = 0;
-    while (idx < tokens.length) {
-      const tok = tokens[idx];
-      if (/^[A-Za-z_]\w*=/.test(tok)) {
-        idx++;
-        continue;
+    for (const active of commandPositions(tokenizeSegment(raw))) {
+      const cmd = executableBasename(active[0]);
+      if (POSIX_SHELLS.has(cmd)) {
+        const at = active.findIndex((token, i) => i > 0 && /^-[a-z]*c[a-z]*$/i.test(token));
+        if (at > 0 && active[at + 1]) collectExecutableCommands(active[at + 1], out, depth + 1);
+      } else if (WINDOWS_SHELLS.has(cmd)) {
+        // These take the rest of the line as the command, quoted or not.
+        const at = active.findIndex((token, i) => i > 0 && /^(?:\/[ck]|-c(?:ommand)?)$/i.test(token));
+        if (at > 0) collectExecutableCommands(active.slice(at + 1).join(' '), out, depth + 1);
+      } else if ((cmd === 'eval' || cmd === 'iex' || cmd === 'invoke-expression') && active.length > 1) {
+        collectExecutableCommands(active.slice(1).join(' '), out, depth + 1);
       }
-      const base = executableBasename(tok);
-      if (COMMAND_WRAPPERS.has(base)) {
-        idx++;
-        while (idx < tokens.length && tokens[idx].startsWith('-')) idx++;
-        continue;
-      }
-      break;
+      out.push(active.map((t) => t.replace(/[\s|;&]/g, '_')).join(' '));
     }
-    if (idx >= tokens.length) continue;
-    const active = tokens.slice(idx);
-    const cmd = executableBasename(active[0]);
-    if (SHELL_EXECUTABLES.has(cmd)) {
-      for (let i = 1; i + 1 < active.length; i++) {
-        if (/^(?:-[a-z]*c[a-z]*|\/c|-command)$/i.test(active[i])) {
-          collectExecutableCommands(active[i + 1], out, depth + 1);
-          break;
-        }
-      }
-    } else if (cmd === 'eval' && active.length > 1) {
-      collectExecutableCommands(active.slice(1).join(' '), out, depth + 1);
-    }
-    out.push(active.map((t) => t.replace(/[\s|;&]/g, '_')).join(' '));
   }
 }
 

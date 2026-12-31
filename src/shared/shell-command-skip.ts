@@ -19,9 +19,24 @@ function getBashSkipPattern(pattern: string): RegExp | null {
   return compiled;
 }
 
+/** Some clients send the input as JSON text, which may be cut short. Text that is not JSON is the command itself. */
+function serializedToolInput(text: string): unknown {
+  try {
+    const value: unknown = JSON.parse(text);
+    if (value && typeof value === 'object') return value;
+  } catch { /* cut short, or plain text */ }
+  if (!text.trimStart().startsWith('{')) return { command: text, cmd: text, CommandLine: text };
+  const found: Record<string, string> = {};
+  for (const [, key, raw] of text.matchAll(/"(command|cmd|CommandLine)"\s*:\s*"((?:\\.|[^"\\])*)/g)) {
+    try { found[key] = JSON.parse(`"${raw}"`) as string; } catch { found[key] = raw; }
+  }
+  return found;
+}
+
 export function shellCommandOf(toolName: string, toolInput: unknown): string {
-  if (!toolInput || typeof toolInput !== 'object') return '';
-  const input = toolInput as { command?: unknown; cmd?: unknown; CommandLine?: unknown };
+  const parsed = typeof toolInput === 'string' ? serializedToolInput(toolInput) : toolInput;
+  if (!parsed || typeof parsed !== 'object') return '';
+  const input = parsed as { command?: unknown; cmd?: unknown; CommandLine?: unknown };
   const command =
     toolName === 'exec_command' ? input.cmd
     : toolName === 'run_command' ? input.CommandLine
