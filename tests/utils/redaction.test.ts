@@ -73,6 +73,8 @@ describe('redactSensitive built-in patterns', () => {
     ['notion_token',        'NOTION_API_KEY=' + 'sec' + 'ret_' + alnum(43) + ' tail'],
     ['nvidia_key',          'curl -H "Authorization: Bearer ' + 'nva' + 'pi-' + alnum(40) + '" tail'],
     ['perplexity_key',      'PERPLEXITY_API_KEY=' + 'pp' + 'lx-' + alnum(48) + ' tail'],
+    ...['pt', 'ct', 'sa', 'said', 'scim', 'audit', 'st', 'st.dev_personal'].map(
+      (kind): [string, string] => ['doppler_token', 'DOPPLER_TOKEN=' + 'dp.' + kind + '.' + alnum(43) + ' tail']),
   ])('redacts a %s', (name, input) => {
     const result = redactSensitive(input, cfg);
     expect(result.redacted).toContain(`<redacted type='${name}'/>`);
@@ -93,6 +95,9 @@ describe('redactSensitive built-in patterns', () => {
     'hvs.' + 'a'.repeat(23),
     'GOCSPX-short',
     'lin_api_' + 'a'.repeat(39),
+    'dp.pt.short',
+    'dp' + '.pt.' + 'aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789aBc',
+    'dp' + '.st.' + 'aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789aBc',
   ])('leaves ordinary text alone: %s', (input) => {
     expect(redactSensitive(input, cfg).redacted).toBe(input);
   });
