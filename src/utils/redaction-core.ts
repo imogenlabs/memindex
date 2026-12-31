@@ -162,9 +162,38 @@ const GENERIC_TOKEN_REGEX = new RegExp([
   `(?<=${LINE_START}${BARE_TOKEN_KEY}:[ \\t]{1,8}${OPTIONAL_QUOTE})${GENERIC_VALUE}(?=${LINE_END})`,
 ].join('|'), 'gi');
 
+// A Cookie/Set-Cookie header value runs to a line end, a quote, a backtick, a
+// backslash (an escaped `\n` or `\"` in JSON text) or a `<` (a marker).
+const COOKIE_VALUE_CHAR = String.raw`[^\\\n\r"'\`<]`;
+// What follows `cookie:` or `cookie =` is often code or prose instead: `const
+// cookie = parse(header)`, `"cookie": "^1.0.2"`, `fix the cookie: it expires too
+// early`. So the value has to look like a cookie, in one of three ways.
+// It starts with a `name=`, after any cookies that have no name (`foo; sid=…`).
+// A name can hold one `:` (`koa:sess`). With more, text that repeats `cookie:`
+// would be read to its end again from each one.
+const COOKIE_NAME_CHAR = String.raw`[^\s=:;,/"'\`\\<>(){}]`;
+const COOKIE_NAME = String.raw`(?:${COOKIE_NAME_CHAR}*;[ \t]?)*${COOKIE_NAME_CHAR}+(?::${COOKIE_NAME_CHAR}+)?=`;
+// Or it holds an id: 12 or more hex, base64 or URL-encoded characters with a digit
+// among them. This finds a value that has no name (`COOKIE=53616c74…` in a .env
+// file) or sits in a printed object (`Cookie: {JSESSIONID=…}`). Shorter ones are
+// often names in code (`response1`, `Uint8Array`). Only the first 200 characters
+// are searched, which keeps text that repeats `cookie:` cheap. That is enough for
+// a Roblox cookie, whose id follows a warning of 115 characters.
+const COOKIE_ID = String.raw`${COOKIE_VALUE_CHAR}{0,200}?(?<![\w%+/-])(?=[\w%+/-]*\d)[\w%+/-]{12}`;
+// Or it is one word assigned without spaces, as in a .env file (`COOKIE=hunter2`,
+// `COOKIE="hunter2"`). The word has to end its line or string, so `cookie=header)`
+// and `document.cookie=name+value;` are left alone.
+const COOKIE_ENV_VALUE = String.raw`(?<=cookie=${OPTIONAL_QUOTE})[\w%/.~|-]{4,}[ \t]*(?:$|[\\\n\r"'\`])`;
+const COOKIE_REGEX = new RegExp([
+  String.raw`(?<=(?:^|[\r\n])[ \t]*(?:[<>][ \t]*)?(?:set-)?cookie[ \t]*:[ \t]*)(?![ \t])(?=${COOKIE_NAME}|${COOKIE_ID}|[\w%/.~|-]{4,}[ \t]*(?:$|\r?\n))[^\r\n<]{4,}`,
+  String.raw`(?<='(?:set-)?cookie[ \t]*:[ \t]*)(?![ \t])(?=${COOKIE_NAME}|${COOKIE_ID})[^'\r\n<]{4,}`,
+  String.raw`(?<="(?:set-)?cookie[ \t]*:[ \t]*)(?![ \t])(?=${COOKIE_NAME}|${COOKIE_ID})(?:\\.|[^"\\\r\n<]){4,}`,
+  String.raw`(?<=\b(?:set-)?cookie${OPTIONAL_QUOTE}${BOUNDED_SPACE}[=:]${BOUNDED_SPACE}(?:\[${BOUNDED_SPACE})?${OPTIONAL_QUOTE})(?![ \t])(?=${COOKIE_NAME}|${COOKIE_ID}|${COOKIE_ENV_VALUE})${COOKIE_VALUE_CHAR}{4,}`,
+].join('|'), 'gi');
+
 export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   { name: 'url_password', regex: /(?<=\b[a-z][a-z0-9+.-]*:\/\/[^\s:\/@'\"<>]*:)(?!(?:\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|<[^\s<>@]+>)@)(?:[^\s\/@'\"<>]+(?:@[^\s\/@?#\\'\"<>]*)*|(?:@[^\s\/@?#\\'\"<>]*)+)(?=@)/gi },
-  { name: 'cookie', regex: /(?<=(?:^|[\r\n])[ \t]*(?:[<>][ \t]*)?(?:set-)?cookie[ \t]*:[ \t]*)(?![ \t])[^\r\n<]{4,}|(?<='(?:set-)?cookie[ \t]*:[ \t]*)(?![ \t])[^'\r\n<]{4,}|(?<="(?:set-)?cookie[ \t]*:[ \t]*)(?![ \t])(?:\\.|[^"\\\r\n<]){4,}|(?<=\b(?:set-)?cookie\\{0,2}["']?\s*:\s*\\{0,2}["']?)(?![ \t])[^\\\r\n"'`<]{4,}/gi },
+  { name: 'cookie', regex: COOKIE_REGEX },
   { name: 'aws_access_key',  regex: /AKIA[0-9A-Z]{16}/g },
   { name: 'aws_secret_key', regex: new RegExp(`${awsKeyLookbehind(String.raw`(?:aws_secret_access_key|\bSecretAccessKey)`)}[A-Za-z0-9/+=]{40}(?![A-Za-z0-9/+=_-]|[.][A-Za-z0-9])`, 'gi') },
   { name: 'github_pat',      regex: /\bgh[oprsu]_[A-Za-z0-9]{36}\b|\bgithub_pat_[A-Za-z0-9_]{82}\b/g },
