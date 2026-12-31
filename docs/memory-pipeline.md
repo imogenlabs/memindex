@@ -2622,6 +2622,7 @@ Cookie headers in JSON payloads are masked first. The code then applies custom p
 | `heroku_token` | `HRKU-AA` followed by 58 token characters. | `<redacted type='heroku_token'/>` |
 | `grafana_token` | Grafana service account (`glsa_`) and Cloud (`glc_`) tokens. | `<redacted type='grafana_token'/>` |
 | `postman_token` | `PMAK-` API keys. | `<redacted type='postman_token'/>` |
+| `new_relic_key` | `NRAK-` New Relic user API keys (27 trailing characters). | `<redacted type='new_relic_key'/>` |
 | `pulumi_token` | `pul-` access tokens. | `<redacted type='pulumi_token'/>` |
 | `doppler_token` | `dp.pt.`, `dp.st.` and `dp.ct.` tokens. | `<redacted type='doppler_token'/>` |
 | `memindex_worker_secret` | The 64-character install secret after `worker-secret=` (the viewer link) or `X-Memindex-Secret:`. | `<redacted type='memindex_worker_secret'/>` |

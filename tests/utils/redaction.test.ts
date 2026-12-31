@@ -273,6 +273,12 @@ text after`;
     expect(result.counts.private_key_pem).toBe(1);
   });
 
+  it('redacts a New Relic user API key', () => {
+    const key = 'NRAK-' + 'A1B2C3D4E5F6G7H8J9K0L1M2N3P';
+    expect(redactSensitive(`newrelic profile add --apiKey ${key} --region us`, cfg).redacted)
+      .toBe("newrelic profile add --apiKey <redacted type='new_relic_key'/> --region us");
+  });
+
   it('redacts a private key that was cut before its END line', () => {
     const cut = `-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,0123456789ABCDEF\n\n${('A1b2+/'.repeat(10) + 'wxyz\n').repeat(3)}`;
     const text = `$ head -7 key.pem\n${cut}$ echo done`;
@@ -906,6 +912,7 @@ describe('prefilter parity with unconditional pattern execution', () => {
     { name: 'heroku_token', input: 'HRKU-AA' + 'a'.repeat(58) },
     { name: 'grafana_token', input: 'glsa_' + 'a'.repeat(32) + '_1234abcd glc_' + 'A'.repeat(40) },
     { name: 'postman_token', input: 'PMAK-' + 'a'.repeat(24) + '-' + 'b'.repeat(34) },
+    { name: 'new_relic_key', input: 'NRAK-' + 'A'.repeat(27) },
     { name: 'pulumi_token', input: 'pul-' + 'a'.repeat(40) },
     { name: 'doppler_token', input: 'dp.pt.' + 'a'.repeat(43) },
     { name: 'slack_webhook', input: 'https://hooks.slack.com/services/T12345678/B12345678/' + 'a'.repeat(24) },

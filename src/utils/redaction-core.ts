@@ -91,6 +91,7 @@ const REDACTION_PREFILTERS: Record<string, (text: string) => boolean> = {
   heroku_token: (t) => t.includes('HRKU-AA'),
   grafana_token: (t) => t.includes('glsa_') || t.includes('glc_'),
   postman_token: (t) => t.includes('PMAK-'),
+  new_relic_key: (t) => t.includes('NRAK-'),
   pulumi_token: (t) => t.includes('pul-'),
   doppler_token: (t) => t.includes('dp.'),
   slack_webhook: (t) => PREFILTER_SLACK_WEBHOOK.test(t),
@@ -217,6 +218,9 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   { name: 'heroku_token',        regex: /\bHRKU-AA[A-Za-z0-9_-]{58}(?![\w-])/g },
   { name: 'grafana_token',       regex: /\b(?:glsa_[A-Za-z0-9]{32}_[A-Fa-f0-9]{8}(?!\w)|glc_[A-Za-z0-9+/]{32,400}={0,2}(?![\w+/=]))/g },
   { name: 'postman_token',       regex: /\bPMAK-[a-f0-9]{24}-[a-f0-9]{34}(?!\w)/g },
+  // New Relic user API keys (`NRAK-` + 27 characters), which `newrelic profile
+  // add --apiKey …` and `curl -H 'Api-Key: …'` commands print.
+  { name: 'new_relic_key',       regex: /\bNRAK-[A-Za-z0-9]{27}(?!\w)/g },
   { name: 'pulumi_token',        regex: /\bpul-[a-f0-9]{40}(?!\w)/g },
   { name: 'doppler_token',       regex: /\bdp\.(?:(?:pt|ct|sa|said|scim|audit)\.|st\.(?:[a-z0-9_-]{2,35}\.)?)[A-Za-z0-9]{40,44}(?!\w)/g },
   { name: 'slack_webhook',       regex: /https:\/\/hooks\.slack\.com\/(?:services|workflows|triggers)\/[A-Za-z0-9\/_-]{20,}/g },
