@@ -80,7 +80,23 @@ const SECRET_PATTERNS = [
   /\bnpm_[A-Za-z0-9]{36}\b/g,
   /(?<=\\[nrt]|\b)NRAK-[A-Za-z0-9]{27}(?!\w)/g,
   /(?<=\\[nrt]|\b)tskey-[a-z]+-[A-Za-z0-9]{6,}-[A-Za-z0-9]{16,}(?!\w)/g,
-  /(?<=\\[nrt]|\b)figd_[A-Za-z0-9_-]{40,}(?!\w)/g
+  /(?<=\\[nrt]|\b)figd_[A-Za-z0-9_-]{40,}(?!\w)/g,
+  /(?<=\\[nrt]|\b)lsv2_(?:pt|sk)_[a-f0-9]{32}_[a-f0-9]{10}(?!\w)/g,
+  /(?<=\\[nrt]|\b)re_[1-9A-HJ-NP-Za-km-z]{8}_[1-9A-HJ-NP-Za-km-z]{24}(?!\w)/g,
+  /(?<=\\[nrt]|\b)(?:sgp_(?:[a-fA-F0-9]{16}|local)_[a-fA-F0-9]{40}|sgp_[a-fA-F0-9]{40}|slk_[a-f0-9]{64})(?!\w)/g,
+  /(?<=\\[nrt]|\b)phx_[A-Za-z0-9_]{43,48}(?!\w)/g,
+  /(?<=\\[nrt]|\b)pcsk_[A-Za-z0-9]{5,6}_[A-Za-z0-9]{63}(?!\w)/g,
+  /(?<=\\[nrt]|\b)ico-[A-Za-z0-9]{32}(?![\w-])/g,
+  /(?<=\\[nrt]|\b)CFPAT-[A-Za-z0-9_-]{43}(?![\w-])/g,
+  /(?<=\\[nrt]|\b)bkua_[a-z0-9]{40}(?!\w)/g,
+  /(?<=\\[nrt]|\b)CCIPAT_[A-Za-z0-9]{22}_[a-fA-F0-9]{40}(?!\w)/g,
+  /(?<=\\[nrt]|\b)fio-u-[A-Za-z0-9_=-]{64}(?![\w=-])/g,
+  /(?<=\\[nrt]|\b)CLOJARS_[A-Za-z0-9]{60}(?!\w)/g,
+  /(?<=\\[nrt]|\b)[A-Za-z0-9]{14}\.atlasv1\.[A-Za-z0-9]{67}(?!\w)/g,
+  /(?<=\\[nrt]|\b)(?:sq[apu]_[0-9a-f]{40}|sqco_[A-Za-z0-9]{59})(?!\w)/g,
+  /(?<=\\[nrt]|\b)tk-us-[\w-]{48}(?![\w-])/g,
+  /(?<=\\[nrt]|\b)st\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.[0-9a-f]{32}(?:\.[0-9a-f]{32})?(?!\w|\.\w)/g,
+  /(?<=\\[nrt]|\b)pnu_[A-Za-z0-9]{36}(?!\w)/g
 ];
 const KEYVALUE_RE = /((?:api[_-]?key|apikey|access[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|auth[_-]?token|token|credentials?|private[_-]?key)(?:\\?["'])?[ \t]*[:=][ \t]*(?:\\?["'])?)(?!\[memindex-redacted\])(?:[^\n\r"'`,;&\\]|\\(?!["']))+/gi;
 const SECRET_KEY_NAME_RE = /(?:api[_-]?key|apikey|access[_-]?key|secret[_-]?key|client[_-]?secret|private[_-]?key|secret|password|passwd|pwd|token|credentials?)$/i;

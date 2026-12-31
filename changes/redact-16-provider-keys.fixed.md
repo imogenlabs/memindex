@@ -1,0 +1,1 @@
+Auto-redaction now redacts API keys and tokens from 16 additional providers: PostHog, Resend, LangSmith, Pinecone, Contentful, Buildkite, CircleCI, HCP Terraform, SonarQube/SonarCloud, Infisical, Prefect, Frame.io, Sourcegraph, Infracost, Scalingo, and Clojars.
