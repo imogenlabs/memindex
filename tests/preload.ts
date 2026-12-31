@@ -481,10 +481,9 @@ mock.module('posthog-node', () => ({
     }
     captureException(
       error: unknown,
-      distinctId?: string,
-      additionalProperties?: Record<string | number, unknown>
+      options?: { distinctId?: string; properties?: Record<string | number, unknown> }
     ): void {
-      postHogExceptionCalls.push({ error, distinctId, additionalProperties });
+      postHogExceptionCalls.push({ error, distinctId: options?.distinctId, additionalProperties: options?.properties });
     }
     on(event: string, handler: (...args: unknown[]) => void): () => void {
       (this.handlers[event] ??= []).push(handler);

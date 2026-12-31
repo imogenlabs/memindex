@@ -211,6 +211,9 @@ export class SnapshotService {
     const db = new Database(this.dbPath, { readonly: true });
     let snapshotBytes: number;
     try {
+      // Another process opening or closing the database holds it for an instant. Without a wait
+      // the snapshot failed at once, and the next scheduled try is a whole interval away.
+      db.exec('PRAGMA busy_timeout=5000');
       // page_count includes committed WAL growth that stat(database) misses.
       const { page_count } = db.query('PRAGMA page_count').get() as { page_count: number };
       const { page_size } = db.query('PRAGMA page_size').get() as { page_size: number };

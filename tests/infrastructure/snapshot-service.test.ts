@@ -339,6 +339,26 @@ describe('local memory snapshots', () => {
     }
   });
 
+  it('waits for a process that holds the whole database for a moment', async () => {
+    const dbPath = join(dataDir, 'memindex.db');
+    openMemory(dbPath).close();
+    const holder = Bun.spawn([process.execPath, '--eval', `
+      import { Database } from 'bun:sqlite';
+      const db = new Database(${JSON.stringify(dbPath)});
+      db.exec('PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE; INSERT INTO observations (text) VALUES (\\'held\\'); COMMIT');
+      console.log('held');
+      await Bun.sleep(700);
+      db.close();
+    `], { env: { ...process.env, MEMINDEX_DATA_DIR: dataDir }, stdout: 'pipe', stderr: 'pipe' });
+    try {
+      const { value } = await holder.stdout.getReader().read();
+      expect(new TextDecoder().decode(value)).toContain('held');
+      expect(countRows(service.takeSnapshot().path)).toBe(2);
+    } finally {
+      await holder.exited;
+    }
+  }, 10000);
+
   it('keeps the event loop responsive while a scheduled snapshot waits for a writer', async () => {
     const db = openMemory(join(dataDir, 'memindex.db'));
     db.exec('BEGIN IMMEDIATE');
