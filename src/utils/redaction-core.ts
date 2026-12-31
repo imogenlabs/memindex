@@ -83,6 +83,7 @@ const REDACTION_PREFILTERS: Record<string, (text: string) => boolean> = {
   perplexity_key: (t) => t.includes('pplx-'),
   gitlab_token: (t) => t.includes('gl') && PREFILTER_GITLAB_TOKEN.test(t),
   huggingface_token: (t) => t.includes('hf_'),
+  planetscale_token: (t) => t.includes('pscale_'),
   npm_token: (t) => t.includes('npm_'),
   groq_key: (t) => t.includes('gsk_'),
   xai_key: (t) => t.includes('xai-'),
@@ -196,6 +197,11 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   { name: 'perplexity_key',      regex: /\bpplx-[A-Za-z0-9]{32,}(?!\w)/g },
   { name: 'gitlab_token',        regex: /\bgl(?:pat|dt|rtr?|cbt|jsrt|ptt|ft|imt|agent|wt|soat|ffct|hcat|oas)-[A-Za-z0-9_-]{20,}(?:\.[A-Za-z0-9_-]+)*(?![\w-])/g },
   { name: 'huggingface_token',   regex: /\bhf_[A-Za-z0-9]{34,}(?!\w)/g },
+  // PlanetScale service tokens (`pscale_tkn_`), OAuth tokens (`pscale_oauth_`)
+  // and database passwords (`pscale_pw_`), which `pscale … --service-token` and
+  // `mysql -p…` commands take as an argument with no key name next to them. mysql
+  // wants its password joined to `-p`, where there is no word boundary.
+  { name: 'planetscale_token',   regex: /(?<=\b|-p)pscale_(?:tkn|oauth|pw)_[A-Za-z0-9_.=-]{32,}(?!\w)/g },
   { name: 'npm_token',           regex: /\bnpm_[A-Za-z0-9]{36}(?!\w)/g },
   { name: 'groq_key',            regex: /\bgsk_[A-Za-z0-9]{40,}(?!\w)/g },
   { name: 'xai_key',             regex: /\bxai-[A-Za-z0-9]{40,}(?![\w-])/g },
