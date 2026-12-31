@@ -391,4 +391,86 @@ describe('CloudSync failure handling', () => {
     const err = new HubHttpError('sync hub push', 403, long.slice(0, 200), null, long);
     expect(err.authFailure?.code).toBe('subscription_inactive');
   });
+
+  it('isolates observational and concurrent probes and skips mutations when stopped mid-probe', async () => {
+    const defer = () => { let release!: () => void; return { held: new Promise<void>(r => { release = r; }), release }; };
+    seedObservation('race');
+
+    // Observational statusWithHubProbe() never mutates authError/lastError/health.
+    const solo = makeSync((async () => Response.json({ code: 'invalid_token' }, { status: 401 })) as typeof fetch);
+    try {
+      expect(await solo.statusWithHubProbe()).toMatchObject({
+        authError: null,
+        lastError: null,
+        health: { state: 'ok', consecutiveFailures: 0 },
+        hub: { reachable: false, checkedAt: expect.any(Number) },
+      });
+      expect(readSyncHealth(healthPath)).toBeNull();
+    } finally { solo.stop(); }
+
+    // Concurrent statusWithHubProbe() + auth-paused flush() shares one GET and survives reentrant probes in sync-mode listener.
+    const { held, release } = defer();
+    const modes: Array<string | null> = [];
+    let statusGets = 0;
+    let statusCode = 403;
+    let extra: Promise<unknown> | undefined;
+    const sync = makeSync((async input => {
+      if (!String(input).endsWith('/v1/sync/status')) {
+        return Response.json({ code: 'subscription_inactive' }, { status: 403 });
+      }
+      if (++statusGets === 1) await held;
+      return Response.json(
+        { code: statusCode === 401 ? 'invalid_token' : 'subscription_inactive' },
+        { status: statusCode, headers: { 'X-Sync-Mode': 'poll' } },
+      );
+    }) as typeof fetch);
+    sync.setSyncModeListener(mode => {
+      modes.push(mode);
+      if (statusCode === 401) extra = sync.statusWithHubProbe();
+    });
+    try {
+      // Enter auth pause via initial push 403.
+      await sync.flush();
+      expect(sync.status().health.state).toBe('auth_paused');
+
+      // Now run observational probe concurrently with auth-paused flush probe.
+      const obs = sync.statusWithHubProbe();
+      const flush = sync.flush();
+      expect(statusGets).toBe(1);
+      release();
+      await Promise.all([obs, flush]);
+      expect(modes).toEqual(['poll']);
+      expect(sync.status().health.state).toBe('auth_paused');
+
+      // Reentrant statusWithHubProbe() inside sync-mode listener must not clobber the 401 result.
+      statusCode = 401;
+      await sync.flush();
+      await extra;
+      expect(sync.status().authError?.code).toBe('invalid_token');
+    } finally { sync.stop(); }
+
+    // Stopping mid-probe skips sync-mode listener, health file writes, and authError updates.
+    const stopDefer = defer();
+    const stopHealth = join(tempDir, 'stopped-health.json');
+    const stopModes: Array<string | null> = [];
+    let stopStatusCalls = 0;
+    const stopping = makeSync((async input => {
+      if (!String(input).endsWith('/v1/sync/status')) {
+        return Response.json({ code: 'subscription_inactive' }, { status: 403 });
+      }
+      stopStatusCalls++;
+      await stopDefer.held;
+      return Response.json({ code: 'invalid_token' }, { status: 401, headers: { 'X-Sync-Mode': 'poll' } });
+    }) as typeof fetch, { healthFilePath: stopHealth });
+    await stopping.flush();
+    expect(stopping.status().authError?.code).toBe('subscription_inactive');
+    stopping.setSyncModeListener(mode => stopModes.push(mode));
+    const pending = stopping.flush();
+    stopping.stop();
+    stopDefer.release();
+    await pending;
+    expect(stopStatusCalls).toBe(1);
+    expect(stopModes).toEqual([]);
+    expect(stopping.status().authError?.code).toBe('subscription_inactive');
+  });
 });
