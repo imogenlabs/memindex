@@ -2616,6 +2616,7 @@ Cookie headers in JSON payloads are masked first. The code then applies custom p
 | `netlify_token` | `nfp_…`, `nfc_…` and `nfo_…` Netlify personal access, CLI and OAuth tokens (36 trailing chars). | `<redacted type='netlify_token'/>` |
 | `vercel_token` | `vcp_…`, `vci_…`, `vca_…`, `vcr_…` and `vck_…` Vercel personal access, integration, app access, app refresh and AI Gateway tokens (≥24 trailing alphanumerics). | `<redacted type='vercel_token'/>` |
 | `tailscale_key` | `tskey-…` Tailscale keys (`tskey-<type>-<id>-<secret>`). | `<redacted type='tailscale_key'/>` |
+| `fly_token` | `fo1_…`, `fm1a_…`, `fm1r_…` and `fm2_…` Fly.io personal and macaroon tokens. | `<redacted type='fly_token'/>` |
 | `nvidia_key` | `nvapi-` followed by 32 or more letters, digits, `_` or `-`. | `<redacted type='nvidia_key'/>` |
 | `perplexity_key` | `pplx-` followed by 32 or more letters or digits. | `<redacted type='perplexity_key'/>` |
 | `gitlab_token` | `glpat-` (or `glptt-`, `glrt-`, `gldt-` and other GitLab prefixes) followed by 20 or more letters, digits, `_` or `-`. | `<redacted type='gitlab_token'/>` |

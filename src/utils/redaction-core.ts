@@ -85,6 +85,7 @@ const REDACTION_PREFILTERS: Record<string, (text: string) => boolean> = {
   netlify_token: (t) => t.includes('nfp_') || t.includes('nfc_') || t.includes('nfo_'),
   vercel_token: (t) => t.includes('vc') && t.includes('_'),
   tailscale_key: (t) => t.includes('tskey-'),
+  fly_token: (t) => t.includes('fo1_') || t.includes('fm1') || t.includes('fm2_'),
   nvidia_key: (t) => t.includes('nvapi-'),
   perplexity_key: (t) => t.includes('pplx-'),
   gitlab_token: (t) => t.includes('gl') && PREFILTER_GITLAB_TOKEN.test(t),
@@ -265,6 +266,13 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   // (https://tailscale.com/docs/reference/key-prefixes), which `tailscale up
   // --auth-key=…` commands, TS_AUTHKEY lines and Compose files print.
   { name: 'tailscale_key', regex: /\btskey-[a-z]+-[A-Za-z0-9]{6,}-[A-Za-z0-9]{16,}(?!\w)/g },
+  // Fly.io tokens: the older `fo1_` + 43 characters, and the macaroon tokens that
+  // `fly tokens create` and `fly auth token` print, `fm1a_`, `fm1r_` or `fm2_` and
+  // 100+ base64 characters, usually after `FlyV1 ` and joined by commas
+  // (`FlyV1 fm2_…,fm2_…`). The space after `FlyV1` ends generic_token's value, so a
+  // FLY_API_TOKEN line was stored verbatim. Each macaroon is replaced on its own,
+  // so `FlyV1` and the commas stay readable.
+  { name: 'fly_token',       regex: /\b(?:fo1_[A-Za-z0-9_-]{43}|fm(?:1[ar]|2)_[A-Za-z0-9+\/]{100,}={0,3})(?![A-Za-z0-9+\/=_-])/g },
   { name: 'nvidia_key',          regex: /\bnvapi-[A-Za-z0-9_-]{32,}(?![\w-])/g },
   { name: 'perplexity_key',      regex: /\bpplx-[A-Za-z0-9]{32,}(?!\w)/g },
   { name: 'gitlab_token',        regex: /\bgl(?:pat|dt|rtr?|cbt|jsrt|ptt|ft|imt|agent|wt|soat|ffct|hcat|oas)-[A-Za-z0-9_-]{20,}(?:\.[A-Za-z0-9_-]+)*(?![\w-])/g },
