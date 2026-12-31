@@ -12,6 +12,7 @@ import type { TranscriptSchema, WatchTarget, SchemaEvent } from './types.js';
 import { normalizePlatformSource } from '../../shared/platform-source.js';
 import { projectsQueryString } from '../../shared/project-list.js';
 import { spoolHookEvent } from '../../cli/spool-hook-event.js';
+import { monotonicNowEpochMs } from '../../shared/hook-spool.js';
 import { ingestObservation, ingestSummarize } from '../worker/http/shared.js';
 import { canonicalCaptureToolName } from '../../shared/capture-tool-names.js';
 import { boundValidationIssues, buildQualifiedToolError, parseValidationIssues } from '../../integrations/tool-call-issues.js';
@@ -703,7 +704,10 @@ export class TranscriptEventProcessor {
 
   private async handleSessionEnd(session: SessionState, watch: WatchTarget): Promise<void> {
     if (!watch.subagentOnly || session.isSubagent) {
-      session.pendingEnd ??= { reply: session.lastAssistantMessage ?? '', atEpochMs: Date.now() };
+      session.pendingEnd ??= {
+        reply: session.lastAssistantMessage ?? '',
+        atEpochMs: this.observationTransport === 'spool' ? monotonicNowEpochMs() : Date.now(),
+      };
       await this.queueSummary(session, session.pendingEnd);
       const newerReply = (session.lastAssistantMessage ?? '') !== session.pendingEnd.reply;
       session.pendingEnd = undefined;
@@ -725,7 +729,7 @@ export class TranscriptEventProcessor {
           platformSource: session.platformSource,
           lastAssistantMessage: end.reply,
           ...(session.cwd ? { cwd: session.cwd } : {}),
-        });
+        }, end.atEpochMs);
       } catch (error) {
         throw new TranscriptSpoolError(session.sessionId, error);
       }

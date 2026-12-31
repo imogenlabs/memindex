@@ -436,6 +436,16 @@ describe('memory ingest cleans private blocks and secrets', () => {
     _resetRedactionConfigCache();
   });
 
+  it('skips a note that only the last cleaning pass empties', async () => {
+    writeFileSync(join(memDir, 'nested.md'), '---\nname: nested\n---\n<pri<private>x</private>vate>hidden</private>\n');
+    const stored: unknown[] = [];
+    const report = await ingestMemorySource(root, { all: true, root }, {
+      storeMemoryObservation: async (obs: unknown) => { stored.push(obs); return { id: 1, deduped: false }; },
+    } as any);
+    expect(stored).toEqual([]);
+    expect(report.files.map(file => file.reason)).toEqual(['empty-body']);
+  });
+
   it('strips private blocks and redacts secrets from note fields and skips all-private bodies', async () => {
     writeFileSync(
       join(memDir, 'deploy.md'),

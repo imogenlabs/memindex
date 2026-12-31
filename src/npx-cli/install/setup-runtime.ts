@@ -9,7 +9,7 @@ import { homedir } from 'os';
 import { classifyError, ErrorSeverity } from './error-taxonomy.js';
 import { installerError, type InstallSummary } from './error-reporter.js';
 import { USER_SETTINGS_PATH } from '../../shared/paths.js';
-import { bunCommonPaths, getToolPath, isExecutableFile, spawnVersionProbe } from './tool-path.js';
+import { bunCommonPaths, getToolPath, INCOMPLETE_SUFFIX, isExecutableFile, spawnVersionProbe } from './tool-path.js';
 export { bunCommonPaths } from './tool-path.js';
 import { IS_WINDOWS } from '../utils/paths.js';
 import { readJsonFileWithBom, renameWithWindowsRetry, WINDOWS_RENAME_RETRY_CODES } from '../../shared/atomic-json.js';
@@ -558,24 +558,31 @@ async function placeRuntimeExecutable(
   platform: NodeJS.Platform,
   runs: RuntimeExecutableProbe | null,
 ): Promise<void> {
+  const incomplete = target + INCOMPLETE_SUFFIX;
   try {
     renameWithWindowsRetry(staged, target, renameSync, platform === 'win32');
+    try { rmSync(incomplete, { force: true, maxRetries: 3 }); } catch { /* The next install runs again. */ }
     return;
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code ?? '';
     if (platform !== 'win32' || !WINDOWS_RENAME_RETRY_CODES.has(code) || existsSync(target)) throw error;
     let created = false;
     try {
+      writeFileSync(incomplete, '');
       const file = openSync(target, 'wx');
       created = true;
       try { writeFileSync(file, bytes); } finally { closeSync(file); }
-      if (!runs || await runs(target)) return;
+      if (!runs || await runs(target)) {
+        rmSync(incomplete, { force: true, maxRetries: 3 });
+        return;
+      }
     } catch {
       // Report why the move failed, not why the second try did.
     }
-    if (created) {
-      try { rmSync(target, { force: true, maxRetries: 3 }); } catch { /* The next install repairs a file that doesn't run. */ }
-    }
+    try {
+      if (created) rmSync(target, { force: true, maxRetries: 3 });
+      rmSync(incomplete, { force: true, maxRetries: 3 });
+    } catch { /* The note beside it stays, so the next install replaces the file. */ }
     throw error;
   }
 }

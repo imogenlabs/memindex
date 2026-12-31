@@ -25,7 +25,8 @@ function serializedToolInput(text: string): unknown {
     const value: unknown = JSON.parse(text);
     if (value && typeof value === 'object') return value;
   } catch { /* cut short, or plain text */ }
-  if (!text.trimStart().startsWith('{')) return { command: text, cmd: text, CommandLine: text };
+  // A shell group also starts with `{`. Cut-off JSON goes on with a quoted name and a colon.
+  if (!/^\s*\{\s*(?:$|"(?:\\.|[^"\\])*(?:$|"\s*(?::|$)))/.test(text)) return { command: text, cmd: text, CommandLine: text };
   const found: Record<string, string> = {};
   for (const [, key, raw] of text.matchAll(/"(command|cmd|CommandLine)"\s*:\s*"((?:\\.|[^"\\])*)/g)) {
     try { found[key] = JSON.parse(`"${raw}"`) as string; } catch { found[key] = raw; }

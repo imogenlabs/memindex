@@ -269,6 +269,11 @@ class FileTailer {
     this.requestRead();
   }
 
+  /** Resolves when the read that is running, if any, is done. */
+  async settled(): Promise<void> {
+    while (this.readTask) await this.readTask;
+  }
+
   /** Poll for appends, truncation and replacement when filesystem events are lost. */
   async hasBytesPastReadOffset(): Promise<boolean> {
     try {
@@ -1201,11 +1206,6 @@ export class TranscriptWatcher {
       if (savedSegment) {
         this.idleSplitBaseIds.set(filePath, savedSegment.baseSessionId);
         this.liveSegments.set(filePath, { ...savedSegment });
-        if (!savedSegment.ended) {
-          const gapMs = watch.idleSplitMinutes * 60 * 1000;
-          const elapsedMs = savedSegment.lastReceivedMs ? Math.max(0, Date.now() - savedSegment.lastReceivedMs) : 0;
-          this.scheduleIdleSegmentEnd(filePath, watch, fileContext, Math.max(0, gapMs - elapsedMs));
-        }
       }
     }
     const tailer = new FileTailer(
@@ -1292,6 +1292,17 @@ export class TranscriptWatcher {
     tailer.checkpointEachLine = Boolean(this.checkpointGate);
     tailer.start();
     this.tailers.set(filePath, tailer);
+    const restored = this.liveSegments.get(filePath);
+    if (watch.idleSplitMinutes && restored && !restored.ended) {
+      const gapMs = watch.idleSplitMinutes * 60 * 1000;
+      // Lines still waiting in the file belong to this segment, so read them before it can time out.
+      void tailer.settled().then(() => {
+        const segment = this.liveSegments.get(filePath);
+        if (this.tailers.get(filePath) !== tailer || !segment || segment.ended || this.idleSplitTimers.has(filePath)) return;
+        const elapsedMs = segment.lastReceivedMs ? Math.max(0, Date.now() - segment.lastReceivedMs) : 0;
+        this.scheduleIdleSegmentEnd(filePath, watch, fileContext, Math.max(0, gapMs - elapsedMs));
+      });
+    }
     logger.info('TRANSCRIPT', 'Watching transcript file', {
       file: filePath,
       watch: watch.name,

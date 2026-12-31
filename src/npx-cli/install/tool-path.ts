@@ -4,7 +4,7 @@
  * free of heavy imports (no settings, no worker helpers, no bun:sqlite) so it
  * bundles into a script that runs under plain `node`.
  */
-import { accessSync, constants, statSync } from 'fs';
+import { accessSync, constants, existsSync, statSync } from 'fs';
 import { spawnSync, type SpawnSyncOptionsWithStringEncoding } from 'child_process';
 import { join } from 'path';
 import { homedir } from 'os';
@@ -76,9 +76,12 @@ export function findBunExecutablePath(): string | null {
   return getToolPath('bun', bunCommonPaths());
 }
 
+/** Lies beside a program while it is written in place. If it stays, the program may be half a file. */
+export const INCOMPLETE_SUFFIX = '.incomplete';
+
 export function isExecutableFile(path: string): boolean {
   try {
-    if (!statSync(path).isFile()) return false;
+    if (!statSync(path).isFile() || existsSync(path + INCOMPLETE_SUFFIX)) return false;
     if (!IS_WINDOWS) accessSync(path, constants.X_OK);
     return true;
   } catch {

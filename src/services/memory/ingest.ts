@@ -624,7 +624,16 @@ export async function ingestMemorySource(
       }
 
       try {
-        const { id, deduped } = await deps.storeMemoryObservation(buildMemoryObservation(ref, file));
+        const observation = buildMemoryObservation(ref, file);
+        // The last cleaning pass can remove what the first one left.
+        if (!observation.narrative.trim()) {
+          result.status = 'skipped';
+          result.reason = 'empty-body';
+          report.skipped++;
+          report.files.push(result);
+          continue;
+        }
+        const { id, deduped } = await deps.storeMemoryObservation(observation);
         result.observationId = id;
         if (deduped) {
           result.status = 'deduped';

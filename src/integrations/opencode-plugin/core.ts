@@ -180,6 +180,8 @@ async function initializeSessionForUserPrompt(
     prompt,
     cwd,
     platform_source: PLATFORM_SOURCE,
+    // A retry can arrive after the turn ended; the prompt still came first.
+    eventOccurredAtEpochMs: Date.now(),
   });
 }
 
@@ -197,6 +199,7 @@ async function latestAssistantText(
   client: unknown,
   openCodeSessionId: string,
   directory: string,
+  endedAtEpochMs: number,
 ): Promise<string> {
   const session = (client as OpenCodeClient | undefined)?.session;
   if (typeof session?.messages !== "function") return "";
@@ -206,6 +209,7 @@ async function latestAssistantText(
     for (const message of data ?? []) {
       const completed = message.info?.time?.completed;
       if (message.info?.role !== "assistant" || message.info.summary === true || typeof completed !== "number") continue;
+      if (completed > endedAtEpochMs) continue; // the next turn's reply
       const text = (message.parts ?? [])
         .filter((part) => part.type === "text" && part.ignored !== true && typeof part.text === "string")
         .map((part) => part.text as string)
@@ -286,7 +290,7 @@ export function createCore(ctx: CoreContext): MemIndexCore {
     await workerPost("/api/sessions/summarize", {
       contentSessionId,
       last_assistant_message:
-        options.lastAssistantMessage ?? await latestAssistantText(ctx.client, sessionID, ctx.directory),
+        options.lastAssistantMessage ?? await latestAssistantText(ctx.client, sessionID, ctx.directory, turnEndedAtEpochMs),
       cwd: ctx.directory,
       platform_source: PLATFORM_SOURCE,
       enqueuedAtEpochMs: turnEndedAtEpochMs,

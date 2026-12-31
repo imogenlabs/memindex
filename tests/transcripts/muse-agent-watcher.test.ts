@@ -411,6 +411,54 @@ describe('Muse agent TranscriptWatcher (AC1-AC4)', () => {
     ]);
   });
 
+  it('reads waiting lines before a restored segment can time out', async () => {
+    const logPath = createMuseLog([fixtureLines[0], userLine('First ask.', '2026-09-26T05:27:47Z')]);
+    const statePath = join(tmpRoot, 'state.json');
+    const config = { version: 1 as const, schemas: { 'muse-agent': MUSE_AGENT_SCHEMA }, watches: [makeWatch()] };
+    const before = new TranscriptWatcher(config, statePath, 'in-process', undefined, 20);
+    activeWatchers.push(before);
+    await before.start();
+    await waitMs(80);
+    before.stop();
+    // The last save is older than the idle gap, and a line of the same segment came after it.
+    const state = JSON.parse(readFileSync(statePath, 'utf-8'));
+    state.segments[logPath].lastReceivedMs = Date.now() - 35 * 60_000;
+    writeFileSync(statePath, JSON.stringify(state));
+    appendFileSync(logPath, userLine('Second ask.', '2026-09-26T05:32:47Z') + '\n');
+    sessionInitCalls.length = summarizeCalls.length = 0;
+    const after = new TranscriptWatcher(config, statePath, 'in-process', undefined, 20);
+    activeWatchers.push(after);
+    // A slow first read, so a deadline set too early would pass before it.
+    const prime = spyOn(after as any, 'primeFromFirstLine').mockImplementation(() => waitMs(60));
+    try {
+      await after.start();
+      await waitMs(160);
+    } finally { prime.mockRestore(); }
+    const first = formatIdleSegmentSessionId('64e37798-xxxx', Date.parse('2026-09-26T05:27:47Z'));
+    expect(sessionInitCalls.map(call => [call.sessionId, call.prompt])).toEqual([[first, 'Second ask.']]);
+    expect(summarizeCalls).toEqual([]);
+  });
+
+  it('still times out a restored segment with nothing left to read', async () => {
+    const logPath = createMuseLog([fixtureLines[0], userLine('First ask.', '2026-09-26T05:27:47Z')]);
+    const statePath = join(tmpRoot, 'state.json');
+    const config = { version: 1 as const, schemas: { 'muse-agent': MUSE_AGENT_SCHEMA }, watches: [makeWatch()] };
+    const before = new TranscriptWatcher(config, statePath, 'in-process', undefined, 20);
+    activeWatchers.push(before);
+    await before.start();
+    await waitMs(80);
+    before.stop();
+    const state = JSON.parse(readFileSync(statePath, 'utf-8'));
+    state.segments[logPath].lastReceivedMs = Date.now() - 35 * 60_000;
+    writeFileSync(statePath, JSON.stringify(state));
+    summarizeCalls.length = 0;
+    const after = new TranscriptWatcher(config, statePath, 'in-process', undefined, 20);
+    activeWatchers.push(after);
+    await after.start();
+    await waitMs(100);
+    expect(summarizeCalls).toHaveLength(1);
+  });
+
   it('uses the segment id even when each line names a session', async () => {
     const at = '2026-09-26T05:27:47Z';
     const later = '2026-09-26T06:30:00Z';

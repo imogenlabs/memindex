@@ -1,1 +1,1 @@
-Auto-redaction now redacts Mapbox secret (`sk.eyJ...`) and temporary (`tk.eyJ...`) access tokens while keeping public `pk.` tokens readable.
+Auto-redaction now redacts Mapbox secret (`sk.eyJ...`) and temporary (`tk.eyJ...`) access tokens wherever they appear. Public `pk.` tokens stay readable unless they follow a name such as `access_token=`.

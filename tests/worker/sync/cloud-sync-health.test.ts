@@ -4,7 +4,7 @@
 //  - #4086: an op the server rejects by name is quarantined after N rejections
 //    and the rest of the queue keeps draining
 
-import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
+import { describe, it, expect, beforeEach, afterEach, spyOn } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import { mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
@@ -231,6 +231,26 @@ describe('CloudSync failure handling', () => {
     } finally {
       logger.setErrorSink(null);
     }
+  });
+
+  it('keeps the token out of the log when the server repeats it', async () => {
+    const warn = spyOn(logger, 'warn').mockImplementation(() => {});
+    let sync: ReturnType<typeof makeSync> | undefined;
+    try {
+      const impl = (async () => new Response(`Rejected credential ${(sync as any).token}`, { status: 401 })) as typeof fetch;
+      sync = makeSync(impl);
+      expect((sync as any).token).not.toBe('');
+      seedObservation('echo');
+      await sync.flush();
+      (sync as any).authFailure = null;
+      await (sync as any).probeHubStatus();
+      const logged = warn.mock.calls.filter(call => String(call[1]).startsWith('Cloud sync paused')).map(call => call[3] as Error);
+      expect(logged.length).toBe(2);
+      for (const err of logged) {
+        expect(err.message).toContain('[REDACTED]');
+        expect(`${err.message}${err.stack}`).not.toContain((sync as any).token);
+      }
+    } finally { warn.mockRestore(); sync?.stop(); }
   });
 
   it('records a failure streak in the ledger and clears it on success', async () => {

@@ -593,12 +593,12 @@ function redactSecrets(text: string): string {
   // Shared built-ins also cover credential families newer than the hosted client copy.
   // Private keys go first, so a cut-off key followed by a whole one leaves no piece behind.
   const keyless = redactSensitive(text, { enabled: true }, undefined, PRIVATE_KEY_PATTERNS).redacted;
-  let out = redactCredentialAssignments(keyless, REDACTED).replace(/<redacted type='[^']*'\/>/g, REDACTED);
+  // Colored keys next: a plain match could take only the part of a key before a color code.
+  let out = redactCredentialAssignments(redactColored(keyless), REDACTED).replace(/<redacted type='[^']*'\/>/g, REDACTED);
   for (const pattern of SECRET_PATTERNS) out = out.replace(pattern, REDACTED);
   out = redactUriCredentials(out);
   out = out.replace(COOKIE_RE, `$1$2${REDACTED}`);
   out = redactCredentialAssignments(out, REDACTED);
-  out = redactColored(out);
   return redactSensitive(out, { enabled: true }).redacted.replace(/<redacted type='[^']*'\/>/g, REDACTED);
 }
 

@@ -917,9 +917,19 @@ export class CloudSync {
         status: failure.status,
         recheckInMs: this.authRetryMs,
         action: failure.message,
-      }, err);
+      }, err && this.withoutToken(err));
     }
     this.writeHealth(true);
+  }
+
+  /** A server's answer can repeat the token it refused. The stack repeats the message. */
+  private withoutToken(err: Error): Error {
+    if (this.token === '') return err;
+    const clean = (text: string) => text.split(this.token).join('[REDACTED]');
+    const safe = new Error(clean(err.message));
+    safe.name = err.name;
+    safe.stack = clean(err.stack ?? '');
+    return safe;
   }
 
   private exitAuthPause(): void {

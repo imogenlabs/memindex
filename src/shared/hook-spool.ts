@@ -191,7 +191,8 @@ interface HookSpoolFile {
 
 let lastEnqueuedAtEpochMs = 0;
 
-function monotonicNowEpochMs(): number {
+/** Now, but never before an entry this process already queued: entries are read back in time order. */
+export function monotonicNowEpochMs(): number {
   lastEnqueuedAtEpochMs = Math.max(Date.now(), lastEnqueuedAtEpochMs + 1);
   return lastEnqueuedAtEpochMs;
 }

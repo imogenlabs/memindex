@@ -9,6 +9,7 @@ import { ingestSummarize, setIngestContext } from '../../src/services/worker/htt
 import { TranscriptEventProcessor } from '../../src/services/transcripts/processor.js';
 import { TranscriptWatcher } from '../../src/services/transcripts/watcher.js';
 import { loadWatchState } from '../../src/services/transcripts/state.js';
+import { HookSpool } from '../../src/shared/hook-spool.js';
 import * as workerUtils from '../../src/shared/worker-utils.js';
 import type { TranscriptSchema } from '../../src/services/transcripts/types.js';
 
@@ -155,6 +156,27 @@ describe('in-process transcript summary handoff', () => {
     await processor.processEntry({ session: 's', type: 'end' }, watch, schema);
     expect(queued).toEqual(['public reply']);
     expect((processor as any).sessions.size).toBe(0);
+  });
+
+  it('queues a retried end with the time the turn ended', async () => {
+    const times: Array<number | undefined> = [];
+    let fail = true;
+    const enqueue = spyOn(HookSpool.prototype, 'enqueue').mockImplementation(((_kind: string, _payload: unknown, at?: number) => {
+      times.push(at);
+      if (fail) throw new Error('disk full');
+      return 'entry';
+    }) as any);
+    try {
+      const processor = new TranscriptEventProcessor('spool');
+      await processor.processEntry({ session: 's', type: 'assistant', text: 'public reply' }, watch, schema);
+      await expect(processor.processEntry({ session: 's', type: 'end' }, watch, schema)).rejects.toThrow();
+      fail = false;
+      await Bun.sleep(5);
+      await processor.processEntry({ session: 's', type: 'end' }, watch, schema);
+      expect(times).toHaveLength(2);
+      expect(times[0]).toBeNumber();
+      expect(times[1]).toBe(times[0]);
+    } finally { enqueue.mockRestore(); }
   });
 
   it('summarizes a public turn read back long after its rows were written', async () => {

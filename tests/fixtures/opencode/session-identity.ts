@@ -43,8 +43,9 @@ if (process.argv[2] === 'emit') {
   const turn = Number(process.argv[4]);
   const prompt = bodyForTurn(turn);
   if (version === 'v1') {
+    let replyCompletedAt = 0;
     const hooks = await plugin.server({ directory: cwd, client: { session: { messages: async () => ({ data: [
-      { info: { role: 'assistant', time: { completed: Date.now() } }, parts: [{ type: 'text', text: `Finished turn ${turn}` }] },
+      { info: { role: 'assistant', time: { completed: replyCompletedAt } }, parts: [{ type: 'text', text: `Finished turn ${turn}` }] },
     ] }) } } });
     // v1.19.6 build-request-parts.ts adds a synthetic comment note and its
     // referenced file after the typed text and any @file mentions.
@@ -60,6 +61,7 @@ if (process.argv[2] === 'emit') {
     ];
     await hooks['chat.message']({}, { message: { role: 'user', sessionID }, parts });
     await hooks['tool.execute.after']({ tool: 'ownedTool', sessionID, callID: `owned-call-${turn}`, args: { turn } }, { output: `Owned result ${turn}`, title: 'Owned tool', metadata: {} });
+    replyCompletedAt = Date.now(); // OpenCode finishes the reply, then reports the session idle.
     await hooks.event({ event: { type: 'session.idle', properties: { sessionID } } });
   } else {
     const hooks = new Map<string, (event: any) => Promise<void>>();

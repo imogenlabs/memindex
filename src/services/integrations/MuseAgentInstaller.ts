@@ -447,7 +447,7 @@ function resolveWorkerRestart(
     return { level: 'off', summary: 'MEMINDEX_WORKER_AUTOSTART is off, so the worker is not started automatically, by design.' };
   }
   if (systemd.startSkipped) {
-    return { level: 'off', summary: 'The worker does not start automatically, because this install was asked not to start it.' };
+    return { level: 'skipped', summary: 'This install was asked not to start the worker, so it changed nothing about automatic restarts.' };
   }
   if (systemd.enabled) {
     return systemd.lingering

@@ -242,7 +242,7 @@ describe('Muse agent transcript integration', () => {
         },
       });
       expect(result.code).toBe(0);
-      expect(result.restart?.level).toBe('off');
+      expect(result.restart?.level).toBe('skipped');
       expect(ran).toEqual([]);
       expect(existsSync(configPath)).toBe(true);
       expect(existsSync(resolveSystemdUserUnitPath(env))).toBe(true);

@@ -20,7 +20,7 @@ export const WORKER_START_BLOCK_BEGIN = '# >>> memindex worker start (remove thi
 export const WORKER_START_BLOCK_END = '# <<< memindex worker start <<<';
 export const WORKER_START_CRON_MARKER = '# memindex-worker-start';
 
-export type WorkerRestartLevel = 'boot' | 'login' | 'none' | 'off';
+export type WorkerRestartLevel = 'boot' | 'login' | 'none' | 'off' | 'skipped';
 
 export interface WorkerRestartOutcome {
   level: WorkerRestartLevel;
