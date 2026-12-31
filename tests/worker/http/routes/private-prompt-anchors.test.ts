@@ -295,3 +295,18 @@ describe('private boundary review regressions', () => {
     }
   });
 });
+
+describe('the summarize route', () => {
+  it('skips the reply to a wholly private prompt when the sender says when the turn ended', async () => {
+    const fixture = await createFixture('route-private-reply');
+    try {
+      await fixture.init({ prompt: 'public ask' });
+      await Bun.sleep(5);
+      await fixture.init({ prompt: '<private>secret ask</private>' });
+      await Bun.sleep(5);
+      const body = { contentSessionId: 'route-private-reply', platformSource: 'hermes', last_assistant_message: 'secret reply', cwd: fixture.dir };
+      const response = await fixture.post('summarize', { ...body, enqueuedAtEpochMs: Date.now() });
+      expect(response.body).toEqual({ status: 'skipped', reason: 'private' });
+    } finally { await fixture.close(); }
+  });
+});

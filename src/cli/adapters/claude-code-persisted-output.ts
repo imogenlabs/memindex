@@ -4,7 +4,8 @@ import path from 'path';
 import { OBS_PROMPT_FIELD_MAX_CHARS, OBS_PROMPT_FIELD_TAIL_RATIO } from '../../sdk/prompts.js';
 import { retainTextHeadTail } from '../../shared/text-truncation.js';
 import { logger } from '../../utils/logger.js';
-import { stripMemoryTags } from '../../utils/tag-stripping.js';
+import { MAX_INPUT_CHARS } from '../../utils/redaction.js';
+import { stripMemoryTags, stripTags } from '../../utils/tag-stripping.js';
 
 /**
  * Claude Code cuts a Bash result longer than `bashOutputMaxChars` (30,000 by default), writes the whole output to
@@ -32,6 +33,31 @@ function isClaudeToolResult(file: string): boolean {
   return path.basename(path.dirname(file)) === 'tool-results';
 }
 
+/**
+ * The output without private blocks and secrets, as a start and an end. They are the same text unless the output is
+ * over the redaction cap, where redaction would replace all of it with one marker. Then private blocks, which can
+ * open anywhere, are still removed from the whole output, and secrets from the first and last half cap. Only those
+ * two parts are ever shown, from their outer ends, so a secret parted where they were taken stays out of view.
+ */
+function cleanOutput(text: string): { start: string; end: string; bytes: number; removed: boolean } {
+  const open = text.length > MAX_INPUT_CHARS ? stripTags(text, { redact: false }).stripped : text;
+  if (open.length <= MAX_INPUT_CHARS) {
+    const cleaned = stripMemoryTags(open);
+    return { start: cleaned, end: cleaned, bytes: Buffer.byteLength(cleaned), removed: cleaned !== text.trim() };
+  }
+  const rawStart = open.slice(0, MAX_INPUT_CHARS / 2);
+  const rawEnd = open.slice(-MAX_INPUT_CHARS / 2);
+  const start = stripMemoryTags(rawStart);
+  const end = stripMemoryTags(rawEnd);
+  return {
+    start,
+    end,
+    bytes: Buffer.byteLength(open) - Buffer.byteLength(rawStart) - Buffer.byteLength(rawEnd)
+      + Buffer.byteLength(start) + Buffer.byteLength(end),
+    removed: open !== text.trim() || start !== rawStart.trim() || end !== rawEnd.trim(),
+  };
+}
+
 export function withPersistedOutputTail(toolResponse: unknown): unknown {
   if (!toolResponse || typeof toolResponse !== 'object' || Array.isArray(toolResponse)) return toolResponse;
   const response = toolResponse as Record<string, unknown>;
@@ -43,19 +69,18 @@ export function withPersistedOutputTail(toolResponse: unknown): unknown {
     const stat = statSync(file);
     if (!stat.isFile() || stat.size <= Buffer.byteLength(stdout)) return toolResponse;
     const bytes = readFileSync(file);
-    const text = bytes.toString('utf8');
-    const cleaned = stripMemoryTags(text);
-    const removed = cleaned !== text.trim();
+    const { start, end, bytes: cleanedBytes, removed } = cleanOutput(bytes.toString('utf8'));
     // What is left can fit where Claude Code's stdout did, and then nothing has to be cut.
-    if (removed && cleaned.length <= stdout.length) return { ...response, stdout: cleaned };
+    if (removed && start === end && start.length <= stdout.length) return { ...response, stdout: start };
     // With nothing removed, Claude Code's own head and the file's own bytes are kept as they are.
-    const kept = removed ? Buffer.from(cleaned) : bytes;
-    const size = kept.length;
+    const kept = removed ? Buffer.from(end) : bytes;
+    const size = removed ? cleanedBytes : bytes.length;
+    const keptFrom = size - kept.length;
     const headChars = stdout.length - Math.min(TAIL_CHARS, Math.floor(stdout.length / 2));
-    const { head } = retainTextHeadTail(removed ? cleaned : stdout, headChars, 0);
+    const { head } = retainTextHeadTail(removed ? start : stdout, headChars, 0);
     const headBytes = Buffer.byteLength(head);
-    const tailStart = Math.max(headBytes, size - (stdout.length - head.length));
-    const buffer = kept.subarray(tailStart);
+    const tailStart = Math.max(headBytes, keptFrom, size - (stdout.length - head.length));
+    const buffer = kept.subarray(tailStart - keptFrom);
     // Start the tail on a whole UTF-8 character.
     let skip = 0;
     while (skip < buffer.length && (buffer[skip] & 0xc0) === 0x80) skip++;

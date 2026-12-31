@@ -1791,6 +1791,13 @@ describe('credential-reader commands', () => {
     `echo it\\'s; gh auth token`,
     `cat <<EOF\nit's\nEOF\ngh auth token`,
     `echo $(echo "a)b"; gh auth token)`,
+    `cat <<EOF\nit's\nEOF\ngh auth token\necho 'x'`,
+    // `#` and an apostrophe mean nothing to cmd, and a backslash ends a Windows path.
+    'cmd /c "echo #help & gh auth token"',
+    `cmd /c "echo it's & gh auth token & echo it's"`,
+    'cd C:\\; gh auth token',
+    'cd "C:\\Program Files\\"; gh auth token; echo "x"',
+    `bash -c "cmd /c 'echo #a & gh auth token'"`,
   ];
   const ordinary = [
     'sops -e -i secrets.yaml',
@@ -1841,6 +1848,9 @@ describe('credential-reader commands', () => {
     'kubectl get pods/secrets',
     'kubectl --request-timeout 5s get pods',
     `echo 'it''s fine'; ls`,
+    `printf '%s\n' 'example:\ngh auth token\n'`,
+    'git commit -m "subject\n\ngh auth token is now hidden"',
+    'cmd /c "powershell -Command ls # gh auth token"',
   ];
 
   it.each(readers)('matches %s', (command) => {
@@ -1856,6 +1866,30 @@ describe('credential-reader commands', () => {
     expect(redactCredentialReaderResponse('gh auth token', { enabled: false })).toBeNull();
     expect(redactCredentialReaderResponse('gh auth token', { enabled: true, disabledBuiltinPatterns: ['credential_reader_output'] })).toBeNull();
     expect(redactCredentialReaderResponse('git status', { enabled: true })).toBeNull();
+  });
+
+  it('redacts many colored keys in time that grows with the text', () => {
+    const line = `TOKEN=\x1b[31mghp_${'aB3d'.repeat(9)}\x1b[m\n`;
+    const time = (repeat: number) => Math.min(...[1, 2, 3].map(() => {
+      const start = performance.now();
+      expect(redactSensitive(line.repeat(repeat), { enabled: true }).redacted).not.toContain('ghp_');
+      return performance.now() - start;
+    }));
+    time(500);
+    expect(time(8_000)).toBeLessThan(time(4_000) * 3 + 50);
+  }, 30_000);
+
+  it('writes one marker for a colored match of a custom pattern named like its own text', () => {
+    const result = redactSensitive('an \x1b[31minternal\x1b[m name', { enabled: true, customPatterns: [{ name: 'internal', regex: 'internal' }] });
+    expect(result.redacted.match(/<redacted/g)).toHaveLength(1);
+    expect(result.counts).toEqual({ internal: 1 });
+  });
+
+  it('redacts a Mapbox token at the end of a sentence', () => {
+    const token = `sk.eyJ${'a1B2'.repeat(10)}.${'c3D4'.repeat(6)}`;
+    for (const text of [`Use ${token}. Then go`, `Use ${token}.`, `Use ${token}`]) {
+      expect(redactSensitive(text, { enabled: true }).redacted).not.toContain(token);
+    }
   });
 
   it('takes time that grows with the text on unfinished command substitutions and wrappers', () => {

@@ -362,7 +362,7 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   // payload starting `eyJ`, a `.`, and a signature. MAPBOX_ACCESS_TOKEN lines,
   // `mapboxgl.accessToken` and `?access_token=` URLs print them. Public `pk.`
   // tokens are meant to ship in browser code, so they stay readable.
-  { name: 'mapbox_token',        regex: /\b(?:sk|tk)\.eyJ[A-Za-z0-9_-]{30,}\.[A-Za-z0-9_-]{20,}(?![\w.-])/g },
+  { name: 'mapbox_token',        regex: /\b(?:sk|tk)\.eyJ[A-Za-z0-9_-]{30,}\.[A-Za-z0-9_-]{20,}(?![\w-]|\.[\w-])/g },
   // Mailgun private API keys (`key-` + 32 lowercase hex characters, the shape in
   // Gitleaks `mailgun-private-api-token`), which MAILGUN_API_KEY lines and
   // `curl --user 'api:key-…'` commands print.
@@ -623,14 +623,18 @@ function collectColoredSpans(input: string, patterns: readonly CompiledPattern[]
   keepUntil(input.length);
   const sepSpans = collectSpans(separated, patterns);
   const visSpans: MatchSpan[] = [];
+  // The highest priority (lowest number) that covers each character in the separated view.
+  const covered = new Uint16Array(input.length).fill(0xffff);
+  for (const span of sepSpans) {
+    for (let at = span.start; at < span.end; at++) if (span.priority < covered[at]) covered[at] = span.priority;
+  }
   for (const span of collectSpans(visible, patterns)) {
     // Skip a lower-priority visible-view span if every visible character it covers
     // is already covered by strictly higher-priority spans from the separated view
     // (e.g. generic_token bridging two distinct vendor keys separated by color codes).
     let coveredByHigher = true;
     for (let k = span.start; k < span.end; k++) {
-      const pos = positions[k];
-      if (!sepSpans.some((s) => s.priority < span.priority && pos >= s.start && pos < s.end)) {
+      if (covered[positions[k]] >= span.priority) {
         coveredByHigher = false;
         break;
       }
@@ -781,7 +785,8 @@ export function redactSensitive(
     working = replaceSpans(working, [...collectSpans(working, activePatterns), ...coloredSpans], marker);
   }
 
-  for (const cp of compiledCustom) {
+  // The replacement above already covered every custom match; again, a pattern could match inside a marker.
+  for (const cp of coloredSpans.length > 0 ? [] : compiledCustom) {
     cp.regex.lastIndex = 0;
     working = working.replace(cp.regex, () => {
       counts[cp.name] = (counts[cp.name] ?? 0) + 1;
@@ -1103,7 +1108,7 @@ function commandPositions(tokens: string[]): string[][] {
   return positions;
 }
 
-function collectExecutableCommands(input: string, out: string[], depth = 0): void {
+function collectExecutableCommands(input: string, out: string[], depth = 0, inCmd = false): void {
   if (depth > MAX_COMMAND_DEPTH) {
     // Too deep to follow: take every piece as a command rather than miss one.
     for (const piece of input.split(/[;|&\n()`"']/)) if (piece.trim()) out.push(piece.trim().split(/\s+/).join(' '));
@@ -1115,10 +1120,13 @@ function collectExecutableCommands(input: string, out: string[], depth = 0): voi
   let start = 0;
   let quote: '"' | "'" | null = null;
   let quoteStart = 0;
-  // An apostrophe in a here-document or a Windows path ending in `\"` can make later lines look quoted.
+  let hereDocument = false;
+  // A quoted argument is data. But an apostrophe in a here-document, or a Windows path ending in `\"`, can make the
+  // commands after it look quoted.
   const closeQuote = (end: number) => {
-    const newline = line.indexOf('\n', quoteStart);
-    if (newline !== -1 && newline < end) collectExecutableCommands(line.slice(newline + 1, end), out, depth + 1);
+    const quoted = line.slice(quoteStart + 1, end);
+    const from = hereDocument ? quoted.indexOf('\n') : quote === '"' ? quoted.search(/\\"[ \t]*[;&|\r\n]/) : -1;
+    if (from !== -1) collectExecutableCommands(quoted.slice(from + (hereDocument ? 1 : 2)), out, depth + 1, inCmd);
     quote = null;
   };
   for (let i = 0; i < line.length; i++) {
@@ -1127,13 +1135,14 @@ function collectExecutableCommands(input: string, out: string[], depth = 0): voi
       if (ch === "'") closeQuote(i);
       continue;
     }
-    if (ch === '\\') {
+    // Outside quotes a backslash also ends Windows paths (`cd C:\; …`), so it never hides a separator.
+    if (inCmd ? ch === '^' : ch === '\\' && (quote === '"' || /['"\\`$#]/.test(line[i + 1] ?? ''))) {
       i++;
       continue;
     }
     if (ch === '$' && ends.has(i)) {
       const end = ends.get(i)!;
-      collectExecutableCommands(line.slice(i + 2, end), out, depth + 1);
+      collectExecutableCommands(line.slice(i + 2, end), out, depth + 1, inCmd);
       i = end;
       continue;
     }
@@ -1149,10 +1158,14 @@ function collectExecutableCommands(input: string, out: string[], depth = 0): voi
       if (ch === '"') closeQuote(i);
       continue;
     }
-    if (ch === '"' || ch === "'") {
+    if (ch === '"' || (ch === "'" && !inCmd)) {
       quote = ch;
       quoteStart = i;
-    } else if (ch === '#' && (i === start || /\s/.test(line[i - 1]))) {
+    } else if (ch === '<' && line[i + 1] === '<') {
+      if (line[i + 2] === '<') i++;
+      else hereDocument = true;
+      i++;
+    } else if (ch === '#' && !inCmd && (i === start || /\s/.test(line[i - 1]))) {
       // A comment: an apostrophe in it opens nothing.
       if (i > start) rawSegments.push(line.slice(start, i));
       const newline = line.indexOf('\n', i);
@@ -1165,7 +1178,7 @@ function collectExecutableCommands(input: string, out: string[], depth = 0): voi
   }
   if (start < line.length) rawSegments.push(line.slice(start));
   // A quote that never closes is not one: read on from it.
-  if (quote !== null) collectExecutableCommands(line.slice(quoteStart + 1), out, depth + 1);
+  if (quote !== null) collectExecutableCommands(line.slice(quoteStart + 1), out, depth + 1, inCmd);
 
   for (const raw of rawSegments) {
     for (const active of commandPositions(tokenizeSegment(raw))) {
@@ -1176,7 +1189,7 @@ function collectExecutableCommands(input: string, out: string[], depth = 0): voi
       } else if (WINDOWS_SHELLS.has(cmd)) {
         // These take the rest of the line as the command, quoted or not.
         const at = active.findIndex((token, i) => i > 0 && /^(?:\/[ck]|-c(?:ommand)?)$/i.test(token));
-        if (at > 0) collectExecutableCommands(active.slice(at + 1).join(' '), out, depth + 1);
+        if (at > 0) collectExecutableCommands(active.slice(at + 1).join(' '), out, depth + 1, cmd === 'cmd');
       } else if ((cmd === 'eval' || cmd === 'iex' || cmd === 'invoke-expression') && active.length > 1) {
         collectExecutableCommands(active.slice(1).join(' '), out, depth + 1);
       }

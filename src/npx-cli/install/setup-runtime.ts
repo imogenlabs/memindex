@@ -375,7 +375,10 @@ export async function downloadRuntimeAsset(
     return new Promise((resolve, reject) => {
       execFile(IS_WINDOWS ? 'curl.exe' : 'curl', ['--disable', '--fail', '--silent', '--show-error', '--location',
         '--proto', '=http,https', '--proto-redir', '=http,https',
-        ...(timeoutMs === 0 ? [] : ['--max-time', String(timeoutMs / 1000)]), url], {
+        ...(timeoutMs === 0 ? [] : ['--max-time', String(timeoutMs / 1000)]),
+        ...(options.abandonIfStuck && timeoutMs !== 0
+          ? ['--connect-timeout', String(RUNTIME_DOWNLOAD_STALL_MS / 1000), '--speed-limit', '1', '--speed-time', String(RUNTIME_DOWNLOAD_STALL_MS / 1000)]
+          : []), url], {
         encoding: 'buffer', timeout: timeoutMs, maxBuffer: 256 * 1024 * 1024,
         env: { ...env, http_proxy: env.http_proxy ?? env.HTTP_PROXY }, windowsHide: true,
       }, (error, stdout) => error ? reject(error) : resolve(stdout));
@@ -574,6 +577,14 @@ async function placeRuntimeExecutable(
   }
 }
 
+/** A security program can hold a staged file open for a moment. A leftover folder never fails the install. */
+async function removeStagingDir(stagingDir: string, binDir: string): Promise<void> {
+  for (const waitMs of [100, 400, 1000, 0]) {
+    try { removeTree(stagingDir, binDir); return; }
+    catch { if (waitMs) await new Promise(resolve => setTimeout(resolve, waitMs)); }
+  }
+}
+
 /**
  * Verify before opening the archive; stage complete binaries beside their
  * destination and install them only after the staged primary runs.
@@ -714,7 +725,7 @@ export async function installRuntimeRelease(
       }
       return;
     } finally {
-      removeTree(stagingDir, binDir);
+      await removeStagingDir(stagingDir, binDir);
     }
   }
   throw new RuntimeProvisionError('runtime_not_runnable', new Error(

@@ -75,6 +75,8 @@ interface SessionState {
   lastAssistantMessage?: string;
   pendingTools?: Map<string, PendingTool>;
   isSubagent?: boolean;
+  /** When the session end was first handled. A retry keeps it, so a later private prompt cannot claim the reply. */
+  endedAtEpochMs?: number;
 }
 
 export interface TranscriptFileContext {
@@ -730,7 +732,7 @@ export class TranscriptEventProcessor {
         // Without a time a private turn's reply is filed under the last public
         // prompt. Not the row's time: public prompts are stamped when the worker
         // records them, which for an old transcript is long after the row.
-        enqueuedAtEpochMs: Date.now(),
+        enqueuedAtEpochMs: session.endedAtEpochMs ??= Date.now(),
       }, undefined, { markHandedOff: () => { accepted = true; } });
     } catch (error) {
       if (accepted) {

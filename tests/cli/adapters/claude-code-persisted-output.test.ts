@@ -155,6 +155,29 @@ describe('claudeCodeAdapter.normalizeInput — private text in a persisted outpu
     expect(workerText(normalize(output))).not.toContain('KEYBODY');
   });
 
+  it('keeps the end of an output over the redaction cap, with or without something to remove', () => {
+    const clean = `${'build line\n'.repeat(400_000)}${FINAL_LINE}\n`;
+    expect(normalize(clean).stdout.endsWith(`${FINAL_LINE}\n`)).toBe(true);
+
+    const key = `ghp_${'aB3d'.repeat(9)}`;
+    const output = `first line ${key}\n${'build line\n'.repeat(200_000)}${privateBlock(6_000)}${'build line\n'.repeat(200_000)}${key}\n${FINAL_LINE}\n`;
+    const { stdout } = normalize(output);
+    expect(stdout.endsWith(FINAL_LINE)).toBe(true);
+    expect(stdout).toContain('first line <redacted');
+    expect(stdout).not.toContain(key);
+    expect(stdout).not.toContain('SSSS');
+    expect(stdout).not.toContain('oversize');
+    const { original, elided } = sizes(stdout);
+    const kept = stdout.replace(/^<harness-cut [^\n]*\n/, '').replace(/\n\.\.\. <elided [^\n]*\n/, '');
+    expect(kept.length + elided).toBe(original);
+  });
+
+  it('removes a private block that covers most of an output over the redaction cap', () => {
+    const response = normalize(`${'a\n'.repeat(20_000)}${privateBlock(3_000_000)}\n${'b\n'.repeat(20_000)}${FINAL_LINE}`);
+    expect(workerText(response)).not.toContain('SSSS');
+    expect(response.stdout.endsWith(FINAL_LINE)).toBe(true);
+  });
+
   // With nothing to remove, the head is the host's, the end is the file's own
   // last bytes and the sizes are the file's.
   it('keeps the bytes and sizes of an output with nothing private', () => {

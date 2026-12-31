@@ -25,12 +25,18 @@ const BUN_RELEASE_BASE = 'https://github.com/oven-sh/bun/releases/download/fixtu
 
 let root: string;
 let registry: string | undefined;
+// With a proxy set, downloads go through curl instead of the fetch these tests watch.
+const PROXY_KEYS = ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'ALL_PROXY', 'all_proxy'];
+let proxies: Array<[string, string | undefined]>;
 beforeEach(() => {
+  proxies = PROXY_KEYS.map(key => [key, process.env[key]]);
+  for (const key of PROXY_KEYS) delete process.env[key];
   root = mkdtempSync(join(tmpdir(), 'runtime-backup-'));
   registry = process.env.npm_config_registry;
   delete process.env.npm_config_registry;
 });
 afterEach(() => {
+  for (const [key, value] of proxies) if (value !== undefined) process.env[key] = value;
   rmSync(root, { recursive: true, force: true });
   if (registry === undefined) delete process.env.npm_config_registry;
   else process.env.npm_config_registry = registry;
@@ -179,6 +185,21 @@ describe('a slow or stuck download', () => {
   });
 });
 
+describe.skipIf(process.platform === 'win32')('a download through a proxy', () => {
+  it('also gives up when it is stuck, unless the install has no time limit', async () => {
+    writeFileSync(join(root, 'curl'), '#!/bin/sh\necho "$@"\n', { mode: 0o755 });
+    const path = process.env.PATH;
+    process.env.PATH = `${root}:${path}`;
+    process.env.HTTPS_PROXY = 'http://127.0.0.1:1';
+    try {
+      const args = async (timeoutMs: number, stuck: boolean) => (await downloadRuntimeAsset('https://example.invalid/a', timeoutMs, { abandonIfStuck: stuck })).toString();
+      expect(await args(5000, true)).toContain('--connect-timeout 30 --speed-limit 1 --speed-time 30');
+      expect(await args(5000, false)).not.toContain('--speed-time');
+      expect(await args(0, true)).not.toContain('--speed-time');
+    } finally { process.env.PATH = path; delete process.env.HTTPS_PROXY; }
+  });
+});
+
 describe('a Windows security program that keeps the new file open', () => {
   const locked = () => spyOn(fs, 'renameSync').mockImplementation(() => { throw Object.assign(new Error('in use'), { code: 'EPERM' }); });
 
@@ -189,6 +210,20 @@ describe('a Windows security program that keeps the new file open', () => {
       expect(readFileSync(join(root, 'bun.exe'))).toEqual(executable);
       expect(readdirSync(root)).toEqual(['bun.exe']);
     } finally { rename.mockRestore(); }
+  });
+
+  it('keeps a finished install when the staged copy cannot be deleted', async () => {
+    const rename = locked();
+    const realRm = fs.rmSync;
+    const remove = spyOn(fs, 'rmSync').mockImplementation(((target: string, options: fs.RmOptions) => {
+      if (String(target).includes('.runtime-')) throw Object.assign(new Error('in use'), { code: 'EPERM' });
+      realRm(target, options);
+    }) as typeof fs.rmSync);
+    try {
+      await install('bun', reachable(bunPackage('bun-windows-x64')).download);
+      expect(remove.mock.calls.filter(([target]) => String(target).includes('.runtime-')).length).toBeGreaterThan(1);
+      expect(readFileSync(join(root, 'bun.exe'))).toEqual(executable);
+    } finally { remove.mockRestore(); rename.mockRestore(); }
   });
 
   it('leaves nothing behind when the written copy does not run', async () => {

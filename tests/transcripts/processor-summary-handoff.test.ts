@@ -123,6 +123,21 @@ describe('in-process transcript summary handoff', () => {
     expect((processor as any).sessions.size).toBe(0);
   });
 
+  it('queues a public reply on a retry even when a private prompt came in between', async () => {
+    const id = store.findSessionDbIdByContentSessionId('s', 'summary-handoff')!;
+    store.saveUserPrompt('s', 1, 'public ask', id);
+    const processor = new TranscriptEventProcessor();
+    await processor.processEntry({ session: 's', type: 'assistant', text: 'public reply' }, watch, schema);
+    failure = 'queue';
+    await expect(processor.processEntry({ session: 's', type: 'end' }, watch, schema)).rejects.toThrow('summary not accepted');
+    failure = null;
+    await Bun.sleep(5);
+    store.savePrivatePromptTurn('s', id, Date.now());
+    await Bun.sleep(5);
+    await processor.processEntry({ session: 's', type: 'end' }, watch, schema);
+    expect(queued).toEqual(['public reply']);
+  });
+
   it('summarizes a public turn read back long after its rows were written', async () => {
     const id = store.findSessionDbIdByContentSessionId('s', 'summary-handoff')!;
     // The worker stamps a prompt when it records it, not with the row's time.

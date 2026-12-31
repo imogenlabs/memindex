@@ -419,6 +419,16 @@ describe('WorkStateRoutes secret redaction', () => {
     }
   });
 
+  it('closes a task saved before writes were redacted, and stops showing its secret', async () => {
+    store.appendWorkStateEntry({ project, listName: 'old', fields: { task: `Revoke ${key}`, status: 'todo' } });
+    store.appendWorkStateEntry({ project, listName: 'old', fields: { task: 'Other', status: 'todo' } });
+    const response = await write({ cwd: checkout, list: 'old', fields: { task: `Revoke ${key}`, status: 'done' } });
+    const text = await response.text();
+    expect(text).toContain('Other');
+    expect(text).not.toContain('Revoke');
+    expect(text).not.toContain(key);
+  });
+
   it('keeps the text as sent when redaction is off', async () => {
     process.env.MEMINDEX_REDACT_ENABLED = 'false';
     _resetRedactionConfigCache();
