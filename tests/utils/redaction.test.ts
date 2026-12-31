@@ -125,6 +125,7 @@ describe('redactSensitive built-in patterns', () => {
     ['digitalocean_token',     'DIGITALOCEAN_TOKEN=' + 'do' + 'p_v1_' + hex(64) + ' tail'],
     ['shopify_token',          'X-Shopify-Access-Token: ' + 'sh' + 'pat_' + hex(32) + ' tail'],
     ['docker_hub_token',       'docker login -u me -p ' + 'dck' + 'r_pat_' + alnum(27) + ' tail'],
+    ['docker_hub_token',       'docker login -u org -p ' + 'dck' + 'r_oat_' + alnum(27) + ' tail'],
     ['aws_temp_access_key',    'AccessKeyId: ' + 'AS' + 'IAIOSFODNN7EXAMPLE' + ' tail'],
     ['aws_session_token',      'AWS_SESSION_TOKEN=' + alnum(300) + ' tail'],
     ['basic_auth',             'curl -H "Authorization: Basic dXNlcjpwYXNzd29yZDEyMw==" https://x tail'],
