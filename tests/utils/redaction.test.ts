@@ -335,6 +335,22 @@ text after`;
     }
   });
 
+  it('redacts Apify API tokens, and leaves key names and placeholders alone', () => {
+    const token = 'apify' + '_api_' + 'aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5';
+    const marker = "<redacted type='apify_token'/>";
+    for (const [input, expected] of [
+      [`APIFY_TOKEN=${token} tail`, `APIFY_TOKEN=${marker} tail`],
+      [`apify login -t ${token}`, `apify login -t ${marker}`],
+      [`new ApifyClient({ token: '${token}' })`, `new ApifyClient({ token: '${marker}' })`],
+      [`curl "https://api.apify.com/v2/acts?token=${token}"`, `curl "https://api.apify.com/v2/acts?token=${marker}"`],
+    ]) {
+      expect(redactSensitive(input, cfg).redacted).toBe(expected);
+    }
+    for (const text of ['apify' + '_api_token: string', 'apify' + '_api_XXXXXXXX', token + 'extra']) {
+      expect(redactSensitive(text, cfg).redacted).toBe(text);
+    }
+  });
+
   it('redacts a Figma personal access token', () => {
     const body = 'aBcDeFgHiJkLmNoPqRsT' + 'uVwXyZ0123456789_-aB';
     const result = redactSensitive('curl -H "X-Figma-Token: ' + 'fig' + 'd_' + body + '" tail', cfg);
@@ -994,6 +1010,7 @@ describe('prefilter parity with unconditional pattern execution', () => {
     { name: 'perplexity_key', input: 'pplx-' + 'a'.repeat(48) },
     { name: 'gitlab_token', input: 'glpat-' + 'a'.repeat(24) + ' glrt-' + 'b'.repeat(24) },
     { name: 'huggingface_token', input: 'hf_' + 'a'.repeat(34) },
+    { name: 'apify_token', input: 'apify' + '_api_' + 'a'.repeat(36) },
     { name: 'planetscale_token', input: 'pscale_tkn_' + 'a'.repeat(43) },
     { name: 'npm_token', input: 'npm_' + 'a'.repeat(36) },
     { name: 'groq_key', input: 'gsk_' + 'a'.repeat(52) },

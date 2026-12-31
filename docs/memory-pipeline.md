@@ -2621,6 +2621,7 @@ Cookie headers in JSON payloads are masked first. The code then applies custom p
 | `perplexity_key` | `pplx-` followed by 32 or more letters or digits. | `<redacted type='perplexity_key'/>` |
 | `gitlab_token` | `glpat-` (or `glptt-`, `glrt-`, `gldt-` and other GitLab prefixes) followed by 20 or more letters, digits, `_` or `-`. | `<redacted type='gitlab_token'/>` |
 | `huggingface_token` | `hf_` followed by 34 or more letters or digits. | `<redacted type='huggingface_token'/>` |
+| `apify_token` | `apify_api_…` Apify API tokens (36 trailing chars). | `<redacted type='apify_token'/>` |
 | `npm_token` | `npm_` followed by 36 letters or digits. | `<redacted type='npm_token'/>` |
 | `groq_key` | `gsk_` followed by 40 or more letters or digits. | `<redacted type='groq_key'/>` |
 | `xai_key` | `xai-` followed by 40 or more letters or digits. | `<redacted type='xai_key'/>` |
