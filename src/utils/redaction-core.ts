@@ -119,6 +119,7 @@ const REDACTION_PREFILTERS: Record<string, (text: string) => boolean> = {
   pypi_token: (t) => t.includes('pypi-AgE'),
   frameio_token: (t) => t.includes('fio-u-'),
   sendgrid_key: (t) => t.includes('SG.'),
+  age_secret_key: (t) => t.includes('AGE-SECRET-KEY-1'),
   digitalocean_token: (t) => t.includes('_v1_'),
   shopify_token: (t) => t.includes('shp') && t.includes('_'),
   circleci_token: (t) => t.includes('CCIPAT_'),
@@ -334,6 +335,10 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   // FRAMEIO_TOKEN lines and `Authorization: Bearer` headers print.
   { name: 'frameio_token',       regex: /\bfio-u-[A-Za-z0-9_=-]{64}(?![\w=-])/g },
   { name: 'sendgrid_key',        regex: /\bSG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}(?![\w-])/g },
+  // age secret keys (`AGE-SECRET-KEY-1` + 58 Bech32 characters, the shape in
+  // Gitleaks `age-secret-key`), which `age-keygen`, `cat keys.txt` and
+  // SOPS_AGE_KEY lines print. Public `age1…` recipients are kept.
+  { name: 'age_secret_key',      regex: /\bAGE-SECRET-KEY-1[QPZRY9X8GF2TVDW0S3JN54KHCE6MUA7L]{58}(?![\w-])/g },
   { name: 'digitalocean_token',  regex: /\bdo[opr]_v1_[a-f0-9]{64}(?!\w)/g },
   { name: 'shopify_token',       regex: /\bshp(?:at|ca|pa|ss)_[a-fA-F0-9]{32}(?!\w)/g },
   // CircleCI personal API tokens (`CCIPAT_` + 22 characters + `_` + 40 hex, the

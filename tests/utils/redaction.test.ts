@@ -579,6 +579,22 @@ text after`;
     }
   });
 
+  it('redacts age encryption secret keys, and leaves key names and placeholders alone', () => {
+    const key = 'AGE-SECRET-' + 'KEY-1' + 'QPZRY9X8GF2TVDW0S3JN54KHCE6MUA7L'.repeat(2).slice(0, 58);
+    const marker = "<redacted type='age_secret_key'/>";
+    for (const [input, expected] of [
+      [`SOPS_AGE_KEY=${key} tail`, `SOPS_AGE_KEY=${marker} tail`],
+      [`# public key: age1example\n${key}`, `# public key: age1example\n${marker}`],
+      [`echo ${key} | age-keygen -y`, `echo ${marker} | age-keygen -y`],
+      [`{"ageKey":"${key}"}`, `{"ageKey":"${marker}"}`],
+    ]) {
+      expect(redactSensitive(input, cfg).redacted).toBe(expected);
+    }
+    for (const text of ['AGE-SECRET-' + 'KEY-1: string', 'AGE-SECRET-' + 'KEY-1EXAMPLE123', key + 'extra']) {
+      expect(redactSensitive(text, cfg).redacted).toBe(text);
+    }
+  });
+
   it('redacts a New Relic user API key', () => {
     const key = 'NRAK-' + 'A1B2C3D4E5F6G7H8J9K0L1M2N3P';
     expect(redactSensitive(`newrelic profile add --apiKey ${key} --region us`, cfg).redacted)
@@ -1244,6 +1260,7 @@ describe('prefilter parity with unconditional pattern execution', () => {
     { name: 'pypi_token', input: 'pypi-AgEIcHlwaS5vcmc' + 'a'.repeat(50) },
     { name: 'frameio_token', input: 'fio' + '-u-' + 'a'.repeat(64) },
     { name: 'sendgrid_key', input: 'SG.' + 'a'.repeat(22) + '.' + 'b'.repeat(43) },
+    { name: 'age_secret_key', input: 'AGE-SECRET-' + 'KEY-1' + 'Q'.repeat(58) },
     { name: 'digitalocean_token', input: 'dop_v1_' + 'a'.repeat(64) },
     { name: 'shopify_token', input: 'shpat_' + 'a'.repeat(32) },
     { name: 'circleci_token', input: 'CCI' + 'PAT_' + 'a'.repeat(22) + '_' + 'b'.repeat(40) },

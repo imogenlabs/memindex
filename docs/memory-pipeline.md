@@ -2649,6 +2649,7 @@ Cookie headers in JSON payloads are masked first. The code then applies custom p
 | `pypi_token` | `pypi-AgEIcHlwaS5vcmc` followed by 50 or more letters, digits, `_` or `-`. | `<redacted type='pypi_token'/>` |
 | `frameio_token` | `fio-u-…` Frame.io developer tokens (64 trailing chars). | `<redacted type='frameio_token'/>` |
 | `sendgrid_key` | `SG.`, 22 characters, `.`, then 43 characters (letters, digits, `_` or `-`). | `<redacted type='sendgrid_key'/>` |
+| `age_secret_key` | `AGE-SECRET-KEY-1…` age secret keys (58 trailing chars). Public `age1…` recipients are kept. | `<redacted type='age_secret_key'/>` |
 | `digitalocean_token` | `dop_v1_`, `doo_v1_` or `dor_v1_` followed by 64 hex digits. | `<redacted type='digitalocean_token'/>` |
 | `shopify_token` | `shpat_`, `shpca_`, `shppa_` or `shpss_` followed by 32 hex digits. | `<redacted type='shopify_token'/>` |
 | `circleci_token` | `CCIPAT_…` CircleCI personal API tokens (22 chars + `_` + 40 hex). | `<redacted type='circleci_token'/>` |
