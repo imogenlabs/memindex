@@ -2613,6 +2613,7 @@ Cookie headers in JSON payloads are masked first. The code then applies custom p
 | `google_oauth_secret` | `GOCSPX-` followed by 28 letters, digits, `_` or `-` (a Google OAuth client secret). | `<redacted type='google_oauth_secret'/>` |
 | `duffel_token` | `duffel_test_…` and `duffel_live_…` Duffel API tokens (43 trailing chars). | `<redacted type='duffel_token'/>` |
 | `mapbox_token` | `sk.eyJ…` secret and `tk.eyJ…` temporary Mapbox access tokens (a base64url payload, `.`, and a signature). `pk.…` public tokens are left alone. | `<redacted type='mapbox_token'/>` |
+| `mailgun_key` | `key-…` Mailgun private API keys (32 lowercase hex chars). | `<redacted type='mailgun_key'/>` |
 | `google_oauth_token` | `ya29.` (or `ya29.c.`) followed by 20 or more letters, digits, `_` or `-` (a Google OAuth access token). | `<redacted type='google_oauth_token'/>` |
 | `databricks_token` | `dapi` followed by 32 hex digits, with an optional `-` and one digit. | `<redacted type='databricks_token'/>` |
 | `clojars_token` | `CLOJARS_…` Clojars deploy tokens (60 trailing alphanumerics). | `<redacted type='clojars_token'/>` |

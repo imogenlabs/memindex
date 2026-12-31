@@ -700,6 +700,22 @@ text after`;
     for (const text of ['xoxc-token', 'xoxd-cookie']) expect(redactSensitive(text, cfg).redacted).toBe(text);
   });
 
+  it('redacts Mailgun private API keys, and leaves key names and look-alikes alone', () => {
+    const key = 'ke' + 'y-' + '0f3a9c4e8b7d2a6f' + '1e5c9b3d7a1f4e8c';
+    const marker = "<redacted type='mailgun_key'/>";
+    for (const [input, expected] of [
+      [`MAILGUN_API_KEY=${key} tail`, `MAILGUN_API_KEY=${marker} tail`],
+      [`curl -s --user 'api:${key}' https://api.mailgun.net/v3/example.com/messages`, `curl -s --user 'api:${marker}' https://api.mailgun.net/v3/example.com/messages`],
+      [`mailgun.client({ username: 'api', key: '${key}' })`, `mailgun.client({ username: 'api', key: '${marker}' })`],
+      [JSON.stringify({ stdout: `${key}\n` }), JSON.stringify({ stdout: `${marker}\n` })],
+    ]) {
+      expect(redactSensitive(input, cfg).redacted).toBe(expected);
+    }
+    for (const text of ['primary-key-' + 'a'.repeat(20), 'ke' + 'y-' + 'A'.repeat(32), 'ke' + 'y-' + 'a'.repeat(31), key + 'f', 'monkey-' + 'a'.repeat(32)]) {
+      expect(redactSensitive(text, cfg).redacted).toBe(text);
+    }
+  });
+
   it('redacts a New Relic user API key', () => {
     const key = 'NRAK-' + 'A1B2C3D4E5F6G7H8J9K0L1M2N3P';
     expect(redactSensitive(`newrelic profile add --apiKey ${key} --region us`, cfg).redacted)
@@ -1327,6 +1343,7 @@ describe('prefilter parity with unconditional pattern execution', () => {
     { name: 'google_oauth_secret', input: 'GOCSPX-' + 'a'.repeat(28) },
     { name: 'duffel_token', input: 'duf' + 'fel_live_' + 'a'.repeat(43) },
     { name: 'mapbox_token', input: 'sk' + '.eyJ' + 'a'.repeat(40) + '.' + 'b'.repeat(22) },
+    { name: 'mailgun_key', input: 'ke' + 'y-' + 'a'.repeat(32) },
     { name: 'google_oauth_token', input: 'ya29.' + 'a'.repeat(24) },
     { name: 'databricks_token', input: 'dapi' + 'a'.repeat(32) },
     { name: 'clojars_token', input: 'CLOJ' + 'ARS_' + 'a'.repeat(60) },

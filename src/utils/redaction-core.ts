@@ -81,6 +81,7 @@ const REDACTION_PREFILTERS: Record<string, (text: string) => boolean> = {
   google_oauth_secret: (t) => t.includes('GOCSPX-'),
   duffel_token: (t) => t.includes('duffel_'),
   mapbox_token: (t) => t.includes('sk.eyJ') || t.includes('tk.eyJ'),
+  mailgun_key: (t) => t.includes('key-'),
   google_oauth_token: (t) => t.includes('ya29.'),
   databricks_token: (t) => t.includes('dapi'),
   clojars_token: (t) => t.includes('CLOJARS_'),
@@ -257,6 +258,10 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   // `mapboxgl.accessToken` and `?access_token=` URLs print them. Public `pk.`
   // tokens are meant to ship in browser code, so they stay readable.
   { name: 'mapbox_token',        regex: /\b(?:sk|tk)\.eyJ[A-Za-z0-9_-]{30,}\.[A-Za-z0-9_-]{20,}(?![\w.-])/g },
+  // Mailgun private API keys (`key-` + 32 lowercase hex characters, the shape in
+  // Gitleaks `mailgun-private-api-token`), which MAILGUN_API_KEY lines and
+  // `curl --user 'api:key-…'` commands print.
+  { name: 'mailgun_key',         regex: /\bkey-[0-9a-f]{32}(?![\w-])/g },
   { name: 'google_oauth_token',  regex: /\bya29\.(?:c\.)?[0-9A-Za-z_-]{20,}(?![\w-])/g },
   { name: 'databricks_token',    regex: /\bdapi[a-f0-9]{32}(?:-\d)?(?!\w)/g },
   // Clojars deploy tokens (`CLOJARS_` + 60 alphanumerics, the shape in Gitleaks
