@@ -56,3 +56,18 @@ it('redacts an unfinished private key through the end of its field', () => {
   expect(payload).not.toContain('private-material');
   expect(payload).toContain('[memindex-redacted]');
 });
+
+it('redacts secrets in colored terminal output', () => {
+  const color = (text: string) => `\x1b[01;31m\x1b[K${text}\x1b[m\x1b[K`;
+  const github = 'ghp_' + 'G'.repeat(36);
+  const output = [
+    color(github),
+    `GITHUB_TOKEN=${color(github)}`,
+    `GITHUB_TOKEN=${color('ghp_')}${'G'.repeat(36)}`,
+    `token=${color('abc')} password="hunter2secret"`,
+  ].join('\n');
+  const payload = capture(output);
+  expect(payload).not.toContain('G'.repeat(36));
+  expect(payload).not.toContain('hunter2secret');
+  expect(payload).toContain('[memindex-redacted]');
+});

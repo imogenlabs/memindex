@@ -2569,6 +2569,8 @@ Redaction substitutes a marker for each recognized secret in captured text befor
 
 Example: with redaction on, `export OPENAI_API_KEY=sk-abcdefghijklmnopqrstuvwx` stores as `export OPENAI_API_KEY=<redacted type='openai_key'/>`.
 
+Color codes in terminal output, such as those `grep --color=always` adds before or inside a key, do not hide the key.
+
 ### 13.2 Settings
 
 | Setting | Default | Format | Effect |
@@ -2597,25 +2599,39 @@ Cookie headers in JSON payloads are masked first. The code then applies custom p
 | `aws_access_key` | `AKIA` followed by 16 characters from `0-9` and `A-Z`. | `<redacted type='aws_access_key'/>` |
 | `aws_secret_key` | 40 characters from `A-Za-z0-9/+=` that follow `AWS_SECRET_ACCESS_KEY`, then `=` or `:`, then an optional quote. Only the value is replaced. | `<redacted type='aws_secret_key'/>` |
 | `azure_connection_key` | The key in an Azure connection string: `AccountKey=…` (Storage, Cosmos DB) and `SharedAccessKey=…` (Service Bus, Event Hubs, IoT Hub). | `<redacted type='azure_connection_key'/>` |
-| `github_pat` | `gho_`, `ghp_`, `ghr_` or `ghs_` followed by 36 letters or digits; or `github_pat_` followed by 82 letters, digits or underscores. | `<redacted type='github_pat'/>` |
+| `posthog_key` | `phx_…` PostHog personal API keys (43-48 trailing chars). Public `phc_…` project keys are kept. | `<redacted type='posthog_key'/>` |
+| `readme_key` | `rdme_…` ReadMe API keys (70 lowercase alphanumerics). | `<redacted type='readme_key'/>` |
+| `github_pat` | `gho_`, `ghp_`, `ghr_`, `ghu_` or `ghs_` (short and JWT form); or `github_pat_` followed by 82 letters, digits or underscores. | `<redacted type='github_pat'/>` |
 | `openai_key` | `sk-` followed by 20 or more letters, digits, `_` or `-`, when the text after `sk-` does not start with `ant-`. | `<redacted type='openai_key'/>` |
+| `resend_key` | `re_…` Resend API keys (8 chars + `_` + 24 chars). | `<redacted type='resend_key'/>` |
 | `anthropic_key` | `sk-ant-` followed by 20 or more letters, digits, `_` or `-`. | `<redacted type='anthropic_key'/>` |
-| `slack_token` | `xoxb-`, `xoxa-`, `xoxp-`, `xoxr-` or `xoxs-` followed by 10 or more letters, digits or `-`. | `<redacted type='slack_token'/>` |
+| `slack_token` | `xoxb-`, `xoxa-`, `xoxp-`, `xoxr-`, `xoxs-`, `xoxe-` (refresh), `xapp-` (app-level), `xoxc-` and `xoxd-` (browser session) tokens. | `<redacted type='slack_token'/>` |
+| `sourcegraph_token` | `sgp_…` Sourcegraph access tokens (40 hex chars, with or without an instance part) and `slk_…` Cody keys (64 hex chars). | `<redacted type='sourcegraph_token'/>` |
 | `jwt` | Three dot-separated parts where the first two start with `eyJ`. | `<redacted type='jwt'/>` |
+| `langsmith_key` | `lsv2_pt_…` LangSmith personal access tokens and `lsv2_sk_…` service keys (32 hex + `_` + 10 hex). | `<redacted type='langsmith_key'/>` |
 | `private_key_pem` | A full PEM block from `-----BEGIN ... PRIVATE KEY-----` to the matching `-----END ... PRIVATE KEY-----`. The optional key type is `RSA`, `DSA`, `EC`, `OPENSSH` or `PGP`. | `<redacted type='private_key_pem'/>` |
 | `stripe_key` | `sk_`, `pk_` or `rk_`, then `live_` or `test_`, then 24 or more letters or digits. | `<redacted type='stripe_key'/>` |
 | `square_token` | `EAAA…` (60 trailing chars) and `sq0atp-…` Square access tokens, and `sq0csp-…` / `sq0csb-…` application secrets. | `<redacted type='square_token'/>` |
-| `google_api_key` | `AIza` followed by 35 letters, digits, `_` or `-`. | `<redacted type='google_api_key'/>` |
+| `shippo_token` | `shippo_live_…` and `shippo_test_…` Shippo API tokens (40 hex chars). | `<redacted type='shippo_token'/>` |
+| `google_api_key` | `AIza` followed by 35 letters, digits, `_` or `-`; or `AQ.Ab…` (Gemini auth keys). | `<redacted type='google_api_key'/>` |
+| `pinecone_key` | `pcsk_…` Pinecone API keys (5-6 chars + `_` + 63 chars). | `<redacted type='pinecone_key'/>` |
 | `google_oauth_secret` | `GOCSPX-` followed by 28 letters, digits, `_` or `-` (a Google OAuth client secret). | `<redacted type='google_oauth_secret'/>` |
+| `duffel_token` | `duffel_test_…` and `duffel_live_…` Duffel API tokens (43 trailing chars). | `<redacted type='duffel_token'/>` |
+| `mapbox_token` | `sk.eyJ…` secret and `tk.eyJ…` temporary Mapbox access tokens (a base64url payload, `.`, and a signature). `pk.…` public tokens are left alone. | `<redacted type='mapbox_token'/>` |
+| `mailgun_key` | `key-…` Mailgun private API keys (32 lowercase hex chars). | `<redacted type='mailgun_key'/>` |
 | `google_oauth_token` | `ya29.` (or `ya29.c.`) followed by 20 or more letters, digits, `_` or `-` (a Google OAuth access token). | `<redacted type='google_oauth_token'/>` |
 | `databricks_token` | `dapi` followed by 32 hex digits, with an optional `-` and one digit. | `<redacted type='databricks_token'/>` |
+| `clojars_token` | `CLOJARS_…` Clojars deploy tokens (60 trailing alphanumerics). | `<redacted type='clojars_token'/>` |
 | `vault_token` | `hvs.` followed by 24 or more, or `hvb.` followed by 138 or more, letters, digits, `_` or `-` (HashiCorp Vault). | `<redacted type='vault_token'/>` |
+| `terraform_cloud_token` | `….atlasv1.…` HCP Terraform / Terraform Cloud API tokens (14 chars + `.atlasv1.` + 67 chars). | `<redacted type='terraform_cloud_token'/>` |
 | `supabase_token` | `sbp_` followed by 40 hex digits. | `<redacted type='supabase_token'/>` |
 | `sentry_token` | `sntryu_` followed by 64 hex digits, or `sntrys_` followed by a payload, `_`, and 43 base64 characters. | `<redacted type='sentry_token'/>` |
 | `linear_key` | `lin_api_` followed by 40 letters or digits. | `<redacted type='linear_key'/>` |
 | `notion_token` | `ntn_` followed by 46 letters or digits, or `secret_` followed by 43. | `<redacted type='notion_token'/>` |
 | `netlify_token` | `nfp_…`, `nfc_…` and `nfo_…` Netlify personal access, CLI and OAuth tokens (36 trailing chars). | `<redacted type='netlify_token'/>` |
 | `vercel_token` | `vcp_…`, `vci_…`, `vca_…`, `vcr_…` and `vck_…` Vercel personal access, integration, app access, app refresh and AI Gateway tokens (≥24 trailing alphanumerics). | `<redacted type='vercel_token'/>` |
+| `buildkite_token` | `bkua_…` Buildkite API access tokens (40 trailing chars). | `<redacted type='buildkite_token'/>` |
+| `infracost_key` | `ico-…` Infracost API keys (32 trailing alphanumerics). | `<redacted type='infracost_key'/>` |
 | `tailscale_key` | `tskey-…` Tailscale keys (`tskey-<type>-<id>-<secret>`). | `<redacted type='tailscale_key'/>` |
 | `fly_token` | `fo1_…`, `fm1a_…`, `fm1r_…` and `fm2_…` Fly.io personal and macaroon tokens. | `<redacted type='fly_token'/>` |
 | `nvidia_key` | `nvapi-` followed by 32 or more letters, digits, `_` or `-`. | `<redacted type='nvidia_key'/>` |
@@ -2625,17 +2641,23 @@ Cookie headers in JSON payloads are masked first. The code then applies custom p
 | `huggingface_token` | `hf_` followed by 34 or more letters or digits. | `<redacted type='huggingface_token'/>` |
 | `replicate_token` | `r8_…` Replicate API tokens (37 trailing chars). | `<redacted type='replicate_token'/>` |
 | `apify_token` | `apify_api_…` Apify API tokens (36 trailing chars). | `<redacted type='apify_token'/>` |
+| `contentful_token` | `CFPAT-…` Contentful personal access tokens (43 trailing chars). | `<redacted type='contentful_token'/>` |
 | `npm_token` | `npm_` followed by 36 letters or digits. | `<redacted type='npm_token'/>` |
+| `onepassword_token` | `ops_eyJ…` 1Password service account tokens (≥250 chars after `ops_eyJ`) and `A3-…` account Secret Keys. | `<redacted type='onepassword_token'/>` |
 | `groq_key` | `gsk_` followed by 40 or more letters or digits. | `<redacted type='groq_key'/>` |
 | `xai_key` | `xai-` followed by 40 or more letters or digits. | `<redacted type='xai_key'/>` |
 | `atlassian_token` | `ATATT3` followed by 186 token characters. | `<redacted type='atlassian_token'/>` |
 | `heroku_token` | `HRKU-AA` followed by 58 token characters. | `<redacted type='heroku_token'/>` |
+| `prefect_key` | `pnu_…` Prefect Cloud API keys (36 trailing alphanumerics). | `<redacted type='prefect_key'/>` |
 | `grafana_token` | Grafana service account (`glsa_`) and Cloud (`glc_`) tokens. | `<redacted type='grafana_token'/>` |
 | `postman_token` | `PMAK-` API keys. | `<redacted type='postman_token'/>` |
+| `sonar_token` | `squ_…`, `sqa_…`, `sqp_…` SonarQube tokens (40 hex chars) and `sqco_…` SonarCloud tokens (59 chars). | `<redacted type='sonar_token'/>` |
 | `new_relic_key` | `NRAK-` New Relic user API keys (27 trailing characters). | `<redacted type='new_relic_key'/>` |
 | `figma_token` | `figd_…` Figma personal access tokens (40 or more trailing characters). | `<redacted type='figma_token'/>` |
 | `airtable_token` | `pat…` Airtable personal access tokens (`pat` + 14 alphanumerics + `.` + 64 hex chars). | `<redacted type='airtable_token'/>` |
+| `scalingo_token` | `tk-us-…` Scalingo API tokens (48 trailing chars). | `<redacted type='scalingo_token'/>` |
 | `pulumi_token` | `pul-` access tokens. | `<redacted type='pulumi_token'/>` |
+| `infisical_token` | `st.…` Infisical service tokens (UUID + `.` + 32 hex, optionally `.` + 32 hex). | `<redacted type='infisical_token'/>` |
 | `doppler_token` | `dp.pt.`, `dp.st.` and `dp.ct.` tokens. | `<redacted type='doppler_token'/>` |
 | `memindex_worker_secret` | The 64-character install secret after `worker-secret=` (the viewer link) or `X-Memindex-Secret:`. | `<redacted type='memindex_worker_secret'/>` |
 | `slack_webhook` | A full `https://hooks.slack.com/services/...` (or `workflows`, `triggers`) URL. | `<redacted type='slack_webhook'/>` |
@@ -2645,8 +2667,11 @@ Cookie headers in JSON payloads are masked first. The code then applies custom p
 | `rubygems_key` | `rubygems_…` RubyGems API keys (48 hex chars). | `<redacted type='rubygems_key'/>` |
 | `sendgrid_key` | `SG.`, 22 characters, `.`, then 43 characters (letters, digits, `_` or `-`). | `<redacted type='sendgrid_key'/>` |
 | `brevo_key` | `xkeysib-…` and `xsmtpsib-…` Brevo (Sendinblue) API and SMTP keys (64 hex + `-` + 16 alphanumerics). | `<redacted type='brevo_key'/>` |
+| `frameio_token` | `fio-u-…` Frame.io developer tokens (64 trailing chars). | `<redacted type='frameio_token'/>` |
+| `age_secret_key` | `AGE-SECRET-KEY-1…` age secret keys (58 trailing chars). Public `age1…` recipients are kept. | `<redacted type='age_secret_key'/>` |
 | `digitalocean_token` | `dop_v1_`, `doo_v1_` or `dor_v1_` followed by 64 hex digits. | `<redacted type='digitalocean_token'/>` |
 | `shopify_token` | `shpat_`, `shpca_`, `shppa_` or `shpss_` followed by 32 hex digits. | `<redacted type='shopify_token'/>` |
+| `circleci_token` | `CCIPAT_…` CircleCI personal API tokens (22 chars + `_` + 40 hex). | `<redacted type='circleci_token'/>` |
 | `docker_hub_token` | `dckr_pat_` followed by 20 or more letters, digits, `_` or `-`. | `<redacted type='docker_hub_token'/>` |
 | `aws_temp_access_key` | `ASIA` followed by 16 characters from `0-9` and `A-Z` (a temporary AWS access key). | `<redacted type='aws_temp_access_key'/>` |
 | `aws_session_token` | The 100 or more characters after `AWS_SESSION_TOKEN` or `AWS_SECURITY_TOKEN`, then `=` or `:`. Only the value is replaced. | `<redacted type='aws_session_token'/>` |
