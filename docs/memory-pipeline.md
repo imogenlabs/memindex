@@ -2601,7 +2601,7 @@ Cookie headers in JSON payloads are masked first. The code then applies custom p
 | `openai_key` | `sk-` followed by 20 or more letters, digits, `_` or `-`, when the text after `sk-` does not start with `ant-`. | `<redacted type='openai_key'/>` |
 | `resend_key` | `re_…` Resend API keys (8 chars + `_` + 24 chars). | `<redacted type='resend_key'/>` |
 | `anthropic_key` | `sk-ant-` followed by 20 or more letters, digits, `_` or `-`. | `<redacted type='anthropic_key'/>` |
-| `slack_token` | `xoxb-`, `xoxa-`, `xoxp-`, `xoxr-` or `xoxs-` followed by 10 or more letters, digits or `-`. | `<redacted type='slack_token'/>` |
+| `slack_token` | `xoxb-`, `xoxa-`, `xoxp-`, `xoxr-`, `xoxs-`, `xoxe-` (refresh), `xapp-` (app-level), `xoxc-` and `xoxd-` (browser session) tokens. | `<redacted type='slack_token'/>` |
 | `sourcegraph_token` | `sgp_…` Sourcegraph access tokens (40 hex chars, with or without an instance part) and `slk_…` Cody keys (64 hex chars). | `<redacted type='sourcegraph_token'/>` |
 | `jwt` | Three dot-separated parts where the first two start with `eyJ`. | `<redacted type='jwt'/>` |
 | `langsmith_key` | `lsv2_pt_…` LangSmith personal access tokens and `lsv2_sk_…` service keys (32 hex + `_` + 10 hex). | `<redacted type='langsmith_key'/>` |

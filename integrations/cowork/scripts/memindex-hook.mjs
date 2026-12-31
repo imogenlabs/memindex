@@ -73,7 +73,7 @@ const SECRET_PATTERNS = [
   /(?<=\\[nrt]|\b)(?:gh[pousr]_[A-Za-z0-9]{20,}\b|ghs_[A-Za-z0-9._-]{35,}[A-Za-z0-9_-])/g,
   /\bgithub_pat_[A-Za-z0-9_]{20,}\b/g,
   /\bglpat-[A-Za-z0-9_-]{20,}\b/g,
-  /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/g,
+  /(?<=\\[nrt]|\b)(?:(?:xox[abceprs]|xapp)-[A-Za-z0-9-]{10,}(?!\w)|xoxd-[A-Za-z0-9%+\/=_-]{10,})/g,
   /\b(?:AKIA|ASIA|AGPA|AIDA|AROA|ANPA|ANVA|AIPA)[0-9A-Z]{16}\b/g,
   /(?<=\\[nrt]|\b)(?:AIza[0-9A-Za-z_-]{35}\b|AQ\.Ab[0-9A-Za-z_-]{40,})/g,
   /(?<=\\[nrt]|\b)GOCSPX-[A-Za-z0-9_-]{28}(?![\w-])/g,

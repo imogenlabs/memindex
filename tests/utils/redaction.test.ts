@@ -686,6 +686,20 @@ text after`;
     for (const text of ['AQ.Abstract', 'FAQ.About_the_project']) expect(redactSensitive(text, cfg).redacted).toBe(text);
   });
 
+  it('redacts the token and the cookie of a Slack browser session', () => {
+    const token = 'xo' + 'xc-123456789012-123456789012-1234567890123-' + '0a1b2c3d'.repeat(8);
+    const cookie = 'xo' + 'xd-' + 'Qm9iMTIz'.repeat(8) + '%2B' + 'aB3/'.repeat(8) + '%3D';
+    const marker = "<redacted type='slack_token'/>";
+    for (const [input, expected] of [
+      [`SLACK_MCP_XOXC_TOKEN=${token} tail`, `SLACK_MCP_XOXC_TOKEN=${marker} tail`],
+      [`SLACK_MCP_XOXD_TOKEN=${cookie} tail`, `SLACK_MCP_XOXD_TOKEN=${marker} tail`],
+      [`{"xoxc":"${token}","xoxd":"${cookie}"}`, `{"xoxc":"${marker}","xoxd":"${marker}"}`],
+    ]) {
+      expect(redactSensitive(input, cfg).redacted).toBe(expected);
+    }
+    for (const text of ['xoxc-token', 'xoxd-cookie']) expect(redactSensitive(text, cfg).redacted).toBe(text);
+  });
+
   it('redacts a New Relic user API key', () => {
     const key = 'NRAK-' + 'A1B2C3D4E5F6G7H8J9K0L1M2N3P';
     expect(redactSensitive(`newrelic profile add --apiKey ${key} --region us`, cfg).redacted)
