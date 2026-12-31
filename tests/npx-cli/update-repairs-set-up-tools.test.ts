@@ -831,6 +831,57 @@ describe('repair edge cases', () => {
     expect(result).toEqual({ present: ['cursor'], before: ['cursor'], repaired: ['cursor'], after: [] });
     expect(readFileSync(cursor, 'utf8')).toContain(JSON.stringify(server));
   }, 60_000);
+
+  it.skipIf(process.platform === 'win32')('ignores comments in YAML and TOML blocks during detection and repair', () => {
+    const stale = path.join(home, '.claude/plugins/cache/memindex/memindex/1.8.2/scripts/mcp-server.cjs');
+    const server = path.join(home, '.claude/plugins/marketplaces/memindex/plugin/scripts/mcp-server.cjs');
+    const goose = path.join(home, '.config/goose/config.yaml');
+    const grok = path.join(home, '.grok/config.toml');
+    mkdirSync(path.dirname(goose), { recursive: true });
+    mkdirSync(path.dirname(grok), { recursive: true });
+    const gooseContent = `mcpServers:\n  memindex:\n    # Previous script: "${stale}"\n    command: node\n    args:\n      - "${server}" # old: "${stale}"\n`;
+    const grokContent = `# >>> memindex grok MCP >>>\n[mcp_servers.mcp-search]\n# Previous: "${stale}"\ncommand = "node"\nargs = ["${stale}", "--grok"] # keep "${stale}"\n# <<< memindex grok MCP <<<\n`;
+    writeFileSync(goose, gooseContent);
+    writeFileSync(grok, grokContent);
+    const result = runChild(`${SETUP}
+      writeRelease(join(market, 'plugin'), '1.8.10', true);
+      const m = await import(${JSON.stringify(REPAIR)});
+      const { repairOutOfDateTools } = await import(${JSON.stringify(INSTALL)});
+      const before = m.detectIntegrationsNeedingRepair();
+      const repaired = await capture(() => repairOutOfDateTools({ warnings: [], failedIDEs: [] }));
+      const after = m.detectIntegrationsNeedingRepair();
+      console.log('@@' + JSON.stringify({ before, repaired, after }));
+    `);
+    expect(result).toEqual({ before: ['grok'], repaired: ['grok'], after: [] });
+    expect(readFileSync(goose, 'utf8')).toBe(gooseContent);
+    expect(readFileSync(grok, 'utf8')).toBe(
+      `# >>> memindex grok MCP >>>\n[mcp_servers.mcp-search]\n# Previous: "${stale}"\ncommand = "node"\nargs = ["${server}", "--grok"] # keep "${stale}"\n# <<< memindex grok MCP <<<\n`,
+    );
+  }, 60_000);
+
+  it.skipIf(process.platform === 'win32')('encodes replacement paths for single-quoted YAML and TOML scalars when the new path has an apostrophe', () => {
+    home = path.join(root, "O'Neil");
+    mkdirSync(home, { recursive: true });
+    const stale = path.join(home, '.claude/plugins/cache/memindex/memindex/1.8.2/scripts/mcp-server.cjs');
+    const server = path.join(home, '.claude/plugins/marketplaces/memindex/plugin/scripts/mcp-server.cjs');
+    const goose = path.join(home, '.config/goose/config.yaml');
+    const grok = path.join(home, '.grok/config.toml');
+    mkdirSync(path.dirname(goose), { recursive: true });
+    mkdirSync(path.dirname(grok), { recursive: true });
+    writeFileSync(goose, `mcpServers:\n  memindex:\n    command: node\n    args:\n      - '${stale.replace(/'/g, "''")}'\n`);
+    writeFileSync(grok, `# >>> memindex grok MCP >>>\n[mcp_servers.mcp-search]\ncommand = "node"\nargs = ['/home/u/.claude/plugins/cache/memindex/memindex/1.8.2/scripts/mcp-server.cjs']\n# <<< memindex grok MCP <<<\n`);
+    const result = runChild(`${SETUP}
+      writeRelease(join(market, 'plugin'), '1.8.10', true);
+      const { repairOutOfDateTools } = await import(${JSON.stringify(INSTALL)});
+      const m = await import(${JSON.stringify(REPAIR)});
+      const repaired = await capture(() => repairOutOfDateTools({ warnings: [], failedIDEs: [] }));
+      const after = m.detectIntegrationsNeedingRepair();
+      console.log('@@' + JSON.stringify({ repaired, after }));
+    `);
+    expect(result).toEqual({ repaired: ['goose', 'grok'], after: [] });
+    expect(readFileSync(goose, 'utf8')).toBe(`mcpServers:\n  memindex:\n    command: node\n    args:\n      - '${server.replace(/'/g, "''")}'\n`);
+    expect(readFileSync(grok, 'utf8')).toBe(`# >>> memindex grok MCP >>>\n[mcp_servers.mcp-search]\ncommand = "node"\nargs = [${JSON.stringify(server)}]\n# <<< memindex grok MCP <<<\n`);
+  }, 60_000);
 });
 
 describe('npx memindex doctor', () => {

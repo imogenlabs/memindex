@@ -135,32 +135,99 @@ function memindexBlock(content: string, id: TextId): [number, number] | null {
   return blockAfter(/^([ \t]+)memindex:[ \t]*\r?\n/m.exec(inside), parent[0]);
 }
 
-/** Every whole value in a block: quoted strings, and unquoted values after `:`, `=`, `-`, `[` or `,`. */
-const blockValues = (block: string): string[] => [
-  ...[...block.matchAll(/"((?:[^"\\\r\n]|\\.)*)"|'([^'\r\n]*)'/g)].map(match => match[1] ?? match[2]),
-  ...[...block.matchAll(/(?:^|[:=\-\[,])[ \t]+([^\s"'#,\]\[]+)/gm)].map(match => match[1]),
-];
+const unescapeDoubleQuoted = (value: string): string => value.replace(/\\(["\\])/g, '$1');
+const encodeDoubleQuoted = (value: string): string => `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
 
-const unescapeValue = (value: string): string => value.replace(/\\\\/g, '\\');
-
-/** Replaces `value` where it is a whole value (between quotes, spaces, brackets or line ends) and nowhere else. */
-const replaceWhole = (text: string, value: string, next: string): string => {
-  const escaped = value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return text.replace(new RegExp(`(^|["'\\s\\[,=:-])${escaped}(?=["'\\s,\\]]|$)`, 'gm'), (_, before: string) => before + next);
-};
+/**
+ * Replaces stale MemIndex script paths and Homebrew version runtimes in one YAML or TOML line,
+ * skipping comments and encoding each replacement to match the surrounding quote syntax.
+ */
+function repairTextLine(line: string, isToml: boolean, replaceValue: (path: string) => string | null): string {
+  let out = '';
+  let i = 0;
+  while (i < line.length) {
+    const ch = line[i];
+    if (ch === '#' && (isToml || i === 0 || /\s/.test(line[i - 1]))) {
+      out += line.slice(i);
+      break;
+    }
+    if (ch === '"') {
+      let j = i + 1;
+      while (j < line.length && line[j] !== '"') {
+        if (line[j] === '\\' && j + 1 < line.length) j += 2;
+        else j++;
+      }
+      if (j < line.length) {
+        const inner = line.slice(i + 1, j);
+        const replacement = replaceValue(unescapeDoubleQuoted(inner));
+        out += replacement !== null ? encodeDoubleQuoted(replacement) : line.slice(i, j + 1);
+        i = j + 1;
+        continue;
+      }
+      out += line.slice(i);
+      break;
+    }
+    if (ch === "'") {
+      let j = i + 1;
+      while (j < line.length) {
+        if (line[j] === "'") {
+          if (!isToml && line[j + 1] === "'") { j += 2; continue; }
+          break;
+        }
+        j++;
+      }
+      if (j < line.length) {
+        const inner = line.slice(i + 1, j);
+        const unescaped = isToml ? inner : inner.replace(/''/g, "'");
+        const replacement = replaceValue(unescaped);
+        if (replacement !== null) {
+          out += !replacement.includes("'")
+            ? `'${replacement}'`
+            : isToml ? encodeDoubleQuoted(replacement) : `'${replacement.replace(/'/g, "''")}'`;
+        } else {
+          out += line.slice(i, j + 1);
+        }
+        i = j + 1;
+        continue;
+      }
+      out += line.slice(i);
+      break;
+    }
+    if (/[\s:=\-\[\],]/.test(ch)) {
+      out += ch;
+      i++;
+      continue;
+    }
+    let j = i;
+    while (j < line.length && !/[\s"'\]\[,\r\n]/.test(line[j])) {
+      if (line[j] === '#' && (isToml || (j > 0 && /\s/.test(line[j - 1])))) break;
+      j++;
+    }
+    const token = line.slice(i, j);
+    const replacement = replaceValue(token);
+    if (replacement !== null) {
+      out += /[\s"'#:\[\],\\]/.test(replacement) ? encodeDoubleQuoted(replacement) : replacement;
+    } else {
+      out += token;
+    }
+    i = j;
+  }
+  return out;
+}
 
 /** The YAML or TOML text with MemIndex's out-of-date script paths and Homebrew version runtime replaced, inside its own block. */
 function repairTextBlock(content: string, id: TextId, current: string | null): string {
   const range = memindexBlock(content, id);
   if (!range) return content;
-  let block = content.slice(range[0], range[1]);
-  for (const value of new Set(blockValues(block))) {
-    const path = unescapeValue(value);
-    const doubled = value.includes('\\\\');
-    const write = (replacement: string) => { block = replaceWhole(block, value, doubled ? replacement.replace(/\\/g, '\\\\') : replacement); };
-    if (current && /mcp-server\.cjs$/.test(path) && isMemIndexScript(path) && path !== current && isStaleScript(path, existsSync)) write(current);
-    else { const runtime = stableRuntimeFor(path); if (runtime) write(runtime); }
-  }
+  const normalizedCurrent = current ? normalize(current) : null;
+  const replaceValue = (path: string): string | null => {
+    if (current && /mcp-server\.cjs$/.test(normalize(path)) && isMemIndexScript(path) && normalize(path) !== normalizedCurrent && isStaleScript(path, existsSync)) {
+      return current;
+    }
+    return stableRuntimeFor(path);
+  };
+  const isToml = id === 'grok';
+  const block = content.slice(range[0], range[1]).split(/(?<=\n)/).map(line => repairTextLine(line, isToml, replaceValue)).join('');
   return content.slice(0, range[0]) + block + content.slice(range[1]);
 }
 
