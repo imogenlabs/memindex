@@ -1003,6 +1003,7 @@ const POSIX_SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish']);
 const WINDOWS_SHELLS = new Set(['pwsh', 'powershell', 'cmd']);
 const MAX_COMMAND_DEPTH = 4;
 const MAX_WRAPPED_POSITIONS = 12;
+const HERE_DOCUMENT = /<<-?[ \t]*(?:'([^'\n]+)'|"([^"\n]+)"|\\?([\w.-]+))/y;
 
 function executableBasename(token: string): string {
   const slash = Math.max(token.lastIndexOf('/'), token.lastIndexOf('\\'));
@@ -1120,13 +1121,13 @@ function collectExecutableCommands(input: string, out: string[], depth = 0, inCm
   let start = 0;
   let quote: '"' | "'" | null = null;
   let quoteStart = 0;
-  let hereDocument = false;
-  // A quoted argument is data. But an apostrophe in a here-document, or a Windows path ending in `\"`, can make the
-  // commands after it look quoted.
+  // The end words of here-documents opened on this line. Their text starts on the next one.
+  const hereDocuments: string[] = [];
+  // A quoted argument is data. But a Windows path ending in `\"` can make the commands after it look quoted.
   const closeQuote = (end: number) => {
     const quoted = line.slice(quoteStart + 1, end);
-    const from = hereDocument ? quoted.indexOf('\n') : quote === '"' ? quoted.search(/\\"[ \t]*[;&|\r\n]/) : -1;
-    if (from !== -1) collectExecutableCommands(quoted.slice(from + (hereDocument ? 1 : 2)), out, depth + 1, inCmd);
+    const from = quote === '"' ? quoted.search(/\\"[ \t]*[;&|\r\n]/) : -1;
+    if (from !== -1) collectExecutableCommands(quoted.slice(from + 2), out, depth + 1, inCmd);
     quote = null;
   };
   for (let i = 0; i < line.length; i++) {
@@ -1161,10 +1162,11 @@ function collectExecutableCommands(input: string, out: string[], depth = 0, inCm
     if (ch === '"' || (ch === "'" && !inCmd)) {
       quote = ch;
       quoteStart = i;
-    } else if (ch === '<' && line[i + 1] === '<') {
-      if (line[i + 2] === '<') i++;
-      else hereDocument = true;
-      i++;
+    } else if (ch === '<' && line[i + 1] === '<' && !inCmd) {
+      HERE_DOCUMENT.lastIndex = i;
+      const opened = line[i + 2] === '<' ? null : HERE_DOCUMENT.exec(line);
+      if (opened) hereDocuments.push(opened[1] ?? opened[2] ?? opened[3]);
+      i += opened ? opened[0].length - 1 : line[i + 2] === '<' ? 2 : 1;
     } else if (ch === '#' && !inCmd && (i === start || /\s/.test(line[i - 1]))) {
       // A comment: an apostrophe in it opens nothing.
       if (i > start) rawSegments.push(line.slice(start, i));
@@ -1174,6 +1176,16 @@ function collectExecutableCommands(input: string, out: string[], depth = 0, inCm
     } else if (ch === ';' || ch === '|' || ch === '&' || ch === '\n' || ch === '(' || ch === ')') {
       if (i > start) rawSegments.push(line.slice(start, i));
       start = i + 1;
+      // A shell may be reading the text of a here-document, so it is searched too, but on its own:
+      // an apostrophe in it says nothing about the lines after its end word.
+      while (ch === '\n' && hereDocuments.length > 0) {
+        const word = hereDocuments.shift()!.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const rest = line.slice(start);
+        const end = new RegExp(`^[ \\t]*${word}[ \\t\\r]*$`, 'm').exec(rest);
+        collectExecutableCommands(end ? rest.slice(0, end.index) : rest, out, depth + 1);
+        start += end ? end.index + end[0].length : rest.length;
+        i = start - 1;
+      }
     }
   }
   if (start < line.length) rawSegments.push(line.slice(start));
