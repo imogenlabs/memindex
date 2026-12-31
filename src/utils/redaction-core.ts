@@ -80,6 +80,7 @@ const REDACTION_PREFILTERS: Record<string, (text: string) => boolean> = {
   pinecone_key: (t) => t.includes('pcsk_'),
   google_oauth_secret: (t) => t.includes('GOCSPX-'),
   duffel_token: (t) => t.includes('duffel_'),
+  mapbox_token: (t) => t.includes('sk.eyJ') || t.includes('tk.eyJ'),
   google_oauth_token: (t) => t.includes('ya29.'),
   databricks_token: (t) => t.includes('dapi'),
   clojars_token: (t) => t.includes('CLOJARS_'),
@@ -251,6 +252,11 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   // in Gitleaks `duffel-api-token`), which DUFFEL_ACCESS_TOKEN lines and
   // `Authorization: Bearer` headers print.
   { name: 'duffel_token',        regex: /\bduffel_(?:test|live)_[A-Za-z0-9_=-]{43}(?![\w=-])/g },
+  // Mapbox secret (`sk.`) and temporary (`tk.`) access tokens: a base64url JSON
+  // payload starting `eyJ`, a `.`, and a signature. MAPBOX_ACCESS_TOKEN lines,
+  // `mapboxgl.accessToken` and `?access_token=` URLs print them. Public `pk.`
+  // tokens are meant to ship in browser code, so they stay readable.
+  { name: 'mapbox_token',        regex: /\b(?:sk|tk)\.eyJ[A-Za-z0-9_-]{30,}\.[A-Za-z0-9_-]{20,}(?![\w.-])/g },
   { name: 'google_oauth_token',  regex: /\bya29\.(?:c\.)?[0-9A-Za-z_-]{20,}(?![\w-])/g },
   { name: 'databricks_token',    regex: /\bdapi[a-f0-9]{32}(?:-\d)?(?!\w)/g },
   // Clojars deploy tokens (`CLOJARS_` + 60 alphanumerics, the shape in Gitleaks

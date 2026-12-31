@@ -643,6 +643,23 @@ text after`;
     }
   });
 
+  it('redacts Mapbox secret and temporary tokens, and leaves public tokens and look-alikes alone', () => {
+    const payload = 'eyJ1IjoiamFuZWRvZSIsImEiOiJjbHgxMjNhYmMwMDAwMDBxcjF6Z3d4eXp6In0';
+    const token = 'sk' + '.' + payload + '.' + 'AbCdEfGhIjKlMnOpQrStUv';
+    const marker = "<redacted type='mapbox_token'/>";
+    for (const [input, expected] of [
+      [`MAPBOX_ACCESS_TOKEN=${token} tail`, `MAPBOX_ACCESS_TOKEN=${marker} tail`],
+      [`mapboxgl.accessToken = '${token}';`, `mapboxgl.accessToken = '${marker}';`],
+      [`https://api.mapbox.com/tokens/v2/jane?access_token=${token}`, `https://api.mapbox.com/tokens/v2/jane?access_token=${marker}`],
+      [JSON.stringify({ stdout: `${token.replace('sk.', 'tk.')}\n` }), JSON.stringify({ stdout: `${marker}\n` })],
+    ]) {
+      expect(redactSensitive(input, cfg).redacted).toBe(expected);
+    }
+    for (const text of ['pk' + '.' + payload + '.' + 'AbCdEfGhIjKlMnOpQrStUv', 'sk' + '.eyJ' + 'short.sig', 'task.eyJ' + 'a'.repeat(40) + '.' + 'b'.repeat(22)]) {
+      expect(redactSensitive(text, cfg).redacted).toBe(text);
+    }
+  });
+
   it('redacts a New Relic user API key', () => {
     const key = 'NRAK-' + 'A1B2C3D4E5F6G7H8J9K0L1M2N3P';
     expect(redactSensitive(`newrelic profile add --apiKey ${key} --region us`, cfg).redacted)
@@ -1269,6 +1286,7 @@ describe('prefilter parity with unconditional pattern execution', () => {
     { name: 'pinecone_key', input: 'pc' + 'sk_' + 'a'.repeat(5) + '_' + 'b'.repeat(63) },
     { name: 'google_oauth_secret', input: 'GOCSPX-' + 'a'.repeat(28) },
     { name: 'duffel_token', input: 'duf' + 'fel_live_' + 'a'.repeat(43) },
+    { name: 'mapbox_token', input: 'sk' + '.eyJ' + 'a'.repeat(40) + '.' + 'b'.repeat(22) },
     { name: 'google_oauth_token', input: 'ya29.' + 'a'.repeat(24) },
     { name: 'databricks_token', input: 'dapi' + 'a'.repeat(32) },
     { name: 'clojars_token', input: 'CLOJ' + 'ARS_' + 'a'.repeat(60) },
