@@ -1,1 +1,0 @@
-Secret redaction now redacts AWS secret access keys and session tokens passed as command-line or function arguments (such as `aws configure set aws_secret_access_key …`, `setx`, or `SetEnvironmentVariable`) without matching file paths typed after the key name.

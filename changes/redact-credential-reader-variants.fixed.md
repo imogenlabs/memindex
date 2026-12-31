@@ -1,1 +1,0 @@
-Credential-reader detection now handles quoted program paths, case-insensitive command names, continued lines, options before subcommands (such as `op --account work read`), and Kiro's `execute_pwsh` shell tool.

@@ -2,6 +2,160 @@
 
 ## [Unreleased]
 
+## [1.8.19] — Upstream fixes and improvements
+
+### Fixed
+
+- The Cowork hook now reads hosted pairing credentials (`MEMINDEX_API_KEY`, `MEMINDEX_PROJECT_ID`, `MEMINDEX_API_BASE`) when stored inside the `env` block of `~/.memindex/settings.json`.
+
+- The Cowork hook now strips nested `<private>` (and HTML-escaped `&lt;private&gt;`) regions whole and ignores malformed closing tags with attributes.
+
+- File-context hooks now render dedicated icons for `security_alert`, `security_note`, and `sensitive` observation types.
+
+- A MemIndex hook can no longer start endless copies of itself on a computer where the agent is not allowed to read the hook file, for example inside a sandbox.
+
+- The runtime installer now falls back to Bun's SHA-512-verified npm package when GitHub is unreachable or stalls, and writes verified bytes directly on Windows when a security program locks the staged executable against rename.
+
+- Endpoint URL classification now restricts private IPv4 checks (`127.`, `10.`, `192.168.`, `172.16–31.`) to actual IPv4 literals so public DNS names starting with private address prefixes (such as `10.example.com`) are treated as remote and require an API key.
+
+- Memory ingest now strips `<private>` blocks and redacts configured secrets from imported note frontmatter and body before storing observations.
+
+- Muse agent chats stay in the right session when MemIndex restarts while a note is still being saved, and `npx memindex install --ide muse-agent --no-auto-start` no longer starts the worker service.
+
+- Strip private blocks and secrets from persisted Claude Code Bash outputs before cutting head and tail so private text or key bodies cannot survive a cut.
+
+- Keep replies to wholly private prompts out of summaries in the transcript watcher, OpenCode, OpenClaw, and OMP integrations.
+
+- Auto-redaction now redacts API keys and tokens from 16 additional providers: PostHog, Resend, LangSmith, Pinecone, Contentful, Buildkite, CircleCI, HCP Terraform, SonarQube/SonarCloud, Infisical, Prefect, Frame.io, Sourcegraph, Infracost, Scalingo, and Clojars.
+
+- Auto-redaction now redacts age encryption secret keys (`AGE-SECRET-KEY-1...`).
+
+- Auto-redaction now redacts Airtable personal access tokens (`pat<14 chars>.<64 hex>`).
+
+- Auto-redaction now redacts Apify API tokens (`apify_api_...`).
+
+- Secret redaction now redacts AWS secret access keys and session tokens passed as command-line or function arguments (such as `aws configure set aws_secret_access_key …`, `setx`, or `SetEnvironmentVariable`) without matching file paths typed after the key name.
+
+- Credential-reader output redaction now also covers Azure CLI commands that print access keys (`az ... keys list`, `az ... list-keys`, `az ... show-connection-string`, and `az acr credential show`).
+
+- Auto-redaction now redacts `AccountKey=` and `SharedAccessKey=` keys in Azure connection strings.
+
+- Auto-redaction now redacts Brevo API and SMTP keys (`xkeysib-...` and `xsmtpsib-...`).
+
+- Secret redaction now redacts Cloudflare global API keys (`cfk_`), user API tokens (`cfut_`), and account API tokens (`cfat_`).
+
+- Auto-redaction now redacts secrets in colored terminal output (ANSI color/erase codes before or inside a secret, both raw and JSON-escaped).
+
+- Auto-redaction now leaves source code, package versions, and prose after `cookie:` or `cookie =` alone while continuing to redact cookie headers and `.env` cookie assignments.
+
+- Credential-reader detection now only matches commands in executable positions (including subshells, command substitutions, and `sh -c`) instead of ordinary arguments like `rg "gh auth token"` or `echo gh auth token`.
+
+- Credential-reader output redaction now matches Windows `.exe` command names (such as `gh.exe auth token`) and only matches the Kubernetes `secret`/`secrets` resource rather than namespaces containing `secret`.
+
+- Observation hooks now apply command-aware credential-reader redaction before writing events to the hook spool on disk.
+
+- Redaction now replaces the entire tool response of shell commands that print bare credentials (such as `gh auth token`, `security find-generic-password -w`, `op read`, `vault read`, `aws secretsmanager get-secret-value`, `aws ssm get-parameter --with-decryption`, `kubectl get secret`, and `pass show`) with `<redacted type='credential_reader_output'/>`.
+
+- Credential-reader detection now treats quoted option values containing spaces or separators (such as `op --account "My Team; EU" read`) as a single value while still matching quoted subshells like `sh -c "gh auth token"`.
+
+- Server event ingestion now applies command-aware credential-reader redaction before storing shell tool responses in Postgres.
+
+- `Shell` and `bash` tool names are now recognized by shell-command extraction so credential-reader redaction and `MEMINDEX_SKIP_BASH_PATTERNS` apply to Muse and OMP captures.
+
+- Credential-reader detection now handles quoted program paths, case-insensitive command names, continued lines, options before subcommands (such as `op --account work read`), and Kiro's `execute_pwsh` shell tool.
+
+- `curl` cookie redaction now also handles quoted paths to `curl`, line continuations before the cookie value, and unquoted cookie lists separated from following commands.
+
+- Auto-redaction now redacts cookies passed to `curl` via `-b` or `--cookie`.
+
+- Secret redaction now redacts Docker Hub organization access tokens (`dckr_oat_…`) in addition to personal access tokens (`dckr_pat_…`).
+
+- Secret redaction now covers all documented Doppler token types (`dp.pt.`, `dp.ct.`, `dp.sa.`, `dp.said.`, `dp.scim.`, `dp.audit.`, and `dp.st.` with optional config names).
+
+- Auto-redaction now redacts Duffel API tokens (`duffel_test_...` and `duffel_live_...`).
+
+- Auto-redaction now redacts Figma personal access tokens (`figd_...`).
+
+- Auto-redaction now redacts Fly.io personal and macaroon tokens (`fo1_...`, `fm1a_...`, `fm1r_...`, `fm2_...`).
+
+- Auto-redaction now redacts Google AI Studio Gemini auth keys (`AQ.Ab...`).
+
+- Auto-redaction now redacts GitHub App installation tokens in their new JWT form (`ghs_<appId>_<jwt>`).
+
+- Secret redaction now covers all documented GitLab token prefixes (including `glrtr-`, `gljsrt-`, `glwt-`, `glffct-`, `glhcat-`, and routable dot-separated token segments).
+
+- Cowork hook and Eve provider redaction now also redact Google OAuth client secrets (`GOCSPX-...`).
+
+- `kubectl get` and `oc get` credential-reader matching now checks only the requested resource argument instead of matching namespace, label, or object names containing `secret`.
+
+- Auto-redaction now redacts Mailgun private API keys (`key-...`).
+
+- Auto-redaction now redacts Mapbox secret (`sk.eyJ...`) and temporary (`tk.eyJ...`) access tokens wherever they appear. Public `pk.` tokens stay readable unless they follow a name such as `access_token=`.
+
+- Credential-reader output redaction now also covers `aws ecr get-login-password`, `aws codeartifact get-authorization-token`, `lpass show`, `git credential fill`, git credential helpers, and `heroku config`.
+
+- Credential-reader output redaction now also covers `aws configure get` for secret keys/session tokens, `gcloud secrets versions access`, `az keyvault secret show`, `bw get`, `doppler secrets get`/`download --no-file`, `secret-tool lookup`, `oc get secret`, and `gopass show`.
+
+- Credential-reader output redaction now also covers `op item get --reveal`, `kubectl config view --raw`, `sops decrypt` / `sops -d`, and `ansible-vault view`.
+
+- Auto-redaction now redacts Neon API keys (`napi_...`).
+
+- Auto-redaction now redacts Netlify personal access, CLI, and OAuth tokens (`nfp_...`, `nfc_...`, `nfo_...`).
+
+- Auto-redaction now redacts New Relic user API keys (`NRAK-...`).
+
+- Auto-redaction now redacts 1Password service account tokens (`ops_eyJ...`) and account Secret Keys (`A3-...`).
+
+- Secret redaction now redacts PlanetScale service tokens (`pscale_tkn_`), OAuth tokens (`pscale_oauth_`), and database passwords (`pscale_pw_`), including when passed directly after `mysql -p`.
+
+- Auto-redaction now redacts ReadMe API keys (`rdme_...`).
+
+- Auto-redaction now redacts Replicate API tokens (`r8_...`).
+
+- Auto-redaction now redacts RubyGems API keys (`rubygems_<48 hex>`).
+
+- Auto-redaction now redacts Shippo API tokens (`shippo_live_...` and `shippo_test_...`).
+
+- Auto-redaction now redacts Slack browser session tokens (`xoxc-...`) and cookies (`xoxd-...`).
+
+- Auto-redaction now redacts Square access tokens (`EAAA...`, `sq0atp-...`) and application secrets (`sq0csp-...`, `sq0csb-...`).
+
+- Secret redaction now redacts Supabase project secret keys (`sb_secret_…`) while leaving public `sb_publishable_…` keys intact.
+
+- Auto-redaction now redacts Tailscale keys (`tskey-<type>-<id>-<secret>`).
+
+- Secret redaction now redacts Telegram bot tokens both standalone and inside `api.telegram.org/bot<token>/…` URLs.
+
+- Truncated PEM private keys now also redact a final 16-to-59-character base64 line when additional output follows it.
+
+- A private key that was cut off before its last line (for example in `head` output) is now removed before anything is saved, including when another key follows it.
+
+- URL password redaction now redacts the entire password when it contains unescaped `@` characters (including leading `@` or repeated `@@`) without consuming `@` characters after the host.
+
+- Auto-redaction now redacts Vercel personal access, integration, app, and AI Gateway tokens (`vcp_...`, `vci_...`, `vca_...`, `vcr_...`, `vck_...`).
+
+- Harden redaction and Cowork settings resolution from PR #891 review: preserve top-level Cowork pairing fields alongside nested `env` keys, parse serialized or truncated shell `tool_input` in Postgres agent-events ingestion, handle backslash escapes in `curl` cookies, recognize `--request-timeout` and multi-resource `kubectl get` secrets, bound `$(...)` parsing to linear time, and improve shell command-position detection across wrappers, control structures, comments, heredocs, and Windows launchers.
+
+- `ServerClient.addObservation` and `POST /v1/memories` now strip `<private>` tags and redact secrets from content and metadata, rejecting private-only content before HTTP or database writes.
+
+- `MEMINDEX_CLAUDE_CONFIG_DIR` and `MEMINDEX_OBSERVER_CLAUDE_CONFIG_DIR` are now file/environment-only settings and can no longer be overwritten via `POST /api/settings`.
+
+- The daily memory backup no longer fails, and waits a full day for its next try, when another process is opening or closing the memory database at that moment.
+
+- CloudSync hub status probes now return their result directly instead of mutating shared fields, preventing concurrent or reentrant probes from clobbering auth-pause state or mutating state after stop.
+
+- `npx memindex update` now repairs more agent tool setups. It handles settings files that contain comments or trailing commas, keeps your own settings and comments as they are, and refreshes a plugin copy that is missing files. When a repair fails, the summary says why instead of listing the tool as repaired, and it names any hook file it could not read or change. Running `npx memindex t3code uninstall` a second time now says there is nothing left to remove.
+
+- Clarify the Claude provider dropdown labels in the viewer settings so they describe the configured Claude auth method in both AI Provider and Quota Fallback.
+
+- `npx memindex sync status` no longer ends with a crash message and a failure code on Windows.
+
+- Work-state writes now redact configured secrets from fields before storing or returning to-do list entries.
+
+### Security
+
+- On a team server, `MEMINDEX_RATE_LIMIT_PER_MIN` now also limits the viewer's data requests. Before, it covered only the `/v1` API and the session routes.
+
 ## [1.8.18] — Upstream fixes and improvements
 
 ### Fixed

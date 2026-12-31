@@ -1,1 +1,0 @@
-Redaction now replaces the entire tool response of shell commands that print bare credentials (such as `gh auth token`, `security find-generic-password -w`, `op read`, `vault read`, `aws secretsmanager get-secret-value`, `aws ssm get-parameter --with-decryption`, `kubectl get secret`, and `pass show`) with `<redacted type='credential_reader_output'/>`.
