@@ -1,6 +1,7 @@
 import type { WorkStateEntry, WorkStateFields, WorkStateValue } from '../../sqlite/work-state.js';
 import { describeDuration } from '../../../shared/observer-health.js';
 import { relativeTimePlaceholder } from '../../../shared/context-cache.js';
+import { redactJsonStrings } from '../../../utils/redaction.js';
 
 export type WorkStateClock = number | 'placeholders';
 
@@ -26,15 +27,18 @@ export interface FoldedWorkStateList {
 export function foldWorkStateList(entries: WorkStateEntry[]): FoldedWorkStateList {
   const folded: FoldedWorkStateList = { state: {}, stateUpdatedAtEpoch: null, tasks: new Map() };
   for (const entry of entries) {
-    const taskName = entry.fields.task;
+    // Rows saved before writes were redacted still hold the text as sent. Read the same way as
+    // new ones, a task keeps one name and its secret is not shown.
+    const fields = redactJsonStrings(entry.fields);
+    const taskName = fields.task;
     if (taskName === undefined || taskName === null || taskName === '') {
-      folded.state = { ...folded.state, ...entry.fields };
+      folded.state = { ...folded.state, ...fields };
       folded.stateUpdatedAtEpoch = entry.created_at_epoch;
       continue;
     }
     const taskKey = String(taskName);
     folded.tasks.set(taskKey, {
-      fields: { ...folded.tasks.get(taskKey)?.fields, ...entry.fields },
+      fields: { ...folded.tasks.get(taskKey)?.fields, ...fields },
       updatedAtEpoch: entry.created_at_epoch,
     });
   }

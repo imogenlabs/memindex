@@ -7,13 +7,13 @@ export const DEFAULT_CLAUDE_AUTH_METHOD: ClaudeAuthMethod = 'subscription';
 export function claudeProviderOptionLabel(authMethod: string | undefined): string {
   switch (authMethod) {
     case 'api-key':
-      return 'Claude (uses an API key)';
+      return 'Claude (configured for an API key)';
     case 'gateway':
-      return 'Claude (via a gateway)';
+      return 'Claude (configured for a gateway)';
     case 'cli':
-      return 'Claude (via Claude Code CLI)';
+      return 'Claude (configured for Claude Code CLI)';
     case 'subscription':
     default:
-      return 'Claude (uses your Claude account)';
+      return 'Claude (configured for account login)';
   }
 }

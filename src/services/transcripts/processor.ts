@@ -75,6 +75,8 @@ interface SessionState {
   lastAssistantMessage?: string;
   pendingTools?: Map<string, PendingTool>;
   isSubagent?: boolean;
+  /** The reply and time of a session end that is not accepted yet. A retry sends these, not what came later. */
+  pendingEnd?: { reply: string; atEpochMs: number };
 }
 
 export interface TranscriptFileContext {
@@ -697,8 +699,13 @@ export class TranscriptEventProcessor {
 
   private async handleSessionEnd(session: SessionState, watch: WatchTarget): Promise<void> {
     if (!watch.subagentOnly || session.isSubagent) {
-      await this.queueSummary(session);
+      session.pendingEnd ??= { reply: session.lastAssistantMessage ?? '', atEpochMs: Date.now() };
+      await this.queueSummary(session, session.pendingEnd);
+      const newerReply = (session.lastAssistantMessage ?? '') !== session.pendingEnd.reply;
+      session.pendingEnd = undefined;
       await this.updateContext(session, watch);
+      // A turn that came in while this end was retried still has its own end to come.
+      if (newerReply) return;
     }
     session.pendingTools?.clear();
     const key = this.getSessionKey(watch, session.sessionId);
@@ -706,13 +713,13 @@ export class TranscriptEventProcessor {
     this.lastAssistantMessages.delete(key);
   }
 
-  private async queueSummary(session: SessionState): Promise<void> {
+  private async queueSummary(session: SessionState, end: { reply: string; atEpochMs: number }): Promise<void> {
     if (this.observationTransport === 'spool') {
       try {
         spoolHookEvent('summarize', {
           contentSessionId: session.sessionId,
           platformSource: session.platformSource,
-          lastAssistantMessage: session.lastAssistantMessage ?? '',
+          lastAssistantMessage: end.reply,
           ...(session.cwd ? { cwd: session.cwd } : {}),
         });
       } catch (error) {
@@ -724,9 +731,13 @@ export class TranscriptEventProcessor {
     try {
       await ingestSummarize({
         contentSessionId: session.sessionId,
-        lastAssistantMessage: session.lastAssistantMessage ?? '',
+        lastAssistantMessage: end.reply,
         platformSource: session.platformSource,
         ...(session.cwd ? { cwd: session.cwd } : {}),
+        // Without a time a private turn's reply is filed under the last public
+        // prompt. Not the row's time: public prompts are stamped when the worker
+        // records them, which for an old transcript is long after the row.
+        enqueuedAtEpochMs: end.atEpochMs,
       }, undefined, { markHandedOff: () => { accepted = true; } });
     } catch (error) {
       if (accepted) {

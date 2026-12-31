@@ -504,6 +504,7 @@ describe("Observation I/O event handlers", () => {
     await fireEvent("session_start", { sessionId: "s1" }, { sessionKey: "summarize-test" });
     await new Promise((resolve) => setTimeout(resolve, 100));
 
+    const turnEndedAt = Date.now();
     await fireEvent("agent_end", {
       messages: [
         { role: "user", content: "help me" },
@@ -516,6 +517,9 @@ describe("Observation I/O event handlers", () => {
     const summarizeRequest = receivedRequests.find((r) => r.url === "/api/sessions/summarize");
     assert.ok(summarizeRequest, "should send summarize to worker");
     assert.equal(summarizeRequest!.body.last_assistant_message, "Here is the solution...");
+    // The worker needs the turn's end to tell a private turn from the last public one.
+    const sentAt = summarizeRequest!.body.enqueuedAtEpochMs;
+    assert.ok(sentAt >= turnEndedAt && sentAt <= Date.now(), `enqueuedAtEpochMs: ${sentAt}`);
     assert.ok(summarizeRequest!.body.contentSessionId.startsWith("openclaw-summarize-test-"));
 
     const completeRequest = receivedRequests.find((r) => r.url === "/api/sessions/complete");

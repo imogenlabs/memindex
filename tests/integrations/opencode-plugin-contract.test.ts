@@ -1234,6 +1234,38 @@ describe("OpenCode plugin lifecycle (#3208)", () => {
     }
   });
 
+  it("sends the time the turn ended, not the time the reply was read back", async () => {
+    const originalFetch = globalThis.fetch;
+    const requests: Request[] = [];
+    captureRequests(requests);
+    let now = Date.now();
+    const turnEndedAt = now;
+    const clock = spyOn(Date, "now").mockImplementation(() => now);
+    try {
+      const { createCore } = await import("../../src/integrations/opencode-plugin/core.ts");
+      const core = createCore({
+        directory: "/tmp/x",
+        client: {
+          session: {
+            messages: async () => {
+              // The next prompt can reach the worker while this read is pending.
+              now += 1_000;
+              return { data: [] };
+            },
+          },
+        },
+      });
+
+      await core.captureSummary("ses_turn_end");
+
+      const summary = requests.find((request) => request.url.pathname === "/api/sessions/summarize");
+      expect(summary!.body?.enqueuedAtEpochMs).toBe(turnEndedAt);
+    } finally {
+      clock.mockRestore();
+      globalThis.fetch = originalFetch;
+    }
+  });
+
   it("bounds every worker request with a timeout signal", async () => {
     const originalFetch = globalThis.fetch;
     const requests: Request[] = [];

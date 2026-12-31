@@ -7,7 +7,11 @@ import { join } from 'node:path';
 
 const HOOK = join(import.meta.dir, '../../integrations/cowork/scripts/memindex-hook.mjs');
 
-it('Cowork signs in with hosted credentials saved inside the env block of settings.json', async () => {
+it.each([
+  ['inside the env block', { env: { MEMINDEX_API_KEY: 'saved-token', MEMINDEX_PROJECT_ID: 'proj-saved' } }],
+  ['at the top level beside an unrelated env block', { apiKey: 'saved-token', projectId: 'proj-saved', env: { MEMINDEX_MODEL: 'haiku' } }],
+  ['split between the two', { projectId: 'proj-saved', env: { MEMINDEX_API_KEY: 'saved-token' } }],
+])('Cowork signs in with hosted credentials saved %s of settings.json', async (_name, settings) => {
   const home = mkdtempSync(join(tmpdir(), 'cowork-nested-settings-'));
   const authorizations: Array<string | undefined> = [];
   const server = createServer((request, response) => {
@@ -18,12 +22,7 @@ it('Cowork signs in with hosted credentials saved inside the env block of settin
   });
   try {
     mkdirSync(join(home, '.memindex'));
-    writeFileSync(join(home, '.memindex', 'settings.json'), JSON.stringify({
-      env: {
-        MEMINDEX_API_KEY: 'nested-token',
-        MEMINDEX_PROJECT_ID: 'proj-nested',
-      },
-    }));
+    writeFileSync(join(home, '.memindex', 'settings.json'), JSON.stringify(settings));
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
     const port = (server.address() as { port: number }).port;
     await new Promise<void>((resolve, reject) => {
@@ -33,7 +32,7 @@ it('Cowork signs in with hosted credentials saved inside the env block of settin
       }, error => error ? reject(error) : resolve());
       child.stdin!.end(JSON.stringify({ session_id: 's', tool_name: 'Bash', tool_use_id: 't' }));
     });
-    expect(authorizations).toEqual(['Bearer nested-token']);
+    expect(authorizations).toEqual(['Bearer saved-token']);
   } finally {
     server.closeAllConnections();
     await new Promise<void>(resolve => server.close(() => resolve()));

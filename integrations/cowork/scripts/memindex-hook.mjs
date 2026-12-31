@@ -24,22 +24,18 @@ function loadConfig() {
   try {
     file = JSON.parse(readFileSync(join(PLUGIN_ROOT, 'config.json'), 'utf8').replace(/^\uFEFF/, ''));
   } catch { }
-  let doc = {};
-  let env = {};
+  let settings = {};
   try {
-    const parsed = JSON.parse(readFileSync(join(HOME_DIR, '.memindex', 'settings.json'), 'utf8').replace(/^\uFEFF/, ''));
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      doc = parsed;
-      if (parsed.env && typeof parsed.env === 'object' && !Array.isArray(parsed.env)) {
-        env = parsed.env;
-      }
-    }
+    settings = JSON.parse(readFileSync(join(HOME_DIR, '.memindex', 'settings.json'), 'utf8').replace(/^\uFEFF/, '')) ?? {};
   } catch { }
+  // The keys sit inside `env` or at the top level, and each one is looked up on its own.
+  const nested = settings.env && typeof settings.env === 'object' && !Array.isArray(settings.env) ? settings.env : {};
   const pick = (...vals) => vals.find(v => typeof v === 'string' && v.trim())?.trim() || '';
+  const saved = (name, key) => [nested[name], nested[key], settings[name], settings[key]];
   const cfg = {
-    apiBase: pick(process.env.MEMINDEX_API_BASE, file.apiBase, env.apiBase, env.MEMINDEX_API_BASE, doc.apiBase, doc.MEMINDEX_API_BASE, 'https://memindex.ai').replace(/\/+$/, ''),
-    apiKey: pick(process.env.MEMINDEX_API_KEY, file.apiKey, env.apiKey, env.MEMINDEX_API_KEY, doc.apiKey, doc.MEMINDEX_API_KEY),
-    projectId: pick(process.env.MEMINDEX_PROJECT_ID, file.projectId, env.projectId, env.MEMINDEX_PROJECT_ID, doc.projectId, doc.MEMINDEX_PROJECT_ID),
+    apiBase: pick(process.env.MEMINDEX_API_BASE, file.apiBase, ...saved('apiBase', 'MEMINDEX_API_BASE'), 'https://memindex.ai').replace(/\/+$/, ''),
+    apiKey: pick(process.env.MEMINDEX_API_KEY, file.apiKey, ...saved('apiKey', 'MEMINDEX_API_KEY')),
+    projectId: pick(process.env.MEMINDEX_PROJECT_ID, file.projectId, ...saved('projectId', 'MEMINDEX_PROJECT_ID')),
     inject: {
       sessionStart: file.inject?.sessionStart !== false,
       agents: file.inject?.agents !== false,
@@ -74,16 +70,16 @@ const REDACTED = '[memindex-redacted]';
 const SECRET_PATTERNS = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g,
   /\b(?:Bearer|Basic|Token)[ \t]+[A-Za-z0-9._~+/=-]{16,512}\b/gi,
-  /(?<=["'])(?=[^\s=;"'\\<]+=)(?<=(?:(?:(?<=\\[nrt])|\b)[Cc][Uu][Rr][Ll]\b(?:(?<=[\\/].{4})(?:\.[Ee][Xx][Ee])?\\{0,3}["'](?=(?:\s|\\{1,3}[nrt])))?(?:(?!(?:\s|\\{1,3}[nrt])-[A-Zac-z]{0,8}b|(?:(?<![\\^])[;|&]|(?<![\\^`](?:\\r|\r)?)(?:\\n|\n)))(?:[^'"]|(?<=\\)'(?!\s|\\{1,3}[nrt]))|(?:\$'(?:(?!(?:\s|\\{1,3}[nrt])-[A-Zac-z]{0,8}b)(?:[^']|(?<=\\)(?!(?<=\\\\)'(?=(?:\s|\\{1,3}[nrt])(?:[-\\$'"]|https?:|[^\s'"\\]+(?:\s|\\{1,3}[nrt])-)))'))*(?:(?<!\\)'|(?<=\\\\)'(?=(?:\s|\\{1,3}[nrt])(?:[-\\$'"]|https?:|[^\s'"\\]+(?:\s|\\{1,3}[nrt])-)))|(?<!\$)(?:(?<!\\)'|(?<=\\)'(?=\s|\\{1,3}[nrt]))(?:(?!(?:\s|\\{1,3}[nrt])-[A-Zac-z]{0,8}b)(?:[^']|(?<=\\)'(?!\s|\\{1,3}[nrt])))*(?:(?<!\\)'|(?<=\\)'(?=\s|\\{1,3}[nrt]))|"(?:(?!(?:\s|\\{1,3}[nrt])-[A-Zac-z]{0,8}b)[^"])*"))*(?:(?:\s|\\{1,3}[nrt])(?=-[A-Zac-z]{0,8}b)(?:(?!(?:\s|\\{1,3}[nrt])-[A-Zac-z]{0,8}b|(?:(?<![\\^])[;|&]|(?<![\\^`](?:\\r|\r)?)(?:\\n|\n)))(?:[^'"]|(?<=\\)'(?!\s|\\{1,3}[nrt]))|(?:\$'(?:(?!(?:\s|\\{1,3}[nrt])-[A-Zac-z]{0,8}b)(?:[^']|(?<=\\)(?!(?<=\\\\)'(?=(?:\s|\\{1,3}[nrt])(?:[-\\$'"]|https?:|[^\s'"\\]+(?:\s|\\{1,3}[nrt])-)))'))*(?:(?<!\\)'|(?<=\\\\)'(?=(?:\s|\\{1,3}[nrt])(?:[-\\$'"]|https?:|[^\s'"\\]+(?:\s|\\{1,3}[nrt])-)))|(?<!\$)(?:(?<!\\)'|(?<=\\)'(?=\s|\\{1,3}[nrt]))(?:(?!(?:\s|\\{1,3}[nrt])-[A-Zac-z]{0,8}b)(?:[^']|(?<=\\)'(?!\s|\\{1,3}[nrt])))*(?:(?<!\\)'|(?<=\\)'(?=\s|\\{1,3}[nrt]))|"(?:(?!(?:\s|\\{1,3}[nrt])-[A-Zac-z]{0,8}b)[^"])*"))*){0,2}(?:\s|\\{1,3}[nrt])-[A-Zac-z]{0,8}b(?:[ \t]|\\{1,3}t|(?:\\{1,2}|[\^`])(?:\r?\n|(?:\\r)?\\n)){0,8}|--cookie(?:=|(?:[ \t]|\\{1,3}t|(?:\\{1,2}|[\^`])(?:\r?\n|(?:\\r)?\\n)){1,8}))[$^]?\\{0,3}["'])(?:[^\\\n\r"'`<]|\\(?![\n\r"'`nrt\\]).|\\{2}(?![\n\r]|\\[nrt])){4,}|(?<=-[A-Zac-z]{0,8}b(?:[ \t]|\\{1,3}t|(?:\\{1,2}|[\^`])(?:\r?\n|(?:\\r)?\\n)){0,8}|--cookie(?:=|(?:[ \t]|\\{1,3}t|(?:\\{1,2}|[\^`])(?:\r?\n|(?:\\r)?\\n)){1,8}))(?=[^\s=;"'\\<$^])(?<=(?:(?<=\\[nrt])|\b)[Cc][Uu][Rr][Ll]\b(?:(?<=[\\/].{4})(?:\.[Ee][Xx][Ee])?\\{0,3}["'](?=(?:\s|\\{1,3}[nrt])))?(?:(?!(?:\s|\\{1,3}[nrt])-[A-Zac-z]{0,8}b|(?:(?<![\\^])[;|&]|(?<![\\^`](?:\\r|\r)?)(?:\\n|\n)))(?:[^'"]|(?<=\\)'(?!\s|\\{1,3}[nrt]))|(?:\$'(?:(?!(?:\s|\\{1,3}[nrt])-[A-Zac-z]{0,8}b)(?:[^']|(?<=\\)(?!(?<=\\\\)'(?=(?:\s|\\{1,3}[nrt])(?:[-\\$'"]|https?:|[^\s'"\\]+(?:\s|\\{1,3}[nrt])-)))'))*(?:(?<!\\)'|(?<=\\\\)'(?=(?:\s|\\{1,3}[nrt])(?:[-\\$'"]|https?:|[^\s'"\\]+(?:\s|\\{1,3}[nrt])-)))|(?<!\$)(?:(?<!\\)'|(?<=\\)'(?=\s|\\{1,3}[nrt]))(?:(?!(?:\s|\\{1,3}[nrt])-[A-Zac-z]{0,8}b)(?:[^']|(?<=\\)'(?!\s|\\{1,3}[nrt])))*(?:(?<!\\)'|(?<=\\)'(?=\s|\\{1,3}[nrt]))|"(?:(?!(?:\s|\\{1,3}[nrt])-[A-Zac-z]{0,8}b)[^"])*"))*(?:(?:\s|\\{1,3}[nrt])(?=-[A-Zac-z]{0,8}b)(?:(?!(?:\s|\\{1,3}[nrt])-[A-Zac-z]{0,8}b|(?:(?<![\\^])[;|&]|(?<![\\^`](?:\\r|\r)?)(?:\\n|\n)))(?:[^'"]|(?<=\\)'(?!\s|\\{1,3}[nrt]))|(?:\$'(?:(?!(?:\s|\\{1,3}[nrt])-[A-Zac-z]{0,8}b)(?:[^']|(?<=\\)(?!(?<=\\\\)'(?=(?:\s|\\{1,3}[nrt])(?:[-\\$'"]|https?:|[^\s'"\\]+(?:\s|\\{1,3}[nrt])-)))'))*(?:(?<!\\)'|(?<=\\\\)'(?=(?:\s|\\{1,3}[nrt])(?:[-\\$'"]|https?:|[^\s'"\\]+(?:\s|\\{1,3}[nrt])-)))|(?<!\$)(?:(?<!\\)'|(?<=\\)'(?=\s|\\{1,3}[nrt]))(?:(?!(?:\s|\\{1,3}[nrt])-[A-Zac-z]{0,8}b)(?:[^']|(?<=\\)'(?!\s|\\{1,3}[nrt])))*(?:(?<!\\)'|(?<=\\)'(?=\s|\\{1,3}[nrt]))|"(?:(?!(?:\s|\\{1,3}[nrt])-[A-Zac-z]{0,8}b)[^"])*"))*){0,2}(?:\s|\\{1,3}[nrt])-[A-Zac-z]{0,8}b(?:[ \t]|\\{1,3}t|(?:\\{1,2}|[\^`])(?:\r?\n|(?:\\r)?\\n)){0,8}|--cookie(?:=|(?:[ \t]|\\{1,3}t|(?:\\{1,2}|[\^`])(?:\r?\n|(?:\\r)?\\n)){1,8}))(?=[^\s=;"'\\<$^]+=)(?:[^\\\s"'`<;&|]|\\(?![\n\r"'`nrt\\]).|\\{2}(?![\n\r]|\\[nrt])|(?<=\^)[;&|]|(?:;+[^\s=;&|"'\\<]+)+=){4,}/g,
+  /(?<=["'])(?=[^\s=;"'\\<]+=)(?<=(?:(?:(?<=\\[nrt])|\b)[Cc][Uu][Rr][Ll]\b(?:(?<=[\\/].{4})(?:\.[Ee][Xx][Ee])?\\{0,3}["'](?=(?:\s|\\{1,3}[nrt])))?(?:(?!(?:\s|\\{1,3}[nrt])-[A-Zac-z]{0,8}b|(?:(?<![\\^])[;|&]|(?<![\\^`](?:\\r|\r)?)(?:\\n|\n)))(?:[^'"]|(?<=\\)'(?!\s|\\{1,3}[nrt]))|(?:\$'(?:(?!(?:\s|\\{1,3}[nrt])-[A-Zac-z]{0,8}b)(?:[^']|(?<=\\)(?!(?<=\\\\)'(?=(?:\s|\\{1,3}[nrt])(?:[-\\$'"]|https?:|[^\s'"\\]+(?:\s|\\{1,3}[nrt])-)))'))*(?:(?<!\\)'|(?<=\\\\)'(?=(?:\s|\\{1,3}[nrt])(?:[-\\$'"]|https?:|[^\s'"\\]+(?:\s|\\{1,3}[nrt])-)))|(?<!\$)(?:(?<!\\)'|(?<=\\)'(?=\s|\\{1,3}[nrt]))(?:(?!(?:\s|\\{1,3}[nrt])-[A-Zac-z]{0,8}b)(?:[^']|(?<=\\)'(?!\s|\\{1,3}[nrt])))*(?:(?<!\\)'|(?<=\\)'(?=\s|\\{1,3}[nrt]))|"(?:(?!(?:\s|\\{1,3}[nrt])-[A-Zac-z]{0,8}b)[^"])*"))*(?:(?:\s|\\{1,3}[nrt])(?=-[A-Zac-z]{0,8}b)(?:(?!(?:\s|\\{1,3}[nrt])-[A-Zac-z]{0,8}b|(?:(?<![\\^])[;|&]|(?<![\\^`](?:\\r|\r)?)(?:\\n|\n)))(?:[^'"]|(?<=\\)'(?!\s|\\{1,3}[nrt]))|(?:\$'(?:(?!(?:\s|\\{1,3}[nrt])-[A-Zac-z]{0,8}b)(?:[^']|(?<=\\)(?!(?<=\\\\)'(?=(?:\s|\\{1,3}[nrt])(?:[-\\$'"]|https?:|[^\s'"\\]+(?:\s|\\{1,3}[nrt])-)))'))*(?:(?<!\\)'|(?<=\\\\)'(?=(?:\s|\\{1,3}[nrt])(?:[-\\$'"]|https?:|[^\s'"\\]+(?:\s|\\{1,3}[nrt])-)))|(?<!\$)(?:(?<!\\)'|(?<=\\)'(?=\s|\\{1,3}[nrt]))(?:(?!(?:\s|\\{1,3}[nrt])-[A-Zac-z]{0,8}b)(?:[^']|(?<=\\)'(?!\s|\\{1,3}[nrt])))*(?:(?<!\\)'|(?<=\\)'(?=\s|\\{1,3}[nrt]))|"(?:(?!(?:\s|\\{1,3}[nrt])-[A-Zac-z]{0,8}b)[^"])*"))*){0,2}(?:\s|\\{1,3}[nrt])-[A-Zac-z]{0,8}b(?:[ \t]|\\{1,3}t|(?:\\{1,2}|[\^`])(?:\r?\n|(?:\\r)?\\n)){0,8}|--cookie(?:=|(?:[ \t]|\\{1,3}t|(?:\\{1,2}|[\^`])(?:\r?\n|(?:\\r)?\\n)){1,8}))[$^]?\\{0,3}["'])(?:[^\\\n\r"'`<]|\\{1,2}[^\\\s"'`<nrt]){4,}|(?<=-[A-Zac-z]{0,8}b(?:[ \t]|\\{1,3}t|(?:\\{1,2}|[\^`])(?:\r?\n|(?:\\r)?\\n)){0,8}|--cookie(?:=|(?:[ \t]|\\{1,3}t|(?:\\{1,2}|[\^`])(?:\r?\n|(?:\\r)?\\n)){1,8}))(?=[^\s=;"'\\<$^])(?<=(?:(?<=\\[nrt])|\b)[Cc][Uu][Rr][Ll]\b(?:(?<=[\\/].{4})(?:\.[Ee][Xx][Ee])?\\{0,3}["'](?=(?:\s|\\{1,3}[nrt])))?(?:(?!(?:\s|\\{1,3}[nrt])-[A-Zac-z]{0,8}b|(?:(?<![\\^])[;|&]|(?<![\\^`](?:\\r|\r)?)(?:\\n|\n)))(?:[^'"]|(?<=\\)'(?!\s|\\{1,3}[nrt]))|(?:\$'(?:(?!(?:\s|\\{1,3}[nrt])-[A-Zac-z]{0,8}b)(?:[^']|(?<=\\)(?!(?<=\\\\)'(?=(?:\s|\\{1,3}[nrt])(?:[-\\$'"]|https?:|[^\s'"\\]+(?:\s|\\{1,3}[nrt])-)))'))*(?:(?<!\\)'|(?<=\\\\)'(?=(?:\s|\\{1,3}[nrt])(?:[-\\$'"]|https?:|[^\s'"\\]+(?:\s|\\{1,3}[nrt])-)))|(?<!\$)(?:(?<!\\)'|(?<=\\)'(?=\s|\\{1,3}[nrt]))(?:(?!(?:\s|\\{1,3}[nrt])-[A-Zac-z]{0,8}b)(?:[^']|(?<=\\)'(?!\s|\\{1,3}[nrt])))*(?:(?<!\\)'|(?<=\\)'(?=\s|\\{1,3}[nrt]))|"(?:(?!(?:\s|\\{1,3}[nrt])-[A-Zac-z]{0,8}b)[^"])*"))*(?:(?:\s|\\{1,3}[nrt])(?=-[A-Zac-z]{0,8}b)(?:(?!(?:\s|\\{1,3}[nrt])-[A-Zac-z]{0,8}b|(?:(?<![\\^])[;|&]|(?<![\\^`](?:\\r|\r)?)(?:\\n|\n)))(?:[^'"]|(?<=\\)'(?!\s|\\{1,3}[nrt]))|(?:\$'(?:(?!(?:\s|\\{1,3}[nrt])-[A-Zac-z]{0,8}b)(?:[^']|(?<=\\)(?!(?<=\\\\)'(?=(?:\s|\\{1,3}[nrt])(?:[-\\$'"]|https?:|[^\s'"\\]+(?:\s|\\{1,3}[nrt])-)))'))*(?:(?<!\\)'|(?<=\\\\)'(?=(?:\s|\\{1,3}[nrt])(?:[-\\$'"]|https?:|[^\s'"\\]+(?:\s|\\{1,3}[nrt])-)))|(?<!\$)(?:(?<!\\)'|(?<=\\)'(?=\s|\\{1,3}[nrt]))(?:(?!(?:\s|\\{1,3}[nrt])-[A-Zac-z]{0,8}b)(?:[^']|(?<=\\)'(?!\s|\\{1,3}[nrt])))*(?:(?<!\\)'|(?<=\\)'(?=\s|\\{1,3}[nrt]))|"(?:(?!(?:\s|\\{1,3}[nrt])-[A-Zac-z]{0,8}b)[^"])*"))*){0,2}(?:\s|\\{1,3}[nrt])-[A-Zac-z]{0,8}b(?:[ \t]|\\{1,3}t|(?:\\{1,2}|[\^`])(?:\r?\n|(?:\\r)?\\n)){0,8}|--cookie(?:=|(?:[ \t]|\\{1,3}t|(?:\\{1,2}|[\^`])(?:\r?\n|(?:\\r)?\\n)){1,8}))(?=[^\s=;"'\\<$^]+=)(?:(?:[^\\\s"'`<;&|]|(?<=\^)[;&|]|(?:;+[^\s=;&|"'\\<]+)+=)|\\{1,2}[^\\\s"'`<nrt]){4,}/g,
   /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g,
   /\bsk-(?:ant-)?[A-Za-z0-9_-]{16,}\b/g,
   /\b[sprk]k_(?:live|test)_[A-Za-z0-9]{10,}\b/g,
-  /\bgh[pousr]_[A-Za-z0-9]{20,}\b/g,
+  /(?<=\\[nrt]|\b)(?:gh[pousr]_[A-Za-z0-9]{20,}\b|ghs_[A-Za-z0-9._-]{35,}[A-Za-z0-9_-])/g,
   /\bgithub_pat_[A-Za-z0-9_]{20,}\b/g,
   /\bglpat-[A-Za-z0-9_-]{20,}\b/g,
-  /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/g,
+  /(?<=\\[nrt]|\b)(?:(?:xox[abceprs]|xapp)-[A-Za-z0-9-]{10,}(?!\w)|xoxd-[A-Za-z0-9%+\/=_-]{10,})/g,
   /\b(?:AKIA|ASIA|AGPA|AIDA|AROA|ANPA|ANVA|AIPA)[0-9A-Z]{16}\b/g,
-  /\bAIza[0-9A-Za-z_-]{35}\b/g,
+  /(?<=\\[nrt]|\b)(?:AIza[0-9A-Za-z_-]{35}\b|AQ\.Ab[0-9A-Za-z_-]{40,})/g,
   /(?<=\\[nrt]|\b)GOCSPX-[A-Za-z0-9_-]{28}(?![\w-])/g,
   /\bnpm_[A-Za-z0-9]{36}\b/g,
   /(?<=\\[nrt]|\b)NRAK-[A-Za-z0-9]{27}(?!\w)/g,
@@ -91,7 +87,38 @@ const SECRET_PATTERNS = [
   /(?<=\\[nrt]|\b)figd_[A-Za-z0-9_-]{40,}(?!\w)/g,
   /(?<=\\[nrt]|\b)r8_[A-Za-z0-9_-]{37}(?![\w-])/g,
   /(?<=\\[nrt]|\b)pat[A-Za-z0-9]{14}\.[a-f0-9]{64}(?!\w)/g,
-  /(?<=\\[nrt]|\b)rubygems_[a-f0-9]{48}(?!\w)/g
+  /(?<=\\[nrt]|\b)rubygems_[a-f0-9]{48}(?!\w)/g,
+  /(?<=\\[nrt]|\b)x(?:key|smtp)sib-[a-f0-9]{64}-[A-Za-z0-9]{16}(?!\w)/g,
+  /(?<=\\[nrt]|\b)nf[cop]_(?=[A-Za-z_]{0,35}\d)[A-Za-z0-9_]{36}(?!\w)/g,
+  /(?<=(?:AccountKey|SharedAccessKey)(?:\\{0,3}["'])?\s{0,8}[=:]\s{0,8}(?:\\{0,3}["'])?)(?:[A-Za-z0-9+/]{86}==|[A-Za-z0-9+/]{43}=)(?![A-Za-z0-9+/=])/gi,
+  /(?<=\\[nrt]|\b)vc[ipark]_[A-Za-z0-9]{24,}(?!\w)/g,
+  /(?<=\\[nrt]|\b)(?<![+/])EAAA[A-Za-z0-9_-]{60}(?![\w+/=-])|(?<=\\[nrt]|\b)sq0(?:atp-[A-Za-z0-9_-]{22}|cs[bp]-[A-Za-z0-9_-]{43})(?![\w-])/g,
+  /(?<=\\[nrt]|\b)(?:fo1_[A-Za-z0-9_-]{43}|fm(?:1[ar]|2)_[A-Za-z0-9+\/]{100,}={0,3})(?![A-Za-z0-9+\/=_-])/g,
+  /(?<=\\[nrt]|\b)apify_api_[A-Za-z0-9]{36}(?!\w)/g,
+  /(?<=\\[nrt]|\b)napi_[A-Za-z0-9]{64}(?!\w)/g,
+  /(?<=\\[nrt]|\b)lsv2_(?:pt|sk)_[a-f0-9]{32}_[a-f0-9]{10}(?!\w)/g,
+  /(?<=\\[nrt]|\b)re_[1-9A-HJ-NP-Za-km-z]{8}_[1-9A-HJ-NP-Za-km-z]{24}(?!\w)/g,
+  /(?<=\\[nrt]|\b)(?:sgp_(?:[a-fA-F0-9]{16}|local)_[a-fA-F0-9]{40}|sgp_[a-fA-F0-9]{40}|slk_[a-f0-9]{64})(?!\w)/g,
+  /(?<=\\[nrt]|\b)phx_[A-Za-z0-9_]{43,48}(?!\w)/g,
+  /(?<=\\[nrt]|\b)pcsk_[A-Za-z0-9]{5,6}_[A-Za-z0-9]{63}(?!\w)/g,
+  /(?<=\\[nrt]|\b)ico-[A-Za-z0-9]{32}(?![\w-])/g,
+  /(?<=\\[nrt]|\b)CFPAT-[A-Za-z0-9_-]{43}(?![\w-])/g,
+  /(?<=\\[nrt]|\b)bkua_[a-z0-9]{40}(?!\w)/g,
+  /(?<=\\[nrt]|\b)CCIPAT_[A-Za-z0-9]{22}_[a-fA-F0-9]{40}(?!\w)/g,
+  /(?<=\\[nrt]|\b)fio-u-[A-Za-z0-9_=-]{64}(?![\w=-])/g,
+  /(?<=\\[nrt]|\b)CLOJARS_[A-Za-z0-9]{60}(?!\w)/g,
+  /(?<=\\[nrt]|\b)[A-Za-z0-9]{14}\.atlasv1\.[A-Za-z0-9]{67}(?!\w)/g,
+  /(?<=\\[nrt]|\b)(?:sq[apu]_[0-9a-f]{40}|sqco_[A-Za-z0-9]{59})(?!\w)/g,
+  /(?<=\\[nrt]|\b)tk-us-[\w-]{48}(?![\w-])/g,
+  /(?<=\\[nrt]|\b)st\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.[0-9a-f]{32}(?:\.[0-9a-f]{32})?(?!\w|\.\w)/g,
+  /(?<=\\[nrt]|\b)pnu_[A-Za-z0-9]{36}(?!\w)/g,
+  /(?<=\\[nrt]|\b)(?:ops_eyJ[A-Za-z0-9+/]{250,}={0,3}(?![\w+/=])|A3-[A-Z0-9]{6}-(?:[A-Z0-9]{11}|[A-Z0-9]{6}-[A-Z0-9]{5})-[A-Z0-9]{5}-[A-Z0-9]{5}-[A-Z0-9]{5}(?![\w-]))/g,
+  /(?<=\\[nrt]|\b)AGE-SECRET-KEY-1[QPZRY9X8GF2TVDW0S3JN54KHCE6MUA7L]{58}(?![\w-])/g,
+  /(?<=\\[nrt]|\b)shippo_(?:live|test)_[a-fA-F0-9]{40}(?!\w)/g,
+  /(?<=\\[nrt]|\b)rdme_[a-z0-9]{70}(?!\w)/g,
+  /(?<=\\[nrt]|\b)duffel_(?:test|live)_[A-Za-z0-9_=-]{43}(?![\w=-])/g,
+  /(?<=\\[nrt]|\b)(?:sk|tk)\.eyJ[A-Za-z0-9_-]{30,}\.[A-Za-z0-9_-]{20,}(?![\w-]|\.[\w-])/g,
+  /(?<=\\[nrt]|\b)key-[0-9a-f]{32}(?![\w-])/g
 ];
 const KEYVALUE_RE = /((?:api[_-]?key|apikey|access[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|auth[_-]?token|token|credentials?|private[_-]?key)(?:\\?["'])?[ \t]*[:=][ \t]*(?:\\?["'])?)(?!\[memindex-redacted\])(?:[^\n\r"'`,;&\\]|\\(?!["']))+/gi;
 const SECRET_KEY_NAME_RE = /(?:api[_-]?key|apikey|access[_-]?key|secret[_-]?key|client[_-]?secret|private[_-]?key|secret|password|passwd|pwd|token|credentials?)$/i;
@@ -108,12 +135,56 @@ function redactUriCredentials(text) {
   });
 }
 
+// Terminal color and erase codes, raw or JSON-escaped.
+const COLOR_CODE_RE = /(?:\x1b|(?<!\\)\\+u001[bB])\[[0-9;:]*[mK]/g;
+// KEYVALUE_RE ends a value at `;`, also inside a color code (`ESC[01;31m`). The
+// start of that code goes back, so redactColored still sees a whole code.
+const CUT_COLOR_CODE_RE = /(?:\x1b|(?<!\\)\\+u001[bB])\[[0-9:]*$/;
+
+// Secrets that color codes hide, as in the worker's collectColoredSpans
+// (src/utils/redaction-core.ts). A code ends in a letter, so a key printed right
+// after one has no word boundary: match with each code read as `<`, which no
+// key contains. `grep --color=always` also puts codes inside a key: match the
+// text without them too.
+// Runs after every other step, so it only ever removes more.
+function redactColored(s) {
+  const separated = s.replace(COLOR_CODE_RE, (code) => '<'.repeat(code.length));
+  if (separated === s) return s;
+  let visible = '';
+  const positions = [];
+  let cursor = 0;
+  const keepUntil = (end) => {
+    visible += s.slice(cursor, end);
+    for (; cursor < end; cursor++) positions.push(cursor);
+  };
+  for (const code of s.matchAll(COLOR_CODE_RE)) {
+    keepUntil(code.index);
+    cursor += code[0].length;
+  }
+  keepUntil(s.length);
+  const spansIn = (view) => SECRET_PATTERNS.flatMap((re) =>
+    Array.from(view.matchAll(re), (match) => ({ start: match.index, end: match.index + match[0].length })));
+  const spans = [
+    ...spansIn(separated),
+    ...spansIn(visible).map(({ start, end }) => ({ start: positions[start], end: positions[end - 1] + 1 }))
+  ].sort((a, b) => a.start - b.start);
+  let out = '';
+  let done = 0;
+  for (const { start, end } of spans) {
+    if (start >= done) out += s.slice(done, start) + REDACTED;
+    done = Math.max(done, end);
+  }
+  return out + s.slice(done);
+}
+
 function redactSecrets(s) {
   let out = CFG.apiKey ? s.replaceAll(CFG.apiKey, REDACTED) : s;
   for (const re of SECRET_PATTERNS) out = out.replace(re, REDACTED);
   out = redactUriCredentials(out);
   out = out.replace(COOKIE_RE, `$1$2${REDACTED}`);
-  return out.replace(KEYVALUE_RE, `$1${REDACTED}`);
+  out = out.replace(KEYVALUE_RE, (match, key) =>
+    key + REDACTED + (CUT_COLOR_CODE_RE.exec(match)?.[0] ?? ''));
+  return redactColored(out);
 }
 
 const STRIP_TAGS_RE = /<(\/(?=[\w-]+\s*>))?(private|memindex-context|system_instruction|system-instruction|persisted-output|system-reminder)(?![\w-])[^>]*>/g;

@@ -15,6 +15,7 @@ import { getProjectContext } from '../../../../src/utils/project-name.js';
 import { SearchRoutes } from '../../../../src/services/worker/http/routes/SearchRoutes.js';
 import { ModeManager } from '../../../../src/services/domain/ModeManager.js';
 import { logger } from '../../../../src/utils/logger.js';
+import { _resetRedactionConfigCache } from '../../../../src/utils/redaction.js';
 
 let server: Server | undefined;
 let port = 0;
@@ -378,6 +379,61 @@ describe('a cwd from the request is checked before git or the disk sees it', () 
   it('still serves context for the listed projects when the cwd is a network share', async () => {
     const response = await fetch(`http://127.0.0.1:${port}/api/context/inject?${new URLSearchParams({ projects: project, cwd: '\\\\attacker.example\\share' })}`);
     expect(response.status).toBe(200);
+  });
+});
+
+describe('WorkStateRoutes secret redaction', () => {
+  // Built at runtime so secret scanners do not flag this file.
+  const key = `sk-ant-${'a1B2'.repeat(10)}`;
+  const marker = "<redacted type='anthropic_key'/>";
+  let previous: string | undefined;
+
+  beforeEach(() => {
+    previous = process.env.MEMINDEX_REDACT_ENABLED;
+    process.env.MEMINDEX_REDACT_ENABLED = 'true';
+    _resetRedactionConfigCache();
+  });
+  afterEach(() => {
+    if (previous === undefined) delete process.env.MEMINDEX_REDACT_ENABLED;
+    else process.env.MEMINDEX_REDACT_ENABLED = previous;
+    _resetRedactionConfigCache();
+  });
+
+  it('stores and shows a marker instead of a secret, and keeps the other fields', async () => {
+    const response = await write({
+      cwd: checkout, list: 'deploy',
+      fields: { task: 'Rotate the key', status: 'doing', note: `old key is ${key}`, tries: 2, blocked: false },
+    });
+
+    expect(await response.text()).not.toContain(key);
+    expect(store.getWorkStateEntries([project]).map(entry => entry.fields)).toEqual([
+      { task: 'Rotate the key', status: 'doing', note: `old key is ${marker}`, tries: 2, blocked: false },
+    ]);
+  });
+
+  it('closes a task whose name held a secret, by the name as first written or as shown', async () => {
+    for (const [list, name] of [['written', `Revoke ${key}`], ['shown', `Revoke ${marker}`]] as const) {
+      await write({ cwd: checkout, list, fields: { task: `Revoke ${key}`, status: 'todo' } });
+      const response = await write({ cwd: checkout, list, fields: { task: name, status: 'done' } });
+      expect(await response.text()).toBe(`Saved to "${list}" in ${project}. Nothing in it is open now.`);
+    }
+  });
+
+  it('closes a task saved before writes were redacted, and stops showing its secret', async () => {
+    store.appendWorkStateEntry({ project, listName: 'old', fields: { task: `Revoke ${key}`, status: 'todo' } });
+    store.appendWorkStateEntry({ project, listName: 'old', fields: { task: 'Other', status: 'todo' } });
+    const response = await write({ cwd: checkout, list: 'old', fields: { task: `Revoke ${key}`, status: 'done' } });
+    const text = await response.text();
+    expect(text).toContain('Other');
+    expect(text).not.toContain('Revoke');
+    expect(text).not.toContain(key);
+  });
+
+  it('keeps the text as sent when redaction is off', async () => {
+    process.env.MEMINDEX_REDACT_ENABLED = 'false';
+    _resetRedactionConfigCache();
+    await write({ cwd: checkout, list: 'deploy', fields: { note: key } });
+    expect(store.getWorkStateEntries([project])[0].fields).toEqual({ note: key });
   });
 });
 

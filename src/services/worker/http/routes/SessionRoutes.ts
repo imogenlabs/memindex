@@ -497,6 +497,8 @@ export class SessionRoutes extends BaseRouteHandler {
   private static readonly summarizeByClaudeIdSchema = z.object({
     contentSessionId: z.string().min(1),
     last_assistant_message: z.string().optional(),
+    // When the turn ended, so a private turn's reply is not filed under the last public prompt.
+    enqueuedAtEpochMs: z.number().finite().optional(),
     agentId: z.string().optional(),
     platformSource: z.string().optional(),
     observedModel: z.string().min(1).max(200).optional(),
@@ -559,11 +561,12 @@ export class SessionRoutes extends BaseRouteHandler {
   });
 
   private handleSummarizeByClaudeId = this.wrapHandler(async (req: Request, res: Response): Promise<void> => {
-    const { contentSessionId, last_assistant_message, agentId, observedModel, observedBilling, cwd } = req.body;
+    const { contentSessionId, last_assistant_message, enqueuedAtEpochMs, agentId, observedModel, observedBilling, cwd } = req.body;
     const outcome = await ingestSummarize({
       contentSessionId,
       platformSource: this.getPlatformSourceFromRequest(req),
       lastAssistantMessage: last_assistant_message,
+      enqueuedAtEpochMs,
       agentId,
       observedModel,
       observedBilling,

@@ -241,11 +241,11 @@ export class ServerClient {
   async addObservation(
     input: ServerAddObservationRequest,
   ): Promise<ServerAddObservationResponse> {
-    return this.request<ServerAddObservationResponse>(
-      'POST',
-      '/v1/memories',
-      this.buildAddObservationPayload(input),
-    );
+    const payload = this.buildAddObservationPayload(input);
+    if (typeof payload.content === 'string' && payload.content.trim().length === 0) {
+      throw new Error('Observation content is empty after removing private tags');
+    }
+    return this.request<ServerAddObservationResponse>('POST', '/v1/memories', payload);
   }
 
   async updateObservation(id: string, fields: Record<string, unknown>): Promise<void> {
@@ -302,9 +302,14 @@ export class ServerClient {
   buildAddObservationPayload(
     input: ServerAddObservationRequest,
   ): Record<string, unknown> {
-    const content = input.content;
+    const content = sanitizeSpoolValue(input.content);
+    const metadata = input.metadata !== undefined
+      ? sanitizeSpoolValue(input.metadata)
+      : undefined;
     const kind = input.kind ?? 'manual';
-    const metadataTitle = typeof input.metadata?.title === 'string' ? input.metadata.title : undefined;
+    const metadataTitle = typeof metadata?.title === 'string' && metadata.title.trim().length > 0
+      ? metadata.title
+      : undefined;
     return {
       ...(input.fields ?? {}),
       projectId: input.projectId,
@@ -313,8 +318,10 @@ export class ServerClient {
       ...(metadataTitle ? { title: metadataTitle } : {}),
       ...(input.serverSessionId !== undefined ? { serverSessionId: input.serverSessionId } : {}),
       ...(input.contentSessionId !== undefined ? { contentSessionId: input.contentSessionId } : {}),
-      ...(input.platformSource !== undefined ? { platformSource: input.platformSource } : {}),
-      ...(input.metadata !== undefined ? { metadata: input.metadata } : {}),
+      ...(input.platformSource !== undefined
+        ? { platformSource: normalizePlatformSourceField(input.platformSource) }
+        : {}),
+      ...(metadata !== undefined ? { metadata } : {}),
       ...(input.generationKey !== undefined ? { generationKey: input.generationKey } : {}),
       ...(input.createdAtEpoch !== undefined ? { createdAtEpoch: input.createdAtEpoch } : {}),
       ...(input.branch ? { branch: input.branch } : {}),
