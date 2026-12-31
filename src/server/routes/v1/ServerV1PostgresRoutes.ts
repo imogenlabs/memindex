@@ -19,6 +19,7 @@ import {
 import { PostgresAuthRepository } from '../../../storage/postgres/auth.js';
 import { PostgresObservationRepository, PostgresObservationSourcesRepository, type PostgresObservation } from '../../../storage/postgres/observations.js';
 import { EmptyMemoryContentError } from '../../../storage/postgres/content-privacy.js';
+import { sanitizeSpoolValue } from '../../../shared/spool-privacy.js';
 import { PostgresProjectsRepository } from '../../../storage/postgres/projects.js';
 import { logger } from '../../../utils/logger.js';
 import { isValidAdvertisedHost } from '../../middleware/request-auth-helpers.js';
@@ -960,6 +961,17 @@ export class ServerV1PostgresRoutes implements RouteHandler {
         const teamId = this.requireTeamId(req, res);
         if (!teamId) return;
         if (!this.ensureProjectAllowed(req, res, body.projectId)) return;
+        const content = sanitizeSpoolValue(body.content);
+        if (content.trim().length === 0) {
+          res.status(400).json({
+            error: 'ValidationError',
+            message: 'Observation content must not be empty after removing private tags',
+          });
+          return;
+        }
+        const metadata = body.metadata !== undefined
+          ? sanitizeSpoolValue(body.metadata)
+          : undefined;
         const sessionLink = await this.resolveMemorySessionLink({
           serverSessionId: body.serverSessionId ?? null,
           contentSessionId: body.contentSessionId ?? null,
@@ -975,9 +987,9 @@ export class ServerV1PostgresRoutes implements RouteHandler {
           teamId,
           serverSessionId: sessionLink?.id ?? body.serverSessionId ?? null,
           kind: body.kind ?? 'manual',
-          content: body.content,
+          content,
           metadata: {
-            ...(body.metadata ?? {}),
+            ...(metadata ?? {}),
             ...(normalizePlatformSourceOrNull(body.platformSource)
               ? { platformSource: normalizePlatformSourceOrNull(body.platformSource) } : {}),
             ...(sessionLink?.project ? { project: sessionLink.project } : {}),
