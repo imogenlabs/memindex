@@ -673,6 +673,19 @@ text after`;
     expect(redactSensitive('ghs_token_expires_at', cfg).redacted).toBe('ghs_token_expires_at');
   });
 
+  it('redacts Gemini auth keys, and leaves short text alone', () => {
+    const key = 'AQ' + '.Ab8RN6' + 'Kx9_mP-2'.repeat(5) + 'aB3d';
+    const marker = "<redacted type='google_api_key'/>";
+    for (const [input, expected] of [
+      [`GEMINI_API_KEY=${key} tail`, `GEMINI_API_KEY=${marker} tail`],
+      [`curl -H "x-goog-api-key: ${key}" https://generativelanguage.googleapis.com/v1beta/models`, `curl -H "x-goog-api-key: ${marker}" https://generativelanguage.googleapis.com/v1beta/models`],
+      [`new GoogleGenAI({ apiKey: '${key}' })`, `new GoogleGenAI({ apiKey: '${marker}' })`],
+    ]) {
+      expect(redactSensitive(input, cfg).redacted).toBe(expected);
+    }
+    for (const text of ['AQ.Abstract', 'FAQ.About_the_project']) expect(redactSensitive(text, cfg).redacted).toBe(text);
+  });
+
   it('redacts a New Relic user API key', () => {
     const key = 'NRAK-' + 'A1B2C3D4E5F6G7H8J9K0L1M2N3P';
     expect(redactSensitive(`newrelic profile add --apiKey ${key} --region us`, cfg).redacted)

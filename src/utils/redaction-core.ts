@@ -76,7 +76,7 @@ const REDACTION_PREFILTERS: Record<string, (text: string) => boolean> = {
   private_key_pem: (t) => t.includes('PRIVATE KEY'),
   stripe_key: (t) => t.includes('_live_') || t.includes('_test_'),
   shippo_token: (t) => t.includes('shippo_'),
-  google_api_key: (t) => t.includes('AIza'),
+  google_api_key: (t) => t.includes('AIza') || t.includes('AQ.Ab'),
   pinecone_key: (t) => t.includes('pcsk_'),
   google_oauth_secret: (t) => t.includes('GOCSPX-'),
   duffel_token: (t) => t.includes('duffel_'),
@@ -241,7 +241,7 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   // Gitleaks `shippo-api-token`), which SHIPPO_API_TOKEN lines and
   // `Authorization: ShippoToken` headers print.
   { name: 'shippo_token',    regex: /\bshippo_(?:live|test)_[a-fA-F0-9]{40}(?!\w)/g },
-  { name: 'google_api_key',  regex: /\bAIza[0-9A-Za-z_-]{35}(?!\w)/g },
+  { name: 'google_api_key',  regex: /\b(?:AIza[0-9A-Za-z_-]{35}|AQ\.Ab[0-9A-Za-z_-]{40,})(?!\w)/g },
   // Pinecone API keys (`pcsk_` + 5-6 characters + `_` + 63, the format
   // TruffleHog's pinecone detector matches), which PINECONE_API_KEY lines,
   // `pc auth configure --api-key` commands, `Pinecone(api_key=…)` calls and
