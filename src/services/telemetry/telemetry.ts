@@ -291,7 +291,7 @@ function captureExceptionInner(
   safeError.name = scrubbed.type;
   safeError.stack = scrubbed.stack || `${scrubbed.type}: ${scrubbed.message}`;
 
-  getClient().captureException(safeError, getOrCreateInstallId(), additionalProperties);
+  getClient().captureException(safeError, { distinctId: getOrCreateInstallId(), properties: additionalProperties });
 }
 
 export function captureEvent(
