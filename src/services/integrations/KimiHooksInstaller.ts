@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync } from 'fs';
 import { parseJsonWithBom, writeFileAtomic } from '../../shared/atomic-json.js';
 import { kimiCodeHome, kimiConfigPath, kimiMcpJsonPath } from '../../shared/kimi-paths.js';
-import { isMemIndexScript } from '../../npx-cli/install/repair-settings-text.js';
+import { isMemIndexScript, repairSettingsText } from '../../npx-cli/install/repair-settings-text.js';
 import {
   getBunAbsolutePath,
   getMcpServerAbsolutePath,
@@ -9,6 +9,7 @@ import {
   getNodeAbsolutePath,
   getWorkerServiceAbsolutePath,
   getHookScriptAbsolutePath,
+  stableRuntimeFor,
 } from './install-paths.js';
 
 export const KIMI_MARKER_BEGIN = '# >>> memindex kimi hooks (managed by memindex; do not edit) >>>';
@@ -105,16 +106,30 @@ export function configureKimiMcp(): number {
   const mcpPath = kimiMcpJsonPath();
   try {
     mkdirSync(kimiCodeHome(), { recursive: true });
-    const config: { mcpServers?: Record<string, unknown> } = existsSync(mcpPath)
-      ? parseJsonWithBom(readFileSync(mcpPath, 'utf-8'))
+    const raw = existsSync(mcpPath) ? readFileSync(mcpPath, 'utf-8') : null;
+    const config: { mcpServers?: Record<string, unknown> } = raw !== null
+      ? parseJsonWithBom(raw)
       : {};
     config.mcpServers ??= {};
     const existing = config.mcpServers['mcp-search'] as { args?: unknown } | undefined;
-    // An entry that starts MemIndex's own search script is rewritten, so an update repairs a path
-    // into a deleted version folder. Any other server named mcp-search is someone else's: keep it.
+    // An entry that starts MemIndex's own search script is repaired in place so custom fields like
+    // env stay untouched. Any other server named mcp-search is someone else's: keep it.
     const ours = Array.isArray(existing?.args) && existing.args.some(isMemIndexScript);
     if (existing && !ours) {
       console.log('  MCP server mcp-search already configured in mcp.json');
+      return 0;
+    }
+    if (existing && ours && raw !== null) {
+      const next = repairSettingsText(raw, ['mcpServers', 'mcp-search'], serverPath, {
+        exists: existsSync,
+        stableRuntime: stableRuntimeFor,
+      });
+      if (next === raw) {
+        console.log('  MCP server mcp-search already configured in mcp.json');
+        return 0;
+      }
+      writeFileAtomic(mcpPath, next);
+      console.log(`  Configured MCP server in ${mcpPath}`);
       return 0;
     }
     config.mcpServers['mcp-search'] = {

@@ -1,8 +1,9 @@
-import { isShellCommandSkipped } from '../../shared/shell-command-skip.js';
+import { isShellCommandSkipped, shellCommandOf } from '../../shared/shell-command-skip.js';
 import type { EventHandler, NormalizedHookInput, HookResult } from '../types.js';
 import { spoolHookEvent } from '../spool-hook-event.js';
 import { geminiHookDeadline } from '../../shared/host-hook-limits.js';
 import { logger } from '../../utils/logger.js';
+import { getRedactionConfig, redactCredentialReaderResponse } from '../../utils/redaction.js';
 import { HOOK_EXIT_CODES } from '../../shared/hook-constants.js';
 import { shouldTrackProject } from '../../shared/should-track-project.js';
 import { shouldSkipAgentObservation } from '../../shared/should-skip-agent-observation.js';
@@ -92,7 +93,7 @@ export const observationHandler: EventHandler = {
         payload: {
           tool_name: toolName,
           tool_input: toolInput,
-          tool_response: toolResponse,
+          tool_response: redactCredentialReaderResponse(shellCommandOf(toolName, toolInput), getRedactionConfig()) ?? toolResponse,
           cwd,
           agentId: input.agentId,
           agentType: input.agentType,
