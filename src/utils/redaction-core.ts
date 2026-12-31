@@ -47,7 +47,10 @@ export function matchAfterEscapedWhitespace<T extends RedactionPattern>(pattern:
 // (PowerShell) continues the command. In JSON text a line break or tab is an
 // escaped pair such as `\t`.
 // curl takes what follows the first `b` as the value, so no `b` comes before it.
-const COOKIE_VALUE_CHAR = String.raw`[^\\\n\r"'\`<]`;
+// Backslash escapes inside a cookie value, excluding line continuations,
+// JSON \n/\r/\t escapes, and quote delimiters so JSON strings remain balanced.
+const COOKIE_ESCAPE = String.raw`\\(?![\n\r"'\`nrt\\]).|\\{2}(?![\n\r]|\\[nrt])`;
+const COOKIE_VALUE_CHAR = String.raw`(?:[^\\\n\r"'\`<]|${COOKIE_ESCAPE})`;
 const WHITESPACE_CHAR = String.raw`(?:\s|\\{1,3}[nrt])`;
 const FLAG_B = '-[A-Zac-z]{0,8}b';
 // A continued line: `\` in sh, `^` in cmd or a backtick in PowerShell before the line break.
@@ -79,7 +82,7 @@ const COOKIE_LONG_OPTION = String.raw`--cookie(?:=|${OPTION_GAP}{1,8})`;
 const COOKIE_OPTION = `(?:${CURL_COOKIE_FLAG}|${COOKIE_LONG_OPTION})`;
 // An unquoted value ends where the command does. cmd passes `;` on to curl, so
 // `;` belongs to the value while another `name=` follows without a space.
-const UNQUOTED_COOKIE_CHAR = String.raw`(?:[^\\\s"'\`<;&|]|(?<=\^)[;&|]|(?:;+[^\s=;&|"'\\<]+)+=)`;
+const UNQUOTED_COOKIE_CHAR = String.raw`(?:[^\\\s"'\`<;&|]|${COOKIE_ESCAPE}|(?<=\^)[;&|]|(?:;+[^\s=;&|"'\\<]+)+=)`;
 // Each alternative starts with a short check, so the search back runs only right
 // after an option.
 const CURL_COOKIE_REGEX = new RegExp([
@@ -606,7 +609,15 @@ const KUBE_VALUE_FLAGS = new Set([
   '-s', '--server', '-k', '--kustomize', '--context', '--cluster', '--user',
   '--kubeconfig', '--token', '--field-selector', '--sort-by', '--template',
   '--chunk-size', '--label-columns', '--output-watch-events', '--raw', '--subresource',
+  '--request-timeout',
 ]);
+
+function isKubeSecretResourceSpec(arg: string): boolean {
+  return arg.split(',').some((part) => {
+    const kind = part.split('/')[0].split('.')[0].toLowerCase();
+    return kind === 'secret' || kind === 'secrets';
+  });
+}
 
 function isKubeSecretGet(cmd: string): boolean {
   const tokens = cmd.split(' ');
@@ -619,20 +630,64 @@ function isKubeSecretGet(cmd: string): boolean {
   }
   if ((tokens[i] ?? '').toLowerCase() !== 'get') return false;
   i++;
-  while (i < tokens.length && tokens[i].startsWith('-')) {
-    const flag = tokens[i++];
-    if (!flag.includes('=') && KUBE_VALUE_FLAGS.has(flag) && i < tokens.length) i++;
+  const positionals: string[] = [];
+  let afterDoubleDash = false;
+  while (i < tokens.length) {
+    const tok = tokens[i++];
+    if (!afterDoubleDash && tok === '--') {
+      afterDoubleDash = true;
+      continue;
+    }
+    if (!afterDoubleDash && tok.startsWith('-')) {
+      if (!tok.includes('=') && KUBE_VALUE_FLAGS.has(tok) && i < tokens.length) i++;
+      continue;
+    }
+    positionals.push(tok);
   }
-  const resource = tokens[i];
-  if (!resource) return false;
-  return resource.split(',').some((part) => {
-    const kind = part.split('/')[0].split('.')[0].toLowerCase();
-    return kind === 'secret' || kind === 'secrets';
-  });
+  if (positionals.length === 0) return false;
+  if (isKubeSecretResourceSpec(positionals[0])) return true;
+  const firstIsTypeName = positionals[0].includes('/');
+  for (let p = 1; p < positionals.length; p++) {
+    const arg = positionals[p];
+    if ((firstIsTypeName || arg.includes('/') || arg.includes(',')) && isKubeSecretResourceSpec(arg)) {
+      return true;
+    }
+  }
+  return false;
 }
 
-const COMMAND_WRAPPERS = new Set(['sudo', 'env', 'command', 'exec', 'builtin', 'time', 'nohup', 'nice', 'xargs']);
+const SHELL_KEYWORDS = new Set([
+  'if', 'then', 'elif', 'else', 'fi', 'for', 'in', 'do', 'done',
+  'while', 'until', 'case', 'esac', 'select', 'function', 'coproc',
+  '{', '}', '!',
+]);
+
+const WRAPPER_VALUE_FLAGS: Record<string, Set<string>> = {
+  sudo: new Set(['-u', '--user', '-g', '--group', '-C', '-D', '-h', '-p', '-r', '-t', '-T', '-U', '-R']),
+  doas: new Set(['-u', '-C']),
+  env: new Set(['-u', '--unset', '-C', '--chdir', '-S', '--split-string', '--block-signal', '--default-signal', '--ignore-signal']),
+  nice: new Set(['-n', '--adjustment']),
+  timeout: new Set(['-k', '--kill-after', '-s', '--signal']),
+  stdbuf: new Set(['-i', '--input', '-o', '--output', '-e', '--error']),
+  xargs: new Set(['-a', '--arg-file', '-d', '--delimiter', '-E', '-e', '-I', '-i', '-L', '-l', '-n', '--max-args', '-P', '--max-procs', '-s', '--max-chars']),
+  exec: new Set(['-a']),
+  runuser: new Set(['-u', '--user', '-g', '--group', '-G', '--supp-group', '-s', '--shell', '-w', '--whitelist-environment']),
+  su: new Set(['-c', '--command', '-s', '--shell', '-g', '--group', '-G', '--supp-group', '-w', '--whitelist-environment']),
+  ionice: new Set(['-c', '--class', '-n', '--classdata', '-p', '-P', '-u']),
+  chrt: new Set(['-p']),
+};
+
+const COMMAND_WRAPPERS = new Set([
+  'sudo', 'doas', 'env', 'command', 'exec', 'builtin', 'time', 'nohup', 'nice',
+  'xargs', 'timeout', 'stdbuf', 'setsid', 'ionice', 'chrt', 'runuser', 'su', 'call', 'start',
+]);
 const SHELL_EXECUTABLES = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'pwsh', 'powershell', 'cmd']);
+const MAX_PARSE_STEPS = 250_000;
+
+interface CommandParseState {
+  steps: number;
+  unresolved: boolean;
+}
 
 function executableBasename(token: string): string {
   const slash = Math.max(token.lastIndexOf('/'), token.lastIndexOf('\\'));
@@ -640,7 +695,7 @@ function executableBasename(token: string): string {
   return base.endsWith('.exe') ? base.slice(0, -4) : base;
 }
 
-function tokenizeSegment(segment: string): string[] {
+function tokenizeSegment(segment: string): { tokens: string[]; unclosedQuote: boolean } {
   const tokens: string[] = [];
   let current = '';
   let inToken = false;
@@ -660,6 +715,15 @@ function tokenizeSegment(segment: string): string[] {
     if (ch === '"' || ch === "'") {
       quote = ch;
       inToken = true;
+    } else if (ch === '\\' && i + 1 < segment.length && !/^[A-Za-z]:\\/.test(current + ch) && !current.includes('\\')) {
+      const next = segment[i + 1];
+      if (next === ' ' || next === '\t' || next === '"' || next === "'" || next === ';' || next === '|' || next === '&' || (!inToken && /[A-Za-z0-9._-]/.test(next))) {
+        current += segment[++i];
+        inToken = true;
+      } else {
+        current += ch;
+        inToken = true;
+      }
     } else if (ch === ' ' || ch === '\t' || ch === '\r') {
       if (inToken) {
         tokens.push(current);
@@ -672,53 +736,119 @@ function tokenizeSegment(segment: string): string[] {
     }
   }
   if (inToken) tokens.push(current);
-  return tokens;
+  return { tokens, unclosedQuote: quote !== null };
 }
 
-function collectExecutableCommands(input: string, out: string[], depth = 0): void {
-  if (depth > 4) return;
-  const line = input.replace(/[\\`^]\r?\n/g, ' ');
-  const rawSegments: string[] = [];
-  let start = 0;
+function buildParenMatchMap(line: string, state: CommandParseState): Map<number, number> {
+  const matches = new Map<number, number>();
+  const stack: Array<{ openIdx: number; outerQuote: '"' | "'" | null }> = [];
   let quote: '"' | "'" | null = null;
   for (let i = 0; i < line.length; i++) {
+    if (++state.steps > MAX_PARSE_STEPS) {
+      state.unresolved = true;
+      return matches;
+    }
     const ch = line[i];
     if (quote === "'") {
       if (ch === "'") quote = null;
       continue;
     }
-    if (ch === '\\' && quote === '"' && i + 1 < line.length) {
+    if (ch === '\\' && i + 1 < line.length) {
       i++;
       continue;
     }
     if (ch === '$' && line[i + 1] === '(') {
-      let nest = 1;
-      let j = i + 2;
-      let innerQuote: '"' | "'" | null = null;
-      while (j < line.length && nest > 0) {
-        const c = line[j];
-        if (innerQuote) {
-          if (c === '\\' && innerQuote === '"' && j + 1 < line.length) j++;
-          else if (c === innerQuote) innerQuote = null;
-        } else if (c === '"' || c === "'") {
-          innerQuote = c;
-        } else if (c === '(') {
-          nest++;
-        } else if (c === ')') {
-          nest--;
-        }
-        j++;
-      }
-      if (nest === 0) {
-        collectExecutableCommands(line.slice(i + 2, j - 1), out, depth + 1);
-        i = j - 1;
+      stack.push({ openIdx: i + 1, outerQuote: quote });
+      quote = null;
+      i++;
+      continue;
+    }
+    if (quote === '"') {
+      if (ch === '"') quote = null;
+      continue;
+    }
+    if (ch === '#' && (i === 0 || /[\s;|&(\n]/.test(line[i - 1]))) {
+      while (i < line.length && line[i] !== '\n') i++;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === '(') {
+      stack.push({ openIdx: i, outerQuote: null });
+    } else if (ch === ')' && stack.length > 0) {
+      const top = stack.pop()!;
+      matches.set(top.openIdx, i);
+      quote = top.outerQuote;
+    }
+  }
+  return matches;
+}
+
+function decodeEncodedPowershell(encoded: string): string | null {
+  const cleaned = encoded.trim();
+  if (!cleaned || cleaned.includes('$') || !/^[A-Za-z0-9+/=]+$/.test(cleaned)) return null;
+  try {
+    const decoded = Buffer.from(cleaned, 'base64').toString('utf16le').replace(/\0/g, '').trim();
+    return decoded.length > 0 ? decoded : null;
+  } catch {
+    return null;
+  }
+}
+
+function segmentInvokesShell(segment: string): boolean {
+  const { tokens } = tokenizeSegment(segment);
+  for (const tok of tokens) {
+    if (SHELL_EXECUTABLES.has(executableBasename(tok))) return true;
+  }
+  return false;
+}
+
+function collectExecutableCommands(
+  input: string,
+  out: string[],
+  state: CommandParseState,
+  depth = 0,
+): void {
+  if (state.unresolved) return;
+  if (depth > 4) {
+    state.unresolved = true;
+    return;
+  }
+  const line = input.replace(/[\\`^]\r?\n/g, ' ');
+  const parenMatches = buildParenMatchMap(line, state);
+  if (state.unresolved) return;
+  const rawSegments: string[] = [];
+  let start = 0;
+  let lineStartSegIdx = 0;
+  let quote: '"' | "'" | null = null;
+  const pendingHeredocs: Array<{ delim: string; stripTabs: boolean; quoted: boolean }> = [];
+
+  for (let i = 0; i < line.length; i++) {
+    if (++state.steps > MAX_PARSE_STEPS) {
+      state.unresolved = true;
+      return;
+    }
+    const ch = line[i];
+    if (quote === "'") {
+      if (ch === "'") quote = null;
+      continue;
+    }
+    if (ch === '\\' && i + 1 < line.length && (quote === '"' || quote === null)) {
+      i++;
+      continue;
+    }
+    if (ch === '$' && line[i + 1] === '(') {
+      const closeIdx = parenMatches.get(i + 1);
+      if (closeIdx !== undefined) {
+        collectExecutableCommands(line.slice(i + 2, closeIdx), out, state, depth + 1);
+        i = closeIdx;
         continue;
       }
     }
     if (ch === '`') {
       const end = line.indexOf('`', i + 1);
       if (end > i) {
-        collectExecutableCommands(line.slice(i + 1, end), out, depth + 1);
+        collectExecutableCommands(line.slice(i + 1, end), out, state, depth + 1);
         i = end;
         continue;
       }
@@ -727,17 +857,103 @@ function collectExecutableCommands(input: string, out: string[], depth = 0): voi
       if (ch === '"') quote = null;
       continue;
     }
+    if (ch === '#' && (i === 0 || /[\s;|&(\n]/.test(line[i - 1]))) {
+      if (i > start) rawSegments.push(line.slice(start, i));
+      while (i < line.length && line[i] !== '\n') i++;
+      start = i;
+      if (i < line.length && line[i] === '\n') i--;
+      continue;
+    }
+    if (ch === '<' && line[i + 1] === '<' && line[i + 2] !== '<') {
+      let k = i + 2;
+      let stripTabs = false;
+      if (line[k] === '-') {
+        stripTabs = true;
+        k++;
+      }
+      while (k < line.length && (line[k] === ' ' || line[k] === '\t')) k++;
+      let delim = '';
+      let quoted = false;
+      while (k < line.length && !/[\s;|&()\n]/.test(line[k])) {
+        if (line[k] === "'" || line[k] === '"' || line[k] === '\\') {
+          quoted = true;
+          if (line[k] === '\\' && k + 1 < line.length) delim += line[++k];
+          k++;
+        } else {
+          delim += line[k++];
+        }
+      }
+      if (delim) {
+        pendingHeredocs.push({ delim, stripTabs, quoted });
+        i = k - 1;
+        continue;
+      }
+    }
     if (ch === '"' || ch === "'") {
       quote = ch;
     } else if (ch === ';' || ch === '|' || ch === '&' || ch === '\n' || ch === '(' || ch === ')') {
       if (i > start) rawSegments.push(line.slice(start, i));
       start = i + 1;
+      if (ch === '\n' && pendingHeredocs.length > 0) {
+        const lineSegs = rawSegments.slice(lineStartSegIdx);
+        const isShellHeredoc = lineSegs.some(segmentInvokesShell);
+        while (pendingHeredocs.length > 0 && start <= line.length) {
+          const hd = pendingHeredocs.shift()!;
+          const bodyStart = start;
+          let cursor = start;
+          let bodyEnd = line.length;
+          while (cursor <= line.length) {
+            const nl = line.indexOf('\n', cursor);
+            const endOfLine = nl === -1 ? line.length : nl;
+            const rawLine = line.slice(cursor, endOfLine).replace(/\r$/, '');
+            const candidate = hd.stripTabs ? rawLine.replace(/^\t+/, '') : rawLine;
+            if (candidate === hd.delim) {
+              bodyEnd = cursor;
+              start = nl === -1 ? line.length : nl + 1;
+              break;
+            }
+            if (nl === -1) {
+              bodyEnd = line.length;
+              start = line.length;
+              break;
+            }
+            cursor = nl + 1;
+          }
+          const body = line.slice(bodyStart, bodyEnd);
+          if (isShellHeredoc) {
+            collectExecutableCommands(body, out, state, depth + 1);
+          } else if (!hd.quoted && (body.includes('$(') || body.includes('`'))) {
+            // Unquoted non-shell heredoc still executes command substitutions.
+            const hdParens = buildParenMatchMap(body, state);
+            for (let b = 0; b < body.length && !state.unresolved; b++) {
+              if (body[b] === '$' && body[b + 1] === '(') {
+                const cIdx = hdParens.get(b + 1);
+                if (cIdx !== undefined) {
+                  collectExecutableCommands(body.slice(b + 2, cIdx), out, state, depth + 1);
+                  b = cIdx;
+                }
+              } else if (body[b] === '`') {
+                const endBt = body.indexOf('`', b + 1);
+                if (endBt > b) {
+                  collectExecutableCommands(body.slice(b + 1, endBt), out, state, depth + 1);
+                  b = endBt;
+                }
+              }
+            }
+          }
+        }
+        i = start - 1;
+        lineStartSegIdx = rawSegments.length;
+      } else if (ch === '\n') {
+        lineStartSegIdx = rawSegments.length;
+      }
     }
   }
   if (start < line.length) rawSegments.push(line.slice(start));
 
   for (const raw of rawSegments) {
-    const tokens = tokenizeSegment(raw);
+    if (state.unresolved) return;
+    const { tokens } = tokenizeSegment(raw);
     let idx = 0;
     while (idx < tokens.length) {
       const tok = tokens[idx];
@@ -745,10 +961,50 @@ function collectExecutableCommands(input: string, out: string[], depth = 0): voi
         idx++;
         continue;
       }
+      if (SHELL_KEYWORDS.has(tok.toLowerCase())) {
+        // `for <var> in ...` / `case <word> in` / `function <name>` do not hold a command in this segment.
+        const kw = tok.toLowerCase();
+        if (kw === 'for' || kw === 'case' || kw === 'select' || kw === 'function' || kw === 'in') {
+          idx = tokens.length;
+          break;
+        }
+        idx++;
+        continue;
+      }
       const base = executableBasename(tok);
       if (COMMAND_WRAPPERS.has(base)) {
         idx++;
-        while (idx < tokens.length && tokens[idx].startsWith('-')) idx++;
+        const valueFlags = WRAPPER_VALUE_FLAGS[base];
+        while (idx < tokens.length) {
+          const arg = tokens[idx];
+          if (arg === '--') {
+            idx++;
+            break;
+          }
+          if (base === 'start' && arg.startsWith('/')) {
+            idx++;
+            if (arg.toLowerCase() === '/d' && idx < tokens.length) idx++;
+            continue;
+          }
+          if (!arg.startsWith('-')) break;
+          idx++;
+          if (!arg.includes('=') && valueFlags?.has(arg) && idx < tokens.length) {
+            const flagVal = tokens[idx++];
+            if ((base === 'env' && (arg === '-S' || arg === '--split-string')) ||
+                (base === 'su' && (arg === '-c' || arg === '--command'))) {
+              collectExecutableCommands(flagVal, out, state, depth + 1);
+            }
+          } else if (base === 'env' && /^-(?:S|-split-string=)/.test(arg)) {
+            const val = arg.startsWith('-S') ? arg.slice(2) : arg.slice('--split-string='.length);
+            if (val) collectExecutableCommands(val, out, state, depth + 1);
+          }
+        }
+        if (base === 'timeout' && idx < tokens.length && !tokens[idx].startsWith('-')) {
+          idx++;
+        }
+        if (base === 'start' && idx < tokens.length && tokens[idx] === '') {
+          idx++;
+        }
         continue;
       }
       break;
@@ -756,15 +1012,37 @@ function collectExecutableCommands(input: string, out: string[], depth = 0): voi
     if (idx >= tokens.length) continue;
     const active = tokens.slice(idx);
     const cmd = executableBasename(active[0]);
+    if (cmd.includes('$') || cmd.includes('`')) {
+      state.unresolved = true;
+      return;
+    }
     if (SHELL_EXECUTABLES.has(cmd)) {
       for (let i = 1; i + 1 < active.length; i++) {
-        if (/^(?:-[a-z]*c[a-z]*|\/c|-command)$/i.test(active[i])) {
-          collectExecutableCommands(active[i + 1], out, depth + 1);
+        const flag = active[i];
+        if (cmd === 'cmd' && /^\/[ck]$/i.test(flag)) {
+          collectExecutableCommands(active.slice(i + 1).join(' '), out, state, depth + 1);
+          break;
+        }
+        if ((cmd === 'pwsh' || cmd === 'powershell') && /^(?:-c|-command|\/c)$/i.test(flag)) {
+          collectExecutableCommands(active.slice(i + 1).join(' '), out, state, depth + 1);
+          break;
+        }
+        if ((cmd === 'pwsh' || cmd === 'powershell') && /^(?:-e|-ec|-enc|-encodedcommand)$/i.test(flag)) {
+          const decoded = decodeEncodedPowershell(active[i + 1]);
+          if (decoded) {
+            collectExecutableCommands(decoded, out, state, depth + 1);
+          } else {
+            state.unresolved = true;
+          }
+          break;
+        }
+        if (/^(?:-[a-z]*c[a-z]*|\/c|-command)$/i.test(flag)) {
+          collectExecutableCommands(active[i + 1], out, state, depth + 1);
           break;
         }
       }
     } else if (cmd === 'eval' && active.length > 1) {
-      collectExecutableCommands(active.slice(1).join(' '), out, depth + 1);
+      collectExecutableCommands(active.slice(1).join(' '), out, state, depth + 1);
     }
     out.push(active.map((t) => t.replace(/[\s|;&]/g, '_')).join(' '));
   }
@@ -773,7 +1051,9 @@ function collectExecutableCommands(input: string, out: string[], depth = 0): voi
 /** True when the shell command prints a credential that no text pattern can recognize. */
 export function isCredentialReaderCommand(command: string): boolean {
   const commands: string[] = [];
-  collectExecutableCommands(command, commands);
+  const state: CommandParseState = { steps: 0, unresolved: false };
+  collectExecutableCommands(command, commands, state);
+  if (state.unresolved) return true;
   return commands.some((cmd) => isKubeSecretGet(cmd) || CREDENTIAL_READER_COMMANDS.some((pattern) => pattern.test(cmd)));
 }
 
