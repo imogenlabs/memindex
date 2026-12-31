@@ -450,4 +450,49 @@ describe('OpenCode installer per OpenCode version', () => {
     fakeCli('opencode2', '2.0.22');
     expect(detectOpenCodeVersion()).toEqual([2, 0, 22]);
   });
+
+  it('refreshes a commented opencode.json on update and still reports syntax errors', () => {
+    const serverPath = getMcpServerAbsolutePath();
+    if (!serverPath) return;
+    mkdirSync(join(getInstalledPluginPath(), '..'), { recursive: true });
+    writeFileSync(getInstalledPluginPath(), '// installed plugin\n', 'utf-8');
+    const stale = '/gone/plugins/cache/memindex/memindex/1.8.2/scripts/mcp-server.cjs';
+    writeFileSync(
+      getOpenCodeConfigPath(),
+      `{\n  // user comment\n  "mcp": {\n    "memindex": { "type": "local", "command": ["node", ${JSON.stringify(stale)},], },\n  },\n}\n`,
+      'utf-8',
+    );
+    expect(installOpenCodePlugin([1, 18, 35], { refreshOnly: true })).toBe(0);
+    const after = readFileSync(getOpenCodeConfigPath(), 'utf-8');
+    expect(after).toContain('// user comment');
+    expect(after).toContain(JSON.stringify(serverPath));
+    expect(after).not.toContain(stale);
+
+    // Syntax error is still reported via console.warn.
+    const warnings: string[] = [];
+    const origWarn = console.warn;
+    console.warn = (...args: unknown[]) => { warnings.push(args.join(' ')); };
+    try {
+      writeFileSync(getOpenCodeConfigPath(), '{ "mcp": { "memindex": ', 'utf-8');
+      expect(installOpenCodePlugin([1, 18, 35], { refreshOnly: true })).toBe(0);
+    } finally {
+      console.warn = origWarn;
+    }
+    expect(warnings.some((line) => line.includes('Could not refresh the MemIndex search setting'))).toBe(true);
+  });
+
+  it('refreshes a stale MCP entry even when plugins/memindex.js is missing, without installing the plugin', () => {
+    const serverPath = getMcpServerAbsolutePath();
+    if (!serverPath) return;
+    const stale = '/gone/plugins/cache/memindex/memindex/1.8.2/scripts/mcp-server.cjs';
+    writeFileSync(
+      getOpenCodeConfigPath(),
+      JSON.stringify({ mcp: { memindex: { type: 'local', command: ['node', stale] } } }, null, 2),
+      'utf-8',
+    );
+    expect(existsSync(getInstalledPluginPath())).toBe(false);
+    expect(installOpenCodePlugin([1, 18, 35], { refreshOnly: true })).toBe(0);
+    expect(existsSync(getInstalledPluginPath())).toBe(false);
+    expect(readConfig().mcp.memindex.command).toEqual(['node', serverPath]);
+  });
 });
