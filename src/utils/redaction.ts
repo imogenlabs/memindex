@@ -12,7 +12,16 @@ import {
   resetRedactionPatternCache,
   type RedactionConfig, type RedactionPattern, type RedactionResult,
 } from './redaction-core.js';
-export { MAX_INPUT_CHARS, OVERSIZE_MARKER, REDACTION_MARKER_HINT, hasRedactionMarker } from './redaction-core.js';
+export {
+  MAX_INPUT_CHARS,
+  OVERSIZE_MARKER,
+  REDACTION_MARKER_HINT,
+  hasRedactionMarker,
+  CREDENTIAL_READER_PATTERN_NAME,
+  CREDENTIAL_READER_MARKER,
+  isCredentialReaderCommand,
+  redactCredentialReaderResponse,
+} from './redaction-core.js';
 export type { RedactionPattern, RedactionConfig, RedactionResult } from './redaction-core.js';
 
 // The worker's own secret stays here, the one reviewed file that names its header.
