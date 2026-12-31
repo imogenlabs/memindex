@@ -64,6 +64,7 @@ const REDACTION_PREFILTERS: Record<string, (text: string) => boolean> = {
   openai_key: (t) => t.includes('sk-'),
   anthropic_key: (t) => t.includes('sk-ant-'),
   slack_token: (t) => t.includes('xox') || t.includes('xapp-'),
+  telegram_bot_token: (t) => t.includes(':A'),
   jwt: (t) => t.includes('eyJ'),
   private_key_pem: (t) => t.includes('PRIVATE KEY'),
   stripe_key: (t) => t.includes('_live_') || t.includes('_test_'),
@@ -157,6 +158,10 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   // Slack bot/user/legacy tokens (`xoxb-`, `xoxp-`, …), refresh tokens from
   // token rotation (`xoxe-`) and app-level Socket Mode tokens (`xapp-`).
   { name: 'slack_token',     regex: /\b(?:xox[abeprs]|xapp)-[A-Za-z0-9-]{10,}(?!\w)/g },
+  // Telegram bot tokens (`<bot id>:A` + 34 characters), which
+  // TELEGRAM_BOT_TOKEN lines and `api.telegram.org/bot<token>/…`
+  // URLs print; the `bot` in the URL is kept.
+  { name: 'telegram_bot_token', regex: /(?<=\b|\bbot)[0-9]{6,16}:A[A-Za-z0-9_-]{34}(?![\w-])/g },
   { name: 'jwt',             regex: /\beyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+(?!\w)/g },
   {
     name: 'private_key_pem',
