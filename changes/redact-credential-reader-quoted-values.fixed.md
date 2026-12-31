@@ -1,0 +1,1 @@
+Credential-reader detection now treats quoted option values containing spaces or separators (such as `op --account "My Team; EU" read`) as a single value while still matching quoted subshells like `sh -c "gh auth token"`.
