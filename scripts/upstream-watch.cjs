@@ -212,7 +212,22 @@ async function loadState({ out, request, handled }) {
 function deliveredCommitIds(issues) {
   return new Set(issues.flatMap(issue => [...(issue.body || '').matchAll(/<!-- upstream-(?:fix|security):([0-9a-f]{40,64}) -->/g)].map(match => match[1])));
 }
-function deliveryPlan(report, delivered = new Set(), notify = '', runUrl = '') {
+const ISSUE_LIMIT = 15, BODY_LIMIT = 60000;
+function groupedSecurity(report, rows, notify, reference) {
+  const issues = [];
+  for (let i = 0; i < rows.length; i += 100) {
+    const part = rows.slice(i, i + 100);
+    issues.push({
+      title: `High: ${part.length} upstream security fixes ${report.to.slice(0, 12)}`,
+      body: `${notify ? '@' + notify + ' ' : ''}${part.length} upstream security fixes need review on MemIndex main.\n\n| Commit | Title |\n|---|---|\n${
+        part.map(row => `| ${row.commit.slice(0, 12)} | ${cell(row.title.slice(0, 200))} |`).join('\n')}\n\n${reference}\n\n${
+        part.map(row => `<!-- upstream-security:${row.commit} -->\n<!-- upstream-fix:${row.commit} -->`).join('\n')}`,
+      labels: ['upstream-watch', 'security', 'priority: high'],
+    });
+  }
+  return issues;
+}
+function deliveryPlan(report, delivered = new Set(), notify = '', runUrl = '', newCheckpoint = false) {
   const high = row => row.kind === 'security' && row.status === 'applies';
   const pending = report.rows.filter(row => !delivered.has(row.commit));
   const reference = runUrl
@@ -222,24 +237,33 @@ function deliveryPlan(report, delivered = new Set(), notify = '', runUrl = '') {
     ...row, title: row.title.slice(0, 2000), reason: row.reason.slice(0, 2000),
     paths: ['Finding shortened for issue delivery; see the complete report.'],
   })) + `\n${reference}\n`;
-  const plan = pending.filter(high).map(row => ({
+  const security = pending.filter(high);
+  const digest = pending.filter(row => !high(row));
+  // A busy upstream week must never stop delivery: past the issue limit, security fixes share one issue.
+  const grouped = security.length + Number(digest.length > 0) + Number(newCheckpoint) > ISSUE_LIMIT;
+  const plan = grouped ? groupedSecurity(report, security, notify, reference) : security.map(row => ({
     title: `High: upstream security fix ${row.commit.slice(0, 12)}`,
     body: `<!-- upstream-security:${row.commit} -->\n\n${notify ? '@' + notify + ' ' : ''}An upstream security fix needs review on MemIndex main.\n\n${issueMarkdown([row])}\n<!-- upstream-fix:${row.commit} -->`,
     labels: ['upstream-watch', 'security', 'priority: high'],
   }));
-  const digest = pending.filter(row => !high(row));
-  if (digest.length) plan.push({
-    title: `Upstream digest: ${report.to.slice(0, 12)} (${digest.length} changes)`,
-    body: `<!-- upstream-digest:${report.from}:${report.to} -->\n\n${issueMarkdown(digest)}\n${digest.map(row => `<!-- upstream-fix:${row.commit} -->`).join('\n')}`,
-    labels: ['upstream-watch'],
-  });
-  return { issues: plan, highSecurity: pending.filter(high).length, digestChanges: digest.length };
+  if (digest.length) {
+    const marker = `<!-- upstream-digest:${report.from}:${report.to} -->`;
+    const full = `${marker}\n\n${issueMarkdown(digest)}\n${digest.map(row => `<!-- upstream-fix:${row.commit} -->`).join('\n')}`;
+    plan.push({
+      title: `Upstream digest: ${report.to.slice(0, 12)} (${digest.length} changes)`,
+      // The digest is informational, so one too long for an issue keeps its count and points at the report.
+      body: Buffer.byteLength(full) <= BODY_LIMIT ? full
+        : `${marker}\n\n${digest.length} other upstream changes, too many to list in one issue.\n\n${reference}\n`,
+      labels: ['upstream-watch'],
+    });
+  }
+  return { issues: plan, highSecurity: security.length, digestChanges: digest.length };
 }
 function preflight(out, plan, newCheckpoint = false) {
   const count = plan.issues.length + Number(newCheckpoint);
-  const reason = count > 15
-    ? `Run would open ${count} issues; limit is 15. Stopped before opening any issues; report retained.`
-    : plan.issues.some(issue => Buffer.byteLength(issue.body) > 60000)
+  const reason = count > ISSUE_LIMIT
+    ? `Run would open ${count} issues; limit is ${ISSUE_LIMIT}. Stopped before opening any issues; report retained.`
+    : plan.issues.some(issue => Buffer.byteLength(issue.body) > BODY_LIMIT)
       ? 'A security issue or the single digest exceeds the issue-body limit. Stopped before opening any issues; report retained.' : '';
   write(out, 'delivery-plan.json', { highSecurity: plan.highSecurity, digestChanges: plan.digestChanges,
     issues: count, blocked: !!reason, ...(reason ? { reason } : {}) });
@@ -254,7 +278,7 @@ async function publish({ out, request, notify = '', runUrl = '' }) {
   if (issue && state.lastChecked === report.to) return;
   if (state.lastChecked !== report.from && state.lastChecked !== report.baseline) throw new Error('Checkpoint changed; scan again before publishing');
   if (notify && !/^[a-z\d](?:[a-z\d-]{0,38})$/i.test(notify)) throw new Error('Notification recipient must be a GitHub login');
-  const plan = deliveryPlan(report, deliveredCommitIds(issues), notify, runUrl);
+  const plan = deliveryPlan(report, deliveredCommitIds(issues), notify, runUrl, !issue);
   preflight(out, plan, !issue);
   await labels(request);
   for (const finding of plan.issues) await request('POST', '/issues', finding);

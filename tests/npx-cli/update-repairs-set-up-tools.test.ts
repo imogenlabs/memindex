@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { accessSync, chmodSync, constants as fsConstants, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { removeTree } from '../../src/shared/safe-remove.js';
@@ -24,6 +24,11 @@ beforeEach(() => {
   mkdirSync(home, { recursive: true });
 });
 afterEach(() => { removeTree(root, tmpdir()); });
+
+/** True when the OS actually denies writes to `target` (chmod alone does not deny writes as root). */
+function writeDenied(target: string): boolean {
+  try { accessSync(target, fsConstants.W_OK); return false; } catch { return true; }
+}
 
 /** Runs a script in a child whose HOME and every tool home are inside the throwaway folder. */
 function runChild(script: string, cwd: string = root): any {
@@ -56,7 +61,11 @@ function fakeCodex(version: string): string {
 echo "$*" >> ${JSON.stringify(calls)}
 case "$*" in
   --version) echo "codex-cli 0.177.3" ;;
-  "plugin add"*) mkdir -p "$HOME/.codex/plugins/cache/memindex-local/memindex/$(cat ${JSON.stringify(path.join(root, 'release'))})" ;;
+  "plugin add"*)
+    dir="$HOME/.codex/plugins/cache/memindex-local/memindex/$(cat ${JSON.stringify(path.join(root, 'release'))})"
+    mkdir -p "$dir/.codex-plugin" "$dir/hooks" "$dir/scripts"
+    touch "$dir/.mcp.json" "$dir/.codex-plugin/plugin.json" "$dir/hooks/codex-hooks.json" "$dir/scripts/worker-service.cjs" "$dir/scripts/hook-runner.cjs" "$dir/scripts/mcp-server.cjs"
+    ;;
   "plugin list"*) echo '{"installed":[{"pluginId":"memindex@memindex-local","installed":true}]}' ;;
 esac
 exit 0
@@ -149,7 +158,7 @@ describe.skipIf(process.platform === 'win32')('npx memindex update repairs every
       const brokenAfter = brokenPaths();
       const second = await update();
       const afterSecond = snapshot();
-      const changedBySecond = Object.keys(afterSecond).filter(f => afterSecond[f] !== afterFirst[f]);
+      const changedBySecond = [...new Set([...Object.keys(afterFirst), ...Object.keys(afterSecond)])].filter(f => afterSecond[f] !== afterFirst[f]);
       const projectFiles = ['.github', 'WARP.md', '.windsurf'].filter(f => existsSync(join(process.cwd(), f)));
       console.log('@@' + JSON.stringify({ installFailures, brokenBefore, selected, first, brokenAfter, second, changedBySecond, codexInUpdate, projectFiles }));
     `, project);
@@ -232,6 +241,7 @@ describe.skipIf(process.platform === 'win32')('npx memindex update repairs every
     chmodSync(path.join(home, '.warp', '.mcp.json'), 0o444);
     chmodSync(path.join(home, '.warp'), 0o555);
     try {
+      if (!writeDenied(path.join(home, '.warp'))) return;
       const result = runChild(`${SETUP}
         writeRelease(join(market, 'plugin'), '1.8.10', true);
         const { repairOutOfDateTools } = await import(${JSON.stringify(INSTALL)});
@@ -307,10 +317,16 @@ describe.skipIf(process.platform === 'win32')('npx memindex update repairs every
     writeFileSync(path.join(home, '.codex', 'config.toml'), '[plugins."memindex@memindex-local"]\nenabled = true\n');
     const result = runChild(`${SETUP}
       writeRelease(join(market, 'plugin'), '1.8.10', true);
-      mkdirSync(join(home, '.codex', 'plugins', 'cache', 'memindex-local', 'memindex', '1.8.10'), { recursive: true });
+      const writeCodexCopy = (base) => {
+        const dir = join(base, 'plugins', 'cache', 'memindex-local', 'memindex', '1.8.10');
+        for (const f of ['.mcp.json', '.codex-plugin/plugin.json', 'hooks/codex-hooks.json', 'scripts/worker-service.cjs', 'scripts/hook-runner.cjs', 'scripts/mcp-server.cjs']) {
+          mkdirSync(join(dir, f, '..'), { recursive: true }); writeFileSync(join(dir, f), '');
+        }
+      };
+      writeCodexCopy(join(home, '.codex'));
       const m = await import(${JSON.stringify(REPAIR)});
       const before = m.findOutOfDateTools();
-      mkdirSync(join(${JSON.stringify(t3Codex)}, 'plugins', 'cache', 'memindex-local', 'memindex', '1.8.10'), { recursive: true });
+      writeCodexCopy(${JSON.stringify(t3Codex)});
       console.log('@@' + JSON.stringify({ before, after: m.findOutOfDateTools() }));
     `);
     expect(result.before.setup).toEqual(['t3code']);
@@ -336,13 +352,27 @@ describe.skipIf(process.platform === 'win32')('round 1 review findings', () => {
   it('F1: refreshes only T3 Code homes that have MemIndex and are out of date', () => {
     const calls = path.join(root, 'codex-calls.txt');
     mkdirSync(path.join(root, 'bin'), { recursive: true });
-    writeFileSync(path.join(root, 'bin', 'codex'), `#!/bin/sh\necho "$CODEX_HOME $*" >> ${JSON.stringify(calls)}\ncase "$*" in --version) echo "codex-cli 0.177.3" ;; "plugin list"*) echo '{"installed":[{"pluginId":"memindex@memindex-local","installed":true}]}' ;; "plugin add"*) mkdir -p "$CODEX_HOME/plugins/cache/memindex-local/memindex/1.8.10" ;; esac\nexit 0\n`);
+    writeFileSync(path.join(root, 'bin', 'codex'), `#!/bin/sh
+echo "$CODEX_HOME $*" >> ${JSON.stringify(calls)}
+case "$*" in
+  --version) echo "codex-cli 0.177.3" ;;
+  "plugin list"*) echo '{"installed":[{"pluginId":"memindex@memindex-local","installed":true}]}' ;;
+  "plugin add"*)
+    dir="$CODEX_HOME/plugins/cache/memindex-local/memindex/1.8.10"
+    mkdir -p "$dir/.codex-plugin" "$dir/hooks" "$dir/scripts"
+    touch "$dir/.mcp.json" "$dir/.codex-plugin/plugin.json" "$dir/hooks/codex-hooks.json" "$dir/scripts/worker-service.cjs" "$dir/scripts/hook-runner.cjs" "$dir/scripts/mcp-server.cjs"
+    ;;
+esac
+exit 0
+`);
     chmodSync(path.join(root, 'bin', 'codex'), 0o755);
     const enabled = '[plugins."memindex@memindex-local"]\nenabled = true\n[features]\nhooks = true\n';
     put('t3-a/config.toml', enabled);
     put('t3-b/config.toml', '# no memindex here\nmodel = "x"\n');
     put('.codex/config.toml', enabled);
-    mkdirSync(path.join(home, '.codex/plugins/cache/memindex-local/memindex/1.8.10'), { recursive: true });
+    for (const f of ['.mcp.json', '.codex-plugin/plugin.json', 'hooks/codex-hooks.json', 'scripts/worker-service.cjs', 'scripts/hook-runner.cjs', 'scripts/mcp-server.cjs']) {
+      put(path.join('.codex/plugins/cache/memindex-local/memindex/1.8.10', f), '');
+    }
     put('.t3/userdata/settings.json', JSON.stringify({ providerInstances: {
       a: { driver: 'codex', config: { homePath: path.join(home, 't3-a') } },
       b: { driver: 'codex', config: { homePath: path.join(home, 't3-b') } },
@@ -657,6 +687,7 @@ describe.skipIf(process.platform === 'win32')('round 4 review findings', () => {
     put('.cursor/mcp.json', JSON.stringify({ mcpServers: { memindex: { command: 'node', args: [stale()] } } }));
     chmodSync(path.join(home, '.cursor'), 0o555);
     try {
+      if (!writeDenied(path.join(home, '.cursor'))) return;
       const result = update();
       expect(result.first.repaired).toEqual([]);
       expect(result.first.printed).toEqual(['  Needs you: Cursor: its settings file cannot be written.\n    File: ~/.cursor/mcp.json\n    Make it writable, then run npx memindex@latest update.']);
@@ -735,7 +766,10 @@ describe.skipIf(process.platform === 'win32')('round 5 review findings', () => {
     const runner = path.join(home, '.claude/plugins/cache/memindex/memindex/1.8.2/scripts/hook-runner.cjs');
     put('.cursor/hooks.json', JSON.stringify({ hooks: { beforeSubmitPrompt: [{ command: `bun "${runner}" hook cursor session-init` }] } }));
     chmodSync(path.join(home, '.cursor'), 0o555);
-    try { expect(check().manual).toEqual([['cursor', 'its hook file cannot be written']]); }
+    try {
+      if (!writeDenied(path.join(home, '.cursor'))) return;
+      expect(check().manual).toEqual([['cursor', 'its hook file cannot be written']]);
+    }
     finally { chmodSync(path.join(home, '.cursor'), 0o755); }
   }, 60_000);
 
@@ -743,6 +777,7 @@ describe.skipIf(process.platform === 'win32')('round 5 review findings', () => {
     put('.cursor/mcp.json', JSON.stringify({ mcpServers: { memindex: { command: 'node', args: [stale()] } } }));
     chmodSync(path.join(home, '.cursor/mcp.json'), 0o444);
     try {
+      if (!writeDenied(path.join(home, '.cursor/mcp.json'))) return;
       expect(check().manual).toEqual([['cursor', 'its settings file cannot be written']]);
       expect(JSON.parse(readFileSync(path.join(home, '.cursor/mcp.json'), 'utf8')).mcpServers.memindex.args).toEqual([stale()]);
     } finally { chmodSync(path.join(home, '.cursor/mcp.json'), 0o644); }
@@ -796,6 +831,466 @@ describe.skipIf(process.platform === 'win32')('Kimi', () => {
     writeFileSync(mcp, JSON.stringify({ mcpServers: { 'mcp-search': { type: 'stdio', command: 'node', args: [stale] } } }));
     runChild(`const k = await import(${JSON.stringify(KIMI)}); console.log('@@' + k.configureKimiMcp());`);
     expect(JSON.parse(readFileSync(mcp, 'utf8')).mcpServers['mcp-search'].args).toEqual([path.join(plugin, 'scripts', 'mcp-server.cjs')]);
+  }, 60_000);
+
+  it('preserves custom env on an owned mcp-search entry and skips writing when nothing is stale', () => {
+    const plugin = path.join(home, '.claude', 'plugins', 'marketplaces', 'memindex', 'plugin');
+    mkdirSync(path.join(plugin, 'scripts'), { recursive: true });
+    const current = path.join(plugin, 'scripts', 'mcp-server.cjs');
+    writeFileSync(current, '');
+    writeFileSync(path.join(plugin, 'package.json'), '{}');
+    const mcp = path.join(home, '.kimi-code', 'mcp.json');
+    mkdirSync(path.dirname(mcp), { recursive: true });
+
+    // Stale owned entry with custom env -> repairs only args, keeps env.
+    const stale = path.join(home, '.claude', 'plugins', 'cache', 'memindex', 'memindex', '1.8.2', 'scripts', 'mcp-server.cjs');
+    writeFileSync(mcp, JSON.stringify({ mcpServers: { 'mcp-search': { type: 'stdio', command: 'node', args: [stale], env: { CUSTOM: 'yes' } } } }, null, 2));
+    runChild(`const k = await import(${JSON.stringify(KIMI)}); console.log('@@' + k.configureKimiMcp());`);
+    expect(JSON.parse(readFileSync(mcp, 'utf8')).mcpServers['mcp-search']).toEqual({
+      type: 'stdio', command: 'node', args: [current], env: { CUSTOM: 'yes' },
+    });
+
+    // Already current owned entry with custom formatting -> file is not rewritten.
+    const exact = `{"mcpServers":{"mcp-search":{"type":"stdio","command":"node","args":[${JSON.stringify(current)}],"env":{"CUSTOM":"yes"}}}}`;
+    writeFileSync(mcp, exact);
+    runChild(`const k = await import(${JSON.stringify(KIMI)}); console.log('@@' + k.configureKimiMcp());`);
+    expect(readFileSync(mcp, 'utf8')).toBe(exact);
+  }, 60_000);
+});
+
+describe('repair edge cases', () => {
+  it('leaves equivalent path spellings of the current script unchanged while repairing older version folders', async () => {
+    const { repairedEntry, repairSettingsText } = await import(path.join(REPO, 'src/npx-cli/install/repair-settings-text.ts'));
+    const currentWin = 'C:\\Users\\me\\.claude\\plugins\\cache\\memindex\\memindex\\1.8.10\\scripts\\mcp-server.cjs';
+    const currentSlash = 'C:/Users/me/.claude/plugins/cache/memindex/memindex/1.8.10/scripts/mcp-server.cjs';
+    const oldSlash = 'C:/Users/me/.claude/plugins/cache/memindex/memindex/1.8.2/scripts/mcp-server.cjs';
+    const deps = { exists: () => true, stableRuntime: () => null };
+    expect(repairedEntry({ command: 'node', args: [currentSlash] }, currentWin, deps)).toBeNull();
+    const raw = `{\n  "mcpServers": {\n    "memindex": { "command": "node", "args": ["${currentSlash}"] }\n  }\n}\n`;
+    expect(repairSettingsText(raw, ['mcpServers', 'memindex'], currentWin, deps)).toBe(raw);
+    expect(repairedEntry({ command: 'node', args: [oldSlash] }, currentWin, deps)).toEqual({ args: [[0, currentWin]] });
+  });
+
+  it.skipIf(process.platform === 'win32')('detects and repairs a JSON settings file with trailing commas and a stale MemIndex path', () => {
+    const stale = path.join(home, '.claude/plugins/cache/memindex/memindex/1.8.2/scripts/mcp-server.cjs');
+    const server = path.join(home, '.claude/plugins/marketplaces/memindex/plugin/scripts/mcp-server.cjs');
+    const cursor = path.join(home, '.cursor', 'mcp.json');
+    mkdirSync(path.dirname(cursor), { recursive: true });
+    writeFileSync(cursor, `{\n  "mcpServers": {\n    "memindex": {\n      "command": "node",\n      "args": [${JSON.stringify(stale)},],\n    },\n  },\n}\n`);
+    const result = runChild(`${SETUP}
+      writeRelease(join(market, 'plugin'), '1.8.10', true);
+      const m = await import(${JSON.stringify(REPAIR)});
+      const { repairOutOfDateTools } = await import(${JSON.stringify(INSTALL)});
+      const present = m.detectSetUpIntegrations();
+      const before = m.detectIntegrationsNeedingRepair();
+      const repaired = await capture(() => repairOutOfDateTools({ warnings: [], failedIDEs: [] }));
+      const after = m.detectIntegrationsNeedingRepair();
+      console.log('@@' + JSON.stringify({ present, before, repaired, after }));
+    `);
+    expect(result).toEqual({ present: ['cursor'], before: ['cursor'], repaired: ['cursor'], after: [] });
+    expect(readFileSync(cursor, 'utf8')).toContain(JSON.stringify(server));
+  }, 60_000);
+
+  it.skipIf(process.platform === 'win32')('ignores comments in YAML and TOML blocks during detection and repair', () => {
+    const stale = path.join(home, '.claude/plugins/cache/memindex/memindex/1.8.2/scripts/mcp-server.cjs');
+    const server = path.join(home, '.claude/plugins/marketplaces/memindex/plugin/scripts/mcp-server.cjs');
+    const goose = path.join(home, '.config/goose/config.yaml');
+    const grok = path.join(home, '.grok/config.toml');
+    mkdirSync(path.dirname(goose), { recursive: true });
+    mkdirSync(path.dirname(grok), { recursive: true });
+    const gooseContent = `mcpServers:\n  memindex:\n    # Previous script: "${stale}"\n    command: node\n    args:\n      - "${server}" # old: "${stale}"\n`;
+    const grokContent = `# >>> memindex grok MCP >>>\n[mcp_servers.mcp-search]\n# Previous: "${stale}"\ncommand = "node"\nargs = ["${stale}", "--grok"] # keep "${stale}"\n# <<< memindex grok MCP <<<\n`;
+    writeFileSync(goose, gooseContent);
+    writeFileSync(grok, grokContent);
+    const result = runChild(`${SETUP}
+      writeRelease(join(market, 'plugin'), '1.8.10', true);
+      const m = await import(${JSON.stringify(REPAIR)});
+      const { repairOutOfDateTools } = await import(${JSON.stringify(INSTALL)});
+      const before = m.detectIntegrationsNeedingRepair();
+      const repaired = await capture(() => repairOutOfDateTools({ warnings: [], failedIDEs: [] }));
+      const after = m.detectIntegrationsNeedingRepair();
+      console.log('@@' + JSON.stringify({ before, repaired, after }));
+    `);
+    expect(result).toEqual({ before: ['grok'], repaired: ['grok'], after: [] });
+    expect(readFileSync(goose, 'utf8')).toBe(gooseContent);
+    expect(readFileSync(grok, 'utf8')).toBe(
+      `# >>> memindex grok MCP >>>\n[mcp_servers.mcp-search]\n# Previous: "${stale}"\ncommand = "node"\nargs = ["${server}", "--grok"] # keep "${stale}"\n# <<< memindex grok MCP <<<\n`,
+    );
+  }, 60_000);
+
+  it.skipIf(process.platform === 'win32')('encodes replacement paths for single-quoted YAML and TOML scalars when the new path has an apostrophe', () => {
+    home = path.join(root, "O'Neil");
+    mkdirSync(home, { recursive: true });
+    const stale = path.join(home, '.claude/plugins/cache/memindex/memindex/1.8.2/scripts/mcp-server.cjs');
+    const server = path.join(home, '.claude/plugins/marketplaces/memindex/plugin/scripts/mcp-server.cjs');
+    const goose = path.join(home, '.config/goose/config.yaml');
+    const grok = path.join(home, '.grok/config.toml');
+    mkdirSync(path.dirname(goose), { recursive: true });
+    mkdirSync(path.dirname(grok), { recursive: true });
+    writeFileSync(goose, `mcpServers:\n  memindex:\n    command: node\n    args:\n      - '${stale.replace(/'/g, "''")}'\n`);
+    writeFileSync(grok, `# >>> memindex grok MCP >>>\n[mcp_servers.mcp-search]\ncommand = "node"\nargs = ['/home/u/.claude/plugins/cache/memindex/memindex/1.8.2/scripts/mcp-server.cjs']\n# <<< memindex grok MCP <<<\n`);
+    const result = runChild(`${SETUP}
+      writeRelease(join(market, 'plugin'), '1.8.10', true);
+      const { repairOutOfDateTools } = await import(${JSON.stringify(INSTALL)});
+      const m = await import(${JSON.stringify(REPAIR)});
+      const repaired = await capture(() => repairOutOfDateTools({ warnings: [], failedIDEs: [] }));
+      const after = m.detectIntegrationsNeedingRepair();
+      console.log('@@' + JSON.stringify({ repaired, after }));
+    `);
+    expect(result).toEqual({ repaired: ['goose', 'grok'], after: [] });
+    expect(readFileSync(goose, 'utf8')).toBe(`mcpServers:\n  memindex:\n    command: node\n    args:\n      - '${server.replace(/'/g, "''")}'\n`);
+    expect(readFileSync(grok, 'utf8')).toBe(`# >>> memindex grok MCP >>>\n[mcp_servers.mcp-search]\ncommand = "node"\nargs = [${JSON.stringify(server)}]\n# <<< memindex grok MCP <<<\n`);
+  }, 60_000);
+
+  it.skipIf(process.platform === 'win32')('keeps triple-quoted TOML and YAML block text in their own form when the new path has a space and an apostrophe', () => {
+    home = path.join(root, "O'Neil Home");
+    const stale = '/home/u/.claude/plugins/cache/memindex/memindex/1.8.2/scripts/mcp-server.cjs';
+    const server = path.join(home, '.claude/plugins/marketplaces/memindex/plugin/scripts/mcp-server.cjs');
+    const goose = path.join(home, '.config/goose/config.yaml');
+    const grok = path.join(home, '.grok/config.toml');
+    mkdirSync(path.dirname(goose), { recursive: true });
+    mkdirSync(path.dirname(grok), { recursive: true });
+    const yaml = (script: string) => `mcpServers:\n  memindex:\n    command: node\n    args:\n      - >-\n        ${script}\n    enabled: true\n`;
+    const toml = (script: string) => `# >>> memindex grok MCP >>>\n[mcp_servers.mcp-search]\ncommand = "node"\nargs = ['''${script}''']\n# <<< memindex grok MCP <<<\n`;
+    writeFileSync(goose, yaml(stale));
+    writeFileSync(grok, toml(stale));
+    const result = runChild(`${SETUP}
+      writeRelease(join(market, 'plugin'), '1.8.10', true);
+      const { repairOutOfDateTools } = await import(${JSON.stringify(INSTALL)});
+      const m = await import(${JSON.stringify(REPAIR)});
+      const repaired = await capture(() => repairOutOfDateTools({ warnings: [], failedIDEs: [] }));
+      console.log('@@' + JSON.stringify({ repaired, after: m.detectIntegrationsNeedingRepair() }));
+    `);
+    expect(result).toEqual({ repaired: ['goose', 'grok'], after: [] });
+    expect(readFileSync(goose, 'utf8')).toBe(yaml(server));
+    expect(readFileSync(grok, 'utf8')).toBe(toml(server));
+    expect((Bun.TOML.parse(readFileSync(grok, 'utf8')) as any).mcp_servers['mcp-search'].args).toEqual([server]);
+  }, 60_000);
+
+  it.skipIf(process.platform === 'win32')('calls a Muse service current when it starts the worker MEMINDEX_WORKER_SCRIPT_PATH names', () => {
+    const named = path.join(home, '.claude/plugins/cache/memindex/memindex/1.8.2/scripts/worker-service.cjs');
+    const unitPath = path.join(home, '.config/systemd/user/memindex-worker.service');
+    mkdirSync(path.dirname(named), { recursive: true });
+    writeFileSync(named, '');
+    mkdirSync(path.dirname(unitPath), { recursive: true });
+    writeFileSync(unitPath, `[Service]\nExecStart=/usr/bin/bun "${named}" --daemon\n`);
+    const probe = (value: string) => runChild(`${SETUP}
+      writeRelease(join(market, 'plugin'), '1.8.10', true);
+      process.env.MEMINDEX_WORKER_SCRIPT_PATH = ${JSON.stringify(value)};
+      const m = await import(${JSON.stringify(REPAIR)});
+      console.log('@@' + JSON.stringify(m.detectIntegrationsNeedingRepair()));
+    `);
+    expect(probe('')).toEqual(['muse-agent']);
+    expect(probe(named)).toEqual([]);
+  }, 60_000);
+
+  it.skipIf(process.platform === 'win32')('records Muse receipt before writing settings so a failed receipt write can be retried', () => {
+    const stale = path.join(home, '.claude/plugins/cache/memindex/memindex/1.8.2/scripts/mcp-server.cjs');
+    const server = path.join(home, '.claude/plugins/marketplaces/memindex/plugin/scripts/mcp-server.cjs');
+    const owned = { transport: 'stdio', command: 'node', args: [stale], env: {} };
+    const settingsPath = path.join(home, '.config/muse/settings.json');
+    const receiptPath = path.join(home, '.config/muse/.memindex-install.json');
+    mkdirSync(path.dirname(settingsPath), { recursive: true });
+    writeFileSync(settingsPath, JSON.stringify({ schema_version: 1, mcp_servers: { 'mcp-search': owned } }, null, 2));
+    writeFileSync(receiptPath, JSON.stringify({ schema_version: 1, hooks: {}, mcp: [owned] }, null, 2));
+    chmodSync(receiptPath, 0o444);
+    try {
+      const denied = runChild(`const { writable } = await import(${JSON.stringify(REPAIR)}); console.log('@@' + JSON.stringify(!writable(${JSON.stringify(receiptPath)})));`);
+      if (!denied) return;
+      const first = runChild(`${SETUP}
+        writeRelease(join(market, 'plugin'), '1.8.10', true);
+        const { repairOutOfDateTools } = await import(${JSON.stringify(INSTALL)});
+        const repaired = await capture(() => repairOutOfDateTools({ warnings: [], failedIDEs: [] }));
+        console.log('@@' + JSON.stringify({ repaired, printed: captured }));
+      `);
+      expect(first.repaired).toEqual([]);
+      expect(JSON.parse(readFileSync(settingsPath, 'utf8')).mcp_servers['mcp-search'].args).toEqual([stale]);
+    } finally {
+      chmodSync(receiptPath, 0o644);
+    }
+    const second = runChild(`${SETUP}
+      writeRelease(join(market, 'plugin'), '1.8.10', true);
+      const { repairOutOfDateTools } = await import(${JSON.stringify(INSTALL)});
+      const { uninstallMuseHooks } = await import(${JSON.stringify(path.join(REPO, 'src/services/integrations/MuseHooksInstaller.ts'))});
+      const repaired = await capture(() => repairOutOfDateTools({ warnings: [], failedIDEs: [] }));
+      const receiptMcp = JSON.parse(readFileSync(${JSON.stringify(receiptPath)}, 'utf8')).mcp;
+      const code = await capture(() => uninstallMuseHooks());
+      const after = JSON.parse(readFileSync(${JSON.stringify(settingsPath)}, 'utf8'));
+      console.log('@@' + JSON.stringify({ repaired, receiptMcp, code, removed: !after.mcp_servers?.['mcp-search'] }));
+    `);
+    expect(second).toEqual({ repaired: ['muse'], receiptMcp: [owned, { ...owned, args: [server] }], code: 0, removed: true });
+  }, 60_000);
+
+  it.skipIf(process.platform === 'win32')('records Muse command-only repairs in the receipt only when the original entry matched the receipt', () => {
+    const bin = path.join(root, 'bin');
+    mkdirSync(bin, { recursive: true });
+    const real = path.join(root, 'Cellar-now', 'node');
+    mkdirSync(path.dirname(real), { recursive: true });
+    writeFileSync(real, '');
+    symlinkSync(real, path.join(bin, 'node'));
+    const gone = '/opt/homebrew/Cellar/node/22.0.0/bin/node';
+    const link = path.join(bin, 'node');
+    const server = path.join(home, '.claude/plugins/marketplaces/memindex/plugin/scripts/mcp-server.cjs');
+    const owned = { transport: 'stdio', command: gone, args: [server], env: {} };
+    const settingsPath = path.join(home, '.config/muse/settings.json');
+    const receiptPath = path.join(home, '.config/muse/.memindex-install.json');
+    mkdirSync(path.dirname(settingsPath), { recursive: true });
+
+    // Case 1: untouched owned entry with only a stale Homebrew command -> receipt records new command, uninstall removes it.
+    writeFileSync(settingsPath, JSON.stringify({ schema_version: 1, mcp_servers: { 'mcp-search': owned } }, null, 2));
+    writeFileSync(receiptPath, JSON.stringify({ schema_version: 1, hooks: {}, mcp: [owned] }, null, 2));
+    const untouched = runChild(`${SETUP}
+      writeRelease(join(market, 'plugin'), '1.8.10', true);
+      const { repairOutOfDateTools } = await import(${JSON.stringify(INSTALL)});
+      const { uninstallMuseHooks } = await import(${JSON.stringify(path.join(REPO, 'src/services/integrations/MuseHooksInstaller.ts'))});
+      const repaired = await capture(() => repairOutOfDateTools({ warnings: [], failedIDEs: [] }));
+      const repairedEntry = JSON.parse(readFileSync(${JSON.stringify(settingsPath)}, 'utf8')).mcp_servers['mcp-search'];
+      const code = await capture(() => uninstallMuseHooks());
+      const after = JSON.parse(readFileSync(${JSON.stringify(settingsPath)}, 'utf8'));
+      console.log('@@' + JSON.stringify({ repaired, repairedEntry, code, removed: !after.mcp_servers?.['mcp-search'] }));
+    `);
+    expect(untouched.repaired).toEqual(['muse']);
+    expect(untouched.repairedEntry).toEqual({ ...owned, command: link });
+    expect(untouched.code).toBe(0);
+    expect(untouched.removed).toBe(true);
+
+    // Case 2: user-edited entry -> repaired in settings, NOT recorded in receipt, uninstall leaves it alone.
+    const userEdited = { ...owned, env: { CUSTOM: '1' } };
+    writeFileSync(settingsPath, JSON.stringify({ schema_version: 1, mcp_servers: { 'mcp-search': userEdited } }, null, 2));
+    writeFileSync(receiptPath, JSON.stringify({ schema_version: 1, hooks: {}, mcp: [owned] }, null, 2));
+    const edited = runChild(`${SETUP}
+      writeRelease(join(market, 'plugin'), '1.8.10', true);
+      const { repairOutOfDateTools } = await import(${JSON.stringify(INSTALL)});
+      const { uninstallMuseHooks } = await import(${JSON.stringify(path.join(REPO, 'src/services/integrations/MuseHooksInstaller.ts'))});
+      const repaired = await capture(() => repairOutOfDateTools({ warnings: [], failedIDEs: [] }));
+      const receiptMcp = JSON.parse(readFileSync(${JSON.stringify(receiptPath)}, 'utf8')).mcp;
+      const code = await capture(() => uninstallMuseHooks());
+      const after = JSON.parse(readFileSync(${JSON.stringify(settingsPath)}, 'utf8'));
+      console.log('@@' + JSON.stringify({ repaired, receiptMcp, code, removed: !after.mcp_servers?.['mcp-search'] }));
+    `);
+    expect(edited.repaired).toEqual(['muse']);
+    expect(edited.receiptMcp).toEqual([owned]);
+    expect(edited.code).toBe(0);
+    expect(edited.removed).toBe(false);
+  }, 60_000);
+
+  it.skipIf(process.platform === 'win32')('keeps hook diagnostics from other tools and reports an unreadable hook file', () => {
+    const runner = path.join(home, '.claude/plugins/cache/memindex/memindex/1.8.2/scripts/hook-runner.cjs');
+    const cursorHooks = path.join(home, '.cursor/hooks.json');
+    mkdirSync(path.dirname(cursorHooks), { recursive: true });
+    writeFileSync(cursorHooks, JSON.stringify({ hooks: { beforeSubmitPrompt: [{ command: `bun "${runner}" hook cursor session-init` }] } }));
+    // Make Kimi's config.toml a directory so reading it throws EISDIR.
+    const kimiConfig = path.join(home, '.kimi-code/config.toml');
+    mkdirSync(kimiConfig, { recursive: true });
+    const result = runChild(`${SETUP}
+      writeRelease(join(market, 'plugin'), '1.8.10', true);
+      const m = await import(${JSON.stringify(REPAIR)});
+      const out = m.findOutOfDateTools();
+      console.log('@@' + JSON.stringify({ hooks: out.hooks, manual: out.manual.map(i => [i.id, i.file, i.problem]) }));
+    `);
+    expect(result.hooks).toEqual(['cursor']);
+    expect(result.manual).toContainEqual(['kimi', kimiConfig, 'its hook file could not be read']);
+  }, 60_000);
+
+  it.skipIf(process.platform === 'win32')('checks hook file write permission before a real hook save so a read-only file is left alone', () => {
+    const runner = path.join(home, '.claude/plugins/cache/memindex/memindex/1.8.2/scripts/hook-runner.cjs');
+    const cursorHooks = path.join(home, '.cursor/hooks.json');
+    mkdirSync(path.dirname(cursorHooks), { recursive: true });
+    const before = JSON.stringify({ hooks: { beforeSubmitPrompt: [{ command: `bun "${runner}" hook cursor session-init` }] } });
+    writeFileSync(cursorHooks, before);
+    chmodSync(cursorHooks, 0o444);
+    try {
+      const denied = runChild(`const { writable } = await import(${JSON.stringify(REPAIR)}); console.log('@@' + JSON.stringify(!writable(${JSON.stringify(cursorHooks)})));`);
+      if (!denied) return;
+      const result = runChild(`${SETUP}
+        writeRelease(join(market, 'plugin'), '1.8.10', true);
+        const { migrateInstalledHookCommands } = await import(${JSON.stringify(MIGRATE)});
+        const { repairOutOfDateTools } = await import(${JSON.stringify(INSTALL)});
+        const hookFiles = migrateInstalledHookCommands({ hookScriptPath: join(market, 'plugin', 'scripts', 'hook-runner.cjs') });
+        const repaired = await capture(() => repairOutOfDateTools({ warnings: [], failedIDEs: [] }, undefined, hookFiles));
+        console.log('@@' + JSON.stringify({ hookFiles, repaired, printed: captured }));
+      `);
+      expect(result.hookFiles).toEqual([]);
+      expect(result.repaired).toEqual([]);
+      expect(readFileSync(cursorHooks, 'utf8')).toBe(before);
+      expect(result.printed).toEqual([
+        '  Needs you: Cursor: its hook file cannot be written.\n    File: ~/.cursor/hooks.json\n    Make it writable, then run npx memindex@latest update.',
+      ]);
+    } finally {
+      chmodSync(cursorHooks, 0o644);
+    }
+  }, 60_000);
+
+  it.skipIf(process.platform === 'win32')('reports a wrapped broken hook even when the same file has a repairable hook', () => {
+    const runner = path.join(home, '.claude/plugins/cache/memindex/memindex/1.8.2/scripts/hook-runner.cjs');
+    const cursorHooks = path.join(home, '.cursor/hooks.json');
+    mkdirSync(path.dirname(cursorHooks), { recursive: true });
+    writeFileSync(cursorHooks, JSON.stringify({
+      hooks: {
+        beforeSubmitPrompt: [
+          { command: `bun "${runner}" hook cursor session-init` },
+          { command: `nice -n 5 bun "${runner}" hook cursor session-init` },
+        ],
+      },
+    }));
+    const result = runChild(`${SETUP}
+      writeRelease(join(market, 'plugin'), '1.8.10', true);
+      const m = await import(${JSON.stringify(REPAIR)});
+      const out = m.findOutOfDateTools();
+      console.log('@@' + JSON.stringify({ hooks: out.hooks, manual: out.manual.map(i => [i.id, i.file, i.problem]) }));
+    `);
+    expect(result.hooks).toEqual(['cursor']);
+    expect(result.manual).toEqual([['cursor', cursorHooks, 'a hook runs a MemIndex file that no longer exists']]);
+  }, 60_000);
+
+  it.skipIf(process.platform === 'win32')('treats an empty or file-only current-version cache folder as stale for Codex and T3 Claude', () => {
+    mkdirSync(path.join(home, '.codex'), { recursive: true });
+    writeFileSync(path.join(home, '.codex/config.toml'), '[plugins."memindex@memindex-local"]\nenabled = true\n');
+    // Empty directory named 1.8.10 for Codex
+    mkdirSync(path.join(home, '.codex/plugins/cache/memindex-local/memindex/1.8.10'), { recursive: true });
+    // T3 Claude with a regular file named 1.8.10
+    const t3Claude = path.join(home, 't3-claude');
+    mkdirSync(path.join(t3Claude, 'plugins/cache/memindex/memindex'), { recursive: true });
+    writeFileSync(path.join(t3Claude, 'settings.json'), JSON.stringify({ enabledPlugins: { 'memindex@memindex': true } }));
+    writeFileSync(path.join(t3Claude, 'plugins/cache/memindex/memindex/1.8.10'), 'not a directory');
+    mkdirSync(path.join(home, '.t3/userdata'), { recursive: true });
+    writeFileSync(path.join(home, '.t3/userdata/settings.json'), JSON.stringify({
+      providerInstances: { claude: { driver: 'claudeAgent', config: { homePath: t3Claude } } },
+    }));
+    const result = runChild(`${SETUP}
+      writeRelease(join(market, 'plugin'), '1.8.10', true);
+      const m = await import(${JSON.stringify(REPAIR)});
+      console.log('@@' + JSON.stringify(m.findOutOfDateTools().setup));
+    `);
+    expect(result).toEqual(['codex-cli', 't3code']);
+  }, 60_000);
+
+  it.skipIf(process.platform === 'win32')('picks T3 Code refresh providers by driver and home folder when Codex and Claude share a home', () => {
+    const shared = path.join(home, 't3-shared');
+    mkdirSync(shared, { recursive: true });
+    writeFileSync(path.join(shared, 'config.toml'), '[plugins."memindex@memindex-local"]\nenabled = true\n');
+    const calls = path.join(root, 'codex-calls.txt');
+    mkdirSync(path.join(root, 'bin'), { recursive: true });
+    writeFileSync(path.join(root, 'bin', 'codex'), `#!/bin/sh
+echo "$CODEX_HOME $*" >> ${JSON.stringify(calls)}
+case "$*" in
+  "plugin add"*)
+    dir="$CODEX_HOME/plugins/cache/memindex-local/memindex/1.8.10"
+    mkdir -p "$dir/.codex-plugin" "$dir/hooks" "$dir/scripts"
+    touch "$dir/.mcp.json" "$dir/.codex-plugin/plugin.json" "$dir/hooks/codex-hooks.json" "$dir/scripts/worker-service.cjs" "$dir/scripts/hook-runner.cjs" "$dir/scripts/mcp-server.cjs"
+    ;;
+esac
+exit 0
+`);
+    chmodSync(path.join(root, 'bin', 'codex'), 0o755);
+    mkdirSync(path.join(home, '.t3/userdata'), { recursive: true });
+    writeFileSync(path.join(home, '.t3/userdata/settings.json'), JSON.stringify({
+      providerInstances: {
+        codex: { driver: 'codex', config: { homePath: shared } },
+        claude: { driver: 'claudeAgent', config: { homePath: shared, launchArgs: '--disable-all-hooks' } },
+      },
+    }));
+    const result = runChild(`${SETUP}
+      writeRelease(join(market, 'plugin'), '1.8.10', true);
+      for (const f of ['.agents/plugins/marketplace.json', '.claude-plugin/marketplace.json', 'plugin/.mcp.json', 'plugin/hooks/codex-hooks.json']) {
+        mkdirSync(join(market, f, '..'), { recursive: true }); cpSync(join(repo, f), join(market, f));
+      }
+      const { repairOutOfDateTools } = await import(${JSON.stringify(INSTALL)});
+      const repaired = await capture(() => repairOutOfDateTools({ warnings: [], failedIDEs: [] }));
+      console.log('@@' + JSON.stringify({ repaired, printed: captured }));
+    `);
+    expect(result.repaired).toEqual(['t3code']);
+    expect(readFileSync(calls, 'utf8')).toContain('plugin add memindex@memindex-local');
+    expect(existsSync(path.join(shared, 'settings.json'))).toBe(false);
+  }, 60_000);
+
+  it.skipIf(process.platform === 'win32')('refreshes only the worker reference in a stale Muse agent systemd unit without recreating the transcript watch', () => {
+    const staleWorker = path.join(home, '.claude/plugins/cache/memindex/memindex/1.8.2/scripts/worker-service.cjs');
+    const currentWorker = path.join(home, '.claude/plugins/marketplaces/memindex/plugin/scripts/worker-service.cjs');
+    const unitPath = path.join(home, '.config/systemd/user/memindex-worker.service');
+    mkdirSync(path.dirname(unitPath), { recursive: true });
+    const unitBefore = `[Unit]\nDescription=Custom Muse Worker\n\n[Service]\nEnvironment=CUSTOM_VAR=1\nExecStart="/usr/bin/bun" --no-install "${staleWorker}" --daemon\nRestart=always\n`;
+    writeFileSync(unitPath, unitBefore);
+    const watchPath = path.join(home, '.memindex/transcript-watch.json');
+    mkdirSync(path.dirname(watchPath), { recursive: true });
+    const watchBefore = JSON.stringify({
+      version: 1,
+      schemas: {},
+      watches: [{ name: 'muse-agent', schema: 'muse-agent', path: '/custom/sessions/*.jsonl', workspace: '/custom', project: 'custom-muse' }],
+    }, null, 2);
+    writeFileSync(watchPath, watchBefore);
+    const result = runChild(`${SETUP}
+      writeRelease(join(market, 'plugin'), '1.8.10', true);
+      const { repairOutOfDateTools } = await import(${JSON.stringify(INSTALL)});
+      const m = await import(${JSON.stringify(REPAIR)});
+      const repaired = await capture(() => repairOutOfDateTools({ warnings: [], failedIDEs: [] }));
+      const after = m.detectIntegrationsNeedingRepair();
+      console.log('@@' + JSON.stringify({ repaired, after }));
+    `);
+    expect(result).toEqual({ repaired: ['muse-agent'], after: [] });
+    const unitAfter = readFileSync(unitPath, 'utf8');
+    expect(unitAfter).toContain(currentWorker);
+    expect(unitAfter).toContain('Description=Custom Muse Worker');
+    expect(unitAfter).toContain('Environment=CUSTOM_VAR=1');
+    expect(readFileSync(watchPath, 'utf8')).toBe(watchBefore);
+  }, 60_000);
+
+  it.skipIf(process.platform === 'win32')('excludes a tool whose setup repair failed from repaired and shows its setup error in the report', () => {
+    const stale = path.join(home, '.claude/plugins/cache/memindex/memindex/1.8.2/scripts/mcp-server.cjs');
+    const hermesDir = path.join(home, '.hermes');
+    const pluginDir = path.join(hermesDir, 'plugins', 'memindex');
+    mkdirSync(pluginDir, { recursive: true });
+    writeFileSync(path.join(pluginDir, 'plugin.py'), '# old hermes plugin\n');
+    writeFileSync(path.join(hermesDir, 'config.yaml'), `mcp_servers:\n  memindex:\n    command: node\n    args:\n      - "${stale}"\n`);
+    chmodSync(pluginDir, 0o555);
+    try {
+      const denied = runChild(`const { writable } = await import(${JSON.stringify(REPAIR)}); console.log('@@' + JSON.stringify(!writable(${JSON.stringify(path.join(pluginDir, 'probe'))})));`);
+      if (!denied) return;
+      const result = runChild(`${SETUP}
+        writeRelease(join(market, 'plugin'), '1.8.10', true);
+        cpSync(join(repo, 'integrations'), join(market, 'integrations'), { recursive: true });
+        const { repairOutOfDateTools } = await import(${JSON.stringify(INSTALL)});
+        let report;
+        const repaired = await capture(() => repairOutOfDateTools({ warnings: [], failedIDEs: [] }, undefined, [], { onReport: r => { report = r; } }));
+        console.log('@@' + JSON.stringify({ repaired, report, printed: captured }));
+      `);
+      expect(result.repaired).not.toContain('hermes');
+      expect(result.report.repaired).not.toContain('hermes');
+      const hermesFailure = result.report.notRepaired.find((item: { id: string; reason: string }) => item.id === 'hermes');
+      expect(hermesFailure).toBeDefined();
+      expect(hermesFailure.reason).not.toBe('its MemIndex copy is still out of date');
+      expect(hermesFailure.reason.toLowerCase()).toMatch(/eacces|permission|failed|hermes/);
+      const inTerminal = runChild(`${SETUP}
+        writeRelease(join(market, 'plugin'), '1.8.10', true);
+        cpSync(join(repo, 'integrations'), join(market, 'integrations'), { recursive: true });
+        process.stdin.isTTY = process.stdout.isTTY = true;
+        const { repairOutOfDateTools } = await import(${JSON.stringify(INSTALL)});
+        let report;
+        await capture(() => repairOutOfDateTools({ warnings: [], failedIDEs: [] }, undefined, [], { onReport: r => { report = r; } }));
+        console.log('@@' + JSON.stringify(report.notRepaired.find(item => item.id === 'hermes')?.reason ?? ''));
+      `);
+      expect(inTerminal).toMatch(/EACCES|permission denied/i);
+      expect(result.printed).toEqual([]);
+    } finally {
+      chmodSync(pluginDir, 0o755);
+    }
+  }, 60_000);
+
+  it.each([['without a terminal', false], ['in a terminal', true]])('names the cause, not the follow-up instruction, when a failed setup prints both (%s)', (_name, terminal) => {
+    const pluginDir = path.join(home, '.hermes', 'plugins', 'memindex');
+    mkdirSync(pluginDir, { recursive: true });
+    writeFileSync(path.join(pluginDir, 'plugin.py'), '# old hermes plugin\n');
+    writeFileSync(path.join(home, '.hermes', 'config.yaml'), 'memory: { provider: other }\n');
+    const reason = runChild(`${SETUP}
+      writeRelease(join(market, 'plugin'), '1.8.10', true);
+      cpSync(join(repo, 'integrations'), join(market, 'integrations'), { recursive: true });
+      process.stdin.isTTY = process.stdout.isTTY = ${terminal};
+      const { repairOutOfDateTools } = await import(${JSON.stringify(INSTALL)});
+      let report;
+      await capture(() => repairOutOfDateTools({ warnings: [], failedIDEs: [] }, undefined, [], { onReport: r => { report = r; } }));
+      console.log('@@' + JSON.stringify(report.notRepaired.find(item => item.id === 'hermes')?.reason ?? ''));
+    `);
+    expect(reason).toStartWith('Hermes config.yaml was not changed:');
   }, 60_000);
 });
 

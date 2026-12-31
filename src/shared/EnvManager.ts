@@ -1,11 +1,11 @@
 
 import { createHash } from 'crypto';
-import { existsSync, readFileSync, writeFileSync, mkdirSync, chmodSync } from 'fs';
+import { existsSync, readFileSync, mkdirSync, chmodSync } from 'fs';
 import { parseEnv } from 'util';
 import { basename } from 'path';
 import { logger } from '../utils/logger.js';
 import { paths, DEFAULT_CLAUDE_CONFIG_DIR } from './paths.js';
-import { stripUtf8Bom } from './atomic-json.js';
+import { stripUtf8Bom, writeFileAtomic } from './atomic-json.js';
 import { SettingsDefaultsManager } from './SettingsDefaultsManager.js';
 import { addMissingClaudeSettingsEnv } from './claude-settings-env.js';
 import {
@@ -214,8 +214,10 @@ export function saveMemIndexEnv(env: MemIndexEnv): void {
   }
 
   try {
-    writeFileSync(envFile, serializeEnvFile(updated), { encoding: 'utf-8', mode: 0o600 });
-    chmodSync(envFile, 0o600);
+    // Atomic rename with the owner-only mode from the first byte: a plain
+    // truncate-write leaves an existing permissive mode in place while keys
+    // land, and a crash mid-write truncates the credential file.
+    writeFileAtomic(envFile, serializeEnvFile(updated), { mode: 0o600 });
   } catch (error: unknown) {
     logger.error('ENV', 'Failed to save .env file', { path: envFile }, error instanceof Error ? error : new Error(String(error)));
     throw error;

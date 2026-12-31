@@ -22,6 +22,7 @@ import {
   parseBearerToken,
 } from './request-auth-helpers.js';
 import { logger } from '../../utils/logger.js';
+import { hasRequiredScopes } from '../auth/required-scopes.js';
 
 /** Ids of the access-token rows sign-in (OAuth) issues; they live in api_keys beside real keys. */
 export const OAUTH_ACCESS_KEY_PREFIX = 'oauth-';
@@ -110,7 +111,7 @@ async function authenticatePostgresRequest(
 
   const verified = await verifyPostgresApiKey(pool, rawKey, options.requiredScopes ?? []);
   if (!verified) {
-    if (metadataUrl && !(await verifyPostgresApiKey(pool, rawKey, []))) {
+    if (metadataUrl && !(await resolvePostgresApiKey(pool, rawKey))) {
       res.setHeader('WWW-Authenticate', `Bearer error="invalid_token", resource_metadata="${metadataUrl}"`);
       res.status(401).json({ error: 'Unauthorized', message: 'This credential is invalid, expired or revoked. Sign in again.' });
       return;
@@ -154,10 +155,9 @@ interface PostgresKeyAuthRow {
   role: string;
 }
 
-export async function verifyPostgresApiKey(
+async function resolvePostgresApiKey(
   pool: PostgresPool,
   rawKey: string,
-  requiredScopes: string[],
 ): Promise<VerifiedPostgresApiKey | null> {
   const keyHash = createHash('sha256').update(rawKey).digest('hex');
   const result = await pool.query(
@@ -199,19 +199,30 @@ export async function verifyPostgresApiKey(
   if (!isTeamRole(row.role)) {
     return null;
   }
-  const scopes = normalizeScopes(row.scopes);
-  if (!hasRequiredScopes(scopes, requiredScopes)) {
-    return null;
-  }
-  recordKeyUse(pool, row.id);
   return {
     apiKeyId: row.id,
     teamId: row.team_id,
     projectId: row.project_id,
     actorId: row.actor_id,
     role: row.role,
-    scopes,
+    scopes: normalizeScopes(row.scopes),
   };
+}
+
+export async function verifyPostgresApiKey(
+  pool: PostgresPool,
+  rawKey: string,
+  requiredScopes: string[],
+): Promise<VerifiedPostgresApiKey | null> {
+  const resolved = await resolvePostgresApiKey(pool, rawKey);
+  if (!resolved) {
+    return null;
+  }
+  if (!hasRequiredScopes(resolved.scopes, requiredScopes)) {
+    return null;
+  }
+  recordKeyUse(pool, resolved.apiKeyId);
+  return resolved;
 }
 
 interface CachedKeyProof {
@@ -270,12 +281,6 @@ function normalizeScopes(value: unknown): string[] {
   return value.filter((item): item is string => typeof item === 'string');
 }
 
-function hasRequiredScopes(grantedScopes: string[], requiredScopes: string[]): boolean {
-  if (requiredScopes.length === 0 || grantedScopes.includes('*')) {
-    return true;
-  }
-  return requiredScopes.every(scope => grantedScopes.includes(scope));
-}
 
 function recordKeyUse(pool: PostgresPool, apiKeyId: string): void {
   Promise.resolve().then(() => pool.query(
