@@ -1,0 +1,1 @@
+The runtime installer now falls back to Bun's SHA-512-verified npm package when GitHub is unreachable or stalls, and writes verified bytes directly on Windows when a security program locks the staged executable against rename.

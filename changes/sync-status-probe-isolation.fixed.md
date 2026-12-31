@@ -1,0 +1,1 @@
+CloudSync hub status probes now return their result directly instead of mutating shared fields, preventing concurrent or reentrant probes from clobbering auth-pause state or mutating state after stop.

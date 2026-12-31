@@ -9,6 +9,7 @@ import { USER_SETTINGS_PATH } from '../../../../shared/paths.js';
 import { getProjectContextAsync, getProjectWriteContextAsync } from '../../../../utils/project-name.js';
 import { localCheckoutPathProblem } from '../../../../shared/local-checkout-path.js';
 import { logger } from '../../../../utils/logger.js';
+import { redactJsonStrings } from '../../../../utils/redaction.js';
 import type { WorkStateFields } from '../../../sqlite/work-state.js';
 import {
   fitWorkStateLines,
@@ -50,7 +51,10 @@ export class WorkStateRoutes extends BaseRouteHandler {
   }
 
   private handleWrite = this.wrapHandler(async (req: Request, res: Response): Promise<void> => {
-    const { cwd, list, fields } = req.body as z.infer<typeof workStateWriteSchema>;
+    const { cwd, list, fields: writtenFields } = req.body as z.infer<typeof workStateWriteSchema>;
+    // Redacted before anything reads them: the stored row, which syncs and is
+    // shown at every SessionStart, and the reply all see this copy.
+    const fields = redactJsonStrings(writtenFields);
     const cwdProblem = localCheckoutPathProblem(cwd);
     if (cwdProblem) {
       this.badRequest(res, cwdProblem);

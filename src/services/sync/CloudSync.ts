@@ -562,6 +562,13 @@ export interface CloudSyncStatus {
   };
 }
 
+interface HubStatusProbeResult {
+  reachable: boolean;
+  error: Error | null;
+  authFailure: SyncAuthFailure | null;
+  syncMode: string | null;
+}
+
 export class CloudSync {
   private readonly db: Database;
   private readonly token: string;
@@ -579,9 +586,7 @@ export class CloudSync {
   private readonly contentBatchSize: number;
   private readonly requestTimeoutMs: number;
   private readonly statusTimeoutMs: number;
-  private statusProbePromise: Promise<void> | null = null;
-  private statusProbeAuthFailure: SyncAuthFailure | null = null;
-  private statusProbeSyncMode: string | null = null;
+  private statusProbePromise: Promise<HubStatusProbeResult> | null = null;
   private blockedMutation: MutationBlockage | null = null;
   private blockedMutationScope: { mutation: CanonicalMutation; rev: string } | null = null;
   private readonly selectBackfillPage: CloudSyncOptions['selectBackfillPage'];
@@ -1001,22 +1006,24 @@ export class CloudSync {
     return this.status();
   }
 
-  private async probeHubStatus(recover = true): Promise<void> {
+  private async probeHubStatus(recover = true): Promise<HubStatusProbeResult> {
     if (!this.statusProbePromise) {
       this.statusProbePromise = this.runHubStatusProbe().finally(() => {
         this.statusProbePromise = null;
       });
     }
-    await this.statusProbePromise;
+    const result = await this.statusProbePromise;
     // Status reads report evidence; lifecycle callers own recovery.
-    if (recover) {
-      if (this.statusProbeSyncMode !== null || this.hubStatus.reachable) this.emitSyncMode(this.statusProbeSyncMode);
-      if (this.hubStatus.reachable) this.exitAuthPause();
-      else if (this.statusProbeAuthFailure) {
-        this.enterAuthPause(this.statusProbeAuthFailure);
-        if (!this.retryTimer) this.scheduleRetry(this.authRetryMs);
+    if (recover && !this.stopped) {
+      if (result.syncMode !== null || result.reachable) this.emitSyncMode(result.syncMode);
+      if (result.reachable) this.exitAuthPause();
+      else if (result.authFailure) {
+        this.lastError = result.authFailure.message;
+        this.enterAuthPause(result.authFailure, result.error ?? undefined);
+        this.scheduleRetry(this.authRetryMs);
       }
     }
+    return result;
   }
 
   /** Historical scope is unknown without a dedicated background inventory reader. */
@@ -1024,10 +1031,9 @@ export class CloudSync {
     return Promise.resolve(null);
   }
 
-  private async runHubStatusProbe(): Promise<void> {
+  private async runHubStatusProbe(): Promise<HubStatusProbeResult> {
     let checkedAt = Date.now();
-    this.statusProbeAuthFailure = null;
-    this.statusProbeSyncMode = null;
+    let syncMode: string | null = null;
     try {
       const signal = AbortSignal.timeout(this.statusTimeoutMs);
       const response = await this.fetchImpl(`${this.hubUrl}/v1/sync/status`, {
@@ -1042,7 +1048,7 @@ export class CloudSync {
         signal,
       });
       checkedAt = Date.now();
-      this.statusProbeSyncMode = response.headers.get('X-Sync-Mode');
+      syncMode = response.headers.get('X-Sync-Mode');
       if (!response.ok) {
         const rawBody = await readSyncErrorBody(response).catch(() => '');
         const body = rawBody.slice(0, 200);
@@ -1091,8 +1097,10 @@ export class CloudSync {
         projectedSeq,
         error: null,
       };
+      return { reachable: true, error: null, authFailure: null, syncMode };
     } catch (error) {
-      if (error instanceof HubHttpError && error.authFailure) this.statusProbeAuthFailure = error.authFailure;
+      const err = error instanceof Error ? error : new Error(String(error));
+      const authFailure = err instanceof HubHttpError ? err.authFailure : null;
       const raw = error instanceof Error ? friendlySyncError(error.message) : String(error);
       const safe = this.token === '' ? raw : raw.split(this.token).join('[REDACTED]');
       this.hubStatus = {
@@ -1103,6 +1111,7 @@ export class CloudSync {
         projectedSeq: null,
         error: safe,
       };
+      return { reachable: false, error: err, authFailure, syncMode };
     }
   }
 
