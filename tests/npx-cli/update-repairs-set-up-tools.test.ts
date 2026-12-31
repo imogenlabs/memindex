@@ -1181,6 +1181,37 @@ exit 0
     expect(unitAfter).toContain('Environment=CUSTOM_VAR=1');
     expect(readFileSync(watchPath, 'utf8')).toBe(watchBefore);
   }, 60_000);
+
+  it.skipIf(process.platform === 'win32')('excludes a tool whose setup repair failed from repaired and shows its setup error in the report', () => {
+    const stale = path.join(home, '.claude/plugins/cache/memindex/memindex/1.8.2/scripts/mcp-server.cjs');
+    const hermesDir = path.join(home, '.hermes');
+    const pluginDir = path.join(hermesDir, 'plugins', 'memindex');
+    mkdirSync(pluginDir, { recursive: true });
+    writeFileSync(path.join(pluginDir, 'plugin.py'), '# old hermes plugin\n');
+    writeFileSync(path.join(hermesDir, 'config.yaml'), `mcp_servers:\n  memindex:\n    command: node\n    args:\n      - "${stale}"\n`);
+    chmodSync(pluginDir, 0o555);
+    try {
+      const denied = runChild(`const { writable } = await import(${JSON.stringify(REPAIR)}); console.log('@@' + JSON.stringify(!writable(${JSON.stringify(path.join(pluginDir, 'probe'))})));`);
+      if (!denied) return;
+      const result = runChild(`${SETUP}
+        writeRelease(join(market, 'plugin'), '1.8.10', true);
+        cpSync(join(repo, 'integrations'), join(market, 'integrations'), { recursive: true });
+        const { repairOutOfDateTools } = await import(${JSON.stringify(INSTALL)});
+        let report;
+        const repaired = await capture(() => repairOutOfDateTools({ warnings: [], failedIDEs: [] }, undefined, [], { onReport: r => { report = r; } }));
+        console.log('@@' + JSON.stringify({ repaired, report, printed: captured }));
+      `);
+      expect(result.repaired).not.toContain('hermes');
+      expect(result.report.repaired).not.toContain('hermes');
+      const hermesFailure = result.report.notRepaired.find((item: { id: string; reason: string }) => item.id === 'hermes');
+      expect(hermesFailure).toBeDefined();
+      expect(hermesFailure.reason).not.toBe('its MemIndex copy is still out of date');
+      expect(hermesFailure.reason.toLowerCase()).toMatch(/eacces|permission|failed|hermes/);
+      expect(result.printed).toEqual([]);
+    } finally {
+      chmodSync(pluginDir, 0o755);
+    }
+  }, 60_000);
 });
 
 describe('npx memindex doctor', () => {

@@ -838,11 +838,17 @@ export function printRepairReport(report: RepairReport, ides: { id: string; labe
   }
 }
 
-/** Runs a tool's own setup with its console output held back, terminal or not: update speaks once, in its summary. */
-async function quietly<T>(fn: () => Promise<T>): Promise<T> {
+/** Runs a tool's own setup with console output captured in both terminal modes: quiet on success, retained on failure. */
+async function captureQuietly<T>(fn: () => Promise<T>): Promise<{ result: T; output: string; errors: string }> {
+  let output = '';
+  let errors = '';
+  const line = (args: unknown[]) => args.map(a => (typeof a === 'string' ? a : String(a))).join(' ') + '\n';
   const orig = { log: console.log, error: console.error, warn: console.warn };
-  console.log = console.error = console.warn = () => {};
-  try { return await fn(); } finally { Object.assign(console, orig); }
+  console.log = (...args: unknown[]) => { output += line(args); };
+  console.warn = (...args: unknown[]) => { errors += line(args); };
+  console.error = (...args: unknown[]) => { errors += line(args); };
+  try { return { result: await fn(), output, errors }; }
+  finally { Object.assign(console, orig); }
 }
 
 /**
@@ -905,9 +911,19 @@ export async function repairOutOfDateTools(
     }
   }
   const toolSummary: InstallSummary = { warnings: [], failedIDEs: [] };
+  const setupErrors = new Map<string, string>();
   for (const id of found.setup.filter(tool => tool !== 'codex-cli')) {
     const task = makeIDETask(id, toolSummary, undefined, true);
-    if (task) await quietly(() => task.task(() => {}));
+    if (!task) continue;
+    const warningsBefore = toolSummary.warnings.length;
+    try {
+      const { output, errors } = await captureQuietly(() => task.task(() => {}));
+      const warningDetail = toolSummary.warnings.slice(warningsBefore).map(w => (w.details ?? '').trim()).filter(Boolean).join('; ');
+      const detail = firstLine(errors || warningDetail || output);
+      if (detail && detail !== 'unknown error') setupErrors.set(id, detail);
+    } catch (error) {
+      setupErrors.set(id, firstLine(error));
+    }
   }
   const stillOutOfDate = findOutOfDateTools().setup;
   // Tools update's own step refreshed earlier in this run (OpenCode) count when they are now current.
@@ -921,7 +937,7 @@ export async function repairOutOfDateTools(
     if (stillOutOfDate.includes(id) || toolSummary.failedIDEs.some(failed => failed === id || failed.startsWith(toolLabel(id, ides)))) {
       report.notRepaired.push(id === 'codex-cli'
         ? { id, reason: 'codex plugin add ran, but its copy is still not the installed version', fix: 'codex plugin add memindex@memindex-local' }
-        : { id, reason: 'its MemIndex copy is still out of date' });
+        : { id, reason: setupErrors.get(id) ?? 'its MemIndex copy is still out of date' });
     } else {
       repaired.add(id);
     }
@@ -930,6 +946,7 @@ export async function repairOutOfDateTools(
   for (const item of report.needsYou) {
     if (repaired.delete(item.id)) item.problem = `partly repaired, but ${item.problem}`;
   }
+  for (const item of report.notRepaired) repaired.delete(item.id);
   report.repaired = [...repaired];
   const current = getMcpServerAbsolutePath();
   if (report.repaired.length && current && /[\\/]plugins[\\/]cache[\\/]memindex[\\/]memindex[\\/]/.test(current)) {
