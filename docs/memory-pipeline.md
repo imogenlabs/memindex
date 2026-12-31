@@ -2611,6 +2611,7 @@ Cookie headers in JSON payloads are masked first. The code then applies custom p
 | `sentry_token` | `sntryu_` followed by 64 hex digits, or `sntrys_` followed by a payload, `_`, and 43 base64 characters. | `<redacted type='sentry_token'/>` |
 | `linear_key` | `lin_api_` followed by 40 letters or digits. | `<redacted type='linear_key'/>` |
 | `notion_token` | `ntn_` followed by 46 letters or digits, or `secret_` followed by 43. | `<redacted type='notion_token'/>` |
+| `netlify_token` | `nfp_…`, `nfc_…` and `nfo_…` Netlify personal access, CLI and OAuth tokens (36 trailing chars). | `<redacted type='netlify_token'/>` |
 | `tailscale_key` | `tskey-…` Tailscale keys (`tskey-<type>-<id>-<secret>`). | `<redacted type='tailscale_key'/>` |
 | `nvidia_key` | `nvapi-` followed by 32 or more letters, digits, `_` or `-`. | `<redacted type='nvidia_key'/>` |
 | `perplexity_key` | `pplx-` followed by 32 or more letters or digits. | `<redacted type='perplexity_key'/>` |

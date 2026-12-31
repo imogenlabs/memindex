@@ -281,6 +281,15 @@ text after`;
     expect(redactSensitive('GOCSPX-your-client-secret', cfg).redacted).toBe('GOCSPX-your-client-secret');
   });
 
+  it.each(['p', 'c', 'o'])('redacts a Netlify nf%s_ token, and leaves a function name of the same length alone', (kind) => {
+    const token = 'nf' + kind + '_' + 'aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789';
+    expect(redactSensitive(`NETLIFY_AUTH_TOKEN=${token} tail`, cfg).redacted)
+      .toBe("NETLIFY_AUTH_TOKEN=<redacted type='netlify_token'/> tail");
+    const name = 'nf' + kind + '_' + 'register_unregister_target_device_cb';
+    expect(name).toHaveLength(token.length);
+    expect(redactSensitive(name, cfg).redacted).toBe(name);
+  });
+
   it('redacts Tailscale keys, and leaves placeholders alone', () => {
     const key = 'ts' + 'key-auth-k123456CNTRL-' + 'aBcDeFgHiJkLmNoPqRsTuVwXyZ012345';
     expect(redactSensitive(`tailscale up --auth-key=${key} --ssh`, cfg).redacted)
@@ -929,6 +938,7 @@ describe('prefilter parity with unconditional pattern execution', () => {
     { name: 'notion_token', input: 'ntn_' + 'a'.repeat(46) + ' secret_' + 'b'.repeat(43) },
     { name: 'runcrate_key', input: 'rc_live_' + 'a'.repeat(24) },
     { name: 'cloudflare_token', input: 'cfut_' + 'a'.repeat(48) },
+    { name: 'netlify_token', input: 'nfp_' + 'a1'.repeat(18) },
     { name: 'tailscale_key', input: 'tskey-auth-' + 'a'.repeat(12) + '-' + 'b'.repeat(32) },
     { name: 'nvidia_key', input: 'nvapi-' + 'a'.repeat(32) },
     { name: 'perplexity_key', input: 'pplx-' + 'a'.repeat(48) },
