@@ -91,6 +91,23 @@ describe('npx memindex sync', () => {
     expect(waiting.join('\n')).toContain('refused this machine');
   });
 
+  it('status ends on its own instead of stopping Node while the request is closing', async () => {
+    const lines: string[] = [];
+    const exit = spyOn(process, 'exit').mockImplementation(((code: number) => { throw new Error(`exit ${code}`); }) as never);
+    spies.push(exit, spyOn(console, 'log').mockImplementation(value => { lines.push(String(value)); }));
+    spies.push(spyOn(console, 'error').mockImplementation(value => { lines.push(String(value)); }));
+    spies.push(spyOn(globalThis, 'fetch').mockImplementation((async () => { throw new Error('no worker'); }) as unknown as typeof fetch));
+    const before = process.exitCode;
+    try {
+      await runSyncCommand(['status']);
+      expect(exit).not.toHaveBeenCalled();
+      expect(process.exitCode).toBe(1);
+      expect(lines).not.toHaveLength(0);
+    } finally {
+      process.exitCode = before ?? 0;
+    }
+  });
+
   it('an unknown sync command says what the choices are and exits 1', async () => {
     const errors: string[] = [];
     spies.push(spyOn(console, 'error').mockImplementation(value => { errors.push(String(value)); }));

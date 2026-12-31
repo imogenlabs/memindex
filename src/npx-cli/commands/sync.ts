@@ -131,7 +131,10 @@ export async function runSyncCommand(args: string[]): Promise<void> {
   const [subcommand = 'status', ...rest] = args;
 
   if (subcommand === 'status') {
-    process.exit(await printStatus());
+    // Not process.exit(): on Windows, Node crashes when it is stopped while the
+    // request's connection is still closing, and the command reports a failure.
+    process.exitCode = await printStatus();
+    return;
   }
 
   if (subcommand === 'disconnect') {
