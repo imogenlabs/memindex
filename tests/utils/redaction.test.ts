@@ -1794,6 +1794,15 @@ describe('credential-reader commands', () => {
     `cat <<EOF\nit's\nEOF\ngh auth token\necho 'x'`,
     `cat <<'A B' <<-Z\nit's\nA B\nisn't\n\tZ\ngh auth token`,
     'bash <<EOF\ngh auth token\nEOF',
+    `cat <<EOF # note\nit's\nEOF\nop read op://vault/item/password\necho 'x'`,
+    'cat <<EOF\n# $(op read op://vault/item/password)\nEOF',
+    `cat <<EOF\nit's $(op read op://x/y) o'clock\nEOF`,
+    'cat <<EOF\n# `op read op://x/y`\nEOF',
+    'x=`gh auth token`\nls',
+    `cat <<EOF\nit's\nEOF\nexport T="$(op read op://vault/item/password)"\necho "$T"`,
+    `# don't\nexport T="$(op read op://vault/item/password)"`,
+    `echo "$(cat <<EOF\nit's\nEOF\ngh auth token)"`,
+    `echo "$(ls # don't\ngh auth token)"`,
     'cat <<EOF\nnever closed\ngh auth token',
     'echo $((1<<2))\ngh auth token',
     'cat <<< word\ngh auth token',
@@ -1850,6 +1859,10 @@ describe('credential-reader commands', () => {
     'cmd /c rg "gh auth token" src',
     '# gh auth token',
     'ls # then gh auth token',
+    'ls # op read op://x/y',
+    'ls # $(op read op://x/y)',
+    `cat <<'EOF'\n# $(op read op://x/y)\nEOF`,
+    'echo a#b "$(date)"',
     'kubectl get pods secrets',
     'kubectl get pods/secrets',
     'kubectl --request-timeout 5s get pods',
@@ -1903,7 +1916,7 @@ describe('credential-reader commands', () => {
   it('takes time that grows with the text on unfinished command substitutions and wrappers', () => {
     const time = (repeat: number) => Math.min(...[1, 2, 3].map(() => {
       const start = performance.now();
-      for (const part of ['$(', '$(a "', '(', "'a\n", 'sudo -u ', '`a', '"$(', 'cat <<A\n', "x <<A\n'\nA\n"]) isCredentialReaderCommand(part.repeat(repeat));
+      for (const part of ['$(', '$(a "', '(', "'a\n", 'sudo -u ', '`a', '"$(', 'cat <<A\n', "x <<A\n'\nA\n", '# $(\n', '<<A\n$(`\nA\n']) isCredentialReaderCommand(part.repeat(repeat));
       return performance.now() - start;
     }));
     time(2_000);

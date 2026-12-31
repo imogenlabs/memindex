@@ -13,6 +13,7 @@ import {
   runtimeFailureStage,
   type RuntimeReleaseAssetDownload,
 } from '../../src/npx-cli/install/setup-runtime.js';
+import { removeTree } from '../../src/shared/safe-remove.js';
 import { tarOf } from '../helpers/fake-conda-package.js';
 
 const executable = Buffer.from('MZ a program');
@@ -37,7 +38,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   for (const [key, value] of proxies) if (value !== undefined) process.env[key] = value;
-  rmSync(root, { recursive: true, force: true });
+  removeTree(root, tmpdir());
   if (registry === undefined) delete process.env.npm_config_registry;
   else process.env.npm_config_registry = registry;
 });
@@ -224,6 +225,35 @@ describe('a Windows security program that keeps the new file open', () => {
       expect(remove.mock.calls.filter(([target]) => String(target).includes('.runtime-')).length).toBeGreaterThan(1);
       expect(readFileSync(join(root, 'bun.exe'))).toEqual(executable);
     } finally { remove.mockRestore(); rename.mockRestore(); }
+  });
+
+  it('keeps the previous program when it cannot be put back, and says where it is', async () => {
+    writeFileSync(join(root, 'bun.exe'), 'the old one');
+    const realRename = fs.renameSync;
+    let moved = false;
+    const rename = spyOn(fs, 'renameSync').mockImplementation(((from: string, to: string) => {
+      if (moved) throw Object.assign(new Error('in use'), { code: 'EPERM' });
+      moved = true;
+      realRename(from, to);
+    }) as typeof fs.renameSync);
+    let probes = 0;
+    try {
+      const failure = await install('bun', reachable(bunPackage('bun-windows-x64')).download, { ...runs, probeExecutable: () => ++probes === 1 }).catch(error => error);
+      const kept = /kept at (.+)$/.exec(failure.message)![1];
+      expect(readFileSync(kept, 'utf8')).toBe('the old one');
+    } finally { rename.mockRestore(); }
+  });
+
+  it('gives up on a stuck mirror while the public registry is still to come', async () => {
+    process.env.npm_config_registry = 'https://mirror.example.test';
+    const asked: Array<[string, boolean | undefined]> = [];
+    const pages = reachable(bunPackage('bun-windows-x64')).download;
+    await install('bun', async (url, timeoutMs, options) => {
+      asked.push([new URL(url).hostname, options?.abandonIfStuck]);
+      return pages(url, timeoutMs, options);
+    });
+    expect(asked.filter(([host]) => host === 'mirror.example.test')).toEqual([['mirror.example.test', true]]);
+    expect(asked.filter(([host]) => host === 'registry.npmjs.org').map(([, stuck]) => stuck)).toEqual([false, false]);
   });
 
   it('leaves nothing behind when the written copy does not run', async () => {

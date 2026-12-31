@@ -512,13 +512,16 @@ export function bunPackageRegistries(env: NodeJS.ProcessEnv = process.env): stri
  */
 async function bunArchiveFromNpm(
   assetName: string,
-  download: (url: string, stage: RuntimeFailureStage) => Promise<Buffer>,
+  download: (url: string, stage: RuntimeFailureStage, options?: RuntimeDownloadOptions) => Promise<Buffer>,
 ): Promise<RuntimeArchive> {
   const name = assetName.replace(/\.zip$/, '');
   let lastError: unknown;
-  for (const registry of bunPackageRegistries()) {
+  const registries = bunPackageRegistries();
+  for (const [index, registry] of registries.entries()) {
+    // A mirror that hangs must leave time for the registry after it.
+    const options = { abandonIfStuck: index < registries.length - 1 };
     try {
-      const manifest = await download(`${registry}/@oven%2f${name}/latest`, 'runtime_checksum_download');
+      const manifest = await download(`${registry}/@oven%2f${name}/latest`, 'runtime_checksum_download', options);
       const { tarball, expected } = runtimeStage('runtime_checksum_invalid', () => {
         const { dist } = JSON.parse(manifest.toString('utf8')) as { dist: { tarball: string; integrity: string } };
         const digest = /(?:^|\s)sha512-([A-Za-z0-9+/]{86}==)(?:\s|$)/.exec(dist.integrity)?.[1];
@@ -526,7 +529,7 @@ async function bunArchiveFromNpm(
         if (!dist.tarball.startsWith('https://')) throw new Error(`No https download is published for @oven/${name}`);
         return { tarball: dist.tarball, expected: digest };
       });
-      const bytes = await download(tarball, 'runtime_asset_download');
+      const bytes = await download(tarball, 'runtime_asset_download', options);
       const actual = createHash('sha512').update(bytes).digest('base64');
       if (actual !== expected) {
         throw new RuntimeProvisionError('runtime_integrity', new Error(
@@ -679,6 +682,7 @@ export async function installRuntimeRelease(
       mkdirSync(binDir, { recursive: true });
       return mkdtempSync(join(binDir, '.runtime-'));
     });
+    let keepStaging = false;
     try {
       runtimeStage('runtime_filesystem', () => {
         for (const [binary, bytes] of extracted) {
@@ -719,13 +723,21 @@ export async function installRuntimeRelease(
           installed.push(target);
         }
       } catch (error) {
-        for (const target of installed.reverse()) unlinkSync(target);
-        for (const { target, backup } of backups.reverse()) renameSync(backup, target);
-        throw new RuntimeProvisionError('runtime_filesystem', error);
+        for (const target of installed.reverse()) {
+          try { unlinkSync(target); } catch { /* Putting the backup back below replaces it, or says it could not. */ }
+        }
+        const notRestored: string[] = [];
+        for (const { target, backup } of backups.reverse()) {
+          try { renameSync(backup, target); } catch { notRestored.push(backup); }
+        }
+        keepStaging = notRestored.length > 0;
+        throw new RuntimeProvisionError('runtime_filesystem', keepStaging
+          ? new Error(`${error instanceof Error ? error.message : String(error)}; the previous program could not be put back and is kept at ${notRestored.join(' and ')}`, { cause: error })
+          : error);
       }
       return;
     } finally {
-      await removeStagingDir(stagingDir, binDir);
+      if (!keepStaging) await removeStagingDir(stagingDir, binDir);
     }
   }
   throw new RuntimeProvisionError('runtime_not_runnable', new Error(

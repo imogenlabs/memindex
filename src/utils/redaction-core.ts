@@ -1003,7 +1003,7 @@ const POSIX_SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish']);
 const WINDOWS_SHELLS = new Set(['pwsh', 'powershell', 'cmd']);
 const MAX_COMMAND_DEPTH = 4;
 const MAX_WRAPPED_POSITIONS = 12;
-const HERE_DOCUMENT = /<<-?[ \t]*(?:'([^'\n]+)'|"([^"\n]+)"|\\?([\w.-]+))/y;
+const HERE_DOCUMENT = /<<-?[ \t]*(?:'([^'\n]+)'|"([^"\n]+)"|(\\?)([\w.-]+))/y;
 
 function executableBasename(token: string): string {
   const slash = Math.max(token.lastIndexOf('/'), token.lastIndexOf('\\'));
@@ -1049,13 +1049,40 @@ function tokenizeSegment(segment: string): string[] {
   return tokens;
 }
 
-/** Where each `$(` closes, found in one pass, so many unfinished ones cost no more than the text is long. */
-function substitutionEnds(line: string): Map<number, number> {
+/** The here-document opened at `at`: its end word, whether the shell expands its text, and its length. */
+function hereDocumentAt(line: string, at: number): { word: string; expands: boolean; length: number } | null {
+  if (line[at + 1] !== '<' || line[at + 2] === '<') return null;
+  HERE_DOCUMENT.lastIndex = at;
+  const match = HERE_DOCUMENT.exec(line);
+  if (!match) return null;
+  return { word: match[1] ?? match[2] ?? match[4], expands: match[4] !== undefined && !match[3], length: match[0].length };
+}
+
+/** Where the text of a here-document that starts at `from` stops, and where the line after its end word starts. */
+function hereDocumentText(line: string, from: number, word: string): { end: number; next: number } {
+  const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const end = new RegExp(`^[ \\t]*${escaped}[ \\t\\r]*$`, 'm').exec(line.slice(from));
+  return end ? { end: from + end.index, next: from + end.index + end[0].length } : { end: line.length, next: line.length };
+}
+
+/** True where `#` starts a comment. */
+function startsComment(line: string, at: number): boolean {
+  return line[at] === '#' && (at === 0 || /[\s;|&()]/.test(line[at - 1]));
+}
+
+/**
+ * Where each `$(` closes, found in one pass, so many unfinished ones cost no more than the text is long.
+ * It skips comments and here-documents as the reader below does: an apostrophe there opens no string.
+ * In a here-document's own text (`expands`), quotes and `#` mean nothing outside a substitution.
+ */
+function substitutionEnds(line: string, mode: 'shell' | 'cmd' | 'expands'): Map<number, number> {
   const ends = new Map<number, number>();
   const stack: Array<{ open: number; quote: string | null; parens: number }> = [{ open: -1, quote: null, parens: 0 }];
+  const documents: string[] = [];
   for (let i = 0; i < line.length; i++) {
     const ch = line[i];
     const top = stack[stack.length - 1];
+    const plain = mode === 'expands' && stack.length === 1;
     if (top.quote === "'") {
       if (ch === "'") top.quote = null;
     } else if (ch === '\\') {
@@ -1063,18 +1090,46 @@ function substitutionEnds(line: string): Map<number, number> {
     } else if (ch === '$' && line[i + 1] === '(') {
       stack.push({ open: i, quote: null, parens: 0 });
       i++;
+    } else if (plain) {
+      continue;
     } else if (top.quote === '"') {
       if (ch === '"') top.quote = null;
-    } else if (ch === '"' || ch === "'") {
+    } else if (ch === '"' || (ch === "'" && mode !== 'cmd')) {
       top.quote = ch;
     } else if (ch === '(') {
       top.parens++;
     } else if (ch === ')') {
       if (top.parens > 0) top.parens--;
       else if (stack.length > 1) ends.set(stack.pop()!.open, i);
+    } else if (mode === 'cmd') {
+      continue;
+    } else if (startsComment(line, i)) {
+      const newline = line.indexOf('\n', i);
+      i = (newline === -1 ? line.length : newline) - 1;
+    } else if (ch === '<' && line[i + 1] === '<') {
+      const opened = hereDocumentAt(line, i);
+      if (opened) documents.push(opened.word);
+      i += opened ? opened.length - 1 : line[i + 2] === '<' ? 2 : 1;
+    } else if (ch === '\n' && documents.length > 0) {
+      let next = i + 1;
+      while (documents.length > 0) next = hereDocumentText(line, next, documents.shift()!).next;
+      i = next - 1;
     }
   }
   return ends;
+}
+
+/** The commands a here-document's text runs when the shell expands it. */
+function collectSubstitutions(text: string, out: string[], depth: number): void {
+  const ends = substitutionEnds(text, 'expands');
+  for (let i = 0; i < text.length; i++) {
+    const end = text[i] === '`' ? text.indexOf('`', i + 1) : ends.get(i) ?? -1;
+    if (text[i] === '\\') i++;
+    else if (end > i) {
+      collectExecutableCommands(text.slice(i + (text[i] === '`' ? 1 : 2), end), out, depth + 1);
+      i = end;
+    } else if (text[i] === '`') return;
+  }
 }
 
 /**
@@ -1115,14 +1170,15 @@ function collectExecutableCommands(input: string, out: string[], depth = 0, inCm
     for (const piece of input.split(/[;|&\n()`"']/)) if (piece.trim()) out.push(piece.trim().split(/\s+/).join(' '));
     return;
   }
-  const line = input.replace(/[\\`^]\r?\n/g, ' ');
-  const ends = substitutionEnds(line);
+  // PowerShell continues a line after a space and a backtick; one after a word closes a substitution.
+  const line = input.replace(/(?:[\\^]|(?<=[ \t])`)\r?\n/g, ' ');
+  const ends = substitutionEnds(line, inCmd ? 'cmd' : 'shell');
   const rawSegments: string[] = [];
   let start = 0;
   let quote: '"' | "'" | null = null;
   let quoteStart = 0;
   // The end words of here-documents opened on this line. Their text starts on the next one.
-  const hereDocuments: string[] = [];
+  const hereDocuments: Array<{ word: string; expands: boolean }> = [];
   // A quoted argument is data. But a Windows path ending in `\"` can make the commands after it look quoted.
   const closeQuote = (end: number) => {
     const quoted = line.slice(quoteStart + 1, end);
@@ -1163,27 +1219,27 @@ function collectExecutableCommands(input: string, out: string[], depth = 0, inCm
       quote = ch;
       quoteStart = i;
     } else if (ch === '<' && line[i + 1] === '<' && !inCmd) {
-      HERE_DOCUMENT.lastIndex = i;
-      const opened = line[i + 2] === '<' ? null : HERE_DOCUMENT.exec(line);
-      if (opened) hereDocuments.push(opened[1] ?? opened[2] ?? opened[3]);
-      i += opened ? opened[0].length - 1 : line[i + 2] === '<' ? 2 : 1;
-    } else if (ch === '#' && !inCmd && (i === start || /\s/.test(line[i - 1]))) {
-      // A comment: an apostrophe in it opens nothing.
+      const opened = hereDocumentAt(line, i);
+      if (opened) hereDocuments.push(opened);
+      i += opened ? opened.length - 1 : line[i + 2] === '<' ? 2 : 1;
+    } else if (!inCmd && startsComment(line, i)) {
+      // Stop before the newline: it also starts the text of a here-document opened on this line.
       if (i > start) rawSegments.push(line.slice(start, i));
       const newline = line.indexOf('\n', i);
-      i = newline === -1 ? line.length : newline;
-      start = i + 1;
+      start = newline === -1 ? line.length : newline;
+      i = start - 1;
     } else if (ch === ';' || ch === '|' || ch === '&' || ch === '\n' || ch === '(' || ch === ')') {
       if (i > start) rawSegments.push(line.slice(start, i));
       start = i + 1;
       // A shell may be reading the text of a here-document, so it is searched too, but on its own:
       // an apostrophe in it says nothing about the lines after its end word.
       while (ch === '\n' && hereDocuments.length > 0) {
-        const word = hereDocuments.shift()!.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        const rest = line.slice(start);
-        const end = new RegExp(`^[ \\t]*${word}[ \\t\\r]*$`, 'm').exec(rest);
-        collectExecutableCommands(end ? rest.slice(0, end.index) : rest, out, depth + 1);
-        start += end ? end.index + end[0].length : rest.length;
+        const { word, expands } = hereDocuments.shift()!;
+        const { end, next } = hereDocumentText(line, start, word);
+        const text = line.slice(start, end);
+        collectExecutableCommands(text, out, depth + 1);
+        if (expands) collectSubstitutions(text, out, depth);
+        start = next;
         i = start - 1;
       }
     }
