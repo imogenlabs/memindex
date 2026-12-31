@@ -1,1 +1,1 @@
-PEM private key redaction now also redacts private keys truncated before their `END` line (such as `head` output) and stops searching at the next `BEGIN` line to remain linear-time on files listing many key headers.
+A private key that was cut off before its last line (for example in `head` output) is now removed before anything is saved, including when another key follows it.

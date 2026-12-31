@@ -292,6 +292,16 @@ text after`;
     expect(redactSensitive(prose, cfg).redacted).toBe(prose);
   });
 
+  it('leaves no piece of a cut-off private key when another key follows it', () => {
+    const line = 'A1b2+/'.repeat(10) + 'wxyz';
+    const whole = `-----BEGIN PRIVATE KEY-----\n${line}\n-----END PRIVATE KEY-----`;
+    for (const tail of ['MIIEpAIBAAKCAQ', `${line}\nshortTail12`, `${line}\n${line}`]) {
+      const text = `-----BEGIN RSA PRIVATE KEY-----\n${tail}\n${whole}\ndone`;
+      expect(redactSensitive(text, cfg).redacted).toBe("<redacted type='private_key_pem'/>\ndone");
+      expect(JSON.parse(redactSensitive(JSON.stringify({ stdout: text }), cfg).redacted)).toEqual({ stdout: "<redacted type='private_key_pem'/>\ndone" });
+    }
+  });
+
   it('stays linear on many BEGIN lines without an END line (grep output of key files)', () => {
     // Each BEGIN used to scan to the end of the text for an END line.
     const measure = (lines: number) => {

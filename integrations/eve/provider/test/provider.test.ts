@@ -276,6 +276,19 @@ test("escaped and mixed nested privacy blocks never leave any turn field (486759
   }
 });
 
+test("a cut-off private key followed by a whole one leaves no piece in what is sent", async () => {
+  const provider = memindex({ apiKey: "k", baseUrl });
+  const line = "A1b2+/".repeat(10) + "wxyz";
+  const keys = `-----BEGIN RSA PRIVATE KEY-----\n${line}\nshortTail12\n-----BEGIN PRIVATE KEY-----\n${line}\n-----END PRIVATE KEY-----\ndone`;
+  await capture(provider, completedContext("read keys", [{
+    id: "keys", name: "bash", input: { command: "head -2 a.pem; cat b.pem" }, output: { type: "text", value: keys },
+  }]));
+  const sent = JSON.stringify(sentEnvelopes());
+  assert.ok(!sent.includes("shortTail12"));
+  assert.ok(!sent.includes("A1b2+/"));
+  assert.match(sent, /\[memindex-redacted\]\\+ndone/);
+});
+
 test("quoted assignments in nested tool strings are redacted before JSON encoding (4867533875)", async () => {
   const provider = memindex({ apiKey: "k", baseUrl });
   const password = "exampleQuotedPassword";

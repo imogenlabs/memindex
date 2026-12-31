@@ -10,7 +10,7 @@
  * /v1/sessions/start, the named routing path used by the other integrations.
  */
 
-import { redactCredentialAssignments, redactJsonStrings, redactSensitive } from "../../../../src/utils/redaction-core.ts";
+import { BUILTIN_REDACTION_PATTERNS, redactCredentialAssignments, redactJsonStrings, redactSensitive } from "../../../../src/utils/redaction-core.ts";
 import { stripBalancedMemoryTags } from "../../../../src/utils/memory-tags.ts";
 import { isLoopbackHostname } from "../../../../src/shared/worker-url.ts";
 import { hostedProjectName } from "../../../../src/shared/hosted-project-name.ts";
@@ -508,9 +508,13 @@ function redactUriCredentials(text: string): string {
   });
 }
 
+const PRIVATE_KEY_PATTERNS = BUILTIN_REDACTION_PATTERNS.filter(pattern => pattern.name === 'private_key_pem');
+
 function redactSecrets(text: string): string {
   // Shared built-ins also cover credential families newer than the hosted client copy.
-  let out = redactCredentialAssignments(text, REDACTED).replace(/<redacted type='[^']*'\/>/g, REDACTED);
+  // Private keys go first, so a cut-off key followed by a whole one leaves no piece behind.
+  const keyless = redactSensitive(text, { enabled: true }, undefined, PRIVATE_KEY_PATTERNS).redacted;
+  let out = redactCredentialAssignments(keyless, REDACTED).replace(/<redacted type='[^']*'\/>/g, REDACTED);
   for (const pattern of SECRET_PATTERNS) out = out.replace(pattern, REDACTED);
   out = redactUriCredentials(out);
   out = out.replace(COOKIE_RE, `$1$2${REDACTED}`);
