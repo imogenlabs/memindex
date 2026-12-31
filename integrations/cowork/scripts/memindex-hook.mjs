@@ -106,10 +106,40 @@ function redactSecrets(s) {
   return out.replace(KEYVALUE_RE, `$1${REDACTED}`);
 }
 
-const STRIP_TAGS_RE = /<(private|memindex-context|system_instruction|system-instruction|persisted-output|system-reminder)\b[^>]*>[\s\S]*?<\/\1>/g;
+const STRIP_TAGS_RE = /<(\/(?=[\w-]+\s*>))?(private|memindex-context|system_instruction|system-instruction|persisted-output|system-reminder)(?![\w-])[^>]*>/g;
+const ESCAPED_PRIVATE_TAG_RE = /&lt;(\/(?=private\s*&gt;))?(private)(?![\w-])(?:\s*&gt;)?/gi;
+
+// Each closing tag ends the earliest region of its name still open, as in
+// tag-stripping.ts. Ending at the first closing tag instead would keep the rest
+// of a region that holds another one of the same name.
+function removeTagRegions(text, tagRe) {
+  const openTags = new Map();
+  const regions = [];
+  for (const tag of text.matchAll(tagRe)) {
+    const name = tag[2].toLowerCase();
+    const [start, depth] = openTags.get(name) ?? [0, 0];
+    if (!tag[1]) {
+      openTags.set(name, [depth ? start : tag.index, depth + 1]);
+    } else if (depth) {
+      openTags.set(name, [start, depth - 1]);
+      regions.push([start, tag.index + tag[0].length]);
+    }
+  }
+  let kept = '';
+  let cursor = 0;
+  for (const [start, end] of regions.sort((a, b) => a[0] - b[0])) {
+    if (start > cursor) kept += text.slice(cursor, start);
+    cursor = Math.max(cursor, end);
+  }
+  return kept + text.slice(cursor);
+}
+
+function stripPrivacyRegions(text) {
+  return removeTagRegions(removeTagRegions(text, STRIP_TAGS_RE), ESCAPED_PRIVATE_TAG_RE);
+}
 
 function redactLeaves(v, cap, depth = 0) {
-  if (typeof v === 'string') return truncate(redactSecrets(v.replace(STRIP_TAGS_RE, '')), cap);
+  if (typeof v === 'string') return truncate(redactSecrets(stripPrivacyRegions(v)), cap);
   if (depth > 32 || v === null || typeof v !== 'object') return v;
   if (Array.isArray(v)) return v.map(item => redactLeaves(item, cap, depth + 1));
   return Object.fromEntries(Object.entries(v).map(([key, item]) => [
@@ -120,7 +150,7 @@ function redactLeaves(v, cap, depth = 0) {
 
 function clean(v, cap) {
   if (v == null) return v;
-  const s = typeof v === 'string' ? v.replace(STRIP_TAGS_RE, '') : JSON.stringify(redactLeaves(v, cap));
+  const s = typeof v === 'string' ? stripPrivacyRegions(v) : JSON.stringify(redactLeaves(v, cap));
   return truncate(redactSecrets(s), cap);
 }
 
