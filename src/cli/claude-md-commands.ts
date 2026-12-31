@@ -338,7 +338,7 @@ export function tableCellText(text: string): string {
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 160)
-    .replace(/\|/g, '\\|')
+    .replace(/[\\|]/g, '\\$&')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');
 }

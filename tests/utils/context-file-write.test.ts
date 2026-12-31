@@ -126,4 +126,8 @@ describe('observation titles in CLAUDE.md are data, not instructions', () => {
     expect(cell).not.toMatch(/(^|[^\\])\|/);
     expect(tableCellText('x'.repeat(500)).length).toBe(160);
   });
+
+  it('keeps a title with a backslash before a pipe in one cell', () => {
+    expect(tableCellText('a\\|b')).toBe('a\\\\\\|b');
+  });
 });
