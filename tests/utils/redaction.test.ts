@@ -357,10 +357,23 @@ text after`;
       ['curl -b sid=abc123def456;echo build=ok', `curl -b ${marker};echo build=ok`],
       ['curl -b sid=abc123def456&&echo build=ok', `curl -b ${marker}&&echo build=ok`],
       ['curl.exe -b sid=abc123def456;;secure;csrf=def456abc789 https://example.com', `curl.exe -b ${marker} https://example.com`],
+      [`curl -b 'sid=abc\\;def123' https://example.com`, `curl -b '${marker}' https://example.com`],
     ]) {
       expect(redactSensitive(command, cfg).redacted).toBe(stored);
       expect(JSON.parse(redactSensitive(JSON.stringify({ command }), cfg).redacted)).toEqual({ command: stored });
     }
+    // Unquoted backslash-escaped characters are part of the cookie value, while
+    // line continuations and JSON \n/\r/\t escapes remain separators.
+    expect(redactSensitive('curl -b sid=abc\\;def123 https://example.com', cfg).redacted)
+      .toBe(`curl -b ${marker} https://example.com`);
+    expect(redactSensitive('curl -b sid=abc123 \\\n  https://example.com', cfg).redacted)
+      .toBe(`curl -b ${marker} \\\n  https://example.com`);
+    expect(redactSensitive('{"command":"curl -b sid=abc123\\necho ok"}', cfg).redacted)
+      .toBe(`{"command":"curl -b ${marker}\\necho ok"}`);
+    expect(redactSensitive('{"command":"curl -b sid=abc123\\techo ok"}', cfg).redacted)
+      .toBe(`{"command":"curl -b ${marker}\\techo ok"}`);
+    expect(redactSensitive('{"command":"curl -b sid=abc123\\recho ok"}', cfg).redacted)
+      .toBe(`{"command":"curl -b ${marker}\\recho ok"}`);
   });
 
   it('redacts a curl cookie that holds escaped characters, up to where the value ends', () => {
@@ -1731,6 +1744,22 @@ describe('credential-reader commands', () => {
     'kubectl get secret/db-creds -o yaml',
     'kubectl get pods,secrets -o yaml',
     'kubectl get -A secrets',
+    'kubectl --request-timeout 10s get secrets',
+    'kubectl --request-timeout=10s get secrets',
+    'kubectl get pod/my-pod secret/db-creds',
+    'kubectl get pod/my-pod -n prod secret/db-creds',
+    'kubectl get pod/my-pod pods,secrets',
+    'sudo -u root gh auth token',
+    'env -u FOO gh auth token',
+    'timeout 5 gh auth token',
+    'if gh auth token; then echo ok; fi',
+    'for x in 1; do gh auth token; done',
+    'cmd /c gh auth token',
+    'pwsh -Command gh auth token',
+    "# don't forget\ngh auth token",
+    "cat <<'EOF'\ndon't\nEOF\ngh auth token",
+    "bash <<'EOF'\ngh auth token\nEOF",
+    '$CMD auth token',
     'aws configure get aws_secret_access_key --profile dev',
     'aws configure get profile.dev.aws_session_token',
     'aws configure get --profile dev aws_secret_access_key',
@@ -1794,6 +1823,11 @@ describe('credential-reader commands', () => {
     `cat <<EOF\nit's\nEOF\ngh auth token\necho 'x'`,
     `cat <<'A B' <<-Z\nit's\nA B\nisn't\n\tZ\ngh auth token`,
     'bash <<EOF\ngh auth token\nEOF',
+    `bash <<'EOF'\ngh auth token\nEOF`,
+    'cat <<EOF | bash\ngh auth token\nEOF',
+    `cat > x.sh <<'EOF'\ngh auth token\nEOF\nbash x.sh`,
+    `cat > x.sh <<'EOF'\ngh auth token\nEOF\nchmod +x x.sh; ./x.sh`,
+    'cat <<EOF\n$(gh auth token)\nEOF',
     `cat <<EOF # note\nit's\nEOF\nop read op://vault/item/password\necho 'x'`,
     'cat <<EOF\n# $(op read op://vault/item/password)\nEOF',
     `cat <<EOF\nit's $(op read op://x/y) o'clock\nEOF`,
@@ -1872,6 +1906,11 @@ describe('credential-reader commands', () => {
     `cat <<EOF\nit's text\nEOF\nprintf '%s\n' 'example:\ngh auth token\n'`,
     'git commit -m "subject\n\ngh auth token is now hidden"',
     'cmd /c "powershell -Command ls # gh auth token"',
+    `cat <<'EOF'\n$(op read op://x/y)\nEOF`,
+    `cat > notes.md <<'EOF'\nrun this:\ngh auth token\nEOF`,
+    'sudo -u gh echo hi',
+    'env -u gh echo hi',
+    "cat <<'EOF'\ngh auth token\nEOF",
   ];
 
   it.each(readers)('matches %s', (command) => {
@@ -1929,6 +1968,7 @@ describe('credential-reader commands', () => {
     isCredentialReaderCommand('kubectl get '.repeat(1000));
     isCredentialReaderCommand(`op ${'-a x '.repeat(20000)}`);
     isCredentialReaderCommand('op -a '.repeat(20000));
+    isCredentialReaderCommand('$('.repeat(20000));
     expect(performance.now() - start).toBeLessThan(200);
   });
 });

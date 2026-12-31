@@ -12,8 +12,70 @@ import {
 } from './utils.js';
 import { normalizePlatformSourceOrNull } from '../../shared/platform-source.js';
 import { shellCommandOf } from '../../shared/shell-command-skip.js';
-import { getRedactionConfig, redactCredentialReaderResponse } from '../../utils/redaction.js';
+import {
+  CREDENTIAL_READER_MARKER,
+  CREDENTIAL_READER_PATTERN_NAME,
+  getRedactionConfig,
+  redactCredentialReaderResponse,
+} from '../../utils/redaction.js';
 import { sanitizePostgresContent } from './content-privacy.js';
+
+function shellCommandKeyForTool(toolName: string): 'cmd' | 'CommandLine' | 'command' | null {
+  if (toolName === 'exec_command') return 'cmd';
+  if (toolName === 'run_command') return 'CommandLine';
+  if (
+    toolName === 'Bash' ||
+    toolName === 'bash' ||
+    toolName === 'Shell' ||
+    toolName === 'PowerShell' ||
+    toolName === 'execute_pwsh'
+  ) {
+    return 'command';
+  }
+  return null;
+}
+
+function resolveShellCommandOrFailClosed(
+  toolName: string,
+  toolInput: unknown,
+): { command: string; failClosed: boolean } {
+  if (toolInput && typeof toolInput === 'object') {
+    return { command: shellCommandOf(toolName, toolInput), failClosed: false };
+  }
+  if (typeof toolInput !== 'string') {
+    return { command: '', failClosed: false };
+  }
+  const key = shellCommandKeyForTool(toolName);
+  if (!key) {
+    return { command: '', failClosed: false };
+  }
+  try {
+    const parsed = JSON.parse(toolInput);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return { command: shellCommandOf(toolName, parsed), failClosed: false };
+    }
+    if (typeof parsed === 'string') {
+      return { command: parsed, failClosed: false };
+    }
+    return { command: '', failClosed: false };
+  } catch {
+    if (toolInput.trimStart().startsWith('{')) {
+      const match = new RegExp(`"${key}"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)("?)`).exec(toolInput);
+      if (match && match[2] === '"') {
+        try {
+          const decoded = JSON.parse(`"${match[1]}"`);
+          if (typeof decoded === 'string') {
+            return { command: decoded, failClosed: false };
+          }
+        } catch {
+          // Fall through to conservative fail-closed handling below.
+        }
+      }
+      return { command: '', failClosed: true };
+    }
+    return { command: toolInput, failClosed: false };
+  }
+}
 
 function redactCredentialReaderEventPayload(payload: JsonValue): JsonValue {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return payload;
@@ -25,7 +87,13 @@ function redactCredentialReaderEventPayload(payload: JsonValue): JsonValue {
       : '';
   if (!toolName) return payload;
   const toolInput = record.tool_input !== undefined ? record.tool_input : record.toolInput;
-  const marker = redactCredentialReaderResponse(shellCommandOf(toolName, toolInput), getRedactionConfig());
+  const config = getRedactionConfig();
+  const { command, failClosed } = resolveShellCommandOrFailClosed(toolName, toolInput);
+  const marker = failClosed
+    ? (config.enabled && !config.disabledBuiltinPatterns?.includes(CREDENTIAL_READER_PATTERN_NAME)
+        ? CREDENTIAL_READER_MARKER
+        : null)
+    : redactCredentialReaderResponse(command, config);
   if (marker === null) return payload;
   const next: Record<string, JsonValue> = { ...record };
   if ('tool_response' in next || !('toolResponse' in next)) next.tool_response = marker;
