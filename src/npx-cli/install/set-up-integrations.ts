@@ -101,10 +101,19 @@ export function repairSettingsInPlace(id: SettingsId, home: string = homedir()):
     const next = repairSettingsText(raw, entry, currentServer, machine);
     if (next === raw) continue;
     if (!writable(file)) { unwritable.push(file); continue; }
+    if (id === 'muse') {
+      const original = entryAt(json(file), entry);
+      const pending = museReceiptAddition(original, repairedEntry(original, currentServer, machine));
+      if (pending) {
+        if (!writable(pending.receiptPath)) { unwritable.push(pending.receiptPath); continue; }
+        pending.receipt.mcp.push(pending.addition);
+        try { writeJsonFileAtomic(pending.receiptPath, pending.receipt); }
+        catch (error) { if (isWriteRefused(error)) { unwritable.push(pending.receiptPath); continue; } throw error; }
+      }
+    }
     try { writeFileAtomic(file, next); changed.push(file); }
     catch (error) { if (isWriteRefused(error)) unwritable.push(file); else throw error; }
   }
-  if (id === 'muse' && changed.length) recordMuseRepair();
   return { changed, unreadable, unwritable };
 }
 
@@ -250,21 +259,27 @@ export function repairTextPathsInPlace(file: string, id: TextId): boolean {
 
 /**
  * Muse's uninstall removes the search entry only when it equals one its receipt lists, so the
- * installer's own entry with the new path is added to the receipt, as the hook step adds a rewritten
- * hook (migrate-hook-commands.ts). An entry the user changed stays theirs, as it was before.
+ * installer's own entry with the repaired args/command is added to the receipt alongside the old
+ * entry before settings are written. An entry the user changed stays theirs, as it was before.
  */
-function recordMuseRepair(): void {
+function museReceiptAddition(
+  original: Record<string, any> | undefined,
+  repair: { args?: [number, string][]; command?: string } | null,
+): { receiptPath: string; receipt: Record<string, any>; addition: Record<string, any> } | null {
+  if (!original || !repair) return null;
   const receiptPath = join(museConfigDir(), '.memindex-install.json');
   const receipt = json(receiptPath);
-  const current = getMcpServerAbsolutePath();
-  if (!receipt || !Array.isArray(receipt.mcp) || !current) return;
-  const additions = receipt.mcp
-    .filter((owned: any) => Array.isArray(owned?.args) && owned.args.some((arg: unknown) => isMemIndexScript(arg) && arg !== current && isStaleScript(arg, existsSync)))
-    .map((owned: any) => ({ ...owned, args: owned.args.map((arg: unknown) => (isMemIndexScript(arg) && isStaleScript(arg, existsSync) ? current : arg)) }))
-    .filter((added: unknown) => !receipt.mcp.some((owned: unknown) => JSON.stringify(owned) === JSON.stringify(added)));
-  if (additions.length === 0) return;
-  receipt.mcp.push(...additions);
-  writeJsonFileAtomic(receiptPath, receipt);
+  if (!receipt || !Array.isArray(receipt.mcp)) return null;
+  const originalJson = JSON.stringify(original);
+  if (!receipt.mcp.some((owned: unknown) => JSON.stringify(owned) === originalJson)) return null;
+  const nextArgs = Array.isArray(original.args) ? [...original.args] : original.args;
+  if (Array.isArray(nextArgs)) {
+    for (const [index, value] of repair.args ?? []) nextArgs[index] = value;
+  }
+  const addition = { ...original, ...(repair.args ? { args: nextArgs } : {}), ...(repair.command ? { command: repair.command } : {}) };
+  const additionJson = JSON.stringify(addition);
+  if (receipt.mcp.some((owned: unknown) => JSON.stringify(owned) === additionJson)) return null;
+  return { receiptPath, receipt, addition };
 }
 
 const sameFile = (a: string, b: string): boolean => {
@@ -517,6 +532,12 @@ function settingsToFixByHand(home: string, env: NodeJS.ProcessEnv, outOfDate: { 
         fixes.push({ id, file, problem: 'its settings file is not valid JSON', fix: 'Fix it by hand, then run npx memindex@latest update.' });
       } else if (outOfDate.settings.includes(id) && !writable(file) && repairSettingsText(raw, entry, getMcpServerAbsolutePath(), machine) !== raw) {
         fixes.push({ id, file, problem: 'its settings file cannot be written', fix: 'Make it writable, then run npx memindex@latest update.' });
+      } else if (id === 'muse' && outOfDate.settings.includes(id)) {
+        const original = entryAt(json(file), entry);
+        const pending = museReceiptAddition(original, repairedEntry(original, getMcpServerAbsolutePath(), machine));
+        if (pending && !writable(pending.receiptPath)) {
+          fixes.push({ id, file: pending.receiptPath, problem: 'its settings file cannot be written', fix: 'Make it writable, then run npx memindex@latest update.' });
+        }
       }
     }
   }

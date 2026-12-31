@@ -882,6 +882,96 @@ describe('repair edge cases', () => {
     expect(readFileSync(goose, 'utf8')).toBe(`mcpServers:\n  memindex:\n    command: node\n    args:\n      - '${server.replace(/'/g, "''")}'\n`);
     expect(readFileSync(grok, 'utf8')).toBe(`# >>> memindex grok MCP >>>\n[mcp_servers.mcp-search]\ncommand = "node"\nargs = [${JSON.stringify(server)}]\n# <<< memindex grok MCP <<<\n`);
   }, 60_000);
+
+  it.skipIf(process.platform === 'win32')('records Muse receipt before writing settings so a failed receipt write can be retried', () => {
+    const stale = path.join(home, '.claude/plugins/cache/memindex/memindex/1.8.2/scripts/mcp-server.cjs');
+    const server = path.join(home, '.claude/plugins/marketplaces/memindex/plugin/scripts/mcp-server.cjs');
+    const owned = { transport: 'stdio', command: 'node', args: [stale], env: {} };
+    const settingsPath = path.join(home, '.config/muse/settings.json');
+    const receiptPath = path.join(home, '.config/muse/.memindex-install.json');
+    mkdirSync(path.dirname(settingsPath), { recursive: true });
+    writeFileSync(settingsPath, JSON.stringify({ schema_version: 1, mcp_servers: { 'mcp-search': owned } }, null, 2));
+    writeFileSync(receiptPath, JSON.stringify({ schema_version: 1, hooks: {}, mcp: [owned] }, null, 2));
+    chmodSync(receiptPath, 0o444);
+    try {
+      const denied = runChild(`const { writable } = await import(${JSON.stringify(REPAIR)}); console.log('@@' + JSON.stringify(!writable(${JSON.stringify(receiptPath)})));`);
+      if (!denied) return;
+      const first = runChild(`${SETUP}
+        writeRelease(join(market, 'plugin'), '1.8.10', true);
+        const { repairOutOfDateTools } = await import(${JSON.stringify(INSTALL)});
+        const repaired = await capture(() => repairOutOfDateTools({ warnings: [], failedIDEs: [] }));
+        console.log('@@' + JSON.stringify({ repaired, printed: captured }));
+      `);
+      expect(first.repaired).toEqual([]);
+      expect(JSON.parse(readFileSync(settingsPath, 'utf8')).mcp_servers['mcp-search'].args).toEqual([stale]);
+    } finally {
+      chmodSync(receiptPath, 0o644);
+    }
+    const second = runChild(`${SETUP}
+      writeRelease(join(market, 'plugin'), '1.8.10', true);
+      const { repairOutOfDateTools } = await import(${JSON.stringify(INSTALL)});
+      const { uninstallMuseHooks } = await import(${JSON.stringify(path.join(REPO, 'src/services/integrations/MuseHooksInstaller.ts'))});
+      const repaired = await capture(() => repairOutOfDateTools({ warnings: [], failedIDEs: [] }));
+      const receiptMcp = JSON.parse(readFileSync(${JSON.stringify(receiptPath)}, 'utf8')).mcp;
+      const code = await capture(() => uninstallMuseHooks());
+      const after = JSON.parse(readFileSync(${JSON.stringify(settingsPath)}, 'utf8'));
+      console.log('@@' + JSON.stringify({ repaired, receiptMcp, code, removed: !after.mcp_servers?.['mcp-search'] }));
+    `);
+    expect(second).toEqual({ repaired: ['muse'], receiptMcp: [owned, { ...owned, args: [server] }], code: 0, removed: true });
+  }, 60_000);
+
+  it.skipIf(process.platform === 'win32')('records Muse command-only repairs in the receipt only when the original entry matched the receipt', () => {
+    const bin = path.join(root, 'bin');
+    mkdirSync(bin, { recursive: true });
+    const real = path.join(root, 'Cellar-now', 'node');
+    mkdirSync(path.dirname(real), { recursive: true });
+    writeFileSync(real, '');
+    symlinkSync(real, path.join(bin, 'node'));
+    const gone = '/opt/homebrew/Cellar/node/22.0.0/bin/node';
+    const link = path.join(bin, 'node');
+    const server = path.join(home, '.claude/plugins/marketplaces/memindex/plugin/scripts/mcp-server.cjs');
+    const owned = { transport: 'stdio', command: gone, args: [server], env: {} };
+    const settingsPath = path.join(home, '.config/muse/settings.json');
+    const receiptPath = path.join(home, '.config/muse/.memindex-install.json');
+    mkdirSync(path.dirname(settingsPath), { recursive: true });
+
+    // Case 1: untouched owned entry with only a stale Homebrew command -> receipt records new command, uninstall removes it.
+    writeFileSync(settingsPath, JSON.stringify({ schema_version: 1, mcp_servers: { 'mcp-search': owned } }, null, 2));
+    writeFileSync(receiptPath, JSON.stringify({ schema_version: 1, hooks: {}, mcp: [owned] }, null, 2));
+    const untouched = runChild(`${SETUP}
+      writeRelease(join(market, 'plugin'), '1.8.10', true);
+      const { repairOutOfDateTools } = await import(${JSON.stringify(INSTALL)});
+      const { uninstallMuseHooks } = await import(${JSON.stringify(path.join(REPO, 'src/services/integrations/MuseHooksInstaller.ts'))});
+      const repaired = await capture(() => repairOutOfDateTools({ warnings: [], failedIDEs: [] }));
+      const repairedEntry = JSON.parse(readFileSync(${JSON.stringify(settingsPath)}, 'utf8')).mcp_servers['mcp-search'];
+      const code = await capture(() => uninstallMuseHooks());
+      const after = JSON.parse(readFileSync(${JSON.stringify(settingsPath)}, 'utf8'));
+      console.log('@@' + JSON.stringify({ repaired, repairedEntry, code, removed: !after.mcp_servers?.['mcp-search'] }));
+    `);
+    expect(untouched.repaired).toEqual(['muse']);
+    expect(untouched.repairedEntry).toEqual({ ...owned, command: link });
+    expect(untouched.code).toBe(0);
+    expect(untouched.removed).toBe(true);
+
+    // Case 2: user-edited entry -> repaired in settings, NOT recorded in receipt, uninstall leaves it alone.
+    const userEdited = { ...owned, env: { CUSTOM: '1' } };
+    writeFileSync(settingsPath, JSON.stringify({ schema_version: 1, mcp_servers: { 'mcp-search': userEdited } }, null, 2));
+    writeFileSync(receiptPath, JSON.stringify({ schema_version: 1, hooks: {}, mcp: [owned] }, null, 2));
+    const edited = runChild(`${SETUP}
+      writeRelease(join(market, 'plugin'), '1.8.10', true);
+      const { repairOutOfDateTools } = await import(${JSON.stringify(INSTALL)});
+      const { uninstallMuseHooks } = await import(${JSON.stringify(path.join(REPO, 'src/services/integrations/MuseHooksInstaller.ts'))});
+      const repaired = await capture(() => repairOutOfDateTools({ warnings: [], failedIDEs: [] }));
+      const receiptMcp = JSON.parse(readFileSync(${JSON.stringify(receiptPath)}, 'utf8')).mcp;
+      const code = await capture(() => uninstallMuseHooks());
+      const after = JSON.parse(readFileSync(${JSON.stringify(settingsPath)}, 'utf8'));
+      console.log('@@' + JSON.stringify({ repaired, receiptMcp, code, removed: !after.mcp_servers?.['mcp-search'] }));
+    `);
+    expect(edited.repaired).toEqual(['muse']);
+    expect(edited.receiptMcp).toEqual([owned]);
+    expect(edited.code).toBe(0);
+    expect(edited.removed).toBe(false);
+  }, 60_000);
 });
 
 describe('npx memindex doctor', () => {
