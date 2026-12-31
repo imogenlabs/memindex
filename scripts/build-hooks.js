@@ -471,7 +471,10 @@ async function buildHooks() {
     if (hookStats.size > HOOK_RUNNER_MAX_BYTES) {
       throw new Error(`hook-runner.cjs is ${hookStats.size} bytes (budget ${HOOK_RUNNER_MAX_BYTES}). Check for heavy transitive imports.`);
     }
-    fs.chmodSync(hookBundle, 0o755);
+    // Not executable on purpose. When Bun may not read a script it launches the file as a program
+    // instead, and this one's first line starts Bun on the same file again, without end.
+    // Every hook runs it as `bun hook-runner.cjs`, which needs no execute permission.
+    fs.chmodSync(hookBundle, 0o644);
     console.log(`✓ hook-runner built (${(hookStats.size / 1024).toFixed(2)} KB; budget ${HOOK_RUNNER_MAX_BYTES / 1024} KB)`);
 
     console.log(`\n🔧 Building sqlite runtime modules...`);

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { build } from 'esbuild';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -25,5 +25,21 @@ describe('hook-only bundle', () => {
     const invalid = spawnSync(process.execPath, [outfile, 'start'], { env, encoding: 'utf8', timeout: 10000 });
     expect(invalid.status).toBe(1);
     expect(invalid.stderr).toContain('Usage:');
+  });
+
+  // Bun launches a script it may not read as a program, and this file's first line starts Bun on it again:
+  // on 31 Dec 2026 that filled a Mac with 2,000 copies. Without execute permission Bun just reports an error.
+  test.skipIf(process.platform === 'win32')('ships without execute permission, so an unreadable hook cannot start itself', () => {
+    const build = readFileSync('scripts/build-hooks.js', 'utf8');
+    expect(build).toMatch(/fs\.chmodSync\(hookBundle, 0o644\)/);
+    const file = join(mkdtempSync(join(tmpdir(), 'hook-unreadable-')), 'hook-runner.cjs');
+    writeFileSync(file, '#!/usr/bin/env bun\nconsole.log("ran");\n');
+    chmodSync(file, 0o644);
+    expect(spawnSync(process.execPath, [file], { encoding: 'utf8', timeout: 10000 }).stdout.trim()).toBe('ran');
+    if (process.getuid?.() === 0) return; // root may read any file
+    chmodSync(file, 0o200);
+    const blocked = spawnSync(process.execPath, [file], { encoding: 'utf8', timeout: 10000 });
+    expect(blocked.signal).toBeNull();
+    expect(blocked.status).not.toBe(0);
   });
 });
