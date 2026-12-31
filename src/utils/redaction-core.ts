@@ -515,6 +515,8 @@ const CREDENTIAL_READER_COMMANDS: RegExp[] = [
   reader('aws', String.raw`\s${SEGMENT}\bssm${GAP}get-parameters?(?:-by-path)?\b(?=${SEGMENT}--with-decryption\b)`),
   // The access key id is no secret and `aws_access_key` covers it.
   reader('aws', String.raw`\s${SEGMENT}\bconfigure${GAP}get\b${SEGMENT}aws_(?:secret_access_key|session_token)\b`),
+  reader('aws', String.raw`\s${SEGMENT}\becr(?:-public)?${GAP}get-(?:login-password|authorization-token)\b`),
+  reader('aws', String.raw`\s${SEGMENT}\bcodeartifact${GAP}get-authorization-token\b`),
   reader('gcloud', String.raw`\s${SEGMENT}\bsecrets${GAP}versions${GAP}access\b`),
   reader('az', String.raw`\s${SEGMENT}\bkeyvault${GAP}secret${GAP}show\b`),
   reader('op', String.raw`${OPTIONS}${GAP}read\b`),
@@ -522,7 +524,10 @@ const CREDENTIAL_READER_COMMANDS: RegExp[] = [
   reader('doppler', String.raw`${OPTIONS}${GAP}secrets${GAP}(?:get\b|download\b(?=${SEGMENT}--no-file\b))`),
   reader('secret-tool', String.raw`${GAP}lookup\b`),
   reader('vault', String.raw`${OPTIONS}${GAP}(?:read|kv${OPTIONS}${GAP}get)\b`),
-  reader('(?:go)?pass', String.raw`${GAP}show\b`),
+  reader('(?:go|l)?pass', String.raw`${GAP}show\b`),
+  // `git credential fill` and a helper's own `get`, such as `git credential-osxkeychain get`.
+  reader('git', String.raw`${OPTIONS}${GAP}credential(?:${GAP}fill|-[\w-]+${GAP}get)\b`),
+  reader('heroku', String.raw`${GAP}config(?::get)?(?![\w:.-])`),
 ];
 
 const KUBE_VALUE_FLAGS = new Set([
