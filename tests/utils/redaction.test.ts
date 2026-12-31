@@ -194,6 +194,12 @@ describe('redactSensitive built-in patterns', () => {
     expect(Object.keys(result.counts)).toEqual(['slack_token']);
   });
 
+  it.each(['k', 'ut', 'at'])('redacts a Cloudflare cf%s_ token', (kind) => {
+    const token = 'cf' + kind + '_' + 'aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789aBcD' + '1a2b3c4d';
+    expect(redactSensitive(`CLOUDFLARE_API_TOKEN=${token} tail`, cfg).redacted)
+      .toBe("CLOUDFLARE_API_TOKEN=<redacted type='cloudflare_token'/> tail");
+  });
+
   // A password in a URL's userinfo is what `git remote -v` and a DATABASE_URL
   // print; only the password is replaced.
   it.each([
@@ -783,6 +789,7 @@ describe('prefilter parity with unconditional pattern execution', () => {
     { name: 'linear_key', input: 'lin_api_' + 'a'.repeat(40) },
     { name: 'notion_token', input: 'ntn_' + 'a'.repeat(46) + ' secret_' + 'b'.repeat(43) },
     { name: 'runcrate_key', input: 'rc_live_' + 'a'.repeat(24) },
+    { name: 'cloudflare_token', input: 'cfut_' + 'a'.repeat(48) },
     { name: 'nvidia_key', input: 'nvapi-' + 'a'.repeat(32) },
     { name: 'perplexity_key', input: 'pplx-' + 'a'.repeat(48) },
     { name: 'gitlab_token', input: 'glpat-' + 'a'.repeat(24) + ' glrt-' + 'b'.repeat(24) },
