@@ -42,7 +42,7 @@ const PREFILTER_COOKIE = /cookie/i;
 const PREFILTER_AWS_SECRET = /aws_secret_access_key|secretaccesskey/i;
 const PREFILTER_AWS_SESSION = /aws_(?:session|security)_token|sessiontoken/i;
 const PREFILTER_GITHUB_PAT = /gh[oprsu]_|github_pat_/;
-const PREFILTER_GITLAB_TOKEN = /gl(?:pat|ptt|rt|dt|cbt|ft|imt|agent|oas|soat)-/;
+const PREFILTER_GITLAB_TOKEN = /gl(?:pat|dt|rtr?|cbt|jsrt|ptt|ft|imt|agent|wt|soat|ffct|hcat|oas)-/;
 const PREFILTER_SLACK_WEBHOOK = /hooks\.slack\.com/;
 const PREFILTER_DISCORD_WEBHOOK = /discord(?:app)?\.com/;
 const PREFILTER_WORKER_SECRET = /worker-secret=|x-memindex-secret/i;
@@ -175,7 +175,7 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   { name: 'runcrate_key', regex: /\brc_live_[A-Za-z0-9_-]{24,}(?!\w)/g },
   { name: 'nvidia_key',          regex: /\bnvapi-[A-Za-z0-9_-]{32,}(?![\w-])/g },
   { name: 'perplexity_key',      regex: /\bpplx-[A-Za-z0-9]{32,}(?!\w)/g },
-  { name: 'gitlab_token',        regex: /\bgl(?:pat|ptt|rt|dt|cbt|ft|imt|agent|oas|soat)-[A-Za-z0-9_-]{20,}(?![\w-])/g },
+  { name: 'gitlab_token',        regex: /\bgl(?:pat|dt|rtr?|cbt|jsrt|ptt|ft|imt|agent|wt|soat|ffct|hcat|oas)-[A-Za-z0-9_-]{20,}(?:\.[A-Za-z0-9_-]+)*(?![\w-])/g },
   { name: 'huggingface_token',   regex: /\bhf_[A-Za-z0-9]{34,}(?!\w)/g },
   { name: 'npm_token',           regex: /\bnpm_[A-Za-z0-9]{36}(?!\w)/g },
   { name: 'groq_key',            regex: /\bgsk_[A-Za-z0-9]{40,}(?!\w)/g },

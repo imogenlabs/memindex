@@ -99,6 +99,12 @@ describe('redactSensitive built-in patterns', () => {
 
   it.each([
     ['gitlab_token',           'GITLAB_TOKEN=' + 'gl' + 'pat-' + alnum(20) + ' tail'],
+    ['gitlab_token',           'token ' + 'glp' + 'at-aBcDeFgHiJkLmNoPqRsT_-9.01.0abcdefgh1 tail'],
+    ['gitlab_token',           'GITLAB_DEPLOY_TOKEN=' + 'gl' + 'dt-aBcDeFgHiJkLmNoPqRsT tail'],
+    ['gitlab_token',           'GITLAB_RUNNER_TOKEN=' + 'gl' + 'rt-aBcDeFgHiJkLmNoPqRsT tail'],
+    // Every other prefix in https://docs.gitlab.com/security/tokens/.
+    ...['rtr', 'cbt', 'jsrt', 'ptt', 'ft', 'imt', 'agent', 'wt', 'soat', 'ffct', 'hcat', 'oas'].map(
+      (kind): [string, string] => ['gitlab_token', 'token ' + 'gl' + kind + '-aBcDeFgHiJkLmNoPqRsT tail']),
     ['huggingface_token',      'HF_TOKEN=' + 'h' + 'f_' + alnum(34) + ' tail'],
     ['npm_token',              '//registry.npmjs.org/:_authToken=' + 'np' + 'm_' + alnum(36) + ' tail'],
     ['groq_key',               'GROQ_API_KEY=' + 'gs' + 'k_' + alnum(52) + ' tail'],
