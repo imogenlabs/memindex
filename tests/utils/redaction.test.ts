@@ -967,6 +967,11 @@ describe('credential-reader commands', () => {
     'op --account "My Team; EU" read op://vault/item/password',
     `op --account 'My Team' read op://vault/item/password`,
     'sh -c "gh auth token"',
+    'echo $(gh auth token)',
+    'echo "$(gh auth token)"',
+    'echo `gh auth token`',
+    'sudo gh auth token',
+    'FOO=1 gh auth token',
     'op --debug read op://vault/item/password',
     'vault -address=https://vault.example.com kv get secret/app',
     'security -q find-generic-password -s x -w',
@@ -1009,6 +1014,9 @@ describe('credential-reader commands', () => {
     'bw list folders',
     'doppler secrets download app.json',
     'secret-tool store --label=x service github',
+    'rg "gh auth token" src',
+    'echo gh auth token',
+    'git commit -m "run gh auth token"',
   ];
 
   it.each(readers)('matches %s', (command) => {

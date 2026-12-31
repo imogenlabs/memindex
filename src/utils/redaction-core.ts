@@ -493,9 +493,9 @@ const GAP = String.raw`[ \t]+`;
 // At most 20, more than any of these programs has: without a limit, a line that
 // repeats the program name rescans the rest each time (0.8 s for 120 KB).
 const OPTIONS = String.raw`(?:${GAP}-[^\s|;&]+(?:${GAP}[^\s|;&-][^\s|;&]*)?){0,20}`;
-/** `program` run by name or path, in any letter case (Windows ignores case), then `rest`. */
+/** `program` run by name or path in command position, in any letter case, then `rest`. */
 function reader(program: string, rest: string): RegExp {
-  return new RegExp(String.raw`(?<![\w.-])${program}(?:\.exe)?${rest}`, 'i');
+  return new RegExp(String.raw`^(?:[^\s]*[/\\])?${program}(?:\.exe)?${rest}`, 'i');
 }
 const CREDENTIAL_READER_COMMANDS: RegExp[] = [
   // `-w` prints only the password, `-g` prints it to stderr.
@@ -516,15 +516,150 @@ const CREDENTIAL_READER_COMMANDS: RegExp[] = [
   reader('(?:go)?pass', String.raw`${GAP}show\b`),
 ];
 
+const COMMAND_WRAPPERS = new Set(['sudo', 'env', 'command', 'exec', 'builtin', 'time', 'nohup', 'nice', 'xargs']);
+const SHELL_EXECUTABLES = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'pwsh', 'powershell', 'cmd']);
+
+function executableBasename(token: string): string {
+  const slash = Math.max(token.lastIndexOf('/'), token.lastIndexOf('\\'));
+  const base = (slash >= 0 ? token.slice(slash + 1) : token).toLowerCase();
+  return base.endsWith('.exe') ? base.slice(0, -4) : base;
+}
+
+function tokenizeSegment(segment: string): string[] {
+  const tokens: string[] = [];
+  let current = '';
+  let inToken = false;
+  let quote: '"' | "'" | null = null;
+  for (let i = 0; i < segment.length; i++) {
+    const ch = segment[i];
+    if (quote) {
+      if (ch === '\\' && quote === '"' && i + 1 < segment.length && (segment[i + 1] === '"' || segment[i + 1] === '\\')) {
+        current += segment[++i];
+      } else if (ch === quote) {
+        quote = null;
+      } else {
+        current += ch;
+      }
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      inToken = true;
+    } else if (ch === ' ' || ch === '\t' || ch === '\r') {
+      if (inToken) {
+        tokens.push(current);
+        current = '';
+        inToken = false;
+      }
+    } else {
+      current += ch;
+      inToken = true;
+    }
+  }
+  if (inToken) tokens.push(current);
+  return tokens;
+}
+
+function collectExecutableCommands(input: string, out: string[], depth = 0): void {
+  if (depth > 4) return;
+  const line = input.replace(/[\\`^]\r?\n/g, ' ');
+  const rawSegments: string[] = [];
+  let start = 0;
+  let quote: '"' | "'" | null = null;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (quote === "'") {
+      if (ch === "'") quote = null;
+      continue;
+    }
+    if (ch === '\\' && quote === '"' && i + 1 < line.length) {
+      i++;
+      continue;
+    }
+    if (ch === '$' && line[i + 1] === '(') {
+      let nest = 1;
+      let j = i + 2;
+      let innerQuote: '"' | "'" | null = null;
+      while (j < line.length && nest > 0) {
+        const c = line[j];
+        if (innerQuote) {
+          if (c === '\\' && innerQuote === '"' && j + 1 < line.length) j++;
+          else if (c === innerQuote) innerQuote = null;
+        } else if (c === '"' || c === "'") {
+          innerQuote = c;
+        } else if (c === '(') {
+          nest++;
+        } else if (c === ')') {
+          nest--;
+        }
+        j++;
+      }
+      if (nest === 0) {
+        collectExecutableCommands(line.slice(i + 2, j - 1), out, depth + 1);
+        i = j - 1;
+        continue;
+      }
+    }
+    if (ch === '`') {
+      const end = line.indexOf('`', i + 1);
+      if (end > i) {
+        collectExecutableCommands(line.slice(i + 1, end), out, depth + 1);
+        i = end;
+        continue;
+      }
+    }
+    if (quote === '"') {
+      if (ch === '"') quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === ';' || ch === '|' || ch === '&' || ch === '\n' || ch === '(' || ch === ')') {
+      if (i > start) rawSegments.push(line.slice(start, i));
+      start = i + 1;
+    }
+  }
+  if (start < line.length) rawSegments.push(line.slice(start));
+
+  for (const raw of rawSegments) {
+    const tokens = tokenizeSegment(raw);
+    let idx = 0;
+    while (idx < tokens.length) {
+      const tok = tokens[idx];
+      if (/^[A-Za-z_]\w*=/.test(tok)) {
+        idx++;
+        continue;
+      }
+      const base = executableBasename(tok);
+      if (COMMAND_WRAPPERS.has(base)) {
+        idx++;
+        while (idx < tokens.length && tokens[idx].startsWith('-')) idx++;
+        continue;
+      }
+      break;
+    }
+    if (idx >= tokens.length) continue;
+    const active = tokens.slice(idx);
+    const cmd = executableBasename(active[0]);
+    if (SHELL_EXECUTABLES.has(cmd)) {
+      for (let i = 1; i + 1 < active.length; i++) {
+        if (/^(?:-[a-z]*c[a-z]*|\/c|-command)$/i.test(active[i])) {
+          collectExecutableCommands(active[i + 1], out, depth + 1);
+          break;
+        }
+      }
+    } else if (cmd === 'eval' && active.length > 1) {
+      collectExecutableCommands(active.slice(1).join(' '), out, depth + 1);
+    }
+    out.push(active.map((t) => t.replace(/[\s|;&]/g, '_')).join(' '));
+  }
+}
+
 /** True when the shell command prints a credential that no text pattern can recognize. */
 export function isCredentialReaderCommand(command: string): boolean {
-  // A continued line (`\` in Bash, a backtick in PowerShell, `^` in cmd) is one command.
-  const line = command.replace(/[\\`^]\r?\n/g, ' ');
-  // Quotes can hold a command (`sh -c "gh auth token"`) or one value with
-  // spaces (`op --account "My Team" read`), so both readings are checked.
-  const quotedAsCommand = line.replace(/["']/g, '');
-  const quotedAsValue = line.replace(/"([^"]*)"|'([^']*)'/g, (_, a, b) => (a ?? b).replace(/[\s|;&]/g, '_'));
-  return CREDENTIAL_READER_COMMANDS.some((pattern) => pattern.test(quotedAsCommand) || pattern.test(quotedAsValue));
+  const commands: string[] = [];
+  collectExecutableCommands(command, commands);
+  return commands.some((cmd) => CREDENTIAL_READER_COMMANDS.some((pattern) => pattern.test(cmd)));
 }
 
 /**
