@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { accessSync, chmodSync, constants as fsConstants, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { removeTree } from '../../src/shared/safe-remove.js';
@@ -24,6 +24,11 @@ beforeEach(() => {
   mkdirSync(home, { recursive: true });
 });
 afterEach(() => { removeTree(root, tmpdir()); });
+
+/** True when the OS actually denies writes to `target` (chmod alone does not deny writes as root). */
+function writeDenied(target: string): boolean {
+  try { accessSync(target, fsConstants.W_OK); return false; } catch { return true; }
+}
 
 /** Runs a script in a child whose HOME and every tool home are inside the throwaway folder. */
 function runChild(script: string, cwd: string = root): any {
@@ -153,7 +158,7 @@ describe.skipIf(process.platform === 'win32')('npx memindex update repairs every
       const brokenAfter = brokenPaths();
       const second = await update();
       const afterSecond = snapshot();
-      const changedBySecond = Object.keys(afterSecond).filter(f => afterSecond[f] !== afterFirst[f]);
+      const changedBySecond = [...new Set([...Object.keys(afterFirst), ...Object.keys(afterSecond)])].filter(f => afterSecond[f] !== afterFirst[f]);
       const projectFiles = ['.github', 'WARP.md', '.windsurf'].filter(f => existsSync(join(process.cwd(), f)));
       console.log('@@' + JSON.stringify({ installFailures, brokenBefore, selected, first, brokenAfter, second, changedBySecond, codexInUpdate, projectFiles }));
     `, project);
@@ -236,6 +241,7 @@ describe.skipIf(process.platform === 'win32')('npx memindex update repairs every
     chmodSync(path.join(home, '.warp', '.mcp.json'), 0o444);
     chmodSync(path.join(home, '.warp'), 0o555);
     try {
+      if (!writeDenied(path.join(home, '.warp'))) return;
       const result = runChild(`${SETUP}
         writeRelease(join(market, 'plugin'), '1.8.10', true);
         const { repairOutOfDateTools } = await import(${JSON.stringify(INSTALL)});
@@ -681,6 +687,7 @@ describe.skipIf(process.platform === 'win32')('round 4 review findings', () => {
     put('.cursor/mcp.json', JSON.stringify({ mcpServers: { memindex: { command: 'node', args: [stale()] } } }));
     chmodSync(path.join(home, '.cursor'), 0o555);
     try {
+      if (!writeDenied(path.join(home, '.cursor'))) return;
       const result = update();
       expect(result.first.repaired).toEqual([]);
       expect(result.first.printed).toEqual(['  Needs you: Cursor: its settings file cannot be written.\n    File: ~/.cursor/mcp.json\n    Make it writable, then run npx memindex@latest update.']);
@@ -759,7 +766,10 @@ describe.skipIf(process.platform === 'win32')('round 5 review findings', () => {
     const runner = path.join(home, '.claude/plugins/cache/memindex/memindex/1.8.2/scripts/hook-runner.cjs');
     put('.cursor/hooks.json', JSON.stringify({ hooks: { beforeSubmitPrompt: [{ command: `bun "${runner}" hook cursor session-init` }] } }));
     chmodSync(path.join(home, '.cursor'), 0o555);
-    try { expect(check().manual).toEqual([['cursor', 'its hook file cannot be written']]); }
+    try {
+      if (!writeDenied(path.join(home, '.cursor'))) return;
+      expect(check().manual).toEqual([['cursor', 'its hook file cannot be written']]);
+    }
     finally { chmodSync(path.join(home, '.cursor'), 0o755); }
   }, 60_000);
 
@@ -767,6 +777,7 @@ describe.skipIf(process.platform === 'win32')('round 5 review findings', () => {
     put('.cursor/mcp.json', JSON.stringify({ mcpServers: { memindex: { command: 'node', args: [stale()] } } }));
     chmodSync(path.join(home, '.cursor/mcp.json'), 0o444);
     try {
+      if (!writeDenied(path.join(home, '.cursor/mcp.json'))) return;
       expect(check().manual).toEqual([['cursor', 'its settings file cannot be written']]);
       expect(JSON.parse(readFileSync(path.join(home, '.cursor/mcp.json'), 'utf8')).mcpServers.memindex.args).toEqual([stale()]);
     } finally { chmodSync(path.join(home, '.cursor/mcp.json'), 0o644); }
