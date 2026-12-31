@@ -49,6 +49,7 @@ async function importExportRows(payload: Record<ImportKind, any[]>) {
   // Only the worker can tell which rejected parents are really another local
   // session; a child request alone looks like a reference to a local one.
   const rejectedParents = new Set<string>();
+  const rejectedContents = new Map<string, Set<unknown>>();
   const contentIds = new Map<string, Array<{ id: number; platformSource: string }>>();
   const remap = (kind: ImportKind, row: any) => {
     if (!row || typeof row !== 'object' || Array.isArray(row)) return row;
@@ -113,8 +114,21 @@ async function importExportRows(payload: Record<ImportKind, any[]>) {
       }
       if (kind === 'sessions') {
         if (!result.sessionIdentities?.rejectedMemorySessionIds) throw new Error('Update the worker before importing a file that requires multiple requests; it must return imported session identities.');
-        for (const [source, local] of result.sessionIdentities.memorySessionIds) memoryIds.set(source, local);
-        for (const id of result.sessionIdentities.rejectedMemorySessionIds) rejectedParents.add(id);
+        const currentRejected = new Set(result.sessionIdentities.rejectedMemorySessionIds);
+        const refused = new Set((result.rejected?.sessions ?? []).map((row: { index: number }) => sourceIndexes[row.index]));
+        const accepted = new Map<string, Set<unknown>>();
+        for (const index of sourceIndexes) {
+          const row = payload.sessions[index];
+          const contents = refused.has(index) ? rejectedContents : accepted;
+          contents.set(row?.memory_session_id, (contents.get(row?.memory_session_id) ?? new Set()).add(row?.content_session_id));
+        }
+        for (const [source, local] of result.sessionIdentities.memorySessionIds) {
+          memoryIds.set(source, local);
+          // A later session clears a rejection only when it is the same conversation, not one that reuses the ID.
+          const same = [...(rejectedContents.get(source) ?? [])].every(content => accepted.get(source)?.has(content));
+          if (same && !currentRejected.has(source)) rejectedParents.delete(source);
+        }
+        for (const id of currentRejected) rejectedParents.add(id);
         for (const [content, contexts] of result.sessionIdentities.contentSessionIds) {
           const known = new Map<string, { id: number; platformSource: string }>(
             (contentIds.get(content) ?? []).map(context => [context.platformSource, context]),

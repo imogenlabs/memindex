@@ -29,7 +29,8 @@ history to confirm the first scheduled run completed.
 
 Each report lists the commit, title, kind, result, and changed paths. Applicable
 security fixes get their own issue with the
-`security` and `priority: high` labels and a one-line alert.
+`security` and `priority: high` labels and a one-line alert. When a run would
+open more than 15 issues, its security fixes share one issue per 100 instead.
 Every other row goes into one digest issue per run. Oversized individual
 findings are shortened in security issues and the digest. Every issue
 references the complete `report.md` and `report.json`; workflow deliveries link
@@ -109,11 +110,12 @@ The API client spaces issue writes at least one second apart, following
 Both scan and publish preflight the remaining delivery. Daily scans exclude
 already-delivered commit markers read by `state`; publication refreshes them
 before its authoritative check. Report-only scans without saved state plan
-delivery for every report row. More than 15 planned issues stops the run before
-opening any issues, retains the report, and fails
-with the planned count. Publication counts a missing checkpoint toward the
-limit too. A digest that cannot fit in one issue also fails before delivery;
-it is never split into area parts. These refusals do not open a failure issue.
+delivery for every report row. A busy window never stops the run: past 15
+planned issues, counting the digest and a missing checkpoint, the security fixes
+are grouped, and a digest too long for one issue is delivered as a count with a
+link to the full report. The preflight still refuses a delivery that would break
+either limit after grouping, before opening any issue. Such a refusal does not
+open a failure issue.
 An API rejection stops delivery and preserves the checkpoint. Failure reporting
 also avoids opening an extra issue when the planned delivery already uses the
 15-issue budget.
