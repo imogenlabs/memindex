@@ -2593,7 +2593,7 @@ Cookie headers in JSON payloads are masked first. The code then applies custom p
 | Name | What it matches | Replacement |
 |---|---|---|
 | `cookie` | `Cookie:` and `Set-Cookie:` values, including JSON header objects and arrays. | `<redacted type='cookie'/>` |
-| `curl_cookie` | Cookie values passed to `curl` with `-b` or `--cookie`. | `<redacted type='curl_cookie'/>` |
+| `curl_cookie` | Cookie values passed to `curl` with `-b` or `--cookie` (matching searches past at most two earlier `-b` options in the same command, so cookies after more repeated `-b` options may remain visible). | `<redacted type='curl_cookie'/>` |
 | `aws_access_key` | `AKIA` followed by 16 characters from `0-9` and `A-Z`. | `<redacted type='aws_access_key'/>` |
 | `aws_secret_key` | 40 characters from `A-Za-z0-9/+=` that follow `AWS_SECRET_ACCESS_KEY`, then `=` or `:`, then an optional quote. Only the value is replaced. | `<redacted type='aws_secret_key'/>` |
 | `github_pat` | `gho_`, `ghp_`, `ghr_` or `ghs_` followed by 36 letters or digits; or `github_pat_` followed by 82 letters, digits or underscores. | `<redacted type='github_pat'/>` |

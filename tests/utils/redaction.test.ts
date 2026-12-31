@@ -329,10 +329,23 @@ text after`;
       ['curl -b sid=abc123def456;echo build=ok', `curl -b ${marker};echo build=ok`],
       ['curl -b sid=abc123def456&&echo build=ok', `curl -b ${marker}&&echo build=ok`],
       ['curl.exe -b sid=abc123def456;;secure;csrf=def456abc789 https://example.com', `curl.exe -b ${marker} https://example.com`],
+      [`curl -b 'sid=abc\\;def123' https://example.com`, `curl -b '${marker}' https://example.com`],
     ]) {
       expect(redactSensitive(command, cfg).redacted).toBe(stored);
       expect(JSON.parse(redactSensitive(JSON.stringify({ command }), cfg).redacted)).toEqual({ command: stored });
     }
+    // Unquoted backslash-escaped characters are part of the cookie value, while
+    // line continuations and JSON \n/\r/\t escapes remain separators.
+    expect(redactSensitive('curl -b sid=abc\\;def123 https://example.com', cfg).redacted)
+      .toBe(`curl -b ${marker} https://example.com`);
+    expect(redactSensitive('curl -b sid=abc123 \\\n  https://example.com', cfg).redacted)
+      .toBe(`curl -b ${marker} \\\n  https://example.com`);
+    expect(redactSensitive('{"command":"curl -b sid=abc123\\necho ok"}', cfg).redacted)
+      .toBe(`{"command":"curl -b ${marker}\\necho ok"}`);
+    expect(redactSensitive('{"command":"curl -b sid=abc123\\techo ok"}', cfg).redacted)
+      .toBe(`{"command":"curl -b ${marker}\\techo ok"}`);
+    expect(redactSensitive('{"command":"curl -b sid=abc123\\recho ok"}', cfg).redacted)
+      .toBe(`{"command":"curl -b ${marker}\\recho ok"}`);
   });
 
   it('looks for curl cookies in time that grows with the text, not faster', () => {
@@ -1097,6 +1110,22 @@ describe('credential-reader commands', () => {
     'kubectl get secret/db-creds -o yaml',
     'kubectl get pods,secrets -o yaml',
     'kubectl get -A secrets',
+    'kubectl --request-timeout 10s get secrets',
+    'kubectl --request-timeout=10s get secrets',
+    'kubectl get pod/my-pod secret/db-creds',
+    'kubectl get pod/my-pod -n prod secret/db-creds',
+    'kubectl get pod/my-pod pods,secrets',
+    'sudo -u root gh auth token',
+    'env -u FOO gh auth token',
+    'timeout 5 gh auth token',
+    'if gh auth token; then echo ok; fi',
+    'for x in 1; do gh auth token; done',
+    'cmd /c gh auth token',
+    'pwsh -Command gh auth token',
+    "# don't forget\ngh auth token",
+    "cat <<'EOF'\ndon't\nEOF\ngh auth token",
+    "bash <<'EOF'\ngh auth token\nEOF",
+    '$CMD auth token',
     'aws configure get aws_secret_access_key --profile dev',
     'aws configure get profile.dev.aws_session_token',
     'aws configure get --profile dev aws_secret_access_key',
@@ -1150,6 +1179,9 @@ describe('credential-reader commands', () => {
     'rg "gh auth token" src',
     'echo gh auth token',
     'git commit -m "run gh auth token"',
+    'sudo -u gh echo hi',
+    'env -u gh echo hi',
+    "cat <<'EOF'\ngh auth token\nEOF",
   ];
 
   it.each(readers)('matches %s', (command) => {
@@ -1173,6 +1205,7 @@ describe('credential-reader commands', () => {
     isCredentialReaderCommand('kubectl get '.repeat(1000));
     isCredentialReaderCommand(`op ${'-a x '.repeat(20000)}`);
     isCredentialReaderCommand('op -a '.repeat(20000));
+    isCredentialReaderCommand('$('.repeat(20000));
     expect(performance.now() - start).toBeLessThan(200);
   });
 });

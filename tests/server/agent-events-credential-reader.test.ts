@@ -131,4 +131,72 @@ describe('PostgresAgentEventsRepository credential-reader redaction', () => {
     const stored = insertedPayloads[0] as Record<string, unknown>;
     expect(stored.tool_response).toBe(BARE_SECRET);
   });
+
+  it('redacts tool_response when tool_input is a JSON-serialized credential-reader command', async () => {
+    const { client, insertedPayloads } = createMockQueryable();
+    const repo = new PostgresAgentEventsRepository(client);
+
+    await repo.create({
+      projectId: 'proj-1',
+      teamId: 'team-1',
+      sourceAdapter: 'hook',
+      eventType: 'tool_use',
+      platformSource: 'claude',
+      payload: {
+        tool_name: 'Bash',
+        tool_input: JSON.stringify({ command: 'op read op://vault/item/password' }),
+        tool_response: BARE_SECRET,
+      },
+      occurredAt: new Date(),
+    });
+
+    const stored = insertedPayloads[0] as Record<string, unknown>;
+    expect(stored.tool_response).toBe("<redacted type='credential_reader_output'/>");
+    expect(JSON.stringify(stored)).not.toContain(BARE_SECRET);
+  });
+
+  it('redacts tool_response conservatively when serialized shell tool_input is truncated or unparseable', async () => {
+    const { client, insertedPayloads } = createMockQueryable();
+    const repo = new PostgresAgentEventsRepository(client);
+
+    await repo.create({
+      projectId: 'proj-1',
+      teamId: 'team-1',
+      sourceAdapter: 'hook',
+      eventType: 'tool_use',
+      platformSource: 'claude',
+      payload: {
+        tool_name: 'Bash',
+        tool_input: '{"command":"op read op://vault/item/pass…[memindex truncated]',
+        tool_response: BARE_SECRET,
+      },
+      occurredAt: new Date(),
+    });
+
+    const stored = insertedPayloads[0] as Record<string, unknown>;
+    expect(stored.tool_response).toBe("<redacted type='credential_reader_output'/>");
+    expect(JSON.stringify(stored)).not.toContain(BARE_SECRET);
+  });
+
+  it('preserves tool_response for serialized non-credential-reader shell tool_input', async () => {
+    const { client, insertedPayloads } = createMockQueryable();
+    const repo = new PostgresAgentEventsRepository(client);
+
+    await repo.create({
+      projectId: 'proj-1',
+      teamId: 'team-1',
+      sourceAdapter: 'hook',
+      eventType: 'tool_use',
+      platformSource: 'claude',
+      payload: {
+        tool_name: 'Bash',
+        tool_input: JSON.stringify({ command: 'git status' }),
+        tool_response: 'On branch main',
+      },
+      occurredAt: new Date(),
+    });
+
+    const stored = insertedPayloads[0] as Record<string, unknown>;
+    expect(stored.tool_response).toBe('On branch main');
+  });
 });
