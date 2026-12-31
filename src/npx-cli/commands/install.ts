@@ -918,7 +918,7 @@ export async function repairOutOfDateTools(
     const warningsBefore = toolSummary.warnings.length;
     try {
       const { output, errors } = await captureQuietly(() => task.task(() => {}));
-      const warningDetail = toolSummary.warnings.slice(warningsBefore).map(w => (w.details ?? '').trim()).filter(Boolean).join('; ');
+      const warningDetail = toolSummary.warnings.slice(warningsBefore).map(w => (w.message ?? '').trim()).filter(Boolean).join('; ');
       const detail = firstLine(errors || warningDetail || output);
       if (detail && detail !== 'unknown error') setupErrors.set(id, detail);
     } catch (error) {
