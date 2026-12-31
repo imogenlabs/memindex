@@ -283,6 +283,8 @@ text after`;
     const noEnd = `${cut}A1b2+/A1b2+/A1b2+/==\n`;
     expect(redactSensitive(noEnd, cfg).redacted).toBe("<redacted type='private_key_pem'/>\n");
     expect(redactSensitive(JSON.stringify(noEnd), cfg).redacted).toBe("\"<redacted type='private_key_pem'/>\\n\"");
+    const noEndWithOutput = `${cut}A1b2+/A1b2+/A1b2+/A1b2+/\n$ echo done`;
+    expect(redactSensitive(noEndWithOutput, cfg).redacted).toBe("<redacted type='private_key_pem'/>\n$ echo done");
     // Later output that starts like base64 stays, and short odd input stays fast.
     const later = `${cut}/home/user/project/output.log`;
     expect(redactSensitive(later, cfg).redacted).toBe("<redacted type='private_key_pem'/>\n/home/user/project/output.log");
