@@ -186,6 +186,17 @@ describe('claudeCodeAdapter.normalizeInput — private text in a persisted outpu
     }
   });
 
+  it('hides half a key at a cut even when redaction shrinks the rest to nothing', () => {
+    const block = `-----BEGIN ${'RSA PRIVATE KEY'}-----\n${'KEYBODY/'.repeat(640)}\n-----END ${'RSA PRIVATE KEY'}-----\n`;
+    const token = 'aB3d'.repeat(9);
+    const end = `${token}\n${block.repeat(120)}`.slice(0, 512 * 1024 - FINAL_LINE.length - 1);
+    const lastBlock = end.lastIndexOf('-----END');
+    const tail = `${end.slice(0, lastBlock)}${'\n'.repeat(end.length - lastBlock)}${FINAL_LINE}\n`;
+    const { stdout } = normalize(`${'line\n'.repeat(120_000)}ghp_${tail}`);
+    expect(tail.length).toBe(512 * 1024);
+    expect(stdout).not.toContain(token);
+  });
+
   it('removes a private block that covers most of an output over the redaction cap', () => {
     const response = normalize(`${'a\n'.repeat(20_000)}${privateBlock(3_000_000)}\n${'b\n'.repeat(20_000)}${FINAL_LINE}`);
     expect(workerText(response)).not.toContain('SSSS');

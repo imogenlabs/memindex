@@ -33,6 +33,9 @@ function isClaudeToolResult(file: string): boolean {
   return path.basename(path.dirname(file)) === 'tool-results';
 }
 
+/** How much of a line without a break is left out at a cut. Longer than any single-line key. */
+const MAX_PARTED_LINE = 16 * 1024;
+
 /** The BEGIN and END lines of the key block that `at` falls inside, or null. */
 function keyBlockOpenAt(text: string, at: number): { begin: string; end: string } | null {
   const beginAt = text.lastIndexOf('-----BEGIN ', at);
@@ -57,8 +60,13 @@ function cleanOutput(text: string): { start: string; end: string; bytes: number;
     const cleaned = stripMemoryTags(open);
     return { start: cleaned, end: cleaned, bytes: Buffer.byteLength(cleaned), removed: cleaned !== text.trim() };
   }
-  const cutStart = open.slice(0, MAX_INPUT_CHARS / 2);
-  const cutEnd = open.slice(-MAX_INPUT_CHARS / 2);
+  // Leave out the line each cut falls in: half a key there would not be recognized.
+  const half = MAX_INPUT_CHARS / 2;
+  const lastBreak = open.lastIndexOf('\n', half);
+  const nextBreak = open.indexOf('\n', open.length - half);
+  const cutStart = open.slice(0, lastBreak > half - MAX_PARTED_LINE ? lastBreak : half - MAX_PARTED_LINE);
+  const cutEnd = open.slice(nextBreak !== -1 && nextBreak < open.length - half + MAX_PARTED_LINE
+    ? nextBreak + 1 : open.length - half + MAX_PARTED_LINE);
   // A key block is found by its BEGIN and END lines. One that a cut parts gets the missing line back.
   const rawStart = cutStart + (keyBlockOpenAt(open, cutStart.length)?.end ?? '');
   const rawEnd = (keyBlockOpenAt(open, open.length - cutEnd.length)?.begin ?? '') + cutEnd;
