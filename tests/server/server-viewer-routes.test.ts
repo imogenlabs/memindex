@@ -71,6 +71,8 @@ describe('ServerViewerRoutes on the server runtime (#2552)', () => {
     ];
     const previous = process.env.MEMINDEX_RATE_LIMIT_PER_MIN;
     process.env.MEMINDEX_RATE_LIMIT_PER_MIN = '2';
+    const previousMetering = process.env.MEMINDEX_USAGE_METERING;
+    process.env.MEMINDEX_USAGE_METERING = '1';
     const hits = new Map<string, number>();
     const statements: string[] = [];
     const pool = {
@@ -104,6 +106,8 @@ describe('ServerViewerRoutes on the server runtime (#2552)', () => {
     } finally {
       if (previous === undefined) delete process.env.MEMINDEX_RATE_LIMIT_PER_MIN;
       else process.env.MEMINDEX_RATE_LIMIT_PER_MIN = previous;
+      if (previousMetering === undefined) delete process.env.MEMINDEX_USAGE_METERING;
+      else process.env.MEMINDEX_USAGE_METERING = previousMetering;
     }
   });
 });
