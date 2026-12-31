@@ -351,6 +351,12 @@ text after`;
     // Takes 3 s on an M-series Mac; Bun's default limit of 5 s is too close for CI.
   }, 30_000);
 
+  it('redacts a RubyGems API key', () => {
+    const key = 'ruby' + 'gems_' + '0123456789abcdef'.repeat(3);
+    expect(redactSensitive(`:rubygems_api_key: ${key} tail`, cfg).redacted)
+      .toBe(":rubygems_api_key: <redacted type='rubygems_key'/> tail");
+  });
+
   it('redacts an Airtable personal access token', () => {
     const token = 'pa' + 'tAbCdEfGhIjK012' + '.' + '0123456789abcdef'.repeat(4);
     expect(redactSensitive(`AIRTABLE_API_KEY=${token} tail`, cfg).redacted)
@@ -1022,6 +1028,7 @@ describe('prefilter parity with unconditional pattern execution', () => {
     { name: 'discord_webhook', input: 'https://ptb.discordapp.com/api/webhooks/123456789012345678/' + 'a'.repeat(64) },
     { name: 'stripe_webhook_secret', input: 'whsec_' + 'b'.repeat(32) },
     { name: 'pypi_token', input: 'pypi-AgEIcHlwaS5vcmc' + 'a'.repeat(50) },
+    { name: 'rubygems_key', input: 'rubygems_' + 'a'.repeat(48) },
     { name: 'sendgrid_key', input: 'SG.' + 'a'.repeat(22) + '.' + 'b'.repeat(43) },
     { name: 'digitalocean_token', input: 'dop_v1_' + 'a'.repeat(64) },
     { name: 'shopify_token', input: 'shpat_' + 'a'.repeat(32) },

@@ -2635,6 +2635,7 @@ Cookie headers in JSON payloads are masked first. The code then applies custom p
 | `discord_webhook` | A full Discord `.../api/webhooks/<id>/<token>` URL. | `<redacted type='discord_webhook'/>` |
 | `stripe_webhook_secret` | `whsec_` followed by 24 or more letters or digits. | `<redacted type='stripe_webhook_secret'/>` |
 | `pypi_token` | `pypi-AgEIcHlwaS5vcmc` followed by 50 or more letters, digits, `_` or `-`. | `<redacted type='pypi_token'/>` |
+| `rubygems_key` | `rubygems_…` RubyGems API keys (48 hex chars). | `<redacted type='rubygems_key'/>` |
 | `sendgrid_key` | `SG.`, 22 characters, `.`, then 43 characters (letters, digits, `_` or `-`). | `<redacted type='sendgrid_key'/>` |
 | `digitalocean_token` | `dop_v1_`, `doo_v1_` or `dor_v1_` followed by 64 hex digits. | `<redacted type='digitalocean_token'/>` |
 | `shopify_token` | `shpat_`, `shpca_`, `shppa_` or `shpss_` followed by 32 hex digits. | `<redacted type='shopify_token'/>` |

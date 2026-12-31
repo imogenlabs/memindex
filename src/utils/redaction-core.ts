@@ -153,6 +153,7 @@ const REDACTION_PREFILTERS: Record<string, (text: string) => boolean> = {
   discord_webhook: (t) => PREFILTER_DISCORD_WEBHOOK.test(t),
   stripe_webhook_secret: (t) => t.includes('whsec_'),
   pypi_token: (t) => t.includes('pypi-AgE'),
+  rubygems_key: (t) => t.includes('rubygems_'),
   sendgrid_key: (t) => t.includes('SG.'),
   digitalocean_token: (t) => t.includes('_v1_'),
   shopify_token: (t) => t.includes('shp') && t.includes('_'),
@@ -300,6 +301,9 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   { name: 'discord_webhook',     regex: /https:\/\/(?:ptb\.|canary\.)?discord(?:app)?\.com\/api\/(?:v\d+\/)?webhooks\/\d{15,}\/[A-Za-z0-9_-]{40,}/g },
   { name: 'stripe_webhook_secret', regex: /\bwhsec_[A-Za-z0-9]{24,}(?!\w)/g },
   { name: 'pypi_token',          regex: /\bpypi-AgEIcHlwaS5vcmc[A-Za-z0-9_-]{50,}(?![\w-])/g },
+  // RubyGems API keys (`rubygems_` + 48 hex, as rubygems.org generates them),
+  // which GEM_HOST_API_KEY lines and `~/.gem/credentials` dumps print.
+  { name: 'rubygems_key',        regex: /\brubygems_[a-f0-9]{48}(?!\w)/g },
   { name: 'sendgrid_key',        regex: /\bSG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}(?![\w-])/g },
   { name: 'digitalocean_token',  regex: /\bdo[opr]_v1_[a-f0-9]{64}(?!\w)/g },
   { name: 'shopify_token',       regex: /\bshp(?:at|ca|pa|ss)_[a-fA-F0-9]{32}(?!\w)/g },
