@@ -184,12 +184,16 @@ export function buildMemindexWorkerSystemdUnit(options: {
   ].join('\n');
 }
 
+const START_WORKER_SERVICE = `systemctl --user daemon-reload && systemctl --user enable --now ${MEMINDEX_WORKER_SYSTEMD_UNIT}`;
+
 export interface SystemdUnitInstallOptions {
   platform?: NodeJS.Platform;
   env?: NodeJS.ProcessEnv;
   runtimePath?: string | null;
   scriptPath?: string | null;
   workingDirectory?: string;
+  /** False when the user asked for no worker start: the service file is written but not turned on. */
+  startWorker?: boolean;
   runSystemctl?: (args: string[], env: NodeJS.ProcessEnv) => Pick<SpawnSyncReturns<string>, 'status' | 'error' | 'stderr'>;
   runCrontab?: RunCrontab;
   runLoginctl?: (args: string[], env: NodeJS.ProcessEnv) => Pick<SpawnSyncReturns<string>, 'status' | 'error' | 'stderr'>;
@@ -205,6 +209,8 @@ export interface SystemdUnitInstallResult {
   lingering?: boolean;
   /** True when MEMINDEX_WORKER_AUTOSTART turned the worker's automatic start off on purpose. */
   autostartDisabled?: boolean;
+  /** True when this install was asked not to start the worker. */
+  startSkipped?: boolean;
   /** What a fallback restart script needs; absent when the worker script could not be found. */
   launch?: { runtimePath: string; scriptPath: string; dataDir: string };
 }
@@ -320,8 +326,14 @@ export function installMemindexWorkerSystemdUnit(
     return { written: true, enabled: false, unitPath, commands: [], note, autostartDisabled: true, launch };
   }
 
+  if (options.startWorker === false) {
+    const note = `The worker service was written but not started. To start it: ${START_WORKER_SERVICE}`;
+    console.log(`  Note: ${note}`);
+    return { written: true, enabled: false, unitPath, commands: [], note, startSkipped: true, launch };
+  }
+
   if (!isUserBusReachable(env)) {
-    const note = `systemctl --user is unavailable (no user D-Bus session); enable it later with: systemctl --user daemon-reload && systemctl --user enable --now ${MEMINDEX_WORKER_SYSTEMD_UNIT}`;
+    const note = `systemctl --user is unavailable (no user D-Bus session); enable it later with: ${START_WORKER_SERVICE}`;
     console.log(`  Note: ${note}`);
     return { written: true, enabled: false, unitPath, commands: [], note, launch };
   }
@@ -433,6 +445,9 @@ function resolveWorkerRestart(
 ): WorkerRestartOutcome {
   if (systemd.autostartDisabled) {
     return { level: 'off', summary: 'MEMINDEX_WORKER_AUTOSTART is off, so the worker is not started automatically, by design.' };
+  }
+  if (systemd.startSkipped) {
+    return { level: 'off', summary: 'The worker does not start automatically, because this install was asked not to start it.' };
   }
   if (systemd.enabled) {
     return systemd.lingering

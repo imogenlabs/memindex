@@ -6,7 +6,7 @@ import { logger } from '../../utils/logger.js';
 import { stripUtf8Bom } from '../../shared/atomic-json.js';
 import { expandHomePath } from './config.js';
 import { matchesRule } from './field-utils.js';
-import { loadWatchState, saveWatchState, type TranscriptWatchState } from './state.js';
+import { loadWatchState, saveWatchState, type TranscriptWatchState, type IdleSegmentState } from './state.js';
 import type { TranscriptCheckpointGate, TranscriptWatchConfig, TranscriptSchema, WatchTarget } from './types.js';
 import {
   TranscriptAnchorError,
@@ -547,6 +547,11 @@ export class TranscriptWatcher {
   private appendPollTimer: ReturnType<typeof setInterval> | null = null;
   private appendPollInFlight = false;
   private idleSplitBaseIds = new Map<string, string>();
+  /**
+   * The segment each file is in now. `state.segments` holds the one that belongs to the saved offset, which can lag
+   * behind while accepted work is pending, so a restart replays those lines into the session they came from.
+   */
+  private liveSegments = new Map<string, IdleSegmentState>();
   private idleSplitTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private idleSplitEndChains = new Map<string, Promise<void>>();
   private idleSplitEndAttempts = new Map<string, number>();
@@ -598,6 +603,7 @@ export class TranscriptWatcher {
     for (const timer of this.idleSplitTimers.values()) clearTimeout(timer);
     this.idleSplitTimers.clear();
     this.idleSplitBaseIds.clear();
+    this.liveSegments.clear();
   }
 
   private startAppendPoll(): void {
@@ -925,6 +931,7 @@ export class TranscriptWatcher {
     if (timer) clearTimeout(timer);
     this.idleSplitTimers.delete(filePath);
     this.idleSplitBaseIds.delete(filePath);
+    this.liveSegments.delete(filePath);
     this.idleSplitEndAttempts.delete(filePath);
   }
 
@@ -951,19 +958,19 @@ export class TranscriptWatcher {
     fileContext: TranscriptFileContext,
   ): Promise<void> {
     if (this.stopped) return;
-    const segment = this.state.segments?.[filePath];
+    const segment = this.liveSegments.get(filePath);
     if (!segment || segment.ended) return;
     const sessionId = formatIdleSegmentSessionId(segment.baseSessionId, segment.segmentStartMs);
     const run = (this.idleSplitEndChains.get(filePath) ?? Promise.resolve()).then(async () => {
       if (this.stopped) return;
-      const current = this.state.segments?.[filePath];
+      const current = this.liveSegments.get(filePath);
       if (!current || current.ended) return;
       if (formatIdleSegmentSessionId(current.baseSessionId, current.segmentStartMs) !== sessionId) return;
       try {
         await this.processor.endSession(watch, sessionId, fileContext);
         current.ended = true;
         this.idleSplitEndAttempts.delete(filePath);
-        saveWatchState(this.statePath, this.state);
+        this.saveEndedSegment(filePath, { ...current });
       } catch (error: unknown) {
         // Retry the same segment with a bounded backoff; the identity check above stops a retry
         // from ending a newer segment.
@@ -985,6 +992,19 @@ export class TranscriptWatcher {
     });
     this.idleSplitEndChains.set(filePath, run);
     await run;
+  }
+
+  /** Saves that a segment ended, after any lines of the file whose work is still pending. */
+  private saveEndedSegment(filePath: string, segment: IdleSegmentState): void {
+    const save = () => { (this.state.segments ??= {})[filePath] = segment; };
+    const pending = this.heldCheckpoints.get(filePath)?.at(-1)?.apply;
+    if (this.checkpointGate) {
+      // Only the newest held checkpoint is applied, so this one carries the one before it.
+      this.holdCheckpoint(filePath, () => { pending?.(); save(); }, true, []);
+      return;
+    }
+    save();
+    saveWatchState(this.statePath, this.state);
   }
 
   private addDiscoveredTailers(resolvedPath: string, watch: WatchTarget, schema: TranscriptSchema): void {
@@ -1180,6 +1200,7 @@ export class TranscriptWatcher {
       const savedSegment = this.state.segments?.[filePath];
       if (savedSegment) {
         this.idleSplitBaseIds.set(filePath, savedSegment.baseSessionId);
+        this.liveSegments.set(filePath, { ...savedSegment });
         if (!savedSegment.ended) {
           const gapMs = watch.idleSplitMinutes * 60 * 1000;
           const elapsedMs = savedSegment.lastReceivedMs ? Math.max(0, Date.now() - savedSegment.lastReceivedMs) : 0;
@@ -1219,7 +1240,10 @@ export class TranscriptWatcher {
             if (savedTools?.[toolId] === tool) delete savedTools[toolId];
           }];
         });
+        const liveSegment = this.liveSegments.get(filePath);
+        const segment = liveSegment ? { ...liveSegment } : undefined;
         const apply = () => {
+          if (segment) (this.state.segments ??= {})[filePath] = segment;
           if (pendingTools) {
             for (const [sessionKey, tools] of Object.entries(pendingTools)) {
               for (const [toolId, tool] of Object.entries(tools)) {
@@ -1335,7 +1359,7 @@ export class TranscriptWatcher {
         const gapMs = watch.idleSplitMinutes * 60 * 1000;
         const lineMs = parseRecordTimestampMs(entry);
         const nowMs = Date.now();
-        let segment = this.state.segments?.[filePath];
+        let segment = this.liveSegments.get(filePath);
         const baseSessionId = this.idleSplitBaseIds.get(filePath)
           ?? segment?.baseSessionId
           ?? fallbackBaseSessionIdFromPath(filePath, sessionIdOverride);
@@ -1349,7 +1373,7 @@ export class TranscriptWatcher {
             lastReceivedMs: nowMs,
             ended: false,
           };
-          (this.state.segments ??= {})[filePath] = segment;
+          this.liveSegments.set(filePath, segment);
         } else if (lineMs !== null && lineMs - segment.lastEventMs >= gapMs) {
           const existingTimer = this.idleSplitTimers.get(filePath);
           if (existingTimer) {
@@ -1365,7 +1389,7 @@ export class TranscriptWatcher {
             lastReceivedMs: nowMs,
             ended: false,
           };
-          (this.state.segments ??= {})[filePath] = segment;
+          this.liveSegments.set(filePath, segment);
         } else {
           if (lineMs !== null && lineMs > segment.lastEventMs) segment.lastEventMs = lineMs;
           segment.lastReceivedMs = nowMs;
@@ -1373,6 +1397,7 @@ export class TranscriptWatcher {
 
         const effectiveSessionId = formatIdleSegmentSessionId(segment.baseSessionId, segment.segmentStartMs);
         fileContext.sessionId = effectiveSessionId;
+        fileContext.segmentSessionId = effectiveSessionId;
         await this.processor.processEntry(entry, watch, schema, effectiveSessionId, fileContext);
         this.scheduleIdleSegmentEnd(filePath, watch, fileContext, gapMs);
         return;

@@ -322,7 +322,7 @@ async function resolveClaudeAutoMemoryChoice(
   return choice;
 }
 
-export function makeIDETask(ideId: string, summary: InstallSummary, dshProfile?: string, updateRefresh = false): TaskDescriptor | null {
+export function makeIDETask(ideId: string, summary: InstallSummary, dshProfile?: string, updateRefresh = false, startWorker = true): TaskDescriptor | null {
   const recordFailure = (label: string, output: string) => {
     installerError(ErrorSeverity.FAIL_LOUD_PER_IDE, {
       component: label,
@@ -423,7 +423,7 @@ export function makeIDETask(ideId: string, summary: InstallSummary, dshProfile?:
           const { installMuseAgent } = await import('../../services/integrations/MuseAgentInstaller.js');
           let outcome: { result: { code: number; restart?: { level: string } }; output: string };
           try {
-            outcome = await bufferConsole(async () => installMuseAgent());
+            outcome = await bufferConsole(async () => installMuseAgent({ systemd: { startWorker } }));
           } catch (error) {
             outcome = { result: { code: 1 }, output: error instanceof Error ? error.message : String(error) };
           }
@@ -970,10 +970,10 @@ export function resolveUnconfiguredUpdateIDEs(): string[] {
   return selected;
 }
 
-async function setupIDEs(selectedIDEs: string[], summary: InstallSummary, dshProfile?: string, updateRefresh = false): Promise<string[]> {
+async function setupIDEs(selectedIDEs: string[], summary: InstallSummary, dshProfile?: string, updateRefresh = false, startWorker = true): Promise<string[]> {
   const tasks: TaskDescriptor[] = [];
   for (const ideId of selectedIDEs) {
-    const taskDescriptor = makeIDETask(ideId, summary, dshProfile, updateRefresh);
+    const taskDescriptor = makeIDETask(ideId, summary, dshProfile, updateRefresh, startWorker);
     if (taskDescriptor) tasks.push(taskDescriptor);
   }
 
@@ -2190,7 +2190,8 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
 
   // OpenCode's search setting is refreshed by its own update step below; note whether it needed it.
   const refreshedEarlier = updateRefresh && selectedIDEs.includes('opencode') && findOutOfDateTools().setup.includes('opencode') ? ['opencode'] : [];
-  const failedIDEs = await setupIDEs(selectedIDEs, summary, options.dshProfile, updateRefresh);
+  const failedIDEs = await setupIDEs(selectedIDEs, summary, options.dshProfile, updateRefresh,
+    options.noAutoStart !== true && selectedRuntime !== 'server');
   // After the new release is in place, so tools are compared with it (Codex's copy above all).
   const repairReports: RepairReport[] = [];
   if (updateRefresh) {

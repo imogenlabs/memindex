@@ -366,6 +366,75 @@ describe('Muse agent TranscriptWatcher (AC1-AC4)', () => {
     expect(sessionInitCalls[1].prompt).toBe('Call yourself Nova.');
   });
 
+  const userLine = (text: string, at: string, extra: Record<string, unknown> = {}) => JSON.stringify({
+    type: 'item', source: 'runtime', item: { type: 'message', role: 'user', text }, created_at: at, ...extra,
+  });
+
+  it('replays pending lines of the previous segment into their own session after a restart', async () => {
+    const logPath = createMuseLog([fixtureLines[0], userLine('First ask.', '2026-09-26T05:27:47Z')]);
+    const otherLog = createMuseLog([], 'other-xxxx');
+    const statePath = join(tmpRoot, 'state.json');
+    const config = { version: 1 as const, schemas: { 'muse-agent': MUSE_AGENT_SCHEMA }, watches: [makeWatch()] };
+    // Work of the first file's second line on stays pending: accepted, not yet written.
+    let sequence = 0;
+    let pendingFrom = Infinity;
+    const gate = {
+      sequence: () => sequence,
+      drainedThrough: (sessions: ReadonlyMap<string, string>, upTo: number) =>
+        ![...sessions.keys()].some(id => id.startsWith('64e37798')) || upTo < pendingFrom,
+    };
+    const before = new TranscriptWatcher(config, statePath, 'in-process', gate, 20);
+    activeWatchers.push(before);
+    await before.start();
+    await waitMs(60);
+    sequence = pendingFrom = 1;
+    appendFileSync(logPath, userLine('Second ask, still pending.', '2026-09-26T05:30:00Z') + '\n');
+    await waitMs(80);
+    sequence = 2;
+    appendFileSync(logPath, userLine('After the gap.', '2026-09-26T06:30:00Z') + '\n');
+    await waitMs(80);
+    // Another file saves the shared state while the first one's lines are pending.
+    appendFileSync(otherLog, userLine('Elsewhere.', '2026-09-26T06:30:00Z') + '\n');
+    await waitMs(80);
+    before.stop();
+
+    const first = formatIdleSegmentSessionId('64e37798-xxxx', Date.parse('2026-09-26T05:27:47Z'));
+    const second = formatIdleSegmentSessionId('64e37798-xxxx', Date.parse('2026-09-26T06:30:00Z'));
+    sessionInitCalls.length = 0;
+    const after = new TranscriptWatcher(config, statePath, 'in-process', undefined, 20);
+    activeWatchers.push(after);
+    await after.start();
+    await waitMs(100);
+    expect(sessionInitCalls.map(call => [call.sessionId, call.prompt])).toEqual([
+      [first, 'Second ask, still pending.'],
+      [second, 'After the gap.'],
+    ]);
+  });
+
+  it('uses the segment id even when each line names a session', async () => {
+    const at = '2026-09-26T05:27:47Z';
+    const later = '2026-09-26T06:30:00Z';
+    for (const [name, schema] of [
+      ['path', { ...MUSE_AGENT_SCHEMA, sessionIdPath: 'sid' }],
+      ['field', { ...MUSE_AGENT_SCHEMA, events: MUSE_AGENT_SCHEMA.events.map(event => ({ ...event, fields: { ...event.fields, sessionId: 'sid' } })) }],
+    ] as const) {
+      sessionInitCalls.length = summarizeCalls.length = 0;
+      createMuseLog([userLine('One.', at, { sid: 'line-id' }), userLine('Two.', later, { sid: 'line-id' })], `ids-${name}`);
+      const watcher = new TranscriptWatcher(
+        { version: 1, schemas: { 'muse-agent': schema }, watches: [makeWatch({ path: join(tmpRoot, 'agents', `agent-ids-${name}`, 'sessions', '*.jsonl') })] },
+        join(tmpRoot, `state-${name}.json`), 'in-process', undefined, 0,
+      );
+      activeWatchers.push(watcher);
+      await watcher.start();
+      await waitMs(80);
+      const ids = sessionInitCalls.map(call => call.sessionId);
+      expect(ids).toHaveLength(2);
+      expect(new Set(ids).size).toBe(2);
+      expect(ids).not.toContain('line-id');
+      expect(summarizeCalls.map(call => call.contentSessionId)).toEqual([ids[0]]);
+    }
+  });
+
   it('AC4: startAtEnd skips existing history and only records newly appended lines with the header session_id', async () => {
     const logPath = createMuseLog(fixtureLines);
     const statePath = join(tmpRoot, 'state.json');

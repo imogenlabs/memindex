@@ -84,6 +84,8 @@ export interface TranscriptFileContext {
   cwd?: string;
   pendingTools?: Record<string, Record<string, { toolName: string; toolInput?: unknown }>>;
   sessionId?: string;
+  /** Set for a log split on idle gaps. It wins over an id in the line, which is the same for every part. */
+  segmentSessionId?: string;
   sessions?: Map<string, string>;
   toolConsumptions?: Array<{ owner: TranscriptFileContext; sessionKey: string; toolId: string; tool: PendingTool }>;
 }
@@ -150,6 +152,7 @@ export class TranscriptEventProcessor {
     this.retireFileContext(file);
     file.cwd = undefined;
     file.sessionId = undefined;
+    file.segmentSessionId = undefined;
   }
 
   retireFileContext(file: TranscriptFileContext): void {
@@ -340,7 +343,8 @@ export class TranscriptEventProcessor {
     sessionIdOverride?: string,
     file?: TranscriptFileContext
   ): Promise<void> {
-    const sessionId = this.resolveSessionId(entry, watch, schema, event, file?.sessionId ?? sessionIdOverride);
+    const sessionId = file?.segmentSessionId
+      ?? this.resolveSessionId(entry, watch, schema, event, file?.sessionId ?? sessionIdOverride);
     if (!sessionId) {
       logger.debug('TRANSCRIPT', 'Skipping event without sessionId', { event: event.name, watch: watch.name });
       return;

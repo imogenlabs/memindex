@@ -8,6 +8,7 @@ import {
   DEFAULT_MUSE_AGENT_IDLE_SPLIT_MINUTES,
   hasMuseAgentSessions,
   installMemindexWorkerSystemdUnit,
+  installMuseAgent,
   installMuseAgentIntegration,
   MEMINDEX_WORKER_SYSTEMD_UNIT,
   MUSE_AGENT_SCHEMA,
@@ -218,6 +219,34 @@ describe('Muse agent transcript integration', () => {
     } finally {
       logSpy.mockRestore();
     }
+  });
+
+  it('writes the watch and the service but turns nothing on when the install must not start the worker', () => {
+    const fakeHome = path.join(tempRoot, 'linux-no-start-home');
+    const runtimeDir = path.join(tempRoot, 'xdg-runtime-no-start');
+    mkdirSync(runtimeDir, { recursive: true });
+    writeFileSync(path.join(runtimeDir, 'bus'), '');
+    const env: NodeJS.ProcessEnv = { HOME: fakeHome, XDG_RUNTIME_DIR: runtimeDir };
+    const ran: string[][] = [];
+    const run = (args: string[]) => { ran.push(args); return { status: 0, error: undefined, stderr: '' }; };
+    const configPath = path.join(fakeHome, 'transcript-watch.json');
+    const logSpy = spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      const result = installMuseAgent({
+        configPath,
+        systemd: {
+          platform: 'linux', env, startWorker: false, runtimePath: '/usr/local/bin/bun',
+          scriptPath: '/opt/memindex/plugin/scripts/worker-service.cjs', workingDirectory: fakeHome,
+          runSystemctl: run, runLoginctl: run,
+          runCrontab: (() => { throw new Error('crontab must not be touched'); }) as never,
+        },
+      });
+      expect(result.code).toBe(0);
+      expect(result.restart?.level).toBe('off');
+      expect(ran).toEqual([]);
+      expect(existsSync(configPath)).toBe(true);
+      expect(existsSync(resolveSystemdUserUnitPath(env))).toBe(true);
+    } finally { logSpy.mockRestore(); }
   });
 
   it('writes unit and prints a clear one-line note when systemctl --user is unavailable on Linux', () => {
