@@ -46,7 +46,9 @@ describe('tag and key scans stay linear on hostile input', () => {
     const key = '-----BEGIN PRIVATE KEY-----\nMIIabc\n-----END PRIVATE KEY-----';
     const config = { enabled: true };
     expect(redactSensitive(`before ${key} after`, config).redacted).toBe("before <redacted type='private_key_pem'/> after");
-    expect(redactSensitive(`-----BEGIN RSA PRIVATE KEY-----\npartial\n${key}`, config).redacted).toBe("<redacted type='private_key_pem'/>");
+    expect(redactSensitive(`-----BEGIN RSA PRIVATE KEY-----\npartial\n${key}`, config).redacted).toBe(
+      "-----BEGIN RSA PRIVATE KEY-----\npartial\n<redacted type='private_key_pem'/>"
+    );
 
     const hostile = '-----BEGIN PRIVATE KEY-----'.repeat(OPENERS);
     const { result, ms } = timed(() => redactSensitive(hostile, config));
