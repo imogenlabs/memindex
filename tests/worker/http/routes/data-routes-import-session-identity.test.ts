@@ -7,6 +7,8 @@ import type { Server } from 'node:http';
 import { SessionStore } from '../../../../src/services/sqlite/SessionStore.js';
 import { SessionSearch } from '../../../../src/services/sqlite/SessionSearch.js';
 import { DataRoutes } from '../../../../src/services/worker/http/routes/DataRoutes.js';
+import { MemoryRowImporter } from '../../../../src/services/import/row-importer.js';
+import { applySyncedObservation } from '../../../fixtures/worker/synced-observation.js';
 
 const contentId = 'shared-content-session';
 const project = 'import-project';
@@ -163,6 +165,61 @@ describe('memory import into an existing content session', () => {
     expect((syncObservation.mock.calls[0][3] as { merged_into_project: string | null }).merged_into_project).toBe('app');
   });
 
+  it.each(['collision', 'invalid'] as const)('rejects children of a rejected session (%s)', async (failure) => {
+    const payload = exportedMemory();
+    const memoryId = payload.sessions[0].memory_session_id!;
+    const local = store.createSDKSession('unrelated', project, 'Keep this session');
+    store.ensureMemorySessionIdRegistered(local, memoryId);
+    if (failure === 'invalid') payload.sessions[0].content_session_id = '';
+
+    const result = await importMemory({ ...payload, prompts: [] });
+    expect(result.stats).toMatchObject({
+      sessionsRejected: 1, observationsRejected: 1, summariesRejected: 1,
+      observationsImported: 0, summariesImported: 0,
+    });
+    for (const kind of ['observations', 'summaries']) {
+      expect(result.rejected[kind][0].index).toBe(0);
+      expect(result.rejected[kind][0].reason).toContain('parent session');
+    }
+    expect(store.getObservationsForSession(memoryId)).toHaveLength(0);
+    expect(store.getSummaryForSession(memoryId)).toBeFalsy();
+    expect(syncObservation).not.toHaveBeenCalled();
+  });
+
+  // A rejected parent row says nothing about its children when the local owner
+  // of the memory ID is that same session.
+  it.each(['export from before v12', 'hosted sync stub', 'invalid parent row'] as const)('restores children of a rejected parent that is the same local session (%s)', async (reason) => {
+    const platform = reason === 'export from before v12' ? 'codex' : 'claude';
+    const payload = exportedMemory(platform);
+    const memoryId = payload.sessions[0].memory_session_id!;
+    if (reason === 'hosted sync stub') {
+      applySyncedObservation(store, memoryId, project);
+    } else {
+      store.ensureMemorySessionIdRegistered(
+        store.createSDKSession(contentId, project, 'Local prompt', undefined, platform), memoryId);
+    }
+    if (reason === 'export from before v12') delete (payload.sessions[0] as any).platform_source;
+    if (reason === 'invalid parent row') (payload.sessions[0] as any).started_at = null;
+    const localSessions = store.db.query('SELECT * FROM sdk_sessions').all();
+
+    const result = await importMemory({ ...payload, prompts: [] });
+    expect(result.stats).toMatchObject({
+      sessionsRejected: 1, observationsImported: 1, observationsRejected: 0, summariesImported: 1, summariesRejected: 0,
+    });
+    expect(result.sessionIdentities.rejectedMemorySessionIds).toEqual([]);
+    expect(store.getObservationsForSession(memoryId).map(row => row.title)).toContain(`Recovered ${platform} knowledge`);
+    expect(store.db.query('SELECT * FROM sdk_sessions').all()).toEqual(localSessions);
+    expect(store.db.query('PRAGMA foreign_key_check').all()).toEqual([]);
+  });
+
+  it('accepts child-only imports for a known local memory ID', async () => {
+    const payload = exportedMemory();
+    const local = store.createSDKSession(contentId, project, 'Existing session');
+    store.ensureMemorySessionIdRegistered(local, payload.sessions[0].memory_session_id!);
+    const result = await importMemory({ ...payload, sessions: [], prompts: [] });
+    expect(result.stats).toMatchObject({ summariesImported: 1, observationsImported: 1 });
+  });
+
   it('still rejects memories whose exported parent session is missing', async () => {
     const payload = exportedMemory();
     const restored = await importMemory({ ...payload, sessions: [], prompts: [] });
@@ -173,5 +230,41 @@ describe('memory import into an existing content session', () => {
     expect(restored.rejected.summaries[0].reason).toContain('FOREIGN KEY constraint failed');
     expect(store.db.query('SELECT count(*) AS n FROM sdk_sessions').get()).toEqual({ n: 0 });
     expect(syncObservation).not.toHaveBeenCalled();
+  });
+
+  it('reconciles rejected parent IDs when a later session batch imports the matching parent', () => {
+    const payload = exportedMemory();
+    const memoryId = payload.sessions[0].memory_session_id!;
+    const invalidRow = { ...payload.sessions[0], started_at: null };
+    const importer = new MemoryRowImporter(store);
+
+    importer.importSessions([invalidRow], 0);
+    expect(importer.sessionIdentities().rejectedMemorySessionIds).toEqual([memoryId]);
+
+    importer.importSessions([payload.sessions[0]], 1);
+    expect(importer.sessionIdentities().rejectedMemorySessionIds).toEqual([]);
+
+    importer.importSummaries(payload.summaries, 0);
+    importer.importObservations(payload.observations, 0);
+    expect(importer.stats).toMatchObject({
+      sessionsImported: 1, summariesImported: 1, observationsImported: 1,
+    });
+    expect(importer.rejectedCounts()).toMatchObject({
+      sessionsRejected: 1, summariesRejected: 0, observationsRejected: 0,
+    });
+
+    // Unrelated-parent rejections stay intact even if another session imports the same memory ID.
+    const unrelatedStore = new SessionStore(':memory:');
+    try {
+      const unrelatedImporter = new MemoryRowImporter(unrelatedStore);
+      const unrelatedInvalid = { ...payload.sessions[0], content_session_id: 'other-content', started_at: null };
+      unrelatedImporter.importSessions([unrelatedInvalid], 0);
+      unrelatedImporter.importSessions([payload.sessions[0]], 1);
+      expect(unrelatedImporter.sessionIdentities().rejectedMemorySessionIds).toEqual([memoryId]);
+      unrelatedImporter.importObservations(payload.observations, 0);
+      expect(unrelatedImporter.rejectedCounts().observationsRejected).toBe(1);
+    } finally {
+      unrelatedStore.close();
+    }
   });
 });

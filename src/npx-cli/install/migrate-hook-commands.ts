@@ -6,11 +6,16 @@ import { writeFileAtomic, writeJsonFileAtomic } from '../../shared/atomic-json.j
 import { parseCommentedJson, writeCommentedJsonFileAtomic } from '../../shared/commented-json.js';
 import { t3CodeSettingsPath } from '../../services/integrations/T3CodeInstaller.js';
 import { toSpaceFreePath } from '../../services/integrations/AntigravityCliHooksInstaller.js';
+import { fileIsWritable } from '../../shared/file-writable.js';
 
 interface MigrationOptions {
   hookScriptPath: string;
   /** Report the files that would change, and write none of them (npx memindex doctor). */
   dryRun?: boolean;
+  /** Optional sink populated with hook files that could not be read or parsed. */
+  unreadable?: string[];
+  /** Optional sink populated during dryRun with the post-migration text of each file that would change. */
+  dryRunAfter?: Map<string, string>;
   home?: string;
   env?: NodeJS.ProcessEnv;
   cwd?: string;
@@ -72,13 +77,20 @@ export function migrateInstalledHookCommands(options: MigrationOptions): string[
   };
   const read = (file: string): Document | undefined => {
     if (!existsSync(file)) return;
-    try { const value = parseCommentedJson(readFileSync(file, 'utf8')); return object(value) ? value : undefined; }
-    catch { return; }
+    let raw: string;
+    try { raw = readFileSync(file, 'utf8'); }
+    catch { options.unreadable?.push(file); return; }
+    try { const value = parseCommentedJson(raw); return object(value) ? value : undefined; }
+    catch { if (/memindex/i.test(raw)) options.unreadable?.push(file); return; }
   };
   // A file this user may not change (an administrator's Cursor hooks, a read-only mount) is
   // skipped with a warning so install and repair still finish and update every other file.
   const write = (file: string, save: () => void): boolean => {
     if (options.dryRun) return true;
+    if (!fileIsWritable(file)) {
+      console.warn(`memindex: could not update ${file} (no permission). Its MemIndex hooks still use the old bundle; run the install again with permission to change that file.`);
+      return false;
+    }
     try { save(); return true; } catch (error) {
       if (!['EACCES', 'EPERM', 'EROFS'].includes((error as NodeJS.ErrnoException)?.code ?? '')) throw error;
       console.warn(`memindex: could not update ${file} (no permission). Its MemIndex hooks still use the old bundle; run the install again with permission to change that file.`);
@@ -90,7 +102,11 @@ export function migrateInstalledHookCommands(options: MigrationOptions): string[
     if (!value) return;
     const before = JSON.stringify(value);
     edit(value);
-    if (JSON.stringify(value) !== before && write(file, () => writeCommentedJsonFileAtomic(file, value))) changed.push(file);
+    const after = JSON.stringify(value);
+    if (after !== before && write(file, () => writeCommentedJsonFileAtomic(file, value))) {
+      if (options.dryRun) options.dryRunAfter?.set(file, after);
+      changed.push(file);
+    }
   };
   const entries = (value: unknown, platform: string, namespaceOwned = false): void => {
     if (Array.isArray(value)) for (const entry of value) entries(entry, platform, namespaceOwned);
@@ -135,14 +151,24 @@ export function migrateInstalledHookCommands(options: MigrationOptions): string[
 
   const kimi = join(env.KIMI_CODE_HOME || join(home, '.kimi-code'), 'config.toml');
   if (existsSync(kimi)) {
-    const before = readFileSync(kimi, 'utf8');
-    const after = before.replace(/(# >>> memindex kimi hooks \(managed by memindex; do not edit\) >>>\n)([\s\S]*?)(# <<< memindex kimi hooks <<<)/, (all, begin, body, end) =>
-      begin + body.replace(/^(command\s*=\s*)('([^\n]*)'|"(?:\\.|[^"\n])*")$/gm, (_: string, prefix: string, literal: string, raw: string) => {
-        const text = literal.startsWith("'") ? raw : JSON.parse(literal);
-        const next = command(text, 'kimi');
-        return next === text ? prefix + literal : prefix + JSON.stringify(next);
-      }) + end);
-    if (after !== before && write(kimi, () => writeFileAtomic(kimi, after))) changed.push(kimi);
+    let before = '';
+    let after = '';
+    try {
+      before = readFileSync(kimi, 'utf8');
+      after = before.replace(/(# >>> memindex kimi hooks \(managed by memindex; do not edit\) >>>\n)([\s\S]*?)(# <<< memindex kimi hooks <<<)/, (all, begin, body, end) =>
+        begin + body.replace(/^(command\s*=\s*)('([^\n]*)'|"(?:\\.|[^"\\\n])*")$/gm, (_: string, prefix: string, literal: string, raw: string) => {
+          const text = literal.startsWith("'") ? raw : JSON.parse(literal);
+          const next = command(text, 'kimi');
+          return next === text ? prefix + literal : prefix + JSON.stringify(next);
+        }) + end);
+    } catch {
+      after = before;
+      options.unreadable?.push(kimi);
+    }
+    if (after !== before && write(kimi, () => writeFileAtomic(kimi, after))) {
+      if (options.dryRun) options.dryRunAfter?.set(kimi, after);
+      changed.push(kimi);
+    }
   }
 
   const museDir = join(env.XDG_CONFIG_HOME || join(home, '.config'), 'muse');
@@ -173,7 +199,10 @@ export function migrateInstalledHookCommands(options: MigrationOptions): string[
       // Keep uninstall ownership valid even if the settings write is interrupted.
       if (write(receiptPath, () => writeJsonFileAtomic(receiptPath, receipt))) {
         changed.push(receiptPath);
-        if (write(settingsPath, () => writeJsonFileAtomic(settingsPath, settings))) changed.push(settingsPath);
+        if (write(settingsPath, () => writeJsonFileAtomic(settingsPath, settings))) {
+          if (options.dryRun) options.dryRunAfter?.set(settingsPath, JSON.stringify(settings));
+          changed.push(settingsPath);
+        }
       }
     }
   }

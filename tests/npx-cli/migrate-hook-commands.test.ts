@@ -85,6 +85,19 @@ describe('existing integration hook migration during update and repair', () => {
     expect(readFileSync(kimi, 'utf8')).toEndWith('# preserve unrelated settings\nskills = false\n');
   });
 
+  test('a Kimi command line full of backslashes with no closing quote does not stop the repair of the others', () => {
+    const kimi = join(home, '.kimi-code/config.toml');
+    const begin = '# >>> memindex kimi hooks (managed by memindex; do not edit) >>>\n';
+    const stuck = `command = "${'\\a'.repeat(28)}\n`;
+    expect(readFileSync(kimi, 'utf8')).toContain(begin);
+    writeFileSync(kimi, readFileSync(kimi, 'utf8').replace(begin, () => begin + stuck));
+    run();
+    const after = readFileSync(kimi, 'utf8');
+    expect(after).toContain(stuck);
+    expect(after).toContain(target);
+    expect(after).not.toContain(oldPlugin);
+  });
+
   test('does not adopt Muse hooks absent their exact ownership receipt', () => {
     const file = join(home, '.config/muse/settings.json');
     const settings = read(file);

@@ -13,6 +13,8 @@ import {
 } from './consent.js';
 import { scrubProperties } from './scrub.js';
 import { CHARS_PER_TOKEN_ESTIMATE } from '../context/types.js';
+import { calculateObservationTokens, type ObservationTokenFields } from '../context/TokenCalculator.js';
+import { streamRows } from '../sqlite/stream-rows.js';
 import {
   getTelemetryApiKey,
   getTelemetryHost,
@@ -57,7 +59,21 @@ function uuidV5(name: string, namespace: string): string {
   return formatUuid(bytes);
 }
 
-export const BACKFILL_VERSION = 2;
+export const BACKFILL_VERSION = 3;
+
+type ObservationReadRow = ObservationTokenFields & { day: string; text: string | null };
+
+/**
+ * Read cost of one observation, counted by the function live capture uses
+ * (JavaScript string lengths, not SQLite's). Rows written before the
+ * content columns existed (schema v8) only have `text`.
+ */
+function observationReadTokens(row: ObservationReadRow): number {
+  if ([row.title, row.subtitle, row.narrative, row.facts].every((field) => field === null)) {
+    return Math.ceil((row.text ?? '').length / CHARS_PER_TOKEN_ESTIMATE);
+  }
+  return calculateObservationTokens(row);
+}
 
 const STAT_TYPE_BUCKETS = new Set(['bugfix', 'discovery', 'decision', 'refactor']);
 
@@ -249,14 +265,17 @@ export function collectDailyRollups(
 
   const collectReadTokenSums = (): void => {
     const f = frag('created_at_epoch');
-    const rows = db
-      .query(
-        `SELECT ${f.day} AS day,
-                COALESCE(SUM(CAST((LENGTH(text) + ${CHARS_PER_TOKEN_ESTIMATE} - 1) / ${CHARS_PER_TOKEN_ESTIMATE} AS INTEGER)), 0) AS read_tokens
-           FROM observations WHERE ${f.where} GROUP BY day`
-      )
-      .all(...params) as Array<{ day: string; read_tokens: number }>;
-    for (const row of rows) add(row.day, 'read_tokens', row.read_tokens);
+    const statement = db.prepare(
+      `SELECT ${f.day} AS day, title, subtitle, narrative, facts, discovery_tokens, text
+         FROM observations WHERE ${f.where}`
+    );
+    try {
+      for (const row of streamRows(statement, ...params) as Iterable<ObservationReadRow>) {
+        add(row.day, 'read_tokens', observationReadTokens(row));
+      }
+    } finally {
+      statement.finalize();
+    }
   };
   try {
     collectReadTokenSums();

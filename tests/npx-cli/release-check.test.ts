@@ -28,6 +28,11 @@ describe('npx memindex status release check', () => {
     expect((await checkLatestRelease('1.8.10', answer('not-a-version'))).state).toBe('unknown');
   });
 
+  it('rejects versions with trailing junk as unknown', async () => {
+    expect((await checkLatestRelease('1.8.9junk', answer('1.8.10'))).state).toBe('unknown');
+    expect((await checkLatestRelease('1.8.9', answer('1.8.10junk'))).state).toBe('unknown');
+  });
+
   it('gives up within its time limit when the registry does not answer', async () => {
     const started = Date.now();
     const check = await checkLatestRelease('1.8.10', () => new Promise<string>(() => {}), 200);
