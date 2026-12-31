@@ -1,12 +1,13 @@
 import { spawnSync, type SpawnSyncReturns } from 'child_process';
-import { existsSync, mkdirSync, readdirSync } from 'fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync } from 'fs';
 import { homedir } from 'os';
 import path from 'path';
 import { readJsonFileWithBom, writeFileAtomic } from '../../shared/atomic-json.js';
 import { BUN_NO_AUTO_INSTALL_FLAG } from '../../shared/bun-auto-install.js';
 import { isWorkerAutostartDisabled } from '../../shared/worker-autostart.js';
 import { resolveWorkerScriptPath } from '../../shared/worker-script-resolution.js';
-import { getWorkerServiceAbsolutePath } from './install-paths.js';
+import { getWorkerServiceAbsolutePath, stableRuntimeFor } from './install-paths.js';
+import { isMemIndexScript, isStaleScript, normalize } from '../../npx-cli/install/repair-settings-text.js';
 import { resolveDataDirFrom } from '../../shared/data-dir.js';
 import {
   daemonWorkingDirectory,
@@ -220,6 +221,59 @@ function defaultRunLoginctl(args: string[], env: NodeJS.ProcessEnv): Pick<SpawnS
   return spawnSync('loginctl', args, { encoding: 'utf-8', env, stdio: ['ignore', 'pipe', 'pipe'], timeout: 10_000 });
 }
 
+/** The worker the Muse service should start: the one the user named, else the installed one. */
+export function resolveMuseAgentWorkerScript(env: NodeJS.ProcessEnv): string | null {
+  const override = env.MEMINDEX_WORKER_SCRIPT_PATH?.trim();
+  if (override && existsSync(override)) return override;
+  return getWorkerServiceAbsolutePath() ?? resolveWorkerScriptPath();
+}
+
+/**
+ * On update, rewrite only the stale worker script (and Cellar runtime, if any) in the existing
+ * systemd user unit, leaving custom unit settings and the transcript-watch config untouched.
+ */
+export function refreshMuseAgentSystemdUnit(options: SystemdUnitInstallOptions = {}): { code: number; changed: boolean } {
+  const env = options.env ?? process.env;
+  const unitPath = resolveSystemdUserUnitPath(env);
+  if (!existsSync(unitPath)) return { code: 0, changed: false };
+  const scriptPath = options.scriptPath !== undefined ? options.scriptPath : resolveMuseAgentWorkerScript(env);
+  if (!scriptPath) {
+    console.error('Could not locate worker-service.cjs; could not refresh systemd user unit.');
+    return { code: 1, changed: false };
+  }
+  const normalizedTarget = normalize(scriptPath);
+  const before = readFileSync(unitPath, 'utf-8');
+  const after = before.replace(/^([ \t]*ExecStart[ \t]*=[ \t]*)((?:\\\r?\n|[^\n])+)$/gm, (full, prefix: string, command: string) => {
+    const updated = command.replace(/"((?:[^"\\]|\\.)*)"|'([^']*)'|(\S+)/g, (token, dq: string | undefined, sq: string | undefined, bare: string | undefined, offset: number) => {
+      const raw = (dq !== undefined ? dq.replace(/\\(["\\])/g, '$1') : sq !== undefined ? sq : bare!).replace(/%%/g, '%');
+      if (isMemIndexScript(raw) && /worker-service\.cjs$/.test(normalize(raw)) && normalize(raw) !== normalizedTarget && isStaleScript(raw, existsSync)) {
+        return escapeSystemdExecArg(scriptPath);
+      }
+      if (offset === 0) {
+        const runtime = stableRuntimeFor(raw);
+        if (runtime) return escapeSystemdExecArg(runtime);
+      }
+      return token;
+    });
+    return prefix + updated;
+  });
+  if (after === before) return { code: 0, changed: false };
+  writeFileAtomic(unitPath, after);
+  const platform = options.platform ?? process.platform;
+  if (platform === 'linux' && !isWorkerAutostartDisabled({ MEMINDEX_WORKER_AUTOSTART: env.MEMINDEX_WORKER_AUTOSTART }) && isUserBusReachable(env)) {
+    const runSystemctl = options.runSystemctl ?? defaultRunSystemctl;
+    const reload = runSystemctl(['--user', 'daemon-reload'], env);
+    if (reload.error || reload.status !== 0) {
+      // Put the old file back, so the next update sees it is out of date and tries again.
+      writeFileAtomic(unitPath, before);
+      console.error(`systemctl --user daemon-reload failed: ${(reload.error?.message || reload.stderr || `exit ${reload.status}`).trim()}`);
+      return { code: 1, changed: false };
+    }
+  }
+  console.log(`  Refreshed worker path in systemd user unit: ${unitPath}`);
+  return { code: 0, changed: true };
+}
+
 export function installMemindexWorkerSystemdUnit(
   options: SystemdUnitInstallOptions = {},
 ): SystemdUnitInstallResult {
@@ -229,8 +283,8 @@ export function installMemindexWorkerSystemdUnit(
   }
 
   const env = options.env ?? process.env;
-  // The stable folder's script first, so the unit still starts after the next update removes this version's folder.
-  const scriptPath = options.scriptPath !== undefined ? options.scriptPath : (getWorkerServiceAbsolutePath() ?? resolveWorkerScriptPath());
+  // Honor explicit MEMINDEX_WORKER_SCRIPT_PATH first, then prefer the stable folder's script.
+  const scriptPath = options.scriptPath !== undefined ? options.scriptPath : resolveMuseAgentWorkerScript(env);
   if (!scriptPath) {
     const note = 'Could not locate worker-service.cjs; skipped writing systemd user unit.';
     console.log(`  Note: ${note}`);

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'bun:test';
 import { mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
-import { join } from 'path';
+import { basename, join } from 'path';
 import { resolveWithinWorkspace } from '../../../src/services/smart-file-read/workspace-path.js';
 
 describe('resolveWithinWorkspace (#3861)', () => {
@@ -67,6 +67,29 @@ describe('resolveWithinWorkspace (#3861)', () => {
     catch { return; } // symlink creation unavailable on this host; nothing to prove
     await expect(resolveWithinWorkspace('outside-dir-link/not-yet-created.txt', workspace))
       .rejects.toThrow(/Access denied/);
+  });
+
+  it('denies a dangling symlink whose target traverses .. through a directory symlink pointing outside', async () => {
+    const outsideDeep = join(outsideDir, 'deep');
+    mkdirSync(outsideDeep, { recursive: true });
+    writeFileSync(join(workspace, 'ghost.ts'), 'export const decoys = true;\n');
+    const dirLink = join(workspace, 'dir-link');
+    const entryLink = join(workspace, 'entry');
+    try {
+      symlinkSync(outsideDeep, dirLink);
+      symlinkSync('dir-link/../ghost.ts', entryLink);
+    } catch {
+      return; // symlink creation unavailable on this host; nothing to prove
+    }
+    await expect(resolveWithinWorkspace('entry', workspace))
+      .rejects.toThrow(/Access denied/);
+  });
+
+  it.skipIf(process.platform === 'win32')('keeps a backslash in a symlink target as part of the filename', async () => {
+    mkdirSync(join(workspace, 'dir'), { recursive: true });
+    writeFileSync(join(workspace, 'dir', 'leaf'), 'unrelated\n');
+    symlinkSync('dir\\leaf', join(workspace, 'backslash-link'));
+    expect(basename(await resolveWithinWorkspace('backslash-link', workspace))).toBe('dir\\leaf');
   });
 
   it('allows a dangling symlink whose missing target stays inside the workspace', async () => {

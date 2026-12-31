@@ -117,8 +117,11 @@ function startHeartbeat(message: (msg: string) => void, label: string): () => vo
   return () => clearInterval(timer);
 }
 
+/** On while captureQuietly holds the console: a tool's lines then reach it with errors kept apart, terminal or not. */
+let repairCapture = false;
+
 async function bufferConsole<T>(fn: () => Promise<T>): Promise<{ result: T; output: string }> {
-  if (!isInteractive) {
+  if (!isInteractive || repairCapture) {
     const result = await fn();
     return { result, output: '' };
   }
@@ -399,8 +402,23 @@ export function makeIDETask(ideId: string, summary: InstallSummary, dshProfile?:
 
     case 'muse-agent': {
       return {
-        title: 'Muse agent: installing transcript watch',
+        title: updateRefresh ? 'Muse agent: refreshing worker service' : 'Muse agent: installing transcript watch',
         task: async (message) => {
+          if (updateRefresh) {
+            message('Refreshing Muse agent worker service…');
+            const { refreshMuseAgentSystemdUnit } = await import('../../services/integrations/MuseAgentInstaller.js');
+            let outcome: { result: { code: number }; output: string };
+            try {
+              outcome = await bufferConsole(async () => refreshMuseAgentSystemdUnit());
+            } catch (error) {
+              outcome = { result: { code: 1 }, output: error instanceof Error ? error.message : String(error) };
+            }
+            if (outcome.result.code !== 0) {
+              recordFailure('Muse agent: worker service refresh failed', outcome.output);
+              return `Muse agent: worker service refresh failed ${styleText('red', 'FAIL')}`;
+            }
+            return `Muse agent: worker service refreshed ${styleText('green', 'OK')}`;
+          }
           message('Configuring Muse agent transcript watch…');
           const { installMuseAgent } = await import('../../services/integrations/MuseAgentInstaller.js');
           let outcome: { result: { code: number; restart?: { level: string } }; output: string };
@@ -656,8 +674,8 @@ export function makeIDETask(ideId: string, summary: InstallSummary, dshProfile?:
           message('Installing hooks and MCP for T3 Code providers…');
           const { installT3Code } = await import('../../services/integrations/T3CodeInstaller.js');
           // On update, only T3 Code's own provider homes that have MemIndex and are out of date.
-          const onlyHomes = updateRefresh ? (await import('../install/set-up-integrations.js')).staleT3Homes() : undefined;
-          const { result, output } = await bufferConsole(() => installT3Code(marketplaceDirectory(), { onlyHomes, refreshOnly: updateRefresh }));
+          const onlyProviders = updateRefresh ? (await import('../install/set-up-integrations.js')).staleT3Providers() : undefined;
+          const { result, output } = await bufferConsole(() => installT3Code(marketplaceDirectory(), { onlyProviders, refreshOnly: updateRefresh }));
           if (result !== 0) {
             recordFailure('T3 Code: integration setup failed', output);
             return `T3 Code: integration setup failed ${styleText('red', 'FAIL')}`;
@@ -823,11 +841,18 @@ export function printRepairReport(report: RepairReport, ides: { id: string; labe
   }
 }
 
-/** Runs a tool's own setup with its console output held back, terminal or not: update speaks once, in its summary. */
-async function quietly<T>(fn: () => Promise<T>): Promise<T> {
+/** Runs a tool's own setup with console output captured in both terminal modes: quiet on success, retained on failure. */
+async function captureQuietly<T>(fn: () => Promise<T>): Promise<{ result: T; output: string; errors: string }> {
+  let output = '';
+  let errors = '';
+  const line = (args: unknown[]) => args.map(a => (typeof a === 'string' ? a : String(a))).join(' ') + '\n';
   const orig = { log: console.log, error: console.error, warn: console.warn };
-  console.log = console.error = console.warn = () => {};
-  try { return await fn(); } finally { Object.assign(console, orig); }
+  console.log = (...args: unknown[]) => { output += line(args); };
+  console.warn = (...args: unknown[]) => { output += line(args); };
+  console.error = (...args: unknown[]) => { errors += line(args); };
+  repairCapture = true;
+  try { return { result: await fn(), output, errors }; }
+  finally { repairCapture = false; Object.assign(console, orig); }
 }
 
 /**
@@ -890,9 +915,19 @@ export async function repairOutOfDateTools(
     }
   }
   const toolSummary: InstallSummary = { warnings: [], failedIDEs: [] };
+  const setupErrors = new Map<string, string>();
   for (const id of found.setup.filter(tool => tool !== 'codex-cli')) {
     const task = makeIDETask(id, toolSummary, undefined, true);
-    if (task) await quietly(() => task.task(() => {}));
+    if (!task) continue;
+    const warningsBefore = toolSummary.warnings.length;
+    try {
+      const { output, errors } = await captureQuietly(() => task.task(() => {}));
+      const warningDetail = toolSummary.warnings.slice(warningsBefore).map(w => (w.message ?? '').trim()).filter(Boolean).join('; ');
+      const detail = firstLine(errors || warningDetail || output);
+      if (detail && detail !== 'unknown error') setupErrors.set(id, detail);
+    } catch (error) {
+      setupErrors.set(id, firstLine(error));
+    }
   }
   const stillOutOfDate = findOutOfDateTools().setup;
   // Tools update's own step refreshed earlier in this run (OpenCode) count when they are now current.
@@ -906,7 +941,7 @@ export async function repairOutOfDateTools(
     if (stillOutOfDate.includes(id) || toolSummary.failedIDEs.some(failed => failed === id || failed.startsWith(toolLabel(id, ides)))) {
       report.notRepaired.push(id === 'codex-cli'
         ? { id, reason: 'codex plugin add ran, but its copy is still not the installed version', fix: 'codex plugin add memindex@memindex-local' }
-        : { id, reason: 'its MemIndex copy is still out of date' });
+        : { id, reason: setupErrors.get(id) ?? 'its MemIndex copy is still out of date' });
     } else {
       repaired.add(id);
     }
@@ -915,6 +950,7 @@ export async function repairOutOfDateTools(
   for (const item of report.needsYou) {
     if (repaired.delete(item.id)) item.problem = `partly repaired, but ${item.problem}`;
   }
+  for (const item of report.notRepaired) repaired.delete(item.id);
   report.repaired = [...repaired];
   const current = getMcpServerAbsolutePath();
   if (report.repaired.length && current && /[\\/]plugins[\\/]cache[\\/]memindex[\\/]memindex[\\/]/.test(current)) {

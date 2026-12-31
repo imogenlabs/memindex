@@ -11,6 +11,7 @@ import {
   installMuseAgentIntegration,
   MEMINDEX_WORKER_SYSTEMD_UNIT,
   MUSE_AGENT_SCHEMA,
+  refreshMuseAgentSystemdUnit,
   resolveMuseAgentHome,
   resolveSystemdUserUnitPath,
 } from '../../src/services/integrations/MuseAgentInstaller.js';
@@ -259,5 +260,80 @@ describe('Muse agent transcript integration', () => {
     const task = makeIDETask('muse-agent', summary);
     expect(task).not.toBeNull();
     expect(task?.title).toContain('Muse agent');
+  });
+
+  const staleWorker = '/gone/.claude/plugins/cache/memindex/memindex/1.8.2/scripts/worker-service.cjs';
+  const newWorker = '/opt/memindex/plugin/scripts/worker-service.cjs';
+  const writeUnit = (text: string): { env: NodeJS.ProcessEnv; unitPath: string } => {
+    const runtimeDir = path.join(tempRoot, 'run');
+    mkdirSync(runtimeDir, { recursive: true });
+    writeFileSync(path.join(runtimeDir, 'bus'), '');
+    const env: NodeJS.ProcessEnv = { HOME: path.join(tempRoot, 'refresh-home'), XDG_RUNTIME_DIR: runtimeDir };
+    const unitPath = resolveSystemdUserUnitPath(env);
+    mkdirSync(path.dirname(unitPath), { recursive: true });
+    writeFileSync(unitPath, text);
+    return { env, unitPath };
+  };
+
+  it.each([
+    ['spaces around =', `[Service]\nExecStart = /usr/bin/bun "${staleWorker}" --daemon\nRestart=always\n`],
+    ['a continued command', `[Service]\nExecStart=/usr/bin/bun --no-install \\\n  ${staleWorker} \\\n  --daemon\nRestart=always\n`],
+  ])('refreshes a hand-edited service file with %s', (_name, before) => {
+    const { env, unitPath } = writeUnit(before);
+    const logSpy = spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      const result = refreshMuseAgentSystemdUnit({ platform: 'linux', env, scriptPath: newWorker, runSystemctl: () => ({ status: 0, error: undefined, stderr: '' }) });
+      expect(result).toEqual({ code: 0, changed: true });
+      expect(readFileSync(unitPath, 'utf-8').replace(`"${newWorker}"`, newWorker)).toBe(before.replace(`"${staleWorker}"`, newWorker).replace(staleWorker, newWorker));
+    } finally {
+      logSpy.mockRestore();
+    }
+  });
+
+  it('reports a failed systemd reload and leaves the service file for the next update to retry', () => {
+    const before = `[Service]\nExecStart=/usr/bin/bun ${staleWorker} --daemon\n`;
+    const { env, unitPath } = writeUnit(before);
+    const errors: string[] = [];
+    const errorSpy = spyOn(console, 'error').mockImplementation((...args: unknown[]) => { errors.push(args.map(String).join(' ')); });
+    const logSpy = spyOn(console, 'log').mockImplementation(() => {});
+    let status = 1;
+    const refresh = () => refreshMuseAgentSystemdUnit({ platform: 'linux', env, scriptPath: newWorker, runSystemctl: () => ({ status, error: undefined, stderr: 'Failed to connect to bus' }) });
+    try {
+      expect(refresh()).toEqual({ code: 1, changed: false });
+      expect(errors.join('\n')).toContain('Failed to connect to bus');
+      expect(readFileSync(unitPath, 'utf-8')).toBe(before);
+      status = 0;
+      expect(refresh()).toEqual({ code: 0, changed: true });
+      expect(readFileSync(unitPath, 'utf-8')).toContain(newWorker);
+    } finally {
+      errorSpy.mockRestore();
+      logSpy.mockRestore();
+    }
+  });
+
+  it('prefers MEMINDEX_WORKER_SCRIPT_PATH over the stable installed worker when both exist', () => {
+    const fakeHome = path.join(tempRoot, 'override-home');
+    const overrideScript = path.join(tempRoot, 'checkout', 'plugin', 'scripts', 'worker-service.cjs');
+    mkdirSync(path.dirname(overrideScript), { recursive: true });
+    writeFileSync(overrideScript, '// override\n');
+    const env: NodeJS.ProcessEnv = {
+      HOME: fakeHome,
+      MEMINDEX_WORKER_SCRIPT_PATH: overrideScript,
+      MEMINDEX_WORKER_AUTOSTART: 'false',
+    };
+    const logSpy = spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      const result = installMemindexWorkerSystemdUnit({
+        platform: 'linux',
+        env,
+        runtimePath: '/usr/local/bin/bun',
+        workingDirectory: path.join(fakeHome, '.memindex'),
+      });
+      expect(result.written).toBe(true);
+      expect(result.launch?.scriptPath).toBe(overrideScript);
+      expect(readFileSync(result.unitPath!, 'utf-8')).toContain(overrideScript);
+    } finally {
+      logSpy.mockRestore();
+    }
   });
 });
