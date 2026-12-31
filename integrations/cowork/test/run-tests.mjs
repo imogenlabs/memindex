@@ -217,6 +217,16 @@ await run('observation', {
   tool_input: { command: 'echo before <private>SSN 123-45-6789</private> after' },
   tool_response: 'ok <private>\nmulti\nline secret\n</private> done'
 });
+await run('observation', {
+  session_id: 's1', cwd: '/home/claude', tool_name: 'Bash', tool_use_id: 'tu_2c_nested',
+  tool_input: { command: 'ls' },
+  tool_response: 'ok <private>one <private>two</private> SECRET-REST</private> done'
+});
+await run('observation', {
+  session_id: 's1', cwd: '/home/claude', tool_name: 'Bash', tool_use_id: 'tu_2c_malformed',
+  tool_input: { command: 'ls' },
+  tool_response: 'ok <private>one</private x> SECRET-MALFORMED</private> done'
+});
 await run('session-init', { session_id: 's1', prompt: 'plan the launch <private>budget is $40k</private> by friday' });
 const ing2c = received.find(r => r.body?.payload?.tool_use_id === 'tu_2c');
 const init2c = received.find(r => r.body?.eventType === 'session-init');
@@ -226,6 +236,10 @@ check('private region gone from tool_input', !in2c.includes('123-45-6789') && !i
 check('multi-line private region gone from tool_response', !out2c.includes('line secret') && out2c.includes('ok') && out2c.includes('done'), out2c);
 check('private region gone from session-init prompt', init2c?.body.payload.prompt === 'plan the launch  by friday', init2c?.body.payload.prompt);
 check('surrounding signal kept', in2c.includes('before') && in2c.includes('after'), in2c);
+const nested2c = String(received.find(r => r.body?.payload?.tool_use_id === 'tu_2c_nested')?.body.payload.tool_response || '');
+check('a private region holding another one is gone whole', !nested2c.includes('SECRET-REST') && nested2c.includes('ok') && nested2c.includes('done'), nested2c);
+const malformed2c = String(received.find(r => r.body?.payload?.tool_use_id === 'tu_2c_malformed')?.body.payload.tool_response || '');
+check('a malformed closing tag does not end a private region', !malformed2c.includes('SECRET-MALFORMED') && malformed2c.includes('ok') && malformed2c.includes('done'), malformed2c);
 
 console.log('\n[3] skip guard');
 received = [];

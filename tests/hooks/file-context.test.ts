@@ -1112,6 +1112,22 @@ describe('fileContextHandler — additive file history', () => {
     expect(workerFallbackCalls[0].body).toBeUndefined();
     expect(workerFallbackCalls[0].options).toEqual({ timeoutMs: FILE_CONTEXT_WORKER_BUDGET_MS });
   });
+  it('gives the security types their own icons, not the unknown-type one', async () => {
+    const newest = Date.now() + 60_000;
+    fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(async () => makeObservationsResponse([
+      { id: 1, created_at_epoch: newest, type: 'security_alert', title: 'Key leaked' },
+      { id: 2, created_at_epoch: newest, type: 'security_note', title: 'Key rotated' },
+      { id: 3, created_at_epoch: newest, type: 'sensitive', title: 'Private detail' },
+    ]));
+
+    const result = await fileContextHandler.execute({
+      sessionId: 'sess', cwd: tmpDir, toolName: 'Read', toolInput: { file_path: testFile },
+    });
+
+    const timeline = result.hookSpecificOutput!.additionalContext;
+    for (const entry of ['🚨 Key leaked', '🔐 Key rotated', '🤫 Private detail']) expect(timeline).toContain(entry);
+  });
+
   it('injects current-directory file evidence through the real indexed lookup', async () => {
     const store = new SessionStore(':memory:');
     try {

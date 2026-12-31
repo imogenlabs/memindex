@@ -38,7 +38,57 @@ export function matchAfterEscapedWhitespace<T extends RedactionPattern>(pattern:
   return { ...pattern, regex: new RegExp(source, pattern.regex.flags) };
 }
 
+// Cookies given to curl as an option: `--cookie`, or `-b` alone or at the end of
+// combined flags (`-sSLb`). DevTools' "Copy as cURL" writes them this way. curl
+// reads a value without a `=` as a file name, so only `name=value` counts. `-b`
+// means other things to other programs, so it has to be in the curl command
+// itself: the search back goes over whole quoted strings and stops at an unquoted
+// `;`, `|`, `&` or line break. A line break after `\`, `^` (cmd) or a backtick
+// (PowerShell) continues the command. In JSON text a line break or tab is an
+// escaped pair such as `\t`.
+// curl takes what follows the first `b` as the value, so no `b` comes before it.
+const COOKIE_VALUE_CHAR = String.raw`[^\\\n\r"'\`<]`;
+const WHITESPACE_CHAR = String.raw`(?:\s|\\{1,3}[nrt])`;
+const FLAG_B = '-[A-Zac-z]{0,8}b';
+// A continued line: `\` in sh, `^` in cmd or a backtick in PowerShell before the line break.
+const LINE_CONTINUATION = String.raw`(?:\\{1,2}|[\^\`])(?:\r?\n|(?:\\r)?\\n)`;
+const OPTION_GAP = String.raw`(?:[ \t]|\\{1,3}t|${LINE_CONTINUATION})`;
+// The quote that closes a quoted path to curl (`"/usr/bin/curl" -b …`).
+const CURL_PATH_END = String.raw`(?:(?<=[\\/].{4})(?:\.[Ee][Xx][Ee])?\\{0,3}["'](?=${WHITESPACE_CHAR}))?`;
+const COMMAND_END = String.raw`(?:(?<![\\^])[;|&]|(?<![\\^\`](?:\\r|\r)?)(?:\\n|\n))`;
+// A `'` after a backslash is an escaped one (`'it'\''s'`, `$'it\'s'`), unless
+// whitespace follows: then it closes a string that ends in a backslash. Inside
+// `$'…'`, bash's string with escapes, one backslash always escapes it. Two are an
+// escaped backslash in a command but `\'` in JSON text (`$'users\\' choices'`), so
+// there it closes the string only when an option, a quote, a URL or one word and
+// then an option (`example.com -b`) follows.
+const ESCAPED_SINGLE_QUOTE = String.raw`(?<=\\)'(?!${WHITESPACE_CHAR})`;
+const SINGLE_QUOTE = String.raw`(?:(?<!\\)'|(?<=\\)'(?=${WHITESPACE_CHAR}))`;
+const NOT_FLAG_B = `(?!${WHITESPACE_CHAR}${FLAG_B})`;
+const ESCAPES_STRING_END = String.raw`(?<=\\\\)'(?=${WHITESPACE_CHAR}(?:[-\\$'"]|https?:|[^\s'"\\]+${WHITESPACE_CHAR}-))`;
+const ESCAPES_STRING = String.raw`\$'(?:${NOT_FLAG_B}(?:[^']|(?<=\\)(?!${ESCAPES_STRING_END})'))*(?:(?<!\\)'|${ESCAPES_STRING_END})`;
+const QUOTED_WORD = String.raw`(?:${ESCAPES_STRING}|(?<!\$)${SINGLE_QUOTE}(?:${NOT_FLAG_B}(?:[^']|${ESCAPED_SINGLE_QUOTE}))*${SINGLE_QUOTE}|"(?:${NOT_FLAG_B}[^"])*")`;
+const CURL_WORDS = String.raw`(?:${NOT_FLAG_B}(?!${COMMAND_END})(?:[^'"]|${ESCAPED_SINGLE_QUOTE}|${QUOTED_WORD}))*`;
+// The search back passes at most 2 earlier `-b` options: a real command has one, or
+// one for a cookie file and one for a cookie. Without a limit, text that repeats
+// `-b a=b` is read again from the start for each one; with it, the slowest 1 MB
+// input found takes about 1.7 s in JavaScriptCore, the engine Bun uses. That engine
+// also gives up on a search back over more than about 65 KB of one command.
+const CURL_COOKIE_FLAG = String.raw`\b[Cc][Uu][Rr][Ll]\b${CURL_PATH_END}${CURL_WORDS}(?:${WHITESPACE_CHAR}(?=${FLAG_B})${CURL_WORDS}){0,2}${WHITESPACE_CHAR}${FLAG_B}${OPTION_GAP}{0,8}`;
+const COOKIE_LONG_OPTION = String.raw`--cookie(?:=|${OPTION_GAP}{1,8})`;
+const COOKIE_OPTION = `(?:${CURL_COOKIE_FLAG}|${COOKIE_LONG_OPTION})`;
+// An unquoted value ends where the command does. cmd passes `;` on to curl, so
+// `;` belongs to the value while another `name=` follows without a space.
+const UNQUOTED_COOKIE_CHAR = String.raw`(?:[^\\\s"'\`<;&|]|(?<=\^)[;&|]|(?:;+[^\s=;&|"'\\<]+)+=)`;
+// Each alternative starts with a short check, so the search back runs only right
+// after an option.
+const CURL_COOKIE_REGEX = new RegExp([
+  String.raw`(?<=["'])(?=[^\s=;"'\\<]+=)(?<=${COOKIE_OPTION}[$^]?\\{0,3}["'])${COOKIE_VALUE_CHAR}{4,}`,
+  String.raw`(?<=${FLAG_B}${OPTION_GAP}{0,8}|${COOKIE_LONG_OPTION})(?=[^\s=;"'\\<$^])(?<=${COOKIE_OPTION})(?=[^\s=;"'\\<$^]+=)${UNQUOTED_COOKIE_CHAR}{4,}`,
+].join('|'), 'g');
+
 const PREFILTER_COOKIE = /cookie/i;
+const PREFILTER_CURL_COOKIE = /curl|--cookie/i;
 const PREFILTER_AWS_SECRET = /aws_secret_access_key|secretaccesskey/i;
 const PREFILTER_AWS_SESSION = /aws_(?:session|security)_token|sessiontoken/i;
 const PREFILTER_GITHUB_PAT = /gh[oprsu]_|github_pat_/;
@@ -58,6 +108,7 @@ const PREFILTER_BARE_SECRET = /api-?key/i;
 const REDACTION_PREFILTERS: Record<string, (text: string) => boolean> = {
   url_password: (t) => t.includes('://') && t.includes('@'),
   cookie: (t) => PREFILTER_COOKIE.test(t),
+  curl_cookie: (t) => PREFILTER_CURL_COOKIE.test(t),
   aws_access_key: (t) => t.includes('AKIA'),
   aws_secret_key: (t) => PREFILTER_AWS_SECRET.test(t),
   github_pat: (t) => t.includes('_') && PREFILTER_GITHUB_PAT.test(t),
@@ -79,10 +130,12 @@ const REDACTION_PREFILTERS: Record<string, (text: string) => boolean> = {
   notion_token: (t) => t.includes('ntn_') || t.includes('secret_'),
   runcrate_key: (t) => t.includes('rc_live_'),
   cloudflare_token: (t) => t.includes('cfk_') || t.includes('cfut_') || t.includes('cfat_'),
+  tailscale_key: (t) => t.includes('tskey-'),
   nvidia_key: (t) => t.includes('nvapi-'),
   perplexity_key: (t) => t.includes('pplx-'),
   gitlab_token: (t) => t.includes('gl') && PREFILTER_GITLAB_TOKEN.test(t),
   huggingface_token: (t) => t.includes('hf_'),
+  replicate_token: (t) => t.includes('r8_'),
   planetscale_token: (t) => t.includes('pscale_'),
   npm_token: (t) => t.includes('npm_'),
   groq_key: (t) => t.includes('gsk_'),
@@ -91,12 +144,16 @@ const REDACTION_PREFILTERS: Record<string, (text: string) => boolean> = {
   heroku_token: (t) => t.includes('HRKU-AA'),
   grafana_token: (t) => t.includes('glsa_') || t.includes('glc_'),
   postman_token: (t) => t.includes('PMAK-'),
+  new_relic_key: (t) => t.includes('NRAK-'),
+  figma_token: (t) => t.includes('figd_'),
+  airtable_token: (t) => t.includes('pat'),
   pulumi_token: (t) => t.includes('pul-'),
   doppler_token: (t) => t.includes('dp.'),
   slack_webhook: (t) => PREFILTER_SLACK_WEBHOOK.test(t),
   discord_webhook: (t) => PREFILTER_DISCORD_WEBHOOK.test(t),
   stripe_webhook_secret: (t) => t.includes('whsec_'),
   pypi_token: (t) => t.includes('pypi-AgE'),
+  rubygems_key: (t) => t.includes('rubygems_'),
   sendgrid_key: (t) => t.includes('SG.'),
   digitalocean_token: (t) => t.includes('_v1_'),
   shopify_token: (t) => t.includes('shp') && t.includes('_'),
@@ -160,6 +217,8 @@ const GENERIC_TOKEN_REGEX = new RegExp([
 export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   { name: 'url_password', regex: /(?<=\b[a-z][a-z0-9+.-]*:\/\/[^\s:\/@'\"<>]*:)(?!(?:\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|<[^\s<>@]+>)@)(?:[^\s\/@'\"<>]+(?:@[^\s\/@?#\\'\"<>]*)*|(?:@[^\s\/@?#\\'\"<>]*)+)(?=@)/gi },
   { name: 'cookie', regex: /(?<=(?:^|[\r\n])[ \t]*(?:[<>][ \t]*)?(?:set-)?cookie[ \t]*:[ \t]*)(?![ \t])[^\r\n<]{4,}|(?<='(?:set-)?cookie[ \t]*:[ \t]*)(?![ \t])[^'\r\n<]{4,}|(?<="(?:set-)?cookie[ \t]*:[ \t]*)(?![ \t])(?:\\.|[^"\\\r\n<]){4,}|(?<=\b(?:set-)?cookie\\{0,2}["']?\s*:\s*\\{0,2}["']?)(?![ \t])[^\\\r\n"'`<]{4,}/gi },
+  // Its own pattern because `-b` is case-sensitive: curl's `-B` is `--use-ascii`.
+  { name: 'curl_cookie', regex: CURL_COOKIE_REGEX },
   { name: 'aws_access_key',  regex: /AKIA[0-9A-Z]{16}/g },
   { name: 'aws_secret_key', regex: new RegExp(`${awsKeyLookbehind(String.raw`(?:aws_secret_access_key|\bSecretAccessKey)`)}[A-Za-z0-9/+=]{40}(?![A-Za-z0-9/+=_-]|[.][A-Za-z0-9])`, 'gi') },
   { name: 'github_pat',      regex: /\bgh[oprsu]_[A-Za-z0-9]{36}\b|\bgithub_pat_[A-Za-z0-9_]{82}\b/g },
@@ -183,7 +242,7 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   // Then a key that was cut before its END line.
   {
     name: 'private_key_pem',
-    regex: /-----BEGIN (?:RSA |DSA |EC |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----(?:(?:(?!-----BEGIN )[\s\S])*?-----END (?:RSA |DSA |EC |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----|(?:(?:(?:\\{1,3}r)?\\{1,3}n|\r?\n)+[A-Za-z-]+: [^\r\n\\]*)*(?:(?:(?:(?:\\{1,3}r)?\\{1,3}n|\r?\n)+[A-Za-z0-9+\/]{60,}={0,2}(?=[\s"'\\]|$))+(?:(?:(?:\\{1,3}r)?\\{1,3}n|\r?\n)+[A-Za-z0-9+\/]{16,}={0,2}(?=(?:(?:\\{1,3}r)?\\{1,3}n|\r?\n){0,4}(?:\\{0,3}["']|$)))?|(?:(?:\\{1,3}r)?\\{1,3}n|\r?\n)+[A-Za-z0-9+\/]{16,}={0,2}(?=(?:(?:\\{1,3}r)?\\{1,3}n|\r?\n){0,4}(?:\\{0,3}["']|$))))/g,
+    regex: /-----BEGIN (?:RSA |DSA |EC |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----(?:(?:(?!-----BEGIN )[\s\S])*?-----END (?:RSA |DSA |EC |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----|(?:(?:(?:\\{1,3}r)?\\{1,3}n|\r?\n)+[A-Za-z-]+: [^\r\n\\]*)*(?:(?:(?:(?:\\{1,3}r)?\\{1,3}n|\r?\n)+[A-Za-z0-9+\/]{60,}={0,2}(?=[\s"'\\]|$))+(?:(?:(?:\\{1,3}r)?\\{1,3}n|\r?\n)+[A-Za-z0-9+\/]{16,}={0,2}(?=[\s"'\\]|$))?|(?:(?:\\{1,3}r)?\\{1,3}n|\r?\n)+[A-Za-z0-9+\/]{16,}={0,2}(?=(?:(?:\\{1,3}r)?\\{1,3}n|\r?\n){0,4}(?:\\{0,3}["']|$))))/g,
   },
   { name: 'stripe_key',      regex: /\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{24,}\b/g },
   { name: 'google_api_key',  regex: /\bAIza[0-9A-Za-z_-]{35}(?!\w)/g },
@@ -201,10 +260,19 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   // (https://developers.cloudflare.com/fundamentals/api/get-started/token-formats/),
   // which CLOUDFLARE_API_TOKEN lines and `curl` commands print.
   { name: 'cloudflare_token', regex: /\bcf(?:k|ut|at)_[A-Za-z0-9_-]{40,}(?!\w)/g },
+  // Tailscale keys: the type, an id and the secret, as in
+  // `tskey-auth-<id>-<secret>`
+  // (https://tailscale.com/docs/reference/key-prefixes), which `tailscale up
+  // --auth-key=…` commands, TS_AUTHKEY lines and Compose files print.
+  { name: 'tailscale_key', regex: /\btskey-[a-z]+-[A-Za-z0-9]{6,}-[A-Za-z0-9]{16,}(?!\w)/g },
   { name: 'nvidia_key',          regex: /\bnvapi-[A-Za-z0-9_-]{32,}(?![\w-])/g },
   { name: 'perplexity_key',      regex: /\bpplx-[A-Za-z0-9]{32,}(?!\w)/g },
   { name: 'gitlab_token',        regex: /\bgl(?:pat|dt|rtr?|cbt|jsrt|ptt|ft|imt|agent|wt|soat|ffct|hcat|oas)-[A-Za-z0-9_-]{20,}(?:\.[A-Za-z0-9_-]+)*(?![\w-])/g },
   { name: 'huggingface_token',   regex: /\bhf_[A-Za-z0-9]{34,}(?!\w)/g },
+  // Replicate API tokens (`r8_`, 40 characters in all;
+  // https://replicate.com/docs/topics/security/api-tokens), which
+  // REPLICATE_API_TOKEN lines and `curl -H "Authorization: …"` commands print.
+  { name: 'replicate_token',     regex: /\br8_[A-Za-z0-9_-]{37}(?![\w-])/g },
   // PlanetScale service tokens (`pscale_tkn_`), OAuth tokens (`pscale_oauth_`)
   // and database passwords (`pscale_pw_`), which `pscale … --service-token` and
   // `mysql -p…` commands take as an argument with no key name next to them. mysql
@@ -217,12 +285,25 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   { name: 'heroku_token',        regex: /\bHRKU-AA[A-Za-z0-9_-]{58}(?![\w-])/g },
   { name: 'grafana_token',       regex: /\b(?:glsa_[A-Za-z0-9]{32}_[A-Fa-f0-9]{8}(?!\w)|glc_[A-Za-z0-9+/]{32,400}={0,2}(?![\w+/=]))/g },
   { name: 'postman_token',       regex: /\bPMAK-[a-f0-9]{24}-[a-f0-9]{34}(?!\w)/g },
+  // New Relic user API keys (`NRAK-` + 27 characters), which `newrelic profile
+  // add --apiKey …` and `curl -H 'Api-Key: …'` commands print.
+  { name: 'new_relic_key',       regex: /\bNRAK-[A-Za-z0-9]{27}(?!\w)/g },
+  // Figma personal access tokens (`figd_` + 40 or more chars), which
+  // FIGMA_API_KEY lines, Figma MCP server configs and `X-Figma-Token`
+  // headers print.
+  { name: 'figma_token',         regex: /\bfigd_[A-Za-z0-9_-]{40,}(?!\w)/g },
+  // Airtable personal access tokens (`pat` + 14 alphanumerics + `.` + 64 hex),
+  // which AIRTABLE_API_KEY lines and Airtable MCP server configs print.
+  { name: 'airtable_token',      regex: /\bpat[A-Za-z0-9]{14}\.[a-f0-9]{64}(?!\w)/g },
   { name: 'pulumi_token',        regex: /\bpul-[a-f0-9]{40}(?!\w)/g },
   { name: 'doppler_token',       regex: /\bdp\.(?:(?:pt|ct|sa|said|scim|audit)\.|st\.(?:[a-z0-9_-]{2,35}\.)?)[A-Za-z0-9]{40,44}(?!\w)/g },
   { name: 'slack_webhook',       regex: /https:\/\/hooks\.slack\.com\/(?:services|workflows|triggers)\/[A-Za-z0-9\/_-]{20,}/g },
   { name: 'discord_webhook',     regex: /https:\/\/(?:ptb\.|canary\.)?discord(?:app)?\.com\/api\/(?:v\d+\/)?webhooks\/\d{15,}\/[A-Za-z0-9_-]{40,}/g },
   { name: 'stripe_webhook_secret', regex: /\bwhsec_[A-Za-z0-9]{24,}(?!\w)/g },
   { name: 'pypi_token',          regex: /\bpypi-AgEIcHlwaS5vcmc[A-Za-z0-9_-]{50,}(?![\w-])/g },
+  // RubyGems API keys (`rubygems_` + 48 hex, as rubygems.org generates them),
+  // which GEM_HOST_API_KEY lines and `~/.gem/credentials` dumps print.
+  { name: 'rubygems_key',        regex: /\brubygems_[a-f0-9]{48}(?!\w)/g },
   { name: 'sendgrid_key',        regex: /\bSG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}(?![\w-])/g },
   { name: 'digitalocean_token',  regex: /\bdo[opr]_v1_[a-f0-9]{64}(?!\w)/g },
   { name: 'shopify_token',       regex: /\bshp(?:at|ca|pa|ss)_[a-fA-F0-9]{32}(?!\w)/g },
@@ -493,9 +574,9 @@ const GAP = String.raw`[ \t]+`;
 // At most 20, more than any of these programs has: without a limit, a line that
 // repeats the program name rescans the rest each time (0.8 s for 120 KB).
 const OPTIONS = String.raw`(?:${GAP}-[^\s|;&]+(?:${GAP}[^\s|;&-][^\s|;&]*)?){0,20}`;
-/** `program` run by name or path, in any letter case (Windows ignores case), then `rest`. */
+/** `program` run by name or path in command position, in any letter case, then `rest`. */
 function reader(program: string, rest: string): RegExp {
-  return new RegExp(String.raw`(?<![\w.-])${program}(?:\.exe)?${rest}`, 'i');
+  return new RegExp(String.raw`^(?:[^\s]*[/\\])?${program}(?:\.exe)?${rest}`, 'i');
 }
 const CREDENTIAL_READER_COMMANDS: RegExp[] = [
   // `-w` prints only the password, `-g` prints it to stderr.
@@ -505,6 +586,8 @@ const CREDENTIAL_READER_COMMANDS: RegExp[] = [
   reader('aws', String.raw`\s${SEGMENT}\bssm${GAP}get-parameters?(?:-by-path)?\b(?=${SEGMENT}--with-decryption\b)`),
   // The access key id is no secret and `aws_access_key` covers it.
   reader('aws', String.raw`\s${SEGMENT}\bconfigure${GAP}get\b${SEGMENT}aws_(?:secret_access_key|session_token)\b`),
+  reader('aws', String.raw`\s${SEGMENT}\becr(?:-public)?${GAP}get-(?:login-password|authorization-token)\b`),
+  reader('aws', String.raw`\s${SEGMENT}\bcodeartifact${GAP}get-authorization-token\b`),
   reader('gcloud', String.raw`\s${SEGMENT}\bsecrets${GAP}versions${GAP}access\b`),
   reader('az', String.raw`\s${SEGMENT}\bkeyvault${GAP}secret${GAP}show\b`),
   reader('op', String.raw`${OPTIONS}${GAP}read\b`),
@@ -512,19 +595,186 @@ const CREDENTIAL_READER_COMMANDS: RegExp[] = [
   reader('doppler', String.raw`${OPTIONS}${GAP}secrets${GAP}(?:get\b|download\b(?=${SEGMENT}--no-file\b))`),
   reader('secret-tool', String.raw`${GAP}lookup\b`),
   reader('vault', String.raw`${OPTIONS}${GAP}(?:read|kv${OPTIONS}${GAP}get)\b`),
-  reader('(?:kubectl|oc)', String.raw`\s${SEGMENT}\bget\s${SEGMENT}(?<![\w-])secrets?(?![\w-])`),
-  reader('(?:go)?pass', String.raw`${GAP}show\b`),
+  reader('(?:go|l)?pass', String.raw`${GAP}show\b`),
+  // `git credential fill` and a helper's own `get`, such as `git credential-osxkeychain get`.
+  reader('git', String.raw`${OPTIONS}${GAP}credential(?:${GAP}fill|-[\w-]+${GAP}get)\b`),
+  reader('heroku', String.raw`${GAP}config(?::get)?(?![\w:.-])`),
 ];
+
+const KUBE_VALUE_FLAGS = new Set([
+  '-n', '--namespace', '-l', '--selector', '-o', '--output', '-f', '--filename',
+  '-s', '--server', '-k', '--kustomize', '--context', '--cluster', '--user',
+  '--kubeconfig', '--token', '--field-selector', '--sort-by', '--template',
+  '--chunk-size', '--label-columns', '--output-watch-events', '--raw', '--subresource',
+]);
+
+function isKubeSecretGet(cmd: string): boolean {
+  const tokens = cmd.split(' ');
+  const bin = executableBasename(tokens[0] ?? '');
+  if (bin !== 'kubectl' && bin !== 'oc') return false;
+  let i = 1;
+  while (i < tokens.length && tokens[i].startsWith('-')) {
+    const flag = tokens[i++];
+    if (!flag.includes('=') && KUBE_VALUE_FLAGS.has(flag) && i < tokens.length) i++;
+  }
+  if ((tokens[i] ?? '').toLowerCase() !== 'get') return false;
+  i++;
+  while (i < tokens.length && tokens[i].startsWith('-')) {
+    const flag = tokens[i++];
+    if (!flag.includes('=') && KUBE_VALUE_FLAGS.has(flag) && i < tokens.length) i++;
+  }
+  const resource = tokens[i];
+  if (!resource) return false;
+  return resource.split(',').some((part) => {
+    const kind = part.split('/')[0].split('.')[0].toLowerCase();
+    return kind === 'secret' || kind === 'secrets';
+  });
+}
+
+const COMMAND_WRAPPERS = new Set(['sudo', 'env', 'command', 'exec', 'builtin', 'time', 'nohup', 'nice', 'xargs']);
+const SHELL_EXECUTABLES = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'pwsh', 'powershell', 'cmd']);
+
+function executableBasename(token: string): string {
+  const slash = Math.max(token.lastIndexOf('/'), token.lastIndexOf('\\'));
+  const base = (slash >= 0 ? token.slice(slash + 1) : token).toLowerCase();
+  return base.endsWith('.exe') ? base.slice(0, -4) : base;
+}
+
+function tokenizeSegment(segment: string): string[] {
+  const tokens: string[] = [];
+  let current = '';
+  let inToken = false;
+  let quote: '"' | "'" | null = null;
+  for (let i = 0; i < segment.length; i++) {
+    const ch = segment[i];
+    if (quote) {
+      if (ch === '\\' && quote === '"' && i + 1 < segment.length && (segment[i + 1] === '"' || segment[i + 1] === '\\')) {
+        current += segment[++i];
+      } else if (ch === quote) {
+        quote = null;
+      } else {
+        current += ch;
+      }
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      inToken = true;
+    } else if (ch === ' ' || ch === '\t' || ch === '\r') {
+      if (inToken) {
+        tokens.push(current);
+        current = '';
+        inToken = false;
+      }
+    } else {
+      current += ch;
+      inToken = true;
+    }
+  }
+  if (inToken) tokens.push(current);
+  return tokens;
+}
+
+function collectExecutableCommands(input: string, out: string[], depth = 0): void {
+  if (depth > 4) return;
+  const line = input.replace(/[\\`^]\r?\n/g, ' ');
+  const rawSegments: string[] = [];
+  let start = 0;
+  let quote: '"' | "'" | null = null;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (quote === "'") {
+      if (ch === "'") quote = null;
+      continue;
+    }
+    if (ch === '\\' && quote === '"' && i + 1 < line.length) {
+      i++;
+      continue;
+    }
+    if (ch === '$' && line[i + 1] === '(') {
+      let nest = 1;
+      let j = i + 2;
+      let innerQuote: '"' | "'" | null = null;
+      while (j < line.length && nest > 0) {
+        const c = line[j];
+        if (innerQuote) {
+          if (c === '\\' && innerQuote === '"' && j + 1 < line.length) j++;
+          else if (c === innerQuote) innerQuote = null;
+        } else if (c === '"' || c === "'") {
+          innerQuote = c;
+        } else if (c === '(') {
+          nest++;
+        } else if (c === ')') {
+          nest--;
+        }
+        j++;
+      }
+      if (nest === 0) {
+        collectExecutableCommands(line.slice(i + 2, j - 1), out, depth + 1);
+        i = j - 1;
+        continue;
+      }
+    }
+    if (ch === '`') {
+      const end = line.indexOf('`', i + 1);
+      if (end > i) {
+        collectExecutableCommands(line.slice(i + 1, end), out, depth + 1);
+        i = end;
+        continue;
+      }
+    }
+    if (quote === '"') {
+      if (ch === '"') quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === ';' || ch === '|' || ch === '&' || ch === '\n' || ch === '(' || ch === ')') {
+      if (i > start) rawSegments.push(line.slice(start, i));
+      start = i + 1;
+    }
+  }
+  if (start < line.length) rawSegments.push(line.slice(start));
+
+  for (const raw of rawSegments) {
+    const tokens = tokenizeSegment(raw);
+    let idx = 0;
+    while (idx < tokens.length) {
+      const tok = tokens[idx];
+      if (/^[A-Za-z_]\w*=/.test(tok)) {
+        idx++;
+        continue;
+      }
+      const base = executableBasename(tok);
+      if (COMMAND_WRAPPERS.has(base)) {
+        idx++;
+        while (idx < tokens.length && tokens[idx].startsWith('-')) idx++;
+        continue;
+      }
+      break;
+    }
+    if (idx >= tokens.length) continue;
+    const active = tokens.slice(idx);
+    const cmd = executableBasename(active[0]);
+    if (SHELL_EXECUTABLES.has(cmd)) {
+      for (let i = 1; i + 1 < active.length; i++) {
+        if (/^(?:-[a-z]*c[a-z]*|\/c|-command)$/i.test(active[i])) {
+          collectExecutableCommands(active[i + 1], out, depth + 1);
+          break;
+        }
+      }
+    } else if (cmd === 'eval' && active.length > 1) {
+      collectExecutableCommands(active.slice(1).join(' '), out, depth + 1);
+    }
+    out.push(active.map((t) => t.replace(/[\s|;&]/g, '_')).join(' '));
+  }
+}
 
 /** True when the shell command prints a credential that no text pattern can recognize. */
 export function isCredentialReaderCommand(command: string): boolean {
-  // A continued line (`\` in Bash, a backtick in PowerShell, `^` in cmd) is one command.
-  const line = command.replace(/[\\`^]\r?\n/g, ' ');
-  // Quotes can hold a command (`sh -c "gh auth token"`) or one value with
-  // spaces (`op --account "My Team" read`), so both readings are checked.
-  const quotedAsCommand = line.replace(/["']/g, '');
-  const quotedAsValue = line.replace(/"([^"]*)"|'([^']*)'/g, (_, a, b) => (a ?? b).replace(/[\s|;&]/g, '_'));
-  return CREDENTIAL_READER_COMMANDS.some((pattern) => pattern.test(quotedAsCommand) || pattern.test(quotedAsValue));
+  const commands: string[] = [];
+  collectExecutableCommands(command, commands);
+  return commands.some((cmd) => isKubeSecretGet(cmd) || CREDENTIAL_READER_COMMANDS.some((pattern) => pattern.test(cmd)));
 }
 
 /**

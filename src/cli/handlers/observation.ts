@@ -20,13 +20,17 @@ import { isRecursiveMemoryTool, isExplicitMemoryWrite } from '../../shared/memor
 const SERVER_OBSERVATION_TIMEOUT_MS = 2_000;
 
 function spoolObservation(input: NormalizedHookInput, platformSource: string): HookResult {
+  const toolResponse = redactCredentialReaderResponse(
+    shellCommandOf(input.toolName!, input.toolInput),
+    getRedactionConfig(),
+  ) ?? input.toolResponse;
   spoolHookEvent('observation', {
     contentSessionId: input.sessionId,
     platformSource,
     toolName: input.toolName!,
     nativeToolName: input.nativeToolName,
     toolInput: input.toolInput,
-    toolResponse: input.toolResponse,
+    toolResponse,
     cwd: input.cwd,
     agentId: input.agentId,
     agentType: input.agentType,
