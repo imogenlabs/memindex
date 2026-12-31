@@ -1,0 +1,1 @@
+Credential-reader output redaction now also covers `aws ecr get-login-password`, `aws codeartifact get-authorization-token`, `lpass show`, `git credential fill`, git credential helpers, and `heroku config`.

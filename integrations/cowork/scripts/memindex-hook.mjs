@@ -26,13 +26,17 @@ function loadConfig() {
   } catch { }
   let local = {};
   try {
-    local = JSON.parse(readFileSync(join(HOME_DIR, '.memindex', 'settings.json'), 'utf8').replace(/^\uFEFF/, ''));
+    const doc = JSON.parse(readFileSync(join(HOME_DIR, '.memindex', 'settings.json'), 'utf8').replace(/^\uFEFF/, ''));
+    // The keys sit inside `env` when it holds MEMINDEX_* keys.
+    const nested = doc?.env;
+    local = nested && typeof nested === 'object' && !Array.isArray(nested)
+      && Object.keys(nested).some(key => key.startsWith('MEMINDEX_')) ? nested : doc;
   } catch { }
   const pick = (...vals) => vals.find(v => typeof v === 'string' && v.trim())?.trim() || '';
   const cfg = {
-    apiBase: pick(process.env.MEMINDEX_API_BASE, file.apiBase, local.apiBase, 'https://memindex.ai').replace(/\/+$/, ''),
-    apiKey: pick(process.env.MEMINDEX_API_KEY, file.apiKey, local.apiKey),
-    projectId: pick(process.env.MEMINDEX_PROJECT_ID, file.projectId, local.projectId),
+    apiBase: pick(process.env.MEMINDEX_API_BASE, file.apiBase, local.apiBase, local.MEMINDEX_API_BASE, 'https://memindex.ai').replace(/\/+$/, ''),
+    apiKey: pick(process.env.MEMINDEX_API_KEY, file.apiKey, local.apiKey, local.MEMINDEX_API_KEY),
+    projectId: pick(process.env.MEMINDEX_PROJECT_ID, file.projectId, local.projectId, local.MEMINDEX_PROJECT_ID),
     inject: {
       sessionStart: file.inject?.sessionStart !== false,
       agents: file.inject?.agents !== false,
@@ -67,6 +71,7 @@ const REDACTED = '[memindex-redacted]';
 const SECRET_PATTERNS = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g,
   /\b(?:Bearer|Basic|Token)[ \t]+[A-Za-z0-9._~+/=-]{16,512}\b/gi,
+  /(?<=["'])(?=[^\s=;"'\\<]+=)(?<=(?:(?:(?<=\\[nrt])|\b)[Cc][Uu][Rr][Ll]\b(?:(?<=[\\/].{4})(?:\.[Ee][Xx][Ee])?\\{0,3}["'](?=(?:\s|\\{1,3}[nrt])))?(?:(?!(?:\s|\\{1,3}[nrt])-[A-Zac-z]{0,8}b|(?:(?<![\\^])[;|&]|(?<![\\^`](?:\\r|\r)?)(?:\\n|\n)))(?:[^'"]|(?<=\\)'(?!\s|\\{1,3}[nrt]))|(?:\$'(?:(?!(?:\s|\\{1,3}[nrt])-[A-Zac-z]{0,8}b)(?:[^']|(?<=\\)(?!(?<=\\\\)'(?=(?:\s|\\{1,3}[nrt])(?:[-\\$'"]|https?:|[^\s'"\\]+(?:\s|\\{1,3}[nrt])-)))'))*(?:(?<!\\)'|(?<=\\\\)'(?=(?:\s|\\{1,3}[nrt])(?:[-\\$'"]|https?:|[^\s'"\\]+(?:\s|\\{1,3}[nrt])-)))|(?<!\$)(?:(?<!\\)'|(?<=\\)'(?=\s|\\{1,3}[nrt]))(?:(?!(?:\s|\\{1,3}[nrt])-[A-Zac-z]{0,8}b)(?:[^']|(?<=\\)'(?!\s|\\{1,3}[nrt])))*(?:(?<!\\)'|(?<=\\)'(?=\s|\\{1,3}[nrt]))|"(?:(?!(?:\s|\\{1,3}[nrt])-[A-Zac-z]{0,8}b)[^"])*"))*(?:(?:\s|\\{1,3}[nrt])(?=-[A-Zac-z]{0,8}b)(?:(?!(?:\s|\\{1,3}[nrt])-[A-Zac-z]{0,8}b|(?:(?<![\\^])[;|&]|(?<![\\^`](?:\\r|\r)?)(?:\\n|\n)))(?:[^'"]|(?<=\\)'(?!\s|\\{1,3}[nrt]))|(?:\$'(?:(?!(?:\s|\\{1,3}[nrt])-[A-Zac-z]{0,8}b)(?:[^']|(?<=\\)(?!(?<=\\\\)'(?=(?:\s|\\{1,3}[nrt])(?:[-\\$'"]|https?:|[^\s'"\\]+(?:\s|\\{1,3}[nrt])-)))'))*(?:(?<!\\)'|(?<=\\\\)'(?=(?:\s|\\{1,3}[nrt])(?:[-\\$'"]|https?:|[^\s'"\\]+(?:\s|\\{1,3}[nrt])-)))|(?<!\$)(?:(?<!\\)'|(?<=\\)'(?=\s|\\{1,3}[nrt]))(?:(?!(?:\s|\\{1,3}[nrt])-[A-Zac-z]{0,8}b)(?:[^']|(?<=\\)'(?!\s|\\{1,3}[nrt])))*(?:(?<!\\)'|(?<=\\)'(?=\s|\\{1,3}[nrt]))|"(?:(?!(?:\s|\\{1,3}[nrt])-[A-Zac-z]{0,8}b)[^"])*"))*){0,2}(?:\s|\\{1,3}[nrt])-[A-Zac-z]{0,8}b(?:[ \t]|\\{1,3}t|(?:\\{1,2}|[\^`])(?:\r?\n|(?:\\r)?\\n)){0,8}|--cookie(?:=|(?:[ \t]|\\{1,3}t|(?:\\{1,2}|[\^`])(?:\r?\n|(?:\\r)?\\n)){1,8}))[$^]?\\{0,3}["'])[^\\\n\r"'`<]{4,}|(?<=-[A-Zac-z]{0,8}b(?:[ \t]|\\{1,3}t|(?:\\{1,2}|[\^`])(?:\r?\n|(?:\\r)?\\n)){0,8}|--cookie(?:=|(?:[ \t]|\\{1,3}t|(?:\\{1,2}|[\^`])(?:\r?\n|(?:\\r)?\\n)){1,8}))(?=[^\s=;"'\\<$^])(?<=(?:(?<=\\[nrt])|\b)[Cc][Uu][Rr][Ll]\b(?:(?<=[\\/].{4})(?:\.[Ee][Xx][Ee])?\\{0,3}["'](?=(?:\s|\\{1,3}[nrt])))?(?:(?!(?:\s|\\{1,3}[nrt])-[A-Zac-z]{0,8}b|(?:(?<![\\^])[;|&]|(?<![\\^`](?:\\r|\r)?)(?:\\n|\n)))(?:[^'"]|(?<=\\)'(?!\s|\\{1,3}[nrt]))|(?:\$'(?:(?!(?:\s|\\{1,3}[nrt])-[A-Zac-z]{0,8}b)(?:[^']|(?<=\\)(?!(?<=\\\\)'(?=(?:\s|\\{1,3}[nrt])(?:[-\\$'"]|https?:|[^\s'"\\]+(?:\s|\\{1,3}[nrt])-)))'))*(?:(?<!\\)'|(?<=\\\\)'(?=(?:\s|\\{1,3}[nrt])(?:[-\\$'"]|https?:|[^\s'"\\]+(?:\s|\\{1,3}[nrt])-)))|(?<!\$)(?:(?<!\\)'|(?<=\\)'(?=\s|\\{1,3}[nrt]))(?:(?!(?:\s|\\{1,3}[nrt])-[A-Zac-z]{0,8}b)(?:[^']|(?<=\\)'(?!\s|\\{1,3}[nrt])))*(?:(?<!\\)'|(?<=\\)'(?=\s|\\{1,3}[nrt]))|"(?:(?!(?:\s|\\{1,3}[nrt])-[A-Zac-z]{0,8}b)[^"])*"))*(?:(?:\s|\\{1,3}[nrt])(?=-[A-Zac-z]{0,8}b)(?:(?!(?:\s|\\{1,3}[nrt])-[A-Zac-z]{0,8}b|(?:(?<![\\^])[;|&]|(?<![\\^`](?:\\r|\r)?)(?:\\n|\n)))(?:[^'"]|(?<=\\)'(?!\s|\\{1,3}[nrt]))|(?:\$'(?:(?!(?:\s|\\{1,3}[nrt])-[A-Zac-z]{0,8}b)(?:[^']|(?<=\\)(?!(?<=\\\\)'(?=(?:\s|\\{1,3}[nrt])(?:[-\\$'"]|https?:|[^\s'"\\]+(?:\s|\\{1,3}[nrt])-)))'))*(?:(?<!\\)'|(?<=\\\\)'(?=(?:\s|\\{1,3}[nrt])(?:[-\\$'"]|https?:|[^\s'"\\]+(?:\s|\\{1,3}[nrt])-)))|(?<!\$)(?:(?<!\\)'|(?<=\\)'(?=\s|\\{1,3}[nrt]))(?:(?!(?:\s|\\{1,3}[nrt])-[A-Zac-z]{0,8}b)(?:[^']|(?<=\\)'(?!\s|\\{1,3}[nrt])))*(?:(?<!\\)'|(?<=\\)'(?=\s|\\{1,3}[nrt]))|"(?:(?!(?:\s|\\{1,3}[nrt])-[A-Zac-z]{0,8}b)[^"])*"))*){0,2}(?:\s|\\{1,3}[nrt])-[A-Zac-z]{0,8}b(?:[ \t]|\\{1,3}t|(?:\\{1,2}|[\^`])(?:\r?\n|(?:\\r)?\\n)){0,8}|--cookie(?:=|(?:[ \t]|\\{1,3}t|(?:\\{1,2}|[\^`])(?:\r?\n|(?:\\r)?\\n)){1,8}))(?=[^\s=;"'\\<$^]+=)(?:[^\\\s"'`<;&|]|(?<=\^)[;&|]|(?:;+[^\s=;&|"'\\<]+)+=){4,}/g,
   /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g,
   /\bsk-(?:ant-)?[A-Za-z0-9_-]{16,}\b/g,
   /\b[sprk]k_(?:live|test)_[A-Za-z0-9]{10,}\b/g,
@@ -76,7 +81,14 @@ const SECRET_PATTERNS = [
   /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/g,
   /\b(?:AKIA|ASIA|AGPA|AIDA|AROA|ANPA|ANVA|AIPA)[0-9A-Z]{16}\b/g,
   /\bAIza[0-9A-Za-z_-]{35}\b/g,
-  /\bnpm_[A-Za-z0-9]{36}\b/g
+  /(?<=\\[nrt]|\b)GOCSPX-[A-Za-z0-9_-]{28}(?![\w-])/g,
+  /\bnpm_[A-Za-z0-9]{36}\b/g,
+  /(?<=\\[nrt]|\b)NRAK-[A-Za-z0-9]{27}(?!\w)/g,
+  /(?<=\\[nrt]|\b)tskey-[a-z]+-[A-Za-z0-9]{6,}-[A-Za-z0-9]{16,}(?!\w)/g,
+  /(?<=\\[nrt]|\b)figd_[A-Za-z0-9_-]{40,}(?!\w)/g,
+  /(?<=\\[nrt]|\b)r8_[A-Za-z0-9_-]{37}(?![\w-])/g,
+  /(?<=\\[nrt]|\b)pat[A-Za-z0-9]{14}\.[a-f0-9]{64}(?!\w)/g,
+  /(?<=\\[nrt]|\b)rubygems_[a-f0-9]{48}(?!\w)/g
 ];
 const KEYVALUE_RE = /((?:api[_-]?key|apikey|access[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|auth[_-]?token|token|credentials?|private[_-]?key)(?:\\?["'])?[ \t]*[:=][ \t]*(?:\\?["'])?)(?!\[memindex-redacted\])(?:[^\n\r"'`,;&\\]|\\(?!["']))+/gi;
 const SECRET_KEY_NAME_RE = /(?:api[_-]?key|apikey|access[_-]?key|secret[_-]?key|client[_-]?secret|private[_-]?key|secret|password|passwd|pwd|token|credentials?)$/i;
@@ -101,10 +113,40 @@ function redactSecrets(s) {
   return out.replace(KEYVALUE_RE, `$1${REDACTED}`);
 }
 
-const STRIP_TAGS_RE = /<(private|memindex-context|system_instruction|system-instruction|persisted-output|system-reminder)\b[^>]*>[\s\S]*?<\/\1>/g;
+const STRIP_TAGS_RE = /<(\/(?=[\w-]+\s*>))?(private|memindex-context|system_instruction|system-instruction|persisted-output|system-reminder)(?![\w-])[^>]*>/g;
+const ESCAPED_PRIVATE_TAG_RE = /&lt;(\/(?=private\s*&gt;))?(private)(?![\w-])(?:\s*&gt;)?/gi;
+
+// Each closing tag ends the earliest region of its name still open, as in
+// tag-stripping.ts. Ending at the first closing tag instead would keep the rest
+// of a region that holds another one of the same name.
+function removeTagRegions(text, tagRe) {
+  const openTags = new Map();
+  const regions = [];
+  for (const tag of text.matchAll(tagRe)) {
+    const name = tag[2].toLowerCase();
+    const [start, depth] = openTags.get(name) ?? [0, 0];
+    if (!tag[1]) {
+      openTags.set(name, [depth ? start : tag.index, depth + 1]);
+    } else if (depth) {
+      openTags.set(name, [start, depth - 1]);
+      regions.push([start, tag.index + tag[0].length]);
+    }
+  }
+  let kept = '';
+  let cursor = 0;
+  for (const [start, end] of regions.sort((a, b) => a[0] - b[0])) {
+    if (start > cursor) kept += text.slice(cursor, start);
+    cursor = Math.max(cursor, end);
+  }
+  return kept + text.slice(cursor);
+}
+
+function stripPrivacyRegions(text) {
+  return removeTagRegions(removeTagRegions(text, STRIP_TAGS_RE), ESCAPED_PRIVATE_TAG_RE);
+}
 
 function redactLeaves(v, cap, depth = 0) {
-  if (typeof v === 'string') return truncate(redactSecrets(v.replace(STRIP_TAGS_RE, '')), cap);
+  if (typeof v === 'string') return truncate(redactSecrets(stripPrivacyRegions(v)), cap);
   if (depth > 32 || v === null || typeof v !== 'object') return v;
   if (Array.isArray(v)) return v.map(item => redactLeaves(item, cap, depth + 1));
   return Object.fromEntries(Object.entries(v).map(([key, item]) => [
@@ -115,7 +157,7 @@ function redactLeaves(v, cap, depth = 0) {
 
 function clean(v, cap) {
   if (v == null) return v;
-  const s = typeof v === 'string' ? v.replace(STRIP_TAGS_RE, '') : JSON.stringify(redactLeaves(v, cap));
+  const s = typeof v === 'string' ? stripPrivacyRegions(v) : JSON.stringify(redactLeaves(v, cap));
   return truncate(redactSecrets(s), cap);
 }
 

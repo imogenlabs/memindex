@@ -11,7 +11,27 @@ import {
   toJsonObject
 } from './utils.js';
 import { normalizePlatformSourceOrNull } from '../../shared/platform-source.js';
+import { shellCommandOf } from '../../shared/shell-command-skip.js';
+import { getRedactionConfig, redactCredentialReaderResponse } from '../../utils/redaction.js';
 import { sanitizePostgresContent } from './content-privacy.js';
+
+function redactCredentialReaderEventPayload(payload: JsonValue): JsonValue {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return payload;
+  const record = payload as Record<string, JsonValue>;
+  const toolName = typeof record.tool_name === 'string'
+    ? record.tool_name
+    : typeof record.toolName === 'string'
+      ? record.toolName
+      : '';
+  if (!toolName) return payload;
+  const toolInput = record.tool_input !== undefined ? record.tool_input : record.toolInput;
+  const marker = redactCredentialReaderResponse(shellCommandOf(toolName, toolInput), getRedactionConfig());
+  if (marker === null) return payload;
+  const next: Record<string, JsonValue> = { ...record };
+  if ('tool_response' in next || !('toolResponse' in next)) next.tool_response = marker;
+  if ('toolResponse' in next) next.toolResponse = marker;
+  return next;
+}
 
 export interface PostgresAgentEvent {
   id: string;
@@ -73,7 +93,7 @@ export class PostgresAgentEventsRepository {
     const idempotencyKey = buildAgentEventIdempotencyKey(input);
     const platformSource = normalizePlatformSourceOrNull(input.platformSource);
     const sanitized = sanitizePostgresContent({
-      payload: stripNul(input.payload ?? {}),
+      payload: redactCredentialReaderEventPayload(stripNul(input.payload ?? {})),
       metadata: stripNul(input.metadata ?? {}),
     });
     const row = await queryOne<AgentEventRow>(

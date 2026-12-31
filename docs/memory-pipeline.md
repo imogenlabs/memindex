@@ -2593,6 +2593,7 @@ Cookie headers in JSON payloads are masked first. The code then applies custom p
 | Name | What it matches | Replacement |
 |---|---|---|
 | `cookie` | `Cookie:` and `Set-Cookie:` values, including JSON header objects and arrays. | `<redacted type='cookie'/>` |
+| `curl_cookie` | Cookie values passed to `curl` with `-b` or `--cookie`. | `<redacted type='curl_cookie'/>` |
 | `aws_access_key` | `AKIA` followed by 16 characters from `0-9` and `A-Z`. | `<redacted type='aws_access_key'/>` |
 | `aws_secret_key` | 40 characters from `A-Za-z0-9/+=` that follow `AWS_SECRET_ACCESS_KEY`, then `=` or `:`, then an optional quote. Only the value is replaced. | `<redacted type='aws_secret_key'/>` |
 | `github_pat` | `gho_`, `ghp_`, `ghr_` or `ghs_` followed by 36 letters or digits; or `github_pat_` followed by 82 letters, digits or underscores. | `<redacted type='github_pat'/>` |
@@ -2611,10 +2612,12 @@ Cookie headers in JSON payloads are masked first. The code then applies custom p
 | `sentry_token` | `sntryu_` followed by 64 hex digits, or `sntrys_` followed by a payload, `_`, and 43 base64 characters. | `<redacted type='sentry_token'/>` |
 | `linear_key` | `lin_api_` followed by 40 letters or digits. | `<redacted type='linear_key'/>` |
 | `notion_token` | `ntn_` followed by 46 letters or digits, or `secret_` followed by 43. | `<redacted type='notion_token'/>` |
+| `tailscale_key` | `tskey-…` Tailscale keys (`tskey-<type>-<id>-<secret>`). | `<redacted type='tailscale_key'/>` |
 | `nvidia_key` | `nvapi-` followed by 32 or more letters, digits, `_` or `-`. | `<redacted type='nvidia_key'/>` |
 | `perplexity_key` | `pplx-` followed by 32 or more letters or digits. | `<redacted type='perplexity_key'/>` |
 | `gitlab_token` | `glpat-` (or `glptt-`, `glrt-`, `gldt-` and other GitLab prefixes) followed by 20 or more letters, digits, `_` or `-`. | `<redacted type='gitlab_token'/>` |
 | `huggingface_token` | `hf_` followed by 34 or more letters or digits. | `<redacted type='huggingface_token'/>` |
+| `replicate_token` | `r8_…` Replicate API tokens (37 trailing chars). | `<redacted type='replicate_token'/>` |
 | `npm_token` | `npm_` followed by 36 letters or digits. | `<redacted type='npm_token'/>` |
 | `groq_key` | `gsk_` followed by 40 or more letters or digits. | `<redacted type='groq_key'/>` |
 | `xai_key` | `xai-` followed by 40 or more letters or digits. | `<redacted type='xai_key'/>` |
@@ -2622,6 +2625,9 @@ Cookie headers in JSON payloads are masked first. The code then applies custom p
 | `heroku_token` | `HRKU-AA` followed by 58 token characters. | `<redacted type='heroku_token'/>` |
 | `grafana_token` | Grafana service account (`glsa_`) and Cloud (`glc_`) tokens. | `<redacted type='grafana_token'/>` |
 | `postman_token` | `PMAK-` API keys. | `<redacted type='postman_token'/>` |
+| `new_relic_key` | `NRAK-` New Relic user API keys (27 trailing characters). | `<redacted type='new_relic_key'/>` |
+| `figma_token` | `figd_…` Figma personal access tokens (40 or more trailing characters). | `<redacted type='figma_token'/>` |
+| `airtable_token` | `pat…` Airtable personal access tokens (`pat` + 14 alphanumerics + `.` + 64 hex chars). | `<redacted type='airtable_token'/>` |
 | `pulumi_token` | `pul-` access tokens. | `<redacted type='pulumi_token'/>` |
 | `doppler_token` | `dp.pt.`, `dp.st.` and `dp.ct.` tokens. | `<redacted type='doppler_token'/>` |
 | `memindex_worker_secret` | The 64-character install secret after `worker-secret=` (the viewer link) or `X-Memindex-Secret:`. | `<redacted type='memindex_worker_secret'/>` |
@@ -2629,6 +2635,7 @@ Cookie headers in JSON payloads are masked first. The code then applies custom p
 | `discord_webhook` | A full Discord `.../api/webhooks/<id>/<token>` URL. | `<redacted type='discord_webhook'/>` |
 | `stripe_webhook_secret` | `whsec_` followed by 24 or more letters or digits. | `<redacted type='stripe_webhook_secret'/>` |
 | `pypi_token` | `pypi-AgEIcHlwaS5vcmc` followed by 50 or more letters, digits, `_` or `-`. | `<redacted type='pypi_token'/>` |
+| `rubygems_key` | `rubygems_…` RubyGems API keys (48 hex chars). | `<redacted type='rubygems_key'/>` |
 | `sendgrid_key` | `SG.`, 22 characters, `.`, then 43 characters (letters, digits, `_` or `-`). | `<redacted type='sendgrid_key'/>` |
 | `digitalocean_token` | `dop_v1_`, `doo_v1_` or `dor_v1_` followed by 64 hex digits. | `<redacted type='digitalocean_token'/>` |
 | `shopify_token` | `shpat_`, `shpca_`, `shppa_` or `shpss_` followed by 32 hex digits. | `<redacted type='shopify_token'/>` |

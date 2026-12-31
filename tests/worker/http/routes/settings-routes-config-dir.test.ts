@@ -59,7 +59,8 @@ describe('SettingsRoutes — MEMINDEX_CLAUDE_CONFIG_DIR write whitelist (#2753 r
     }
   });
 
-  it('round-trips a valid path value through POST /api/settings', () => {
+  it('ignores a path value posted through POST /api/settings (file-only setting)', () => {
+    writeFileSync(settingsPath, JSON.stringify({ MEMINDEX_LOG_LEVEL: 'INFO' }), 'utf-8');
     const { req, res, jsonSpy } = createMockReqRes({
       MEMINDEX_CLAUDE_CONFIG_DIR: '/Users/fixture/.ccs/instances/alpha',
     });
@@ -68,17 +69,18 @@ describe('SettingsRoutes — MEMINDEX_CLAUDE_CONFIG_DIR write whitelist (#2753 r
 
     expect(jsonSpy).toHaveBeenCalledWith({ success: true, message: 'Settings updated successfully' });
     const persisted = JSON.parse(readFileSync(settingsPath, 'utf-8'));
-    expect(persisted.MEMINDEX_CLAUDE_CONFIG_DIR).toBe('/Users/fixture/.ccs/instances/alpha');
+    expect(persisted.MEMINDEX_CLAUDE_CONFIG_DIR).toBeUndefined();
   });
 
-  it('accepts an empty string (the documented "use the default" sentinel)', () => {
+  it('does not clear a configured path when an empty string is posted over HTTP', () => {
+    writeFileSync(settingsPath, JSON.stringify({ MEMINDEX_CLAUDE_CONFIG_DIR: '/Users/fixture/.ccs/instances/alpha' }), 'utf-8');
     const { req, res, jsonSpy } = createMockReqRes({ MEMINDEX_CLAUDE_CONFIG_DIR: '' });
 
     handler(req as Request, res as Response);
 
     expect(jsonSpy).toHaveBeenCalledWith({ success: true, message: 'Settings updated successfully' });
     const persisted = JSON.parse(readFileSync(settingsPath, 'utf-8'));
-    expect(persisted.MEMINDEX_CLAUDE_CONFIG_DIR).toBe('');
+    expect(persisted.MEMINDEX_CLAUDE_CONFIG_DIR).toBe('/Users/fixture/.ccs/instances/alpha');
   });
 
   it('rejects a non-string value (e.g. a number) with 400 and does not persist it', () => {

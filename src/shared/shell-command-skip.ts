@@ -25,7 +25,7 @@ export function shellCommandOf(toolName: string, toolInput: unknown): string {
   const command =
     toolName === 'exec_command' ? input.cmd
     : toolName === 'run_command' ? input.CommandLine
-    : toolName === 'Bash' || toolName === 'PowerShell' || toolName === 'execute_pwsh' ? input.command
+    : toolName === 'Bash' || toolName === 'bash' || toolName === 'Shell' || toolName === 'PowerShell' || toolName === 'execute_pwsh' ? input.command
     : undefined;
   return typeof command === 'string' ? command : '';
 }

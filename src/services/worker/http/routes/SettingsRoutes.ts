@@ -51,6 +51,18 @@ export const FILE_ONLY_SETTING_KEYS = new Set([
   'MEMINDEX_OPENROUTER_BASE_URL',
   'MEMINDEX_OPENAI_COMPAT_BASE_URL',
   'MEMINDEX_OPENAI_COMPAT_PRESET',
+  // These two name the Claude credential profile: the directory the OAuth
+  // token is read from and the one the SDK child inherits as
+  // CLAUDE_CONFIG_DIR. On Linux and Windows that directory holds the
+  // credential file itself (src/shared/oauth-token.ts readStoredClaudeCredential);
+  // on macOS the keychain lookup is derived from the path and falls back to the
+  // same file. A caller that could rewrite either over HTTP could point the
+  // credential store at a directory it controls and have the worker inject
+  // that directory's token into every SDK child it spawns, or read a
+  // .credentials.json from any path it names. File/env only, like the bind
+  // and endpoint selectors above.
+  'MEMINDEX_CLAUDE_CONFIG_DIR',
+  'MEMINDEX_OBSERVER_CLAUDE_CONFIG_DIR',
 ]);
 
 // The GET mask set, derived from every credential-shaped file-only key above

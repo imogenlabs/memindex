@@ -3,6 +3,7 @@ import { SessionStore } from '../../src/services/sqlite/SessionStore.js';
 import { ingestObservation, setIngestContext } from '../../src/services/worker/http/shared.js';
 import { _resetRedactionConfigCache } from '../../src/utils/redaction.js';
 import { SettingsDefaultsManager } from '../../src/shared/SettingsDefaultsManager.js';
+import { isShellCommandSkipped } from '../../src/shared/shell-command-skip.js';
 
 const TOKEN = 'k3Jx9QpLm2VbN7tRzW4yHc8D';
 
@@ -81,5 +82,20 @@ describe('credential-reader output at the capture choke point', () => {
     useSettings({ MEMINDEX_REDACT_ENABLED: 'false' });
     await capture('Bash', { command: 'gh auth token' }, TOKEN, 'off');
     expect(storedResponse('off')).toContain(TOKEN);
+  });
+
+  it('redacts credential-reader output for Shell and bash tool names', async () => {
+    await capture('Shell', { command: 'op read op://vault/item/password' }, TOKEN, 'muse-shell');
+    await capture('bash', { command: 'op read op://vault/item/password' }, TOKEN, 'omp-bash');
+    expect(storedResponse('muse-shell')).toContain('credential_reader_output');
+    expect(storedResponse('muse-shell')).not.toContain(TOKEN);
+    expect(storedResponse('omp-bash')).toContain('credential_reader_output');
+    expect(storedResponse('omp-bash')).not.toContain(TOKEN);
+  });
+
+  it('matches MEMINDEX_SKIP_BASH_PATTERNS for Shell and bash tool names', () => {
+    const settings = { MEMINDEX_SKIP_BASH_PATTERNS: '^secret-cmd\\b' };
+    expect(isShellCommandSkipped('Shell', { command: 'secret-cmd --flag' }, settings)).toBe(true);
+    expect(isShellCommandSkipped('bash', { command: 'secret-cmd --flag' }, settings)).toBe(true);
   });
 });
