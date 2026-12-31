@@ -26,13 +26,17 @@ function loadConfig() {
   } catch { }
   let local = {};
   try {
-    local = JSON.parse(readFileSync(join(HOME_DIR, '.memindex', 'settings.json'), 'utf8').replace(/^\uFEFF/, ''));
+    const doc = JSON.parse(readFileSync(join(HOME_DIR, '.memindex', 'settings.json'), 'utf8').replace(/^\uFEFF/, ''));
+    // The keys sit inside `env` when it holds MEMINDEX_* keys.
+    const nested = doc?.env;
+    local = nested && typeof nested === 'object' && !Array.isArray(nested)
+      && Object.keys(nested).some(key => key.startsWith('MEMINDEX_')) ? nested : doc;
   } catch { }
   const pick = (...vals) => vals.find(v => typeof v === 'string' && v.trim())?.trim() || '';
   const cfg = {
-    apiBase: pick(process.env.MEMINDEX_API_BASE, file.apiBase, local.apiBase, 'https://memindex.ai').replace(/\/+$/, ''),
-    apiKey: pick(process.env.MEMINDEX_API_KEY, file.apiKey, local.apiKey),
-    projectId: pick(process.env.MEMINDEX_PROJECT_ID, file.projectId, local.projectId),
+    apiBase: pick(process.env.MEMINDEX_API_BASE, file.apiBase, local.apiBase, local.MEMINDEX_API_BASE, 'https://memindex.ai').replace(/\/+$/, ''),
+    apiKey: pick(process.env.MEMINDEX_API_KEY, file.apiKey, local.apiKey, local.MEMINDEX_API_KEY),
+    projectId: pick(process.env.MEMINDEX_PROJECT_ID, file.projectId, local.projectId, local.MEMINDEX_PROJECT_ID),
     inject: {
       sessionStart: file.inject?.sessionStart !== false,
       agents: file.inject?.agents !== false,
