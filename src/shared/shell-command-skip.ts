@@ -19,7 +19,7 @@ function getBashSkipPattern(pattern: string): RegExp | null {
   return compiled;
 }
 
-function shellCommandOf(toolName: string, toolInput: unknown): string {
+export function shellCommandOf(toolName: string, toolInput: unknown): string {
   if (!toolInput || typeof toolInput !== 'object') return '';
   const input = toolInput as { command?: unknown; cmd?: unknown; CommandLine?: unknown };
   const command =
