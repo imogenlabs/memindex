@@ -88,6 +88,7 @@ const REDACTION_PREFILTERS: Record<string, (text: string) => boolean> = {
   fly_token: (t) => t.includes('fo1_') || t.includes('fm1') || t.includes('fm2_'),
   nvidia_key: (t) => t.includes('nvapi-'),
   perplexity_key: (t) => t.includes('pplx-'),
+  neon_api_key: (t) => t.includes('napi_'),
   gitlab_token: (t) => t.includes('gl') && PREFILTER_GITLAB_TOKEN.test(t),
   huggingface_token: (t) => t.includes('hf_'),
   apify_token: (t) => t.includes('apify_api_'),
@@ -276,6 +277,11 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   { name: 'fly_token',       regex: /\b(?:fo1_[A-Za-z0-9_-]{43}|fm(?:1[ar]|2)_[A-Za-z0-9+\/]{100,}={0,3})(?![A-Za-z0-9+\/=_-])/g },
   { name: 'nvidia_key',          regex: /\bnvapi-[A-Za-z0-9_-]{32,}(?![\w-])/g },
   { name: 'perplexity_key',      regex: /\bpplx-[A-Za-z0-9]{32,}(?!\w)/g },
+  // Neon API keys (`napi_` + 64 characters, the format
+  // https://neon.com/docs/manage/api-keys documents), which NEON_API_KEY lines,
+  // `neonctl … --api-key`, Neon MCP server configs and `Authorization: Bearer`
+  // headers print.
+  { name: 'neon_api_key',        regex: /\bnapi_[A-Za-z0-9]{64}(?!\w)/g },
   { name: 'gitlab_token',        regex: /\bgl(?:pat|dt|rtr?|cbt|jsrt|ptt|ft|imt|agent|wt|soat|ffct|hcat|oas)-[A-Za-z0-9_-]{20,}(?:\.[A-Za-z0-9_-]+)*(?![\w-])/g },
   { name: 'huggingface_token',   regex: /\bhf_[A-Za-z0-9]{34,}(?!\w)/g },
   // Apify API tokens (`apify_api_` + 36 alphanumerics, the length TruffleHog
