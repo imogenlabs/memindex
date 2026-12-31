@@ -1792,6 +1792,12 @@ describe('credential-reader commands', () => {
     `cat <<EOF\nit's\nEOF\ngh auth token`,
     `echo $(echo "a)b"; gh auth token)`,
     `cat <<EOF\nit's\nEOF\ngh auth token\necho 'x'`,
+    `cat <<'A B' <<-Z\nit's\nA B\nisn't\n\tZ\ngh auth token`,
+    'bash <<EOF\ngh auth token\nEOF',
+    'cat <<EOF\nnever closed\ngh auth token',
+    'echo $((1<<2))\ngh auth token',
+    'cat <<< word\ngh auth token',
+    'cat <<EOF | tee x; gh auth token\ntext\nEOF',
     // `#` and an apostrophe mean nothing to cmd, and a backslash ends a Windows path.
     'cmd /c "echo #help & gh auth token"',
     `cmd /c "echo it's & gh auth token & echo it's"`,
@@ -1849,6 +1855,8 @@ describe('credential-reader commands', () => {
     'kubectl --request-timeout 5s get pods',
     `echo 'it''s fine'; ls`,
     `printf '%s\n' 'example:\ngh auth token\n'`,
+    `cat <<EOF\ntext\nEOF\nprintf '%s\n' 'example:\ngh auth token\n'`,
+    `cat <<EOF\nit's text\nEOF\nprintf '%s\n' 'example:\ngh auth token\n'`,
     'git commit -m "subject\n\ngh auth token is now hidden"',
     'cmd /c "powershell -Command ls # gh auth token"',
   ];
@@ -1895,7 +1903,7 @@ describe('credential-reader commands', () => {
   it('takes time that grows with the text on unfinished command substitutions and wrappers', () => {
     const time = (repeat: number) => Math.min(...[1, 2, 3].map(() => {
       const start = performance.now();
-      for (const part of ['$(', '$(a "', '(', "'a\n", 'sudo -u ', '`a', '"$(']) isCredentialReaderCommand(part.repeat(repeat));
+      for (const part of ['$(', '$(a "', '(', "'a\n", 'sudo -u ', '`a', '"$(', 'cat <<A\n', "x <<A\n'\nA\n"]) isCredentialReaderCommand(part.repeat(repeat));
       return performance.now() - start;
     }));
     time(2_000);

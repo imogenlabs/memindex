@@ -172,6 +172,20 @@ describe('claudeCodeAdapter.normalizeInput — private text in a persisted outpu
     expect(kept.length + elided).toBe(original);
   });
 
+  it('hides a key block that runs from the unread middle into the shown start or end', () => {
+    const body = `${'KEYBODY/'.repeat(8)}\n`;
+    const block = (chars: number) => `-----BEGIN ${'RSA PRIVATE KEY'}-----\n${body.repeat(Math.ceil(chars / body.length))}-----END ${'RSA PRIVATE KEY'}-----\n`;
+    for (const output of [
+      `${'line\n'.repeat(120_000)}${block(700_000)}${FINAL_LINE}`,
+      `first line\n${block(700_000)}${'line\n'.repeat(120_000)}${FINAL_LINE}`,
+    ]) {
+      const { stdout } = normalize(output);
+      expect(stdout).not.toContain('KEYBODY');
+      expect(stdout).toContain('<redacted');
+      expect(stdout.endsWith(FINAL_LINE)).toBe(true);
+    }
+  });
+
   it('removes a private block that covers most of an output over the redaction cap', () => {
     const response = normalize(`${'a\n'.repeat(20_000)}${privateBlock(3_000_000)}\n${'b\n'.repeat(20_000)}${FINAL_LINE}`);
     expect(workerText(response)).not.toContain('SSSS');

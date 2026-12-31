@@ -33,6 +33,18 @@ function isClaudeToolResult(file: string): boolean {
   return path.basename(path.dirname(file)) === 'tool-results';
 }
 
+/** The BEGIN and END lines of the key block that `at` falls inside, or null. */
+function keyBlockOpenAt(text: string, at: number): { begin: string; end: string } | null {
+  const beginAt = text.lastIndexOf('-----BEGIN ', at);
+  if (beginAt === -1) return null;
+  const endAt = text.indexOf('-----END ', beginAt);
+  if (endAt < at) return null;
+  const line = (from: number) => /^-----(?:BEGIN|END) [^\n-]*-----/.exec(text.slice(from, from + 200))?.[0];
+  const begin = line(beginAt);
+  const end = line(endAt);
+  return begin && end ? { begin: `${begin}\n`, end: `\n${end}` } : null;
+}
+
 /**
  * The output without private blocks and secrets, as a start and an end. They are the same text unless the output is
  * over the redaction cap, where redaction would replace all of it with one marker. Then private blocks, which can
@@ -45,14 +57,17 @@ function cleanOutput(text: string): { start: string; end: string; bytes: number;
     const cleaned = stripMemoryTags(open);
     return { start: cleaned, end: cleaned, bytes: Buffer.byteLength(cleaned), removed: cleaned !== text.trim() };
   }
-  const rawStart = open.slice(0, MAX_INPUT_CHARS / 2);
-  const rawEnd = open.slice(-MAX_INPUT_CHARS / 2);
+  const cutStart = open.slice(0, MAX_INPUT_CHARS / 2);
+  const cutEnd = open.slice(-MAX_INPUT_CHARS / 2);
+  // A key block is found by its BEGIN and END lines. One that a cut parts gets the missing line back.
+  const rawStart = cutStart + (keyBlockOpenAt(open, cutStart.length)?.end ?? '');
+  const rawEnd = (keyBlockOpenAt(open, open.length - cutEnd.length)?.begin ?? '') + cutEnd;
   const start = stripMemoryTags(rawStart);
   const end = stripMemoryTags(rawEnd);
   return {
     start,
     end,
-    bytes: Buffer.byteLength(open) - Buffer.byteLength(rawStart) - Buffer.byteLength(rawEnd)
+    bytes: Buffer.byteLength(open) - Buffer.byteLength(cutStart) - Buffer.byteLength(cutEnd)
       + Buffer.byteLength(start) + Buffer.byteLength(end),
     removed: open !== text.trim() || start !== rawStart.trim() || end !== rawEnd.trim(),
   };
