@@ -117,8 +117,11 @@ function startHeartbeat(message: (msg: string) => void, label: string): () => vo
   return () => clearInterval(timer);
 }
 
+/** On while captureQuietly holds the console: a tool's lines then reach it with errors kept apart, terminal or not. */
+let repairCapture = false;
+
 async function bufferConsole<T>(fn: () => Promise<T>): Promise<{ result: T; output: string }> {
-  if (!isInteractive) {
+  if (!isInteractive || repairCapture) {
     const result = await fn();
     return { result, output: '' };
   }
@@ -845,10 +848,11 @@ async function captureQuietly<T>(fn: () => Promise<T>): Promise<{ result: T; out
   const line = (args: unknown[]) => args.map(a => (typeof a === 'string' ? a : String(a))).join(' ') + '\n';
   const orig = { log: console.log, error: console.error, warn: console.warn };
   console.log = (...args: unknown[]) => { output += line(args); };
-  console.warn = (...args: unknown[]) => { errors += line(args); };
+  console.warn = (...args: unknown[]) => { output += line(args); };
   console.error = (...args: unknown[]) => { errors += line(args); };
+  repairCapture = true;
   try { return { result: await fn(), output, errors }; }
-  finally { Object.assign(console, orig); }
+  finally { repairCapture = false; Object.assign(console, orig); }
 }
 
 /**
@@ -918,12 +922,7 @@ export async function repairOutOfDateTools(
     const warningsBefore = toolSummary.warnings.length;
     try {
       const { output, errors } = await captureQuietly(() => task.task(() => {}));
-      // A warning is a label, then all the tool's setup printed. In a terminal the cause is only there, on the last line.
-      const warningDetail = toolSummary.warnings.slice(warningsBefore)
-        .map(w => {
-          const lines = (w.message ?? '').split('\n').map(line => line.trim()).filter(Boolean);
-          return [...new Set([lines[0], lines.at(-1)])].filter(Boolean).join(': ');
-        }).filter(Boolean).join('; ');
+      const warningDetail = toolSummary.warnings.slice(warningsBefore).map(w => (w.message ?? '').trim()).filter(Boolean).join('; ');
       const detail = firstLine(errors || warningDetail || output);
       if (detail && detail !== 'unknown error') setupErrors.set(id, detail);
     } catch (error) {

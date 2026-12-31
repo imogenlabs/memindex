@@ -1275,6 +1275,23 @@ exit 0
       chmodSync(pluginDir, 0o755);
     }
   }, 60_000);
+
+  it.each([['without a terminal', false], ['in a terminal', true]])('names the cause, not the follow-up instruction, when a failed setup prints both (%s)', (_name, terminal) => {
+    const pluginDir = path.join(home, '.hermes', 'plugins', 'memindex');
+    mkdirSync(pluginDir, { recursive: true });
+    writeFileSync(path.join(pluginDir, 'plugin.py'), '# old hermes plugin\n');
+    writeFileSync(path.join(home, '.hermes', 'config.yaml'), 'memory: { provider: other }\n');
+    const reason = runChild(`${SETUP}
+      writeRelease(join(market, 'plugin'), '1.8.10', true);
+      cpSync(join(repo, 'integrations'), join(market, 'integrations'), { recursive: true });
+      process.stdin.isTTY = process.stdout.isTTY = ${terminal};
+      const { repairOutOfDateTools } = await import(${JSON.stringify(INSTALL)});
+      let report;
+      await capture(() => repairOutOfDateTools({ warnings: [], failedIDEs: [] }, undefined, [], { onReport: r => { report = r; } }));
+      console.log('@@' + JSON.stringify(report.notRepaired.find(item => item.id === 'hermes')?.reason ?? ''));
+    `);
+    expect(reason).toStartWith('Hermes config.yaml was not changed:');
+  }, 60_000);
 });
 
 describe('npx memindex doctor', () => {
