@@ -302,6 +302,12 @@ text after`;
       .toBe("newrelic profile add --apiKey <redacted type='new_relic_key'/> --region us");
   });
 
+  it.each(['key', 'smtp'])('redacts a Brevo x%ssib- key', (kind) => {
+    const key = 'x' + kind + 'sib-' + '0123456789abcdef'.repeat(4) + '-' + 'aBcDeFgHiJkL0123';
+    expect(redactSensitive(`BREVO_KEY=${key} tail`, cfg).redacted)
+      .toBe("BREVO_KEY=<redacted type='brevo_key'/> tail");
+  });
+
   it('redacts a private key that was cut before its END line', () => {
     const cut = `-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,0123456789ABCDEF\n\n${('A1b2+/'.repeat(10) + 'wxyz\n').repeat(3)}`;
     const text = `$ head -7 key.pem\n${cut}$ echo done`;
@@ -945,6 +951,7 @@ describe('prefilter parity with unconditional pattern execution', () => {
     { name: 'stripe_webhook_secret', input: 'whsec_' + 'b'.repeat(32) },
     { name: 'pypi_token', input: 'pypi-AgEIcHlwaS5vcmc' + 'a'.repeat(50) },
     { name: 'sendgrid_key', input: 'SG.' + 'a'.repeat(22) + '.' + 'b'.repeat(43) },
+    { name: 'brevo_key', input: 'xkeysib-' + 'a'.repeat(64) + '-' + 'b'.repeat(16) },
     { name: 'digitalocean_token', input: 'dop_v1_' + 'a'.repeat(64) },
     { name: 'shopify_token', input: 'shpat_' + 'a'.repeat(32) },
     { name: 'docker_hub_token', input: 'dckr_pat_' + 'a'.repeat(27) },

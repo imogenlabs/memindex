@@ -101,6 +101,7 @@ const REDACTION_PREFILTERS: Record<string, (text: string) => boolean> = {
   stripe_webhook_secret: (t) => t.includes('whsec_'),
   pypi_token: (t) => t.includes('pypi-AgE'),
   sendgrid_key: (t) => t.includes('SG.'),
+  brevo_key: (t) => t.includes('sib-'),
   digitalocean_token: (t) => t.includes('_v1_'),
   shopify_token: (t) => t.includes('shp') && t.includes('_'),
   docker_hub_token: (t) => t.includes('dckr_'),
@@ -239,6 +240,10 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   { name: 'stripe_webhook_secret', regex: /\bwhsec_[A-Za-z0-9]{24,}(?!\w)/g },
   { name: 'pypi_token',          regex: /\bpypi-AgEIcHlwaS5vcmc[A-Za-z0-9_-]{50,}(?![\w-])/g },
   { name: 'sendgrid_key',        regex: /\bSG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}(?![\w-])/g },
+  // Brevo (formerly Sendinblue) API keys (`xkeysib-`) and SMTP keys
+  // (`xsmtpsib-`), both + 64 hex + `-` + 16 alphanumerics, which BREVO_API_KEY
+  // lines, mailer configs and `curl -H 'api-key: …'` commands print.
+  { name: 'brevo_key',           regex: /\bx(?:key|smtp)sib-[a-f0-9]{64}-[A-Za-z0-9]{16}(?!\w)/g },
   { name: 'digitalocean_token',  regex: /\bdo[opr]_v1_[a-f0-9]{64}(?!\w)/g },
   { name: 'shopify_token',       regex: /\bshp(?:at|ca|pa|ss)_[a-fA-F0-9]{32}(?!\w)/g },
   { name: 'docker_hub_token',    regex: /\bdckr_[po]at_[A-Za-z0-9_-]{20,}(?![\w-])/g },
