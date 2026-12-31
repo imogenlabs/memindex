@@ -1,4 +1,4 @@
-import { accessSync, constants as fsConstants, existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { CELLAR_RUNTIME, entryAt, isMemIndexScript, isStaleScript, normalize, parseSettingsJson, repairedEntry, repairSettingsText, settingsTextParses, type RepairDeps } from './repair-settings-text.js';
@@ -12,7 +12,7 @@ import { piExtensionDirectory } from '../../shared/pi-paths.js';
 import { getHookScriptAbsolutePath, getMcpServerAbsolutePath, getWorkerServiceAbsolutePath, stableRuntimeFor } from '../../services/integrations/install-paths.js';
 import { getOpenCodeConfigPath } from '../../services/integrations/OpenCodeInstaller.js';
 import { resolveSystemdUserUnitPath } from '../../services/integrations/MuseAgentInstaller.js';
-import { migrateInstalledHookCommands } from './migrate-hook-commands.js';
+import { fileIsWritable, migrateInstalledHookCommands } from './migrate-hook-commands.js';
 import { copilotCliMcpConfigPath } from '../../services/integrations/McpIntegrations.js';
 import { devinConfigPath, devinMcpConfigPath } from '../../services/integrations/DevinHooksInstaller.js';
 import { GROK_MCP_BEGIN, GROK_MCP_END } from '../../services/integrations/GrokHooksInstaller.js';
@@ -403,11 +403,23 @@ function hooksNeedingRepair(home: string, env: NodeJS.ProcessEnv): string[] {
   return [...new Set(hookFilesNeedingRepair(home, env).map(file => toolForHookFile(file)).filter((id): id is string => id !== null))];
 }
 
+/** The hook files update's hook step would rewrite, plus any unreadable hook files and post-migration previews. */
+function inspectHookFiles(home: string, env: NodeJS.ProcessEnv): { pending: string[]; unreadable: string[]; dryRunAfter: Map<string, string> } {
+  const hookScript = getHookScriptAbsolutePath();
+  const unreadable: string[] = [];
+  const dryRunAfter = new Map<string, string>();
+  if (!hookScript) return { pending: [], unreadable, dryRunAfter };
+  try {
+    const pending = migrateInstalledHookCommands({ hookScriptPath: hookScript, home, env, dryRun: true, unreadable, dryRunAfter });
+    return { pending, unreadable, dryRunAfter };
+  } catch {
+    return { pending: [], unreadable, dryRunAfter };
+  }
+}
+
 /** The hook files update's hook step would rewrite, from a dry run of that step. */
 function hookFilesNeedingRepair(home: string, env: NodeJS.ProcessEnv): string[] {
-  const hookScript = getHookScriptAbsolutePath();
-  if (!hookScript) return [];
-  try { return migrateInstalledHookCommands({ hookScriptPath: hookScript, home, env, dryRun: true }); } catch { return []; }
+  return inspectHookFiles(home, env).pending;
 }
 
 const settingsPresent = (id: SettingsId, home: string): boolean => {
@@ -505,18 +517,7 @@ const orNone = <T>(fn: () => T[]): T[] => { try { return fn(); } catch { return 
 /** Something only the user can fix: the problem in a few plain words, the file, and what to do. */
 export interface ManualFix { id: string; file: string; problem: string; fix: string }
 
-/**
- * Whether update may write `file`: it writes a new file beside the real file and renames it over it,
- * so the real file's folder must be writable, and a file the owner marked read-only is left alone.
- */
-export function writable(file: string): boolean {
-  try {
-    const real = existsSync(file) ? realpathSync(file) : file;
-    accessSync(dirname(real), fsConstants.W_OK);
-    if (existsSync(real)) accessSync(real, fsConstants.W_OK);
-    return true;
-  } catch { return false; }
-}
+export const writable = fileIsWritable;
 
 /**
  * Settings files update will not change: JSON that names MemIndex but does not parse, and out-of-date
@@ -580,16 +581,19 @@ function allHookFiles(home: string, env: NodeJS.ProcessEnv): [string, string][] 
  * rewrite (a command the user wrapped, say). Doctor and update name the file and the exact change.
  */
 function hooksToEditByHand(home: string, env: NodeJS.ProcessEnv): ManualFix[] {
-  const pending = hookFilesNeedingRepair(home, env);
-  const blocked: ManualFix[] = pending.filter(file => !writable(file)).map(file => ({
+  const { pending, unreadable, dryRunAfter } = inspectHookFiles(home, env);
+  const blocked: ManualFix[] = pending.filter(file => !fileIsWritable(file)).map(file => ({
     id: toolForHookFile(file) ?? 'hooks', file,
     problem: 'its hook file cannot be written', fix: 'Make it writable, then run npx memindex@latest update.',
   }));
-  const rewritable = new Set(hooksNeedingRepair(home, env));
+  const cannotRead: ManualFix[] = unreadable.map(file => ({
+    id: toolForHookFile(file) ?? 'hooks', file,
+    problem: 'its hook file could not be read', fix: 'Fix or restore it, then run npx memindex@latest update.',
+  }));
   const hookScript = getHookScriptAbsolutePath();
-  return [...blocked, ...allHookFiles(home, env).flatMap(([id, file]) => {
-    if (rewritable.has(id)) return [];
-    const gone = hookScriptPaths(text(file) ?? '').filter(script => isMemIndexScript(script) && !existsSync(script));
+  return [...blocked, ...cannotRead, ...allHookFiles(home, env).flatMap(([id, file]) => {
+    const content = dryRunAfter.get(file) ?? text(file) ?? '';
+    const gone = hookScriptPaths(content).filter(script => isMemIndexScript(script) && !existsSync(script));
     if (!gone.length) return [];
     const replacement = hookScript ? join(dirname(hookScript), basename(gone[0].replace(/\\/g, '/'))) : null;
     return [{

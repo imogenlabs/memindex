@@ -972,6 +972,75 @@ describe('repair edge cases', () => {
     expect(edited.code).toBe(0);
     expect(edited.removed).toBe(false);
   }, 60_000);
+
+  it.skipIf(process.platform === 'win32')('keeps hook diagnostics from other tools and reports an unreadable hook file', () => {
+    const runner = path.join(home, '.claude/plugins/cache/memindex/memindex/1.8.2/scripts/hook-runner.cjs');
+    const cursorHooks = path.join(home, '.cursor/hooks.json');
+    mkdirSync(path.dirname(cursorHooks), { recursive: true });
+    writeFileSync(cursorHooks, JSON.stringify({ hooks: { beforeSubmitPrompt: [{ command: `bun "${runner}" hook cursor session-init` }] } }));
+    // Make Kimi's config.toml a directory so reading it throws EISDIR.
+    const kimiConfig = path.join(home, '.kimi-code/config.toml');
+    mkdirSync(kimiConfig, { recursive: true });
+    const result = runChild(`${SETUP}
+      writeRelease(join(market, 'plugin'), '1.8.10', true);
+      const m = await import(${JSON.stringify(REPAIR)});
+      const out = m.findOutOfDateTools();
+      console.log('@@' + JSON.stringify({ hooks: out.hooks, manual: out.manual.map(i => [i.id, i.file, i.problem]) }));
+    `);
+    expect(result.hooks).toEqual(['cursor']);
+    expect(result.manual).toContainEqual(['kimi', kimiConfig, 'its hook file could not be read']);
+  }, 60_000);
+
+  it.skipIf(process.platform === 'win32')('checks hook file write permission before a real hook save so a read-only file is left alone', () => {
+    const runner = path.join(home, '.claude/plugins/cache/memindex/memindex/1.8.2/scripts/hook-runner.cjs');
+    const cursorHooks = path.join(home, '.cursor/hooks.json');
+    mkdirSync(path.dirname(cursorHooks), { recursive: true });
+    const before = JSON.stringify({ hooks: { beforeSubmitPrompt: [{ command: `bun "${runner}" hook cursor session-init` }] } });
+    writeFileSync(cursorHooks, before);
+    chmodSync(cursorHooks, 0o444);
+    try {
+      const denied = runChild(`const { writable } = await import(${JSON.stringify(REPAIR)}); console.log('@@' + JSON.stringify(!writable(${JSON.stringify(cursorHooks)})));`);
+      if (!denied) return;
+      const result = runChild(`${SETUP}
+        writeRelease(join(market, 'plugin'), '1.8.10', true);
+        const { migrateInstalledHookCommands } = await import(${JSON.stringify(MIGRATE)});
+        const { repairOutOfDateTools } = await import(${JSON.stringify(INSTALL)});
+        const hookFiles = migrateInstalledHookCommands({ hookScriptPath: join(market, 'plugin', 'scripts', 'hook-runner.cjs') });
+        const repaired = await capture(() => repairOutOfDateTools({ warnings: [], failedIDEs: [] }, undefined, hookFiles));
+        console.log('@@' + JSON.stringify({ hookFiles, repaired, printed: captured }));
+      `);
+      expect(result.hookFiles).toEqual([]);
+      expect(result.repaired).toEqual([]);
+      expect(readFileSync(cursorHooks, 'utf8')).toBe(before);
+      expect(result.printed).toEqual([
+        '  Needs you: Cursor: its hook file cannot be written.\n    File: ~/.cursor/hooks.json\n    Make it writable, then run npx memindex@latest update.',
+      ]);
+    } finally {
+      chmodSync(cursorHooks, 0o644);
+    }
+  }, 60_000);
+
+  it.skipIf(process.platform === 'win32')('reports a wrapped broken hook even when the same file has a repairable hook', () => {
+    const runner = path.join(home, '.claude/plugins/cache/memindex/memindex/1.8.2/scripts/hook-runner.cjs');
+    const cursorHooks = path.join(home, '.cursor/hooks.json');
+    mkdirSync(path.dirname(cursorHooks), { recursive: true });
+    writeFileSync(cursorHooks, JSON.stringify({
+      hooks: {
+        beforeSubmitPrompt: [
+          { command: `bun "${runner}" hook cursor session-init` },
+          { command: `nice -n 5 bun "${runner}" hook cursor session-init` },
+        ],
+      },
+    }));
+    const result = runChild(`${SETUP}
+      writeRelease(join(market, 'plugin'), '1.8.10', true);
+      const m = await import(${JSON.stringify(REPAIR)});
+      const out = m.findOutOfDateTools();
+      console.log('@@' + JSON.stringify({ hooks: out.hooks, manual: out.manual.map(i => [i.id, i.file, i.problem]) }));
+    `);
+    expect(result.hooks).toEqual(['cursor']);
+    expect(result.manual).toEqual([['cursor', cursorHooks, 'a hook runs a MemIndex file that no longer exists']]);
+  }, 60_000);
 });
 
 describe('npx memindex doctor', () => {
