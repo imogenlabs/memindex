@@ -355,11 +355,6 @@ export function staleT3Providers(home: string = homedir(), env: NodeJS.ProcessEn
   } catch { return []; }
 }
 
-/** The T3 Code provider homes update refreshes: their own, with MemIndex, out of date. */
-export function staleT3Homes(home: string = homedir(), env: NodeJS.ProcessEnv = process.env): string[] {
-  return staleT3Providers(home, env).map(p => p.homePath);
-}
-
 interface SetupProbe { present: () => boolean; stale: () => boolean }
 
 /** OpenCode's MemIndex `command` list, when it is a local entry that starts MemIndex's script. */

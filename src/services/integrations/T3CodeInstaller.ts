@@ -28,9 +28,7 @@ export interface T3CodeProvider {
 
 export interface T3CodeOptions {
   settingsPath?: string;
-  /** Only these provider homes (an update refreshing the out-of-date ones); every enabled provider when left out. */
-  onlyHomes?: string[];
-  /** Only these (driver, homePath) providers (an update refreshing out-of-date ones without touching another driver sharing the home). */
+  /** Only these providers (an update refreshing the out-of-date ones, by driver and home folder); every enabled provider when left out. */
   onlyProviders?: Array<{ driver: Driver; homePath: string }>;
   /** Update: refresh MemIndex's copy only, changing no other provider setting. */
   refreshOnly?: boolean;
@@ -241,12 +239,8 @@ export async function installT3Code(marketplaceRoot: string, options: T3CodeOpti
       if (!existsSync(join(root, file))) throw new Error(`MemIndex plugin bundle is missing ${file}; rerun the main installer.`);
     }
     const providers = discoverT3CodeProviders(t3CodeSettingsPath(options), options.environment)
-      .filter(provider => {
-        if (options.onlyProviders) {
-          return options.onlyProviders.some(target => target.driver === provider.driver && resolve(target.homePath) === resolve(provider.homePath));
-        }
-        return !options.onlyHomes || options.onlyHomes.includes(resolve(provider.homePath));
-      });
+      .filter(provider => !options.onlyProviders || options.onlyProviders.some(target =>
+        target.driver === provider.driver && resolve(target.homePath) === resolve(provider.homePath)));
     if (providers.length === 0) throw new Error('No enabled Codex, Claude Code or Antigravity provider found in T3 Code settings.');
     providers.forEach(assertT3CodePluginLoading);
     const spawn = options.spawn ?? spawnProvider;
