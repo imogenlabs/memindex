@@ -2592,10 +2592,11 @@ Cookie headers in JSON payloads are masked first. The code then applies custom p
 
 | Name | What it matches | Replacement |
 |---|---|---|
-| `cookie` | `Cookie:` and `Set-Cookie:` values, including JSON header objects and arrays. | `<redacted type='cookie'/>` |
+| `cookie` | `Cookie:` and `Set-Cookie:` values, including JSON header objects and arrays. The value has to start with `name=`, hold an id (12 or more characters with a digit) or be a single word assigned without spaces (`COOKIE=…` in a `.env` file), so source code such as `const cookie = parse(header);` is left alone. | `<redacted type='cookie'/>` |
 | `curl_cookie` | Cookie values passed to `curl` with `-b` or `--cookie`. | `<redacted type='curl_cookie'/>` |
 | `aws_access_key` | `AKIA` followed by 16 characters from `0-9` and `A-Z`. | `<redacted type='aws_access_key'/>` |
 | `aws_secret_key` | 40 characters from `A-Za-z0-9/+=` that follow `AWS_SECRET_ACCESS_KEY`, then `=` or `:`, then an optional quote. Only the value is replaced. | `<redacted type='aws_secret_key'/>` |
+| `azure_connection_key` | The key in an Azure connection string: `AccountKey=…` (Storage, Cosmos DB) and `SharedAccessKey=…` (Service Bus, Event Hubs, IoT Hub). | `<redacted type='azure_connection_key'/>` |
 | `github_pat` | `gho_`, `ghp_`, `ghr_` or `ghs_` followed by 36 letters or digits; or `github_pat_` followed by 82 letters, digits or underscores. | `<redacted type='github_pat'/>` |
 | `openai_key` | `sk-` followed by 20 or more letters, digits, `_` or `-`, when the text after `sk-` does not start with `ant-`. | `<redacted type='openai_key'/>` |
 | `anthropic_key` | `sk-ant-` followed by 20 or more letters, digits, `_` or `-`. | `<redacted type='anthropic_key'/>` |
@@ -2603,6 +2604,7 @@ Cookie headers in JSON payloads are masked first. The code then applies custom p
 | `jwt` | Three dot-separated parts where the first two start with `eyJ`. | `<redacted type='jwt'/>` |
 | `private_key_pem` | A full PEM block from `-----BEGIN ... PRIVATE KEY-----` to the matching `-----END ... PRIVATE KEY-----`. The optional key type is `RSA`, `DSA`, `EC`, `OPENSSH` or `PGP`. | `<redacted type='private_key_pem'/>` |
 | `stripe_key` | `sk_`, `pk_` or `rk_`, then `live_` or `test_`, then 24 or more letters or digits. | `<redacted type='stripe_key'/>` |
+| `square_token` | `EAAA…` (60 trailing chars) and `sq0atp-…` Square access tokens, and `sq0csp-…` / `sq0csb-…` application secrets. | `<redacted type='square_token'/>` |
 | `google_api_key` | `AIza` followed by 35 letters, digits, `_` or `-`. | `<redacted type='google_api_key'/>` |
 | `google_oauth_secret` | `GOCSPX-` followed by 28 letters, digits, `_` or `-` (a Google OAuth client secret). | `<redacted type='google_oauth_secret'/>` |
 | `google_oauth_token` | `ya29.` (or `ya29.c.`) followed by 20 or more letters, digits, `_` or `-` (a Google OAuth access token). | `<redacted type='google_oauth_token'/>` |
@@ -2612,12 +2614,17 @@ Cookie headers in JSON payloads are masked first. The code then applies custom p
 | `sentry_token` | `sntryu_` followed by 64 hex digits, or `sntrys_` followed by a payload, `_`, and 43 base64 characters. | `<redacted type='sentry_token'/>` |
 | `linear_key` | `lin_api_` followed by 40 letters or digits. | `<redacted type='linear_key'/>` |
 | `notion_token` | `ntn_` followed by 46 letters or digits, or `secret_` followed by 43. | `<redacted type='notion_token'/>` |
+| `netlify_token` | `nfp_…`, `nfc_…` and `nfo_…` Netlify personal access, CLI and OAuth tokens (36 trailing chars). | `<redacted type='netlify_token'/>` |
+| `vercel_token` | `vcp_…`, `vci_…`, `vca_…`, `vcr_…` and `vck_…` Vercel personal access, integration, app access, app refresh and AI Gateway tokens (≥24 trailing alphanumerics). | `<redacted type='vercel_token'/>` |
 | `tailscale_key` | `tskey-…` Tailscale keys (`tskey-<type>-<id>-<secret>`). | `<redacted type='tailscale_key'/>` |
+| `fly_token` | `fo1_…`, `fm1a_…`, `fm1r_…` and `fm2_…` Fly.io personal and macaroon tokens. | `<redacted type='fly_token'/>` |
 | `nvidia_key` | `nvapi-` followed by 32 or more letters, digits, `_` or `-`. | `<redacted type='nvidia_key'/>` |
 | `perplexity_key` | `pplx-` followed by 32 or more letters or digits. | `<redacted type='perplexity_key'/>` |
+| `neon_api_key` | `napi_…` Neon API keys (64 trailing chars). | `<redacted type='neon_api_key'/>` |
 | `gitlab_token` | `glpat-` (or `glptt-`, `glrt-`, `gldt-` and other GitLab prefixes) followed by 20 or more letters, digits, `_` or `-`. | `<redacted type='gitlab_token'/>` |
 | `huggingface_token` | `hf_` followed by 34 or more letters or digits. | `<redacted type='huggingface_token'/>` |
 | `replicate_token` | `r8_…` Replicate API tokens (37 trailing chars). | `<redacted type='replicate_token'/>` |
+| `apify_token` | `apify_api_…` Apify API tokens (36 trailing chars). | `<redacted type='apify_token'/>` |
 | `npm_token` | `npm_` followed by 36 letters or digits. | `<redacted type='npm_token'/>` |
 | `groq_key` | `gsk_` followed by 40 or more letters or digits. | `<redacted type='groq_key'/>` |
 | `xai_key` | `xai-` followed by 40 or more letters or digits. | `<redacted type='xai_key'/>` |
@@ -2637,6 +2644,7 @@ Cookie headers in JSON payloads are masked first. The code then applies custom p
 | `pypi_token` | `pypi-AgEIcHlwaS5vcmc` followed by 50 or more letters, digits, `_` or `-`. | `<redacted type='pypi_token'/>` |
 | `rubygems_key` | `rubygems_…` RubyGems API keys (48 hex chars). | `<redacted type='rubygems_key'/>` |
 | `sendgrid_key` | `SG.`, 22 characters, `.`, then 43 characters (letters, digits, `_` or `-`). | `<redacted type='sendgrid_key'/>` |
+| `brevo_key` | `xkeysib-…` and `xsmtpsib-…` Brevo (Sendinblue) API and SMTP keys (64 hex + `-` + 16 alphanumerics). | `<redacted type='brevo_key'/>` |
 | `digitalocean_token` | `dop_v1_`, `doo_v1_` or `dor_v1_` followed by 64 hex digits. | `<redacted type='digitalocean_token'/>` |
 | `shopify_token` | `shpat_`, `shpca_`, `shppa_` or `shpss_` followed by 32 hex digits. | `<redacted type='shopify_token'/>` |
 | `docker_hub_token` | `dckr_pat_` followed by 20 or more letters, digits, `_` or `-`. | `<redacted type='docker_hub_token'/>` |

@@ -281,6 +281,34 @@ text after`;
     expect(redactSensitive('GOCSPX-your-client-secret', cfg).redacted).toBe('GOCSPX-your-client-secret');
   });
 
+  it.each(['p', 'c', 'o'])('redacts a Netlify nf%s_ token, and leaves a function name of the same length alone', (kind) => {
+    const token = 'nf' + kind + '_' + 'aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789';
+    expect(redactSensitive(`NETLIFY_AUTH_TOKEN=${token} tail`, cfg).redacted)
+      .toBe("NETLIFY_AUTH_TOKEN=<redacted type='netlify_token'/> tail");
+    const name = 'nf' + kind + '_' + 'register_unregister_target_device_cb';
+    expect(name).toHaveLength(token.length);
+    expect(redactSensitive(name, cfg).redacted).toBe(name);
+  });
+
+  it.each(['p', 'i', 'a', 'r', 'k'])('redacts a Vercel vc%s_ token, and leaves a snake_case name alone', (kind) => {
+    const token = 'vc' + kind + '_' + 'aBcDeFgHiJkLmNoPqRsTuVwX';
+    expect(redactSensitive(`vercel deploy --token ${token} --prod`, cfg).redacted)
+      .toBe("vercel deploy --token <redacted type='vercel_token'/> --prod");
+    const name = 'vc' + kind + '_transport_recv_dgram_cb_register';
+    expect(redactSensitive(name, cfg).redacted).toBe(name);
+  });
+
+  it('redacts Square tokens and secrets, and leaves application IDs and base64 text alone', () => {
+    const body = 'aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789_-'.repeat(2);
+    const access = 'EA' + 'AA' + body.slice(0, 60);
+    for (const secret of [access, 'sq0' + 'atp-' + body.slice(0, 22), 'sq0' + 'csp-' + body.slice(0, 43)]) {
+      expect(redactSensitive(`SQUARE_KEY=${secret} tail`, cfg).redacted).toBe("SQUARE_KEY=<redacted type='square_token'/> tail");
+    }
+    for (const text of ['sq0idp-' + body.slice(0, 22), `iVBOR/${access}`, `${access}+Zm9v`]) {
+      expect(redactSensitive(text, cfg).redacted).toBe(text);
+    }
+  });
+
   it('redacts Tailscale keys, and leaves placeholders alone', () => {
     const key = 'ts' + 'key-auth-k123456CNTRL-' + 'aBcDeFgHiJkLmNoPqRsTuVwXyZ012345';
     expect(redactSensitive(`tailscale up --auth-key=${key} --ssh`, cfg).redacted)
@@ -369,6 +397,57 @@ text after`;
       .toBe("REPLICATE_API_TOKEN=<redacted type='replicate_token'/> tail");
   });
 
+  it('redacts Fly.io tokens after FlyV1, in FLY_API_TOKEN lines and alone', () => {
+    // Built from pieces so the sample is not a token shape on its own.
+    const macaroon = 'fm' + '2_lJPECAAAAAAA' + 'Bc9dE8fG7hI6jK5lM4nO3pQ2rS1tU0vW+xY/z'.repeat(3);
+    const other = 'fm' + '2_lJPETAAAAAAA' + 'Zy9Xw8Vu7Ts6Rq5Po4Nm3Lk2Ji1Hg0Fe+Dc/b'.repeat(3) + '==';
+    const marker = "<redacted type='fly_token'/>";
+    expect(redactSensitive(`FlyV1 ${macaroon},${other}`, cfg).redacted).toBe(`FlyV1 ${marker},${marker}`);
+    expect(redactSensitive(`FLY_API_TOKEN="FlyV1 ${macaroon}"`, cfg).redacted).toBe(`FLY_API_TOKEN="FlyV1 ${marker}"`);
+    expect(redactSensitive(JSON.stringify({ stdout: `FlyV1 ${macaroon}\n` }), cfg).redacted)
+      .toBe(JSON.stringify({ stdout: `FlyV1 ${marker}\n` }));
+    const personal = 'fo' + '1_' + 'aB3dE5fG7hI9jK1lM3nO5pQ7rS9tU1vW3xY5zA7bC9d';
+    expect(redactSensitive(`fly auth token\n${personal}`, cfg).redacted).toBe(`fly auth token\n${marker}`);
+  });
+
+  it('leaves short or prefix-only fm2_ text alone', () => {
+    for (const text of ['FlyV1 fm2_xxxxx', 'fm2_' + 'a'.repeat(99), 'see fo1_ in the docs', 'perform2_' + 'a'.repeat(120)]) {
+      expect(redactSensitive(text, cfg).redacted).toBe(text);
+    }
+  });
+
+  it('redacts Apify API tokens, and leaves key names and placeholders alone', () => {
+    const token = 'apify' + '_api_' + 'aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5';
+    const marker = "<redacted type='apify_token'/>";
+    for (const [input, expected] of [
+      [`APIFY_TOKEN=${token} tail`, `APIFY_TOKEN=${marker} tail`],
+      [`apify login -t ${token}`, `apify login -t ${marker}`],
+      [`new ApifyClient({ token: '${token}' })`, `new ApifyClient({ token: '${marker}' })`],
+      [`curl "https://api.apify.com/v2/acts?token=${token}"`, `curl "https://api.apify.com/v2/acts?token=${marker}"`],
+    ]) {
+      expect(redactSensitive(input, cfg).redacted).toBe(expected);
+    }
+    for (const text of ['apify' + '_api_token: string', 'apify' + '_api_XXXXXXXX', token + 'extra']) {
+      expect(redactSensitive(text, cfg).redacted).toBe(text);
+    }
+  });
+
+  it('redacts Neon API keys, and leaves key names and placeholders alone', () => {
+    const key = 'na' + 'pi_' + 'aBcDeFgHiJkLmNoPqRsTuVwXyZ012345' + '6789abcdefghijklmnopqrstuvwxyz01';
+    const marker = "<redacted type='neon_api_key'/>";
+    for (const [input, expected] of [
+      [`NEON_API_KEY=${key} tail`, `NEON_API_KEY=${marker} tail`],
+      [`neonctl projects list --api-key ${key}`, `neonctl projects list --api-key ${marker}`],
+      [`npx @neondatabase/mcp-server-neon start ${key}`, `npx @neondatabase/mcp-server-neon start ${marker}`],
+      [`{"headers":{"Authorization":"Bearer ${key}"}}`, `{"headers":{"Authorization":"Bearer ${marker}"}}`],
+    ]) {
+      expect(redactSensitive(input, cfg).redacted).toBe(expected);
+    }
+    for (const text of ['na' + 'pi_key: string', 'na' + 'pi_examplekey123', key + 'extra']) {
+      expect(redactSensitive(text, cfg).redacted).toBe(text);
+    }
+  });
+
   it('redacts a Figma personal access token', () => {
     const body = 'aBcDeFgHiJkLmNoPqRsT' + 'uVwXyZ0123456789_-aB';
     const result = redactSensitive('curl -H "X-Figma-Token: ' + 'fig' + 'd_' + body + '" tail', cfg);
@@ -381,6 +460,21 @@ text after`;
     const key = 'NRAK-' + 'A1B2C3D4E5F6G7H8J9K0L1M2N3P';
     expect(redactSensitive(`newrelic profile add --apiKey ${key} --region us`, cfg).redacted)
       .toBe("newrelic profile add --apiKey <redacted type='new_relic_key'/> --region us");
+  });
+
+  it.each(['key', 'smtp'])('redacts a Brevo x%ssib- key', (kind) => {
+    const key = 'x' + kind + 'sib-' + '0123456789abcdef'.repeat(4) + '-' + 'aBcDeFgHiJkL0123';
+    expect(redactSensitive(`BREVO_KEY=${key} tail`, cfg).redacted)
+      .toBe("BREVO_KEY=<redacted type='brevo_key'/> tail");
+  });
+
+  it('redacts only the key of an Azure connection string', () => {
+    const marker = "<redacted type='azure_connection_key'/>";
+    const storage = (key: string) => `DefaultEndpointsProtocol=https;AccountName=acme;AccountKey=${key};EndpointSuffix=core.windows.net`;
+    const bus = (key: string) => `Endpoint=sb://acme.servicebus.windows.net/;SharedAccessKeyName=Root;SharedAccessKey=${key}`;
+    expect(redactSensitive(storage('aB3+/xYz'.repeat(10) + 'aB3+/x=='), cfg).redacted).toBe(storage(marker));
+    expect(redactSensitive(bus('aB3+/xYz'.repeat(5) + 'aB3='), cfg).redacted).toBe(bus(marker));
+    expect(redactSensitive(storage('myAccountKey'), cfg).redacted).toBe(storage('myAccountKey'));
   });
 
   it('redacts a private key that was cut before its END line', () => {
@@ -994,6 +1088,7 @@ describe('prefilter parity with unconditional pattern execution', () => {
     { name: 'jwt', input: 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abc123def456' },
     { name: 'private_key_pem', input: '-----BEGIN PRIVATE KEY-----\nMIIE\n-----END PRIVATE KEY-----' },
     { name: 'stripe_key', input: 'sk_live_' + 'a'.repeat(24) },
+    { name: 'square_token', input: 'EAAA' + 'a'.repeat(60) + ' sq0csp-' + 'b'.repeat(43) },
     { name: 'google_api_key', input: 'AIza' + 'a'.repeat(35) },
     { name: 'google_oauth_secret', input: 'GOCSPX-' + 'a'.repeat(28) },
     { name: 'google_oauth_token', input: 'ya29.' + 'a'.repeat(24) },
@@ -1005,12 +1100,17 @@ describe('prefilter parity with unconditional pattern execution', () => {
     { name: 'notion_token', input: 'ntn_' + 'a'.repeat(46) + ' secret_' + 'b'.repeat(43) },
     { name: 'runcrate_key', input: 'rc_live_' + 'a'.repeat(24) },
     { name: 'cloudflare_token', input: 'cfut_' + 'a'.repeat(48) },
+    { name: 'netlify_token', input: 'nfp_' + 'a1'.repeat(18) },
+    { name: 'vercel_token', input: 'vcp_' + 'a'.repeat(24) },
     { name: 'tailscale_key', input: 'tskey-auth-' + 'a'.repeat(12) + '-' + 'b'.repeat(32) },
+    { name: 'fly_token', input: 'fm2_' + 'a'.repeat(120) },
     { name: 'nvidia_key', input: 'nvapi-' + 'a'.repeat(32) },
     { name: 'perplexity_key', input: 'pplx-' + 'a'.repeat(48) },
+    { name: 'neon_api_key', input: 'na' + 'pi_' + 'a'.repeat(64) },
     { name: 'gitlab_token', input: 'glpat-' + 'a'.repeat(24) + ' glrt-' + 'b'.repeat(24) },
     { name: 'huggingface_token', input: 'hf_' + 'a'.repeat(34) },
     { name: 'replicate_token', input: 'r8_' + 'a'.repeat(37) },
+    { name: 'apify_token', input: 'apify' + '_api_' + 'a'.repeat(36) },
     { name: 'planetscale_token', input: 'pscale_tkn_' + 'a'.repeat(43) },
     { name: 'npm_token', input: 'npm_' + 'a'.repeat(36) },
     { name: 'groq_key', input: 'gsk_' + 'a'.repeat(52) },
@@ -1030,11 +1130,13 @@ describe('prefilter parity with unconditional pattern execution', () => {
     { name: 'pypi_token', input: 'pypi-AgEIcHlwaS5vcmc' + 'a'.repeat(50) },
     { name: 'rubygems_key', input: 'rubygems_' + 'a'.repeat(48) },
     { name: 'sendgrid_key', input: 'SG.' + 'a'.repeat(22) + '.' + 'b'.repeat(43) },
+    { name: 'brevo_key', input: 'xkeysib-' + 'a'.repeat(64) + '-' + 'b'.repeat(16) },
     { name: 'digitalocean_token', input: 'dop_v1_' + 'a'.repeat(64) },
     { name: 'shopify_token', input: 'shpat_' + 'a'.repeat(32) },
     { name: 'docker_hub_token', input: 'dckr_pat_' + 'a'.repeat(27) },
     { name: 'aws_temp_access_key', input: 'ASIA1234567890ABCDEF' },
     { name: 'aws_session_token', input: 'SESSIONTOKEN=' + 'A'.repeat(100) },
+    { name: 'azure_connection_key', input: 'ACCOUNTKEY=' + 'a'.repeat(86) + '==;SharedAccessKey=' + 'b'.repeat(43) + '=' },
     { name: 'memindex_worker_secret', input: 'X-Memindex-Secret: ' + 'a'.repeat(64) },
     { name: 'memindex_key', input: 'mi_' + 'a'.repeat(32) },
     { name: 'generic_password', input: 'DB_PASSWORD=supersecret99 MYSQL_PWD=othersecret99' },
@@ -1103,6 +1205,11 @@ describe('credential-reader commands', () => {
     'gcloud secrets versions access latest --secret=db-pass',
     'gcloud --project prod secrets versions access 3 --secret db-pass',
     'az keyvault secret show --vault-name prod --name db-pass --query value -o tsv',
+    'az storage account keys list --account-name acme',
+    'az storage account show-connection-string -n acme -o tsv',
+    'az cosmosdb keys list --name acme --resource-group prod',
+    'az redis list-keys --name acme --resource-group prod',
+    'az acr credential show --name acme',
     'bw get password github',
     'doppler secrets get DB_PASS --plain',
     'doppler secrets download --no-file --format env',
@@ -1116,8 +1223,19 @@ describe('credential-reader commands', () => {
     'git credential-osxkeychain get',
     'heroku config:get DATABASE_URL -a my-app',
     'heroku config --json',
+    'sops -d secrets.enc.yaml',
+    'sops --input-type yaml --decrypt secrets.enc',
+    'sops decrypt secrets.enc.yaml',
+    'ansible-vault view group_vars/all/vault.yml',
+    'kubectl config view --minify --raw',
+    'op item get github --fields password --reveal',
   ];
   const ordinary = [
+    'sops -e -i secrets.yaml',
+    'sops updatekeys secrets.enc.yaml',
+    'ansible-vault encrypt vault.yml',
+    'kubectl config view',
+    'op item get github',
     'ls -la',
     'git status',
     'security find-generic-password -s my-service',
@@ -1140,6 +1258,8 @@ describe('credential-reader commands', () => {
     'aws configure get region',
     'gcloud secrets versions list db-pass',
     'az keyvault secret list --vault-name prod',
+    'az keyvault key list --vault-name prod',
+    'az storage account list',
     'bw list folders',
     'doppler secrets download app.json',
     'secret-tool store --label=x service github',
@@ -1174,5 +1294,65 @@ describe('credential-reader commands', () => {
     isCredentialReaderCommand(`op ${'-a x '.repeat(20000)}`);
     isCredentialReaderCommand('op -a '.repeat(20000));
     expect(performance.now() - start).toBeLessThan(200);
+  });
+});
+
+describe('cookie header values', () => {
+  const cfg = { enabled: true };
+
+  // Often it is code, a package version or a sentence that follows `cookie:` or
+  // `cookie =`, and what a marker replaces can't be recovered.
+  it.each([
+    'const cookie = parseCookies(req.headers.cookie);',
+    'if (cookie === undefined) return null;',
+    'let cookie = null;\ni=0;',
+    'function setCookie(cookie: Cookie, value: string): void {',
+    '  cookie: { secure: true, maxAge: 60_000 },',
+    "  headers: { Cookie: response1.headers.get('set-cookie') },",
+    'headers.push(`Set-Cookie: ${name}=${value}`);',
+    "document.cookie = name + '=' + value + '; path=/';",
+    'cookie = SimpleCookie(input=header)',
+    'fetchPage(url, cookie=session_cookie)',
+    'document.cookie=name+value;',
+    '    "cookie": "^1.0.2",',
+    'Fix the cookie: it expires after an hour instead of a week',
+  ])('leaves %s alone', (text) => {
+    expect(redactSensitive(text, cfg).redacted).toBe(text);
+    const stringified = JSON.stringify({ content: `before\n${text}\nafter` });
+    expect(redactSensitive(stringified, cfg).redacted).toBe(stringified);
+  });
+
+  const marker = "<redacted type='cookie'/>";
+  // The shortest id, made of every character that an id can hold.
+  const id = 'a/b+c%3d-e_f';
+  // How a Roblox login cookie starts. Scripts keep it without its name.
+  const robloxWarning = '_|WARNING:-DO-NOT-SHARE-THIS.--Sharing-this-will-allow-someone-to-log-in-as-you-and-to-steal-your-ROBUX-and-items.|';
+  it.each([
+    ['Cookie: __Host-next-auth.csrf-token=opaque; theme=dark', `Cookie: ${marker}`],
+    ['Cookie: koa:sess=opaque; theme=dark', `Cookie: ${marker}`],
+    ['Cookie: cart[0]=opaque; theme=dark', `Cookie: ${marker}`],
+    ['Cookie: $Version=1; sid=opaque', `Cookie: ${marker}`],
+    ['Cookie: foo; sid=opaque', `Cookie: ${marker}`],
+    [`COOKIE=${id}`, `COOKIE=${marker}`],
+    // An assignment without spaces is a .env line, so 4 characters are enough.
+    ['COOKIE=hunter2', `COOKIE=${marker}`],
+    ['export COOKIE=opaque.short.value', `export COOKIE=${marker}`],
+    ['COOKIE="onlyletters"', `COOKIE="${marker}"`],
+    [`const cookie = "${robloxWarning}${id}";`, `const cookie = "${marker}";`],
+    [`Cookie: {JSESSIONID=${id}}`, `Cookie: ${marker}`],
+    [`cookie: {Name:sid Value:${id} Path:/}`, `cookie: ${marker}`],
+    [`Set-Cookie: my session=${id}; Path=/`, `Set-Cookie: ${marker}`],
+  ])('redacts %s', (text, expected) => {
+    expect(redactSensitive(text, cfg).redacted).toBe(expected);
+    const stringified = JSON.stringify({ stdout: `before\n${text}\nafter` });
+    expect(redactSensitive(stringified, cfg).redacted).toBe(JSON.stringify({ stdout: `before\n${expected}\nafter` }));
+  });
+
+  it('stays fast on text that repeats `cookie:`', () => {
+    const started = performance.now();
+    redactSensitive('cookie:'.repeat(20_000), cfg);
+    redactSensitive('cookie:'.repeat(20) + 'x'.repeat(200_000), cfg);
+    // About 50 ms. Reading on to the end from each `cookie:` takes 2 s or more.
+    expect(performance.now() - started).toBeLessThan(1_000);
   });
 });
