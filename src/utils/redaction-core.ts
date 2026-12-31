@@ -512,9 +512,38 @@ const CREDENTIAL_READER_COMMANDS: RegExp[] = [
   reader('doppler', String.raw`${OPTIONS}${GAP}secrets${GAP}(?:get\b|download\b(?=${SEGMENT}--no-file\b))`),
   reader('secret-tool', String.raw`${GAP}lookup\b`),
   reader('vault', String.raw`${OPTIONS}${GAP}(?:read|kv${OPTIONS}${GAP}get)\b`),
-  reader('(?:kubectl|oc)', String.raw`\s${SEGMENT}\bget\s${SEGMENT}(?<![\w-])secrets?(?![\w-])`),
   reader('(?:go)?pass', String.raw`${GAP}show\b`),
 ];
+
+const KUBE_VALUE_FLAGS = new Set([
+  '-n', '--namespace', '-l', '--selector', '-o', '--output', '-f', '--filename',
+  '-s', '--server', '-k', '--kustomize', '--context', '--cluster', '--user',
+  '--kubeconfig', '--token', '--field-selector', '--sort-by', '--template',
+  '--chunk-size', '--label-columns', '--output-watch-events', '--raw', '--subresource',
+]);
+
+function isKubeSecretGet(cmd: string): boolean {
+  const tokens = cmd.split(' ');
+  const bin = executableBasename(tokens[0] ?? '');
+  if (bin !== 'kubectl' && bin !== 'oc') return false;
+  let i = 1;
+  while (i < tokens.length && tokens[i].startsWith('-')) {
+    const flag = tokens[i++];
+    if (!flag.includes('=') && KUBE_VALUE_FLAGS.has(flag) && i < tokens.length) i++;
+  }
+  if ((tokens[i] ?? '').toLowerCase() !== 'get') return false;
+  i++;
+  while (i < tokens.length && tokens[i].startsWith('-')) {
+    const flag = tokens[i++];
+    if (!flag.includes('=') && KUBE_VALUE_FLAGS.has(flag) && i < tokens.length) i++;
+  }
+  const resource = tokens[i];
+  if (!resource) return false;
+  return resource.split(',').some((part) => {
+    const kind = part.split('/')[0].split('.')[0].toLowerCase();
+    return kind === 'secret' || kind === 'secrets';
+  });
+}
 
 const COMMAND_WRAPPERS = new Set(['sudo', 'env', 'command', 'exec', 'builtin', 'time', 'nohup', 'nice', 'xargs']);
 const SHELL_EXECUTABLES = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'pwsh', 'powershell', 'cmd']);
@@ -659,7 +688,7 @@ function collectExecutableCommands(input: string, out: string[], depth = 0): voi
 export function isCredentialReaderCommand(command: string): boolean {
   const commands: string[] = [];
   collectExecutableCommands(command, commands);
-  return commands.some((cmd) => CREDENTIAL_READER_COMMANDS.some((pattern) => pattern.test(cmd)));
+  return commands.some((cmd) => isKubeSecretGet(cmd) || CREDENTIAL_READER_COMMANDS.some((pattern) => pattern.test(cmd)));
 }
 
 /**
