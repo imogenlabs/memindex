@@ -12,7 +12,7 @@ import { MARKETPLACE_ROOT } from '../../shared/paths.js';
 import { piExtensionDirectory } from '../../shared/pi-paths.js';
 import { getHookScriptAbsolutePath, getMcpServerAbsolutePath, getWorkerServiceAbsolutePath, stableRuntimeFor } from '../../services/integrations/install-paths.js';
 import { getOpenCodeConfigPath } from '../../services/integrations/OpenCodeInstaller.js';
-import { resolveSystemdUserUnitPath } from '../../services/integrations/MuseAgentInstaller.js';
+import { resolveMuseAgentWorkerScript, resolveSystemdUserUnitPath } from '../../services/integrations/MuseAgentInstaller.js';
 import { migrateInstalledHookCommands } from './migrate-hook-commands.js';
 import { copilotCliMcpConfigPath } from '../../services/integrations/McpIntegrations.js';
 import { devinConfigPath, devinMcpConfigPath } from '../../services/integrations/DevinHooksInstaller.js';
@@ -161,6 +161,17 @@ function repairTextLine(line: string, isToml: boolean, replaceValue: (path: stri
       out += line.slice(i);
       break;
     }
+    if (isToml && (line.startsWith("'''", i) || line.startsWith('"""', i))) {
+      const quotes = line.slice(i, i + 3);
+      const close = line.indexOf(quotes, i + 3);
+      if (close < 0) { out += line.slice(i); break; }
+      const inner = line.slice(i + 3, close);
+      const replacement = replaceValue(ch === '"' ? unescapeDoubleQuoted(inner) : inner);
+      out += replacement === null ? line.slice(i, close + 3)
+        : quotes + (ch === '"' ? encodeDoubleQuoted(replacement).slice(1, -1) : replacement) + quotes;
+      i = close + 3;
+      continue;
+    }
     if (ch === '"') {
       let j = i + 1;
       while (j < line.length && line[j] !== '"') {
@@ -237,7 +248,20 @@ function repairTextBlock(content: string, id: TextId, current: string | null): s
     return stableRuntimeFor(path);
   };
   const isToml = id === 'grok';
-  const block = content.slice(range[0], range[1]).split(/(?<=\n)/).map(line => repairTextLine(line, isToml, replaceValue)).join('');
+  // Text under a YAML `>` or `|` is the value itself: quotes added there would become part of the path.
+  let blockTextUnder = -1;
+  const block = content.slice(range[0], range[1]).split(/(?<=\n)/).map(line => {
+    const value = line.trim();
+    if (!isToml && blockTextUnder >= 0) {
+      if (!value) return line;
+      if (line.length - line.trimStart().length > blockTextUnder) {
+        const replacement = replaceValue(value);
+        return replacement === null ? line : line.replace(value, () => replacement);
+      }
+    }
+    blockTextUnder = !isToml && /(?:^|[\s:-])[|>][-+\d]*(?:\s+#.*)?$/.test(value) ? line.length - line.trimStart().length : -1;
+    return repairTextLine(line, isToml, replaceValue);
+  }).join('');
   return content.slice(0, range[0]) + block + content.slice(range[1]);
 }
 
@@ -381,7 +405,7 @@ function setupProbes(home: string, env: NodeJS.ProcessEnv): Record<SetupId, Setu
     // The Muse agent's Linux worker service names worker-service.cjs in its ExecStart line.
     'muse-agent': {
       present: () => hookScriptPaths(text(resolveSystemdUserUnitPath(env)) ?? '').some(isMemIndexScript),
-      stale: () => commandIsStale(hookScriptPaths(text(resolveSystemdUserUnitPath(env)) ?? ''), getWorkerServiceAbsolutePath()),
+      stale: () => commandIsStale(hookScriptPaths(text(resolveSystemdUserUnitPath(env)) ?? ''), resolveMuseAgentWorkerScript(env)),
     },
     hermes: { present: () => existsSync(hermesPluginDirectory()), stale: () => !copyMatches(findHermesPluginSource(), hermesPluginDirectory()) },
     pi: { present: () => existsSync(piExtensionDirectory()), stale: () => !sameFile(piSource, join(piExtensionDirectory(), 'index.js')) },

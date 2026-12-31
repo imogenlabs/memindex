@@ -918,7 +918,12 @@ export async function repairOutOfDateTools(
     const warningsBefore = toolSummary.warnings.length;
     try {
       const { output, errors } = await captureQuietly(() => task.task(() => {}));
-      const warningDetail = toolSummary.warnings.slice(warningsBefore).map(w => (w.message ?? '').trim()).filter(Boolean).join('; ');
+      // A warning is a label, then all the tool's setup printed. In a terminal the cause is only there, on the last line.
+      const warningDetail = toolSummary.warnings.slice(warningsBefore)
+        .map(w => {
+          const lines = (w.message ?? '').split('\n').map(line => line.trim()).filter(Boolean);
+          return [...new Set([lines[0], lines.at(-1)])].filter(Boolean).join(': ');
+        }).filter(Boolean).join('; ');
       const detail = firstLine(errors || warningDetail || output);
       if (detail && detail !== 'unknown error') setupErrors.set(id, detail);
     } catch (error) {

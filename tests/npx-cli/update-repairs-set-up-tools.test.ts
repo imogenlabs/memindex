@@ -942,6 +942,48 @@ describe('repair edge cases', () => {
     expect(readFileSync(grok, 'utf8')).toBe(`# >>> memindex grok MCP >>>\n[mcp_servers.mcp-search]\ncommand = "node"\nargs = [${JSON.stringify(server)}]\n# <<< memindex grok MCP <<<\n`);
   }, 60_000);
 
+  it.skipIf(process.platform === 'win32')('keeps triple-quoted TOML and YAML block text in their own form when the new path has a space and an apostrophe', () => {
+    home = path.join(root, "O'Neil Home");
+    const stale = '/home/u/.claude/plugins/cache/memindex/memindex/1.8.2/scripts/mcp-server.cjs';
+    const server = path.join(home, '.claude/plugins/marketplaces/memindex/plugin/scripts/mcp-server.cjs');
+    const goose = path.join(home, '.config/goose/config.yaml');
+    const grok = path.join(home, '.grok/config.toml');
+    mkdirSync(path.dirname(goose), { recursive: true });
+    mkdirSync(path.dirname(grok), { recursive: true });
+    const yaml = (script: string) => `mcpServers:\n  memindex:\n    command: node\n    args:\n      - >-\n        ${script}\n    enabled: true\n`;
+    const toml = (script: string) => `# >>> memindex grok MCP >>>\n[mcp_servers.mcp-search]\ncommand = "node"\nargs = ['''${script}''']\n# <<< memindex grok MCP <<<\n`;
+    writeFileSync(goose, yaml(stale));
+    writeFileSync(grok, toml(stale));
+    const result = runChild(`${SETUP}
+      writeRelease(join(market, 'plugin'), '1.8.10', true);
+      const { repairOutOfDateTools } = await import(${JSON.stringify(INSTALL)});
+      const m = await import(${JSON.stringify(REPAIR)});
+      const repaired = await capture(() => repairOutOfDateTools({ warnings: [], failedIDEs: [] }));
+      console.log('@@' + JSON.stringify({ repaired, after: m.detectIntegrationsNeedingRepair() }));
+    `);
+    expect(result).toEqual({ repaired: ['goose', 'grok'], after: [] });
+    expect(readFileSync(goose, 'utf8')).toBe(yaml(server));
+    expect(readFileSync(grok, 'utf8')).toBe(toml(server));
+    expect((Bun.TOML.parse(readFileSync(grok, 'utf8')) as any).mcp_servers['mcp-search'].args).toEqual([server]);
+  }, 60_000);
+
+  it.skipIf(process.platform === 'win32')('calls a Muse service current when it starts the worker MEMINDEX_WORKER_SCRIPT_PATH names', () => {
+    const named = path.join(home, '.claude/plugins/cache/memindex/memindex/1.8.2/scripts/worker-service.cjs');
+    const unitPath = path.join(home, '.config/systemd/user/memindex-worker.service');
+    mkdirSync(path.dirname(named), { recursive: true });
+    writeFileSync(named, '');
+    mkdirSync(path.dirname(unitPath), { recursive: true });
+    writeFileSync(unitPath, `[Service]\nExecStart=/usr/bin/bun "${named}" --daemon\n`);
+    const probe = (value: string) => runChild(`${SETUP}
+      writeRelease(join(market, 'plugin'), '1.8.10', true);
+      process.env.MEMINDEX_WORKER_SCRIPT_PATH = ${JSON.stringify(value)};
+      const m = await import(${JSON.stringify(REPAIR)});
+      console.log('@@' + JSON.stringify(m.detectIntegrationsNeedingRepair()));
+    `);
+    expect(probe('')).toEqual(['muse-agent']);
+    expect(probe(named)).toEqual([]);
+  }, 60_000);
+
   it.skipIf(process.platform === 'win32')('records Muse receipt before writing settings so a failed receipt write can be retried', () => {
     const stale = path.join(home, '.claude/plugins/cache/memindex/memindex/1.8.2/scripts/mcp-server.cjs');
     const server = path.join(home, '.claude/plugins/marketplaces/memindex/plugin/scripts/mcp-server.cjs');
@@ -1218,6 +1260,16 @@ exit 0
       expect(hermesFailure).toBeDefined();
       expect(hermesFailure.reason).not.toBe('its MemIndex copy is still out of date');
       expect(hermesFailure.reason.toLowerCase()).toMatch(/eacces|permission|failed|hermes/);
+      const inTerminal = runChild(`${SETUP}
+        writeRelease(join(market, 'plugin'), '1.8.10', true);
+        cpSync(join(repo, 'integrations'), join(market, 'integrations'), { recursive: true });
+        process.stdin.isTTY = process.stdout.isTTY = true;
+        const { repairOutOfDateTools } = await import(${JSON.stringify(INSTALL)});
+        let report;
+        await capture(() => repairOutOfDateTools({ warnings: [], failedIDEs: [] }, undefined, [], { onReport: r => { report = r; } }));
+        console.log('@@' + JSON.stringify(report.notRepaired.find(item => item.id === 'hermes')?.reason ?? ''));
+      `);
+      expect(inTerminal).toMatch(/EACCES|permission denied/i);
       expect(result.printed).toEqual([]);
     } finally {
       chmodSync(pluginDir, 0o755);

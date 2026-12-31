@@ -221,7 +221,8 @@ function defaultRunLoginctl(args: string[], env: NodeJS.ProcessEnv): Pick<SpawnS
   return spawnSync('loginctl', args, { encoding: 'utf-8', env, stdio: ['ignore', 'pipe', 'pipe'], timeout: 10_000 });
 }
 
-function resolveMuseAgentWorkerScript(env: NodeJS.ProcessEnv): string | null {
+/** The worker the Muse service should start: the one the user named, else the installed one. */
+export function resolveMuseAgentWorkerScript(env: NodeJS.ProcessEnv): string | null {
   const override = env.MEMINDEX_WORKER_SCRIPT_PATH?.trim();
   if (override && existsSync(override)) return override;
   return getWorkerServiceAbsolutePath() ?? resolveWorkerScriptPath();
@@ -242,7 +243,7 @@ export function refreshMuseAgentSystemdUnit(options: SystemdUnitInstallOptions =
   }
   const normalizedTarget = normalize(scriptPath);
   const before = readFileSync(unitPath, 'utf-8');
-  const after = before.replace(/^(ExecStart=)(.+)$/gm, (full, prefix: string, command: string) => {
+  const after = before.replace(/^([ \t]*ExecStart[ \t]*=[ \t]*)((?:\\\r?\n|[^\n])+)$/gm, (full, prefix: string, command: string) => {
     const updated = command.replace(/"((?:[^"\\]|\\.)*)"|'([^']*)'|(\S+)/g, (token, dq: string | undefined, sq: string | undefined, bare: string | undefined, offset: number) => {
       const raw = (dq !== undefined ? dq.replace(/\\(["\\])/g, '$1') : sq !== undefined ? sq : bare!).replace(/%%/g, '%');
       if (isMemIndexScript(raw) && /worker-service\.cjs$/.test(normalize(raw)) && normalize(raw) !== normalizedTarget && isStaleScript(raw, existsSync)) {
@@ -258,12 +259,18 @@ export function refreshMuseAgentSystemdUnit(options: SystemdUnitInstallOptions =
   });
   if (after === before) return { code: 0, changed: false };
   writeFileAtomic(unitPath, after);
-  console.log(`  Refreshed worker path in systemd user unit: ${unitPath}`);
   const platform = options.platform ?? process.platform;
   if (platform === 'linux' && !isWorkerAutostartDisabled({ MEMINDEX_WORKER_AUTOSTART: env.MEMINDEX_WORKER_AUTOSTART }) && isUserBusReachable(env)) {
     const runSystemctl = options.runSystemctl ?? defaultRunSystemctl;
-    runSystemctl(['--user', 'daemon-reload'], env);
+    const reload = runSystemctl(['--user', 'daemon-reload'], env);
+    if (reload.error || reload.status !== 0) {
+      // Put the old file back, so the next update sees it is out of date and tries again.
+      writeFileAtomic(unitPath, before);
+      console.error(`systemctl --user daemon-reload failed: ${(reload.error?.message || reload.stderr || `exit ${reload.status}`).trim()}`);
+      return { code: 1, changed: false };
+    }
   }
+  console.log(`  Refreshed worker path in systemd user unit: ${unitPath}`);
   return { code: 0, changed: true };
 }
 

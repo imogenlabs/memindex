@@ -151,20 +151,23 @@ export function migrateInstalledHookCommands(options: MigrationOptions): string[
 
   const kimi = join(env.KIMI_CODE_HOME || join(home, '.kimi-code'), 'config.toml');
   if (existsSync(kimi)) {
+    let before = '';
+    let after = '';
     try {
-      const before = readFileSync(kimi, 'utf8');
-      const after = before.replace(/(# >>> memindex kimi hooks \(managed by memindex; do not edit\) >>>\n)([\s\S]*?)(# <<< memindex kimi hooks <<<)/, (all, begin, body, end) =>
+      before = readFileSync(kimi, 'utf8');
+      after = before.replace(/(# >>> memindex kimi hooks \(managed by memindex; do not edit\) >>>\n)([\s\S]*?)(# <<< memindex kimi hooks <<<)/, (all, begin, body, end) =>
         begin + body.replace(/^(command\s*=\s*)('([^\n]*)'|"(?:\\.|[^"\\\n])*")$/gm, (_: string, prefix: string, literal: string, raw: string) => {
           const text = literal.startsWith("'") ? raw : JSON.parse(literal);
           const next = command(text, 'kimi');
           return next === text ? prefix + literal : prefix + JSON.stringify(next);
         }) + end);
-      if (after !== before && write(kimi, () => writeFileAtomic(kimi, after))) {
-        if (options.dryRun) options.dryRunAfter?.set(kimi, after);
-        changed.push(kimi);
-      }
     } catch {
+      after = before;
       options.unreadable?.push(kimi);
+    }
+    if (after !== before && write(kimi, () => writeFileAtomic(kimi, after))) {
+      if (options.dryRun) options.dryRunAfter?.set(kimi, after);
+      changed.push(kimi);
     }
   }
 
