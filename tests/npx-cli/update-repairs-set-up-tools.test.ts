@@ -1150,6 +1150,37 @@ exit 0
     expect(readFileSync(calls, 'utf8')).toContain('plugin add memindex@memindex-local');
     expect(existsSync(path.join(shared, 'settings.json'))).toBe(false);
   }, 60_000);
+
+  it.skipIf(process.platform === 'win32')('refreshes only the worker reference in a stale Muse agent systemd unit without recreating the transcript watch', () => {
+    const staleWorker = path.join(home, '.claude/plugins/cache/memindex/memindex/1.8.2/scripts/worker-service.cjs');
+    const currentWorker = path.join(home, '.claude/plugins/marketplaces/memindex/plugin/scripts/worker-service.cjs');
+    const unitPath = path.join(home, '.config/systemd/user/memindex-worker.service');
+    mkdirSync(path.dirname(unitPath), { recursive: true });
+    const unitBefore = `[Unit]\nDescription=Custom Muse Worker\n\n[Service]\nEnvironment=CUSTOM_VAR=1\nExecStart="/usr/bin/bun" --no-install "${staleWorker}" --daemon\nRestart=always\n`;
+    writeFileSync(unitPath, unitBefore);
+    const watchPath = path.join(home, '.memindex/transcript-watch.json');
+    mkdirSync(path.dirname(watchPath), { recursive: true });
+    const watchBefore = JSON.stringify({
+      version: 1,
+      schemas: {},
+      watches: [{ name: 'muse-agent', schema: 'muse-agent', path: '/custom/sessions/*.jsonl', workspace: '/custom', project: 'custom-muse' }],
+    }, null, 2);
+    writeFileSync(watchPath, watchBefore);
+    const result = runChild(`${SETUP}
+      writeRelease(join(market, 'plugin'), '1.8.10', true);
+      const { repairOutOfDateTools } = await import(${JSON.stringify(INSTALL)});
+      const m = await import(${JSON.stringify(REPAIR)});
+      const repaired = await capture(() => repairOutOfDateTools({ warnings: [], failedIDEs: [] }));
+      const after = m.detectIntegrationsNeedingRepair();
+      console.log('@@' + JSON.stringify({ repaired, after }));
+    `);
+    expect(result).toEqual({ repaired: ['muse-agent'], after: [] });
+    const unitAfter = readFileSync(unitPath, 'utf8');
+    expect(unitAfter).toContain(currentWorker);
+    expect(unitAfter).toContain('Description=Custom Muse Worker');
+    expect(unitAfter).toContain('Environment=CUSTOM_VAR=1');
+    expect(readFileSync(watchPath, 'utf8')).toBe(watchBefore);
+  }, 60_000);
 });
 
 describe('npx memindex doctor', () => {

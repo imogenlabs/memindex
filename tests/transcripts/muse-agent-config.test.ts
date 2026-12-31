@@ -260,4 +260,30 @@ describe('Muse agent transcript integration', () => {
     expect(task).not.toBeNull();
     expect(task?.title).toContain('Muse agent');
   });
+
+  it('prefers MEMINDEX_WORKER_SCRIPT_PATH over the stable installed worker when both exist', () => {
+    const fakeHome = path.join(tempRoot, 'override-home');
+    const overrideScript = path.join(tempRoot, 'checkout', 'plugin', 'scripts', 'worker-service.cjs');
+    mkdirSync(path.dirname(overrideScript), { recursive: true });
+    writeFileSync(overrideScript, '// override\n');
+    const env: NodeJS.ProcessEnv = {
+      HOME: fakeHome,
+      MEMINDEX_WORKER_SCRIPT_PATH: overrideScript,
+      MEMINDEX_WORKER_AUTOSTART: 'false',
+    };
+    const logSpy = spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      const result = installMemindexWorkerSystemdUnit({
+        platform: 'linux',
+        env,
+        runtimePath: '/usr/local/bin/bun',
+        workingDirectory: path.join(fakeHome, '.memindex'),
+      });
+      expect(result.written).toBe(true);
+      expect(result.launch?.scriptPath).toBe(overrideScript);
+      expect(readFileSync(result.unitPath!, 'utf-8')).toContain(overrideScript);
+    } finally {
+      logSpy.mockRestore();
+    }
+  });
 });

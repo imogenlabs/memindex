@@ -399,8 +399,23 @@ export function makeIDETask(ideId: string, summary: InstallSummary, dshProfile?:
 
     case 'muse-agent': {
       return {
-        title: 'Muse agent: installing transcript watch',
+        title: updateRefresh ? 'Muse agent: refreshing worker service' : 'Muse agent: installing transcript watch',
         task: async (message) => {
+          if (updateRefresh) {
+            message('Refreshing Muse agent worker service…');
+            const { refreshMuseAgentSystemdUnit } = await import('../../services/integrations/MuseAgentInstaller.js');
+            let outcome: { result: { code: number }; output: string };
+            try {
+              outcome = await bufferConsole(async () => refreshMuseAgentSystemdUnit());
+            } catch (error) {
+              outcome = { result: { code: 1 }, output: error instanceof Error ? error.message : String(error) };
+            }
+            if (outcome.result.code !== 0) {
+              recordFailure('Muse agent: worker service refresh failed', outcome.output);
+              return `Muse agent: worker service refresh failed ${styleText('red', 'FAIL')}`;
+            }
+            return `Muse agent: worker service refreshed ${styleText('green', 'OK')}`;
+          }
           message('Configuring Muse agent transcript watch…');
           const { installMuseAgent } = await import('../../services/integrations/MuseAgentInstaller.js');
           let outcome: { result: { code: number; restart?: { level: string } }; output: string };
