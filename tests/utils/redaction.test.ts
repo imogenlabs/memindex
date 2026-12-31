@@ -627,6 +627,22 @@ text after`;
     }
   });
 
+  it('redacts Duffel API tokens, and leaves key names and placeholders alone', () => {
+    const token = 'duf' + 'fel_test_' + 'aBcDeFgHiJkLmNoPqRsTuV' + 'wXyZ0123456789_-aBcDe';
+    const marker = "<redacted type='duffel_token'/>";
+    for (const [input, expected] of [
+      [`DUFFEL_ACCESS_TOKEN=${token} tail`, `DUFFEL_ACCESS_TOKEN=${marker} tail`],
+      [`new Duffel({ token: '${token}' })`, `new Duffel({ token: '${marker}' })`],
+      [`{"headers":{"Authorization":"Bearer ${token}"}}`, `{"headers":{"Authorization":"Bearer ${marker}"}}`],
+      [`DUFFEL_TOKEN=${token.replace('test', 'live')}`, `DUFFEL_TOKEN=${marker}`],
+    ]) {
+      expect(redactSensitive(input, cfg).redacted).toBe(expected);
+    }
+    for (const text of ['duf' + 'fel_token: string', 'duf' + 'fel_example123', token + 'extra']) {
+      expect(redactSensitive(text, cfg).redacted).toBe(text);
+    }
+  });
+
   it('redacts a New Relic user API key', () => {
     const key = 'NRAK-' + 'A1B2C3D4E5F6G7H8J9K0L1M2N3P';
     expect(redactSensitive(`newrelic profile add --apiKey ${key} --region us`, cfg).redacted)
@@ -1252,6 +1268,7 @@ describe('prefilter parity with unconditional pattern execution', () => {
     { name: 'google_api_key', input: 'AIza' + 'a'.repeat(35) },
     { name: 'pinecone_key', input: 'pc' + 'sk_' + 'a'.repeat(5) + '_' + 'b'.repeat(63) },
     { name: 'google_oauth_secret', input: 'GOCSPX-' + 'a'.repeat(28) },
+    { name: 'duffel_token', input: 'duf' + 'fel_live_' + 'a'.repeat(43) },
     { name: 'google_oauth_token', input: 'ya29.' + 'a'.repeat(24) },
     { name: 'databricks_token', input: 'dapi' + 'a'.repeat(32) },
     { name: 'clojars_token', input: 'CLOJ' + 'ARS_' + 'a'.repeat(60) },

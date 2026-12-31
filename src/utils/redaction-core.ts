@@ -79,6 +79,7 @@ const REDACTION_PREFILTERS: Record<string, (text: string) => boolean> = {
   google_api_key: (t) => t.includes('AIza'),
   pinecone_key: (t) => t.includes('pcsk_'),
   google_oauth_secret: (t) => t.includes('GOCSPX-'),
+  duffel_token: (t) => t.includes('duffel_'),
   google_oauth_token: (t) => t.includes('ya29.'),
   databricks_token: (t) => t.includes('dapi'),
   clojars_token: (t) => t.includes('CLOJARS_'),
@@ -246,6 +247,10 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   // `Api-Key` headers print.
   { name: 'pinecone_key',    regex: /\bpcsk_[A-Za-z0-9]{5,6}_[A-Za-z0-9]{63}(?!\w)/g },
   { name: 'google_oauth_secret', regex: /\bGOCSPX-[A-Za-z0-9_-]{28}(?![\w-])/g },
+  // Duffel API tokens (`duffel_test_` / `duffel_live_` + 43 characters, the shape
+  // in Gitleaks `duffel-api-token`), which DUFFEL_ACCESS_TOKEN lines and
+  // `Authorization: Bearer` headers print.
+  { name: 'duffel_token',        regex: /\bduffel_(?:test|live)_[A-Za-z0-9_=-]{43}(?![\w=-])/g },
   { name: 'google_oauth_token',  regex: /\bya29\.(?:c\.)?[0-9A-Za-z_-]{20,}(?![\w-])/g },
   { name: 'databricks_token',    regex: /\bdapi[a-f0-9]{32}(?:-\d)?(?!\w)/g },
   // Clojars deploy tokens (`CLOJARS_` + 60 alphanumerics, the shape in Gitleaks
