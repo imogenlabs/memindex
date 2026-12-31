@@ -41,6 +41,7 @@ export function matchAfterEscapedWhitespace<T extends RedactionPattern>(pattern:
 const PREFILTER_COOKIE = /cookie/i;
 const PREFILTER_AWS_SECRET = /aws_secret_access_key|secretaccesskey/i;
 const PREFILTER_AWS_SESSION = /aws_(?:session|security)_token|sessiontoken/i;
+const PREFILTER_AZURE_KEY = /accountkey|sharedaccesskey/i;
 const PREFILTER_GITHUB_PAT = /gh[oprsu]_|github_pat_/;
 const PREFILTER_GITLAB_TOKEN = /gl(?:pat|dt|rtr?|cbt|jsrt|ptt|ft|imt|agent|wt|soat|ffct|hcat|oas)-/;
 const PREFILTER_SLACK_WEBHOOK = /hooks\.slack\.com/;
@@ -60,6 +61,7 @@ const REDACTION_PREFILTERS: Record<string, (text: string) => boolean> = {
   cookie: (t) => PREFILTER_COOKIE.test(t),
   aws_access_key: (t) => t.includes('AKIA'),
   aws_secret_key: (t) => PREFILTER_AWS_SECRET.test(t),
+  azure_connection_key: (t) => PREFILTER_AZURE_KEY.test(t),
   github_pat: (t) => t.includes('_') && PREFILTER_GITHUB_PAT.test(t),
   openai_key: (t) => t.includes('sk-'),
   anthropic_key: (t) => t.includes('sk-ant-'),
@@ -196,6 +198,11 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   { name: 'cookie', regex: COOKIE_REGEX },
   { name: 'aws_access_key',  regex: /AKIA[0-9A-Z]{16}/g },
   { name: 'aws_secret_key', regex: new RegExp(`${awsKeyLookbehind(String.raw`(?:aws_secret_access_key|\bSecretAccessKey)`)}[A-Za-z0-9/+=]{40}(?![A-Za-z0-9/+=_-]|[.][A-Za-z0-9])`, 'gi') },
+  // The key inside an Azure connection string: `AccountKey=…` for Storage and
+  // Cosmos DB (64 bytes in base64), `SharedAccessKey=…` for Service Bus, Event
+  // Hubs and IoT Hub (32 bytes). The account and endpoint around it stay readable
+  // (https://learn.microsoft.com/azure/storage/common/storage-configure-connection-string).
+  { name: 'azure_connection_key', regex: new RegExp(`${keyedLookbehind(String.raw`\b(?:AccountKey|SharedAccessKey)`)}(?:[A-Za-z0-9+/]{86}==|[A-Za-z0-9+/]{43}=)(?![A-Za-z0-9+/=])`, 'gi') },
   { name: 'github_pat',      regex: /\bgh[oprsu]_[A-Za-z0-9]{36}\b|\bgithub_pat_[A-Za-z0-9_]{82}\b/g },
   { name: 'openai_key',      regex: /\bsk-(?!ant-)[A-Za-z0-9_-]{20,}(?!\w)/g },
   { name: 'anthropic_key',   regex: /\bsk-ant-[A-Za-z0-9_-]{20,}(?!\w)/g },

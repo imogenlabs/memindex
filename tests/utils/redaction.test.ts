@@ -317,6 +317,15 @@ text after`;
       .toBe("BREVO_KEY=<redacted type='brevo_key'/> tail");
   });
 
+  it('redacts only the key of an Azure connection string', () => {
+    const marker = "<redacted type='azure_connection_key'/>";
+    const storage = (key: string) => `DefaultEndpointsProtocol=https;AccountName=acme;AccountKey=${key};EndpointSuffix=core.windows.net`;
+    const bus = (key: string) => `Endpoint=sb://acme.servicebus.windows.net/;SharedAccessKeyName=Root;SharedAccessKey=${key}`;
+    expect(redactSensitive(storage('aB3+/xYz'.repeat(10) + 'aB3+/x=='), cfg).redacted).toBe(storage(marker));
+    expect(redactSensitive(bus('aB3+/xYz'.repeat(5) + 'aB3='), cfg).redacted).toBe(bus(marker));
+    expect(redactSensitive(storage('myAccountKey'), cfg).redacted).toBe(storage('myAccountKey'));
+  });
+
   it('redacts a private key that was cut before its END line', () => {
     const cut = `-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,0123456789ABCDEF\n\n${('A1b2+/'.repeat(10) + 'wxyz\n').repeat(3)}`;
     const text = `$ head -7 key.pem\n${cut}$ echo done`;
@@ -967,6 +976,7 @@ describe('prefilter parity with unconditional pattern execution', () => {
     { name: 'docker_hub_token', input: 'dckr_pat_' + 'a'.repeat(27) },
     { name: 'aws_temp_access_key', input: 'ASIA1234567890ABCDEF' },
     { name: 'aws_session_token', input: 'SESSIONTOKEN=' + 'A'.repeat(100) },
+    { name: 'azure_connection_key', input: 'ACCOUNTKEY=' + 'a'.repeat(86) + '==;SharedAccessKey=' + 'b'.repeat(43) + '=' },
     { name: 'memindex_worker_secret', input: 'X-Memindex-Secret: ' + 'a'.repeat(64) },
     { name: 'memindex_key', input: 'mi_' + 'a'.repeat(32) },
     { name: 'generic_password', input: 'DB_PASSWORD=supersecret99 MYSQL_PWD=othersecret99' },

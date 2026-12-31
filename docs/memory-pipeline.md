@@ -2595,6 +2595,7 @@ Cookie headers in JSON payloads are masked first. The code then applies custom p
 | `cookie` | `Cookie:` and `Set-Cookie:` values, including JSON header objects and arrays. The value has to start with `name=`, hold an id (12 or more characters with a digit) or be a single word assigned without spaces (`COOKIE=…` in a `.env` file), so source code such as `const cookie = parse(header);` is left alone. | `<redacted type='cookie'/>` |
 | `aws_access_key` | `AKIA` followed by 16 characters from `0-9` and `A-Z`. | `<redacted type='aws_access_key'/>` |
 | `aws_secret_key` | 40 characters from `A-Za-z0-9/+=` that follow `AWS_SECRET_ACCESS_KEY`, then `=` or `:`, then an optional quote. Only the value is replaced. | `<redacted type='aws_secret_key'/>` |
+| `azure_connection_key` | The key in an Azure connection string: `AccountKey=…` (Storage, Cosmos DB) and `SharedAccessKey=…` (Service Bus, Event Hubs, IoT Hub). | `<redacted type='azure_connection_key'/>` |
 | `github_pat` | `gho_`, `ghp_`, `ghr_` or `ghs_` followed by 36 letters or digits; or `github_pat_` followed by 82 letters, digits or underscores. | `<redacted type='github_pat'/>` |
 | `openai_key` | `sk-` followed by 20 or more letters, digits, `_` or `-`, when the text after `sk-` does not start with `ant-`. | `<redacted type='openai_key'/>` |
 | `anthropic_key` | `sk-ant-` followed by 20 or more letters, digits, `_` or `-`. | `<redacted type='anthropic_key'/>` |
