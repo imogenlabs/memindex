@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'bun:test';
-import { redactSensitive, redactJsonStrings, loadRedactionConfig, hasRedactionMarker, OVERSIZE_MARKER, BUILTIN_REDACTION_PATTERNS } from '../../src/utils/redaction.js';
+import { redactSensitive, redactJsonStrings, loadRedactionConfig, hasRedactionMarker, isCredentialReaderCommand, redactCredentialReaderResponse, CREDENTIAL_READER_MARKER, OVERSIZE_MARKER, BUILTIN_REDACTION_PATTERNS } from '../../src/utils/redaction.js';
 
 describe('redactSensitive', () => {
   it('returns input unchanged when config.enabled is false', () => {
@@ -66,6 +66,7 @@ describe('redactSensitive built-in patterns', () => {
     ['vault_token',         'vault login ' + 'hv' + 's.' + alnum(24) + ' tail'],
     ['vault_token',         'export VAULT_TOKEN=' + 'hv' + 'b.' + b64url(140) + ' tail'],
     ['supabase_token',      'SUPABASE_ACCESS_TOKEN=' + 'sb' + 'p_' + hex(40) + ' tail'],
+    ['supabase_token',      'SUPABASE_SECRET_KEY=' + 'sb' + '_secret_' + 'aBcDeFgHiJkLmNoPqRsTuV_wXyZ0123' + ' tail'],
     ['sentry_token',        'SENTRY_AUTH_TOKEN=' + 'sntr' + 'yu_' + hex(64) + ' tail'],
     ['sentry_token',        'sentry-cli --auth-token ' + 'sntr' + 'ys_' + 'eyJpYXQiOjE3MDAwMDAwMDAuMDAwMDAwLCJ1cmwiOiJodHRwcyJ9' + '_' + alnum(43) + ' tail'],
     ['linear_key',          'LINEAR_API_KEY=' + 'lin_' + 'api_' + alnum(40) + ' tail'],
@@ -73,6 +74,8 @@ describe('redactSensitive built-in patterns', () => {
     ['notion_token',        'NOTION_API_KEY=' + 'sec' + 'ret_' + alnum(43) + ' tail'],
     ['nvidia_key',          'curl -H "Authorization: Bearer ' + 'nva' + 'pi-' + alnum(40) + '" tail'],
     ['perplexity_key',      'PERPLEXITY_API_KEY=' + 'pp' + 'lx-' + alnum(48) + ' tail'],
+    ...['pt', 'ct', 'sa', 'said', 'scim', 'audit', 'st', 'st.dev_personal'].map(
+      (kind): [string, string] => ['doppler_token', 'DOPPLER_TOKEN=' + 'dp.' + kind + '.' + alnum(43) + ' tail']),
   ])('redacts a %s', (name, input) => {
     const result = redactSensitive(input, cfg);
     expect(result.redacted).toContain(`<redacted type='${name}'/>`);
@@ -86,6 +89,8 @@ describe('redactSensitive built-in patterns', () => {
     'the ya29. prefix',
     'dapi is the Databricks prefix, dapi0123 is too short',
     'sbp_ and sntrys_ and lin_api_ and ntn_ and nvapi- and pplx- are just prefixes',
+    'sb_secret_key_name',
+    'sb_publishable_' + 'aBcDeFgHiJkLmNoPqRsTuV_wXyZ0123',
     'secret_santa_gift_exchange_list_for_the_office_party_2026',
     'pplx-short',
     'nvapi-short',
@@ -93,12 +98,21 @@ describe('redactSensitive built-in patterns', () => {
     'hvs.' + 'a'.repeat(23),
     'GOCSPX-short',
     'lin_api_' + 'a'.repeat(39),
+    'dp.pt.short',
+    'dp' + '.pt.' + 'aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789aBc',
+    'dp' + '.st.' + 'aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789aBc',
   ])('leaves ordinary text alone: %s', (input) => {
     expect(redactSensitive(input, cfg).redacted).toBe(input);
   });
 
   it.each([
     ['gitlab_token',           'GITLAB_TOKEN=' + 'gl' + 'pat-' + alnum(20) + ' tail'],
+    ['gitlab_token',           'token ' + 'glp' + 'at-aBcDeFgHiJkLmNoPqRsT_-9.01.0abcdefgh1 tail'],
+    ['gitlab_token',           'GITLAB_DEPLOY_TOKEN=' + 'gl' + 'dt-aBcDeFgHiJkLmNoPqRsT tail'],
+    ['gitlab_token',           'GITLAB_RUNNER_TOKEN=' + 'gl' + 'rt-aBcDeFgHiJkLmNoPqRsT tail'],
+    // Every other prefix in https://docs.gitlab.com/security/tokens/.
+    ...['rtr', 'cbt', 'jsrt', 'ptt', 'ft', 'imt', 'agent', 'wt', 'soat', 'ffct', 'hcat', 'oas'].map(
+      (kind): [string, string] => ['gitlab_token', 'token ' + 'gl' + kind + '-aBcDeFgHiJkLmNoPqRsT tail']),
     ['huggingface_token',      'HF_TOKEN=' + 'h' + 'f_' + alnum(34) + ' tail'],
     ['npm_token',              '//registry.npmjs.org/:_authToken=' + 'np' + 'm_' + alnum(36) + ' tail'],
     ['groq_key',               'GROQ_API_KEY=' + 'gs' + 'k_' + alnum(52) + ' tail'],
@@ -111,6 +125,7 @@ describe('redactSensitive built-in patterns', () => {
     ['digitalocean_token',     'DIGITALOCEAN_TOKEN=' + 'do' + 'p_v1_' + hex(64) + ' tail'],
     ['shopify_token',          'X-Shopify-Access-Token: ' + 'sh' + 'pat_' + hex(32) + ' tail'],
     ['docker_hub_token',       'docker login -u me -p ' + 'dck' + 'r_pat_' + alnum(27) + ' tail'],
+    ['docker_hub_token',       'docker login -u org -p ' + 'dck' + 'r_oat_' + alnum(27) + ' tail'],
     ['aws_temp_access_key',    'AccessKeyId: ' + 'AS' + 'IAIOSFODNN7EXAMPLE' + ' tail'],
     ['aws_session_token',      'AWS_SESSION_TOKEN=' + alnum(300) + ' tail'],
     ['basic_auth',             'curl -H "Authorization: Basic dXNlcjpwYXNzd29yZDEyMw==" https://x tail'],
@@ -180,12 +195,40 @@ describe('redactSensitive built-in patterns', () => {
     expect(Object.keys(result.counts)).toEqual(['slack_token']);
   });
 
+  it.each(['k', 'ut', 'at'])('redacts a Cloudflare cf%s_ token', (kind) => {
+    const token = 'cf' + kind + '_' + 'aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789aBcD' + '1a2b3c4d';
+    expect(redactSensitive(`CLOUDFLARE_API_TOKEN=${token} tail`, cfg).redacted)
+      .toBe("CLOUDFLARE_API_TOKEN=<redacted type='cloudflare_token'/> tail");
+  });
+
+  it('redacts a Telegram bot token on its own and in a Bot API URL', () => {
+    const token = '123456789' + ':AA' + 'aBcDeFgHiJkLmNoPqRsTuVwXyZ-_01234';
+    const marker = "<redacted type='telegram_bot_token'/>";
+    expect(redactSensitive(`TELEGRAM_BOT_TOKEN=${token} tail`, cfg).redacted).toBe(`TELEGRAM_BOT_TOKEN=${marker} tail`);
+    expect(redactSensitive(`curl https://api.telegram.org/bot${token}/getMe`, cfg).redacted)
+      .toBe(`curl https://api.telegram.org/bot${marker}/getMe`);
+  });
+
+  it.each(['tkn', 'oauth', 'pw'])('redacts a PlanetScale pscale_%s_ secret', (kind) => {
+    const secret = 'pscale_' + kind + '_' + 'aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789-_aBcDe';
+    expect(redactSensitive(`mysql -h db.example.com -p${secret} main`, cfg).redacted)
+      .toBe("mysql -h db.example.com -p<redacted type='planetscale_token'/> main");
+    expect(redactSensitive(`pscale branch list app --service-token ${secret}`, cfg).redacted)
+      .toBe("pscale branch list app --service-token <redacted type='planetscale_token'/>");
+  });
+
   // A password in a URL's userinfo is what `git remote -v` and a DATABASE_URL
   // print; only the password is replaced.
   it.each([
     ['postgres://app:hunter2pass@db.internal:5432/prod', "postgres://app:<redacted type='url_password'/>@db.internal:5432/prod"],
     ['origin https://alice:s3cr3t%21x@git.example.com/org/repo.git (fetch)', "origin https://alice:<redacted type='url_password'/>@git.example.com/org/repo.git (fetch)"],
     ['redis://:hunter2pass@localhost:6379/0', "redis://:<redacted type='url_password'/>@localhost:6379/0"],
+    ['postgres://app:p@ss@w0rd@db.internal/prod', "postgres://app:<redacted type='url_password'/>@db.internal/prod"],
+    ['postgres://app:@secret@db.internal/prod', "postgres://app:<redacted type='url_password'/>@db.internal/prod"],
+    ['postgres://app:p@@ss@db.internal/prod', "postgres://app:<redacted type='url_password'/>@db.internal/prod"],
+    // An `@` after the host is not part of the password.
+    ['https://app:hunter2pass@example.com?email=me@example.com', "https://app:<redacted type='url_password'/>@example.com?email=me@example.com"],
+    ['"redis://:hunter2pass@cache\\nme@example.com"', `"redis://:<redacted type='url_password'/>@cache\\nme@example.com"`],
     // A vendor-shaped start must not split the password and leave the rest visible.
     ['https://app:' + 'cm_' + 'pro_abcdefgh!suffix@host/repo', "https://app:<redacted type='url_password'/>@host/repo"],
     ['{"url":"mongodb+srv://u:p4ss.w0rd@c0.example.net/db"}', `{"url":"mongodb+srv://u:<redacted type='url_password'/>@c0.example.net/db"}`],
@@ -230,6 +273,53 @@ text after`;
     expect(result.counts.private_key_pem).toBe(1);
   });
 
+  it('redacts a private key that was cut before its END line', () => {
+    const cut = `-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,0123456789ABCDEF\n\n${('A1b2+/'.repeat(10) + 'wxyz\n').repeat(3)}`;
+    const text = `$ head -7 key.pem\n${cut}$ echo done`;
+    const stored = "$ head -7 key.pem\n<redacted type='private_key_pem'/>\n$ echo done";
+    expect(redactSensitive(text, cfg).redacted).toBe(stored);
+    expect(JSON.parse(redactSensitive(JSON.stringify({ stdout: text }), cfg).redacted)).toEqual({ stdout: stored });
+    // The last, shorter line of a key whose END line is missing.
+    const noEnd = `${cut}A1b2+/A1b2+/A1b2+/==\n`;
+    expect(redactSensitive(noEnd, cfg).redacted).toBe("<redacted type='private_key_pem'/>\n");
+    expect(redactSensitive(JSON.stringify(noEnd), cfg).redacted).toBe("\"<redacted type='private_key_pem'/>\\n\"");
+    // Later output that starts like base64 stays, and short odd input stays fast.
+    const later = `${cut}/home/user/project/output.log`;
+    expect(redactSensitive(later, cfg).redacted).toBe("<redacted type='private_key_pem'/>\n/home/user/project/output.log");
+    const headers = `-----BEGIN PRIVATE KEY-----${' A: '.repeat(200)}!`;
+    expect(redactSensitive(headers, cfg).redacted).toBe(headers);
+    const prose = 'The file starts with -----BEGIN PRIVATE KEY----- and is read once.';
+    expect(redactSensitive(prose, cfg).redacted).toBe(prose);
+  });
+
+  it('leaves no piece of a cut-off private key when another key follows it', () => {
+    const line = 'A1b2+/'.repeat(10) + 'wxyz';
+    const whole = `-----BEGIN PRIVATE KEY-----\n${line}\n-----END PRIVATE KEY-----`;
+    for (const tail of ['MIIEpAIBAAKCAQ', `${line}\nshortTail12`, `${line}\n${line}`]) {
+      const text = `-----BEGIN RSA PRIVATE KEY-----\n${tail}\n${whole}\ndone`;
+      expect(redactSensitive(text, cfg).redacted).toBe("<redacted type='private_key_pem'/>\ndone");
+      expect(JSON.parse(redactSensitive(JSON.stringify({ stdout: text }), cfg).redacted)).toEqual({ stdout: "<redacted type='private_key_pem'/>\ndone" });
+    }
+  });
+
+  it('stays linear on many BEGIN lines without an END line (grep output of key files)', () => {
+    // Each BEGIN used to scan to the end of the text for an END line.
+    const measure = (lines: number) => {
+      const listing = 'keys/id.pem:1:-----BEGIN PRIVATE KEY-----\n'.repeat(lines);
+      const started = performance.now();
+      redactSensitive(listing, cfg);
+      return performance.now() - started;
+    };
+    measure(1_000);
+    const small: number[] = [];
+    const large: number[] = [];
+    for (let i = 0; i < 3; i++) {
+      small.push(measure(4_000));
+      large.push(measure(8_000));
+    }
+    expect(Math.min(...large) / Math.min(...small)).toBeLessThan(3);
+  });
+
   it('redacts a PGP private key block and an encrypted PKCS#8 key', () => {
     const pgp = '-----BEGIN PGP PRIVATE KEY BLOCK-----\n\nlQOYBF8wP0sBCADH\n=abcd\n-----END PGP PRIVATE KEY BLOCK-----';
     const pkcs8 = '-----BEGIN ENCRYPTED PRIVATE KEY-----\nMIIFHDBOBgkqhkiG\n-----END ENCRYPTED PRIVATE KEY-----';
@@ -248,6 +338,37 @@ text after`;
     const standalone = 'random base64 abcdefghijklmnopqrstuvwxyz0123456789ABCD here';
     const r2 = redactSensitive(standalone, cfg);
     expect(r2.counts.aws_secret_key).toBeUndefined();
+  });
+
+  it('redacts AWS credentials passed as an argument after their key name', () => {
+    const secret = 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY';
+    const token = 'FwoGZXIvYXdzE'.repeat(10);
+    for (const [prefix, value, suffix, type] of [
+      ['aws configure set aws_secret_access_key ', secret, ' --profile dev', 'aws_secret_key'],
+      ['setx AWS_SECRET_ACCESS_KEY "', secret, '"', 'aws_secret_key'],
+      ["[Environment]::SetEnvironmentVariable('AWS_SECRET_ACCESS_KEY', '", secret, "', 'User')", 'aws_secret_key'],
+      ['aws configure set aws_session_token ', token, '', 'aws_session_token'],
+      ['aws configure set aws_secret_access_key\t', secret, '', 'aws_secret_key'],
+      // A full stop after the value ends a sentence.
+      ['Use AWS_SECRET_ACCESS_KEY=', secret, '.', 'aws_secret_key'],
+      ['Use AWS_SESSION_TOKEN=', token, '. Then retry.', 'aws_session_token'],
+    ]) {
+      const command = prefix + value + suffix;
+      const stored = `${prefix}<redacted type='${type}'/>${suffix}`;
+      expect(redactSensitive(command, cfg).redacted).toBe(stored);
+      expect(JSON.parse(redactSensitive(JSON.stringify({ command }), cfg).redacted)).toEqual({ command: stored });
+    }
+  });
+
+  it('keeps a path or name typed after an AWS key name', () => {
+    for (const command of [
+      'grep -rn aws_secret_access_key src/services/worker/agents/providers/foo.ts',
+      'grep -rn aws_session_token src/services/worker/agents/providers/session-token-refresh-handler/refresh-the-cached-credentials.ts',
+      'rg SecretAccessKey packages/infrastructure-deployment/templates/stack-outputs.yaml',
+    ]) {
+      expect(redactSensitive(command, cfg).redacted).toBe(command);
+      expect(JSON.parse(redactSensitive(JSON.stringify({ command }), cfg).redacted)).toEqual({ command });
+    }
   });
 
   it('redacts aws_secret_key under the lowercase key of the AWS credentials file', () => {
@@ -756,6 +877,7 @@ describe('prefilter parity with unconditional pattern execution', () => {
     { name: 'openai_key', input: 'sk-' + 'a'.repeat(24) },
     { name: 'anthropic_key', input: 'sk-ant-' + 'a'.repeat(24) },
     { name: 'slack_token', input: 'xoxb-' + '1'.repeat(12) + ' xapp-' + '2'.repeat(12) },
+    { name: 'telegram_bot_token', input: '123456789:A' + 'a'.repeat(34) },
     { name: 'jwt', input: 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abc123def456' },
     { name: 'private_key_pem', input: '-----BEGIN PRIVATE KEY-----\nMIIE\n-----END PRIVATE KEY-----' },
     { name: 'stripe_key', input: 'sk_live_' + 'a'.repeat(24) },
@@ -769,10 +891,12 @@ describe('prefilter parity with unconditional pattern execution', () => {
     { name: 'linear_key', input: 'lin_api_' + 'a'.repeat(40) },
     { name: 'notion_token', input: 'ntn_' + 'a'.repeat(46) + ' secret_' + 'b'.repeat(43) },
     { name: 'runcrate_key', input: 'rc_live_' + 'a'.repeat(24) },
+    { name: 'cloudflare_token', input: 'cfut_' + 'a'.repeat(48) },
     { name: 'nvidia_key', input: 'nvapi-' + 'a'.repeat(32) },
     { name: 'perplexity_key', input: 'pplx-' + 'a'.repeat(48) },
     { name: 'gitlab_token', input: 'glpat-' + 'a'.repeat(24) + ' glrt-' + 'b'.repeat(24) },
     { name: 'huggingface_token', input: 'hf_' + 'a'.repeat(34) },
+    { name: 'planetscale_token', input: 'pscale_tkn_' + 'a'.repeat(43) },
     { name: 'npm_token', input: 'npm_' + 'a'.repeat(36) },
     { name: 'groq_key', input: 'gsk_' + 'a'.repeat(52) },
     { name: 'xai_key', input: 'xai-' + 'a'.repeat(80) },
@@ -814,5 +938,98 @@ describe('prefilter parity with unconditional pattern execution', () => {
       expect(actual.counts).toEqual(expected.counts);
       expect(actual.counts[sample.name]).toBeGreaterThan(0);
     }
+  });
+});
+
+describe('credential-reader commands', () => {
+  const readers = [
+    'security find-generic-password -s my-service -w',
+    'security find-internet-password -a me -s example.com -g',
+    'gh auth token',
+    'cd repo && gh auth token | pbcopy',
+    'aws secretsmanager get-secret-value --secret-id prod/db',
+    'aws --profile dev secretsmanager get-secret-value --secret-id x',
+    'aws ssm get-parameter --name /prod/key --with-decryption',
+    'aws ssm get-parameters-by-path --path /prod --recursive --with-decryption',
+    'op read op://vault/item/password',
+    'vault read secret/data/app',
+    'vault kv get -field=token secret/app',
+    'kubectl get secret db-creds -o jsonpath={.data.password}',
+    'kubectl -n prod get secrets -o yaml',
+    '/usr/bin/security find-generic-password -s x -w',
+    'pass show email/work',
+    'gh.exe auth token',
+    'GH.EXE Auth Token',
+    '& "C:\\Program Files\\GitHub CLI\\gh.exe" auth token',
+    'op --account work read op://vault/item/password',
+    'op --account "My Team; EU" read op://vault/item/password',
+    `op --account 'My Team' read op://vault/item/password`,
+    'sh -c "gh auth token"',
+    'op --debug read op://vault/item/password',
+    'vault -address=https://vault.example.com kv get secret/app',
+    'security -q find-generic-password -s x -w',
+    'aws secretsmanager \\\n  get-secret-value --secret-id prod/db',
+    'aws ssm get-parameter --name /prod/key `\r\n  --with-decryption',
+    'kubectl get secret/db-creds -o yaml',
+    'kubectl get pods,secrets -o yaml',
+    'aws configure get aws_secret_access_key --profile dev',
+    'aws configure get profile.dev.aws_session_token',
+    'aws configure get --profile dev aws_secret_access_key',
+    'gcloud secrets versions access latest --secret=db-pass',
+    'gcloud --project prod secrets versions access 3 --secret db-pass',
+    'az keyvault secret show --vault-name prod --name db-pass --query value -o tsv',
+    'bw get password github',
+    'doppler secrets get DB_PASS --plain',
+    'doppler secrets download --no-file --format env',
+    'secret-tool lookup service github',
+    'oc -n prod get secret db-creds -o yaml',
+    'gopass show email/work',
+  ];
+  const ordinary = [
+    'ls -la',
+    'git status',
+    'security find-generic-password -s my-service',
+    'gh auth status',
+    'gh pr list',
+    'aws ssm get-parameter --name /prod/key',
+    'aws s3 ls',
+    'op item list',
+    'op --version; read answer',
+    'op item list | read answer',
+    'kubectl get pods -n prod',
+    'kubectl describe secret db-creds',
+    'kubectl get pods -n secret-store',
+    'bypass show me',
+    'vault status',
+    'aws configure get region',
+    'gcloud secrets versions list db-pass',
+    'az keyvault secret list --vault-name prod',
+    'bw list folders',
+    'doppler secrets download app.json',
+    'secret-tool store --label=x service github',
+  ];
+
+  it.each(readers)('matches %s', (command) => {
+    expect(isCredentialReaderCommand(command)).toBe(true);
+  });
+
+  it.each(ordinary)('leaves %s alone', (command) => {
+    expect(isCredentialReaderCommand(command)).toBe(false);
+  });
+
+  it('returns the marker only while redaction is on and the built-in is not disabled', () => {
+    expect(redactCredentialReaderResponse('gh auth token', { enabled: true })).toBe(CREDENTIAL_READER_MARKER);
+    expect(redactCredentialReaderResponse('gh auth token', { enabled: false })).toBeNull();
+    expect(redactCredentialReaderResponse('gh auth token', { enabled: true, disabledBuiltinPatterns: ['credential_reader_output'] })).toBeNull();
+    expect(redactCredentialReaderResponse('git status', { enabled: true })).toBeNull();
+  });
+
+  it('stays fast on a long chained command line', () => {
+    const start = performance.now();
+    isCredentialReaderCommand(`kubectl ${'x '.repeat(5000)}`);
+    isCredentialReaderCommand('kubectl get '.repeat(1000));
+    isCredentialReaderCommand(`op ${'-a x '.repeat(20000)}`);
+    isCredentialReaderCommand('op -a '.repeat(20000));
+    expect(performance.now() - start).toBeLessThan(200);
   });
 });

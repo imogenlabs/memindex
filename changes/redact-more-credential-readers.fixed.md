@@ -1,0 +1,1 @@
+Credential-reader output redaction now also covers `aws configure get` for secret keys/session tokens, `gcloud secrets versions access`, `az keyvault secret show`, `bw get`, `doppler secrets get`/`download --no-file`, `secret-tool lookup`, `oc get secret`, and `gopass show`.

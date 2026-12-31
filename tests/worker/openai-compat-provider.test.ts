@@ -403,7 +403,11 @@ describe('auth policy follows the endpoint actually configured', () => {
   it('treats a remote host as needing a key, and a malformed URL as remote', () => {
     for (const url of [
       'https://api.groq.com/openai/v1', 'https://integrate.api.nvidia.com/v1',
-      'https://localhost.evil.com/v1', 'not a url',
+      'https://localhost.evil.com/v1',
+      'http://10.example.com/v1', 'http://127.example.com/v1',
+      'http://192.168.example.com/v1', 'http://172.16.example.com/v1',
+      'http://10.0.0.5.example.com/v1',
+      'not a url',
     ]) expect(isLocalEndpointUrl(url)).toBe(false);
   });
 
