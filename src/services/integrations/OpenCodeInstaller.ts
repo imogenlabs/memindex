@@ -10,7 +10,7 @@ import { logger } from '../../utils/logger.js';
 import { CONTEXT_TAG_OPEN, findContextBlockRange } from '../../utils/context-injection.js';
 import { getMcpServerAbsolutePath, getNodeAbsolutePath, stableRuntimeFor } from './install-paths.js';
 import { applyEdits, modify } from 'jsonc-parser/lib/esm/main.js';
-import { isMemIndexScript, isStaleScript } from '../../npx-cli/install/repair-settings-text.js';
+import { isMemIndexScript, isStaleScript, normalize, parseSettingsJson } from '../../npx-cli/install/repair-settings-text.js';
 
 const OPENCODE_PLUGIN_CONFIG_PATH = './plugins/memindex.js';
 const OPENCODE_MCP_SERVER_KEY = 'memindex';
@@ -186,15 +186,18 @@ function refreshOpenCodeMcpEntry(): void {
     const raw = readFileSync(configPath, 'utf-8');
     const bom = raw.startsWith('\uFEFF') ? '\uFEFF' : '';
     const body = raw.slice(bom.length);
-    const entry = (getOpenCodeMcpEntry(parseJsonWithBom<OpenCodeConfig>(raw)))[OPENCODE_MCP_SERVER_KEY] as { type?: unknown; command?: unknown } | undefined;
+    const parsed = parseSettingsJson(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return;
+    const entry = (getOpenCodeMcpEntry(parsed as OpenCodeConfig))[OPENCODE_MCP_SERVER_KEY] as { type?: unknown; command?: unknown } | undefined;
     const command = entry?.type === 'local' && Array.isArray(entry.command) ? entry.command : null;
     const currentServer = getMcpServerAbsolutePath();
     // Only an out-of-date MemIndex script, and a Homebrew version-folder runtime, change; every
     // other item, field and the file's layout stay as the user left them.
     if (!command || !command.some(isMemIndexScript) || !currentServer) return;
+    const normalizedCurrent = normalize(currentServer);
     const edits: [number, string][] = [];
     command.forEach((item, index) => {
-      if (isMemIndexScript(item) && item !== currentServer && isStaleScript(item, existsSync)) edits.push([index, currentServer]);
+      if (isMemIndexScript(item) && normalize(item) !== normalizedCurrent && isStaleScript(item, existsSync)) edits.push([index, currentServer]);
       else if (index === 0) { const runtime = stableRuntimeFor(item); if (runtime) edits.push([index, runtime]); }
     });
     if (edits.length === 0) return;
@@ -291,7 +294,10 @@ export function installOpenCodePlugin(version: OpenCodeVersion | null = detectOp
     );
   }
 
-  if (options.refreshOnly && !existsSync(getInstalledPluginPath())) return 0;
+  if (options.refreshOnly && !existsSync(getInstalledPluginPath())) {
+    refreshOpenCodeMcpEntry();
+    return 0;
+  }
   const builtPluginPath = findBuiltPluginPath();
   if (!builtPluginPath) {
     console.error('Could not find built OpenCode plugin bundle.');

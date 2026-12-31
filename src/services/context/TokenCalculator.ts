@@ -4,7 +4,12 @@ import type { Observation, TokenEconomics, ContextConfig } from './types.js';
 import { CHARS_PER_TOKEN_ESTIMATE } from './types.js';
 import { ModeManager } from '../domain/ModeManager.js';
 
-export function calculateObservationTokens(obs: Observation): number {
+export type ObservationTokenFields = Pick<
+  Observation,
+  'title' | 'subtitle' | 'narrative' | 'facts' | 'discovery_tokens'
+>;
+
+export function calculateObservationTokens(obs: ObservationTokenFields): number {
   const obsSize = (obs.title?.length || 0) +
                   (obs.subtitle?.length || 0) +
                   (obs.narrative?.length || 0) +
