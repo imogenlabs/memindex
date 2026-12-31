@@ -96,7 +96,8 @@ const SECRET_PATTERNS = [
   /(?<=\\[nrt]|\b)(?:sq[apu]_[0-9a-f]{40}|sqco_[A-Za-z0-9]{59})(?!\w)/g,
   /(?<=\\[nrt]|\b)tk-us-[\w-]{48}(?![\w-])/g,
   /(?<=\\[nrt]|\b)st\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.[0-9a-f]{32}(?:\.[0-9a-f]{32})?(?!\w|\.\w)/g,
-  /(?<=\\[nrt]|\b)pnu_[A-Za-z0-9]{36}(?!\w)/g
+  /(?<=\\[nrt]|\b)pnu_[A-Za-z0-9]{36}(?!\w)/g,
+  /(?<=\\[nrt]|\b)(?:ops_eyJ[A-Za-z0-9+/]{250,}={0,3}(?![\w+/=])|A3-[A-Z0-9]{6}-(?:[A-Z0-9]{11}|[A-Z0-9]{6}-[A-Z0-9]{5})-[A-Z0-9]{5}-[A-Z0-9]{5}-[A-Z0-9]{5}(?![\w-]))/g
 ];
 const KEYVALUE_RE = /((?:api[_-]?key|apikey|access[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|auth[_-]?token|token|credentials?|private[_-]?key)(?:\\?["'])?[ \t]*[:=][ \t]*(?:\\?["'])?)(?!\[memindex-redacted\])(?:[^\n\r"'`,;&\\]|\\(?!["']))+/gi;
 const SECRET_KEY_NAME_RE = /(?:api[_-]?key|apikey|access[_-]?key|secret[_-]?key|client[_-]?secret|private[_-]?key|secret|password|passwd|pwd|token|credentials?)$/i;

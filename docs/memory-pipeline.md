@@ -2627,6 +2627,7 @@ Cookie headers in JSON payloads are masked first. The code then applies custom p
 | `huggingface_token` | `hf_` followed by 34 or more letters or digits. | `<redacted type='huggingface_token'/>` |
 | `contentful_token` | `CFPAT-…` Contentful personal access tokens (43 trailing chars). | `<redacted type='contentful_token'/>` |
 | `npm_token` | `npm_` followed by 36 letters or digits. | `<redacted type='npm_token'/>` |
+| `onepassword_token` | `ops_eyJ…` 1Password service account tokens (≥250 chars after `ops_eyJ`) and `A3-…` account Secret Keys. | `<redacted type='onepassword_token'/>` |
 | `groq_key` | `gsk_` followed by 40 or more letters or digits. | `<redacted type='groq_key'/>` |
 | `xai_key` | `xai-` followed by 40 or more letters or digits. | `<redacted type='xai_key'/>` |
 | `atlassian_token` | `ATATT3` followed by 186 token characters. | `<redacted type='atlassian_token'/>` |

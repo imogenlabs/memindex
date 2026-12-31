@@ -98,6 +98,7 @@ const REDACTION_PREFILTERS: Record<string, (text: string) => boolean> = {
   planetscale_token: (t) => t.includes('pscale_'),
   contentful_token: (t) => t.includes('CFPAT-'),
   npm_token: (t) => t.includes('npm_'),
+  onepassword_token: (t) => t.includes('ops_eyJ') || t.includes('A3-'),
   groq_key: (t) => t.includes('gsk_'),
   xai_key: (t) => t.includes('xai-'),
   atlassian_token: (t) => t.includes('ATATT3'),
@@ -285,6 +286,11 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   // commands, SDK `accessToken` options and `Authorization: Bearer` headers print.
   { name: 'contentful_token',    regex: /\bCFPAT-[A-Za-z0-9_-]{43}(?![\w-])/g },
   { name: 'npm_token',           regex: /\bnpm_[A-Za-z0-9]{36}(?!\w)/g },
+  // 1Password service account tokens (`ops_` + base64 JSON, so `ops_eyJ…`) and
+  // account Secret Keys (`A3-…`), per Gitleaks `1password-service-account-token`
+  // and `1password-secret-key`, which OP_SERVICE_ACCOUNT_TOKEN lines and
+  // `op account add --secret-key` print.
+  { name: 'onepassword_token',   regex: /\bops_eyJ[A-Za-z0-9+/]{250,}={0,3}(?![\w+/=])|\bA3-[A-Z0-9]{6}-(?:[A-Z0-9]{11}|[A-Z0-9]{6}-[A-Z0-9]{5})-[A-Z0-9]{5}-[A-Z0-9]{5}-[A-Z0-9]{5}(?![\w-])/g },
   { name: 'groq_key',            regex: /\bgsk_[A-Za-z0-9]{40,}(?!\w)/g },
   { name: 'xai_key',             regex: /\bxai-[A-Za-z0-9]{40,}(?![\w-])/g },
   { name: 'atlassian_token',     regex: /\bATATT3[A-Za-z0-9_=-]{186}(?![\w=-])/g },

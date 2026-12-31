@@ -561,6 +561,24 @@ text after`;
     }
   });
 
+  it('redacts 1Password service account tokens and account secret keys, and leaves key names and placeholders alone', () => {
+    const token = 'op' + 's_ey' + 'J' + 'aBcDeFgHiJkLmNoPqRsTuVwXyZ'.repeat(10) + '==';
+    const secretKey = 'A' + '3-ABC123-DEFGHJ-KLMNP-QRSTV-WXYZ2-34567';
+    const joined = 'A' + '3-ABC123-DEFGHJKLMNP-QRSTV-WXYZ2-34567';
+    const marker = "<redacted type='onepassword_token'/>";
+    for (const [input, expected] of [
+      [`OP_SERVICE_ACCOUNT_TOKEN=${token} tail`, `OP_SERVICE_ACCOUNT_TOKEN=${marker} tail`],
+      [`op account add --address acme.1password.com --secret-key ${secretKey}`, `op account add --address acme.1password.com --secret-key ${marker}`],
+      [`{"secretKey":"${joined}"}`, `{"secretKey":"${marker}"}`],
+      [`{"headers":{"Authorization":"Bearer ${token}"}}`, `{"headers":{"Authorization":"Bearer ${marker}"}}`],
+    ]) {
+      expect(redactSensitive(input, cfg).redacted).toBe(expected);
+    }
+    for (const text of ['op' + 's_token: string', 'op' + 's_eyJexample123', secretKey + 'extra', token + '_extra']) {
+      expect(redactSensitive(text, cfg).redacted).toBe(text);
+    }
+  });
+
   it('redacts a New Relic user API key', () => {
     const key = 'NRAK-' + 'A1B2C3D4E5F6G7H8J9K0L1M2N3P';
     expect(redactSensitive(`newrelic profile add --apiKey ${key} --region us`, cfg).redacted)
@@ -1205,6 +1223,7 @@ describe('prefilter parity with unconditional pattern execution', () => {
     { name: 'planetscale_token', input: 'pscale_tkn_' + 'a'.repeat(43) },
     { name: 'contentful_token', input: 'CF' + 'PAT-' + 'a'.repeat(43) },
     { name: 'npm_token', input: 'npm_' + 'a'.repeat(36) },
+    { name: 'onepassword_token', input: 'op' + 's_eyJ' + 'a'.repeat(250) + ' A' + '3-ABC123-DEFGHJKLMNP-QRSTV-WXYZ2-34567' },
     { name: 'groq_key', input: 'gsk_' + 'a'.repeat(52) },
     { name: 'xai_key', input: 'xai-' + 'a'.repeat(80) },
     { name: 'atlassian_token', input: 'ATATT3' + 'a'.repeat(186) },
