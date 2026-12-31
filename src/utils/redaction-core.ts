@@ -63,6 +63,7 @@ const REDACTION_PREFILTERS: Record<string, (text: string) => boolean> = {
   aws_access_key: (t) => t.includes('AKIA'),
   aws_secret_key: (t) => PREFILTER_AWS_SECRET.test(t),
   posthog_key: (t) => t.includes('phx_'),
+  readme_key: (t) => t.includes('rdme_'),
   github_pat: (t) => t.includes('_') && PREFILTER_GITHUB_PAT.test(t),
   openai_key: (t) => t.includes('sk-'),
   resend_key: (t) => PREFILTER_RESEND.test(t),
@@ -191,6 +192,10 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   // lines, `personalApiKey` SDK options and `Authorization: Bearer` headers print.
   // `phc_` project keys are public and stay readable.
   { name: 'posthog_key',     regex: /\bphx_[A-Za-z0-9_]{43,48}(?!\w)/g },
+  // ReadMe API keys (`rdme_` + 70 lowercase letters or digits, the shape in
+  // Gitleaks `readme-api-token` and TruffleHog's `readme` detector), which
+  // README_API_KEY lines, `rdme … --key` and `curl -u <key>:` commands print.
+  { name: 'readme_key',      regex: /\brdme_[a-z0-9]{70}(?!\w)/g },
   { name: 'github_pat',      regex: /\bgh[oprsu]_[A-Za-z0-9]{36}\b|\bgithub_pat_[A-Za-z0-9_]{82}\b/g },
   { name: 'openai_key',      regex: /\bsk-(?!ant-)[A-Za-z0-9_-]{20,}(?!\w)/g },
   // Resend API keys (`re_` + 8 base58 characters + `_` + 24, the format
