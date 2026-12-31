@@ -5,6 +5,7 @@ import { existsSync, readFileSync } from 'fs';
 import type { RouteHandler } from '../../services/server/Server.js';
 import type { PostgresPool } from '../../storage/postgres/pool.js';
 import { requirePostgresPermission } from '../middleware/postgres-auth.js';
+import { serverRateLimit } from '../middleware/usage-guards.js';
 import { getPackageRoot } from '../../shared/paths.js';
 import { logger } from '../../utils/logger.js';
 import { capListingPage, listingOffsetCapMessage } from '../../shared/listing-offset-cap.js';
@@ -104,11 +105,12 @@ export class ServerViewerRoutes implements RouteHandler {
   }
 
   private setupDataRoutes(app: Application, pool: PostgresPool): void {
-    const read = requirePostgresPermission(pool, 'memory.read', {
+    // The same per-key limit as the /v1 routes: these read the same database with the same keys.
+    const read = [requirePostgresPermission(pool, 'memory.read', {
       authMode: this.options.authMode,
       allowLocalDevBypass: this.options.allowLocalDevBypass,
       localDevTeamId: this.options.localDevTeamId,
-    });
+    }), ...serverRateLimit(pool)];
 
     app.get('/stream', read, this.handle(async (req, res, scope) => {
       let closed = false;

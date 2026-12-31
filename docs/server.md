@@ -310,7 +310,7 @@ All guards are off until the operator sets the variable. All guards let the requ
 | `MEMINDEX_MONTHLY_TOKEN_CAP` | A value above 0 caps `tokens` usage per team per UTC month. It applies to write-scope routes only. A team over the cap still reads. |
 | `MEMINDEX_USAGE_METERING` | `1` records one `request` usage event per authenticated request, with method, path and key id. Request counts exist only while this is on. |
 
-The order for a request is: key and permission check, rate limit, quotas, metering. The guards cover the canonical routes and both `/api/sessions/*` compatibility routes. `POST /v1/invites/accept` has no key permission check and does not use these guards. Rejected writes are not metered as admitted requests.
+The order for a request is: key and permission check, rate limit, quotas, metering. The guards cover the canonical routes and both `/api/sessions/*` compatibility routes. The viewer's data routes (`/stream` and the `/api/*` reads) use the rate limit only, so viewing does not use up monthly requests. `POST /v1/invites/accept` has no key permission check and does not use these guards. Rejected writes are not metered as admitted requests.
 
 `GET /v1/usage` returns the totals per kind for the current UTC month. The server writes the kinds `request`, `tokens` and `observation`.
 
