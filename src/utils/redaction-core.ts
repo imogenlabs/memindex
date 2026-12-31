@@ -957,6 +957,11 @@ const CREDENTIAL_READER_COMMANDS: RegExp[] = [
   reader('heroku', String.raw`${GAP}config(?::get)?(?![\w:.-])`),
 ];
 
+const CREDENTIAL_READER_PROGRAMS = [
+  'security', 'gh', 'aws', 'gcloud', 'az', 'op', 'bw', 'doppler', 'secret-tool', 'vault', 'kubectl', 'sops',
+  'ansible-vault', 'pass', 'git', 'heroku',
+];
+
 const KUBE_VALUE_FLAGS = new Set([
   '-n', '--namespace', '-l', '--selector', '-o', '--output', '-f', '--filename',
   '-s', '--server', '-k', '--kustomize', '-L', '--label-columns', '-v', '--v',
@@ -982,8 +987,8 @@ function isKubeSecretGet(cmd: string): boolean {
       if (!token.includes('=') && KUBE_VALUE_FLAGS.has(token)) i++;
       continue;
     }
-    // The first argument names the types; a later one is an object name unless it is `type/name`.
-    if ((first || token.includes('/')) && token.split(',').some((part) => {
+    // The first argument names the types; a later one is an object name unless it is `type/name` or a list.
+    if ((first || /[/,]/.test(token)) && token.split(',').some((part) => {
       const kind = part.split('/')[0].split('.')[0].toLowerCase();
       return kind === 'secret' || kind === 'secrets';
     })) return true;
@@ -1048,6 +1053,10 @@ function tokenizeSegment(segment: string): string[] {
   if (inToken) tokens.push(current);
   return tokens;
 }
+
+// Programs that only copy or read a here-document's text, and signs that something in the command may run it.
+const TEXT_READERS = new Set(['cat', 'tee', 'grep', 'sed', 'awk', 'jq', 'wc', 'git', 'gh']);
+const RUNS_A_SCRIPT = /(?:^|[\s;|&(/])(?:(?:ba|z|da|k|fi)?sh|source|\.)(?=\s|$)|(?:^|[\s;|&(])\.{0,2}\/[^\s;|&]*\.sh\b|\s\+x\s/m;
 
 /** The here-document opened at `at`: its end word, whether the shell expands its text, and its length. */
 function hereDocumentAt(line: string, at: number): { word: string; expands: boolean; length: number } | null {
@@ -1175,6 +1184,7 @@ function collectExecutableCommands(input: string, out: string[], depth = 0, inCm
   const ends = substitutionEnds(line, inCmd ? 'cmd' : 'shell');
   const rawSegments: string[] = [];
   let start = 0;
+  let firstOnLine = 0;
   let quote: '"' | "'" | null = null;
   let quoteStart = 0;
   // The end words of here-documents opened on this line. Their text starts on the next one.
@@ -1233,15 +1243,21 @@ function collectExecutableCommands(input: string, out: string[], depth = 0, inCm
       start = i + 1;
       // A shell may be reading the text of a here-document, so it is searched too, but on its own:
       // an apostrophe in it says nothing about the lines after its end word.
+      const programs = ch === '\n' && hereDocuments.length > 0
+        ? rawSegments.slice(firstOnLine).flatMap((raw) => commandPositions(tokenizeSegment(raw))).map((active) => executableBasename(active[0]))
+        : [];
+      const textOnly = programs.length > 0 && programs.every((program) => TEXT_READERS.has(program)) && !RUNS_A_SCRIPT.test(line);
       while (ch === '\n' && hereDocuments.length > 0) {
         const { word, expands } = hereDocuments.shift()!;
         const { end, next } = hereDocumentText(line, start, word);
         const text = line.slice(start, end);
-        collectExecutableCommands(text, out, depth + 1);
+        // Without its end word the text may not be a here-document at all.
+        if (!textOnly || end === line.length) collectExecutableCommands(text, out, depth + 1);
         if (expands) collectSubstitutions(text, out, depth);
         start = next;
         i = start - 1;
       }
+      if (ch === '\n') firstOnLine = rawSegments.length;
     }
   }
   if (start < line.length) rawSegments.push(line.slice(start));
@@ -1270,7 +1286,12 @@ function collectExecutableCommands(input: string, out: string[], depth = 0, inCm
 export function isCredentialReaderCommand(command: string): boolean {
   const commands: string[] = [];
   collectExecutableCommands(command, commands);
-  return commands.some((cmd) => isKubeSecretGet(cmd) || CREDENTIAL_READER_COMMANDS.some((pattern) => pattern.test(cmd)));
+  const reads = (cmd: string) => isKubeSecretGet(cmd) || CREDENTIAL_READER_COMMANDS.some((pattern) => pattern.test(cmd));
+  // `$CMD auth token`: which program runs is unknown, so it counts when any of them would print a credential.
+  return commands.some((cmd) => {
+    const variable = /^\$(?:\w+|\{\w+\})(?= )/.exec(cmd);
+    return variable ? CREDENTIAL_READER_PROGRAMS.some((program) => reads(program + cmd.slice(variable[0].length))) : reads(cmd);
+  });
 }
 
 /**

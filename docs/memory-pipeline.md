@@ -2595,7 +2595,7 @@ Cookie headers in JSON payloads are masked first. The code then applies custom p
 | Name | What it matches | Replacement |
 |---|---|---|
 | `cookie` | `Cookie:` and `Set-Cookie:` values, including JSON header objects and arrays. The value has to start with `name=`, hold an id (12 or more characters with a digit) or be a single word assigned without spaces (`COOKIE=…` in a `.env` file), so source code such as `const cookie = parse(header);` is left alone. | `<redacted type='cookie'/>` |
-| `curl_cookie` | Cookie values passed to `curl` with `-b` or `--cookie`. | `<redacted type='curl_cookie'/>` |
+| `curl_cookie` | Cookie values passed to `curl` with `-b` or `--cookie`. In a command with more than three of them, the later ones can stay visible. | `<redacted type='curl_cookie'/>` |
 | `aws_access_key` | `AKIA` followed by 16 characters from `0-9` and `A-Z`. | `<redacted type='aws_access_key'/>` |
 | `aws_secret_key` | 40 characters from `A-Za-z0-9/+=` that follow `AWS_SECRET_ACCESS_KEY`, then `=` or `:`, then an optional quote. Only the value is replaced. | `<redacted type='aws_secret_key'/>` |
 | `azure_connection_key` | The key in an Azure connection string: `AccountKey=…` (Storage, Cosmos DB) and `SharedAccessKey=…` (Service Bus, Event Hubs, IoT Hub). | `<redacted type='azure_connection_key'/>` |
