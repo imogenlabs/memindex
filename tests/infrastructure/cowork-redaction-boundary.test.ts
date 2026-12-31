@@ -65,9 +65,14 @@ it('redacts secrets in colored terminal output', () => {
     `GITHUB_TOKEN=${color(github)}`,
     `GITHUB_TOKEN=${color('ghp_')}${'G'.repeat(36)}`,
     `token=${color('abc')} password="hunter2secret"`,
+    `password=${color('plumjam9jars')}`,
+    `phx_${'A'.repeat(43)}\x1b[31mBBBBB\x1b[m`,
   ].join('\n');
   const payload = capture(output);
   expect(payload).not.toContain('G'.repeat(36));
   expect(payload).not.toContain('hunter2secret');
+  expect(payload).not.toContain('abc');
+  expect(payload).not.toContain('plumjam9jars');
+  expect(payload).not.toContain('BBBBB');
   expect(payload).toContain('[memindex-redacted]');
 });

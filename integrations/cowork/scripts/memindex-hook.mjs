@@ -120,7 +120,9 @@ const SECRET_PATTERNS = [
   /(?<=\\[nrt]|\b)(?:sk|tk)\.eyJ[A-Za-z0-9_-]{30,}\.[A-Za-z0-9_-]{20,}(?![\w-]|\.[\w-])/g,
   /(?<=\\[nrt]|\b)key-[0-9a-f]{32}(?![\w-])/g
 ];
-const KEYVALUE_RE = /((?:api[_-]?key|apikey|access[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|auth[_-]?token|token|credentials?|private[_-]?key)(?:\\?["'])?[ \t]*[:=][ \t]*(?:\\?["'])?)(?!\[memindex-redacted\])(?:[^\n\r"'`,;&\\]|\\(?!["']))+/gi;
+// A color code (`ESC[01;31m`) is read whole, so its `;` does not end the value.
+// Quoted values go first: an unquoted one runs on to the next quote, past `password=` in `token=abc password="x"`.
+const [QUOTED_KEYVALUE_RE, KEYVALUE_RE] = ['', '?'].map((quote) => new RegExp(String.raw`((?:api[_-]?key|apikey|access[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|auth[_-]?token|token|credentials?|private[_-]?key)(?:\\?["'])?[ \t]*[:=][ \t]*(?:(?:\x1b|\\+u001[bB])\[[0-9;:]*[mK])*(?:\\?["'])${quote})(?!\[memindex-redacted\])(?:(?:\x1b|\\+u001[bB])\[[0-9;:]*[mK]|[^\n\r"'\x60,;&\\]|\\(?!["']))+`, 'gi'));
 const SECRET_KEY_NAME_RE = /(?:api[_-]?key|apikey|access[_-]?key|secret[_-]?key|client[_-]?secret|private[_-]?key|secret|password|passwd|pwd|token|credentials?)$/i;
 const COOKIE_RE = /\b((?:set-)?cookie|(?:proxy-)?authorization)(["']?\s*[:=]\s*["']?)(?!\[memindex-redacted\])[^\n\r"']{4,}/gi;
 const URI_RE = /\b([A-Za-z][A-Za-z0-9+.-]*:\/\/)([^\s"'`]+)/g;
@@ -137,16 +139,13 @@ function redactUriCredentials(text) {
 
 // Terminal color and erase codes, raw or JSON-escaped.
 const COLOR_CODE_RE = /(?:\x1b|(?<!\\)\\+u001[bB])\[[0-9;:]*[mK]/g;
-// KEYVALUE_RE ends a value at `;`, also inside a color code (`ESC[01;31m`). The
-// start of that code goes back, so redactColored still sees a whole code.
-const CUT_COLOR_CODE_RE = /(?:\x1b|(?<!\\)\\+u001[bB])\[[0-9:]*$/;
 
 // Secrets that color codes hide, as in the worker's collectColoredSpans
 // (src/utils/redaction-core.ts). A code ends in a letter, so a key printed right
 // after one has no word boundary: match with each code read as `<`, which no
 // key contains. `grep --color=always` also puts codes inside a key: match the
 // text without them too.
-// Runs after every other step, so it only ever removes more.
+// Runs first: a plain match could take only the part of a key before a code.
 function redactColored(s) {
   const separated = s.replace(COLOR_CODE_RE, (code) => '<'.repeat(code.length));
   if (separated === s) return s;
@@ -179,12 +178,11 @@ function redactColored(s) {
 
 function redactSecrets(s) {
   let out = CFG.apiKey ? s.replaceAll(CFG.apiKey, REDACTED) : s;
+  out = redactColored(out);
   for (const re of SECRET_PATTERNS) out = out.replace(re, REDACTED);
   out = redactUriCredentials(out);
   out = out.replace(COOKIE_RE, `$1$2${REDACTED}`);
-  out = out.replace(KEYVALUE_RE, (match, key) =>
-    key + REDACTED + (CUT_COLOR_CODE_RE.exec(match)?.[0] ?? ''));
-  return redactColored(out);
+  return out.replace(QUOTED_KEYVALUE_RE, `$1${REDACTED}`).replace(KEYVALUE_RE, `$1${REDACTED}`);
 }
 
 const STRIP_TAGS_RE = /<(\/(?=[\w-]+\s*>))?(private|memindex-context|system_instruction|system-instruction|persisted-output|system-reminder)(?![\w-])[^>]*>/g;

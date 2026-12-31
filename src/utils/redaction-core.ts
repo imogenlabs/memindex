@@ -580,7 +580,20 @@ interface MatchSpan {
 
 // Terminal color and erase codes, raw or as JSON.stringify writes them (`\u001b[32m`,
 // with more backslashes when JSON is nested).
+const REDACTION_MARKER = /<redacted type='[\w-]+'\/>/y;
 const COLOR_CODE = /(?:\x1b|(?<!\\)\\+u001[bB])\[[0-9;:]*[mK]/g;
+
+/** True for a match that is only part of a marker an earlier pass wrote, so cleaning twice changes nothing. */
+function insideMarker(input: string, start: number, end: number): boolean {
+  // Markers are short, so a long text costs no more per match.
+  const from = Math.max(0, start - 128);
+  const found = input.slice(from, start + 16).lastIndexOf("<redacted type='");
+  if (found === -1) return false;
+  const open = from + found;
+  REDACTION_MARKER.lastIndex = open;
+  const marker = REDACTION_MARKER.exec(input);
+  return marker !== null && end <= open + marker[0].length && end - start < marker[0].length;
+}
 
 /** Every match in `input`, using each pattern's prefilter and endMarker scope. */
 function collectSpans(input: string, patterns: readonly CompiledPattern[]): MatchSpan[] {
@@ -592,7 +605,7 @@ function collectSpans(input: string, patterns: readonly CompiledPattern[]): Matc
     if (scope === 0) continue;
     const slice = scope === input.length ? input : input.slice(0, scope);
     for (const match of slice.matchAll(pattern.regex)) {
-      if (match[0].length === 0) continue;
+      if (match[0].length === 0 || insideMarker(input, match.index, match.index + match[0].length)) continue;
       if (pattern.name === 'generic_token' && /^\$[A-Za-z_][A-Za-z0-9_]*$/.test(match[0])) continue;
       spans.push({ start: match.index, end: match.index + match[0].length, name: pattern.name, priority });
     }
@@ -788,7 +801,9 @@ export function redactSensitive(
   // The replacement above already covered every custom match; again, a pattern could match inside a marker.
   for (const cp of coloredSpans.length > 0 ? [] : compiledCustom) {
     cp.regex.lastIndex = 0;
-    working = working.replace(cp.regex, () => {
+    working = working.replace(cp.regex, (match: string, ...rest: unknown[]) => {
+      const at = rest.find((value): value is number => typeof value === 'number')!;
+      if (insideMarker(working, at, at + match.length)) return match;
       counts[cp.name] = (counts[cp.name] ?? 0) + 1;
       return `<redacted type='${cp.name}'/>`;
     });
@@ -1001,12 +1016,15 @@ function isKubeSecretGet(cmd: string): boolean {
 const COMMAND_WRAPPERS = new Set([
   'sudo', 'doas', 'env', 'command', 'exec', 'builtin', 'time', 'nohup', 'nice', 'ionice', 'xargs', 'timeout', 'gtimeout',
   'watch', 'setsid', 'stdbuf', 'unbuffer', 'caffeinate', 'chronic', 'busybox', 'start', 'parallel',
+  'chrt', 'runuser', 'su', 'call',
 ]);
 // Shell words after which a command starts.
 const COMMAND_KEYWORDS = new Set(['if', 'then', 'elif', 'else', 'while', 'until', 'do', '{', '!', 'coproc']);
 const POSIX_SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish']);
 const WINDOWS_SHELLS = new Set(['pwsh', 'powershell', 'cmd']);
 const MAX_COMMAND_DEPTH = 4;
+// Stands for a command whose text cannot be read, so it counts as one that prints a credential.
+const UNREADABLE_COMMAND = '\0unreadable';
 const MAX_WRAPPED_POSITIONS = 12;
 const HERE_DOCUMENT = /<<-?[ \t]*(?:'([^'\n]+)'|"([^"\n]+)"|(\\?)([\w.-]+))/y;
 
@@ -1141,11 +1159,31 @@ function collectSubstitutions(text: string, out: string[], depth: number): void 
   }
 }
 
+const PS_ASSIGNMENT = /\$[\w:]+\+?=/y;
+const ENV_SPLIT_STRING = /^(?:-[A-Za-z0]*S(.*)|--split-string(?:=(.*))?)$/s;
+const SU_COMMAND = /^(?:-[a-z]*?c(.*)|--(?:session-)?command(?:=(.*))?)$/s;
+
+/** The command text in PowerShell's `-EncodedCommand` value, or null when it is not readable. */
+function decodePowershellCommand(encoded: string): string | null {
+  if (!/^[A-Za-z0-9+/]+=*$/.test(encoded)) return null;
+  return Buffer.from(encoded, 'base64').toString('utf16le').replace(/\0/g, '').trim() || null;
+}
+
+/** PowerShell accepts any shorter form of an option's name. */
+function powershellOption(token: string): 'command' | 'encoded' | null {
+  const name = /^[-/](\w+)$/.exec(token)?.[1].toLowerCase();
+  if (!name) return null;
+  if ('command'.startsWith(name)) return 'command';
+  return name === 'ec' || 'encodedcommand'.startsWith(name) ? 'encoded' : null;
+}
+
 /**
  * The places in one simple command where a program name can stand. Usually one. After a wrapper such as
  * `sudo -u alice`, an option may or may not take the next word as its value, so both readings are kept.
+ * Command text given to a wrapper as one argument (`env -S`, `su -c`) goes to `nested`.
  */
-function commandPositions(tokens: string[]): string[][] {
+function commandPositions(words: string[], nested: string[] = []): string[][] {
+  const tokens = [...words];
   let idx = 0;
   for (; idx < tokens.length; idx++) {
     const token = tokens[idx];
@@ -1153,19 +1191,45 @@ function commandPositions(tokens: string[]): string[][] {
     if (token === 'function') { idx++; continue; }
     // PowerShell: `$t = gh auth token`, `$t=gh auth token`.
     if (/^\$[\w:]+$/.test(token) && /^\+?=$/.test(tokens[idx + 1] ?? '')) { idx++; continue; }
-    const assigned = /^\$[\w:]+\+?=(.+)$/.exec(token);
-    if (assigned) return commandPositions([assigned[1], ...tokens.slice(idx + 1)]);
-    break;
+    // `$a=$b=gh auth token`: drop every assignment at once, so a long chain costs one pass.
+    let assigned = 0;
+    PS_ASSIGNMENT.lastIndex = 0;
+    while (PS_ASSIGNMENT.test(token)) assigned = PS_ASSIGNMENT.lastIndex;
+    if (assigned === 0) break;
+    if (assigned < token.length) tokens[idx--] = token.slice(assigned);
   }
   if (idx >= tokens.length) return [];
-  if (!COMMAND_WRAPPERS.has(executableBasename(tokens[idx]))) return [tokens.slice(idx)];
+  let wrapper = executableBasename(tokens[idx]);
+  if (!COMMAND_WRAPPERS.has(wrapper)) return [tokens.slice(idx)];
   const positions: string[][] = [];
-  let afterOption = false;
+  // `su` alone is a shell. The first word after `start` may be a window title.
+  const enter = (at: number): boolean => {
+    if (wrapper === 'su' || wrapper === 'runuser') positions.push(tokens.slice(at));
+    return wrapper === 'start';
+  };
+  let afterOption = enter(idx);
   for (idx++; idx < tokens.length && positions.length < MAX_WRAPPED_POSITIONS; idx++) {
     const token = tokens[idx];
-    if (token.startsWith('-')) { afterOption = !token.includes('='); continue; }
+    const option = wrapper === 'env' ? ENV_SPLIT_STRING : wrapper === 'su' || wrapper === 'runuser' ? SU_COMMAND : null;
+    const text = option?.exec(token);
+    if (text) {
+      // `env -S` runs its text together with the words after it.
+      const attached = text[1] ?? text[2];
+      const from = attached ? idx + 1 : idx + 2;
+      nested.push([attached || (tokens[idx + 1] ?? ''), ...(wrapper === 'env' ? tokens.slice(from) : [])].join(' '));
+      if (wrapper === 'env') break;
+      idx = from - 1;
+      afterOption = false;
+      continue;
+    }
+    if (token === '') continue;
+    if (token.startsWith('-') || (wrapper === 'start' && token.startsWith('/'))) { afterOption = !token.includes('='); continue; }
     if (/^[A-Za-z_]\w*=/.test(token) || /^\d+(?:\.\d+)?[smhd]?$/.test(token)) { afterOption = false; continue; }
-    if (COMMAND_WRAPPERS.has(executableBasename(token))) { afterOption = false; continue; }
+    if (COMMAND_WRAPPERS.has(executableBasename(token))) {
+      wrapper = executableBasename(token);
+      afterOption = enter(idx);
+      continue;
+    }
     positions.push(tokens.slice(idx));
     if (!afterOption) break;
     afterOption = false;
@@ -1176,7 +1240,10 @@ function commandPositions(tokens: string[]): string[][] {
 function collectExecutableCommands(input: string, out: string[], depth = 0, inCmd = false): void {
   if (depth > MAX_COMMAND_DEPTH) {
     // Too deep to follow: take every piece as a command rather than miss one.
-    for (const piece of input.split(/[;|&\n()`"']/)) if (piece.trim()) out.push(piece.trim().split(/\s+/).join(' '));
+    for (const piece of input.split(/[;|&\n()`"']/)) {
+      const words = piece.trim().split(/\s+/);
+      if (words[0]) out.push(words.join(' '), ...commandPositions(words).map((active) => active.join(' ')));
+    }
     return;
   }
   // PowerShell continues a line after a space and a backtick; one after a word closes a substitution.
@@ -1265,15 +1332,23 @@ function collectExecutableCommands(input: string, out: string[], depth = 0, inCm
   if (quote !== null) collectExecutableCommands(line.slice(quoteStart + 1), out, depth + 1, inCmd);
 
   for (const raw of rawSegments) {
-    for (const active of commandPositions(tokenizeSegment(raw))) {
+    const nested: string[] = [];
+    const positions = commandPositions(tokenizeSegment(raw), nested);
+    for (const text of nested) collectExecutableCommands(text, out, depth + 1);
+    for (const active of positions) {
       const cmd = executableBasename(active[0]);
       if (POSIX_SHELLS.has(cmd)) {
         const at = active.findIndex((token, i) => i > 0 && /^-[a-z]*c[a-z]*$/i.test(token));
         if (at > 0 && active[at + 1]) collectExecutableCommands(active[at + 1], out, depth + 1);
       } else if (WINDOWS_SHELLS.has(cmd)) {
         // These take the rest of the line as the command, quoted or not.
-        const at = active.findIndex((token, i) => i > 0 && /^(?:\/[ck]|-c(?:ommand)?)$/i.test(token));
-        if (at > 0) collectExecutableCommands(active.slice(at + 1).join(' '), out, depth + 1, cmd === 'cmd');
+        const at = active.findIndex((token, i) => i > 0 && (cmd === 'cmd' ? /^\/[ck]$/i.test(token) : powershellOption(token) !== null));
+        if (at > 0 && at + 1 < active.length) {
+          const encoded = cmd !== 'cmd' && powershellOption(active[at]) === 'encoded';
+          const text = encoded ? decodePowershellCommand(active[at + 1]) : active.slice(at + 1).join(' ');
+          if (text === null) out.push(UNREADABLE_COMMAND);
+          else collectExecutableCommands(text, out, depth + 1, cmd === 'cmd');
+        }
       } else if ((cmd === 'eval' || cmd === 'iex' || cmd === 'invoke-expression') && active.length > 1) {
         collectExecutableCommands(active.slice(1).join(' '), out, depth + 1);
       }
@@ -1289,7 +1364,9 @@ export function isCredentialReaderCommand(command: string): boolean {
   const reads = (cmd: string) => isKubeSecretGet(cmd) || CREDENTIAL_READER_COMMANDS.some((pattern) => pattern.test(cmd));
   // `$CMD auth token`: which program runs is unknown, so it counts when any of them would print a credential.
   return commands.some((cmd) => {
-    const variable = /^\$(?:\w+|\{\w+\})(?= )/.exec(cmd);
+    if (cmd === UNREADABLE_COMMAND) return true;
+    // PowerShell also writes `$env:CMD` and `${env:CMD}`.
+    const variable = /^\$(?:[\w:]+|\{[\w:]+\})(?= )/.exec(cmd);
     return variable ? CREDENTIAL_READER_PROGRAMS.some((program) => reads(program + cmd.slice(variable[0].length))) : reads(cmd);
   });
 }
@@ -1307,6 +1384,15 @@ export function redactCredentialReaderResponse(command: string, config: Redactio
 // Hosted clients also redact short assignments. Scan quoted values as a whole,
 // including JSON-escaped quote delimiters, before vendor patterns split them.
 const CREDENTIAL_ASSIGNMENT = /((?:api[_-]?key|apikey|access[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|auth[_-]?token|token|credentials?|private[_-]?key)(?:\\*["'])?[ \t]*[:=][ \t]*)/gi;
+// A color code can hold `;`, which would otherwise end the value before the secret starts.
+const COLOR_CODE_HERE = /(?:\x1b|\\+u001[bB])\[[0-9;:]*[mK]/y;
+function afterColorCodes(text: string, at: number): number {
+  for (;;) {
+    COLOR_CODE_HERE.lastIndex = at;
+    if (!COLOR_CODE_HERE.test(text)) return at;
+    at = COLOR_CODE_HERE.lastIndex;
+  }
+}
 export function redactCredentialAssignments(text: string, marker: string): string {
   CREDENTIAL_ASSIGNMENT.lastIndex = 0;
   let out = '';
@@ -1314,7 +1400,7 @@ export function redactCredentialAssignments(text: string, marker: string): strin
   for (;;) {
     const match = CREDENTIAL_ASSIGNMENT.exec(text);
     if (!match) break;
-    const start = match.index + match[0].length;
+    const start = afterColorCodes(text, match.index + match[0].length);
     let quoteAt = start;
     while (text[quoteAt] === '\\') quoteAt += 1;
     const quote = text[quoteAt];
@@ -1338,7 +1424,14 @@ export function redactCredentialAssignments(text: string, marker: string): strin
       out += text.slice(cursor, start) + delimiter + marker;
       if (text.slice(end - delimiter.length, end) === delimiter) out += delimiter;
     } else {
-      while (end < text.length && !'\n\r"\'`,;&'.includes(text[end]!)) end += 1;
+      while (end < text.length && !'\n\r"\'`,;&'.includes(text[end]!)) end = Math.max(end + 1, afterColorCodes(text, end));
+      // `token=abc password="x"`: the next assignment is not part of this value.
+      CREDENTIAL_ASSIGNMENT.lastIndex = start;
+      const next = CREDENTIAL_ASSIGNMENT.exec(text);
+      if (next && next.index > start && next.index < end) {
+        end = next.index;
+        while (end > start && ' \t'.includes(text[end - 1]!)) end -= 1;
+      }
       out += text.slice(cursor, start) + (end === start ? '' : marker);
     }
     cursor = end;

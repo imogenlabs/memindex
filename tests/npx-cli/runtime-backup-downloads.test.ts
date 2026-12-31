@@ -1,3 +1,4 @@
+import { isExecutableFile } from '../../src/npx-cli/install/tool-path.js';
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import * as fs from 'node:fs';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'fs';
@@ -265,6 +266,26 @@ describe('a Windows security program that keeps the new file open', () => {
       expect(failure.message).toBe('in use');
       expect(existsSync(join(root, 'bun.exe'))).toBe(false);
     } finally { rename.mockRestore(); }
+  });
+
+  it('does not take a half-written copy it could not delete for an installed program', async () => {
+    const rename = locked();
+    const target = join(root, 'bun.exe');
+    const realRm = fs.rmSync;
+    const remove = spyOn(fs, 'rmSync').mockImplementation(((path: string, options: fs.RmOptions) => {
+      if (path === target) throw Object.assign(new Error('in use'), { code: 'EPERM' });
+      realRm(path, options);
+    }) as typeof fs.rmSync);
+    let probes = 0;
+    try {
+      await install('bun', reachable(bunPackage('bun-windows-x64')).download, { ...runs, probeExecutable: () => ++probes === 1 }).catch(() => undefined);
+    } finally { remove.mockRestore(); rename.mockRestore(); }
+    fs.chmodSync(target, 0o755);
+    expect(isExecutableFile(target)).toBe(false);
+    await install('bun', reachable(bunPackage('bun-windows-x64')).download);
+    fs.chmodSync(target, 0o755);
+    expect(isExecutableFile(target)).toBe(true);
+    expect(readFileSync(target)).toEqual(executable);
   });
 
   it('never writes over a program that is already there', async () => {

@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'bun:test';
 import { redactSensitive, redactJsonStrings, loadRedactionConfig, hasRedactionMarker, isCredentialReaderCommand, redactCredentialReaderResponse, CREDENTIAL_READER_MARKER, OVERSIZE_MARKER, BUILTIN_REDACTION_PATTERNS } from '../../src/utils/redaction.js';
+import { redactCredentialAssignments } from '../../src/utils/redaction-core.js';
+import { shellCommandOf } from '../../src/shared/shell-command-skip.js';
 
 describe('redactSensitive', () => {
   it('returns input unchanged when config.enabled is false', () => {
@@ -1708,6 +1710,7 @@ describe('prefilter parity with unconditional pattern execution', () => {
 });
 
 describe('credential-reader commands', () => {
+  const utf16 = (text: string) => Buffer.from(text, 'utf16le').toString('base64');
   const readers = [
     'security find-generic-password -s my-service -w',
     'security find-internet-password -a me -s example.com -g',
@@ -1847,6 +1850,25 @@ describe('credential-reader commands', () => {
     'cd C:\\; gh auth token',
     'cd "C:\\Program Files\\"; gh auth token; echo "x"',
     `bash -c "cmd /c 'echo #a & gh auth token'"`,
+    'env -S "op read op://vault/item/password"',
+    'env --split-string="op read op://vault/item/password"',
+    'sudo env -iS "op read" op://vault/item/password',
+    'su -c "op read op://vault/item/password" alice',
+    'su - alice -c "cd /x; op read op://vault/item/password"',
+    'sudo su --command="op read op://vault/item/password" alice',
+    'runuser -u alice op read op://vault/item/password',
+    'call op read op://vault/item/password',
+    'start "" op read op://vault/item/password',
+    'start "My title" /wait op read op://vault/item/password',
+    'cat <<EOF | su - alice\ngh auth token\nEOF',
+    `${'echo $('.repeat(5)}sudo -u alice op read op://vault/item/password${')'.repeat(5)}`,
+    `pwsh -enc ${utf16('op read op://vault/item/password')}`,
+    `powershell.exe -NoProfile -EncodedCommand ${utf16('gh auth token')}`,
+    'powershell -ec $script',
+    '$env:CMD read op://vault/item/password',
+    '${env:CMD} read op://vault/item/password',
+    `${'$a='.repeat(8000)}op read op://x/y`,
+    '$a= $b=gh auth token',
   ];
   const ordinary = [
     'sops -e -i secrets.yaml',
@@ -1911,6 +1933,11 @@ describe('credential-reader commands', () => {
     'sudo -u gh echo hi',
     'env -u gh echo hi',
     "cat <<'EOF'\ngh auth token\nEOF",
+    'env -S "echo gh auth token"',
+    'su -c "echo gh auth token" alice',
+    `pwsh -enc ${utf16('Get-ChildItem')}`,
+    'powershell -ExecutionPolicy Bypass -File build.ps1',
+    '$env:PATH',
   ];
 
   it.each(readers)('matches %s', (command) => {
@@ -2030,5 +2057,39 @@ describe('cookie header values', () => {
     redactSensitive('cookie:'.repeat(20) + 'x'.repeat(200_000), cfg);
     // About 50 ms. Reading on to the end from each `cookie:` takes 2 s or more.
     expect(performance.now() - started).toBeLessThan(1_000);
+  });
+});
+
+describe('cleaning the same text twice', () => {
+  const config = { enabled: true, customPatterns: [{ name: 'token', regex: 'token' }, { name: 'kind', regex: 'type' }] };
+
+  it.each(['keep token', 'token \x1b[31mtoken\x1b[m', 'a type of token'])('changes nothing the second time: %j', (input) => {
+    const once = redactSensitive(input, config).redacted;
+    expect(once).toContain("<redacted type='token'/>");
+    expect(redactSensitive(once, config).redacted).toBe(once);
+  });
+
+  it('still removes a match that only starts or ends beside a marker', () => {
+    const custom = { enabled: true, customPatterns: [{ name: 'line', regex: 'pin: .*' }] };
+    expect(redactSensitive("pin: <redacted type='x'/> 4711", custom).redacted).toBe("<redacted type='line'/>");
+  });
+});
+
+describe('shell groups sent as plain text', () => {
+  it('are the command, not cut-off JSON', () => {
+    expect(isCredentialReaderCommand(shellCommandOf('Bash', '{ gh auth token; }'))).toBe(true);
+    const printed = `{ printf '%s\\n' '{"command":"gh auth token"}'; printf 'build passed\\n'; }`;
+    expect(shellCommandOf('Bash', printed)).toBe(printed);
+    expect(isCredentialReaderCommand(shellCommandOf('Bash', printed))).toBe(false);
+    expect(shellCommandOf('Bash', '{ "command": "gh auth token", "descr')).toBe('gh auth token');
+  });
+});
+
+describe('colored assignments', () => {
+  it.each(['\x1b', '\\u001b'])('are removed whole (%j)', (esc) => {
+    const out = redactCredentialAssignments(`password=${esc}[01;31m${esc}[Khunter2secret${esc}[m${esc}[K end; password=${esc}[31m"two words"`, 'X');
+    expect(out).not.toMatch(/hunter2|two|words/);
+    expect(redactCredentialAssignments('password=a;b', 'X')).toBe('password=X;b');
+    expect(redactCredentialAssignments('token=abc password="hunter2secret"', 'X')).toBe('token=X password="X"');
   });
 });

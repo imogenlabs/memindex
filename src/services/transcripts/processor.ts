@@ -12,6 +12,7 @@ import type { TranscriptSchema, WatchTarget, SchemaEvent } from './types.js';
 import { normalizePlatformSource } from '../../shared/platform-source.js';
 import { projectsQueryString } from '../../shared/project-list.js';
 import { spoolHookEvent } from '../../cli/spool-hook-event.js';
+import { monotonicNowEpochMs } from '../../shared/hook-spool.js';
 import { ingestObservation, ingestSummarize } from '../worker/http/shared.js';
 import { canonicalCaptureToolName } from '../../shared/capture-tool-names.js';
 import { boundValidationIssues, buildQualifiedToolError, parseValidationIssues } from '../../integrations/tool-call-issues.js';
@@ -84,6 +85,8 @@ export interface TranscriptFileContext {
   cwd?: string;
   pendingTools?: Record<string, Record<string, { toolName: string; toolInput?: unknown }>>;
   sessionId?: string;
+  /** Set for a log split on idle gaps. It wins over an id in the line, which is the same for every part. */
+  segmentSessionId?: string;
   sessions?: Map<string, string>;
   toolConsumptions?: Array<{ owner: TranscriptFileContext; sessionKey: string; toolId: string; tool: PendingTool }>;
 }
@@ -150,6 +153,7 @@ export class TranscriptEventProcessor {
     this.retireFileContext(file);
     file.cwd = undefined;
     file.sessionId = undefined;
+    file.segmentSessionId = undefined;
   }
 
   retireFileContext(file: TranscriptFileContext): void {
@@ -340,7 +344,8 @@ export class TranscriptEventProcessor {
     sessionIdOverride?: string,
     file?: TranscriptFileContext
   ): Promise<void> {
-    const sessionId = this.resolveSessionId(entry, watch, schema, event, file?.sessionId ?? sessionIdOverride);
+    const sessionId = file?.segmentSessionId
+      ?? this.resolveSessionId(entry, watch, schema, event, file?.sessionId ?? sessionIdOverride);
     if (!sessionId) {
       logger.debug('TRANSCRIPT', 'Skipping event without sessionId', { event: event.name, watch: watch.name });
       return;
@@ -699,7 +704,10 @@ export class TranscriptEventProcessor {
 
   private async handleSessionEnd(session: SessionState, watch: WatchTarget): Promise<void> {
     if (!watch.subagentOnly || session.isSubagent) {
-      session.pendingEnd ??= { reply: session.lastAssistantMessage ?? '', atEpochMs: Date.now() };
+      session.pendingEnd ??= {
+        reply: session.lastAssistantMessage ?? '',
+        atEpochMs: this.observationTransport === 'spool' ? monotonicNowEpochMs() : Date.now(),
+      };
       await this.queueSummary(session, session.pendingEnd);
       const newerReply = (session.lastAssistantMessage ?? '') !== session.pendingEnd.reply;
       session.pendingEnd = undefined;
@@ -721,7 +729,7 @@ export class TranscriptEventProcessor {
           platformSource: session.platformSource,
           lastAssistantMessage: end.reply,
           ...(session.cwd ? { cwd: session.cwd } : {}),
-        });
+        }, end.atEpochMs);
       } catch (error) {
         throw new TranscriptSpoolError(session.sessionId, error);
       }

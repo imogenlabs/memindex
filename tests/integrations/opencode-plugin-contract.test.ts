@@ -1250,16 +1250,23 @@ describe("OpenCode plugin lifecycle (#3208)", () => {
             messages: async () => {
               // The next prompt can reach the worker while this read is pending.
               now += 1_000;
-              return { data: [] };
+              return { data: [
+                { info: { role: "assistant", time: { completed: turnEndedAt } }, parts: [{ type: "text", text: "this reply" }] },
+                { info: { role: "assistant", time: { completed: turnEndedAt + 500 } }, parts: [{ type: "text", text: "the next reply" }] },
+              ] };
             },
           },
         },
       });
 
+      await core.captureUserPrompt("ses_turn_end", "ask");
       await core.captureSummary("ses_turn_end");
 
       const summary = requests.find((request) => request.url.pathname === "/api/sessions/summarize");
       expect(summary!.body?.enqueuedAtEpochMs).toBe(turnEndedAt);
+      expect(summary!.body?.last_assistant_message).toBe("this reply");
+      const init = requests.find((request) => request.url.pathname === "/api/sessions/init");
+      expect(init!.body?.eventOccurredAtEpochMs).toBe(turnEndedAt);
     } finally {
       clock.mockRestore();
       globalThis.fetch = originalFetch;
