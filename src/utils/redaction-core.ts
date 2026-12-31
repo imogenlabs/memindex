@@ -70,6 +70,7 @@ const REDACTION_PREFILTERS: Record<string, (text: string) => boolean> = {
   jwt: (t) => t.includes('eyJ'),
   private_key_pem: (t) => t.includes('PRIVATE KEY'),
   stripe_key: (t) => t.includes('_live_') || t.includes('_test_'),
+  square_token: (t) => t.includes('EAAA') || t.includes('sq0'),
   google_api_key: (t) => t.includes('AIza'),
   google_oauth_secret: (t) => t.includes('GOCSPX-'),
   google_oauth_token: (t) => t.includes('ya29.'),
@@ -228,6 +229,11 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
     regex: /-----BEGIN (?:RSA |DSA |EC |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----(?:(?:(?!-----BEGIN )[\s\S])*?-----END (?:RSA |DSA |EC |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----|(?:(?:(?:\\{1,3}r)?\\{1,3}n|\r?\n)+[A-Za-z-]+: [^\r\n\\]*)*(?:(?:(?:(?:\\{1,3}r)?\\{1,3}n|\r?\n)+[A-Za-z0-9+\/]{60,}={0,2}(?=[\s"'\\]|$))+(?:(?:(?:\\{1,3}r)?\\{1,3}n|\r?\n)+[A-Za-z0-9+\/]{16,}={0,2}(?=[\s"'\\]|$))?|(?:(?:\\{1,3}r)?\\{1,3}n|\r?\n)+[A-Za-z0-9+\/]{16,}={0,2}(?=(?:(?:\\{1,3}r)?\\{1,3}n|\r?\n){0,4}(?:\\{0,3}["']|$))))/g,
   },
   { name: 'stripe_key',      regex: /\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{24,}\b/g },
+  // Square access tokens (`EAAA…`, older ones `sq0atp-…`) and OAuth application
+  // secrets (`sq0csp-…`, `sandbox-sq0csb-…`), with the lengths Gitleaks and
+  // TruffleHog use. `sq0idp-…` application IDs are public and stay. A `+`, `/` or
+  // `=` next to an `EAAA…` run means it is part of a longer base64 text.
+  { name: 'square_token',    regex: /(?<![+/])\bEAAA[A-Za-z0-9_-]{60}(?![\w+/=-])|\bsq0(?:atp-[A-Za-z0-9_-]{22}|cs[bp]-[A-Za-z0-9_-]{43})(?![\w-])/g },
   { name: 'google_api_key',  regex: /\bAIza[0-9A-Za-z_-]{35}(?!\w)/g },
   { name: 'google_oauth_secret', regex: /\bGOCSPX-[A-Za-z0-9_-]{28}(?![\w-])/g },
   { name: 'google_oauth_token',  regex: /\bya29\.(?:c\.)?[0-9A-Za-z_-]{20,}(?![\w-])/g },

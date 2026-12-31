@@ -2603,6 +2603,7 @@ Cookie headers in JSON payloads are masked first. The code then applies custom p
 | `jwt` | Three dot-separated parts where the first two start with `eyJ`. | `<redacted type='jwt'/>` |
 | `private_key_pem` | A full PEM block from `-----BEGIN ... PRIVATE KEY-----` to the matching `-----END ... PRIVATE KEY-----`. The optional key type is `RSA`, `DSA`, `EC`, `OPENSSH` or `PGP`. | `<redacted type='private_key_pem'/>` |
 | `stripe_key` | `sk_`, `pk_` or `rk_`, then `live_` or `test_`, then 24 or more letters or digits. | `<redacted type='stripe_key'/>` |
+| `square_token` | `EAAA…` (60 trailing chars) and `sq0atp-…` Square access tokens, and `sq0csp-…` / `sq0csb-…` application secrets. | `<redacted type='square_token'/>` |
 | `google_api_key` | `AIza` followed by 35 letters, digits, `_` or `-`. | `<redacted type='google_api_key'/>` |
 | `google_oauth_secret` | `GOCSPX-` followed by 28 letters, digits, `_` or `-` (a Google OAuth client secret). | `<redacted type='google_oauth_secret'/>` |
 | `google_oauth_token` | `ya29.` (or `ya29.c.`) followed by 20 or more letters, digits, `_` or `-` (a Google OAuth access token). | `<redacted type='google_oauth_token'/>` |
