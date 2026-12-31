@@ -70,7 +70,7 @@ const SECRET_PATTERNS = [
   /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g,
   /\bsk-(?:ant-)?[A-Za-z0-9_-]{16,}\b/g,
   /\b[sprk]k_(?:live|test)_[A-Za-z0-9]{10,}\b/g,
-  /\bgh[pousr]_[A-Za-z0-9]{20,}\b/g,
+  /(?<=\\[nrt]|\b)(?:gh[pousr]_[A-Za-z0-9]{20,}\b|ghs_[A-Za-z0-9._-]{35,}[A-Za-z0-9_-])/g,
   /\bgithub_pat_[A-Za-z0-9_]{20,}\b/g,
   /\bglpat-[A-Za-z0-9_-]{20,}\b/g,
   /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/g,

@@ -198,7 +198,7 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   // Gitleaks `readme-api-token` and TruffleHog's `readme` detector), which
   // README_API_KEY lines, `rdme … --key` and `curl -u <key>:` commands print.
   { name: 'readme_key',      regex: /\brdme_[a-z0-9]{70}(?!\w)/g },
-  { name: 'github_pat',      regex: /\bgh[oprsu]_[A-Za-z0-9]{36}\b|\bgithub_pat_[A-Za-z0-9_]{82}\b/g },
+  { name: 'github_pat',      regex: /\bgh[oprsu]_[A-Za-z0-9]{36}\b|\bghs_[A-Za-z0-9._-]{35,}[A-Za-z0-9_-]|\bgithub_pat_[A-Za-z0-9_]{82}\b/g },
   { name: 'openai_key',      regex: /\bsk-(?!ant-)[A-Za-z0-9_-]{20,}(?!\w)/g },
   // Resend API keys (`re_` + 8 base58 characters + `_` + 24, the format
   // TruffleHog's resend detector matches), which RESEND_API_KEY lines,
