@@ -821,6 +821,30 @@ describe.skipIf(process.platform === 'win32')('Kimi', () => {
     runChild(`const k = await import(${JSON.stringify(KIMI)}); console.log('@@' + k.configureKimiMcp());`);
     expect(JSON.parse(readFileSync(mcp, 'utf8')).mcpServers['mcp-search'].args).toEqual([path.join(plugin, 'scripts', 'mcp-server.cjs')]);
   }, 60_000);
+
+  it('preserves custom env on an owned mcp-search entry and skips writing when nothing is stale', () => {
+    const plugin = path.join(home, '.claude', 'plugins', 'marketplaces', 'memindex', 'plugin');
+    mkdirSync(path.join(plugin, 'scripts'), { recursive: true });
+    const current = path.join(plugin, 'scripts', 'mcp-server.cjs');
+    writeFileSync(current, '');
+    writeFileSync(path.join(plugin, 'package.json'), '{}');
+    const mcp = path.join(home, '.kimi-code', 'mcp.json');
+    mkdirSync(path.dirname(mcp), { recursive: true });
+
+    // Stale owned entry with custom env -> repairs only args, keeps env.
+    const stale = path.join(home, '.claude', 'plugins', 'cache', 'memindex', 'memindex', '1.8.2', 'scripts', 'mcp-server.cjs');
+    writeFileSync(mcp, JSON.stringify({ mcpServers: { 'mcp-search': { type: 'stdio', command: 'node', args: [stale], env: { CUSTOM: 'yes' } } } }, null, 2));
+    runChild(`const k = await import(${JSON.stringify(KIMI)}); console.log('@@' + k.configureKimiMcp());`);
+    expect(JSON.parse(readFileSync(mcp, 'utf8')).mcpServers['mcp-search']).toEqual({
+      type: 'stdio', command: 'node', args: [current], env: { CUSTOM: 'yes' },
+    });
+
+    // Already current owned entry with custom formatting -> file is not rewritten.
+    const exact = `{"mcpServers":{"mcp-search":{"type":"stdio","command":"node","args":[${JSON.stringify(current)}],"env":{"CUSTOM":"yes"}}}}`;
+    writeFileSync(mcp, exact);
+    runChild(`const k = await import(${JSON.stringify(KIMI)}); console.log('@@' + k.configureKimiMcp());`);
+    expect(readFileSync(mcp, 'utf8')).toBe(exact);
+  }, 60_000);
 });
 
 describe('repair edge cases', () => {
