@@ -288,6 +288,14 @@ text after`;
     expect(redactSensitive('TS_AUTHKEY=tskey-auth-xxxxx', cfg).redacted).toBe('TS_AUTHKEY=tskey-auth-xxxxx');
   });
 
+  it('redacts a Figma personal access token', () => {
+    const body = 'aBcDeFgHiJkLmNoPqRsT' + 'uVwXyZ0123456789_-aB';
+    const result = redactSensitive('curl -H "X-Figma-Token: ' + 'fig' + 'd_' + body + '" tail', cfg);
+    expect(result.redacted).not.toContain(body);
+    expect(result.redacted).toContain("<redacted type='figma_token'/>");
+    expect(Object.keys(result.counts)).toEqual(['figma_token']);
+  });
+
   it('redacts a New Relic user API key', () => {
     const key = 'NRAK-' + 'A1B2C3D4E5F6G7H8J9K0L1M2N3P';
     expect(redactSensitive(`newrelic profile add --apiKey ${key} --region us`, cfg).redacted)
@@ -929,6 +937,7 @@ describe('prefilter parity with unconditional pattern execution', () => {
     { name: 'grafana_token', input: 'glsa_' + 'a'.repeat(32) + '_1234abcd glc_' + 'A'.repeat(40) },
     { name: 'postman_token', input: 'PMAK-' + 'a'.repeat(24) + '-' + 'b'.repeat(34) },
     { name: 'new_relic_key', input: 'NRAK-' + 'A'.repeat(27) },
+    { name: 'figma_token', input: 'figd_' + 'a'.repeat(40) },
     { name: 'pulumi_token', input: 'pul-' + 'a'.repeat(40) },
     { name: 'doppler_token', input: 'dp.pt.' + 'a'.repeat(43) },
     { name: 'slack_webhook', input: 'https://hooks.slack.com/services/T12345678/B12345678/' + 'a'.repeat(24) },
