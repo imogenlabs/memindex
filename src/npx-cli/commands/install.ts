@@ -656,8 +656,8 @@ export function makeIDETask(ideId: string, summary: InstallSummary, dshProfile?:
           message('Installing hooks and MCP for T3 Code providers…');
           const { installT3Code } = await import('../../services/integrations/T3CodeInstaller.js');
           // On update, only T3 Code's own provider homes that have MemIndex and are out of date.
-          const onlyHomes = updateRefresh ? (await import('../install/set-up-integrations.js')).staleT3Homes() : undefined;
-          const { result, output } = await bufferConsole(() => installT3Code(marketplaceDirectory(), { onlyHomes, refreshOnly: updateRefresh }));
+          const onlyProviders = updateRefresh ? (await import('../install/set-up-integrations.js')).staleT3Providers() : undefined;
+          const { result, output } = await bufferConsole(() => installT3Code(marketplaceDirectory(), { onlyProviders, refreshOnly: updateRefresh }));
           if (result !== 0) {
             recordFailure('T3 Code: integration setup failed', output);
             return `T3 Code: integration setup failed ${styleText('red', 'FAIL')}`;

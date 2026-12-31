@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { CELLAR_RUNTIME, entryAt, isMemIndexScript, isStaleScript, normalize, parseSettingsJson, repairedEntry, repairSettingsText, settingsTextParses, type RepairDeps } from './repair-settings-text.js';
@@ -300,14 +300,24 @@ const installedVersion = (): string | undefined => {
   return typeof version === 'string' ? version : undefined;
 };
 
-const versionFolders = (dir: string): string[] => {
-  try { return readdirSync(dir); } catch { return []; }
-};
+function pluginCopyIsComplete(dir: string, driver: 'codex' | 'claudeAgent'): boolean {
+  if (!statSync(dir, { throwIfNoEntry: false })?.isDirectory()) return false;
+  const files = [
+    '.mcp.json',
+    'scripts/worker-service.cjs',
+    'scripts/hook-runner.cjs',
+    'scripts/mcp-server.cjs',
+    ...(driver === 'codex'
+      ? ['.codex-plugin/plugin.json', 'hooks/codex-hooks.json']
+      : ['.claude-plugin/plugin.json', 'hooks/hooks.json']),
+  ];
+  return files.every(file => existsSync(join(dir, file)));
+}
 
-/** Codex keeps its own copy of the plugin; it is out of date when no copy is the installed version. */
+/** Codex keeps its own copy of the plugin; it is out of date when no complete copy is the installed version. */
 function codexCopyIsStale(codexHome: string): boolean {
   const version = installedVersion();
-  return !version || !versionFolders(join(codexHome, 'plugins', 'cache', 'memindex-local', 'memindex')).includes(version);
+  return !version || !pluginCopyIsComplete(join(codexHome, 'plugins', 'cache', 'memindex-local', 'memindex', version), 'codex');
 }
 
 const codexPluginEnabled = (codexHome: string): boolean =>
@@ -319,7 +329,7 @@ const codexPluginEnabled = (codexHome: string): boolean =>
  * Claude Code steps, so it is not refreshed twice, and a provider without MemIndex is never touched.
  * Antigravity's hooks there are repaired with the other hook files.
  */
-function t3Providers(codexHome: string, claudeHome: string): { home: string; enabled: boolean; stale: boolean }[] {
+function t3Providers(codexHome: string, claudeHome: string): { driver: 'codex' | 'claudeAgent'; home: string; enabled: boolean; stale: boolean }[] {
   const settings = t3CodeSettingsPath();
   if (!existsSync(settings)) return [];
   const version = installedVersion();
@@ -328,19 +338,26 @@ function t3Providers(codexHome: string, claudeHome: string): { home: string; ena
     const home = resolve(provider.homePath);
     if (provider.driver === 'codex') {
       const enabled = codexPluginEnabled(provider.homePath);
-      return { home, enabled, stale: enabled && codexCopyIsStale(provider.homePath) };
+      return { driver: 'codex', home, enabled, stale: enabled && codexCopyIsStale(provider.homePath) };
     }
     const enabled = json(join(provider.homePath, 'settings.json'))?.enabledPlugins?.['memindex@memindex'] === true;
-    const copies = versionFolders(join(provider.homePath, 'plugins', 'cache', 'memindex', 'memindex'));
-    return { home, enabled, stale: enabled && (!version || !copies.includes(version)) };
+    const copyDir = version ? join(provider.homePath, 'plugins', 'cache', 'memindex', 'memindex', version) : null;
+    return { driver: 'claudeAgent', home, enabled, stale: enabled && (!copyDir || !pluginCopyIsComplete(copyDir, 'claudeAgent')) };
   });
+}
+
+/** The T3 Code providers update refreshes: their own homes, with MemIndex, out of date. */
+export function staleT3Providers(home: string = homedir(), env: NodeJS.ProcessEnv = process.env): Array<{ driver: 'codex' | 'claudeAgent'; homePath: string }> {
+  try {
+    return t3Providers(env.CODEX_HOME || join(home, '.codex'), env.CLAUDE_CONFIG_DIR || join(home, '.claude'))
+      .filter(p => p.stale)
+      .map(p => ({ driver: p.driver, homePath: p.home }));
+  } catch { return []; }
 }
 
 /** The T3 Code provider homes update refreshes: their own, with MemIndex, out of date. */
 export function staleT3Homes(home: string = homedir(), env: NodeJS.ProcessEnv = process.env): string[] {
-  try {
-    return t3Providers(env.CODEX_HOME || join(home, '.codex'), env.CLAUDE_CONFIG_DIR || join(home, '.claude')).filter(p => p.stale).map(p => p.home);
-  } catch { return []; }
+  return staleT3Providers(home, env).map(p => p.homePath);
 }
 
 interface SetupProbe { present: () => boolean; stale: () => boolean }

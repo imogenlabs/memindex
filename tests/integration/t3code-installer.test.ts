@@ -386,4 +386,24 @@ describe('T3 Code Antigravity provider', () => {
       expect(String(warn.mock.calls[0]?.[0])).toContain('Antigravity in T3 Code were not checked');
     } finally { warn.mockRestore(); }
   });
+
+  it('says there is nothing to remove when t3code uninstall runs a second time', () => {
+    const { directory, settingsPath } = fixture({});
+    const claudeHome = join(directory, 'claude-home');
+    mkdirSync(claudeHome, { recursive: true });
+    writeFileSync(join(claudeHome, 'settings.json'), JSON.stringify({ enabledPlugins: { 'memindex@memindex': true } }));
+    writeFileSync(settingsPath, JSON.stringify({ providerInstances: { claude: { driver: 'claudeAgent', config: { homePath: claudeHome } } } }));
+    const lines: string[] = [];
+    const logSpy = spyOn(console, 'log').mockImplementation((...args) => { lines.push(args.join(' ')); });
+    try {
+      expect(uninstallT3Code({ settingsPath })).toBe(0);
+      expect(lines.join('\n')).toContain('MemIndex disabled in T3 Code provider homes.');
+      lines.length = 0;
+      expect(uninstallT3Code({ settingsPath })).toBe(0);
+      expect(lines.join('\n')).toContain('nothing to remove');
+      expect(lines.join('\n')).not.toContain('MemIndex disabled in T3 Code provider homes.');
+    } finally {
+      logSpy.mockRestore();
+    }
+  });
 });

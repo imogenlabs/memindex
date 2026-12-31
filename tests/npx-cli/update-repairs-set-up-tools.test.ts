@@ -56,7 +56,11 @@ function fakeCodex(version: string): string {
 echo "$*" >> ${JSON.stringify(calls)}
 case "$*" in
   --version) echo "codex-cli 0.177.3" ;;
-  "plugin add"*) mkdir -p "$HOME/.codex/plugins/cache/memindex-local/memindex/$(cat ${JSON.stringify(path.join(root, 'release'))})" ;;
+  "plugin add"*)
+    dir="$HOME/.codex/plugins/cache/memindex-local/memindex/$(cat ${JSON.stringify(path.join(root, 'release'))})"
+    mkdir -p "$dir/.codex-plugin" "$dir/hooks" "$dir/scripts"
+    touch "$dir/.mcp.json" "$dir/.codex-plugin/plugin.json" "$dir/hooks/codex-hooks.json" "$dir/scripts/worker-service.cjs" "$dir/scripts/hook-runner.cjs" "$dir/scripts/mcp-server.cjs"
+    ;;
   "plugin list"*) echo '{"installed":[{"pluginId":"memindex@memindex-local","installed":true}]}' ;;
 esac
 exit 0
@@ -307,10 +311,16 @@ describe.skipIf(process.platform === 'win32')('npx memindex update repairs every
     writeFileSync(path.join(home, '.codex', 'config.toml'), '[plugins."memindex@memindex-local"]\nenabled = true\n');
     const result = runChild(`${SETUP}
       writeRelease(join(market, 'plugin'), '1.8.10', true);
-      mkdirSync(join(home, '.codex', 'plugins', 'cache', 'memindex-local', 'memindex', '1.8.10'), { recursive: true });
+      const writeCodexCopy = (base) => {
+        const dir = join(base, 'plugins', 'cache', 'memindex-local', 'memindex', '1.8.10');
+        for (const f of ['.mcp.json', '.codex-plugin/plugin.json', 'hooks/codex-hooks.json', 'scripts/worker-service.cjs', 'scripts/hook-runner.cjs', 'scripts/mcp-server.cjs']) {
+          mkdirSync(join(dir, f, '..'), { recursive: true }); writeFileSync(join(dir, f), '');
+        }
+      };
+      writeCodexCopy(join(home, '.codex'));
       const m = await import(${JSON.stringify(REPAIR)});
       const before = m.findOutOfDateTools();
-      mkdirSync(join(${JSON.stringify(t3Codex)}, 'plugins', 'cache', 'memindex-local', 'memindex', '1.8.10'), { recursive: true });
+      writeCodexCopy(${JSON.stringify(t3Codex)});
       console.log('@@' + JSON.stringify({ before, after: m.findOutOfDateTools() }));
     `);
     expect(result.before.setup).toEqual(['t3code']);
@@ -336,13 +346,27 @@ describe.skipIf(process.platform === 'win32')('round 1 review findings', () => {
   it('F1: refreshes only T3 Code homes that have MemIndex and are out of date', () => {
     const calls = path.join(root, 'codex-calls.txt');
     mkdirSync(path.join(root, 'bin'), { recursive: true });
-    writeFileSync(path.join(root, 'bin', 'codex'), `#!/bin/sh\necho "$CODEX_HOME $*" >> ${JSON.stringify(calls)}\ncase "$*" in --version) echo "codex-cli 0.177.3" ;; "plugin list"*) echo '{"installed":[{"pluginId":"memindex@memindex-local","installed":true}]}' ;; "plugin add"*) mkdir -p "$CODEX_HOME/plugins/cache/memindex-local/memindex/1.8.10" ;; esac\nexit 0\n`);
+    writeFileSync(path.join(root, 'bin', 'codex'), `#!/bin/sh
+echo "$CODEX_HOME $*" >> ${JSON.stringify(calls)}
+case "$*" in
+  --version) echo "codex-cli 0.177.3" ;;
+  "plugin list"*) echo '{"installed":[{"pluginId":"memindex@memindex-local","installed":true}]}' ;;
+  "plugin add"*)
+    dir="$CODEX_HOME/plugins/cache/memindex-local/memindex/1.8.10"
+    mkdir -p "$dir/.codex-plugin" "$dir/hooks" "$dir/scripts"
+    touch "$dir/.mcp.json" "$dir/.codex-plugin/plugin.json" "$dir/hooks/codex-hooks.json" "$dir/scripts/worker-service.cjs" "$dir/scripts/hook-runner.cjs" "$dir/scripts/mcp-server.cjs"
+    ;;
+esac
+exit 0
+`);
     chmodSync(path.join(root, 'bin', 'codex'), 0o755);
     const enabled = '[plugins."memindex@memindex-local"]\nenabled = true\n[features]\nhooks = true\n';
     put('t3-a/config.toml', enabled);
     put('t3-b/config.toml', '# no memindex here\nmodel = "x"\n');
     put('.codex/config.toml', enabled);
-    mkdirSync(path.join(home, '.codex/plugins/cache/memindex-local/memindex/1.8.10'), { recursive: true });
+    for (const f of ['.mcp.json', '.codex-plugin/plugin.json', 'hooks/codex-hooks.json', 'scripts/worker-service.cjs', 'scripts/hook-runner.cjs', 'scripts/mcp-server.cjs']) {
+      put(path.join('.codex/plugins/cache/memindex-local/memindex/1.8.10', f), '');
+    }
     put('.t3/userdata/settings.json', JSON.stringify({ providerInstances: {
       a: { driver: 'codex', config: { homePath: path.join(home, 't3-a') } },
       b: { driver: 'codex', config: { homePath: path.join(home, 't3-b') } },
@@ -1040,6 +1064,67 @@ describe('repair edge cases', () => {
     `);
     expect(result.hooks).toEqual(['cursor']);
     expect(result.manual).toEqual([['cursor', cursorHooks, 'a hook runs a MemIndex file that no longer exists']]);
+  }, 60_000);
+
+  it.skipIf(process.platform === 'win32')('treats an empty or file-only current-version cache folder as stale for Codex and T3 Claude', () => {
+    mkdirSync(path.join(home, '.codex'), { recursive: true });
+    writeFileSync(path.join(home, '.codex/config.toml'), '[plugins."memindex@memindex-local"]\nenabled = true\n');
+    // Empty directory named 1.8.10 for Codex
+    mkdirSync(path.join(home, '.codex/plugins/cache/memindex-local/memindex/1.8.10'), { recursive: true });
+    // T3 Claude with a regular file named 1.8.10
+    const t3Claude = path.join(home, 't3-claude');
+    mkdirSync(path.join(t3Claude, 'plugins/cache/memindex/memindex'), { recursive: true });
+    writeFileSync(path.join(t3Claude, 'settings.json'), JSON.stringify({ enabledPlugins: { 'memindex@memindex': true } }));
+    writeFileSync(path.join(t3Claude, 'plugins/cache/memindex/memindex/1.8.10'), 'not a directory');
+    mkdirSync(path.join(home, '.t3/userdata'), { recursive: true });
+    writeFileSync(path.join(home, '.t3/userdata/settings.json'), JSON.stringify({
+      providerInstances: { claude: { driver: 'claudeAgent', config: { homePath: t3Claude } } },
+    }));
+    const result = runChild(`${SETUP}
+      writeRelease(join(market, 'plugin'), '1.8.10', true);
+      const m = await import(${JSON.stringify(REPAIR)});
+      console.log('@@' + JSON.stringify(m.findOutOfDateTools().setup));
+    `);
+    expect(result).toEqual(['codex-cli', 't3code']);
+  }, 60_000);
+
+  it.skipIf(process.platform === 'win32')('picks T3 Code refresh providers by driver and home folder when Codex and Claude share a home', () => {
+    const shared = path.join(home, 't3-shared');
+    mkdirSync(shared, { recursive: true });
+    writeFileSync(path.join(shared, 'config.toml'), '[plugins."memindex@memindex-local"]\nenabled = true\n');
+    const calls = path.join(root, 'codex-calls.txt');
+    mkdirSync(path.join(root, 'bin'), { recursive: true });
+    writeFileSync(path.join(root, 'bin', 'codex'), `#!/bin/sh
+echo "$CODEX_HOME $*" >> ${JSON.stringify(calls)}
+case "$*" in
+  "plugin add"*)
+    dir="$CODEX_HOME/plugins/cache/memindex-local/memindex/1.8.10"
+    mkdir -p "$dir/.codex-plugin" "$dir/hooks" "$dir/scripts"
+    touch "$dir/.mcp.json" "$dir/.codex-plugin/plugin.json" "$dir/hooks/codex-hooks.json" "$dir/scripts/worker-service.cjs" "$dir/scripts/hook-runner.cjs" "$dir/scripts/mcp-server.cjs"
+    ;;
+esac
+exit 0
+`);
+    chmodSync(path.join(root, 'bin', 'codex'), 0o755);
+    mkdirSync(path.join(home, '.t3/userdata'), { recursive: true });
+    writeFileSync(path.join(home, '.t3/userdata/settings.json'), JSON.stringify({
+      providerInstances: {
+        codex: { driver: 'codex', config: { homePath: shared } },
+        claude: { driver: 'claudeAgent', config: { homePath: shared, launchArgs: '--disable-all-hooks' } },
+      },
+    }));
+    const result = runChild(`${SETUP}
+      writeRelease(join(market, 'plugin'), '1.8.10', true);
+      for (const f of ['.agents/plugins/marketplace.json', '.claude-plugin/marketplace.json', 'plugin/.mcp.json', 'plugin/hooks/codex-hooks.json']) {
+        mkdirSync(join(market, f, '..'), { recursive: true }); cpSync(join(repo, f), join(market, f));
+      }
+      const { repairOutOfDateTools } = await import(${JSON.stringify(INSTALL)});
+      const repaired = await capture(() => repairOutOfDateTools({ warnings: [], failedIDEs: [] }));
+      console.log('@@' + JSON.stringify({ repaired, printed: captured }));
+    `);
+    expect(result.repaired).toEqual(['t3code']);
+    expect(readFileSync(calls, 'utf8')).toContain('plugin add memindex@memindex-local');
+    expect(existsSync(path.join(shared, 'settings.json'))).toBe(false);
   }, 60_000);
 });
 
