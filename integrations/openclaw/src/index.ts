@@ -969,6 +969,8 @@ export default function memIndexPlugin(api: OpenClawPluginApi): void {
     await workerPost(workerPort(), "/api/sessions/summarize", {
       contentSessionId,
       last_assistant_message: lastAssistantMessage,
+      // Without a time a private turn's reply is filed under the last public prompt.
+      enqueuedAtEpochMs: Date.now(),
     }, api.logger);
   });
 

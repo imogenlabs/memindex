@@ -120,8 +120,8 @@ if (process.env.CI && !chrome) {
         await Bun.sleep(10);
       }
       expect({ loaded, changed, saved: posted.MEMINDEX_CLAUDE_AUTH_METHOD }).toEqual({
-        loaded: { values: ['api-key', 'api-key'], labels: ['Claude (uses an API key)', 'Claude (uses an API key)'] },
-        changed: { values: ['gateway', 'gateway'], labels: ['Claude (via a gateway)', 'Claude (via a gateway)'] },
+        loaded: { values: ['api-key', 'api-key'], labels: ['Claude (configured for an API key)', 'Claude (configured for an API key)'] },
+        changed: { values: ['gateway', 'gateway'], labels: ['Claude (configured for a gateway)', 'Claude (configured for a gateway)'] },
         saved: 'gateway',
       });
     } finally {
