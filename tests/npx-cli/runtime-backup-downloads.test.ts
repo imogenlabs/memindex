@@ -19,6 +19,7 @@ const executable = Buffer.from('MZ a program');
 const runs = { probeExecutable: () => true, isRosettaTranslated: () => false };
 const sha512 = (bytes: Buffer) => `sha512-${createHash('sha512').update(bytes).digest('base64')}`;
 const NPM = 'https://registry.npmjs.org';
+const askedGitHub = (url: string) => /(^|\.)github\.com$/.test(new URL(url).hostname);
 const BUN_LATEST_API = 'https://api.github.com/repos/oven-sh/bun/releases/latest';
 const BUN_RELEASE_BASE = 'https://github.com/oven-sh/bun/releases/download/fixture-release/';
 
@@ -88,7 +89,7 @@ describe('when GitHub cannot be reached', () => {
     process.env.npm_config_registry = 'https://mirror.example/npm/';
     const mirrored = reachable(bunPackage('bun-windows-x64', 'https://mirror.example/npm'));
     await install('bun', mirrored.download);
-    expect(mirrored.asked.some(url => url.startsWith(NPM))).toBe(false);
+    expect(mirrored.asked.some(url => url.startsWith(`${NPM}/`))).toBe(false);
     rmSync(join(root, 'bun.exe'));
     const publicOnly = reachable(bunPackage('bun-windows-x64'));
     await install('bun', publicOnly.download);
@@ -108,7 +109,7 @@ describe('when GitHub cannot be reached', () => {
     let probes = 0;
     await install('bun', download, { ...runs, probeExecutable: () => ++probes > 1 });
     expect(readFileSync(join(root, 'bun.exe'))).toEqual(executable);
-    expect(asked.filter(url => url.includes('github.com'))).toHaveLength(1);
+    expect(asked.filter(askedGitHub)).toHaveLength(1);
   });
 
   it('installs nothing when the backup bytes are not the published ones', async () => {
@@ -144,7 +145,7 @@ describe('when GitHub cannot be reached', () => {
       [`${BUN_RELEASE_BASE}bun-windows-x64.zip`]: 'changed on the way',
     });
     await expect(install('bun', download)).rejects.toThrow('it was not opened');
-    expect(asked.every(url => url.includes('github.com'))).toBe(true);
+    expect(asked.every(askedGitHub)).toBe(true);
   });
 });
 
