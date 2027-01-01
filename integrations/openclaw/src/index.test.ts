@@ -377,15 +377,28 @@ describe("Observation I/O event handlers", () => {
     assert.equal(initRequests.length, 1, "should init on session_start");
   });
 
-  it("after_compaction re-inits session on worker", async () => {
+  it("a compaction in the middle of a turn starts no prompt of its own", async () => {
     const { api, fireEvent } = createMockApi({ workerPort });
     memIndexPlugin(api);
+    const ctx = { sessionKey: "compact-test" };
+    const channel = { channelId: "compact-channel" };
+    const prompt = "<private>Read the contract draft.</private>";
 
-    await fireEvent("after_compaction", { messageCount: 5, compactedCount: 3 }, {});
+    await fireEvent("before_agent_start", { prompt }, ctx);
+    await fireEvent("after_compaction", { messageCount: 5, compactedCount: 3 }, { ...ctx, ...channel });
+    await fireEvent("after_tool_call", { toolName: "Read", params: {}, result: "contract draft" }, channel);
     await new Promise((resolve) => setTimeout(resolve, 100));
 
-    const initRequests = receivedRequests.filter((r) => r.url === "/api/sessions/init");
-    assert.equal(initRequests.length, 1, "should re-init after compaction");
+    // The worker files the tool use under the last prompt it was sent, and that prompt decides whether it is private.
+    const inits = receivedRequests.filter((r) => r.url === "/api/sessions/init");
+    assert.deepEqual(inits.map((r) => r.body.prompt), [prompt]);
+    const obs = receivedRequests.filter((r) => r.url === "/api/sessions/observations");
+    assert.equal(obs.length, 1, "after_tool_call should post observation");
+    assert.equal(
+      obs[0].body.contentSessionId,
+      inits[0].body.contentSessionId,
+      "a channel first seen in the compaction must lead to the same session",
+    );
   });
 
   it("before_agent_start calls init for session privacy check", async () => {
