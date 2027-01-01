@@ -5,6 +5,7 @@ import type { ContextReadWorkerClient } from '../context/ContextReadWorkerClient
 import { ChromaSync, type ChromaQueryProgress } from '../sync/ChromaSync.js';
 import { getChromaSearchBudgetMs, withinSearchBudget } from '../sync/chroma-search-budget.js';
 import { FormattingService, singleLineTitle } from './FormattingService.js';
+import { calculateObservationTokens } from '../context/TokenCalculator.js';
 import { TimelineService } from './TimelineService.js';
 import type { TimelineItem } from './TimelineService.js';
 import type { ObservationSearchResult, SessionSummarySearchResult, UserPromptSearchResult } from '../sqlite/types.js';
@@ -12,7 +13,7 @@ import { logger } from '../../utils/logger.js';
 import { getProjectContextAsync } from '../../utils/project-name.js';
 import { normalizePlatformSource } from '../../shared/platform-source.js';
 import { resolveDateBound } from '../../shared/date-bounds.js';
-import { formatDate, formatTime, formatDateTime, formatSystemLocaleDateTime, extractFirstFile, groupByDate, estimateTokens } from '../../shared/timeline-formatting.js';
+import { formatDate, formatTime, formatDateTime, formatSystemLocaleDateTime, extractFirstFile, groupByDate } from '../../shared/timeline-formatting.js';
 import { epochMs } from '../../shared/epoch-ms.js';
 import { ModeManager } from '../domain/ModeManager.js';
 
@@ -246,7 +247,7 @@ export class SearchManager {
 
           const time = formatTime(epochMs(item.epoch));
           const title = singleLineTitle(obs.title || 'Untitled');
-          const tokens = estimateTokens(obs.narrative);
+          const tokens = calculateObservationTokens(obs);
 
           const showTime = time !== lastTime;
           const timeDisplay = showTime ? time : '"';
