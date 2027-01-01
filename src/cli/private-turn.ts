@@ -1,8 +1,7 @@
 import { existsSync } from 'fs';
-import { ADVISOR_SCAN_TAIL_BYTES, isPrivatePrompt, readTranscriptTail } from '../shared/advisor-transcript.js';
+import { ADVISOR_SCAN_TAIL_BYTES, isPrivatePrompt, isPrivatePromptRow, readTranscriptTail } from '../shared/advisor-transcript.js';
 import { codexRolloutItems } from '../shared/codex-rollout.js';
-import { contentToText, findLastJsonlEntryBackward } from '../shared/transcript-parser.js';
-import { stripEditorContext, stripSystemReminders } from '../utils/tag-stripping.js';
+import { findLastJsonlEntryBackward } from '../shared/transcript-parser.js';
 import type { NormalizedHookInput } from './types.js';
 
 /**
@@ -28,10 +27,7 @@ function isPrivateClaudePrompt(transcriptPath: string, promptId: string | undefi
       return undefined;
     }
     if (!anyPrompt && row.promptId !== promptId) return undefined;
-    const content = row.message?.content;
-    const prompt = stripSystemReminders(contentToText(content) ?? '').trim();
-    const hasMedia = Array.isArray(content) && content.some(block => block?.type === 'image' || block?.type === 'document');
-    return prompt || hasMedia ? isPrivatePrompt(stripEditorContext(prompt)) : undefined;
+    return isPrivatePromptRow(row);
   }) ?? false;
 }
 
