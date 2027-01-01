@@ -1,0 +1,26 @@
+{
+  "name": "memindex-hooks",
+  "version": "1.0.0",
+  "description": "Runs MemIndex when a Codex session starts, works and ends, so it is remembered. Approve it once: it stays the same when MemIndex updates.",
+  "author": {
+    "name": "Imogen Labs",
+    "url": "https://github.com/imogenlabs"
+  },
+  "homepage": "https://memindex.ai",
+  "repository": "https://github.com/imogenlabs/memindex",
+  "license": "Apache-2.0",
+  "hooks": "./hooks/codex-hooks.json",
+  "interface": {
+    "displayName": "MemIndex hooks",
+    "shortDescription": "Records Codex sessions for MemIndex.",
+    "longDescription": "A small launcher that starts the installed copy of MemIndex. Keep it on together with MemIndex. Codex asks you to approve it once, and asks again only if this launcher changes.",
+    "developerName": "Imogen Labs",
+    "category": "Productivity",
+    "capabilities": [
+      "Interactive",
+      "Write"
+    ],
+    "websiteURL": "https://github.com/imogenlabs/memindex",
+    "brandColor": "#1F6FEB"
+  }
+}

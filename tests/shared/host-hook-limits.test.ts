@@ -32,7 +32,7 @@ describe('SESSION_START_HOOK_LIMIT_MS', () => {
   it('matches the SessionStart context hook timeouts the plugin registers with each host', () => {
     expect(registeredSessionStartTimeoutSeconds('plugin/hooks/hooks.json', 'hook claude-code context') ?? NaN)
       .toBe(SESSION_START_HOOK_LIMIT_MS['claude-code'] / 1000);
-    expect(registeredSessionStartTimeoutSeconds('plugin/hooks/codex-hooks.json', 'hook codex context') ?? NaN)
+    expect(registeredSessionStartTimeoutSeconds('integrations/codex-hooks/hooks/codex-hooks.json', 'hook codex context') ?? NaN)
       .toBe(SESSION_START_HOOK_LIMIT_MS.codex / 1000);
   });
 

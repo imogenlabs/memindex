@@ -31,7 +31,7 @@ function memindexHooks(result: unknown): CodexHook[] {
   for (const entry of data) {
     if (!Array.isArray(entry?.hooks)) throw new Error('Codex returned an invalid hook list.');
     for (const hook of entry.hooks) {
-      if (typeof hook?.key !== 'string' || !hook.key.startsWith('memindex@')) continue;
+      if (typeof hook?.key !== 'string' || !/^memindex(?:-hooks)?@/.test(hook.key)) continue;
       if (typeof hook.currentHash !== 'string' || !hook.currentHash || typeof hook.trustStatus !== 'string') {
         throw new Error('Codex returned an incomplete MemIndex hook.');
       }

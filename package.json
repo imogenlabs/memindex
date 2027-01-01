@@ -65,6 +65,7 @@
     "plugin/sqlite",
     "plugin/skills",
     "plugin/ui",
+    "integrations/codex-hooks",
     "integrations/openclaw",
     "integrations/omp",
     "integrations/hermes",

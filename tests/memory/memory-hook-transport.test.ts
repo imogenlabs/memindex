@@ -53,7 +53,7 @@ describe('memory PreToolUse transport and platform output', () => {
 
     it(`registers scoped Bash memory reads through the actual ${platform} hook command`, async () => {
       const plugin=path.resolve(import.meta.dir,'../../plugin');
-      const registrations=JSON.parse(readFileSync(path.join(plugin,'hooks',platform==='codex'?'codex-hooks.json':'hooks.json'),'utf8')).hooks.PreToolUse;
+      const registrations=JSON.parse(readFileSync(platform==='codex'?path.resolve(plugin,'../integrations/codex-hooks/hooks/codex-hooks.json'):path.join(plugin,'hooks/hooks.json'),'utf8')).hooks.PreToolUse;
       const matches=registrations.filter((entry:{matcher:string})=>new RegExp(entry.matcher).test('Bash'));
       expect(matches).toHaveLength(1);
       const registered=matches[0].hooks.find((entry:{command:string})=>entry.command.includes(`hook ${platform} file-context`));

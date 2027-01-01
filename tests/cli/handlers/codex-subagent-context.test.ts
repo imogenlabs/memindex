@@ -94,7 +94,7 @@ describe('Codex subagent startup memory', () => {
   });
 
   it('registers startup memory for every Codex subagent type on POSIX and Windows', () => {
-    const manifest = JSON.parse(readFileSync('plugin/hooks/codex-hooks.json', 'utf8'));
+    const manifest = JSON.parse(readFileSync('integrations/codex-hooks/hooks/codex-hooks.json', 'utf8'));
     const entries = manifest.hooks.SubagentStart;
     expect(entries).toHaveLength(1);
     expect(entries[0].matcher).toBeUndefined();

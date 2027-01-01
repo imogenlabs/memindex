@@ -5,6 +5,7 @@ import { CELLAR_RUNTIME, entryAt, isMemIndexScript, isStaleScript, normalize, pa
 import { writeFileAtomic, writeJsonFileAtomic } from '../../shared/atomic-json.js';
 import { fileIsWritable } from '../../shared/file-writable.js';
 import { readTomlBooleanInTable } from '../../shared/codex-toml.js';
+import { codexHooksTurnedOff } from '../../services/integrations/CodexCliInstaller.js';
 import { copilotHooksPath } from '../../shared/copilot-paths.js';
 import { kimiConfigPath, kimiMcpJsonPath } from '../../shared/kimi-paths.js';
 import { museConfigDir, museSettingsPath } from '../../shared/muse-paths.js';
@@ -342,7 +343,16 @@ function pluginCopyIsComplete(dir: string, driver: 'codex' | 'claudeAgent'): boo
 /** Codex keeps its own copy of the plugin; it is out of date when no complete copy is the installed version. */
 function codexCopyIsStale(codexHome: string): boolean {
   const version = installedVersion();
-  return !version || !pluginCopyIsComplete(join(codexHome, 'plugins', 'cache', 'memindex-local', 'memindex', version), 'codex');
+  const cache = join(codexHome, 'plugins', 'cache', 'memindex-local');
+  return !version || !pluginCopyIsComplete(join(cache, 'memindex', version), 'codex')
+    || (!codexHooksTurnedOff(codexHome) && !codexHooksCopyIsCurrent(join(cache, 'memindex-hooks')));
+}
+
+/** The hooks plugin has its own version, which moves only when the hooks themselves change. */
+function codexHooksCopyIsCurrent(cache: string): boolean {
+  const source = join(MARKETPLACE_ROOT, 'integrations', 'codex-hooks');
+  const version = json(join(source, '.codex-plugin', 'plugin.json'))?.version;
+  return typeof version === 'string' && copyMatches(source, join(cache, version));
 }
 
 const codexPluginEnabled = (codexHome: string): boolean =>

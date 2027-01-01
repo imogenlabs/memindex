@@ -15,9 +15,9 @@ import { offerCodexHookTrust } from '../../src/npx-cli/commands/codex.js';
 const directories: string[] = [];
 const fixturePath = fileURLToPath(new URL('../fixtures/codex/fake-app-server.cjs', import.meta.url));
 const hooks: CodexHook[] = [
-  { key: 'memindex@memindex-local:session-start', currentHash: 'new-start', trustStatus: 'untrusted' },
-  { key: 'memindex@memindex-local:stop', currentHash: 'new-stop', trustStatus: 'modified' },
-  { key: 'memindex@memindex-local:prompt', currentHash: 'same-prompt', trustStatus: 'trusted' },
+  { key: 'memindex-hooks@memindex-local:session-start', currentHash: 'new-start', trustStatus: 'untrusted' },
+  { key: 'memindex-hooks@memindex-local:stop', currentHash: 'new-stop', trustStatus: 'modified' },
+  { key: 'memindex-hooks@memindex-local:prompt', currentHash: 'same-prompt', trustStatus: 'trusted' },
   { key: 'another@plugin:stop', currentHash: 'unrelated', trustStatus: 'untrusted' },
 ];
 
