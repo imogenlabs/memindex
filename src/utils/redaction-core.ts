@@ -101,7 +101,7 @@ const PREFILTER_SLACK_WEBHOOK = /hooks\.slack\.com/;
 const PREFILTER_DISCORD_WEBHOOK = /discord(?:app)?\.com/;
 const PREFILTER_WORKER_SECRET = /worker-secret=|x-memindex-secret/i;
 const PREFILTER_GENERIC_PASSWORD = /passw|_pwd/i;
-const PREFILTER_GENERIC_TOKEN = /token|secret|api[_-]key/i;
+const PREFILTER_GENERIC_TOKEN = /token|secret|api[_-]?key/i;
 const PREFILTER_AUTHORIZATION = /authorization/i;
 const PREFILTER_BEARER = /bearer/i;
 const PREFILTER_BASIC = /basic/i;
@@ -117,6 +117,7 @@ const REDACTION_PREFILTERS: Record<string, (text: string) => boolean> = {
   aws_access_key: (t) => t.includes('AKIA'),
   aws_secret_key: (t) => PREFILTER_AWS_SECRET.test(t),
   azure_connection_key: (t) => PREFILTER_AZURE_KEY.test(t),
+  azure_sas_signature: (t) => t.includes('sig='),
   posthog_key: (t) => t.includes('phx_'),
   readme_key: (t) => t.includes('rdme_'),
   github_pat: (t) => t.includes('_') && PREFILTER_GITHUB_PAT.test(t),
@@ -165,10 +166,21 @@ const REDACTION_PREFILTERS: Record<string, (text: string) => boolean> = {
   planetscale_token: (t) => t.includes('pscale_'),
   contentful_token: (t) => t.includes('CFPAT-'),
   npm_token: (t) => t.includes('npm_'),
+  npmrc_auth_token: (t) => t.includes(':_authToken'),
   onepassword_token: (t) => t.includes('ops_eyJ') || t.includes('A3-'),
   groq_key: (t) => t.includes('gsk_'),
   xai_key: (t) => t.includes('xai-'),
   atlassian_token: (t) => t.includes('ATATT3'),
+  elevenlabs_key: (t) => t.includes('sk_'),
+  fireworks_key: (t) => t.includes('fw_'),
+  tavily_key: (t) => t.includes('tvly-'),
+  firecrawl_key: (t) => t.includes('fc-'),
+  hubspot_token: (t) => t.includes('pat-'),
+  vercel_blob_token: (t) => t.includes('vercel_blob_rw_'),
+  dropbox_token: (t) => t.includes('sl.'),
+  typeform_token: (t) => t.includes('tfp_'),
+  jfrog_token: (t) => t.includes('AKCp') || t.includes('cmVmdGtu'),
+  mailchimp_key: (t) => t.includes('-us'),
   heroku_token: (t) => t.includes('HRKU-AA'),
   prefect_key: (t) => t.includes('pnu_'),
   grafana_token: (t) => t.includes('glsa_') || t.includes('glc_'),
@@ -243,12 +255,22 @@ const ASSIGNMENT_START = String.raw`(?:^|[\s?&]|\\[nrt]|${STRING_EDGE})`;
 const LINE_START = String.raw`(?:^|\n|\\n|${STRING_EDGE})[ \t]{0,8}(?:-[ \t]{1,8})?`;
 const LINE_END = String.raw`(?:${ESCAPED_QUOTE})?[ \t]{0,8}(?:$|\r?\n|\\{1,3}[rn]|#|${STRING_EDGE})`;
 const GENERIC_TOKEN_REGEX = new RegExp([
-  `${keyedLookbehind(String.raw`\b\w*_${BARE_TOKEN_KEY}`)}${GENERIC_VALUE}`,
+  `${keyedLookbehind(String.raw`\b\w*_(?:${BARE_TOKEN_KEY}|apikey)`)}${GENERIC_VALUE}`,
   `(?<=${ESCAPED_QUOTE}${BARE_TOKEN_KEY}${ESCAPED_QUOTE}${BOUNDED_SPACE}:${BOUNDED_SPACE}${ESCAPED_QUOTE})${GENERIC_VALUE}`,
   `(?<=${ASSIGNMENT_START}${BARE_TOKEN_KEY}=${OPTIONAL_QUOTE})${GENERIC_VALUE}(?!\\(|${GENERIC_VALUE_CLASS})`,
   String.raw`(?<=--(?:token|secret|api[-_]key)(?:=|[ \t]{1,8})${OPTIONAL_QUOTE})${GENERIC_VALUE}`,
   `(?<=${LINE_START}${BARE_TOKEN_KEY}:[ \\t]{1,8}${OPTIONAL_QUOTE})${GENERIC_VALUE}(?=${LINE_END})`,
 ].join('|'), 'gi');
+// The same keys in camelCase (`apiKey`, `accessToken`, `clientSecret`), case-sensitive
+// so that `csrftoken` or `nosecret` don't count. These names are as common in
+// code as in config, so the value has to be a quoted string (`"accessToken": "…"`,
+// `apiKey: '…'`, `const clientSecret = "…"`) or an assignment with no spaces
+// around `=` whose value is not a call.
+const CAMEL_TOKEN_KEY = String.raw`(?<![A-Za-z0-9_])(?:[A-Za-z][A-Za-z0-9]{0,40}(?:Token|Secret|A(?:pi|PI)Key)|api[Kk]ey)`;
+const GENERIC_CAMEL_TOKEN_REGEX = new RegExp([
+  `(?<=${CAMEL_TOKEN_KEY}${OPTIONAL_QUOTE}${BOUNDED_SPACE}[=:]${BOUNDED_SPACE}${ESCAPED_QUOTE})${GENERIC_VALUE}(?=${ESCAPED_QUOTE})`,
+  `(?<=${ASSIGNMENT_START}${CAMEL_TOKEN_KEY}=${OPTIONAL_QUOTE})${GENERIC_VALUE}(?!\\(|${GENERIC_VALUE_CLASS})`,
+].join('|'), 'g');
 
 // A Cookie/Set-Cookie header value runs to a line end, a quote, a backtick, a
 // backslash (an escaped `\n` or `\"` in JSON text) or a `<` (a marker).
@@ -290,6 +312,11 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   // Hubs and IoT Hub (32 bytes). The account and endpoint around it stay readable
   // (https://learn.microsoft.com/azure/storage/common/storage-configure-connection-string).
   { name: 'azure_connection_key', regex: new RegExp(`${keyedLookbehind(String.raw`\b(?:AccountKey|SharedAccessKey)`)}(?:[A-Za-z0-9+/]{86}==|[A-Za-z0-9+/]{43}=)(?![A-Za-z0-9+/=])`, 'gi') },
+  // The signature of an Azure shared access signature (SAS): `sig=` in a Blob,
+  // Queue, Service Bus or Logic Apps URL is a base64 HMAC-SHA256, usually
+  // percent-encoded, and anyone holding the URL can use it. The rest of the URL
+  // stays readable (https://learn.microsoft.com/azure/storage/common/storage-sas-overview).
+  { name: 'azure_sas_signature', regex: /(?<=(?:[?&;]|\\{1,3}u0026|[ "']|^)sig=)(?:[A-Za-z0-9+\/]|%2[BbFf]){43}(?:=|%3[Dd])/g },
   // PostHog personal API keys (`phx_` + 43-48 characters, the format TruffleHog's
   // posthog detector matches), which POSTHOG_PERSONAL_API_KEY / POSTHOG_CLI_API_KEY
   // lines, `personalApiKey` SDK options and `Authorization: Bearer` headers print.
@@ -299,7 +326,10 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   // Gitleaks `readme-api-token` and TruffleHog's `readme` detector), which
   // README_API_KEY lines, `rdme … --key` and `curl -u <key>:` commands print.
   { name: 'readme_key',      regex: /\brdme_[a-z0-9]{70}(?!\w)/g },
-  { name: 'github_pat',      regex: /\bgh[oprsu]_[A-Za-z0-9]{36}\b|\bghs_[A-Za-z0-9._-]{35,}[A-Za-z0-9_-]|\bgithub_pat_[A-Za-z0-9_]{82}\b/g },
+  // GitHub tokens. A GitHub App refresh token (`ghr_`) has 76 characters after
+  // its prefix in GitHub's documentation, the others 36, so the length is a
+  // minimum: with exactly 36 the longer token was stored verbatim.
+  { name: 'github_pat',      regex: /\bgh[oprsu]_[A-Za-z0-9]{36,255}\b|\bghs_[A-Za-z0-9._-]{35,}[A-Za-z0-9_-]|\bgithub_pat_[A-Za-z0-9_]{82}\b/g },
   { name: 'openai_key',      regex: /\bsk-(?!ant-)[A-Za-z0-9_-]{20,}(?!\w)/g },
   // Resend API keys (`re_` + 8 base58 characters + `_` + 24, the format
   // TruffleHog's resend detector matches), which RESEND_API_KEY lines,
@@ -449,6 +479,10 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   // commands, SDK `accessToken` options and `Authorization: Bearer` headers print.
   { name: 'contentful_token',    regex: /\bCFPAT-[A-Za-z0-9_-]{43}(?![\w-])/g },
   { name: 'npm_token',           regex: /\bnpm_[A-Za-z0-9]{36}(?!\w)/g },
+  // The token of a registry line in .npmrc (`//registry.example.com/:_authToken=…`).
+  // Tokens npm issued before `npm_` and those of private registries (Verdaccio,
+  // Nexus, Azure Artifacts) have no prefix. A `${NPM_TOKEN}` reference stays.
+  { name: 'npmrc_auth_token',    regex: /(?<=:_authToken\s{0,8}=\s{0,8}(?:\\{0,3}["'])?)[A-Za-z0-9_.+\/=-]{16,}/g },
   // 1Password service account tokens (`ops_` + base64 JSON, so `ops_eyJ…`) and
   // account Secret Keys (`A3-…`), per Gitleaks `1password-service-account-token`
   // and `1password-secret-key`, which OP_SERVICE_ACCOUNT_TOKEN lines and
@@ -457,6 +491,38 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   { name: 'groq_key',            regex: /\bgsk_[A-Za-z0-9]{40,}(?!\w)/g },
   { name: 'xai_key',             regex: /\bxai-[A-Za-z0-9]{40,}(?![\w-])/g },
   { name: 'atlassian_token',     regex: /\bATATT3[A-Za-z0-9_=-]{186}(?![\w=-])/g },
+  // ElevenLabs API keys (`sk_` + 48 hex, TruffleHog's elevenlabs detector), which
+  // ELEVENLABS_API_KEY lines, MCP server configs and `xi-api-key` headers print.
+  { name: 'elevenlabs_key',      regex: /\bsk_[a-f0-9]{48}(?!\w)/g },
+  // Fireworks AI API keys (`fw_` + 20-40 characters, TruffleHog's fireworks
+  // detector), which FIREWORKS_API_KEY lines print.
+  { name: 'fireworks_key',       regex: /\bfw_[A-Za-z0-9]{20,40}(?!\w)/g },
+  // Tavily API keys (`tvly-`, also `tvly-dev-` and `tvly-prod-`), which
+  // TAVILY_API_KEY lines and Tavily MCP server configs print. Tavily documents
+  // the prefix but no length; 20 keeps placeholders such as `tvly-YOUR_API_KEY`.
+  { name: 'tavily_key',          regex: /\btvly-[A-Za-z0-9_-]{20,}(?!\w)/g },
+  // Firecrawl API keys (`fc-` + 32 hex), which FIRECRAWL_API_KEY lines and
+  // Firecrawl MCP server configs print.
+  { name: 'firecrawl_key',       regex: /\bfc-[a-f0-9]{32}(?![\w-])/g },
+  // HubSpot private app access tokens (`pat-na1-` or another region + a UUID,
+  // TruffleHog's hubspot detector), which HUBSPOT_ACCESS_TOKEN lines print.
+  { name: 'hubspot_token',       regex: /\bpat-(?:na|eu|ap)[0-9]-[A-Za-z0-9]{8}-[A-Za-z0-9]{4}-[A-Za-z0-9]{4}-[A-Za-z0-9]{4}-[A-Za-z0-9]{12}(?![\w-])/g },
+  // Vercel Blob read-write tokens (`vercel_blob_rw_` + the store id + `_` + the
+  // secret), which BLOB_READ_WRITE_TOKEN lines from `vercel env pull` print.
+  { name: 'vercel_blob_token',   regex: /\bvercel_blob_rw_[A-Za-z0-9]+_[A-Za-z0-9]{20,}(?!\w)/g },
+  // Dropbox access tokens (`sl.` or `sl.u.` + 130 or more characters,
+  // TruffleHog's dropbox detector), which DROPBOX_ACCESS_TOKEN lines print.
+  { name: 'dropbox_token',       regex: /\bsl\.(?:u\.)?[A-Za-z0-9_-]{130,}(?!\w)/g },
+  // Typeform personal access tokens (`tfp_` + 40-59 characters, TruffleHog's
+  // typeform detector), which TYPEFORM_TOKEN lines print.
+  { name: 'typeform_token',      regex: /\btfp_[A-Za-z0-9_]{40,59}(?!\w)/g },
+  // JFrog Artifactory API keys (`AKCp` + 69) and reference tokens (`cmVmdGtu` +
+  // 56), Gitleaks' and TruffleHog's formats, which `jf config` dumps, .npmrc
+  // files and `curl -H "X-JFrog-Art-Api: …"` commands print.
+  { name: 'jfrog_token',         regex: /\b(?:AKCp[A-Za-z0-9]{69}|cmVmdGtu[A-Za-z0-9]{56})(?!\w)/g },
+  // Mailchimp Marketing API keys (32 hex + `-us` + the data center number, the
+  // format in Gitleaks and TruffleHog), which MAILCHIMP_API_KEY lines print.
+  { name: 'mailchimp_key',       regex: /\b[0-9a-f]{32}-us[0-9]{1,2}(?![\w-])/g },
   { name: 'heroku_token',        regex: /\bHRKU-AA[A-Za-z0-9_-]{58}(?![\w-])/g },
   // Prefect Cloud API keys (`pnu_` + 36 alphanumerics, the format Gitleaks'
   // prefect-api-token rule and TruffleHog's prefect detector match), which
@@ -524,6 +590,7 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   { name: 'memindex_key',  regex: new RegExp('\\bmi_[A-Za-z0-9_-]{32,}', 'g') },
   { name: 'generic_password', regex: genericBuiltinRegex(keyedLookbehind(String.raw`\b(?:\w*_?(?:password|passwd)|\w+_pwd)`)) },
   { name: 'generic_token', regex: GENERIC_TOKEN_REGEX },
+  { name: 'generic_token', regex: GENERIC_CAMEL_TOKEN_REGEX },
   { name: 'bearer_token',     regex: genericBuiltinRegex(String.raw`(?<=\bAuthorization\s*:\s*Bearer\s*)`) },
   { name: 'basic_auth',         regex: new RegExp(String.raw`(?<=\bAuthorization\s*:\s*Basic\s+)[A-Za-z0-9+/_-]{8,}={0,2}`, 'gi') },
   { name: 'cli_flag_secret',    regex: new RegExp(String.raw`(?<=(?:^|\s)--(?:auth[-_]?token|access[-_]?token|api[-_]?key|client[-_]?secret|token|password|passwd|secret)(?:=|\s+)["']?)[^\s"'<>$%]{8,}`, 'gi') },
@@ -878,12 +945,15 @@ function awsSecretKeyMarkerForKeyedValue(key: string, value: string, config: Red
 }
 
 const GENERIC_PASSWORD_KEY = /(?:password|passwd)$|\w_pwd$/i;
-const GENERIC_TOKEN_KEY = /(?:^|_)(?:secret|token|api_key)$/i;
+const GENERIC_TOKEN_KEY = /(?:^|_)(?:secret|token|api_?key)$|^xi?-api-key$/i;
+// The same names in camelCase (`accessToken`, `clientSecret`, `openaiApiKey`).
+// Starts lowercase so PascalCase AWS `SessionToken` stays owned by aws_session_token.
+const GENERIC_CAMEL_TOKEN_KEY = /^[a-z][A-Za-z0-9]*(?:Secret|Token|A(?:pi|PI)Key)$/;
 const WHOLE_GENERIC_VALUE = new RegExp(`^${GENERIC_VALUE_CLASS}{8,}$`);
 
 function genericMarkerForKeyedValue(key: string, value: string, config: RedactionConfig): string | null {
   const name = GENERIC_PASSWORD_KEY.test(key) ? 'generic_password'
-    : GENERIC_TOKEN_KEY.test(key) ? 'generic_token' : null;
+    : GENERIC_TOKEN_KEY.test(key) || GENERIC_CAMEL_TOKEN_KEY.test(key) ? 'generic_token' : null;
   if (!name || config.disabledBuiltinPatterns?.includes(name)) return null;
   if (!WHOLE_GENERIC_VALUE.test(value) || !/[A-Za-z]/.test(value)) return null;
   return `<redacted type='${name}'/>`;

@@ -879,8 +879,10 @@ export default function memIndexPlugin(api: OpenClawPluginApi): void {
     api.logger.info(`[memindex] Message received — prompt capture deferred to before_agent_start: session=${canonicalKey} contentSessionId=${contentSessionId} hasContent=${Boolean(event.content)}`);
   });
 
+  // OpenClaw also compacts between two tool calls. An init here would store a
+  // prompt nobody sent, and the rest of a wholly private turn would belong to it.
   api.on("after_compaction", async (_event, ctx) => {
-    await initSessionOnce(ctx, "after compaction", "after_compaction");
+    rememberSessionContext(ctx);
   });
 
   api.on("before_agent_start", async (event, ctx) => {

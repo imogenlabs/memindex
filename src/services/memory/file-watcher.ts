@@ -5,6 +5,7 @@ import { isWithinMemoryRoot, type MemoryWatchRoot } from './config.js';
 import type { SaveMemoryInput } from './save-memory.js';
 import { logger } from '../../utils/logger.js';
 import { normalizePlatformSource } from '../../shared/platform-source.js';
+import { stripBalancedMemoryTags } from '../../utils/memory-tags.js';
 
 const MAX_FILE_BYTES = 64 * 1024;
 // scan() runs synchronously on the worker's event loop once per poll, so this
@@ -84,7 +85,8 @@ export class MemoryFileWatcher {
           if (!stat.isFile() || stat.isSymbolicLink() || stat.size > MAX_FILE_BYTES || !isWithinMemoryRoot(realpathSync(file), canonicalRoot)) continue;
           const signature = `${stat.dev}:${stat.ino}:${stat.mtimeMs}:${stat.ctimeMs}:${stat.size}`;
           if (prior?.saved && prior.signature === signature) continue;
-          const text = this.readMarkdown(file, canonicalRoot).replace(SELF_BLOCK, '').trim();
+          // Nobody submits this text, so <private> holds here, as it does when `memory ingest` reads the same notes.
+          const text = stripBalancedMemoryTags(this.readMarkdown(file, canonicalRoot).replace(SELF_BLOCK, '')).text.trim();
           if (!text) continue;
           const hash = createHash('sha256').update(text).digest('hex');
           if (!prior || prior.hash !== hash) {

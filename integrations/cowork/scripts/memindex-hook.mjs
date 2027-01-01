@@ -82,6 +82,7 @@ const SECRET_PATTERNS = [
   /(?<=\\[nrt]|\b)(?:AIza[0-9A-Za-z_-]{35}\b|AQ\.Ab[0-9A-Za-z_-]{40,})/g,
   /(?<=\\[nrt]|\b)GOCSPX-[A-Za-z0-9_-]{28}(?![\w-])/g,
   /\bnpm_[A-Za-z0-9]{36}\b/g,
+  /(?<=:_authToken\s{0,8}=\s{0,8}(?:\\{0,3}["'])?)[A-Za-z0-9_.+/=-]{16,}/g, // registry tokens in .npmrc without an npm_ prefix
   /(?<=\\[nrt]|\b)NRAK-[A-Za-z0-9]{27}(?!\w)/g,
   /(?<=\\[nrt]|\b)tskey-[a-z]+-[A-Za-z0-9]{6,}-[A-Za-z0-9]{16,}(?!\w)/g,
   /(?<=\\[nrt]|\b)figd_[A-Za-z0-9_-]{40,}(?!\w)/g,
@@ -91,6 +92,7 @@ const SECRET_PATTERNS = [
   /(?<=\\[nrt]|\b)x(?:key|smtp)sib-[a-f0-9]{64}-[A-Za-z0-9]{16}(?!\w)/g,
   /(?<=\\[nrt]|\b)nf[cop]_(?=[A-Za-z_]{0,35}\d)[A-Za-z0-9_]{36}(?!\w)/g,
   /(?<=(?:AccountKey|SharedAccessKey)(?:\\{0,3}["'])?\s{0,8}[=:]\s{0,8}(?:\\{0,3}["'])?)(?:[A-Za-z0-9+/]{86}==|[A-Za-z0-9+/]{43}=)(?![A-Za-z0-9+/=])/gi,
+  /(?<=(?:[?&;]|\\{1,3}u0026|[ "']|^)sig=)(?:[A-Za-z0-9+/]|%2[BbFf]){43}(?:=|%3[Dd])/g, // signatures in Azure SAS URLs
   /(?<=\\[nrt]|\b)vc[ipark]_[A-Za-z0-9]{24,}(?!\w)/g,
   /(?<=\\[nrt]|\b)(?<![+/])EAAA[A-Za-z0-9_-]{60}(?![\w+/=-])|(?<=\\[nrt]|\b)sq0(?:atp-[A-Za-z0-9_-]{22}|cs[bp]-[A-Za-z0-9_-]{43})(?![\w-])/g,
   /(?<=\\[nrt]|\b)(?:fo1_[A-Za-z0-9_-]{43}|fm(?:1[ar]|2)_[A-Za-z0-9+\/]{100,}={0,3})(?![A-Za-z0-9+\/=_-])/g,
@@ -118,7 +120,17 @@ const SECRET_PATTERNS = [
   /(?<=\\[nrt]|\b)rdme_[a-z0-9]{70}(?!\w)/g,
   /(?<=\\[nrt]|\b)duffel_(?:test|live)_[A-Za-z0-9_=-]{43}(?![\w=-])/g,
   /(?<=\\[nrt]|\b)(?:sk|tk)\.eyJ[A-Za-z0-9_-]{30,}\.[A-Za-z0-9_-]{20,}(?![\w-]|\.[\w-])/g,
-  /(?<=\\[nrt]|\b)key-[0-9a-f]{32}(?![\w-])/g
+  /(?<=\\[nrt]|\b)key-[0-9a-f]{32}(?![\w-])/g,
+  /(?<=\\[nrt]|\b)sk_[a-f0-9]{48}(?!\w)/g, // ElevenLabs API keys
+  /(?<=\\[nrt]|\b)fw_[A-Za-z0-9]{20,40}(?!\w)/g, // Fireworks AI API keys
+  /(?<=\\[nrt]|\b)tvly-[A-Za-z0-9_-]{20,}(?!\w)/g, // Tavily API keys
+  /(?<=\\[nrt]|\b)fc-[a-f0-9]{32}(?![\w-])/g, // Firecrawl API keys
+  /(?<=\\[nrt]|\b)pat-(?:na|eu|ap)[0-9]-[A-Za-z0-9]{8}-[A-Za-z0-9]{4}-[A-Za-z0-9]{4}-[A-Za-z0-9]{4}-[A-Za-z0-9]{12}(?![\w-])/g, // HubSpot private app tokens
+  /(?<=\\[nrt]|\b)vercel_blob_rw_[A-Za-z0-9]+_[A-Za-z0-9]{20,}(?!\w)/g, // Vercel Blob read-write tokens
+  /(?<=\\[nrt]|\b)sl\.(?:u\.)?[A-Za-z0-9_-]{130,}(?!\w)/g, // Dropbox access tokens
+  /(?<=\\[nrt]|\b)tfp_[A-Za-z0-9_]{40,59}(?!\w)/g, // Typeform personal access tokens
+  /(?<=\\[nrt]|\b)(?:AKCp[A-Za-z0-9]{69}|cmVmdGtu[A-Za-z0-9]{56})(?!\w)/g, // JFrog Artifactory API keys and reference tokens
+  /(?<=\\[nrt]|\b)[0-9a-f]{32}-us[0-9]{1,2}(?![\w-])/g // Mailchimp API keys
 ];
 // A color code (`ESC[01;31m`) is read whole, so its `;` does not end the value.
 // Quoted values go first: an unquoted one runs on to the next quote, past `password=` in `token=abc password="x"`.
