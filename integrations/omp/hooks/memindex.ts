@@ -265,6 +265,8 @@ interface OmpSession {
   runtime?: RuntimeTarget;
   cwd?: string;
   lastInit?: Promise<boolean>;
+  // The last reply to a prompt the runtime recorded, sent at summarize.
+  reply?: Promise<string>;
   observations?: Promise<void>;
   anchored: boolean;
   excluded: boolean;
@@ -272,7 +274,6 @@ interface OmpSession {
 
 let session: OmpSession | undefined;
 let ctxCache: { at: number; cwd: string; allSources: boolean; md: string } | null = null;
-let lastAssistant = "";
 
 function newSession(): OmpSession {
   session = { id: `omp-${process.pid}-${randomUUID()}`, anchored: false, excluded: false };
@@ -411,14 +412,16 @@ async function finalizeServerSession(rt: ServerTarget, target: OmpSession, assis
   } catch { onFail(); }
 }
 
-function finalize(target: OmpSession | undefined, assistantMessage: string): void {
+function finalize(target: OmpSession | undefined): void {
   if (!target) return;
-  void Promise.all([target.lastInit ?? Promise.resolve(false), target.observations]).then(([lastRecorded]) => {
+  void Promise.all([
+    target.lastInit ?? Promise.resolve(false), target.reply, target.observations,
+  ]).then(([lastRecorded, reply = ""]) => {
     if (!target.anchored || target.excluded) return;
     const rt = target.runtime ?? runtime();
     // When the last prompt was not recorded (wholly private, or its send
     // failed) its closing reply is dropped too; the session still ends.
-    const closingReply = lastRecorded ? assistantMessage : "";
+    const closingReply = lastRecorded ? reply : "";
     if (rt.mode === "server") return finalizeServerSession(rt, target, closingReply);
     // No enqueue time: it would place the summary on a private last prompt and
     // drop it, losing the earlier public work.
@@ -447,19 +450,20 @@ export default function memIndexBridge(pi: ExtensionAPI): void {
       && typeof currentFile === "string" && currentFile !== ""
       && resolve(previousFile) === resolve(currentFile)
     ) return;
-    finalize(session, lastAssistant);
+    finalize(session);
     newSession();
     runtimeTarget = undefined;
     ctxCache = null;
-    lastAssistant = "";
   };
   pi.on("session_switch", switchSession);
   pi.on("session_branch", switchSession);
 
   pi.on("session_compact", async () => {
-    finalize(session, lastAssistant);
-    newSession();
-    lastAssistant = "";
+    const turn = session?.lastInit;
+    finalize(session);
+    // OMP also compacts in the middle of a turn. What is left of that turn still
+    // belongs to its prompt, so it stays back when the prompt was not recorded.
+    newSession().lastInit = turn;
   });
 
   pi.on("before_agent_start", async (event, ctx) => {
@@ -500,8 +504,16 @@ export default function memIndexBridge(pi: ExtensionAPI): void {
     target.observations = Promise.all([target.observations, observation]).then(() => {});
   });
 
+  // agent_end: remember the last assistant message so summarize has an anchor
+  // (fires every prompt loop). A reply counts only when its own prompt was
+  // recorded: the session can end before the next prompt has a reply, and the
+  // one to a private prompt must not be sent in its place.
   pi.on("agent_end", async event => {
-    if (Array.isArray(event?.messages)) lastAssistant = lastMessageText(event.messages, "assistant");
+    const target = session;
+    if (!target || !Array.isArray(event?.messages)) return;
+    const text = lastMessageText(event.messages, "assistant");
+    target.reply = Promise.all([target.lastInit, target.reply])
+      .then(([recorded, earlier = ""]) => (recorded ? text : earlier));
   });
 
   // context: preserve the original conversation and append transient memory.
@@ -569,10 +581,9 @@ export default function memIndexBridge(pi: ExtensionAPI): void {
   });
 
   pi.on("session_shutdown", async () => {
-    finalize(session, lastAssistant);
+    finalize(session);
 
     session = undefined;
     ctxCache = null;
-    lastAssistant = "";
   });
 }
