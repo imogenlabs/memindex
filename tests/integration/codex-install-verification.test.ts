@@ -27,8 +27,14 @@ describe('verifyCodexPluginLoaded', () => {
     expect(verifyCodexPluginLoaded(() => spawnResult({ stdout: listing }))).toBe(false);
   });
 
-  it('reports success when Codex lists memindex', () => {
+  it('reports failure when Codex lists memindex without its hooks plugin, so nothing would be recorded', () => {
     const listing = '{"installed":[{"pluginId":"memindex@memindex-local","installed":true}]}';
+
+    expect(verifyCodexPluginLoaded(() => spawnResult({ stdout: listing }))).toBe(false);
+  });
+
+  it('reports success when Codex lists memindex and its hooks plugin', () => {
+    const listing = '{"installed":[{"pluginId":"memindex-hooks@memindex-local","installed":true},{"pluginId":"memindex@memindex-local","installed":true}]}';
 
     expect(verifyCodexPluginLoaded(() => spawnResult({ stdout: listing }))).toBe(true);
   });
@@ -60,7 +66,7 @@ describe('verifyCodexPluginLoaded', () => {
     const calls: string[][] = [];
     verifyCodexPluginLoaded((args) => {
       calls.push(args);
-      return spawnResult({ stdout: '{"installed":[{"pluginId":"memindex@memindex-local","installed":true}]}' });
+      return spawnResult({ stdout: '{"installed":[{"pluginId":"memindex-hooks@memindex-local","installed":true},{"pluginId":"memindex@memindex-local","installed":true}]}' });
     });
 
     expect(calls).toEqual([['plugin', 'list', '--marketplace', 'memindex-local', '--json']]);

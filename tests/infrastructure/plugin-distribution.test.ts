@@ -130,6 +130,8 @@ describe('Plugin Distribution - Required Files', () => {
     'plugin/mcp_config.json',
     'plugin/hooks/hooks.json',
     'plugin/hooks/codex-hooks.json',
+    'integrations/codex-hooks/hooks/codex-hooks.json',
+    'integrations/codex-hooks/.codex-plugin/plugin.json',
     'plugin/hooks/qoder-hooks.json',
     'plugin/hooks/qoder-repo-hooks.json',
     'plugin/.claude-plugin/plugin.json',
@@ -286,7 +288,7 @@ describe('Plugin Distribution - Qoder', () => {
 
 describe('Plugin Distribution - Codex Marketplace', () => {
   it('injects memory for every Codex context source, including forked threads', () => {
-    const entries = readJson('plugin/hooks/codex-hooks.json').hooks.SessionStart;
+    const entries = readJson('integrations/codex-hooks/hooks/codex-hooks.json').hooks.SessionStart;
     expect(entries).toHaveLength(1);
     for (const source of ['startup', 'resume', 'clear', 'compact', 'fork']) {
       expect(entries[0].matcher.split('|')).toContain(source);
@@ -301,12 +303,12 @@ describe('Plugin Distribution - Codex Marketplace', () => {
   });
 
   it('ships Codex hooks with only Codex-supported root keys', () => {
-    const codexHooks = readJson('plugin/hooks/codex-hooks.json');
+    const codexHooks = readJson('integrations/codex-hooks/hooks/codex-hooks.json');
     expect(Object.keys(codexHooks).sort()).toEqual(['hooks']);
   });
 
   it('re-injects Codex memory on every SessionStart source that starts a fresh context', () => {
-    const codexHooks = readJson('plugin/hooks/codex-hooks.json');
+    const codexHooks = readJson('integrations/codex-hooks/hooks/codex-hooks.json');
     const matchers = codexHooks.hooks.SessionStart.map((entry: any) => entry.matcher);
 
     expect(matchers).toHaveLength(1);
@@ -316,7 +318,7 @@ describe('Plugin Distribution - Codex Marketplace', () => {
   });
 
   it('bounds the synchronous Codex observation hook to a short fail-open wait', () => {
-    const codexHooks = readJson('plugin/hooks/codex-hooks.json');
+    const codexHooks = readJson('integrations/codex-hooks/hooks/codex-hooks.json');
     const observation = codexHooks.hooks.PostToolUse[0].hooks[0];
 
     expect(observation.command).toContain('hook codex observation');
@@ -329,13 +331,13 @@ describe('Plugin Distribution - Codex Marketplace', () => {
   });
 
   it('sets the Codex hook marker on every Codex command', () => {
-    for (const command of commandHooksFrom('plugin/hooks/codex-hooks.json')) {
+    for (const command of commandHooksFrom('integrations/codex-hooks/hooks/codex-hooks.json')) {
       expect(command).toContain('MEMINDEX_CODEX_HOOK=1');
     }
   });
 
   it('sets Windows Codex hook overrides without POSIX-only shell syntax', () => {
-    const entries = commandHookEntriesFrom('plugin/hooks/codex-hooks.json');
+    const entries = commandHookEntriesFrom('integrations/codex-hooks/hooks/codex-hooks.json');
     const posixOnlyTokens = ['$(', '${', '[ -', 'printenv', 'export PATH', 'command -v', '2>/dev/null', 'while IFS'];
 
     expect(entries.length).toBeGreaterThan(0);
@@ -355,7 +357,7 @@ describe('Plugin Distribution - Codex Marketplace', () => {
   });
 
   it('ships a single Codex SessionStart command', () => {
-    const codexHooks = readJson('plugin/hooks/codex-hooks.json');
+    const codexHooks = readJson('integrations/codex-hooks/hooks/codex-hooks.json');
     expect(codexHooks.hooks.SessionStart[0].hooks).toHaveLength(1);
     expect(codexHooks.hooks.SessionStart[0].hooks[0].command).not.toContain('version-check.js');
     expect(codexHooks.hooks.SessionStart[0].hooks[0].commandWindows).not.toContain('version-check.js');
@@ -467,7 +469,7 @@ describe('Plugin Distribution - Startup Root Resolution', () => {
   });
 
   it('Codex hook commands should have config-dir based non-empty fallbacks', () => {
-    for (const command of commandHooksFrom('plugin/hooks/codex-hooks.json')) {
+    for (const command of commandHooksFrom('integrations/codex-hooks/hooks/codex-hooks.json')) {
       expect(command).toContain('${CLAUDE_CONFIG_DIR:-$HOME/.claude}');
       expect(command).toContain('export PATH=');
       expect(command).toContain('while IFS= read -r _R');
@@ -743,7 +745,7 @@ const RULE_A_EXPECTATIONS: Record<string, Record<string, RuleAExpectation>> = {
     'Stop.0.0': claudeHook(['hook', 'claude-code', 'summarize']),
     'SessionEnd.0.0': claudeHook(['hook', 'claude-code', 'session-end']),
   },
-  'plugin/hooks/codex-hooks.json': {
+  'integrations/codex-hooks/hooks/codex-hooks.json': {
     'SessionStart.0.0': codexHookPair(['hook', 'codex', 'context']),
     'UserPromptSubmit.0.0': codexHookPair(['hook', 'codex', 'session-init']),
     'PreToolUse.0.0': codexHookPair(['hook', 'codex', 'file-context']),
@@ -802,7 +804,7 @@ describe('Spawn-Contract Templating - Rule A generator parity', () => {
     const parsed = readJson('plugin/hooks/hooks.json');
     expect(hookEntryByPath(parsed, SESSION_INIT_HOOK_PATH)?.timeout).toBe(SESSION_INIT_HOOK_TIMEOUT_SECONDS);
     expect(HOOK_TIMEOUTS.SESSION_INIT_REQUEST_MAX).toBeLessThan(SESSION_INIT_HOOK_TIMEOUT_SECONDS * 1000);
-    const codex = readJson('plugin/hooks/codex-hooks.json');
+    const codex = readJson('integrations/codex-hooks/hooks/codex-hooks.json');
     expect(hookEntryByPath(codex, SESSION_INIT_HOOK_PATH)?.timeout).toBeGreaterThan(
       (HOOK_TIMEOUTS.POST_SPAWN_WAIT + 2_000) / 1000,
     );
@@ -877,8 +879,8 @@ describe('Spawn-Contract Templating - Rule A shell resolution matrix', () => {
     );
     chmodSync(path.join(shimBin, 'sort'), 0o755);
 
-    const codexHooks = readJson('plugin/hooks/codex-hooks.json');
-    const codexCommands = Object.keys(RULE_A_EXPECTATIONS['plugin/hooks/codex-hooks.json']).map(
+    const codexHooks = readJson('integrations/codex-hooks/hooks/codex-hooks.json');
+    const codexCommands = Object.keys(RULE_A_EXPECTATIONS['integrations/codex-hooks/hooks/codex-hooks.json']).map(
       (dottedPath) => ({ dottedPath, command: hookCommandByPath(codexHooks, dottedPath)! }),
     );
 

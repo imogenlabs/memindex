@@ -79,6 +79,36 @@ describe('Codex hook root resolution (upstream 4763)', () => {
   });
 });
 
+describe('Codex hooks plugin beside MemIndex', () => {
+  // Codex gives a hook the folder of the plugin that declares it, which now holds only the hooks.
+  function codexHome() {
+    dir = mkdtempSync(join(tmpdir(), 'codex hooks plugin-'));
+    const cache = join(dir, 'my codex', 'plugins', 'cache', 'memindex-local');
+    const hooks = join(cache, 'memindex-hooks', '1.0.0');
+    mkdirSync(join(hooks, 'hooks'), { recursive: true });
+    makeRoot(join(cache, 'memindex', '1.9.0'), 'complete');
+    makeRoot(join(cache, 'memindex', '1.10.0'), 'complete');
+    return { hooks, newest: join(cache, 'memindex', '1.10.0') };
+  }
+
+  test.skipIf(process.platform === 'win32')('runs the newest MemIndex in the same Codex home and names it as the plugin root', () => {
+    const { hooks, newest } = codexHome();
+    const shown = buildShellCommand({
+      host: 'codex-cli', requireFile: 'bun-runner.js', requireFileSecondary: 'hook-runner.cjs', notFoundMessage: 'scripts not found',
+      trailingCommand: ['node', '-p', '"[process.env.CLAUDE_PLUGIN_ROOT, process.env.PLUGIN_ROOT].join()"'],
+    });
+    const result = spawnSync('/bin/sh', ['-c', shown], {
+      env: { HOME: dir, PATH: process.env.PATH, PLUGIN_ROOT: hooks, CLAUDE_PLUGIN_ROOT: hooks }, encoding: 'utf8', timeout: 10000,
+    });
+    expect(result.stdout.trim()).toBe(`${newest},${newest}`);
+  });
+
+  test('does the same on Windows', () => {
+    const { hooks, newest } = codexHome();
+    expect(windowsRoot(hooks, join(dir, 'no-claude'))).toBe(join(newest, 'scripts', 'bun-runner.js'));
+  });
+});
+
 describe('Windows Codex dependency closure', () => {
   test('skips an injected root and newer cache that lack the optional model library', () => {
     dir = mkdtempSync(join(tmpdir(), 'windows-hook-dependencies-'));

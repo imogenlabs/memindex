@@ -7,7 +7,7 @@ import { parse as parseShell } from 'shell-quote';
 import { readJsonFileWithBom, writeJsonFileAtomic } from '../../shared/atomic-json.js';
 import { buildSpawnSyncInvocation, lookupWindowsCommand } from '../../shared/spawn.js';
 import { antigravityProfileHookScripts, antigravityProfileMcpReady, installAntigravityProfile, uninstallAntigravityProfile } from './AntigravityCliHooksInstaller.js';
-import { disableCodexPluginForHome, installCodexPluginForHome, readTomlBooleanInTable } from './CodexCliInstaller.js';
+import { CODEX_HOOKS_PLUGIN_ID, codexPluginsToRefresh, disableCodexPluginForHome, installCodexPluginForHome, readTomlBooleanInTable } from './CodexCliInstaller.js';
 
 const CLAUDE_PLUGIN = 'memindex@memindex';
 const CODEX_PLUGIN = 'memindex@memindex-local';
@@ -166,7 +166,7 @@ export function assertT3CodePluginLoading(provider: T3CodeProvider): void {
       throw new Error(`T3 Code provider ${provider.id} disables plugin MCP or hooks in launchArgs. Remove that override in T3 Code Settings, then reinstall.`);
     }
   } else if (args.some((arg, index) => (arg === '--disable' && args[index + 1] === 'hooks') || arg === '--disable=hooks'
-    || /^(?:features\.hooks|plugins\."?memindex@(?:memindex-local|memindex)"?\.enabled)\s*=\s*false$/.test(arg.replace(/^(?:--config|-c)=/, '')))) {
+    || /^(?:features\.hooks|plugins\."?memindex(?:-hooks)?@(?:memindex-local|memindex)"?\.enabled)\s*=\s*false$/.test(arg.replace(/^(?:--config|-c)=/, '')))) {
     throw new Error(`T3 Code provider ${provider.id} disables MemIndex in launchArgs. Remove that override in T3 Code Settings, then reinstall.`);
   }
 }
@@ -198,7 +198,7 @@ function pluginEnabled(provider: T3CodeProvider, requireHooks = true): boolean {
   const content = readFileSync(file, 'utf-8');
   const enabledInTable = (header: string, key: string): boolean => readTomlBooleanInTable(content, header, key) === true;
   return enabledInTable(`[plugins."${CODEX_PLUGIN}"]`, 'enabled')
-    && (!requireHooks || enabledInTable('[features]', 'hooks'));
+    && (!requireHooks || (enabledInTable('[features]', 'hooks') && enabledInTable(`[plugins."${CODEX_HOOKS_PLUGIN_ID}"]`, 'enabled')));
 }
 
 function pluginAssetsPresent(provider: T3CodeProvider, spawn: NonNullable<T3CodeOptions['spawn']>, antigravityMcpConfigPath?: string): boolean {
@@ -213,6 +213,9 @@ function pluginAssetsPresent(provider: T3CodeProvider, spawn: NonNullable<T3Code
     if (!isRecord(plugin) || typeof plugin.version !== 'string' || !isRecord(plugin.marketplaceSource) || typeof plugin.marketplaceSource.source !== 'string') return false;
     if (!existsSync(join(plugin.marketplaceSource.source, '.agents', 'plugins', 'marketplace.json'))) return false;
     pluginPath = join(provider.homePath, 'plugins', 'cache', 'memindex-local', 'memindex', plugin.version);
+    const hooks = plugins.installed.find(value => isRecord(value) && value.pluginId === CODEX_HOOKS_PLUGIN_ID && value.installed === true);
+    if (!isRecord(hooks) || typeof hooks.version !== 'string'
+      || !existsSync(join(provider.homePath, 'plugins', 'cache', 'memindex-local', 'memindex-hooks', hooks.version, 'hooks', 'codex-hooks.json'))) return false;
   } else {
     const marketplaces = join(provider.homePath, 'plugins', 'known_marketplaces.json');
     if (!existsSync(marketplaces)) return false;
@@ -263,7 +266,7 @@ export async function installT3Code(marketplaceRoot: string, options: T3CodeOpti
             mcpServer: join(root, 'plugin', 'scripts', 'mcp-server.cjs'),
           }, options.antigravityMcpConfigPath);
         } else if (provider.driver === 'codex' && options.refreshOnly) {
-          runProvider(provider, ['plugin', 'add', CODEX_PLUGIN], spawn);
+          for (const pluginId of codexPluginsToRefresh(provider.homePath)) runProvider(provider, ['plugin', 'add', pluginId], spawn);
         } else if (provider.driver === 'codex') {
           installCodexPluginForHome({ marketplaceRoot: root, homePath: provider.homePath, spawn: args => spawn(provider, args) });
         } else {

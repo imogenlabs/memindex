@@ -14,7 +14,7 @@ import {
 } from 'fs';
 import { resolveWindowsExecutableLink } from '../../shared/windows-executable-link.js';
 import { fileURLToPath } from 'url';
-import { findTomlAssignmentInTable, stripTomlComment, tomlStructuralLines, tomlTableKey } from '../../shared/codex-toml.js';
+import { findTomlAssignmentInTable, readTomlBooleanInTable, stripTomlComment, tomlStructuralLines, tomlTableKey } from '../../shared/codex-toml.js';
 import { logger } from '../../utils/logger.js';
 import { findContextBlockRange } from '../../utils/context-injection.js';
 import { readJsonFileWithBom, writeJsonFileAtomic, writeFileAtomic } from '../../shared/atomic-json.js';
@@ -28,6 +28,13 @@ const CODEX_TRANSCRIPT_WATCH_CONFIG_PATH = paths.transcriptsConfig();
 const CODEX_CONFIG_PATH = path.join(CODEX_DIR, 'config.toml');
 const MARKETPLACE_NAME = 'memindex-local';
 const CODEX_PLUGIN_ID = `memindex@${MARKETPLACE_NAME}`;
+/**
+ * Codex ties a hook approval to every file of the plugin that declares the hook. The hooks are a small
+ * plugin of their own that does not change between releases, so one approval lasts through updates.
+ */
+export const CODEX_HOOKS_PLUGIN_ID = `memindex-hooks@${MARKETPLACE_NAME}`;
+/** Hooks first: the older MemIndex plugin still holds hooks, and must stay until the new ones are in place. */
+export const CODEX_PLUGIN_IDS = [CODEX_HOOKS_PLUGIN_ID, CODEX_PLUGIN_ID];
 const LEGACY_CODEX_PLUGIN_IDS = ['memindex@memindex', 'agent-mem@agent-mem', 'agent-mem@agent-mem-local'];
 const MIN_CODEX_MARKETPLACE_VERSION = '0.128.0';
 const REQUIRED_MARKETPLACE_FILES = [
@@ -35,6 +42,8 @@ const REQUIRED_MARKETPLACE_FILES = [
   path.join('plugin', '.codex-plugin', 'plugin.json'),
   path.join('plugin', '.mcp.json'),
   path.join('plugin', 'hooks', 'codex-hooks.json'),
+  path.join('integrations', 'codex-hooks', '.codex-plugin', 'plugin.json'),
+  path.join('integrations', 'codex-hooks', 'hooks', 'codex-hooks.json'),
   path.join('plugin', 'skills', 'mem-search', 'SKILL.md'),
 ];
 const WINDOWS_CODEX_EXTENSIONS = new Set(['.cmd', '.exe', '.bat', '.com']);
@@ -401,7 +410,7 @@ function writeCodexPluginConfig(enabled: boolean, configPath = CODEX_CONFIG_PATH
   for (const legacyPluginId of LEGACY_CODEX_PLUGIN_IDS) {
     next = setTomlPluginEnabled(next, legacyPluginId, false);
   }
-  next = setTomlPluginEnabled(next, CODEX_PLUGIN_ID, enabled);
+  for (const pluginId of CODEX_PLUGIN_IDS) next = setTomlPluginEnabled(next, pluginId, enabled);
 
   if (next === current) return false;
   writeFileAtomic(configPath, next);
@@ -572,7 +581,26 @@ export const CODEX_REFRESH_TIMEOUT_MS = 60_000;
 export function refreshCodexPluginCopy(
   spawn: CodexSpawn = args => codexSpawn(args, CODEX_REFRESH_TIMEOUT_MS),
 ): string | null {
-  const result = spawn(['plugin', 'add', CODEX_PLUGIN_ID]);
+  for (const pluginId of codexPluginsToRefresh(path.dirname(CODEX_CONFIG_PATH))) {
+    const failure = addCodexPlugin(pluginId, spawn);
+    if (failure) return failure;
+  }
+  return null;
+}
+
+/** Adding a plugin turns it on, so an update skips the hooks plugin when the user switched it off. */
+export function codexPluginsToRefresh(homePath: string): string[] {
+  return codexHooksTurnedOff(homePath) ? [CODEX_PLUGIN_ID] : CODEX_PLUGIN_IDS;
+}
+
+export function codexHooksTurnedOff(homePath: string): boolean {
+  const configPath = path.join(homePath, 'config.toml');
+  return existsSync(configPath)
+    && readTomlBooleanInTable(readFileSync(configPath, 'utf-8'), `[plugins."${CODEX_HOOKS_PLUGIN_ID}"]`, 'enabled') === false;
+}
+
+function addCodexPlugin(pluginId: string, spawn: CodexSpawn): string | null {
+  const result = spawn(['plugin', 'add', pluginId]);
   if ((result.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT') {
     return `codex plugin add did not finish within ${CODEX_REFRESH_TIMEOUT_MS / 1000} seconds`;
   }
@@ -591,7 +619,7 @@ export function installCodexPluginForHome(options: {
   assertCodexMarketplaceSupported(options.spawn);
   const run = (args: string[]) => runCodex(args, options.spawn);
   registerCodexMarketplace(root, run);
-  run(['plugin', 'add', CODEX_PLUGIN_ID]);
+  for (const pluginId of CODEX_PLUGIN_IDS) run(['plugin', 'add', pluginId]);
   writeCodexPluginConfig(true, path.join(options.homePath, 'config.toml'));
 }
 
@@ -607,7 +635,7 @@ function performCodexInstall(marketplaceRootOverride?: string): number {
   repairStaleMarketplaceRegistration();
   registerCodexMarketplace(marketplaceRoot);
   enableCodexPluginConfig();
-  runCodex(['plugin', 'add', CODEX_PLUGIN_ID]);
+  for (const pluginId of CODEX_PLUGIN_IDS) runCodex(['plugin', 'add', pluginId]);
   console.log('  Installed Codex plugin cache.');
   if (!cleanupLegacyCodexAgentsMdContext()) {
     console.warn(`  Native Codex hooks registered, but failed to remove legacy AGENTS.md context from ${CODEX_AGENTS_MD_PATH}.`);
@@ -618,7 +646,7 @@ function performCodexInstall(marketplaceRootOverride?: string): number {
 
   if (!verifyCodexPluginLoaded()) {
     console.error(`
-Installation failed: Codex does not list ${CODEX_PLUGIN_ID}.
+Installation failed: Codex does not list ${CODEX_PLUGIN_IDS.join(' and ')}.
 
 Codex will not load the plugin, so no memory context will be injected.
 Inspect the plugin and marketplace state with:
@@ -682,12 +710,14 @@ export function verifyCodexPluginLoaded(spawn: CodexSpawn = args => codexSpawn(a
     return true;
   }
 
-  if (!installed.some(plugin => plugin?.pluginId === CODEX_PLUGIN_ID && plugin.installed === true)) {
-    console.error(`  Codex did not list ${CODEX_PLUGIN_ID} after install.`);
-    return false;
+  for (const pluginId of CODEX_PLUGIN_IDS) {
+    if (!installed.some(plugin => plugin?.pluginId === pluginId && plugin.installed === true)) {
+      console.error(`  Codex did not list ${pluginId} after install.`);
+      return false;
+    }
   }
 
-  console.log(`  Verified Codex lists ${CODEX_PLUGIN_ID}.`);
+  console.log(`  Verified Codex lists ${CODEX_PLUGIN_IDS.join(' and ')}.`);
   return true;
 }
 

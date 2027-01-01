@@ -289,7 +289,7 @@ New installs write the stable MemIndex folder
 dependencies are complete, and the PATH link to Node or Bun instead of a Homebrew
 version folder, so their paths survive later releases.
 
-For Codex CLI, updates check hook trust again because a release can change the hooks' fingerprint. Until the changed hooks are trusted, Codex records no memory. See `codex trust-hooks` (5.34).
+For Codex CLI, one approval lasts through MemIndex updates. Codex ties an approval to the plugin that holds the hooks, and those are a small launcher that stays the same between releases. So Codex does not ask again when an update changes MemIndex's own code; it asks only when the launcher changes. The first update from 1.8.20 or older asks once more. Update still checks. Until the hooks are trusted, Codex records no memory. See `codex trust-hooks` (5.34).
 
 You SHOULD use `@latest` so that `npx` fetches the newest release instead of a cached copy.
 
@@ -2156,7 +2156,7 @@ npx memindex codex trust-hooks [--yes]
 
 **Side effects:** Briefly starts Codex's app-server. After confirmation or with `--yes`, saves trust for the current MemIndex hooks in Codex's user configuration. Restart Codex sessions afterwards.
 
-**Security:** Only hooks whose key starts with `memindex@` are eligible. Other plugins' hooks are left alone.
+**Security:** Only hooks whose key starts with `memindex-hooks@` or `memindex@` are eligible. The approval covers the small launcher, not the MemIndex code it starts, so an update that changes only MemIndex's code does not ask again. Other plugins' hooks are left alone.
 
 **Related:** 5.1, 5.2, 5.11; [Codex setup](hooks-and-integrations.md#83-install-for-codex-cli).
 

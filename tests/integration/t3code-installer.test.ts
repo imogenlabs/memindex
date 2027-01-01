@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, spyOn } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import {
@@ -52,12 +52,17 @@ if (args[1] === 'add' || args[1] === 'install') {
   const version = JSON.parse(fs.readFileSync(path.join(root, 'plugin', '.claude-plugin', 'plugin.json'))).version;
   const marketplace = args[1] === 'add' ? 'memindex-local' : 'memindex';
   const cache = path.join(home, 'plugins', 'cache', marketplace, 'memindex', version);
-  for (const file of ['.claude-plugin/plugin.json', '.codex-plugin/plugin.json', '.mcp.json', 'scripts/worker-service.cjs', 'scripts/hook-runner.cjs', 'scripts/mcp-server.cjs', 'hooks/hooks.json', 'hooks/codex-hooks.json']) {
+  if (args[2].startsWith('memindex-hooks@')) fs.cpSync(path.join(root, 'integrations/codex-hooks'), path.join(home, 'plugins', 'cache', marketplace, 'memindex-hooks', '1.0.0'), {recursive: true});
+  else for (const file of ['.claude-plugin/plugin.json', '.codex-plugin/plugin.json', '.mcp.json', 'scripts/worker-service.cjs', 'scripts/hook-runner.cjs', 'scripts/mcp-server.cjs', 'hooks/hooks.json', 'hooks/codex-hooks.json']) {
     const target = path.join(cache, file);
     fs.mkdirSync(path.dirname(target), {recursive: true});
     fs.copyFileSync(path.join(root, 'plugin', file), target);
   }
-  if (args[1] === 'add') fs.writeFileSync(path.join(home, 'plugins', 'fixture-codex.json'), JSON.stringify({installed: [{pluginId: args[2], installed: true, version, marketplaceSource: {source: root}}]}));
+  if (args[1] === 'add') {
+    const file = path.join(home, 'plugins', 'fixture-codex.json');
+    const before = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file)).installed.filter(plugin => plugin.pluginId !== args[2]) : [];
+    fs.writeFileSync(file, JSON.stringify({installed: [...before, {pluginId: args[2], installed: true, version: args[2].startsWith('memindex-hooks@') ? '1.0.0' : version, marketplaceSource: {source: root}}]}));
+  }
   else fs.writeFileSync(path.join(home, 'plugins', 'installed_plugins.json'), JSON.stringify({version: 2, plugins: {[args[2]]: [{scope: 'user', installPath: cache, version}]}}));
 }
 if (args[1] === 'list') {
@@ -145,7 +150,7 @@ describe('T3 Code launch compatibility', () => {
   it.each(['--setting-sources ""', '--setting-sources=project,local', '--disable-all-hooks', '--strict-mcp-config=true'])('refuses Claude overrides that block memory: %s', launchArgs => {
     expect(() => assertT3CodePluginLoading(provider('claudeAgent', launchArgs))).toThrow();
   });
-  it.each(['-c features.hooks=false', '--config=features.hooks=false', '--disable hooks', '--disable=hooks', '-c \'plugins."memindex@memindex-local".enabled=false\''])('refuses Codex overrides that block memory: %s', launchArgs => {
+  it.each(['-c features.hooks=false', '--config=features.hooks=false', '--disable hooks', '--disable=hooks', '-c \'plugins."memindex@memindex-local".enabled=false\'', '-c \'plugins."memindex-hooks@memindex-local".enabled=false\''])('refuses Codex overrides that block memory: %s', launchArgs => {
     expect(() => assertT3CodePluginLoading(provider('codex', launchArgs))).toThrow();
   });
 });
@@ -171,6 +176,11 @@ describe('T3 Code native plugin installation', () => {
       expect(await installT3Code(repository, { settingsPath })).toBe(0);
       expect(await installT3Code(repository, { settingsPath })).toBe(0);
       expect(t3CodeStatus({ settingsPath })).toBe(0);
+      const hooksCopy = join(codexHome, 'plugins', 'cache', 'memindex-local', 'memindex-hooks');
+      renameSync(hooksCopy, `${hooksCopy}-away`);
+      expect(t3CodeStatus({ settingsPath })).toBe(1);
+      renameSync(`${hooksCopy}-away`, hooksCopy);
+      expect(t3CodeStatus({ settingsPath })).toBe(0);
       rmSync(join(codexHome, 'plugins', 'cache'), { recursive: true });
       expect(t3CodeStatus({ settingsPath })).toBe(1);
       expect(readFileSync(settingsPath, 'utf-8')).toBe(before);
@@ -179,6 +189,7 @@ describe('T3 Code native plugin installation', () => {
       const codexConfig = readFileSync(join(codexHome, 'config.toml'), 'utf-8');
       expect(codexConfig).toContain('[features]\nhooks = true');
       expect(codexConfig).toContain('[plugins."memindex@memindex-local"]\nenabled = true');
+      expect(codexConfig).toContain('[plugins."memindex-hooks@memindex-local"]\nenabled = true');
       expect(codexConfig).toContain('[mcp_servers.other]\ncommand = "keep-command"');
       const claudeSettings = JSON.parse(readFileSync(join(claudeHome, 'settings.json'), 'utf-8'));
       expect(claudeSettings.enabledPlugins['memindex@memindex']).toBe(true);
@@ -189,6 +200,7 @@ describe('T3 Code native plugin installation', () => {
       expect(uninstallT3Code({ settingsPath })).toBe(0);
       expect(t3CodeStatus({ settingsPath })).toBe(1);
       expect(readFileSync(join(codexHome, 'config.toml'), 'utf-8')).toContain('[plugins."memindex@memindex-local"]\nenabled = false');
+      expect(readFileSync(join(codexHome, 'config.toml'), 'utf-8')).toContain('[plugins."memindex-hooks@memindex-local"]\nenabled = false');
       const removed = JSON.parse(readFileSync(join(claudeHome, 'settings.json'), 'utf-8'));
       expect(removed.enabledPlugins['memindex@memindex']).toBe(false);
       expect(removed.enabledPlugins['other@marketplace']).toBe(true);

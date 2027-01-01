@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { accessSync, chmodSync, constants as fsConstants, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, accessSync, chmodSync, constants as fsConstants, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { removeTree } from '../../src/shared/safe-remove.js';
@@ -61,12 +61,16 @@ function fakeCodex(version: string): string {
 echo "$*" >> ${JSON.stringify(calls)}
 case "$*" in
   --version) echo "codex-cli 0.177.3" ;;
+  "plugin add memindex-hooks@"*)
+    dir="$HOME/.codex/plugins/cache/memindex-local/memindex-hooks"
+    mkdir -p "$dir" && cp -R "$HOME/.claude/plugins/marketplaces/memindex/integrations/codex-hooks" "$dir/1.0.0.new" && rm -rf "$dir/1.0.0" && mv "$dir/1.0.0.new" "$dir/1.0.0"
+    ;;
   "plugin add"*)
     dir="$HOME/.codex/plugins/cache/memindex-local/memindex/$(cat ${JSON.stringify(path.join(root, 'release'))})"
     mkdir -p "$dir/.codex-plugin" "$dir/hooks" "$dir/scripts"
     touch "$dir/.mcp.json" "$dir/.codex-plugin/plugin.json" "$dir/hooks/codex-hooks.json" "$dir/scripts/worker-service.cjs" "$dir/scripts/hook-runner.cjs" "$dir/scripts/mcp-server.cjs"
     ;;
-  "plugin list"*) echo '{"installed":[{"pluginId":"memindex@memindex-local","installed":true}]}' ;;
+  "plugin list"*) echo '{"installed":[{"pluginId":"memindex-hooks@memindex-local","installed":true},{"pluginId":"memindex@memindex-local","installed":true}]}' ;;
 esac
 exit 0
 `);
@@ -87,6 +91,7 @@ const SETUP = `
   const claude = process.env.CLAUDE_CONFIG_DIR;
   const market = join(claude, 'plugins', 'marketplaces', 'memindex');
   const writeRelease = (dir, version, complete) => {
+    cpSync(join(repo, 'integrations', 'codex-hooks'), join(market, 'integrations', 'codex-hooks'), { recursive: true });
     mkdirSync(join(dir, 'scripts'), { recursive: true });
     for (const s of ['mcp-server.cjs', 'hook-runner.cjs', 'worker-service.cjs']) writeFileSync(join(dir, 'scripts', s), '// ' + version + '\\n');
     writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'memindex-plugin', dependencies: { 'fixture-dep': '1.0.0' } }));
@@ -319,6 +324,7 @@ describe.skipIf(process.platform === 'win32')('npx memindex update repairs every
       writeRelease(join(market, 'plugin'), '1.8.10', true);
       const writeCodexCopy = (base) => {
         const dir = join(base, 'plugins', 'cache', 'memindex-local', 'memindex', '1.8.10');
+        cpSync(join(repo, 'integrations', 'codex-hooks'), join(base, 'plugins', 'cache', 'memindex-local', 'memindex-hooks', '1.0.0'), { recursive: true });
         for (const f of ['.mcp.json', '.codex-plugin/plugin.json', 'hooks/codex-hooks.json', 'scripts/worker-service.cjs', 'scripts/hook-runner.cjs', 'scripts/mcp-server.cjs']) {
           mkdirSync(join(dir, f, '..'), { recursive: true }); writeFileSync(join(dir, f), '');
         }
@@ -356,7 +362,11 @@ describe.skipIf(process.platform === 'win32')('round 1 review findings', () => {
 echo "$CODEX_HOME $*" >> ${JSON.stringify(calls)}
 case "$*" in
   --version) echo "codex-cli 0.177.3" ;;
-  "plugin list"*) echo '{"installed":[{"pluginId":"memindex@memindex-local","installed":true}]}' ;;
+  "plugin list"*) echo '{"installed":[{"pluginId":"memindex-hooks@memindex-local","installed":true},{"pluginId":"memindex@memindex-local","installed":true}]}' ;;
+  "plugin add memindex-hooks@"*)
+    dir="$CODEX_HOME/plugins/cache/memindex-local/memindex-hooks"
+    mkdir -p "$dir" && cp -R "$HOME/.claude/plugins/marketplaces/memindex/integrations/codex-hooks" "$dir/1.0.0.new" && rm -rf "$dir/1.0.0" && mv "$dir/1.0.0.new" "$dir/1.0.0"
+    ;;
   "plugin add"*)
     dir="$CODEX_HOME/plugins/cache/memindex-local/memindex/1.8.10"
     mkdir -p "$dir/.codex-plugin" "$dir/hooks" "$dir/scripts"
@@ -373,6 +383,7 @@ exit 0
     for (const f of ['.mcp.json', '.codex-plugin/plugin.json', 'hooks/codex-hooks.json', 'scripts/worker-service.cjs', 'scripts/hook-runner.cjs', 'scripts/mcp-server.cjs']) {
       put(path.join('.codex/plugins/cache/memindex-local/memindex/1.8.10', f), '');
     }
+    cpSync(path.join(REPO, 'integrations/codex-hooks'), path.join(home, '.codex/plugins/cache/memindex-local/memindex-hooks/1.0.0'), { recursive: true });
     put('.t3/userdata/settings.json', JSON.stringify({ providerInstances: {
       a: { driver: 'codex', config: { homePath: path.join(home, 't3-a') } },
       b: { driver: 'codex', config: { homePath: path.join(home, 't3-b') } },
@@ -585,9 +596,29 @@ describe.skipIf(process.platform === 'win32')('round 2 review findings', () => {
     mkdirSync(path.join(home, '.codex/plugins/cache/memindex-local/memindex/1.7.1'), { recursive: true });
     const result = repair();
     expect(result.first).toEqual(['codex-cli']);
-    expect(readFileSync(calls, 'utf8').trim().split('\n')).toEqual(['plugin add memindex@memindex-local']);
+    expect(readFileSync(calls, 'utf8').trim().split('\n')).toEqual(['plugin add memindex-hooks@memindex-local', 'plugin add memindex@memindex-local']);
     expect(readFileSync(path.join(home, '.codex/config.toml'), 'utf8')).toBe(config);
     expect(result.second).toEqual([]);
+  }, 60_000);
+
+  it('leaves the Codex hooks plugin off when the user switched it off', () => {
+    const calls = fakeCodex('1.8.10');
+    const config = '[plugins."memindex@memindex-local"]\nenabled = true\n[plugins."memindex-hooks@memindex-local"]\nenabled = false\n';
+    put('.codex/config.toml', config);
+    const result = repair();
+    expect(result.first).toEqual(['codex-cli']);
+    expect(readFileSync(calls, 'utf8').trim().split('\n')).toEqual(['plugin add memindex@memindex-local']);
+    expect(result.second).toEqual([]);
+  }, 60_000);
+
+  it('keeps the old Codex copy, hooks included, when the hooks plugin cannot be added', () => {
+    const calls = fakeCodex('1.8.10');
+    const codex = path.join(root, 'bin', 'codex');
+    writeFileSync(codex, readFileSync(codex, 'utf8').replace('"plugin add memindex-hooks@"*)', '"plugin add memindex-hooks@"*) echo "no such plugin" >&2; exit 1;;\n  "never"*)'));
+    put('.codex/config.toml', '[plugins."memindex@memindex-local"]\nenabled = true\n');
+    const result = repair();
+    expect(result.first).toEqual([]);
+    expect([...new Set(readFileSync(calls, 'utf8').trim().split('\n'))]).toEqual(['plugin add memindex-hooks@memindex-local']);
   }, 60_000);
 
   it('F10: names DeepSeek Harness, which update cannot repair, when it is set up', () => {
@@ -1174,6 +1205,10 @@ describe('repair edge cases', () => {
     writeFileSync(path.join(root, 'bin', 'codex'), `#!/bin/sh
 echo "$CODEX_HOME $*" >> ${JSON.stringify(calls)}
 case "$*" in
+  "plugin add memindex-hooks@"*)
+    dir="$CODEX_HOME/plugins/cache/memindex-local/memindex-hooks"
+    mkdir -p "$dir" && cp -R "$HOME/.claude/plugins/marketplaces/memindex/integrations/codex-hooks" "$dir/1.0.0.new" && rm -rf "$dir/1.0.0" && mv "$dir/1.0.0.new" "$dir/1.0.0"
+    ;;
   "plugin add"*)
     dir="$CODEX_HOME/plugins/cache/memindex-local/memindex/1.8.10"
     mkdir -p "$dir/.codex-plugin" "$dir/hooks" "$dir/scripts"

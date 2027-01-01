@@ -513,7 +513,9 @@ Every command runs `node scripts/bun-runner.js scripts/worker-service.cjs ...`. 
 | `Stop` | none | `summarize` | 120 s | Yes |
 | `SessionEnd` | none | `session-end` | none given | Yes |
 
-### 6.2 Codex (`plugin/hooks/codex-hooks.json`)
+### 6.2 Codex (`integrations/codex-hooks/hooks/codex-hooks.json`)
+
+Codex ties a hook approval to every file of the plugin that declares the hooks, and refuses the hooks when one of them changes. The hooks are therefore a plugin of their own, `memindex-hooks`, with its own version, and nothing in that folder changes between releases. Each command finds the newest complete MemIndex: the `memindex` plugin beside it in the same Codex cache, then Claude Code's copies. `plugin/hooks/codex-hooks.json` is empty on purpose; without it Codex would load Claude Code's `hooks/hooks.json`. A test pins the folder's fingerprint, because changing it makes every Codex user approve again.
 
 | Codex event | Matcher | Action | Timeout |
 |---|---|---|---|
@@ -679,8 +681,8 @@ Each entry describes one agent. Section 8 gives the install steps. Entry 7.1 des
 - **Behavior:**
   1. The installer needs the `codex` command, version 0.128.0 or later, for plugin marketplaces. On macOS it also looks inside the installed Codex application bundles.
   2. It runs `codex plugin marketplace add <root>`. If a marketplace with the same name has a different source, it swaps it for the new one.
-  3. It runs `codex plugin add memindex@memindex-local`.
-  4. It edits `~/.codex/config.toml`: sets `[features] hooks = true` and `[plugins."memindex@memindex-local"] enabled = true`. It disables earlier plugin ids and removes a stale `mcp-search` server block.
+  3. It runs `codex plugin add` for `memindex-hooks@memindex-local` (the hooks) and then `memindex@memindex-local` (skills and search).
+  4. It edits `~/.codex/config.toml`: sets `[features] hooks = true` and `enabled = true` for both plugins. It disables earlier plugin ids and removes a stale `mcp-search` server block.
   5. It removes the MemIndex block from `~/.codex/AGENTS.md` and removes AGENTS-mode context from the Codex transcript watch config.
   6. It checks whether Codex trusts the MemIndex hooks. On a terminal it offers to trust new or changed hooks, with yes selected by default. With `--yes` it trusts them without asking. Without a terminal and without `--yes`, it prints `npx memindex codex trust-hooks` and leaves trust unchanged.
 - **Output:** "Codex CLI: hooks registered OK — trust them once in interactive codex or with /hooks (codex exec skips untrusted hooks)".
@@ -690,8 +692,8 @@ Each entry describes one agent. Section 8 gives the install steps. Entry 7.1 des
 |---|---|
 | `codex` missing or older than 0.128.0 | The installer fails. |
 
-- **Side effects:** Edits `~/.codex/config.toml` and `~/.codex/AGENTS.md`. The plugin files are `plugin/.codex-plugin/plugin.json` (skills `./skills/`, MCP `./.mcp.json`, hooks `./hooks/codex-hooks.json`) and `.agents/plugins/marketplace.json` (marketplace `memindex-local`, plugin `memindex`).
-- **Security:** Codex records no memory until the MemIndex hooks are trusted. Declining leaves trust unchanged. Only hooks whose key starts with `memindex@` can be trusted by MemIndex; other plugins' hooks are left alone. If trust cannot be checked, the installer says why and continues without claiming success.
+- **Side effects:** Edits `~/.codex/config.toml` and `~/.codex/AGENTS.md`. The plugin files are `plugin/.codex-plugin/plugin.json` (skills `./skills/`, MCP `./.mcp.json`), `integrations/codex-hooks/` (the hooks) and `.agents/plugins/marketplace.json` (marketplace `memindex-local`, plugins `memindex` and `memindex-hooks`).
+- **Security:** Codex records no memory until the MemIndex hooks are trusted. Declining leaves trust unchanged. One approval lasts through MemIndex updates. Codex ties an approval to the plugin that holds the hooks, and those are a small launcher that stays the same between releases. So Codex does not ask again when an update changes MemIndex's own code; it asks only when the launcher changes. Only hooks whose key starts with `memindex-hooks@` or `memindex@` can be trusted by MemIndex; other plugins' hooks are left alone. If trust cannot be checked, the installer says why and continues without claiming success.
 - **Example:**
   - Command: `npx memindex install --ide codex-cli`
   - Capture uses the 7 registrations in 6.2.
@@ -1338,9 +1340,9 @@ Preconditions: `~/.codex` exists (detection hint). The `codex` command is versio
 2. Accept the offer to trust the MemIndex hooks. If you decline, run `npx memindex codex trust-hooks` when you are ready; it shows the hooks that need trust and asks before changing anything. Add `--yes` to skip the question.
 3. Restart your Codex sessions.
 
-Postconditions: `~/.codex/config.toml` has `[features] hooks = true` and the plugin entry enabled.
+Postconditions: `~/.codex/config.toml` has `[features] hooks = true` and both plugin entries enabled.
 
-Updates can change the hooks' fingerprint, so `npx memindex update` checks trust again. Until changed hooks are trusted, Codex records no memory; `codex exec` can continue without a warning from Codex. Run `npx memindex doctor` to check: "Codex hooks" is OK when trusted, warns with the count and fix command when trust is needed, skips when Codex is absent, and says "could not be checked" when Codex cannot report trust.
+One approval lasts through MemIndex updates. Codex ties an approval to the plugin that holds the hooks, and those are a small launcher that stays the same between releases. So Codex does not ask again when an update changes MemIndex's own code; it asks only when the launcher changes. The first update from 1.8.20 or older asks once more, because the hooks move to their own plugin. `npx memindex update` still checks. Until the hooks are trusted, Codex records no memory; `codex exec` can continue without a warning from Codex. Run `npx memindex doctor` to check: "Codex hooks" is OK when trusted, warns with the count and fix command when trust is needed, skips when Codex is absent, and says "could not be checked" when Codex cannot report trust.
 
 ### 8.4 Install for Cursor
 
@@ -1795,7 +1797,7 @@ The folder `plugin/modes` holds 31 mode files: `code`, `code--chill` and 29 lang
 | Section | Repository paths |
 |---|---|
 | 4, 5 | `src/cli/hook-command.ts`, `src/cli/handlers/`, `src/cli/adapters/`, `src/services/hooks/`, `src/shared/hook-spool.ts`, `src/shared/hook-constants.ts`, `src/shared/SettingsDefaultsManager.ts`, `src/shared/platform-source.ts` |
-| 6 | `plugin/hooks/hooks.json`, `plugin/hooks/codex-hooks.json`, `plugin/hooks/qoder-hooks.json`, `plugin/hooks/qoder-repo-hooks.json`, `src/services/integrations/*HooksInstaller.ts`, `integrations/cursor/hooks/hooks.json` |
+| 6 | `plugin/hooks/hooks.json`, `integrations/codex-hooks/`, `plugin/hooks/qoder-hooks.json`, `plugin/hooks/qoder-repo-hooks.json`, `src/services/integrations/*HooksInstaller.ts`, `integrations/cursor/hooks/hooks.json` |
 | 7, 8 | `src/npx-cli/index.ts`, `src/npx-cli/commands/install.ts`, `src/npx-cli/commands/ide-detection.ts`, `src/services/integrations/`, `src/integrations/` (OpenCode, Pi, DSH), `integrations/` (cowork, cursor, dsh, grok-bot, hermes, omp, openclaw, pi), `plugin/.codex-plugin/`, `plugin/.qoder-plugin/`, `plugin/.mcp.json`, `plugin/qoder.mcp.json`, `.agents/plugins/marketplace.json` |
 | 9 | `plugin/skills/*/SKILL.md` and their scripts |
 | 10 | `plugin/modes/*.json`, `src/services/domain/ModeManager.ts` |

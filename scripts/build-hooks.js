@@ -116,7 +116,7 @@ function shellTemplateManifest(buildShellCommand, buildCodexWindowsCommand) {
         'SessionEnd.0.0': claudeHook(['hook', 'claude-code', 'session-end']),
       },
     },
-    'plugin/hooks/codex-hooks.json': {
+    'integrations/codex-hooks/hooks/codex-hooks.json': {
       kind: 'hooks',
       commands: {
         'SessionStart.0.0': codexHookPair(['hook', 'codex', 'context']),
@@ -842,6 +842,8 @@ async function buildHooks() {
       'plugin/skills/how-it-works/onboarding-explainer.md',
       'plugin/hooks/hooks.json',
       'plugin/hooks/codex-hooks.json',
+      'integrations/codex-hooks/.codex-plugin/plugin.json',
+      'integrations/codex-hooks/hooks/codex-hooks.json',
       'plugin/hooks/qoder-hooks.json',
       'plugin/hooks/qoder-repo-hooks.json',
       'plugin/scripts/bun-runner.js',
@@ -870,22 +872,27 @@ async function buildHooks() {
         throw new Error(`Missing required distribution file: ${filePath}`);
       }
     }
-    const codexHooks = JSON.parse(fs.readFileSync('plugin/hooks/codex-hooks.json', 'utf-8'));
+    const codexHooks = JSON.parse(fs.readFileSync('integrations/codex-hooks/hooks/codex-hooks.json', 'utf-8'));
     const validCodexHookRootKeys = new Set(['hooks']);
     for (const rootKey of Object.keys(codexHooks)) {
       if (!validCodexHookRootKeys.has(rootKey)) {
-        throw new Error(`plugin/hooks/codex-hooks.json contains unsupported Codex root key: ${rootKey}`);
+        throw new Error(`integrations/codex-hooks/hooks/codex-hooks.json contains unsupported Codex root key: ${rootKey}`);
       }
     }
     for (const eventName of Object.keys(codexHooks.hooks ?? {})) {
       if (!validCodexHookEvents.has(eventName)) {
-        throw new Error(`plugin/hooks/codex-hooks.json contains unknown Codex hook event: ${eventName}`);
+        throw new Error(`integrations/codex-hooks/hooks/codex-hooks.json contains unknown Codex hook event: ${eventName}`);
       }
     }
     const codexMarketplace = JSON.parse(fs.readFileSync('.agents/plugins/marketplace.json', 'utf-8'));
     const memIndexMarketplaceEntry = (codexMarketplace.plugins ?? []).find((plugin) => plugin.name === 'memindex');
     if (memIndexMarketplaceEntry?.source?.path !== './plugin') {
       throw new Error('.agents/plugins/marketplace.json must point memindex source.path at ./plugin so Codex loads the bundled plugin root');
+    }
+    // Codex would otherwise fall back to hooks/hooks.json, which holds Claude Code's hooks.
+    const mainCodexHooks = JSON.parse(fs.readFileSync('plugin/hooks/codex-hooks.json', 'utf-8'));
+    if (Object.keys(mainCodexHooks.hooks ?? { missing: true }).length !== 0) {
+      throw new Error('plugin/hooks/codex-hooks.json must stay empty: Codex hooks belong in integrations/codex-hooks, so one approval lasts through updates');
     }
     const bundledMcp = JSON.parse(fs.readFileSync('plugin/.mcp.json', 'utf-8'));
     const mcpSearchCommand = bundledMcp.mcpServers?.['mcp-search']?.args?.join(' ') ?? '';

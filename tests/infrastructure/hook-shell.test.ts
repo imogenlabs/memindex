@@ -7,7 +7,7 @@ import { quote } from 'shell-quote';
 import { removeTree } from '../../src/shared/safe-remove.js';
 import { buildShellCommand } from '../../src/build/hook-shell-template.js';
 
-const hooks = JSON.parse(readFileSync(new URL('../../plugin/hooks/codex-hooks.json', import.meta.url), 'utf8')).hooks;
+const hooks = JSON.parse(readFileSync(new URL('../../integrations/codex-hooks/hooks/codex-hooks.json', import.meta.url), 'utf8')).hooks;
 const setup = JSON.parse(readFileSync(new URL('../../plugin/hooks/hooks.json', import.meta.url), 'utf8')).hooks.Setup[0].hooks[0].command;
 const input = JSON.stringify({ prompt: "a quoted 'prompt' with $PATH and $(echo unchanged)" });
 const gitBash = 'C:/Program Files/Git/bin/bash.exe';

@@ -16,6 +16,8 @@ describe('Codex marketplace with bundled skills disabled', () => {
       'plugin/.codex-plugin/plugin.json',
       'plugin/.mcp.json',
       'plugin/hooks/codex-hooks.json',
+      'integrations/codex-hooks/.codex-plugin/plugin.json',
+      'integrations/codex-hooks/hooks/codex-hooks.json',
     ]) {
       const path = join(fixture, file);
       mkdirSync(dirname(path), { recursive: true });

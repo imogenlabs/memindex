@@ -59,7 +59,10 @@ function candidateBlock(options: ShellTemplateOptions): string {
     lines.push(`[ -n "$_E" ] && printf '%s\\n' "$_E";`);
   }
 
-  const extraCacheRoots = isMcp && options.mcpExtraCacheRoots ? options.mcpExtraCacheRoots : [];
+  const extraCacheRoots = isMcp && options.mcpExtraCacheRoots ? [...options.mcpExtraCacheRoots] : [];
+  // Codex's hooks live in a plugin of their own (integrations/codex-hooks); MemIndex itself is the
+  // plugin beside it in the same Codex cache, whichever Codex home that is.
+  if (options.host === 'codex-cli') extraCacheRoots.push('${_A:-/nonexistent}/memindex');
   const allGlobs = [...extraCacheRoots, '$_C/plugins/cache/memindex/memindex']
     .map((root) => `"${root}"/[0-9]*/`)
     .join(' ');
@@ -186,11 +189,11 @@ export function buildCodexWindowsCommand(
     "const h=o.homedir();",
     "const C=process.env.CLAUDE_CONFIG_DIR||p.join(h,'.claude');",
     "const roots=[];",
-    "for(const v of [process.env.CLAUDE_PLUGIN_ROOT,process.env.PLUGIN_ROOT])if(v)roots.push(v);",
-    "const cache=p.join(C,'plugins','cache','memindex','memindex');",
+    "const caches=[p.join(C,'plugins','cache','memindex','memindex')];",
+    "for(const v of [process.env.CLAUDE_PLUGIN_ROOT,process.env.PLUGIN_ROOT])if(v){roots.push(v);caches.push(p.join(v,'..','..','memindex'))}",
     "const S=n=>{const q=n.split('-')[0].split('.');return[parseInt(q[0],10)||0,parseInt(q[1],10)||0,parseInt(q[2],10)||0]};",
     "const W=(a,b)=>{const x=S(a),y=S(b);return(y[0]-x[0])||(y[1]-x[1])||(y[2]-x[2])||((a.indexOf('-')<0?0:1)-(b.indexOf('-')<0?0:1))||(a<b?1:a>b?-1:0)};",
-    "try{roots.push(...fs.readdirSync(cache).filter(n=>{const ch=n.charAt(0);return ch>='0'&&ch<='9'}).map(n=>p.join(cache,n)).filter(r=>{try{return fs.statSync(r).isDirectory()&&!fs.existsSync(p.join(r,'.orphaned_at'))}catch{return false}}).sort((a,b)=>W(p.basename(a),p.basename(b))))}catch{}",
+    "for(const cache of caches){try{roots.push(...fs.readdirSync(cache).filter(n=>{const ch=n.charAt(0);return ch>='0'&&ch<='9'}).map(n=>p.join(cache,n)).filter(r=>{try{return fs.statSync(r).isDirectory()&&!fs.existsSync(p.join(r,'.orphaned_at'))}catch{return false}}).sort((a,b)=>W(p.basename(a),p.basename(b))))}catch{}}",
     "roots.push(p.join(C,'plugins','marketplaces', 'memindex','plugin'));",
     "const hasZod=r=>fs.existsSync(p.join(r,'node_modules','zod','package.json'));",
     "const hasModel=r=>fs.existsSync(p.join(r,'node_modules','@huggingface','transformers','package.json'));",
@@ -199,7 +202,7 @@ export function buildCodexWindowsCommand(
     "let R=null,D=null;",
     "for(const {r} of available){if(fs.existsSync(p.join(r,'scripts','bun-runner.js'))&&fs.existsSync(p.join(r,'scripts','hook-runner.cjs'))&&hasZod(r)){D??=r;if(hasModel(r)){R=r;break}}}R??=D;",
     "if(!R){process.stderr.write('memindex: plugin scripts not found\\n');process.exit(1)}",
-    "const env={...process.env,MEMINDEX_CODEX_HOOK:'1'};",
+    "const env={...process.env,CLAUDE_PLUGIN_ROOT:R,PLUGIN_ROOT:R,MEMINDEX_CODEX_HOOK:'1'};",
   ];
 
   parts.push(
@@ -241,11 +244,14 @@ export function buildShellCommand(options: ShellTemplateOptions): string {
 
   parts.push('_C="${CLAUDE_CONFIG_DIR:-$HOME/.claude}";');
   parts.push('_E="${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT:-}}";');
+  if (options.host === 'codex-cli') parts.push('_A="${_E%/}"; _A="${_A%/*/*}";');
   parts.push(candidateBlock(options));
   const notFoundExitCode = options.failOpen ? FAIL_OPEN_EXIT_CODE : FAIL_LOUD_EXIT_CODE;
   parts.push(`[ -n "$_P" ] || { echo "${options.notFoundMessage}" >&2; exit ${notFoundExitCode}; };`);
 
   parts.push(CYGPATH_CLAUSE);
+  // The host names the small hooks plugin as the root; MemIndex's own scripts need MemIndex's folder.
+  if (options.host === 'codex-cli') parts.push('export CLAUDE_PLUGIN_ROOT="$_P" PLUGIN_ROOT="$_P";');
 
   const envPrefix = options.extraEnv
     ? Object.entries(options.extraEnv)
