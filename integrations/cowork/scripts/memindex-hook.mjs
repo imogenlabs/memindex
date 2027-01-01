@@ -82,6 +82,7 @@ const SECRET_PATTERNS = [
   /(?<=\\[nrt]|\b)(?:AIza[0-9A-Za-z_-]{35}\b|AQ\.Ab[0-9A-Za-z_-]{40,})/g,
   /(?<=\\[nrt]|\b)GOCSPX-[A-Za-z0-9_-]{28}(?![\w-])/g,
   /\bnpm_[A-Za-z0-9]{36}\b/g,
+  /(?<=:_authToken\s{0,8}=\s{0,8}(?:\\{0,3}["'])?)[A-Za-z0-9_.+/=-]{16,}/g, // registry tokens in .npmrc without an npm_ prefix
   /(?<=\\[nrt]|\b)NRAK-[A-Za-z0-9]{27}(?!\w)/g,
   /(?<=\\[nrt]|\b)tskey-[a-z]+-[A-Za-z0-9]{6,}-[A-Za-z0-9]{16,}(?!\w)/g,
   /(?<=\\[nrt]|\b)figd_[A-Za-z0-9_-]{40,}(?!\w)/g,
