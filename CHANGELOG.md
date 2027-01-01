@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+## [1.8.21] — Upstream fixes and improvements
+
+### Changed
+
+- Approve MemIndex in Codex once, not after every update. Newer Codex versions dropped the approval whenever any MemIndex file changed, and recorded nothing until you approved again. MemIndex's Codex hooks are now a small plugin that stays the same between releases. Codex asks one more time after this update. After that it asks only if that small plugin changes, so it no longer asks when an update changes MemIndex's own code.
+
+### Fixed
+
+- Hermes provider now tracks prompt occurrence counts so session-end summaries do not select an earlier turn's reply when a prompt is repeated and an older transcript is passed.
+
+- Hermes provider now tracks the fallback prompt recorded by `sync_turn` so session-end summaries use the transcript's latest reply.
+
+- Avoid quadratic regex backtracking in generic token redaction on long values with a missing closing quote.
+
 ## [1.8.20] — Upstream fixes and improvements
 
 ### Fixed
