@@ -212,6 +212,16 @@ class ProviderTest(unittest.TestCase):
         self.assertEqual(self.fake.paths(), ["/api/sessions/init"])
         self.assertEqual(self.fake.requests[0]["body"]["prompt"], "what changed in the parser?")
 
+    def test_sync_turn_fallback_tracks_prompt_for_session_end_transcript(self):
+        self.provider.sync_turn("Fix the parser", "Work in progress")
+        self.provider.on_session_end([
+            {"role": "user", "content": "Fix the parser"},
+            {"role": "assistant", "content": "Parser fixed"},
+        ])
+        self.drain()
+        self.assertEqual(self.fake.paths(), ["/api/sessions/init", "/api/sessions/summarize"])
+        self.assertEqual(self.fake.requests[1]["body"]["last_assistant_message"], "Parser fixed")
+
     def test_turn_start_and_sync_turn_record_a_prompt_once(self):
         self.provider.on_turn_start(1, "same prompt")
         self.provider.sync_turn("same prompt", "answer")

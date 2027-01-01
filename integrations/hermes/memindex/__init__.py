@@ -179,6 +179,7 @@ class MemIndexMemoryProvider(MemoryProvider):
             return
         if not self._turn_start_seen and isinstance(user_content, str) and user_content:
             self._client.record_prompt(self._session_id, self._cwd(), user_content)
+            self._prompt = user_content.strip()
             self._finished = False
         # The session can end before the next prompt has a reply. The reply to a
         # private prompt must not be sent in its place.
