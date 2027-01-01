@@ -1463,6 +1463,15 @@ describe('redactSensitive generic built-in patterns', () => {
     expect(redactSensitive('curl -H "X-Api-Key: abc12345defghi" https://x.test', cfg).redacted).not.toContain('abc12345defghi');
   });
 
+  it('stays fast on long generic_token values with a missing closing quote', () => {
+    const plain = `const accessToken = "${'a'.repeat(32_000)}!;`;
+    const stringified = JSON.stringify({ stdout: plain });
+    const started = performance.now();
+    expect(redactSensitive(plain, cfg).redacted).toBe(plain);
+    expect(redactSensitive(stringified, cfg).redacted).toBe(stringified);
+    expect(performance.now() - started).toBeLessThan(200);
+  });
+
   it('redacts the bearer token of an Authorization header object (structured events)', () => {
     const event = { request: { headers: { Authorization: 'Bearer abc12345defghi', accept: 'application/json' } }, authorization: 'bearer ABCDEFGH123456' };
     const result = redactJsonStrings(event, cfg) as typeof event;
