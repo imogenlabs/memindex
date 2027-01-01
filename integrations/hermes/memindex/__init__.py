@@ -83,20 +83,31 @@ def _content_text(content: Any) -> str:
     return ""
 
 
-def _reply_so_far(messages: Any, prompt: str) -> str:
+def _reply_so_far(messages: Any, prompt: str, occurrence: int = 1) -> str:
     """The newest assistant text after ``prompt``, the prompt of the turn in progress.
     Empty when the list does not end in that turn: Hermes can hand over the list as it
     was before the turn began, and the reply at its end may answer a private prompt."""
+    if not prompt or occurrence < 1 or not isinstance(messages, list):
+        return ""
     reply = ""
-    for message in reversed(messages if isinstance(messages, list) else []):
+    matched_last_user = False
+    seen = 0
+    for message in reversed(messages):
         if not isinstance(message, dict):
             continue
+        role = message.get("role")
         text = _content_text(message.get("content"))
-        if message.get("role") == "user":
-            return reply if prompt and text.strip().endswith(prompt) else ""
-        if message.get("role") == "assistant":
+        if role == "user":
+            matches = text.strip().endswith(prompt)
+            if not matched_last_user:
+                if not matches:
+                    return ""
+                matched_last_user = True
+            if matches:
+                seen += 1
+        elif not matched_last_user and role == "assistant":
             reply = reply or text
-    return ""
+    return reply if matched_last_user and seen >= occurrence else ""
 
 
 def _has_public_text(prompt: str) -> bool:
@@ -118,6 +129,8 @@ class MemIndexMemoryProvider(MemoryProvider):
         self._turn_start_seen = False
         self._writes = True
         self._prompt = ""
+        self._prompt_occurrence = 0
+        self._prompt_counts: Dict[str, int] = {}
         self._last_assistant = ""
         self._finished = False
 
@@ -138,6 +151,8 @@ class MemIndexMemoryProvider(MemoryProvider):
         self._writes = not context or context == "primary"
         self._turn_start_seen = False
         self._prompt = ""
+        self._prompt_occurrence = 0
+        self._prompt_counts = {}
         self._last_assistant = ""
         self._finished = False
         _deactivate(self)
@@ -165,11 +180,20 @@ class MemIndexMemoryProvider(MemoryProvider):
             return ""
         return _bounded(self._client.relevant_notes(self._cwd(), query), TURN_NOTES_MAX)
 
+    def _track_prompt(self, message: str) -> None:
+        prompt = message.strip()
+        self._prompt = prompt
+        if prompt:
+            self._prompt_counts[prompt] = self._prompt_counts.get(prompt, 0) + 1
+            self._prompt_occurrence = self._prompt_counts[prompt]
+        else:
+            self._prompt_occurrence = 0
+
     def on_turn_start(self, turn_number: int, message: str, **kwargs: Any) -> None:
         if self._client is None or not self._writes or not isinstance(message, str):
             return
         self._client.record_prompt(self._session_id, self._cwd(), message)
-        self._prompt = message.strip()
+        self._track_prompt(message)
         self._turn_start_seen = True
         self._finished = False
 
@@ -179,7 +203,7 @@ class MemIndexMemoryProvider(MemoryProvider):
             return
         if not self._turn_start_seen and isinstance(user_content, str) and user_content:
             self._client.record_prompt(self._session_id, self._cwd(), user_content)
-            self._prompt = user_content.strip()
+            self._track_prompt(user_content)
             self._finished = False
         # The session can end before the next prompt has a reply. The reply to a
         # private prompt must not be sent in its place.
@@ -214,7 +238,7 @@ class MemIndexMemoryProvider(MemoryProvider):
         self._client.finish_session(self._session_id, self._cwd(), assistant or self._last_assistant)
 
     def on_session_end(self, messages: List[Dict[str, Any]]) -> None:
-        self._finish(_reply_so_far(messages, self._prompt))
+        self._finish(_reply_so_far(messages, self._prompt, self._prompt_occurrence))
 
     def on_session_switch(self, new_session_id: str, *, parent_session_id: str = "",
                           reset: bool = False, rewound: bool = False, **kwargs: Any) -> None:
@@ -225,6 +249,8 @@ class MemIndexMemoryProvider(MemoryProvider):
         if self._writes:
             _activate(self, old_id)
         self._prompt = ""
+        self._prompt_occurrence = 0
+        self._prompt_counts = {}
         self._last_assistant = ""
         self._finished = False
 
