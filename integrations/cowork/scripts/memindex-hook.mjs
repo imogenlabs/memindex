@@ -118,7 +118,17 @@ const SECRET_PATTERNS = [
   /(?<=\\[nrt]|\b)rdme_[a-z0-9]{70}(?!\w)/g,
   /(?<=\\[nrt]|\b)duffel_(?:test|live)_[A-Za-z0-9_=-]{43}(?![\w=-])/g,
   /(?<=\\[nrt]|\b)(?:sk|tk)\.eyJ[A-Za-z0-9_-]{30,}\.[A-Za-z0-9_-]{20,}(?![\w-]|\.[\w-])/g,
-  /(?<=\\[nrt]|\b)key-[0-9a-f]{32}(?![\w-])/g
+  /(?<=\\[nrt]|\b)key-[0-9a-f]{32}(?![\w-])/g,
+  /(?<=\\[nrt]|\b)sk_[a-f0-9]{48}(?!\w)/g, // ElevenLabs API keys
+  /(?<=\\[nrt]|\b)fw_[A-Za-z0-9]{20,40}(?!\w)/g, // Fireworks AI API keys
+  /(?<=\\[nrt]|\b)tvly-[A-Za-z0-9_-]{20,}(?!\w)/g, // Tavily API keys
+  /(?<=\\[nrt]|\b)fc-[a-f0-9]{32}(?![\w-])/g, // Firecrawl API keys
+  /(?<=\\[nrt]|\b)pat-(?:na|eu|ap)[0-9]-[A-Za-z0-9]{8}-[A-Za-z0-9]{4}-[A-Za-z0-9]{4}-[A-Za-z0-9]{4}-[A-Za-z0-9]{12}(?![\w-])/g, // HubSpot private app tokens
+  /(?<=\\[nrt]|\b)vercel_blob_rw_[A-Za-z0-9]+_[A-Za-z0-9]{20,}(?!\w)/g, // Vercel Blob read-write tokens
+  /(?<=\\[nrt]|\b)sl\.(?:u\.)?[A-Za-z0-9_-]{130,}(?!\w)/g, // Dropbox access tokens
+  /(?<=\\[nrt]|\b)tfp_[A-Za-z0-9_]{40,59}(?!\w)/g, // Typeform personal access tokens
+  /(?<=\\[nrt]|\b)(?:AKCp[A-Za-z0-9]{69}|cmVmdGtu[A-Za-z0-9]{56})(?!\w)/g, // JFrog Artifactory API keys and reference tokens
+  /(?<=\\[nrt]|\b)[0-9a-f]{32}-us[0-9]{1,2}(?![\w-])/g // Mailchimp API keys
 ];
 // A color code (`ESC[01;31m`) is read whole, so its `;` does not end the value.
 // Quoted values go first: an unquoted one runs on to the next quote, past `password=` in `token=abc password="x"`.
