@@ -197,8 +197,10 @@ function pluginEnabled(provider: T3CodeProvider, requireHooks = true): boolean {
   }
   const content = readFileSync(file, 'utf-8');
   const enabledInTable = (header: string, key: string): boolean => readTomlBooleanInTable(content, header, key) === true;
-  return enabledInTable(`[plugins."${CODEX_PLUGIN}"]`, 'enabled')
-    && (!requireHooks || (enabledInTable('[features]', 'hooks') && enabledInTable(`[plugins."${CODEX_HOOKS_PLUGIN_ID}"]`, 'enabled')));
+  const main = enabledInTable(`[plugins."${CODEX_PLUGIN}"]`, 'enabled');
+  const hooks = enabledInTable(`[plugins."${CODEX_HOOKS_PLUGIN_ID}"]`, 'enabled');
+  // Uninstall asks without hooks: either plugin left on is still MemIndex.
+  return requireHooks ? main && hooks && enabledInTable('[features]', 'hooks') : main || hooks;
 }
 
 function pluginAssetsPresent(provider: T3CodeProvider, spawn: NonNullable<T3CodeOptions['spawn']>, antigravityMcpConfigPath?: string): boolean {

@@ -581,7 +581,7 @@ export const CODEX_REFRESH_TIMEOUT_MS = 60_000;
 export function refreshCodexPluginCopy(
   spawn: CodexSpawn = args => codexSpawn(args, CODEX_REFRESH_TIMEOUT_MS),
 ): string | null {
-  for (const pluginId of codexPluginsToRefresh(path.dirname(CODEX_CONFIG_PATH))) {
+  for (const pluginId of codexPluginsToRefresh(process.env.CODEX_HOME || CODEX_DIR)) {
     const failure = addCodexPlugin(pluginId, spawn);
     if (failure) return failure;
   }

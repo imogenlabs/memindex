@@ -1,7 +1,10 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'bun:test';
 import type { SpawnSyncReturns } from 'child_process';
 
-import { verifyCodexPluginLoaded } from '../../src/services/integrations/CodexCliInstaller.js';
+import { refreshCodexPluginCopy, verifyCodexPluginLoaded } from '../../src/services/integrations/CodexCliInstaller.js';
 
 // performCodexInstall gates its exit code on this result, so a plugin Codex
 // never loaded no longer reports a successful install. The spawn is injected
@@ -70,5 +73,27 @@ describe('verifyCodexPluginLoaded', () => {
     });
 
     expect(calls).toEqual([['plugin', 'list', '--marketplace', 'memindex-local', '--json']]);
+  });
+});
+
+describe('refreshCodexPluginCopy', () => {
+  it.each([
+    ['my', ['memindex@memindex-local']],
+    ['other', ['memindex-hooks@memindex-local', 'memindex@memindex-local']],
+  ])('reads the switched-off hooks plugin from the Codex home in use (%s home)', (active, added) => {
+    const directory = mkdtempSync(join(tmpdir(), 'codex-home-in-use-'));
+    const before = process.env.CODEX_HOME;
+    try {
+      for (const name of ['my', 'other']) mkdirSync(join(directory, name));
+      writeFileSync(join(directory, 'my', 'config.toml'), '[plugins."memindex-hooks@memindex-local"]\nenabled = false\n');
+      process.env.CODEX_HOME = join(directory, active);
+      const calls: string[] = [];
+      expect(refreshCodexPluginCopy((args) => { calls.push(args[2]); return spawnResult({}); })).toBeNull();
+      expect(calls).toEqual(added);
+    } finally {
+      if (before === undefined) delete process.env.CODEX_HOME;
+      else process.env.CODEX_HOME = before;
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 });

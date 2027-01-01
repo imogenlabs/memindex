@@ -399,6 +399,19 @@ describe('T3 Code Antigravity provider', () => {
     } finally { warn.mockRestore(); }
   });
 
+  it('uninstall also switches off a Codex hooks plugin left on by itself', () => {
+    const { directory, settingsPath } = fixture({});
+    const codexHome = join(directory, 'codex-home');
+    mkdirSync(codexHome, { recursive: true });
+    writeFileSync(join(codexHome, 'config.toml'), '[plugins."memindex@memindex-local"]\nenabled = false\n\n[plugins."memindex-hooks@memindex-local"]\nenabled = true\n');
+    writeFileSync(settingsPath, JSON.stringify({ providerInstances: { codex: { driver: 'codex', config: { homePath: codexHome } } } }));
+    const logSpy = spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      expect(uninstallT3Code({ settingsPath })).toBe(0);
+      expect(readFileSync(join(codexHome, 'config.toml'), 'utf-8')).toContain('[plugins."memindex-hooks@memindex-local"]\nenabled = false');
+    } finally { logSpy.mockRestore(); }
+  });
+
   it('says there is nothing to remove when t3code uninstall runs a second time', () => {
     const { directory, settingsPath } = fixture({});
     const claudeHome = join(directory, 'claude-home');
