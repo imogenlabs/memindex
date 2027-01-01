@@ -1,1 +1,0 @@
-Redact API keys and tokens from ElevenLabs, Fireworks AI, Tavily, Firecrawl, HubSpot, Vercel Blob, Dropbox, Typeform, JFrog Artifactory, and Mailchimp across the worker, Cowork hook, and Eve provider.

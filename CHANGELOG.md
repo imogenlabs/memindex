@@ -2,6 +2,36 @@
 
 ## [Unreleased]
 
+## [1.8.20] — Upstream fixes and improvements
+
+### Fixed
+
+- Keep Hermes turn privacy state on the client across mid-turn compaction so tool output from a wholly `<private>` turn is not recorded after compaction.
+
+- Stop OpenClaw `after_compaction` from posting a synthetic session-init prompt so wholly `<private>` turns stay private after mid-turn compaction.
+
+- Skip replies to wholly `<private>` prompts when reading the previous session's last assistant message for next-session context.
+
+- Never send the reply to a wholly `<private>` prompt as the closing session reply in Hermes or OMP when a session closes, switches, or compacts before the next public prompt gets a reply.
+
+- Redact API keys and tokens from ElevenLabs, Fireworks AI, Tavily, Firecrawl, HubSpot, Vercel Blob, Dropbox, Typeform, JFrog Artifactory, and Mailchimp across the worker, Cowork hook, and Eve provider.
+
+- Redact `sig=` signatures in Azure shared access signature (SAS) URLs while keeping the rest of the URL readable.
+
+- Cover camelCase credential keys (`apiKey`, `accessToken`, `clientSecret`), `*_APIKEY` env vars, and `X-Api-Key` headers in generic redaction patterns and structured JSON redaction.
+
+- Redact GitHub App refresh tokens (`ghr_...`) at their real 76-character length instead of matching only 36 characters.
+
+- Redact `.npmrc` `:_authToken=` registry tokens that do not have an `npm_` prefix while keeping `${NPM_TOKEN}` references readable.
+
+- Keep tool output and replies from wholly `<private>` turns off the server in server runtime.
+
+- Apply `MEMINDEX_SKIP_BASH_PATTERNS` and credential-reader output redaction to OpenClaw `exec` and Qwen Code `run_shell_command` shell tools.
+
+- Use `calculateObservationTokens` in timeline output so token estimates match search and include title, subtitle, narrative, and facts.
+
+- Strip `<private>` blocks from watched memory notes and skip notes that contain nothing else.
+
 ## [1.8.19] — Upstream fixes and improvements
 
 ### Fixed
