@@ -1,1 +1,0 @@
-Endpoint URL classification now restricts private IPv4 checks (`127.`, `10.`, `192.168.`, `172.16–31.`) to actual IPv4 literals so public DNS names starting with private address prefixes (such as `10.example.com`) are treated as remote and require an API key.

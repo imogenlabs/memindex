@@ -1,1 +1,0 @@
-Credential-reader output redaction now matches Windows `.exe` command names (such as `gh.exe auth token`) and only matches the Kubernetes `secret`/`secrets` resource rather than namespaces containing `secret`.

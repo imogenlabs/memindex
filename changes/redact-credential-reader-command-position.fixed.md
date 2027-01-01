@@ -1,1 +1,0 @@
-Credential-reader detection now only matches commands in executable positions (including subshells, command substitutions, and `sh -c`) instead of ordinary arguments like `rg "gh auth token"` or `echo gh auth token`.
