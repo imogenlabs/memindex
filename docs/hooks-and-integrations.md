@@ -515,7 +515,7 @@ Every command runs `node scripts/bun-runner.js scripts/worker-service.cjs ...`. 
 
 ### 6.2 Codex (`integrations/codex-hooks/hooks/codex-hooks.json`)
 
-Codex ties a hook approval to every file of the plugin that declares the hooks, and refuses the hooks when one of them changes. The hooks are therefore a plugin of their own, `memindex-hooks`, with its own version, and nothing in that folder changes between releases. Each command finds the newest complete MemIndex: the `memindex` plugin beside it in the same Codex cache, then Claude Code's copies. `plugin/hooks/codex-hooks.json` is empty on purpose; without it Codex would load Claude Code's `hooks/hooks.json`. To pause MemIndex from Codex's own plugin list, switch off both plugins: `memindex-hooks` records, `memindex` searches. A test pins the folder's fingerprint, because changing it makes every Codex user approve again.
+Codex ties a hook approval to every file of the plugin that declares the hooks, and refuses the hooks when one of them changes. The hooks are therefore a plugin of their own, `memindex-hooks`, with its own version, and nothing in that folder changes between releases. Each command runs the newest complete MemIndex it finds, whether that is the `memindex` plugin beside it in the same Codex cache or Claude Code's copy. `plugin/hooks/codex-hooks.json` is empty on purpose; without it Codex would load Claude Code's `hooks/hooks.json`. To pause MemIndex from Codex's own plugin list, switch off both plugins: `memindex-hooks` records, `memindex` searches. A test pins the folder's fingerprint, because changing it makes every Codex user approve again.
 
 | Codex event | Matcher | Action | Timeout |
 |---|---|---|---|

@@ -101,8 +101,47 @@ export function findTomlAssignmentInTable(lines: string[], header: string, key: 
   return null;
 }
 
+/** The same key when the whole table is written on one line: `"name" = { key = value }`. */
+function inlineTableAssignment(lines: string[], header: string, key: string): { value: string } | null {
+  const tableKey = tomlTableKey(header);
+  if (tableKey === null) return null;
+  const path: string[] = JSON.parse(tableKey);
+  const name = path.pop()!;
+  const parent = path.length > 0 ? `[${path.map(part => JSON.stringify(part)).join('.')}]` : null;
+  const table = parent === null ? null : findTomlAssignmentInTable(lines, parent, name)?.value;
+  if (!table?.startsWith('{') || !table.endsWith('}')) return null;
+  for (const entry of splitTomlEntries(table.slice(1, -1))) {
+    const parsed = tomlKeyPath(entry);
+    if (parsed?.rest.startsWith('=') && parsed.keys.length === 1 && parsed.keys[0] === key) return { value: parsed.rest.slice(1).trim() };
+  }
+  return null;
+}
+
+/** Split on commas that are not inside a string, an array or another table. */
+function splitTomlEntries(text: string): string[] {
+  const entries: string[] = [];
+  let quote: string | null = null;
+  let depth = 0;
+  let start = 0;
+  for (let index = 0; index < text.length; index++) {
+    const character = text[index];
+    if (quote !== null) {
+      if (quote === '"' && character === '\\') index++;
+      else if (character === quote) quote = null;
+    } else if (character === '"' || character === "'") quote = character;
+    else if (character === '{' || character === '[') depth++;
+    else if (character === '}' || character === ']') depth--;
+    else if (character === ',' && depth === 0) {
+      entries.push(text.slice(start, index));
+      start = index + 1;
+    }
+  }
+  return [...entries, text.slice(start)];
+}
+
 /** Read the same semantic table/key names that the managed writer updates. */
 export function readTomlBooleanInTable(content: string, header: string, key: string): boolean | undefined {
-  const assignment = findTomlAssignmentInTable(tomlStructuralLines(content.split('\n')), header, key);
+  const lines = tomlStructuralLines(content.split('\n'));
+  const assignment = findTomlAssignmentInTable(lines, header, key) ?? inlineTableAssignment(lines, header, key);
   return assignment?.value === 'true' ? true : assignment?.value === 'false' ? false : undefined;
 }

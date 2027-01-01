@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'bun:test';
 import type { SpawnSyncReturns } from 'child_process';
 
-import { refreshCodexPluginCopy, verifyCodexPluginLoaded } from '../../src/services/integrations/CodexCliInstaller.js';
+import { codexHooksTurnedOff, refreshCodexPluginCopy, verifyCodexPluginLoaded } from '../../src/services/integrations/CodexCliInstaller.js';
 
 // performCodexInstall gates its exit code on this result, so a plugin Codex
 // never loaded no longer reports a successful install. The spawn is injected
@@ -73,6 +73,25 @@ describe('verifyCodexPluginLoaded', () => {
     });
 
     expect(calls).toEqual([['plugin', 'list', '--marketplace', 'memindex-local', '--json']]);
+  });
+});
+
+describe('codexHooksTurnedOff', () => {
+  const id = '"memindex-hooks@memindex-local"';
+  it.each([
+    [`[plugins]\n${id} = { enabled = false }\n`, true],
+    [`plugins.${id} = { note = "a, enabled = true }", nested = { enabled = true }, list = [1, 2], "enabled" = false } # off\n`, true],
+    [`[plugins]\n${id} = { enabled = true }\n`, false],
+    [`[plugins]\n${id} = { note = "enabled = false" }\n`, false],
+    [`[plugins]\n${id} = { nested = { enabled = false } }\n`, false],
+    [`[plugins]\n"someone-else@market" = { enabled = false }\n`, false],
+    [`[plugins.${id}]\nenabled = false\n`, true],
+  ])('reads the switch as Codex does: %j', (config, off) => {
+    const directory = mkdtempSync(join(tmpdir(), 'codex-hooks-switch-'));
+    try {
+      writeFileSync(join(directory, 'config.toml'), config);
+      expect(codexHooksTurnedOff(directory)).toBe(off);
+    } finally { rmSync(directory, { recursive: true, force: true }); }
   });
 });
 

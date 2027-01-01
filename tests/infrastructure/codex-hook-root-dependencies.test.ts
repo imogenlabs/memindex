@@ -103,6 +103,17 @@ describe('Codex hooks plugin beside MemIndex', () => {
     expect(result.stdout.trim()).toBe(`${newest},${newest}`);
   });
 
+  test.skipIf(process.platform === 'win32')('runs a newer Claude Code copy instead of an older Codex one, as Windows does', () => {
+    const { hooks } = codexHome();
+    const claude = join(dir, '.claude', 'plugins', 'cache', 'memindex', 'memindex', '1.11.0');
+    makeRoot(claude, 'complete');
+    makeRoot(join(dir, '.claude', 'plugins', 'cache', 'memindex', 'memindex', '1.12.0'), 'missing');
+    const result = spawnSync('/bin/sh', ['-c', command], {
+      env: { HOME: dir, PATH: '/usr/bin:/bin', PLUGIN_ROOT: hooks }, encoding: 'utf8', timeout: 10000,
+    });
+    expect(result.stdout.trim()).toBe(claude);
+  });
+
   test('does the same on Windows', () => {
     const { hooks, newest } = codexHome();
     expect(windowsRoot(hooks, join(dir, 'no-claude'))).toBe(join(newest, 'scripts', 'bun-runner.js'));
