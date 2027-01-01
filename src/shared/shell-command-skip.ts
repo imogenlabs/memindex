@@ -34,6 +34,8 @@ function serializedToolInput(text: string): unknown {
   return found;
 }
 
+const COMMAND_FIELD_TOOLS = new Set(['Bash', 'bash', 'Shell', 'PowerShell', 'execute_pwsh', 'exec', 'run_shell_command']);
+
 export function shellCommandOf(toolName: string, toolInput: unknown): string {
   const parsed = typeof toolInput === 'string' ? serializedToolInput(toolInput) : toolInput;
   if (!parsed || typeof parsed !== 'object') return '';
@@ -41,7 +43,7 @@ export function shellCommandOf(toolName: string, toolInput: unknown): string {
   const command =
     toolName === 'exec_command' ? input.cmd
     : toolName === 'run_command' ? input.CommandLine
-    : toolName === 'Bash' || toolName === 'bash' || toolName === 'Shell' || toolName === 'PowerShell' || toolName === 'execute_pwsh' ? input.command
+    : COMMAND_FIELD_TOOLS.has(toolName) ? input.command
     : undefined;
   return typeof command === 'string' ? command : '';
 }

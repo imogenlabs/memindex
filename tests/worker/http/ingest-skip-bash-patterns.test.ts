@@ -1,5 +1,6 @@
 
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
+import { claudeCodeAdapter } from '../../../src/cli/adapters/claude-code.js';
 import { ingestObservation, isToolUseExcludedNow, setIngestContext } from '../../../src/services/worker/http/shared.js';
 import { SettingsDefaultsManager } from '../../../src/shared/SettingsDefaultsManager.js';
 import { logger } from '../../../src/utils/logger.js';
@@ -96,6 +97,27 @@ describe('ingestObservation — MEMINDEX_SKIP_BASH_PATTERNS', () => {
       toolInput: { script: 'pwd' },
       toolResponse: {},
     })).rejects.toThrow();
+  });
+
+  // OpenClaw's shell tool is `exec`; Qwen Code sends the runtime tool id
+  // `run_shell_command` through the Claude Code hook shape.
+  it('skips OpenClaw exec and Qwen Code run_shell_command commands that match the pattern', async () => {
+    process.env.MEMINDEX_SKIP_BASH_PATTERNS = '^(ls|cat|pwd)\\b';
+    const qwen = (command: string) => {
+      const input = claudeCodeAdapter.normalizeInput({
+        session_id: 'test-session', cwd: '/tmp', tool_name: 'run_shell_command', tool_input: { command }, tool_response: {},
+      });
+      return ingestObservation({
+        contentSessionId: input.sessionId!, toolName: input.toolName!, toolInput: input.toolInput, toolResponse: input.toolResponse,
+      });
+    };
+    const openclaw = (command: string) => ingestObservation({
+      contentSessionId: 'test-session', platformSource: 'openclaw', toolName: 'exec', toolInput: { command }, toolResponse: '',
+    });
+    for (const run of [qwen, openclaw]) {
+      expect(await run('ls -la')).toEqual({ ok: true, status: 'skipped', reason: 'bash_pattern_excluded' });
+      await expect(run('git commit -m "fix"')).rejects.toThrow();
+    }
   });
 
   it('never applies the pattern to non-shell tools', async () => {
