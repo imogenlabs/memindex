@@ -1356,6 +1356,12 @@ describe('redactSensitive generic built-in patterns', () => {
     ['bare escaped yaml token', String.raw`auth:\n  token: abc12345defghi\n`, 'abc12345defghi'],
     ['bare --token= flag',     'cli login --token=abc12345defghi',            'abc12345defghi'],
     ['bare --api-key flag',    'cli login --api-key abc12345defghi',          'abc12345defghi'],
+    ['camelCase json apiKey',         '{"apiKey": "abc12345defghi"}',             'abc12345defghi'],
+    ['camelCase json accessToken',    '{"accessToken":"abc12345defghi"}',         'abc12345defghi'],
+    ['camelCase quoted property',     "new Client({ clientSecret: 'abc12345defghi' })", 'abc12345defghi'],
+    ['camelCase string constant',     'const openaiApiKey = "abc12345defghi";',   'abc12345defghi'],
+    ['camelCase query token',         'https://x.test/api?accessToken=abc12345defghi', 'abc12345defghi'],
+    ['run-together env key',          'export OPENAI_APIKEY=abc12345defghi',      'abc12345defghi'],
   ])('generic_token redacts a %s', (_style, input, secret) => {
     // The worker scans tool output as JSON.stringify(response), so each
     // position must also hold as the start of a stringified value.
@@ -1394,6 +1400,10 @@ describe('redactSensitive generic built-in patterns', () => {
       'the next token: undefined',
       'headers = {"token": api_token_value}',
       'if (x) token=getAuthToken()',
+      'const accessToken = getAccessToken();',
+      'interface Auth {\n  accessToken: AccessToken;\n}',
+      'if (x) accessToken=getAuthToken()',
+      '"maxTokens": "abcdefghij"',
       'PWD=/Users/x/project',
       'OLDPWD=/tmp/a',
       'declare -x PWD="/home/someone/projects/app"',
@@ -1429,6 +1439,13 @@ describe('redactSensitive generic built-in patterns', () => {
     const r2 = redactSensitive(r1.redacted, cfg);
     expect(r2.redacted).toBe(r1.redacted);
     expect(r2.counts).toEqual({});
+  });
+
+  it('redacts camelCase and X-Api-Key credential keys (structured events)', () => {
+    const marker = "<redacted type='generic_token'/>";
+    const event = { apiKey: 'abc12345defghi', auth: { accessToken: 'abc12345defghi' }, headers: { 'X-Api-Key': 'abc12345defghi' }, csrftoken: 'abc12345defghi' };
+    expect(redactJsonStrings(event, cfg)).toEqual({ apiKey: marker, auth: { accessToken: marker }, headers: { 'X-Api-Key': marker }, csrftoken: 'abc12345defghi' });
+    expect(redactSensitive('curl -H "X-Api-Key: abc12345defghi" https://x.test', cfg).redacted).not.toContain('abc12345defghi');
   });
 
   it('redacts the bearer token of an Authorization header object (structured events)', () => {

@@ -101,7 +101,7 @@ const PREFILTER_SLACK_WEBHOOK = /hooks\.slack\.com/;
 const PREFILTER_DISCORD_WEBHOOK = /discord(?:app)?\.com/;
 const PREFILTER_WORKER_SECRET = /worker-secret=|x-memindex-secret/i;
 const PREFILTER_GENERIC_PASSWORD = /passw|_pwd/i;
-const PREFILTER_GENERIC_TOKEN = /token|secret|api[_-]key/i;
+const PREFILTER_GENERIC_TOKEN = /token|secret|api[_-]?key/i;
 const PREFILTER_AUTHORIZATION = /authorization/i;
 const PREFILTER_BEARER = /bearer/i;
 const PREFILTER_BASIC = /basic/i;
@@ -254,12 +254,22 @@ const ASSIGNMENT_START = String.raw`(?:^|[\s?&]|\\[nrt]|${STRING_EDGE})`;
 const LINE_START = String.raw`(?:^|\n|\\n|${STRING_EDGE})[ \t]{0,8}(?:-[ \t]{1,8})?`;
 const LINE_END = String.raw`(?:${ESCAPED_QUOTE})?[ \t]{0,8}(?:$|\r?\n|\\{1,3}[rn]|#|${STRING_EDGE})`;
 const GENERIC_TOKEN_REGEX = new RegExp([
-  `${keyedLookbehind(String.raw`\b\w*_${BARE_TOKEN_KEY}`)}${GENERIC_VALUE}`,
+  `${keyedLookbehind(String.raw`\b\w*_(?:${BARE_TOKEN_KEY}|apikey)`)}${GENERIC_VALUE}`,
   `(?<=${ESCAPED_QUOTE}${BARE_TOKEN_KEY}${ESCAPED_QUOTE}${BOUNDED_SPACE}:${BOUNDED_SPACE}${ESCAPED_QUOTE})${GENERIC_VALUE}`,
   `(?<=${ASSIGNMENT_START}${BARE_TOKEN_KEY}=${OPTIONAL_QUOTE})${GENERIC_VALUE}(?!\\(|${GENERIC_VALUE_CLASS})`,
   String.raw`(?<=--(?:token|secret|api[-_]key)(?:=|[ \t]{1,8})${OPTIONAL_QUOTE})${GENERIC_VALUE}`,
   `(?<=${LINE_START}${BARE_TOKEN_KEY}:[ \\t]{1,8}${OPTIONAL_QUOTE})${GENERIC_VALUE}(?=${LINE_END})`,
 ].join('|'), 'gi');
+// The same keys in camelCase (`apiKey`, `accessToken`, `clientSecret`), case-sensitive
+// so that `csrftoken` or `nosecret` don't count. These names are as common in
+// code as in config, so the value has to be a quoted string (`"accessToken": "…"`,
+// `apiKey: '…'`, `const clientSecret = "…"`) or an assignment with no spaces
+// around `=` whose value is not a call.
+const CAMEL_TOKEN_KEY = String.raw`(?<![A-Za-z0-9_])(?:[A-Za-z][A-Za-z0-9]{0,40}(?:Token|Secret|A(?:pi|PI)Key)|api[Kk]ey)`;
+const GENERIC_CAMEL_TOKEN_REGEX = new RegExp([
+  `(?<=${CAMEL_TOKEN_KEY}${OPTIONAL_QUOTE}${BOUNDED_SPACE}[=:]${BOUNDED_SPACE}${ESCAPED_QUOTE})${GENERIC_VALUE}(?=${ESCAPED_QUOTE})`,
+  `(?<=${ASSIGNMENT_START}${CAMEL_TOKEN_KEY}=${OPTIONAL_QUOTE})${GENERIC_VALUE}(?!\\(|${GENERIC_VALUE_CLASS})`,
+].join('|'), 'g');
 
 // A Cookie/Set-Cookie header value runs to a line end, a quote, a backtick, a
 // backslash (an escaped `\n` or `\"` in JSON text) or a `<` (a marker).
@@ -575,6 +585,7 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   { name: 'memindex_key',  regex: new RegExp('\\bmi_[A-Za-z0-9_-]{32,}', 'g') },
   { name: 'generic_password', regex: genericBuiltinRegex(keyedLookbehind(String.raw`\b(?:\w*_?(?:password|passwd)|\w+_pwd)`)) },
   { name: 'generic_token', regex: GENERIC_TOKEN_REGEX },
+  { name: 'generic_token', regex: GENERIC_CAMEL_TOKEN_REGEX },
   { name: 'bearer_token',     regex: genericBuiltinRegex(String.raw`(?<=\bAuthorization\s*:\s*Bearer\s*)`) },
   { name: 'basic_auth',         regex: new RegExp(String.raw`(?<=\bAuthorization\s*:\s*Basic\s+)[A-Za-z0-9+/_-]{8,}={0,2}`, 'gi') },
   { name: 'cli_flag_secret',    regex: new RegExp(String.raw`(?<=(?:^|\s)--(?:auth[-_]?token|access[-_]?token|api[-_]?key|client[-_]?secret|token|password|passwd|secret)(?:=|\s+)["']?)[^\s"'<>$%]{8,}`, 'gi') },
@@ -929,12 +940,15 @@ function awsSecretKeyMarkerForKeyedValue(key: string, value: string, config: Red
 }
 
 const GENERIC_PASSWORD_KEY = /(?:password|passwd)$|\w_pwd$/i;
-const GENERIC_TOKEN_KEY = /(?:^|_)(?:secret|token|api_key)$/i;
+const GENERIC_TOKEN_KEY = /(?:^|_)(?:secret|token|api_?key)$|^xi?-api-key$/i;
+// The same names in camelCase (`accessToken`, `clientSecret`, `openaiApiKey`).
+// Starts lowercase so PascalCase AWS `SessionToken` stays owned by aws_session_token.
+const GENERIC_CAMEL_TOKEN_KEY = /^[a-z][A-Za-z0-9]*(?:Secret|Token|A(?:pi|PI)Key)$/;
 const WHOLE_GENERIC_VALUE = new RegExp(`^${GENERIC_VALUE_CLASS}{8,}$`);
 
 function genericMarkerForKeyedValue(key: string, value: string, config: RedactionConfig): string | null {
   const name = GENERIC_PASSWORD_KEY.test(key) ? 'generic_password'
-    : GENERIC_TOKEN_KEY.test(key) ? 'generic_token' : null;
+    : GENERIC_TOKEN_KEY.test(key) || GENERIC_CAMEL_TOKEN_KEY.test(key) ? 'generic_token' : null;
   if (!name || config.disabledBuiltinPatterns?.includes(name)) return null;
   if (!WHOLE_GENERIC_VALUE.test(value) || !/[A-Za-z]/.test(value)) return null;
   return `<redacted type='${name}'/>`;
