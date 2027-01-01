@@ -24,8 +24,9 @@ export interface RedactionResult {
   oversize: boolean;
 }
 
+const GENERIC_VALUE_NON_LETTER = String.raw`[0-9_.\-+/=~@#$%^*!?]`;
 const GENERIC_VALUE_CLASS = String.raw`[A-Za-z0-9_.\-+/=~@#$%^*!?]`;
-const GENERIC_VALUE = `(?=${GENERIC_VALUE_CLASS}{8})${GENERIC_VALUE_CLASS}*[A-Za-z]${GENERIC_VALUE_CLASS}*`;
+const GENERIC_VALUE = `(?=${GENERIC_VALUE_CLASS}{8})${GENERIC_VALUE_NON_LETTER}*[A-Za-z]${GENERIC_VALUE_CLASS}*`;
 
 function genericBuiltinRegex(lookbehind: string): RegExp {
   return new RegExp(`${lookbehind}${GENERIC_VALUE}`, 'gi');
