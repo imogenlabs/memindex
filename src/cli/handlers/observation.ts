@@ -15,6 +15,7 @@ import { resolveRuntimeContext, logServerFallback } from '../../services/hooks/r
 import { isServerClientError, type ServerRecordEventRequest } from '../../services/hooks/server-client.js';
 import { drainServerOutbox, holdForServer, serverOutboxFor, shouldHoldForServer } from '../../services/hooks/server-outbox.js';
 import { isRecursiveMemoryTool, isExplicitMemoryWrite } from '../../shared/memory-retrieval-tools.js';
+import { isPrivateTurn } from '../private-turn.js';
 
 // Keep the server attempt within the five-second Codex observation hook budget.
 const SERVER_OBSERVATION_TIMEOUT_MS = 2_000;
@@ -80,6 +81,9 @@ export const observationHandler: EventHandler = {
 
     const runtime = resolveRuntimeContext();
     if (runtime.runtime === 'server') {
+      if (isPrivateTurn(input)) {
+        return { continue: true, suppressOutput: true, exitCode: HOOK_EXIT_CODES.SUCCESS };
+      }
       if (isToolSkipped(toolName, loadFromFileOnce().MEMINDEX_SKIP_TOOLS, input.nativeToolName)) {
         logger.debug('HOOK', 'Server runtime: tool excluded by MEMINDEX_SKIP_TOOLS', { toolName });
         return { continue: true, suppressOutput: true, exitCode: HOOK_EXIT_CODES.SUCCESS };

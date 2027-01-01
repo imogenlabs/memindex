@@ -41,7 +41,7 @@ export interface ExtractAdvisorCallsOptions {
   maxTailBytes?: number;
 }
 
-function readTail(transcriptPath: string, maxBytes: number): { text: string; startOffset: number } {
+export function readTranscriptTail(transcriptPath: string, maxBytes: number): { text: string; startOffset: number } {
   const fd = openSync(transcriptPath, 'r');
   try {
     const size = fstatSync(fd).size;
@@ -83,7 +83,7 @@ export function extractAdvisorCalls(
   if (!transcriptPath || !existsSync(transcriptPath)) {
     return [];
   }
-  const { text, startOffset } = readTail(transcriptPath, options.maxTailBytes ?? ADVISOR_SCAN_TAIL_BYTES);
+  const { text, startOffset } = readTranscriptTail(transcriptPath, options.maxTailBytes ?? ADVISOR_SCAN_TAIL_BYTES);
   if (!text.trim()) {
     return [];
   }

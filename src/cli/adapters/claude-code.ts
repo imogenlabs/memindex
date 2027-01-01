@@ -47,6 +47,8 @@ export const claudeCodeAdapter: PlatformAdapter = {
       toolResponse: withPersistedOutputTail(r.tool_response) ?? failedToolResponse(r),
       toolUseId: typeof r.tool_use_id === 'string' ? r.tool_use_id : undefined,
       transcriptPath: r.transcript_path,
+      // The session's current prompt, also on a subagent's events. The prompt's transcript row carries it as promptId.
+      turnId: pickStringField(r.prompt_id),
       lastAssistantMessage: pickStringField(r.last_assistant_message),
       reason: pickStringField(r.reason),
       agentId: pickAgentField(r.agent_id),

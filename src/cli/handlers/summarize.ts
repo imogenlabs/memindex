@@ -25,6 +25,7 @@ import {
 } from '../../services/hooks/server-outbox.js';
 import { extractAdvisorCalls, isPrivatePrompt } from '../../shared/advisor-transcript.js';
 import { loadFromFileOnce } from '../../shared/hook-settings.js';
+import { isPrivateTurn } from '../private-turn.js';
 
 const ADVISOR_CALLS_PER_REQUEST = 50;
 
@@ -169,6 +170,9 @@ export const summarizeHandler: EventHandler = {
 
     const runtime = resolveRuntimeContext();
     if (runtime.runtime === 'server') {
+      if (isPrivateTurn(input)) {
+        return { continue: true, suppressOutput: true, exitCode: HOOK_EXIT_CODES.SUCCESS };
+      }
       const request: ServerSummaryRequest = {
         projectId: runtime.projectId,
         contentSessionId: sessionId,
