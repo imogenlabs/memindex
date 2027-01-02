@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+## [1.8.23] — Upstream fixes and improvements
+
+### Fixed
+
+- Muse Code on Windows now records memory. MemIndex wrote its commands in a form Muse could not run there. `npx memindex@latest update` repairs an existing setup.
+
+- Antigravity and Grok Build chats in T3 Code now save the message you typed. T3 Code puts its own long instructions in front of it, and MemIndex used to store those instead.
+
+- T3 Code chats started without a project now share one project, `t3-code-chats`, instead of adding a new project to your list for every chat.
+
+- T3 Code's background guess of your next message is no longer saved as something you typed in Codex.
+
 ## [1.8.22] — Upstream fixes and improvements
 
 ### Fixed
