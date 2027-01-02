@@ -121,6 +121,7 @@ function builtinMatchRanges(parts: string[], separator: boolean[]): Array<{ star
     for (const m of view.slice(0, scope).matchAll(regex)) {
       if (m[0].length === 0) continue;
       if (pattern.name === 'generic_token' && /^\$[A-Za-z_][A-Za-z0-9_]*$/.test(m[0])) continue;
+      if (pattern.validate && !pattern.validate(m[0], view, m.index)) continue;
       ranges.push({ start: toJoined[m.index]!, end: toJoined[m.index + m[0].length]!, name: pattern.name });
     }
   }

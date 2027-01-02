@@ -9,6 +9,29 @@ export interface RedactionPattern {
   name: string;
   regex: RegExp;
   endMarker?: RegExp;
+  validate?: (match: string, input: string, index: number) => boolean;
+}
+
+function isBase64UserPass(value: string): boolean {
+  if (value.length < 8 || value.length % 4 !== 0) return false;
+  try {
+    return /^[\x21-\x7e]+:[\x20-\x7e]+$/.test(atob(value));
+  } catch {
+    return false;
+  }
+}
+
+const REGISTRY_SCOPED_NPMRC_PREFIX = /\/:_(?:password|auth)\s{0,8}=\s{0,8}(?:\\{0,3}["'])?$/;
+
+function isNpmrcPassword(value: string, input: string, index: number): boolean {
+  return /[0-9=]/.test(value)
+    || value.length >= 24
+    || isBase64UserPass(value)
+    || REGISTRY_SCOPED_NPMRC_PREFIX.test(input.slice(Math.max(0, index - 32), index));
+}
+
+function isDockerConfigAuth(value: string): boolean {
+  return (value.length >= 12 && (/[0-9=]/.test(value) || value.length >= 24)) || isBase64UserPass(value);
 }
 
 export interface RedactionConfig {
@@ -539,8 +562,9 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   { name: 'npmrc_auth_token',    regex: /(?<=:_authToken\s{0,8}=\s{0,8}(?:\\{0,3}["'])?)[A-Za-z0-9_.+\/=-]{16,}/g },
   // The other two logins an .npmrc holds (Artifactory, Nexus, Azure Artifacts):
   // `_password=` is the password in base64, `_auth=` is `user:password` in base64.
-  // A digit, `=` or length tells it from a code line such as `_auth = undefined`.
-  { name: 'npmrc_password',      regex: /(?<=(?:^|\\[nr]|\/:)_(?:password|auth)\s{0,8}=\s{0,8}(?:\\{0,3}["'])?)(?=[A-Za-z0-9+\/]*[0-9=]|[A-Za-z+\/]{24})[A-Za-z0-9+\/]{8,}={0,2}(?=\s*(?:\\|["']|$))/gm },
+  // Registry-scoped `/:_` keys and decoded `user:password` values always match;
+  // bare `_password=`/`_auth=` still require a digit, `=` or length to skip code.
+  { name: 'npmrc_password',      regex: /(?<=(?:^|\\[nr]|\/:)_(?:password|auth)\s{0,8}=\s{0,8}(?:\\{0,3}["'])?)[A-Za-z0-9+\/]{8,}={0,2}(?=\s*(?:\\|["']|$))/gm, validate: isNpmrcPassword },
   // 1Password service account tokens (`ops_` + base64 JSON, so `ops_eyJ…`) and
   // account Secret Keys (`A3-…`), per Gitleaks `1password-service-account-token`
   // and `1password-secret-key`, which OP_SERVICE_ACCOUNT_TOKEN lines and
@@ -646,9 +670,9 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   { name: 'nuget_key',           regex: /\boy2[a-z0-9]{43}(?!\w)/g },
   { name: 'sendgrid_key',        regex: /\bSG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}(?![\w-])/g },
   // Registry logins in `~/.docker/config.json`: `"auth"` holds `user:password` in
-  // base64. That has a digit or `=`, or is long; a word such as
-  // `"auth": "serviceAccount"` does not.
-  { name: 'docker_config_auth',  regex: /(?<=\\{0,3}"auth\\{0,3}"\s{0,8}:\s{0,8}\\{0,3}")(?=[A-Za-z0-9+\/]*[0-9=]|[A-Za-z+\/]{24})[A-Za-z0-9+\/]{12,}={0,2}(?=\\{0,3}")/g },
+  // base64. A value that decodes to `user:password` always matches; otherwise a
+  // digit, `=` or length tells it from words such as `"auth": "serviceAccount"`.
+  { name: 'docker_config_auth',  regex: /(?<=\\{0,3}"auth\\{0,3}"\s{0,8}:\s{0,8}\\{0,3}")[A-Za-z0-9+\/]{8,}={0,2}(?=\\{0,3}")/g, validate: isDockerConfigAuth },
   // Brevo (formerly Sendinblue) API keys (`xkeysib-`) and SMTP keys
   // (`xsmtpsib-`), both + 64 hex + `-` + 16 alphanumerics, which BREVO_API_KEY
   // lines, mailer configs and `curl -H 'api-key: …'` commands print.
@@ -720,6 +744,7 @@ interface CompiledPattern {
   regex: RegExp;
   prefilter?: (text: string) => boolean;
   endMarker?: RegExp;
+  validate?: (match: string, input: string, index: number) => boolean;
 }
 
 interface MatchSpan {
@@ -758,6 +783,7 @@ function collectSpans(input: string, patterns: readonly CompiledPattern[]): Matc
     for (const match of slice.matchAll(pattern.regex)) {
       if (match[0].length === 0 || insideMarker(input, match.index, match.index + match[0].length)) continue;
       if (pattern.name === 'generic_token' && /^\$[A-Za-z_][A-Za-z0-9_]*$/.test(match[0])) continue;
+      if (pattern.validate && !pattern.validate(match[0], slice, match.index)) continue;
       spans.push({ start: match.index, end: match.index + match[0].length, name: pattern.name, priority });
     }
   }
@@ -936,6 +962,7 @@ export function redactSensitive(
         regex: pattern.regex,
         prefilter: REDACTION_PREFILTERS[pattern.name],
         endMarker: pattern.endMarker,
+        validate: pattern.validate,
       })),
   ];
 
@@ -968,9 +995,14 @@ export function redactSensitive(
     const scope = pattern.endMarker ? endOfLastMatch(working, pattern.endMarker) : working.length;
     if (scope === 0) continue;
     pattern.regex.lastIndex = 0;
-    working = working.slice(0, scope).replace(pattern.regex, (match) => {
+    const slice = working.slice(0, scope);
+    working = slice.replace(pattern.regex, (match: string, ...rest: unknown[]) => {
       // A shell variable reference names a credential; it does not contain it.
       if (pattern.name === 'generic_token' && /^\$[A-Za-z_][A-Za-z0-9_]*$/.test(match)) return match;
+      if (pattern.validate) {
+        const at = rest.find((value): value is number => typeof value === 'number')!;
+        if (!pattern.validate(match, slice, at)) return match;
+      }
       counts[pattern.name] = (counts[pattern.name] ?? 0) + 1;
       return `<redacted type='${pattern.name}'/>`;
     }) + working.slice(scope);

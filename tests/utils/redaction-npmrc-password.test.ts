@@ -18,3 +18,14 @@ test('redacts registry passwords in an .npmrc', () => {
     expect(redactSensitive(text, { enabled: true, disabledBuiltinPatterns: ['generic_password'] }).redacted).toBe(text);
   }
 });
+
+test('redacts short letters-only base64 registry credentials in an .npmrc', () => {
+  const cases: Array<[secret: string, before: string, after: string]> = [
+    [btoa('user:AbCdEfGhIj'), '_auth=', '\n'],
+    [btoa('user:abcdefghij'), '//registry.example.com/:_auth=', '\n'],
+    [btoa('abcdefghijkl'), '//registry.example.com/:_password=', '\n'],
+  ];
+  for (const [secret, before, after] of cases) {
+    expect(redact(before + secret + after)).toBe(`${before}<redacted type='npmrc_password'/>${after}`);
+  }
+});
