@@ -107,6 +107,11 @@ const SECRET_PATTERNS = [
   /(?<=\\[nrt]|\b)(?:fo1_[A-Za-z0-9_-]{43}|fm(?:1[ar]|2)_[A-Za-z0-9+\/]{100,}={0,3})(?![A-Za-z0-9+\/=_-])/g,
   /(?<=\\[nrt]|\b)apify_api_[A-Za-z0-9]{36}(?!\w)/g,
   /(?<=\\[nrt]|\b)napi_[A-Za-z0-9]{64}(?!\w)/g,
+  /(?<=\\[nrt]|\b)tgp_v1_[A-Za-z0-9_-]{43}(?![\w-])/g, // Together AI keys
+  /(?<=\\[nrt]|\b)jina_[A-Za-z0-9]{60}(?!\w)/g, // Jina AI keys
+  /(?<=\\[nrt]|\b)key_[0-9a-f]{64}(?!\w)/g, // Cursor API keys
+  /(?<=\\[nrt]|\b)pa-(?=[A-Za-z_-]{0,42}\d)(?=[a-z0-9_-]{0,42}[A-Z])[A-Za-z0-9_-]{43}(?![\w-])/g, // Voyage AI keys
+  /(?<=\\[nrt]|\b)wandb_v1_[A-Za-z0-9_]{40,200}(?!\w)/g, // Weights & Biases API keys
   /(?<=\\[nrt]|\b)lsv2_(?:pt|sk)_[a-f0-9]{32}_[a-f0-9]{10}(?!\w)/g,
   /(?<=\\[nrt]|\b)re_[1-9A-HJ-NP-Za-km-z]{8}_[1-9A-HJ-NP-Za-km-z]{24}(?!\w)/g,
   /(?<=\\[nrt]|\b)(?:sgp_(?:[a-fA-F0-9]{16}|local)_[a-fA-F0-9]{40}|sgp_[a-fA-F0-9]{40}|slk_[a-f0-9]{64})(?!\w)/g,
