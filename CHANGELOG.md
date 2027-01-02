@@ -2,6 +2,42 @@
 
 ## [Unreleased]
 
+## [1.8.22] — Upstream fixes and improvements
+
+### Fixed
+
+- Hermes provider now resets prompt occurrence counts across in-place compaction so session-end summaries use the current turn's reply instead of an earlier synced reply.
+
+- Auto-redaction now redacts long-term and short-term Amazon Bedrock API keys.
+
+- Auto-redaction now redacts Microsoft Entra ID (Azure AD) client secrets.
+
+- Auto-redaction now redacts base64-encoded PEM private keys such as kubeconfig `client-key-data` and Kubernetes TLS secret keys.
+
+- Auto-redaction now redacts Bitbucket access tokens and app passwords.
+
+- Auto-redaction now redacts secret tokens in Zapier, Feishu/Lark, Google Chat, DingTalk, and WeCom webhook URLs.
+
+- Auto-redaction now redacts encrypted Sigstore and cosign PEM private keys.
+
+- Auto-redaction now redacts crates.io API tokens and NuGet API keys.
+
+- Auto-redaction now redacts base64 `"auth"` registry logins in Docker config and Kubernetes pull secret JSON.
+
+- Auto-redaction now redacts unpadded base64url signatures in Teams workflow, Power Automate, and Logic Apps trigger URLs.
+
+- Auto-redaction now redacts Together AI, Jina AI, Cursor, Voyage AI, and Weights & Biases API keys.
+
+- Auto-redaction now hides tool responses for additional credential-reading CLI commands (infisical, railway, netlify, firebase, chamber, dotenvx, pulumi --show-secrets, keyring, and rbw).
+
+- Auto-redaction now redacts Dynatrace, Harness, EasyPost, and Flutterwave secret keys.
+
+- Auto-redaction now redacts base64 `_password=` and `_auth=` registry credentials in `.npmrc` files.
+
+- Auto-redaction now redacts OpenShift OAuth access tokens (`sha256~…`).
+
+- Prompts containing only system reminders or injected memory context (such as image-only turns) are no longer treated as private turns.
+
 ## [1.8.21] — Upstream fixes and improvements
 
 ### Changed
