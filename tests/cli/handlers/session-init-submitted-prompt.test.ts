@@ -67,6 +67,16 @@ describe('sessionInitHandler host-submitted prompt', () => {
     expect(workerCalls).toEqual([]);
   });
 
+  it('sends only the typed message when T3 Code wrapped the host-submitted text', async () => {
+    const workerCalls: WorkerCall[] = [];
+    install(workerCalls);
+    const wrapped = '<t3_code_instructions>\nUse the browser.\n</t3_code_instructions>\n\n<user_request>\nFix the login page.\n</user_request>';
+
+    await sessionInitHandler.execute({ sessionId: 't3-antigravity', cwd, platform: 'antigravity-cli', prompt: wrapped, submittedPrompt: wrapped });
+
+    expect(workerCalls[0]!.body.prompt).toBe('Fix the login page.');
+  });
+
   it('prefers the host-submitted text over the event prompt', async () => {
     const workerCalls: WorkerCall[] = [];
     install(workerCalls);

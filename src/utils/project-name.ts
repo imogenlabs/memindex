@@ -11,6 +11,7 @@ import { matchProjectEnvironment, parseProjectEnvironments, type ProjectEnvironm
 
 const CLAUDE_PROJECT_DIR_ENV = 'CLAUDE_PROJECT_DIR';
 const UNKNOWN_PROJECT_NAME = 'unknown-project';
+const T3_CODE_CHATS_PROJECT_NAME = 't3-code-chats';
 
 export function resolveHookProjectPath(cwd: string | null | undefined): string | null {
   const claudeProjectDir = process.env[CLAUDE_PROJECT_DIR_ENV];
@@ -96,6 +97,20 @@ function isSystemTemporaryPath(cwd: string, platform: NodeJS.Platform): boolean 
       return relative === '' || (relative !== '..' && !relative.includes(paths.sep) && !paths.isAbsolute(relative));
     }),
   );
+}
+
+/** T3 Code makes one folder per chat started without a project: `<T3 home>/scratch/<date>-<chat title>-<id>`. */
+function isT3CodeScratchPath(cwd: string, platform: NodeJS.Platform): boolean {
+  const paths = platform === 'win32' ? path.win32 : path.posix;
+  const fold = (dir: string) => (platform === 'win32' ? dir.toLowerCase() : dir);
+  const homes = [process.env.T3CODE_HOME?.trim(), paths.join(homedir(), '.t3')].filter((dir): dir is string => !!dir);
+  return homes.flatMap(home => {
+    const scratch = paths.join(expandHome(home, platform), 'scratch');
+    return [scratch, realpathOrSelf(scratch)];
+  }).some(root => [cwd, realpathOrSelf(cwd)].some(candidate => {
+    const relative = paths.relative(fold(paths.resolve(root)), fold(paths.resolve(candidate)));
+    return relative === '' || (relative !== '..' && !relative.startsWith(`..${paths.sep}`) && !paths.isAbsolute(relative));
+  }));
 }
 
 function markerWalkStops(): string[] {
@@ -332,8 +347,9 @@ export async function getProjectWriteContextAsync(
   const { context, repository, repoRoot } = await projectContextWithRootAsync(cwd, platform);
   if (options.temporaryCatchAll !== false && cwd?.trim() && context.keySource === 'path' && !repoRoot) {
     const expandedCwd = expandHome(cwd, platform);
-    if (!findMarkerProjectRoot(expandedCwd) && isSystemTemporaryPath(expandedCwd, platform)) {
-      return { ...context, primary: UNKNOWN_PROJECT_NAME };
+    if (!findMarkerProjectRoot(expandedCwd)) {
+      if (isT3CodeScratchPath(expandedCwd, platform)) return { ...context, primary: T3_CODE_CHATS_PROJECT_NAME };
+      if (isSystemTemporaryPath(expandedCwd, platform)) return { ...context, primary: UNKNOWN_PROJECT_NAME };
     }
   }
   if (!repository || context.keySource !== 'path') return context;

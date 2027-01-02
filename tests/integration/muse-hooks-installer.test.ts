@@ -3,6 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, unlinkSync, writeFile
 import { tmpdir } from 'os';
 import path from 'path';
 import { parse } from 'shell-quote';
+import { museHookCommand, readWindowsMuseHookCommand } from '../../src/shared/muse-command.js';
+import { migrateInstalledHookCommands } from '../../src/npx-cli/install/migrate-hook-commands.js';
 import { removeTree } from '../../src/shared/safe-remove.js';
 import { museConfigDir, museSettingsPath } from '../../src/shared/muse-paths.js';
 import { buildMuseHooks, checkMuseHooksStatus, handleMuseCommand, installMuseHooks, uninstallMuseHooks } from '../../src/services/integrations/MuseHooksInstaller.js';
@@ -37,7 +39,9 @@ describe('Muse Code installation', () => {
     expect(first.model).toBe('keep-me');
     expect(first.hooks.Notification[0].hooks[0].command).toBe('other');
     for (const [event, command] of Object.entries({ SessionStart: 'context', UserPromptSubmit: 'session-init', PostToolBatch: 'observation', Stop: 'summarize', SessionEnd: 'session-end' })) {
-      expect(first.hooks[event][0].hooks[0].command).toContain(`hook muse ${command}`);
+      const installed = first.hooks[event][0].hooks[0].command as string;
+      if (process.platform === 'win32') expect(readWindowsMuseHookCommand(installed)).toMatchObject({ event: command, dataDir: process.env.MEMINDEX_DATA_DIR });
+      else expect(installed).toContain(`hook muse ${command}`);
     }
     expect(first.mcp_servers.other.url).toBe('https://example.test/mcp');
     expect(first.mcp_servers['mcp-search']).toMatchObject({ transport: 'stdio', args: [expect.stringContaining('mcp-server.cjs')], env: { MEMINDEX_DATA_DIR: process.env.MEMINDEX_DATA_DIR } });
@@ -50,8 +54,41 @@ describe('Muse Code installation', () => {
     process.env.MEMINDEX_DATA_DIR = path.join(scratch!, "memory ' $HOME `echo nope`");
     const bun = "/tmp/bun ' $HOME `echo x`";
     const worker = "/tmp/worker ' $HOME `echo x`/worker-service.cjs";
-    const hooks = buildMuseHooks(bun, worker);
+    const hooks = buildMuseHooks(bun, worker, 'linux');
     expect(parse(hooks.SessionStart[0].hooks[0].command)).toEqual(['env', `MEMINDEX_DATA_DIR=${process.env.MEMINDEX_DATA_DIR}`, bun, worker, 'hook', 'muse', 'context']);
+  });
+  test('Windows commands hold no quotes, because Muse escapes them and cmd.exe then finds no program', () => {
+    const plain = { bun: 'C:\\Users\\jo\\.bun\\bin\\bun.exe', script: 'C:\\Users\\jo\\.claude\\plugin\\scripts\\hook-runner.cjs', event: 'context' };
+    expect(museHookCommand(plain, 'win32')).toBe(`${plain.bun} ${plain.script} hook muse context`);
+    for (const command of [
+      plain,
+      { ...plain, bun: "C:\\Users\\Jo O'Neil\\.bun\\bin\\bun.exe" },
+      { ...plain, bun: 'C:\\Users\\Jo O\u2019Neil\\.bun\\bin\\bun.exe' },
+      { ...plain, script: 'C:\\R&D %TEMP%\\hook-runner.cjs' },
+      { ...plain, dataDir: 'D:\\my memory' },
+    ]) {
+      const text = museHookCommand(command, 'win32');
+      expect(text).not.toMatch(/["'&%^]/);
+      expect(readWindowsMuseHookCommand(text)).toEqual(command);
+    }
+    expect(readWindowsMuseHookCommand('echo hook muse context')).toBeNull();
+    expect(readWindowsMuseHookCommand("'C:\\tools\\other.exe' 'x' run")).toBeNull();
+  });
+  test('update rewrites the quoted Windows commands older versions wrote, and leaves other hooks alone', () => {
+    setup();
+    delete process.env.MEMINDEX_DATA_DIR;
+    const target = path.join(process.env.CLAUDE_PLUGIN_ROOT!, 'scripts', 'hook-runner.cjs');
+    const old = { type: 'command', command: `'C:\\Users\\jo\\.bun\\bin\\bun.exe' 'C:\\old\\scripts\\hook-runner.cjs' hook muse context`, timeout: 120 };
+    const foreign = { type: 'command', command: "'C:\\mine.exe' go" };
+    writeFileSync(museSettingsPath(), JSON.stringify({ schema_version: 1, hooks: { SessionStart: [{ hooks: [old, foreign] }] } }));
+    writeFileSync(path.join(museConfigDir(), '.memindex-install.json'), JSON.stringify({ schema_version: 1, hooks: { SessionStart: [old] }, mcp: [] }));
+    const run = () => migrateInstalledHookCommands({ hookScriptPath: target, home: scratch!, env: process.env, cwd: scratch!, enterpriseDir: null, platform: 'win32' });
+    expect(run()).toContain(museSettingsPath());
+    const hooks = read().hooks.SessionStart[0].hooks;
+    expect(hooks[0].command).not.toMatch(/["']/);
+    expect(readWindowsMuseHookCommand(hooks[0].command)).toMatchObject({ script: path.resolve(target), event: 'context' });
+    expect(hooks[1]).toEqual(foreign);
+    expect(run()).toEqual([]);
   });
   test('muse status requires MCP as well as every hook; muse uninstall preserves unrelated config', async () => {
     setup({ schema_version: 1, hooks: { Stop: [{ hooks: [{ type: 'command', command: 'foreign memindex command' }] }] } });

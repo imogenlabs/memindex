@@ -47,6 +47,26 @@ function resolve(cwd: string, env: Record<string, string> = {}, platform = proce
   return JSON.parse(new TextDecoder().decode(result.stdout).trim());
 }
 
+describe('T3 Code chats started without a project', () => {
+  it('saves every chat folder under one project, and leaves its neighbors alone', () => {
+    const home = path.join(root, 't3-home');
+    const env = { T3CODE_HOME: home };
+    const chat = (...parts: string[]) => { const dir = path.join(home, ...parts); mkdirSync(dir, { recursive: true }); return dir; };
+    expect(resolve(chat('scratch', '2027-01-02-first-chat-a9eaf5d8'), env).write.primary).toBe('t3-code-chats');
+    expect(resolve(chat('scratch', '2027-01-03-second-chat-b1c2d3e4', 'src'), env).write.primary).toBe('t3-code-chats');
+    expect(resolve(chat('projects', 'my-app'), env).write.primary).toBe('my-app');
+    expect(resolve(chat('scratch-notes'), env).write.primary).toBe('scratch-notes');
+  });
+
+  it('keeps the name of a git repository inside a chat folder', () => {
+    const home = path.join(root, 't3-git');
+    const repo = path.join(home, 'scratch', '2027-01-02-chat-a9eaf5d8', 'real-repo');
+    mkdirSync(repo, { recursive: true });
+    execFileSync('git', ['init', '-q', repo]);
+    expect(resolve(repo, { T3CODE_HOME: home }).write.primary).toBe('real-repo');
+  });
+});
+
 describe('temporary folder project writes', () => {
   it('saves an unmarked mkdtemp direct child under unknown-project', () => {
     expect(resolve(root).write.primary).toBe('unknown-project');

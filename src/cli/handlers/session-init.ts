@@ -14,7 +14,7 @@ import { loadFromFileOnce as defaultLoadFromFileOnce } from '../../shared/hook-s
 import { normalizePlatformSource } from '../../shared/platform-source.js';
 import { unwaitedHookDeadline, unwaitedHookWorkerOptions } from '../../shared/host-hook-limits.js';
 import { SERVER_CONTEXT_MAX_LIMIT } from '../../shared/server-context-limits.js';
-import { isCodexInternalPrompt, isInternalProtocolPayload } from '../../utils/tag-stripping.js';
+import { isCodexInternalPrompt, isInternalProtocolPayload, stripT3CodeInstructions } from '../../utils/tag-stripping.js';
 import {
   resolveRuntimeContext as defaultResolveRuntimeContext,
   logServerFallback as defaultLogServerFallback,
@@ -104,7 +104,9 @@ export const isQwenCodeHookEvent = (
 const sessionInit = {
   async run(input: NormalizedHookInput, requireRecordedPrompt: boolean): Promise<HookResult> {
     const eventOccurredAtEpochMs = input.spoolAtEpochMs ?? Date.now();
-    const { sessionId, prompt: rawPrompt, submittedPrompt } = input;
+    const { sessionId } = input;
+    const rawPrompt = input.prompt && stripT3CodeInstructions(input.prompt);
+    const submittedPrompt = input.submittedPrompt && stripT3CodeInstructions(input.submittedPrompt);
     const cwd = input.cwd ?? process.cwd();  
 
     if (!sessionId) {

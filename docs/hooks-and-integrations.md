@@ -49,7 +49,7 @@ Install command form: `npx memindex install --ide <id>`. Valid ids: `claude-code
 | Windsurf | `windsurf` | Hooks (5 events) | Rules file snapshot | `~/.codeium/windsurf/hooks.json` |
 | Kimi | `kimi` | Hooks (7 rules) | Prompt-time context, MCP | `$KIMI_CODE_HOME/config.toml` |
 | [Devin](public/devin-integration.mdx) | `devin` | Lifecycle hooks (6 events) | Session-start and post-compaction context, MCP | `~/.config/devin/config.json`, `~/.config/devin/mcp_config.json` |
-| Muse Code | `muse` | Hooks (5 events; live session unverified) | Session-start context, MCP | `$XDG_CONFIG_HOME/muse/settings.json` or `~/.config/muse/settings.json` |
+| Muse Code | `muse` | Hooks (5 events) | Session-start context, MCP | `$XDG_CONFIG_HOME/muse/settings.json` or `~/.config/muse/settings.json` |
 | Antigravity | `antigravity` | Hooks (5 events) | Live step injection, MCP | `~/.gemini/config/hooks.json` |
 | OpenCode | `opencode` | Plugin (tool, prompt, summary) | System prompt injection, search tool, MCP | `plugins/memindex.js`, `opencode.json` |
 | [eve](public/eve-integration.mdx) | npm export `memindex/eve` | Completed turns through hosting | Recent and relevant memory before each turn, scoped tools | `agent/memory/memindex.ts` (developer-created) |
