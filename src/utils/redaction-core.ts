@@ -1101,11 +1101,22 @@ const CREDENTIAL_READER_COMMANDS: RegExp[] = [
   // `git credential fill` and a helper's own `get`, such as `git credential-osxkeychain get`.
   reader('git', String.raw`${OPTIONS}${GAP}credential(?:${GAP}fill|-[\w-]+${GAP}get)\b`),
   reader('heroku', String.raw`${GAP}config(?::get)?(?![\w:.-])`),
+  // Without a subcommand, `infisical secrets` and `railway variables` list every value.
+  reader('infisical', String.raw`${OPTIONS}${GAP}(?:export\b|secrets(?:${GAP}get\b|(?=${OPTIONS}[ \t]*(?:$|[\n|;&>]))))`),
+  reader('railway', String.raw`${OPTIONS}${GAP}var(?:s|iables?)?(?:${GAP}(?:list|ls)\b|(?=${OPTIONS}[ \t]*(?:$|[\n|;&>]))(?!${SEGMENT}\s--(?:set|delete)\b))`),
+  reader('(?:netlify|ntl)', String.raw`${OPTIONS}${GAP}env:(?:get\b|list\b(?=${SEGMENT}\s--(?:plain|json)\b))`),
+  reader('firebase', String.raw`${OPTIONS}${GAP}functions:secrets:access\b`),
+  reader('chamber', String.raw`${OPTIONS}${GAP}(?:read|export|env)\b`),
+  reader('dotenvx', String.raw`${OPTIONS}${GAP}get\b`),
+  reader('pulumi', String.raw`\s(?=${SEGMENT}--show-secrets\b)`),
+  reader('(?:keyring|rbw)', String.raw`${OPTIONS}${GAP}get\b`),
+  reader('(?:python\\d*(?:\\.\\d+)?|py)', String.raw`${OPTIONS}${GAP}-m${GAP}keyring${OPTIONS}${GAP}get\b`),
 ];
 
 const CREDENTIAL_READER_PROGRAMS = [
   'security', 'gh', 'aws', 'gcloud', 'az', 'op', 'bw', 'doppler', 'secret-tool', 'vault', 'kubectl', 'sops',
   'ansible-vault', 'pass', 'git', 'heroku',
+  'infisical', 'railway', 'netlify', 'ntl', 'firebase', 'chamber', 'dotenvx', 'pulumi', 'keyring', 'rbw',
 ];
 
 const KUBE_VALUE_FLAGS = new Set([
