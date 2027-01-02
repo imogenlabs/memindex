@@ -207,6 +207,7 @@ const REDACTION_PREFILTERS: Record<string, (text: string) => boolean> = {
   crates_io_token: (t) => t.includes('cio'),
   nuget_key: (t) => t.includes('oy2'),
   sendgrid_key: (t) => t.includes('SG.'),
+  docker_config_auth: (t) => t.includes('auth'),
   brevo_key: (t) => t.includes('sib-'),
   frameio_token: (t) => t.includes('fio-u-'),
   age_secret_key: (t) => t.includes('AGE-SECRET-KEY-1'),
@@ -602,6 +603,10 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   // push --api-key …` prints.
   { name: 'nuget_key',           regex: /\boy2[a-z0-9]{43}(?!\w)/g },
   { name: 'sendgrid_key',        regex: /\bSG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}(?![\w-])/g },
+  // Registry logins in `~/.docker/config.json`: `"auth"` holds `user:password` in
+  // base64. That has a digit or `=`, or is long; a word such as
+  // `"auth": "serviceAccount"` does not.
+  { name: 'docker_config_auth',  regex: /(?<=\\{0,3}"auth\\{0,3}"\s{0,8}:\s{0,8}\\{0,3}")(?=[A-Za-z0-9+\/]*[0-9=]|[A-Za-z+\/]{24})[A-Za-z0-9+\/]{12,}={0,2}(?=\\{0,3}")/g },
   // Brevo (formerly Sendinblue) API keys (`xkeysib-`) and SMTP keys
   // (`xsmtpsib-`), both + 64 hex + `-` + 16 alphanumerics, which BREVO_API_KEY
   // lines, mailer configs and `curl -H 'api-key: …'` commands print.

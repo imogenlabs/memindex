@@ -1798,6 +1798,7 @@ describe('prefilter parity with unconditional pattern execution', () => {
     { name: 'crates_io_token', input: 'ci' + 'o1' + 'a'.repeat(31) },
     { name: 'nuget_key', input: 'oy' + '2' + 'a'.repeat(43) },
     { name: 'sendgrid_key', input: 'SG.' + 'a'.repeat(22) + '.' + 'b'.repeat(43) },
+    { name: 'docker_config_auth', input: '{"auths":{"ghcr.io":{"auth":"' + 'dXNlcjpodW50ZXIy' + '"}}}' },
     { name: 'brevo_key', input: 'xkeysib-' + 'a'.repeat(64) + '-' + 'b'.repeat(16) },
     { name: 'frameio_token', input: 'fio' + '-u-' + 'a'.repeat(64) },
     { name: 'age_secret_key', input: 'AGE-SECRET-' + 'KEY-1' + 'Q'.repeat(58) },
