@@ -1803,6 +1803,7 @@ describe('prefilter parity with unconditional pattern execution', () => {
     { name: 'aws_session_token', input: 'SESSIONTOKEN=' + 'A'.repeat(100) },
     { name: 'azure_connection_key', input: 'ACCOUNTKEY=' + 'a'.repeat(86) + '==;SharedAccessKey=' + 'b'.repeat(43) + '=' },
     { name: 'azure_sas_signature', input: 'https://acme.blob.core.windows.net/c/f?sp=r&sig=' + 'a'.repeat(43) + '%3D' },
+    { name: 'azure_client_secret', input: 'abC8' + 'Q~' + 'a'.repeat(34) },
     { name: 'memindex_worker_secret', input: 'X-Memindex-Secret: ' + 'a'.repeat(64) },
     { name: 'memindex_key', input: 'mi_' + 'a'.repeat(32) },
     { name: 'generic_password', input: 'DB_PASSWORD=supersecret99 MYSQL_PWD=othersecret99' },
