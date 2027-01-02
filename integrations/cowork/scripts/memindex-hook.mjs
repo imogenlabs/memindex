@@ -95,6 +95,8 @@ const SECRET_PATTERNS = [
   /(?<=\\[nrt]|\b)r8_[A-Za-z0-9_-]{37}(?![\w-])/g,
   /(?<=\\[nrt]|\b)pat[A-Za-z0-9]{14}\.[a-f0-9]{64}(?!\w)/g,
   /(?<=\\[nrt]|\b)rubygems_[a-f0-9]{48}(?!\w)/g,
+  /(?<=\\[nrt]|\b)cio(?=[A-Za-z]{0,31}\d)[A-Za-z0-9]{32}(?!\w)/g, // crates.io API tokens
+  /(?<=\\[nrt]|\b)oy2[a-z0-9]{43}(?!\w)/g, // NuGet API keys
   /(?<=\\[nrt]|\b)x(?:key|smtp)sib-[a-f0-9]{64}-[A-Za-z0-9]{16}(?!\w)/g,
   /(?<=\\[nrt]|\b)nf[cop]_(?=[A-Za-z_]{0,35}\d)[A-Za-z0-9_]{36}(?!\w)/g,
   /(?<=(?:AccountKey|SharedAccessKey)(?:\\{0,3}["'])?\s{0,8}[=:]\s{0,8}(?:\\{0,3}["'])?)(?:[A-Za-z0-9+/]{86}==|[A-Za-z0-9+/]{43}=)(?![A-Za-z0-9+/=])/gi,

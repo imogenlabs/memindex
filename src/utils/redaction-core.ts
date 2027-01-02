@@ -204,6 +204,8 @@ const REDACTION_PREFILTERS: Record<string, (text: string) => boolean> = {
   stripe_webhook_secret: (t) => t.includes('whsec_'),
   pypi_token: (t) => t.includes('pypi-AgE'),
   rubygems_key: (t) => t.includes('rubygems_'),
+  crates_io_token: (t) => t.includes('cio'),
+  nuget_key: (t) => t.includes('oy2'),
   sendgrid_key: (t) => t.includes('SG.'),
   brevo_key: (t) => t.includes('sib-'),
   frameio_token: (t) => t.includes('fio-u-'),
@@ -593,6 +595,12 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   // RubyGems API keys (`rubygems_` + 48 hex, as rubygems.org generates them),
   // which GEM_HOST_API_KEY lines and `~/.gem/credentials` dumps print.
   { name: 'rubygems_key',        regex: /\brubygems_[a-f0-9]{48}(?!\w)/g },
+  // crates.io API tokens (`cio` + 32, from the crates.io source), which `cargo login`
+  // and `~/.cargo/credentials.toml` hold. The digit keeps out long words.
+  { name: 'crates_io_token',     regex: /\bcio(?=[A-Za-z]{0,31}\d)[A-Za-z0-9]{32}(?!\w)/g },
+  // NuGet API keys (`oy2` + 43, the format in Nosey Parker), which `dotnet nuget
+  // push --api-key …` prints.
+  { name: 'nuget_key',           regex: /\boy2[a-z0-9]{43}(?!\w)/g },
   { name: 'sendgrid_key',        regex: /\bSG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}(?![\w-])/g },
   // Brevo (formerly Sendinblue) API keys (`xkeysib-`) and SMTP keys
   // (`xsmtpsib-`), both + 64 hex + `-` + 16 alphanumerics, which BREVO_API_KEY

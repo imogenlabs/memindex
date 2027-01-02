@@ -1795,6 +1795,8 @@ describe('prefilter parity with unconditional pattern execution', () => {
     { name: 'stripe_webhook_secret', input: 'whsec_' + 'b'.repeat(32) },
     { name: 'pypi_token', input: 'pypi-AgEIcHlwaS5vcmc' + 'a'.repeat(50) },
     { name: 'rubygems_key', input: 'rubygems_' + 'a'.repeat(48) },
+    { name: 'crates_io_token', input: 'ci' + 'o1' + 'a'.repeat(31) },
+    { name: 'nuget_key', input: 'oy' + '2' + 'a'.repeat(43) },
     { name: 'sendgrid_key', input: 'SG.' + 'a'.repeat(22) + '.' + 'b'.repeat(43) },
     { name: 'brevo_key', input: 'xkeysib-' + 'a'.repeat(64) + '-' + 'b'.repeat(16) },
     { name: 'frameio_token', input: 'fio' + '-u-' + 'a'.repeat(64) },
