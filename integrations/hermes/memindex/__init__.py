@@ -229,6 +229,8 @@ class MemIndexMemoryProvider(MemoryProvider):
                                {"source": "hermes-memory-tool", "target": target or "", "action": action})
 
     def on_pre_compress(self, messages: List[Dict[str, Any]]) -> str:
+        self._prompt_counts = {}
+        self._prompt_occurrence = 1 if self._prompt else 0
         return ""
 
     def _finish(self, assistant: str) -> None:
@@ -243,6 +245,8 @@ class MemIndexMemoryProvider(MemoryProvider):
     def on_session_switch(self, new_session_id: str, *, parent_session_id: str = "",
                           reset: bool = False, rewound: bool = False, **kwargs: Any) -> None:
         if new_session_id == self._session_id:
+            self._prompt_counts = {}
+            self._prompt_occurrence = 1 if self._prompt else 0
             return
         self._finish("")
         old_id, self._session_id = self._session_id, new_session_id or ""

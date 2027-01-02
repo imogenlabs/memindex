@@ -7,7 +7,7 @@ import { validateBody } from '../middleware/validateBody.js';
 import { requireLocalhost } from '../middleware.js';
 import { isForeignLoopbackBrowserWrite } from './SettingsRoutes.js';
 import { logger } from '../../../../utils/logger.js';
-import { stripMemoryTags, isCodexInternalPrompt, isInternalProtocolPayload } from '../../../../utils/tag-stripping.js';
+import { stripPromptTags, isCodexInternalPrompt, isInternalProtocolPayload } from '../../../../utils/tag-stripping.js';
 import { SessionManager } from '../../SessionManager.js';
 import { DatabaseManager } from '../../DatabaseManager.js';
 import { ClaudeProvider } from '../../ClaudeProvider.js';
@@ -645,9 +645,12 @@ export class SessionRoutes extends BaseRouteHandler {
     // Strip tagged private sections before any length cap: cutting first
     // could sever a </private> closer and leave the rest of the block visible
     // to storage (the stripper keeps unbalanced tags verbatim by design).
-    let prompt = stripMemoryTags(rawPrompt || MEDIA_PROMPT_PLACEHOLDER);
+    const { stripped, isPrivate } = stripPromptTags(rawPrompt ?? '');
+    // An image can arrive with only system reminders or injected context.
+    const fullPrompt = isPrivate ? '' : stripped || MEDIA_PROMPT_PLACEHOLDER;
+    let cleanedPrompt = fullPrompt;
 
-    const promptByteLength = Buffer.byteLength(prompt, 'utf8');
+    const promptByteLength = Buffer.byteLength(fullPrompt, 'utf8');
     if (promptByteLength > MAX_USER_PROMPT_BYTES) {
       logger.warn('HTTP', 'SessionRoutes: oversized prompt truncated at session-init boundary', {
         project,
@@ -655,23 +658,23 @@ export class SessionRoutes extends BaseRouteHandler {
         promptByteLength,
         maxBytes: MAX_USER_PROMPT_BYTES
       });
-      const buf = Buffer.from(prompt, 'utf8');
+      const buf = Buffer.from(fullPrompt, 'utf8');
       let end = MAX_USER_PROMPT_BYTES;
       while (end > 0 && (buf[end] & 0xc0) === 0x80) end--;
-      prompt = buf.subarray(0, end).toString('utf8');
+      cleanedPrompt = buf.subarray(0, end).toString('utf8').trimEnd();
     }
 
     logger.info('HTTP', 'SessionRoutes: handleSessionInitByClaudeId called', {
       contentSessionId,
       project,
       platformSource,
-      prompt_length: prompt?.length,
+      prompt_length: cleanedPrompt.length,
       customTitle
     });
 
     const store = this.dbManager.getSessionStore();
 
-    const sessionDbId = store.createSDKSession(contentSessionId, project, prompt, customTitle, platformSource);
+    const sessionDbId = store.createSDKSession(contentSessionId, project, cleanedPrompt, customTitle, platformSource);
     if (sessionDbId === 0) {
       res.json({ sessionDbId, skipped: true, reason: 'session_deleted' });
       return;
@@ -697,8 +700,6 @@ export class SessionRoutes extends BaseRouteHandler {
       logger.debug('HTTP', `[ALIGNMENT] New Session | contentSessionId=${contentSessionId} | prompt#=${promptNumber} | memorySessionId will be captured on first SDK response`);
     }
 
-    const cleanedPrompt = stripMemoryTags(prompt);
-
     const eventOccurredAtEpochMs = typeof req.body.eventOccurredAtEpochMs === 'number'
       && Number.isSafeInteger(req.body.eventOccurredAtEpochMs) && req.body.eventOccurredAtEpochMs > 0
       && req.body.eventOccurredAtEpochMs <= 8_640_000_000_000_000
@@ -706,12 +707,11 @@ export class SessionRoutes extends BaseRouteHandler {
       : undefined;
 
     const nativePromptId = req.body.nativePromptId as string | undefined;
-    if (!cleanedPrompt || cleanedPrompt.trim() === '') {
+    if (isPrivate) {
       const anchoredPromptNumber = store.savePrivatePromptTurn(contentSessionId, sessionDbId, eventOccurredAtEpochMs, nativePromptId);
       logger.debug('HOOK', 'Session init - prompt entirely private', {
         sessionId: sessionDbId,
-        promptNumber: anchoredPromptNumber,
-        originalLength: prompt.length
+        promptNumber: anchoredPromptNumber
       });
 
       res.json({
@@ -728,7 +728,7 @@ export class SessionRoutes extends BaseRouteHandler {
     let nativeAnchor: { id: number; promptNumber: number; duplicate: boolean } | undefined;
     if (nativePromptId) {
       try {
-        nativeAnchor = store.saveNativeUserPrompt(contentSessionId, sessionDbId, nativePromptId, cleanedPrompt, rawPrompt || MEDIA_PROMPT_PLACEHOLDER, eventOccurredAtEpochMs);
+        nativeAnchor = store.saveNativeUserPrompt(contentSessionId, sessionDbId, nativePromptId, cleanedPrompt, fullPrompt, eventOccurredAtEpochMs);
       } catch (error) {
         if (error instanceof Error && error.message === 'Native prompt identity was reused with different text') {
           res.status(409).json({ error: error.message });

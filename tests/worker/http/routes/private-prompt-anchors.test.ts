@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import express from 'express';
 import { SessionStore } from '../../../../src/services/sqlite/SessionStore.js';
+import { MEDIA_PROMPT_PLACEHOLDER } from '../../../../src/services/sqlite/prompt-storage.js';
 import { SessionRoutes } from '../../../../src/services/worker/http/routes/SessionRoutes.js';
 import { SessionManager } from '../../../../src/services/worker/SessionManager.js';
 import { ingestObservation, ingestSummarize, setIngestContext } from '../../../../src/services/worker/http/shared.js';
@@ -109,6 +110,80 @@ async function createFixture(contentSessionId: string) {
 }
 
 describe('private prompt turn anchors', () => {
+  it.each([
+    ['a system reminder', '<system-reminder>image attached</system-reminder>', MEDIA_PROMPT_PLACEHOLDER],
+    ['injected context', '  <memindex-context>history</memindex-context>\n', MEDIA_PROMPT_PLACEHOLDER],
+    ['several system blocks', '<system-reminder>one</system-reminder>\n<system-instruction>two</system-instruction>', MEDIA_PROMPT_PLACEHOLDER],
+    ['an empty prompt', '', MEDIA_PROMPT_PLACEHOLDER],
+    ['whitespace', '  \n\t ', MEDIA_PROMPT_PLACEHOLDER],
+    ['partly private text', '<private>secret</private> visible text', 'visible text'],
+  ])('records the prompt and allows tool uses and summaries for %s', async (_, prompt, expected) => {
+    const fixture = await createFixture('public-turn');
+    try {
+      const { store, manager, init, observe, summarize } = fixture;
+      const { body } = await init({ prompt });
+      expect(body).toMatchObject({ skipped: false, promptNumber: 1 });
+      expect(store.getSessionById(body.sessionDbId)?.user_prompt).toBe(expected);
+      expect(store.getUserPrompt('public-turn', 1, body.sessionDbId)).toBe(expected);
+      expect(manager.getSession(body.sessionDbId)?.userPrompt).toBe(expected);
+      expect(store.hasPrivatePromptTurnAfter(body.sessionDbId, 0)).toBe(false);
+
+      expect(await observe('public-tool')).toMatchObject({ ok: true, sessionDbId: body.sessionDbId });
+      expect(store.db.query('SELECT tool_use_id, prompt_number FROM tool_uses').all())
+        .toEqual([{ tool_use_id: 'public-tool', prompt_number: 1 }]);
+      const summary = await summarize('Done.', Date.now());
+      expect(summary).toEqual({ status: 'accepted' });
+      expect(manager.getMessageBuffer().getMessagesByIds(body.sessionDbId, [1, 2])).toMatchObject([
+        { type: 'observation', prompt_number: 1 },
+        { type: 'summarize', prompt_number: 1 },
+      ]);
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  it('recognizes a native retry of a reminder-only turn sent without the reminder', async () => {
+    const fixture = await createFixture('media-retry');
+    try {
+      const nativePromptId = 'image-1';
+      const first = await fixture.init({ nativePromptId, prompt: '<system-reminder>image</system-reminder>' });
+      expect(first.body).toMatchObject({ skipped: false, promptNumber: 1 });
+      const retry = await fixture.init({ nativePromptId, prompt: '' });
+      expect(retry.body).toMatchObject({ skipped: true, reason: 'duplicate', promptNumber: 1 });
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  it.each([
+    '  <private>hidden work</private>\n',
+    '<system-reminder>notice</system-reminder> <private>secret</private>',
+    '<memindex-context>history</memindex-context><private note="hidden"></private>',
+  ])('suppresses tool uses and saves only a private anchor for %s', async (prompt) => {
+    const fixture = await createFixture('anchor-suppress');
+    const at = Date.now();
+    const clock = spyOn(Date, 'now').mockReturnValue(at);
+    try {
+      const { store, init, observe } = fixture;
+      const publicOne = await init({ prompt: 'public turn one', eventOccurredAtEpochMs: at });
+      expect(publicOne.body.skipped).toBe(false);
+
+      clock.mockReturnValue(at + 10);
+      const privateTurn = await init({ prompt, eventOccurredAtEpochMs: at + 10 });
+      expect(privateTurn.body).toMatchObject({ skipped: true, reason: 'private', promptNumber: 2 });
+      expect(store.db.query('SELECT COUNT(*) AS n FROM user_prompts WHERE session_db_id = ?').get(publicOne.body.sessionDbId))
+        .toEqual({ n: 1 });
+
+      clock.mockReturnValue(at + 15);
+      const during = await observe('during-private', at + 15);
+      expect(during).toMatchObject({ ok: true, status: 'skipped', reason: 'private' });
+      expect(store.db.query('SELECT COUNT(*) AS n FROM tool_uses').get()).toEqual({ n: 0 });
+    } finally {
+      clock.mockRestore();
+      await fixture.close();
+    }
+  });
+
   it('suppresses tool uses during a fully-private turn without writing to user_prompts', async () => {
     const fixture = await createFixture('anchor-basic');
     const at = Date.now();

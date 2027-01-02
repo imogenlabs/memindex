@@ -67,6 +67,11 @@ function truncate(v, cap) {
 }
 
 const REDACTED = '[memindex-redacted]';
+function webhookHost(host) {
+  const ci = host.replace(/\\.|[a-z]/g, (c) => (c.length === 1 ? `[${c}${c.toUpperCase()}]` : c));
+  return String.raw`(?:^|\/\/|@|[^\w.\/@%-])${ci}`;
+}
+
 const SECRET_PATTERNS = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g,
   /\b(?:Bearer|Basic|Token)[ \t]+[A-Za-z0-9._~+/=-]{16,512}\b/gi,
@@ -79,25 +84,39 @@ const SECRET_PATTERNS = [
   /\bglpat-[A-Za-z0-9_-]{20,}\b/g,
   /(?<=\\[nrt]|\b)(?:(?:xox[abceprs]|xapp)-[A-Za-z0-9-]{10,}(?!\w)|xoxd-[A-Za-z0-9%+\/=_-]{10,})/g,
   /\b(?:AKIA|ASIA|AGPA|AIDA|AROA|ANPA|ANVA|AIPA)[0-9A-Z]{16}\b/g,
+  /(?<=\\[nrt]|\b)(?:ABSK[A-Za-z0-9+\/]{109,269}={0,2}|bedrock-api-key-YmVkcm9jay5hbWF6b25hd3MuY29t[A-Za-z0-9+\/=_-]*)(?![\w+\/=-])/g, // Amazon Bedrock API keys
   /(?<=\\[nrt]|\b)(?:AIza[0-9A-Za-z_-]{35}\b|AQ\.Ab[0-9A-Za-z_-]{40,})/g,
   /(?<=\\[nrt]|\b)GOCSPX-[A-Za-z0-9_-]{28}(?![\w-])/g,
   /\bnpm_[A-Za-z0-9]{36}\b/g,
   /(?<=:_authToken\s{0,8}=\s{0,8}(?:\\{0,3}["'])?)[A-Za-z0-9_.+/=-]{16,}/g, // registry tokens in .npmrc without an npm_ prefix
+  /(?<=(?:^|\\[nr]|\/:)_(?:password|auth)\s{0,8}=\s{0,8}(?:\\{0,3}["'])?)(?=[A-Za-z0-9+\/]*[0-9=]|[A-Za-z+\/]{24})[A-Za-z0-9+\/]{8,}={0,2}(?=\s*(?:\\|["']|$))/gm, // registry passwords in .npmrc (_password=, _auth=)
   /(?<=\\[nrt]|\b)NRAK-[A-Za-z0-9]{27}(?!\w)/g,
+  /(?<=\\[nrt]|\b)dt0[a-z]\d{2}\.[A-Z0-9]{24}\.[A-Z0-9]{64}(?!\w)/g, // Dynatrace API tokens
+  /(?<=\\[nrt]|\b)pat\.[A-Za-z0-9_-]{22}\.[0-9a-f]{24}\.[A-Za-z0-9]{20}(?!\w)/g, // Harness personal access tokens
+  /(?<=\\[nrt]|\b)EZ[AT]K[A-Za-z0-9]{54}(?!\w)/g, // EasyPost API keys
+  /(?<=\\[nrt]|\b)FLWSECK(?:_TEST)?-[0-9a-z]{32}-X(?!\w)/g, // Flutterwave secret keys
   /(?<=\\[nrt]|\b)tskey-[a-z]+-[A-Za-z0-9]{6,}-[A-Za-z0-9]{16,}(?!\w)/g,
   /(?<=\\[nrt]|\b)figd_[A-Za-z0-9_-]{40,}(?!\w)/g,
   /(?<=\\[nrt]|\b)r8_[A-Za-z0-9_-]{37}(?![\w-])/g,
   /(?<=\\[nrt]|\b)pat[A-Za-z0-9]{14}\.[a-f0-9]{64}(?!\w)/g,
   /(?<=\\[nrt]|\b)rubygems_[a-f0-9]{48}(?!\w)/g,
+  /(?<=\\[nrt]|\b)cio(?=[A-Za-z]{0,31}\d)[A-Za-z0-9]{32}(?!\w)/g, // crates.io API tokens
+  /(?<=\\[nrt]|\b)oy2[a-z0-9]{43}(?!\w)/g, // NuGet API keys
   /(?<=\\[nrt]|\b)x(?:key|smtp)sib-[a-f0-9]{64}-[A-Za-z0-9]{16}(?!\w)/g,
+  /(?<=\\{0,3}"auth\\{0,3}"\s{0,8}:\s{0,8}\\{0,3}")(?=[A-Za-z0-9+\/]*[0-9=]|[A-Za-z+\/]{24})[A-Za-z0-9+\/]{12,}={0,2}(?=\\{0,3}")/g, // registry logins in ~/.docker/config.json
   /(?<=\\[nrt]|\b)nf[cop]_(?=[A-Za-z_]{0,35}\d)[A-Za-z0-9_]{36}(?!\w)/g,
   /(?<=(?:AccountKey|SharedAccessKey)(?:\\{0,3}["'])?\s{0,8}[=:]\s{0,8}(?:\\{0,3}["'])?)(?:[A-Za-z0-9+/]{86}==|[A-Za-z0-9+/]{43}=)(?![A-Za-z0-9+/=])/gi,
-  /(?<=(?:[?&;]|\\{1,3}u0026|[ "']|^)sig=)(?:[A-Za-z0-9+/]|%2[BbFf]){43}(?:=|%3[Dd])/g, // signatures in Azure SAS URLs
+  /(?<=(?:[?&;]|\\{1,3}u0026|[ "']|^)sig=)(?:[A-Za-z0-9+/]|%2[BbFf]){43}(?:=|%3[Dd])|(?<=(?:[?&]|\\{1,3}u0026|&amp;)sv=1\.0(?:&|\\{1,3}u0026|&amp;)sig=)[A-Za-z0-9_-]{43}(?![\w-])/g, // signatures in Azure SAS URLs
   /(?<=\\[nrt]|\b)vc[ipark]_[A-Za-z0-9]{24,}(?!\w)/g,
   /(?<=\\[nrt]|\b)(?<![+/])EAAA[A-Za-z0-9_-]{60}(?![\w+/=-])|(?<=\\[nrt]|\b)sq0(?:atp-[A-Za-z0-9_-]{22}|cs[bp]-[A-Za-z0-9_-]{43})(?![\w-])/g,
   /(?<=\\[nrt]|\b)(?:fo1_[A-Za-z0-9_-]{43}|fm(?:1[ar]|2)_[A-Za-z0-9+\/]{100,}={0,3})(?![A-Za-z0-9+\/=_-])/g,
   /(?<=\\[nrt]|\b)apify_api_[A-Za-z0-9]{36}(?!\w)/g,
   /(?<=\\[nrt]|\b)napi_[A-Za-z0-9]{64}(?!\w)/g,
+  /(?<=\\[nrt]|\b)tgp_v1_[A-Za-z0-9_-]{43}(?![\w-])/g, // Together AI keys
+  /(?<=\\[nrt]|\b)jina_[A-Za-z0-9]{60}(?!\w)/g, // Jina AI keys
+  /(?<=\\[nrt]|\b)key_[0-9a-f]{64}(?!\w)/g, // Cursor API keys
+  /(?<=\\[nrt]|\b)pa-(?=[A-Za-z_-]{0,42}\d)(?=[a-z0-9_-]{0,42}[A-Z])[A-Za-z0-9_-]{43}(?![\w-])/g, // Voyage AI keys
+  /(?<=\\[nrt]|\b)wandb_v1_[A-Za-z0-9_]{40,200}(?!\w)/g, // Weights & Biases API keys
   /(?<=\\[nrt]|\b)lsv2_(?:pt|sk)_[a-f0-9]{32}_[a-f0-9]{10}(?!\w)/g,
   /(?<=\\[nrt]|\b)re_[1-9A-HJ-NP-Za-km-z]{8}_[1-9A-HJ-NP-Za-km-z]{24}(?!\w)/g,
   /(?<=\\[nrt]|\b)(?:sgp_(?:[a-fA-F0-9]{16}|local)_[a-fA-F0-9]{40}|sgp_[a-fA-F0-9]{40}|slk_[a-f0-9]{64})(?!\w)/g,
@@ -109,6 +128,8 @@ const SECRET_PATTERNS = [
   /(?<=\\[nrt]|\b)CCIPAT_[A-Za-z0-9]{22}_[a-fA-F0-9]{40}(?!\w)/g,
   /(?<=\\[nrt]|\b)fio-u-[A-Za-z0-9_=-]{64}(?![\w=-])/g,
   /(?<=\\[nrt]|\b)CLOJARS_[A-Za-z0-9]{60}(?!\w)/g,
+  /(?<=\\[nrt]|\b)sha256~[A-Za-z0-9_-]{43}(?![\w-])/g, // OpenShift access tokens
+  /(?<=\\[nrt]|\b)LS0tLS1CRUdJTi(?:BQUklWQVRFIEtF|BSU0EgUFJJVkFURSBL|BFQyBQUklWQVRFIEtF|BPUEVOU1NIIFBSSVZBVEUgS0VZ|BFTkNSWVBURUQgUFJJVkFURSBL)[A-Za-z0-9+\/]{40,}={0,2}/g, // base64-encoded PEM private keys (kubeconfig, Kubernetes Secrets)
   /(?<=\\[nrt]|\b)[A-Za-z0-9]{14}\.atlasv1\.[A-Za-z0-9]{67}(?!\w)/g,
   /(?<=\\[nrt]|\b)(?:sq[apu]_[0-9a-f]{40}|sqco_[A-Za-z0-9]{59})(?!\w)/g,
   /(?<=\\[nrt]|\b)tk-us-[\w-]{48}(?![\w-])/g,
@@ -118,10 +139,12 @@ const SECRET_PATTERNS = [
   /(?<=\\[nrt]|\b)AGE-SECRET-KEY-1[QPZRY9X8GF2TVDW0S3JN54KHCE6MUA7L]{58}(?![\w-])/g,
   /(?<=\\[nrt]|\b)shippo_(?:live|test)_[a-fA-F0-9]{40}(?!\w)/g,
   /(?<=\\[nrt]|\b)rdme_[a-z0-9]{70}(?!\w)/g,
+  /(?:(?<=\\[nrt])|(?<![\w~.-]))[A-Za-z0-9_~.]{3}\dQ~[A-Za-z0-9_~.-]{31,34}(?![\w~.-])/g, // Microsoft Entra ID (Azure AD) client secrets
   /(?<=\\[nrt]|\b)duffel_(?:test|live)_[A-Za-z0-9_=-]{43}(?![\w=-])/g,
   /(?<=\\[nrt]|\b)(?:sk|tk)\.eyJ[A-Za-z0-9_-]{30,}\.[A-Za-z0-9_-]{20,}(?![\w-]|\.[\w-])/g,
   /(?<=\\[nrt]|\b)key-[0-9a-f]{32}(?![\w-])/g,
   /(?<=\\[nrt]|\b)sk_[a-f0-9]{48}(?!\w)/g, // ElevenLabs API keys
+  /(?<=\\[nrt]|\b)(?:ATCTT3[A-Za-z0-9_=-]{100,}|ATBB[A-Za-z0-9]{32})(?![\w=-])/g, // Bitbucket access tokens and app passwords
   /(?<=\\[nrt]|\b)fw_[A-Za-z0-9]{20,40}(?!\w)/g, // Fireworks AI API keys
   /(?<=\\[nrt]|\b)tvly-[A-Za-z0-9_-]{20,}(?!\w)/g, // Tavily API keys
   /(?<=\\[nrt]|\b)fc-[a-f0-9]{32}(?![\w-])/g, // Firecrawl API keys
@@ -130,7 +153,8 @@ const SECRET_PATTERNS = [
   /(?<=\\[nrt]|\b)sl\.(?:u\.)?[A-Za-z0-9_-]{130,}(?!\w)/g, // Dropbox access tokens
   /(?<=\\[nrt]|\b)tfp_[A-Za-z0-9_]{40,59}(?!\w)/g, // Typeform personal access tokens
   /(?<=\\[nrt]|\b)(?:AKCp[A-Za-z0-9]{69}|cmVmdGtu[A-Za-z0-9]{56})(?!\w)/g, // JFrog Artifactory API keys and reference tokens
-  /(?<=\\[nrt]|\b)[0-9a-f]{32}-us[0-9]{1,2}(?![\w-])/g // Mailchimp API keys
+  /(?<=\\[nrt]|\b)[0-9a-f]{32}-us[0-9]{1,2}(?![\w-])/g, // Mailchimp API keys
+  new RegExp(String.raw`(?<=${webhookHost(String.raw`hooks\.zapier\.com`)}\/hooks\/catch\/[0-9]+\/|${webhookHost(String.raw`open\.(?:feishu\.cn|larksuite\.com)`)}\/open-apis\/bot\/(?:v2\/)?hook\/|${webhookHost(String.raw`chat\.googleapis\.com`)}\/v1\/spaces\/[\w-]+\/messages\?(?:key=[^&\\]{1,80}(?:&|\\{1,3}u0026))?token=|${webhookHost(String.raw`oapi\.dingtalk\.com`)}\/robot\/send\?access_token=|${webhookHost(String.raw`qyapi\.weixin\.qq\.com`)}\/cgi-bin\/webhook\/send\?key=)[A-Za-z0-9_-]{5,}(?:%3[Dd])*`, 'g') // Zapier, Feishu/Lark, Google Chat, DingTalk and WeCom webhooks
 ];
 // A color code (`ESC[01;31m`) is read whole, so its `;` does not end the value.
 // Quoted values go first: an unquoted one runs on to the next quote, past `password=` in `token=abc password="x"`.
