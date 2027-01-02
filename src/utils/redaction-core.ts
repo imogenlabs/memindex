@@ -564,7 +564,7 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   // `_password=` is the password in base64, `_auth=` is `user:password` in base64.
   // Registry-scoped `/:_` keys and decoded `user:password` values always match;
   // bare `_password=`/`_auth=` still require a digit, `=` or length to skip code.
-  { name: 'npmrc_password',      regex: /(?<=(?:^|\\[nr]|\/:)_(?:password|auth)\s{0,8}=\s{0,8}(?:\\{0,3}["'])?)[A-Za-z0-9+\/]{8,}={0,2}(?=\s*(?:\\|["']|$))/gm, validate: isNpmrcPassword },
+  { name: 'npmrc_password',      regex: /(?<=(?:^|\\[nr]|\/:|")_(?:password|auth)\s{0,8}=\s{0,8}(?:\\{0,3}["'])?)[A-Za-z0-9+\/]{8,}={0,2}(?=\s*(?:\\|["']|$))/gm, validate: isNpmrcPassword },
   // 1Password service account tokens (`ops_` + base64 JSON, so `ops_eyJ…`) and
   // account Secret Keys (`A3-…`), per Gitleaks `1password-service-account-token`
   // and `1password-secret-key`, which OP_SERVICE_ACCOUNT_TOKEN lines and

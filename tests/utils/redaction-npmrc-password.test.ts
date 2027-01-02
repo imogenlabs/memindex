@@ -29,3 +29,12 @@ test('redacts short letters-only base64 registry credentials in an .npmrc', () =
     expect(redact(before + secret + after)).toBe(`${before}<redacted type='npmrc_password'/>${after}`);
   }
 });
+
+test('redacts first-line global _auth and _password in JSON-serialized output', () => {
+  const auth = 'Y2k6aHVudGVyMmh1bnRlcjI=';
+  const pass = 'aHVudGVyMmh1bnRlcjI=';
+  expect(redact(JSON.stringify(`_auth=${auth}\n`))).toBe(JSON.stringify(`_auth=<redacted type='npmrc_password'/>\n`));
+  expect(redact(JSON.stringify(`_password=${pass}\n`))).toBe(JSON.stringify(`_password=<redacted type='npmrc_password'/>\n`));
+  expect(redact(JSON.stringify({ stdout: `_auth=${auth}\n` }))).toBe(JSON.stringify({ stdout: `_auth=<redacted type='npmrc_password'/>\n` }));
+  expect(redact(JSON.stringify('_auth = undefined\n'))).toBe(JSON.stringify('_auth = undefined\n'));
+});
