@@ -468,7 +468,7 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   // A PEM private key in base64, which starts as `-----BEGIN … PRIVATE KEY` encodes:
   // `client-key-data` in a kubeconfig, `tls.key` in a Kubernetes Secret, and keys
   // kept in CI variables. A certificate encodes differently and stays.
-  { name: 'private_key_base64', regex: /\bLS0tLS1CRUdJTi(?:BQUklWQVRFIEtF|BSU0EgUFJJVkFURSBL|BFQyBQUklWQVRFIEtF|BPUEVOU1NIIFBSSVZBVEUgS0VZ|BFTkNSWVBURUQgUFJJVkFURSBL)[A-Za-z0-9+\/]{40,}={0,2}/g },
+  { name: 'private_key_base64', regex: /\bLS0tLS1CRUdJTi(?:BQUklWQVRFIEtF|BSU0EgUFJJVkFURSBL|BFQyBQUklWQVRFIEtF|BEU0EgUFJJVkFURSBL|BPUEVOU1NIIFBSSVZBVEUgS0VZ|BFTkNSWVBURUQgUFJJVkFURSBL|BFTkNSWVBURUQgU0lHU1RPUkUgUFJJVkFURSBL|BFTkNSWVBURUQgQ09TSUdOIFBSSVZBVEUgS0VZ)[A-Za-z0-9+\/]{40,}={0,2}/g },
   // HCP Terraform / Terraform Cloud API tokens (14 characters + `.atlasv1.` + 67,
   // the format TruffleHog's terraformcloudpersonaltoken detector matches), which
   // TF_TOKEN_app_terraform_io lines, `credentials.tfrc.json` dumps, `token = …`
