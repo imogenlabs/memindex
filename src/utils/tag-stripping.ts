@@ -40,8 +40,9 @@ const T3_CODE_REQUEST = /^\s*<user_request>([\s\S]*)<\/user_request>\s*(?:<runti
  * A T3 Code prompt as it was typed. For some agents (Antigravity and Grok Build
  * among them) T3 Code puts thousands of characters of its own instructions in
  * front of the message, wraps the message in `<user_request>` and can add a
- * `<runtime_info>` note after it. Only that leading block and its wrapper go:
- * tags quoted later in the prompt were typed.
+ * `<runtime_info>` note after it. Both the block and the wrapper must be there:
+ * a block with no wrapper was typed, which also lets a hook and the worker both
+ * call this on one prompt.
  */
 export function stripT3CodeInstructions(prompt: string): string {
   const open = T3_CODE_OPEN.exec(prompt);
@@ -49,8 +50,7 @@ export function stripT3CodeInstructions(prompt: string): string {
   const close = `</${open[1]}>`;
   const end = prompt.indexOf(close, open[0].length);
   if (end === -1) return prompt;
-  const rest = prompt.slice(end + close.length);
-  return (T3_CODE_REQUEST.exec(rest)?.[1] ?? rest).trim();
+  return T3_CODE_REQUEST.exec(prompt.slice(end + close.length))?.[1]?.trim() ?? prompt;
 }
 
 const MAX_TAG_COUNT = 100;

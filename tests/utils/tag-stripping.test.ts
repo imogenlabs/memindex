@@ -597,8 +597,15 @@ after`;
       expect(stripPromptTags(`${block}\n\n<user_request>\nFix the login page.\n</user_request>`)).toEqual({ stripped: 'Fix the login page.', isPrivate: false });
     });
 
-    it('keeps the message when it is not wrapped, and tags quoted inside it', () => {
-      expect(stripT3CodeInstructions(`${block}\n\nFix it.`)).toBe('Fix it.');
+    it('keeps a block the user typed, even when a hook and the worker both clean the prompt', () => {
+      const typed = '<t3_code_instructions>example</t3_code_instructions>\nWhat is this for?';
+      expect(stripT3CodeInstructions(typed)).toBe(typed);
+      const once = stripT3CodeInstructions(`${block}\n\n<user_request>\n${typed}\n</user_request>`);
+      expect(once).toBe(typed);
+      expect(stripPromptTags(once).stripped).toBe(typed);
+    });
+
+    it('keeps tags quoted inside the message', () => {
       const quoted = 'Why does </user_request> or <t3_code_instructions>x</t3_code_instructions> show up?';
       expect(stripT3CodeInstructions(`${block}\n<user_request>\n${quoted}\n</user_request>`)).toBe(quoted);
     });

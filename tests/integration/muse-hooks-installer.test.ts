@@ -63,6 +63,7 @@ describe('Muse Code installation', () => {
     for (const command of [
       plain,
       { ...plain, bun: "C:\\Users\\Jo O'Neil\\.bun\\bin\\bun.exe" },
+      { ...plain, bun: 'C:\\Users\\Jo O\u2019Neil\\.bun\\bin\\bun.exe' },
       { ...plain, script: 'C:\\R&D %TEMP%\\hook-runner.cjs' },
       { ...plain, dataDir: 'D:\\my memory' },
     ]) {

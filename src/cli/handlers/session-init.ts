@@ -104,8 +104,9 @@ export const isQwenCodeHookEvent = (
 const sessionInit = {
   async run(input: NormalizedHookInput, requireRecordedPrompt: boolean): Promise<HookResult> {
     const eventOccurredAtEpochMs = input.spoolAtEpochMs ?? Date.now();
-    const { sessionId, submittedPrompt } = input;
+    const { sessionId } = input;
     const rawPrompt = input.prompt && stripT3CodeInstructions(input.prompt);
+    const submittedPrompt = input.submittedPrompt && stripT3CodeInstructions(input.submittedPrompt);
     const cwd = input.cwd ?? process.cwd();  
 
     if (!sessionId) {

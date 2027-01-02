@@ -4,9 +4,11 @@ import { parse } from 'shell-quote';
 export interface MuseHookCommand { bun: string; script: string; event: string; dataDir?: string }
 
 const WINDOWS_ENCODED = /^powershell\.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ([A-Za-z0-9+/=]+)$/;
+const WINDOWS_START = "$ErrorActionPreference='Stop'; ";
 const WINDOWS_SCRIPT = /^(?:\$env:MEMINDEX_DATA_DIR=('(?:[^']|'')*'); )?& ('(?:[^']|'')*') ('(?:[^']|'')*') 'hook' 'muse' '([a-z-]+)'; exit \$LASTEXITCODE$/;
-const powershellQuote = (value: string): string => `'${value.replace(/'/g, "''")}'`;
-const powershellUnquote = (value: string): string => value.slice(1, -1).replace(/''/g, "'");
+// PowerShell ends a single-quoted string at a curly quote too, so each kind is doubled.
+const powershellQuote = (value: string): string => `'${value.replace(/['\u2018-\u201B]/g, '$&$&')}'`;
+const powershellUnquote = (value: string): string => value.slice(1, -1).replace(/(['\u2018-\u201B])\1/g, '$1');
 const posixQuote = (value: string): string =>
   /^[A-Za-z0-9_./:@%+=,-]+$/.test(value) ? value : "'" + value.replace(/'/g, `'"'"'`) + "'";
 
@@ -25,7 +27,8 @@ export function museHookCommand(
     return [...(dataDir ? ['env', `MEMINDEX_DATA_DIR=${dataDir}`] : []), bun, script, 'hook', 'muse', event].map(posixQuote).join(' ');
   }
   if (!dataDir && [bun, script].every(value => /^[A-Za-z0-9_.\\/:+@-]+$/.test(value))) return `${bun} ${script} hook muse ${event}`;
-  const text = `${dataDir ? `$env:MEMINDEX_DATA_DIR=${powershellQuote(dataDir)}; ` : ''}& ${[bun, script, 'hook', 'muse', event].map(powershellQuote).join(' ')}; exit $LASTEXITCODE`;
+  // Stop: a Bun that cannot start then ends PowerShell with exit code 1 instead of 0.
+  const text = `${WINDOWS_START}${dataDir ? `$env:MEMINDEX_DATA_DIR=${powershellQuote(dataDir)}; ` : ''}& ${[bun, script, 'hook', 'muse', event].map(powershellQuote).join(' ')}; exit $LASTEXITCODE`;
   return `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ${Buffer.from(text, 'utf16le').toString('base64')}`;
 }
 
@@ -33,7 +36,8 @@ export function museHookCommand(
 export function readWindowsMuseHookCommand(text: string): MuseHookCommand | null {
   const encoded = WINDOWS_ENCODED.exec(text);
   if (encoded) {
-    const match = WINDOWS_SCRIPT.exec(Buffer.from(encoded[1]!, 'base64').toString('utf16le'));
+    const script = Buffer.from(encoded[1]!, 'base64').toString('utf16le');
+    const match = script.startsWith(WINDOWS_START) ? WINDOWS_SCRIPT.exec(script.slice(WINDOWS_START.length)) : null;
     if (!match) return null;
     return { bun: powershellUnquote(match[2]!), script: powershellUnquote(match[3]!), event: match[4]!, ...(match[1] ? { dataDir: powershellUnquote(match[1]) } : {}) };
   }
