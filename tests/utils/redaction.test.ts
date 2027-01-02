@@ -1711,6 +1711,7 @@ describe('prefilter parity with unconditional pattern execution', () => {
     { name: 'curl_cookie', input: 'curl -b sid=abcd1234efgh5678' },
     { name: 'aws_access_key', input: 'AKIA1234567890ABCDEF' },
     { name: 'aws_secret_key', input: 'AWS_SECRET_ACCESS_KEY=' + 'A'.repeat(40) + ' SecretAccessKey="' + 'B'.repeat(40) + '"' },
+    { name: 'aws_bedrock_key', input: 'AB' + 'SK' + 'B'.repeat(120) },
     { name: 'posthog_key', input: 'ph' + 'x_' + 'a'.repeat(47) },
     { name: 'readme_key', input: 'rd' + 'me_' + 'a'.repeat(70) },
     { name: 'github_pat', input: 'ghp_' + 'a'.repeat(36) + ' github_pat_' + 'b'.repeat(82) },

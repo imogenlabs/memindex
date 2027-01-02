@@ -117,6 +117,7 @@ const REDACTION_PREFILTERS: Record<string, (text: string) => boolean> = {
   curl_cookie: (t) => PREFILTER_CURL_COOKIE.test(t),
   aws_access_key: (t) => t.includes('AKIA'),
   aws_secret_key: (t) => PREFILTER_AWS_SECRET.test(t),
+  aws_bedrock_key: (t) => t.includes('ABSK') || t.includes('bedrock-api-key-'),
   azure_connection_key: (t) => PREFILTER_AZURE_KEY.test(t),
   azure_sas_signature: (t) => t.includes('sig='),
   posthog_key: (t) => t.includes('phx_'),
@@ -310,6 +311,10 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   { name: 'curl_cookie', regex: CURL_COOKIE_REGEX },
   { name: 'aws_access_key',  regex: /AKIA[0-9A-Z]{16}/g },
   { name: 'aws_secret_key', regex: new RegExp(`${awsKeyLookbehind(String.raw`(?:aws_secret_access_key|\bSecretAccessKey)`)}[A-Za-z0-9/+=]{40}(?![A-Za-z0-9/+=_-]|[.][A-Za-z0-9])`, 'gi') },
+  // Amazon Bedrock API keys: long-term ones (`ABSK` + base64) and short-term ones
+  // (`bedrock-api-key-` + a base64 presigned URL for bedrock.amazonaws.com), the
+  // formats in Gitleaks, which AWS_BEARER_TOKEN_BEDROCK lines print.
+  { name: 'aws_bedrock_key', regex: /\b(?:ABSK[A-Za-z0-9+\/]{109,269}={0,2}|bedrock-api-key-YmVkcm9jay5hbWF6b25hd3MuY29t[A-Za-z0-9+\/=_-]*)(?![\w+\/=-])/g },
   // The key inside an Azure connection string: `AccountKey=…` for Storage and
   // Cosmos DB (64 bytes in base64), `SharedAccessKey=…` for Service Bus, Event
   // Hubs and IoT Hub (32 bytes). The account and endpoint around it stay readable
