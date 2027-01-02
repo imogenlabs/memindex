@@ -1735,6 +1735,7 @@ describe('prefilter parity with unconditional pattern execution', () => {
     { name: 'mailgun_key', input: 'ke' + 'y-' + 'a'.repeat(32) },
     { name: 'google_oauth_token', input: 'ya29.' + 'a'.repeat(24) },
     { name: 'databricks_token', input: 'dapi' + 'a'.repeat(32) },
+    { name: 'openshift_token', input: 'sha' + '256~' + 'a'.repeat(43) },
     { name: 'clojars_token', input: 'CLOJ' + 'ARS_' + 'a'.repeat(60) },
     { name: 'vault_token', input: 'hvs.' + 'a'.repeat(95) + ' hvb.' + 'b'.repeat(145) },
     { name: 'private_key_base64', input: 'LS0tLS1CRUdJTi' + 'BSU0EgUFJJVkFURSBL' + 'a'.repeat(80) },

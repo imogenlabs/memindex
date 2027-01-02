@@ -144,6 +144,7 @@ const REDACTION_PREFILTERS: Record<string, (text: string) => boolean> = {
   mailgun_key: (t) => t.includes('key-'),
   google_oauth_token: (t) => t.includes('ya29.'),
   databricks_token: (t) => t.includes('dapi'),
+  openshift_token: (t) => t.includes('sha256~'),
   clojars_token: (t) => t.includes('CLOJARS_'),
   vault_token: (t) => t.includes('hvs.') || t.includes('hvb.'),
   private_key_base64: (t) => t.includes('LS0tLS1CRUdJTi'),
@@ -433,6 +434,9 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   { name: 'mailgun_key',         regex: /\bkey-[0-9a-f]{32}(?![\w-])/g },
   { name: 'google_oauth_token',  regex: /\bya29\.(?:c\.)?[0-9A-Za-z_-]{20,}(?![\w-])/g },
   { name: 'databricks_token',    regex: /\bdapi[a-f0-9]{32}(?:-\d)?(?!\w)/g },
+  // OpenShift OAuth access tokens (`sha256~` + 43, the format in Gitleaks), which
+  // `oc whoami -t`, `oc login --token=…` and kubeconfig files print.
+  { name: 'openshift_token',     regex: /\bsha256~[A-Za-z0-9_-]{43}(?![\w-])/g },
   // Clojars deploy tokens (`CLOJARS_` + 60 alphanumerics, the shape in Gitleaks
   // `clojars-api-token`), which CLOJARS_PASSWORD lines, Leiningen credentials
   // and Maven settings.xml print.
