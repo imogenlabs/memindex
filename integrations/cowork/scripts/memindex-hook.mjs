@@ -151,7 +151,7 @@ const SECRET_PATTERNS = [
   /(?<=\\[nrt]|\b)fio-u-[A-Za-z0-9_=-]{64}(?![\w=-])/g,
   /(?<=\\[nrt]|\b)CLOJARS_[A-Za-z0-9]{60}(?!\w)/g,
   /(?<=\\[nrt]|\b)sha256~[A-Za-z0-9_-]{43}(?![\w-])/g, // OpenShift access tokens
-  /(?<=\\[nrt]|\b)LS0tLS1CRUdJTi(?:BQUklWQVRFIEtF|BSU0EgUFJJVkFURSBL|BFQyBQUklWQVRFIEtF|BPUEVOU1NIIFBSSVZBVEUgS0VZ|BFTkNSWVBURUQgUFJJVkFURSBL)[A-Za-z0-9+\/]{40,}={0,2}/g, // base64-encoded PEM private keys (kubeconfig, Kubernetes Secrets)
+  /(?<=\\[nrt]|\b)LS0tLS1CRUdJTi(?:BQUklWQVRFIEtF|BSU0EgUFJJVkFURSBL|BFQyBQUklWQVRFIEtF|BEU0EgUFJJVkFURSBL|BPUEVOU1NIIFBSSVZBVEUgS0VZ|BFTkNSWVBURUQgUFJJVkFURSBL|BFTkNSWVBURUQgU0lHU1RPUkUgUFJJVkFURSBL|BFTkNSWVBURUQgQ09TSUdOIFBSSVZBVEUgS0VZ)[A-Za-z0-9+\/]{40,}={0,2}/g, // base64-encoded PEM private keys (kubeconfig, Kubernetes Secrets)
   /(?<=\\[nrt]|\b)[A-Za-z0-9]{14}\.atlasv1\.[A-Za-z0-9]{67}(?!\w)/g,
   /(?<=\\[nrt]|\b)(?:sq[apu]_[0-9a-f]{40}|sqco_[A-Za-z0-9]{59})(?!\w)/g,
   /(?<=\\[nrt]|\b)tk-us-[\w-]{48}(?![\w-])/g,

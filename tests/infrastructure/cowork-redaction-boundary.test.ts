@@ -94,3 +94,16 @@ it('redacts short letters-only base64 registry logins in Docker config and .npmr
   expect(payload).toContain('serviceAccount');
   expect(payload).toContain('[memindex-redacted]');
 });
+
+it('redacts base64-encoded DSA, encrypted Sigstore, and encrypted cosign private keys', () => {
+  const keys = [
+    btoa('-----BEGIN DSA ' + 'PRIVATE KEY-----\n' + 'A'.repeat(300)),
+    btoa('-----BEGIN ENCRYPTED SIGSTORE ' + 'PRIVATE KEY-----\n' + 'A'.repeat(300)),
+    btoa('-----BEGIN ENCRYPTED COSIGN ' + 'PRIVATE KEY-----\n' + 'A'.repeat(300)),
+  ];
+  const payload = capture(keys.join('\n'));
+  for (const key of keys) {
+    expect(payload).not.toContain(key.slice(0, 32));
+  }
+  expect(payload).toContain('[memindex-redacted]');
+});
