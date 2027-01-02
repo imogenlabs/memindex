@@ -89,6 +89,7 @@ const SECRET_PATTERNS = [
   /(?<=\\[nrt]|\b)GOCSPX-[A-Za-z0-9_-]{28}(?![\w-])/g,
   /\bnpm_[A-Za-z0-9]{36}\b/g,
   /(?<=:_authToken\s{0,8}=\s{0,8}(?:\\{0,3}["'])?)[A-Za-z0-9_.+/=-]{16,}/g, // registry tokens in .npmrc without an npm_ prefix
+  /(?<=(?:^|\\[nr]|\/:)_(?:password|auth)\s{0,8}=\s{0,8}(?:\\{0,3}["'])?)(?=[A-Za-z0-9+\/]*[0-9=]|[A-Za-z+\/]{24})[A-Za-z0-9+\/]{8,}={0,2}(?=\s*(?:\\|["']|$))/gm, // registry passwords in .npmrc (_password=, _auth=)
   /(?<=\\[nrt]|\b)NRAK-[A-Za-z0-9]{27}(?!\w)/g,
   /(?<=\\[nrt]|\b)dt0[a-z]\d{2}\.[A-Z0-9]{24}\.[A-Z0-9]{64}(?!\w)/g, // Dynatrace API tokens
   /(?<=\\[nrt]|\b)pat\.[A-Za-z0-9_-]{22}\.[0-9a-f]{24}\.[A-Za-z0-9]{20}(?!\w)/g, // Harness personal access tokens

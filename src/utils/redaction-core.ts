@@ -176,6 +176,7 @@ const REDACTION_PREFILTERS: Record<string, (text: string) => boolean> = {
   contentful_token: (t) => t.includes('CFPAT-'),
   npm_token: (t) => t.includes('npm_'),
   npmrc_auth_token: (t) => t.includes(':_authToken'),
+  npmrc_password: (t) => t.includes('_password') || t.includes('_auth'),
   onepassword_token: (t) => t.includes('ops_eyJ') || t.includes('A3-'),
   groq_key: (t) => t.includes('gsk_'),
   xai_key: (t) => t.includes('xai-'),
@@ -532,6 +533,10 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   // Tokens npm issued before `npm_` and those of private registries (Verdaccio,
   // Nexus, Azure Artifacts) have no prefix. A `${NPM_TOKEN}` reference stays.
   { name: 'npmrc_auth_token',    regex: /(?<=:_authToken\s{0,8}=\s{0,8}(?:\\{0,3}["'])?)[A-Za-z0-9_.+\/=-]{16,}/g },
+  // The other two logins an .npmrc holds (Artifactory, Nexus, Azure Artifacts):
+  // `_password=` is the password in base64, `_auth=` is `user:password` in base64.
+  // A digit, `=` or length tells it from a code line such as `_auth = undefined`.
+  { name: 'npmrc_password',      regex: /(?<=(?:^|\\[nr]|\/:)_(?:password|auth)\s{0,8}=\s{0,8}(?:\\{0,3}["'])?)(?=[A-Za-z0-9+\/]*[0-9=]|[A-Za-z+\/]{24})[A-Za-z0-9+\/]{8,}={0,2}(?=\s*(?:\\|["']|$))/gm },
   // 1Password service account tokens (`ops_` + base64 JSON, so `ops_eyJ…`) and
   // account Secret Keys (`A3-…`), per Gitleaks `1password-service-account-token`
   // and `1password-secret-key`, which OP_SERVICE_ACCOUNT_TOKEN lines and

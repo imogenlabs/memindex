@@ -1767,6 +1767,7 @@ describe('prefilter parity with unconditional pattern execution', () => {
     { name: 'contentful_token', input: 'CF' + 'PAT-' + 'a'.repeat(43) },
     { name: 'npm_token', input: 'npm_' + 'a'.repeat(36) },
     { name: 'npmrc_auth_token', input: '//registry.npmjs.org/:_auth' + 'Token=' + 'fake-registry-token-' + 'a'.repeat(16) },
+    { name: 'npmrc_password', input: '//npm.acme.example/:_pass' + 'word=' + 'aHVudGVyMmh1bnRlcjI=' },
     { name: 'onepassword_token', input: 'op' + 's_eyJ' + 'a'.repeat(250) + ' A' + '3-ABC123-DEFGHJKLMNP-QRSTV-WXYZ2-34567' },
     { name: 'groq_key', input: 'gsk_' + 'a'.repeat(52) },
     { name: 'xai_key', input: 'xai-' + 'a'.repeat(80) },
