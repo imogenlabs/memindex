@@ -334,7 +334,9 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   // Queue, Service Bus or Logic Apps URL is a base64 HMAC-SHA256, usually
   // percent-encoded, and anyone holding the URL can use it. The rest of the URL
   // stays readable (https://learn.microsoft.com/azure/storage/common/storage-sas-overview).
-  { name: 'azure_sas_signature', regex: /(?<=(?:[?&;]|\\{1,3}u0026|[ "']|^)sig=)(?:[A-Za-z0-9+\/]|%2[BbFf]){43}(?:=|%3[Dd])/g },
+  // A Logic Apps or Power Automate trigger URL (what a Teams workflow webhook is)
+  // signs with `sv=1.0&sig=` and unpadded base64url.
+  { name: 'azure_sas_signature', regex: /(?<=(?:[?&;]|\\{1,3}u0026|[ "']|^)sig=)(?:[A-Za-z0-9+\/]|%2[BbFf]){43}(?:=|%3[Dd])|(?<=(?:[?&]|\\{1,3}u0026|&amp;)sv=1\.0(?:&|\\{1,3}u0026|&amp;)sig=)[A-Za-z0-9_-]{43}(?![\w-])/g },
   // PostHog personal API keys (`phx_` + 43-48 characters, the format TruffleHog's
   // posthog detector matches), which POSTHOG_PERSONAL_API_KEY / POSTHOG_CLI_API_KEY
   // lines, `personalApiKey` SDK options and `Authorization: Bearer` headers print.
