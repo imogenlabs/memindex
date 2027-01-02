@@ -1736,6 +1736,7 @@ describe('prefilter parity with unconditional pattern execution', () => {
     { name: 'databricks_token', input: 'dapi' + 'a'.repeat(32) },
     { name: 'clojars_token', input: 'CLOJ' + 'ARS_' + 'a'.repeat(60) },
     { name: 'vault_token', input: 'hvs.' + 'a'.repeat(95) + ' hvb.' + 'b'.repeat(145) },
+    { name: 'private_key_base64', input: 'LS0tLS1CRUdJTi' + 'BSU0EgUFJJVkFURSBL' + 'a'.repeat(80) },
     { name: 'terraform_cloud_token', input: 'a'.repeat(14) + '.atl' + 'asv1.' + 'b'.repeat(67) },
     { name: 'supabase_token', input: 'sbp_' + 'a'.repeat(40) },
     { name: 'sentry_token', input: 'sntryu_' + 'a'.repeat(64) + ' sntrys_' + 'A'.repeat(24) + '_' + 'B'.repeat(43) },
