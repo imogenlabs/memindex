@@ -199,6 +199,7 @@ const REDACTION_PREFILTERS: Record<string, (text: string) => boolean> = {
   infisical_token: (t) => PREFILTER_INFISICAL.test(t),
   doppler_token: (t) => t.includes('dp.'),
   slack_webhook: (t) => PREFILTER_SLACK_WEBHOOK.test(t),
+  chat_webhook: (t) => /hooks\.zapier\.com|feishu\.cn|larksuite\.com|chat\.googleapis\.com|oapi\.dingtalk\.com|qyapi\.weixin\.qq\.com/i.test(t),
   discord_webhook: (t) => PREFILTER_DISCORD_WEBHOOK.test(t),
   stripe_webhook_secret: (t) => t.includes('whsec_'),
   pypi_token: (t) => t.includes('pypi-AgE'),
@@ -304,6 +305,11 @@ const COOKIE_REGEX = new RegExp([
   String.raw`(?<="(?:set-)?cookie[ \t]*:[ \t]*)(?![ \t])(?=${COOKIE_NAME}|${COOKIE_ID})(?:\\.|[^"\\\r\n<]){4,}`,
   String.raw`(?<=\b(?:set-)?cookie${OPTIONAL_QUOTE}${BOUNDED_SPACE}[=:]${BOUNDED_SPACE}(?:\[${BOUNDED_SPACE})?${OPTIONAL_QUOTE})(?![ \t])(?=${COOKIE_NAME}|${COOKIE_ID}|${COOKIE_ENV_VALUE})${COOKIE_VALUE_CHAR}{4,}`,
 ].join('|'), 'gi');
+
+function webhookHost(host: string): string {
+  const ci = host.replace(/\\.|[a-z]/g, (c) => (c.length === 1 ? `[${c}${c.toUpperCase()}]` : c));
+  return String.raw`(?:^|\/\/|@|[^\w.\/@%-])${ci}`;
+}
 
 export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   { name: 'url_password', regex: /(?<=\b[a-z][a-z0-9+.-]*:\/\/[^\s:\/@'\"<>]*:)(?!(?:\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|<[^\s<>@]+>)@)(?:[^\s\/@'\"<>]+(?:@[^\s\/@?#\\'\"<>]*)*|(?:@[^\s\/@?#\\'\"<>]*)+)(?=@)/gi },
@@ -578,6 +584,9 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   { name: 'infisical_token',     regex: /\bst\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.[0-9a-f]{32}(?:\.[0-9a-f]{32})?(?!\w|\.\w)/g },
   { name: 'doppler_token',       regex: /\bdp\.(?:(?:pt|ct|sa|said|scim|audit)\.|st\.(?:[a-z0-9_-]{2,35}\.)?)[A-Za-z0-9]{40,44}(?!\w)/g },
   { name: 'slack_webhook',       regex: /https:\/\/hooks\.slack\.com\/(?:services|workflows|triggers)\/[A-Za-z0-9\/_-]{20,}/g },
+  // Other webhook URLs where whoever holds the URL can post: Zapier, Feishu and
+  // Lark bots, Google Chat, DingTalk and WeCom. Only the secret part goes.
+  { name: 'chat_webhook',        regex: new RegExp(String.raw`(?<=${webhookHost(String.raw`hooks\.zapier\.com`)}\/hooks\/catch\/[0-9]+\/|${webhookHost(String.raw`open\.(?:feishu\.cn|larksuite\.com)`)}\/open-apis\/bot\/(?:v2\/)?hook\/|${webhookHost(String.raw`chat\.googleapis\.com`)}\/v1\/spaces\/[\w-]+\/messages\?(?:key=[^&\\]{1,80}(?:&|\\{1,3}u0026))?token=|${webhookHost(String.raw`oapi\.dingtalk\.com`)}\/robot\/send\?access_token=|${webhookHost(String.raw`qyapi\.weixin\.qq\.com`)}\/cgi-bin\/webhook\/send\?key=)[A-Za-z0-9_-]{5,}(?:%3[Dd])*`, 'g') },
   { name: 'discord_webhook',     regex: /https:\/\/(?:ptb\.|canary\.)?discord(?:app)?\.com\/api\/(?:v\d+\/)?webhooks\/\d{15,}\/[A-Za-z0-9_-]{40,}/g },
   { name: 'stripe_webhook_secret', regex: /\bwhsec_[A-Za-z0-9]{24,}(?!\w)/g },
   { name: 'pypi_token',          regex: /\bpypi-AgEIcHlwaS5vcmc[A-Za-z0-9_-]{50,}(?![\w-])/g },

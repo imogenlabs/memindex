@@ -1790,6 +1790,7 @@ describe('prefilter parity with unconditional pattern execution', () => {
     { name: 'infisical_token', input: 's' + 't.' + '01234567-89ab-cdef-0123-456789abcdef' + '.' + 'a'.repeat(32) + '.' + 'b'.repeat(32) },
     { name: 'doppler_token', input: 'dp.pt.' + 'a'.repeat(43) },
     { name: 'slack_webhook', input: 'https://hooks.slack.com/services/T12345678/B12345678/' + 'a'.repeat(24) },
+    { name: 'chat_webhook', input: 'https://hooks.zapier.com/hooks/catch/1234567/abc12de/' },
     { name: 'discord_webhook', input: 'https://ptb.discordapp.com/api/webhooks/123456789012345678/' + 'a'.repeat(64) },
     { name: 'stripe_webhook_secret', input: 'whsec_' + 'b'.repeat(32) },
     { name: 'pypi_token', input: 'pypi-AgEIcHlwaS5vcmc' + 'a'.repeat(50) },
