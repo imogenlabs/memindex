@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, unlinkSync } from 'fs';
 import path from 'path';
 import { readJsonFileWithBom, writeJsonFileAtomic } from '../../shared/atomic-json.js';
+import { museHookCommand } from '../../shared/muse-command.js';
 import { museConfigDir, museSettingsPath } from '../../shared/muse-paths.js';
 import { getBunAbsolutePath, getMcpServerAbsolutePath, getNodeAbsolutePath, getHookScriptAbsolutePath, PLUGIN_NOT_INSTALLED_HINT } from './install-paths.js';
 
@@ -18,10 +19,6 @@ const EVENTS: Record<string, string> = {
 interface OwnershipReceipt { schema_version: 1; hooks: Record<string, HookHandler[]>; mcp: ObjectValue[] }
 const receiptPath = () => path.join(museConfigDir(), '.memindex-install.json');
 
-function quoteArgument(value: string): string {
-  return /^[A-Za-z0-9_./:@%+=,-]+$/.test(value) ? value : "'" + value.replace(/'/g, `'"'"'`) + "'";
-}
-
 const object = (value: unknown): value is ObjectValue => value !== null && typeof value === 'object' && !Array.isArray(value);
 const same = (left: unknown, right: unknown): boolean => {
   if (Array.isArray(left) && Array.isArray(right)) return left.length === right.length && left.every((v, i) => same(v, right[i]));
@@ -29,14 +26,10 @@ const same = (left: unknown, right: unknown): boolean => {
   return left === right;
 };
 
-/** Commands are shell strings in Muse; quote each argv value before joining. */
-export function buildMuseHooks(bunPath: string, workerPath: string): MuseHooks {
-  const environment = process.env.MEMINDEX_DATA_DIR
-    ? ['env', `MEMINDEX_DATA_DIR=${process.env.MEMINDEX_DATA_DIR}`]
-    : [];
+export function buildMuseHooks(bunPath: string, workerPath: string, platform: NodeJS.Platform = process.platform): MuseHooks {
   return Object.fromEntries(Object.entries(EVENTS).map(([event, internal]) => [event, [{ hooks: [{
     type: 'command' as const,
-    command: [...environment, bunPath, workerPath, 'hook', 'muse', internal].map(quoteArgument).join(' '),
+    command: museHookCommand({ bun: bunPath, script: workerPath, event: internal, dataDir: process.env.MEMINDEX_DATA_DIR || undefined }, platform),
     timeout: 120,
   }] }]]));
 }

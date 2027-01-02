@@ -7,8 +7,11 @@ import { parseCommentedJson, writeCommentedJsonFileAtomic } from '../../shared/c
 import { t3CodeSettingsPath } from '../../services/integrations/T3CodeInstaller.js';
 import { toSpaceFreePath } from '../../services/integrations/AntigravityCliHooksInstaller.js';
 import { fileIsWritable } from '../../shared/file-writable.js';
+import { museHookCommand, readWindowsMuseHookCommand } from '../../shared/muse-command.js';
 
 interface MigrationOptions {
+  /** The system whose command forms to write; this computer's when left out. */
+  platform?: NodeJS.Platform;
   hookScriptPath: string;
   /** Report the files that would change, and write none of them (npx memindex doctor). */
   dryRun?: boolean;
@@ -171,6 +174,13 @@ export function migrateInstalledHookCommands(options: MigrationOptions): string[
     }
   }
 
+  // Windows: also rewrites the quoted commands older versions wrote, which Muse could never run there.
+  const museCommand = (text: unknown): unknown => {
+    if ((options.platform ?? process.platform) !== 'win32') return command(text, 'muse', false, true);
+    const current = typeof text === 'string' ? readWindowsMuseHookCommand(text) : null;
+    if (!current || !/(?:^|[\\/])bun(?:\.exe)?$/i.test(current.bun) || !/[\\/](?:worker-service|hook-runner)\.cjs$/.test(current.script)) return text;
+    return museHookCommand({ ...current, script: target }, 'win32');
+  };
   const museDir = join(env.XDG_CONFIG_HOME || join(home, '.config'), 'muse');
   const receiptPath = join(museDir, '.memindex-install.json');
   const settingsPath = join(museDir, 'settings.json');
@@ -182,7 +192,7 @@ export function migrateInstalledHookCommands(options: MigrationOptions): string[
       if (!Array.isArray(handlers)) continue;
       for (const handler of [...handlers]) {
         if (!object(handler) || handler.type !== 'command') continue;
-        const next = command(handler.command, 'muse', false, true);
+        const next = museCommand(handler.command);
         if (next === handler.command) continue;
         const groups = settings.hooks[event];
         if (Array.isArray(groups)) for (const group of groups) {

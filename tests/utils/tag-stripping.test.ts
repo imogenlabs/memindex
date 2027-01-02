@@ -1,6 +1,6 @@
 
 import { describe, it, expect, beforeEach, afterEach, spyOn, mock } from 'bun:test';
-import { stripMemoryTags, stripMemoryTagsFromJsonStrings, isInternalProtocolPayload, isCodexInternalPrompt } from '../../src/utils/tag-stripping.js';
+import { stripMemoryTags, stripMemoryTagsFromJsonStrings, isInternalProtocolPayload, isCodexInternalPrompt, stripPromptTags, stripT3CodeInstructions } from '../../src/utils/tag-stripping.js';
 import { logger } from '../../src/utils/logger.js';
 
 let loggerSpies: ReturnType<typeof spyOn>[] = [];
@@ -589,7 +589,43 @@ after`;
     });
   });
 
+  describe('stripT3CodeInstructions', () => {
+    const block = `<t3_code_instructions>\n${'Use the <app> browser. '.repeat(400)}\n</t3_code_instructions>`;
+
+    it('keeps only the typed message from a wrapped T3 Code prompt', () => {
+      expect(stripT3CodeInstructions(`${block}\n\n<user_request>\nFix the login page.\n</user_request>`)).toBe('Fix the login page.');
+      expect(stripPromptTags(`${block}\n\n<user_request>\nFix the login page.\n</user_request>`)).toEqual({ stripped: 'Fix the login page.', isPrivate: false });
+    });
+
+    it('keeps the message when it is not wrapped, and tags quoted inside it', () => {
+      expect(stripT3CodeInstructions(`${block}\n\nFix it.`)).toBe('Fix it.');
+      const quoted = 'Why does </user_request> or <t3_code_instructions>x</t3_code_instructions> show up?';
+      expect(stripT3CodeInstructions(`${block}\n<user_request>\n${quoted}\n</user_request>`)).toBe(quoted);
+    });
+
+    it('handles the label Grok Build gets, and the note T3 Code can add at the end', () => {
+      const grok = `<t3_code_orchestration_instructions>${'Ordinary coding tasks need no helpers. '.repeat(300)}</t3_code_orchestration_instructions>`;
+      expect(stripT3CodeInstructions(`${grok}\n\n<user_request>\nFix it.\n</user_request>`)).toBe('Fix it.');
+      expect(stripT3CodeInstructions(`${grok}\n\n<user_request>\nFix it.\n</user_request>\n\n<runtime_info>You are running in T3 Code</runtime_info>`)).toBe('Fix it.');
+    });
+
+    it('leaves every other prompt exactly as it was', () => {
+      for (const prompt of ['', '  plain text ', 'see <t3_code_instructions>a</t3_code_instructions>', '<t3_code_instructions>never closed', '<user_request>typed</user_request>']) {
+        expect(stripT3CodeInstructions(prompt)).toBe(prompt);
+      }
+    });
+
+    it('still honors a private message', () => {
+      expect(stripPromptTags(`${block}\n<user_request>\n<private>secret plan</private>\n</user_request>`)).toEqual({ stripped: '', isPrivate: true });
+    });
+  });
+
   describe('isCodexInternalPrompt', () => {
+    it("returns true for T3 Code's background guess of the next message, not for a person asking about one", () => {
+      expect(isCodexInternalPrompt("Predict the human user's next message in their own words, under 20 words. Never mimic automatic notifications.")).toBe(true);
+      expect(isCodexInternalPrompt("Predict the human user's next message and explain how you did it.")).toBe(false);
+    });
+
     it('returns false for empty input', () => {
       expect(isCodexInternalPrompt('')).toBe(false);
     });

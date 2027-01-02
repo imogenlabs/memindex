@@ -33,6 +33,26 @@ export function stripEditorContext(prompt: string): string {
   return prompt.replace(EDITOR_CONTEXT, '');
 }
 
+const T3_CODE_OPEN = /^\s*<(t3_code(?:_orchestration)?_instructions)>/;
+const T3_CODE_REQUEST = /^\s*<user_request>([\s\S]*)<\/user_request>\s*(?:<runtime_info>[\s\S]*)?$/;
+
+/**
+ * A T3 Code prompt as it was typed. For some agents (Antigravity and Grok Build
+ * among them) T3 Code puts thousands of characters of its own instructions in
+ * front of the message, wraps the message in `<user_request>` and can add a
+ * `<runtime_info>` note after it. Only that leading block and its wrapper go:
+ * tags quoted later in the prompt were typed.
+ */
+export function stripT3CodeInstructions(prompt: string): string {
+  const open = T3_CODE_OPEN.exec(prompt);
+  if (!open) return prompt;
+  const close = `</${open[1]}>`;
+  const end = prompt.indexOf(close, open[0].length);
+  if (end === -1) return prompt;
+  const rest = prompt.slice(end + close.length);
+  return (T3_CODE_REQUEST.exec(rest)?.[1] ?? rest).trim();
+}
+
 const MAX_TAG_COUNT = 100;
 
 export function stripTags(input: string, options: { redact?: boolean } = {}): { stripped: string; counts: Record<TagName, number> } {
@@ -56,7 +76,7 @@ export function stripMemoryTags(content: string): string {
 
 /** A turn is private only when a balanced <private> block was removed and no user text remains. */
 export function stripPromptTags(prompt: string): { stripped: string; isPrivate: boolean } {
-  const { stripped, counts } = stripTags(prompt);
+  const { stripped, counts } = stripTags(stripT3CodeInstructions(prompt));
   return { stripped, isPrivate: counts.private > 0 && stripped === '' };
 }
 
@@ -191,6 +211,8 @@ const CODEX_INTERNAL_PROMPT_OPENINGS: readonly RegExp[] = [
   /^# Overview\r?\n(?:\r?\n)?Generate 0 to 3 hyperpersonalized suggestions/,
   // Codex app: suggests the next message for the empty composer (#4811).
   /^This is an app-generated request for a suggested next user message\. The user did not write this message\./,
+  // T3 Code: guesses the user's next message in a background Codex session.
+  /^Predict the human user's next message in their own words, under \d+ words\./,
   // Codex memories: folds rollout summaries into memory_summary.md (#4811).
   /^Consolidate the supplied rollout summaries into `memory_summary\.md`/,
 ];
