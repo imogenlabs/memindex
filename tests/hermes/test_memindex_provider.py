@@ -246,6 +246,23 @@ class ProviderTest(unittest.TestCase):
         self.assertEqual(self.fake.paths(), ["/api/sessions/init", "/api/sessions/init", "/api/sessions/summarize"])
         self.assertEqual(self.fake.requests[2]["body"]["last_assistant_message"], "second result updated")
 
+    def test_repeated_prompt_uses_current_transcript_after_in_place_compaction(self):
+        self.provider.on_turn_start(1, "continue")
+        self.provider.sync_turn("continue", "first result", session_id="sess-1")
+        self.provider.on_turn_start(2, "continue")
+        self.provider.on_pre_compress([
+            {"role": "user", "content": "continue"},
+            {"role": "assistant", "content": "first result"},
+            {"role": "user", "content": "continue"},
+        ])
+        self.provider.on_session_end([
+            {"role": "user", "content": "continue"},
+            {"role": "assistant", "content": "second result"},
+        ])
+        self.drain()
+        self.assertEqual(self.fake.paths(), ["/api/sessions/init", "/api/sessions/init", "/api/sessions/summarize"])
+        self.assertEqual(self.fake.requests[2]["body"]["last_assistant_message"], "second result")
+
     def test_turn_start_and_sync_turn_record_a_prompt_once(self):
         self.provider.on_turn_start(1, "same prompt")
         self.provider.sync_turn("same prompt", "answer")
