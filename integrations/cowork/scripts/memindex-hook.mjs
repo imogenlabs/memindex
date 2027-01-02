@@ -125,6 +125,7 @@ const SECRET_PATTERNS = [
   /(?<=\\[nrt]|\b)(?:sk|tk)\.eyJ[A-Za-z0-9_-]{30,}\.[A-Za-z0-9_-]{20,}(?![\w-]|\.[\w-])/g,
   /(?<=\\[nrt]|\b)key-[0-9a-f]{32}(?![\w-])/g,
   /(?<=\\[nrt]|\b)sk_[a-f0-9]{48}(?!\w)/g, // ElevenLabs API keys
+  /(?<=\\[nrt]|\b)(?:ATCTT3[A-Za-z0-9_=-]{100,}|ATBB[A-Za-z0-9]{32})(?![\w=-])/g, // Bitbucket access tokens and app passwords
   /(?<=\\[nrt]|\b)fw_[A-Za-z0-9]{20,40}(?!\w)/g, // Fireworks AI API keys
   /(?<=\\[nrt]|\b)tvly-[A-Za-z0-9_-]{20,}(?!\w)/g, // Tavily API keys
   /(?<=\\[nrt]|\b)fc-[a-f0-9]{32}(?![\w-])/g, // Firecrawl API keys

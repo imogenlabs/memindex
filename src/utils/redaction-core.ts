@@ -175,6 +175,7 @@ const REDACTION_PREFILTERS: Record<string, (text: string) => boolean> = {
   groq_key: (t) => t.includes('gsk_'),
   xai_key: (t) => t.includes('xai-'),
   atlassian_token: (t) => t.includes('ATATT3'),
+  bitbucket_token: (t) => t.includes('ATCTT3') || t.includes('ATBB'),
   elevenlabs_key: (t) => t.includes('sk_'),
   fireworks_key: (t) => t.includes('fw_'),
   tavily_key: (t) => t.includes('tvly-'),
@@ -507,6 +508,9 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   { name: 'groq_key',            regex: /\bgsk_[A-Za-z0-9]{40,}(?!\w)/g },
   { name: 'xai_key',             regex: /\bxai-[A-Za-z0-9]{40,}(?![\w-])/g },
   { name: 'atlassian_token',     regex: /\bATATT3[A-Za-z0-9_=-]{186}(?![\w=-])/g },
+  // Bitbucket repository, project and workspace access tokens (`ATCTT3…`) and app
+  // passwords (`ATBB` + 32), in the formats TruffleHog and Nosey Parker use.
+  { name: 'bitbucket_token',     regex: /\b(?:ATCTT3[A-Za-z0-9_=-]{100,}|ATBB[A-Za-z0-9]{32})(?![\w=-])/g },
   // ElevenLabs API keys (`sk_` + 48 hex, TruffleHog's elevenlabs detector), which
   // ELEVENLABS_API_KEY lines, MCP server configs and `xi-api-key` headers print.
   { name: 'elevenlabs_key',      regex: /\bsk_[a-f0-9]{48}(?!\w)/g },
