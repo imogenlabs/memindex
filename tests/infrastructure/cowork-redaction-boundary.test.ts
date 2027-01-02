@@ -76,3 +76,34 @@ it('redacts secrets in colored terminal output', () => {
   expect(payload).not.toContain('BBBBB');
   expect(payload).toContain('[memindex-redacted]');
 });
+
+it('redacts short letters-only base64 registry logins in Docker config and .npmrc', () => {
+  const dockerLogin = btoa('user:pass');
+  const npmLogin = btoa('user:abcdefghij');
+  const npmPass = btoa('abcdefghijkl');
+  const output = [
+    `{"auths":{"registry.example.invalid":{"auth":"${dockerLogin}"}}}`,
+    `//registry.example.invalid/:_auth=${npmLogin}`,
+    `//registry.example.invalid/:_password=${npmPass}`,
+    '{"auth":"serviceAccount"}',
+  ].join('\n');
+  const payload = capture(output);
+  expect(payload).not.toContain(dockerLogin);
+  expect(payload).not.toContain(npmLogin);
+  expect(payload).not.toContain(npmPass);
+  expect(payload).toContain('serviceAccount');
+  expect(payload).toContain('[memindex-redacted]');
+});
+
+it('redacts base64-encoded DSA, encrypted Sigstore, and encrypted cosign private keys', () => {
+  const keys = [
+    btoa('-----BEGIN DSA ' + 'PRIVATE KEY-----\n' + 'A'.repeat(300)),
+    btoa('-----BEGIN ENCRYPTED SIGSTORE ' + 'PRIVATE KEY-----\n' + 'A'.repeat(300)),
+    btoa('-----BEGIN ENCRYPTED COSIGN ' + 'PRIVATE KEY-----\n' + 'A'.repeat(300)),
+  ];
+  const payload = capture(keys.join('\n'));
+  for (const key of keys) {
+    expect(payload).not.toContain(key.slice(0, 32));
+  }
+  expect(payload).toContain('[memindex-redacted]');
+});

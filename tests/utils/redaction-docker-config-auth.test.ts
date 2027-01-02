@@ -16,3 +16,12 @@ test('redacts registry logins in a Docker config', () => {
     '{"auth": "serviceAccount"}', '{"auth": "oauth2"}', '{"auth": "none"}', '{"auth": "required-for-v2-api"}',
   ]) expect(redact(text)).toBe(text);
 });
+
+test('redacts short letters-only base64 registry logins in a Docker config', () => {
+  for (const creds of ['user:AbCdEfGhIj', 'user:abcdefghij', 'user:pass']) {
+    const encoded = btoa(creds);
+    const input = `{"auths":{"registry.example.com":{"auth":"${encoded}"}}}`;
+    expect(redact(input)).toBe(`{"auths":{"registry.example.com":{"auth":"<redacted type='docker_config_auth'/>"}}}`);
+  }
+  expect(redact('{"auth": "unauthorized"}')).toBe('{"auth": "unauthorized"}');
+});

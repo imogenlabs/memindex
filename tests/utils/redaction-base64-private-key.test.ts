@@ -19,3 +19,14 @@ test('redacts private keys that are encoded in base64', () => {
     'key: ' + btoa('-----BEGIN PUBLIC KEY-----\n' + 'A'.repeat(300)),
   ]) expect(redact(text)).toBe(text);
 });
+
+test('redacts base64-encoded DSA, encrypted Sigstore, and encrypted cosign private keys', () => {
+  const cases: Array<[secret: string, before: string, after: string]> = [
+    [btoa('-----BEGIN DSA ' + 'PRIVATE KEY-----\n' + 'A'.repeat(300)), 'DSA_KEY_B64=', '\n'],
+    [btoa('-----BEGIN ENCRYPTED SIGSTORE ' + 'PRIVATE KEY-----\n' + 'A'.repeat(300)), '  sigstore.key: ', '\n'],
+    [btoa('-----BEGIN ENCRYPTED COSIGN ' + 'PRIVATE KEY-----\n' + 'A'.repeat(300)), '  cosign.key: ', '\n'],
+  ];
+  for (const [secret, before, after] of cases) {
+    expect(redact(before + secret + after)).toBe(`${before}<redacted type='private_key_base64'/>${after}`);
+  }
+});

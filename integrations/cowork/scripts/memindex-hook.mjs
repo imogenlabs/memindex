@@ -72,6 +72,28 @@ function webhookHost(host) {
   return String.raw`(?:^|\/\/|@|[^\w.\/@%-])${ci}`;
 }
 
+function isBase64UserPass(value) {
+  if (value.length < 8 || value.length % 4 !== 0) return false;
+  try {
+    return /^[\x21-\x7e]+:[\x20-\x7e]+$/.test(atob(value));
+  } catch {
+    return false;
+  }
+}
+
+const REGISTRY_SCOPED_NPMRC_PREFIX = /\/:_(?:password|auth)\s{0,8}=\s{0,8}(?:\\{0,3}["'])?$/;
+
+function isNpmrcPassword(value, input, index) {
+  return /[0-9=]/.test(value)
+    || value.length >= 24
+    || isBase64UserPass(value)
+    || REGISTRY_SCOPED_NPMRC_PREFIX.test(input.slice(Math.max(0, index - 32), index));
+}
+
+function isDockerConfigAuth(value) {
+  return (value.length >= 12 && (/[0-9=]/.test(value) || value.length >= 24)) || isBase64UserPass(value);
+}
+
 const SECRET_PATTERNS = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g,
   /\b(?:Bearer|Basic|Token)[ \t]+[A-Za-z0-9._~+/=-]{16,512}\b/gi,
@@ -89,7 +111,7 @@ const SECRET_PATTERNS = [
   /(?<=\\[nrt]|\b)GOCSPX-[A-Za-z0-9_-]{28}(?![\w-])/g,
   /\bnpm_[A-Za-z0-9]{36}\b/g,
   /(?<=:_authToken\s{0,8}=\s{0,8}(?:\\{0,3}["'])?)[A-Za-z0-9_.+/=-]{16,}/g, // registry tokens in .npmrc without an npm_ prefix
-  /(?<=(?:^|\\[nr]|\/:)_(?:password|auth)\s{0,8}=\s{0,8}(?:\\{0,3}["'])?)(?=[A-Za-z0-9+\/]*[0-9=]|[A-Za-z+\/]{24})[A-Za-z0-9+\/]{8,}={0,2}(?=\s*(?:\\|["']|$))/gm, // registry passwords in .npmrc (_password=, _auth=)
+  { regex: /(?<=(?:^|\\[nr]|\/:|")_(?:password|auth)\s{0,8}=\s{0,8}(?:\\{0,3}["'])?)[A-Za-z0-9+\/]{8,}={0,2}(?=\s*(?:\\|["']|$))/gm, validate: isNpmrcPassword }, // registry passwords in .npmrc (_password=, _auth=)
   /(?<=\\[nrt]|\b)NRAK-[A-Za-z0-9]{27}(?!\w)/g,
   /(?<=\\[nrt]|\b)dt0[a-z]\d{2}\.[A-Z0-9]{24}\.[A-Z0-9]{64}(?!\w)/g, // Dynatrace API tokens
   /(?<=\\[nrt]|\b)pat\.[A-Za-z0-9_-]{22}\.[0-9a-f]{24}\.[A-Za-z0-9]{20}(?!\w)/g, // Harness personal access tokens
@@ -103,7 +125,7 @@ const SECRET_PATTERNS = [
   /(?<=\\[nrt]|\b)cio(?=[A-Za-z]{0,31}\d)[A-Za-z0-9]{32}(?!\w)/g, // crates.io API tokens
   /(?<=\\[nrt]|\b)oy2[a-z0-9]{43}(?!\w)/g, // NuGet API keys
   /(?<=\\[nrt]|\b)x(?:key|smtp)sib-[a-f0-9]{64}-[A-Za-z0-9]{16}(?!\w)/g,
-  /(?<=\\{0,3}"auth\\{0,3}"\s{0,8}:\s{0,8}\\{0,3}")(?=[A-Za-z0-9+\/]*[0-9=]|[A-Za-z+\/]{24})[A-Za-z0-9+\/]{12,}={0,2}(?=\\{0,3}")/g, // registry logins in ~/.docker/config.json
+  { regex: /(?<=\\{0,3}"auth\\{0,3}"\s{0,8}:\s{0,8}\\{0,3}")[A-Za-z0-9+\/]{8,}={0,2}(?=\\{0,3}")/g, validate: isDockerConfigAuth }, // registry logins in ~/.docker/config.json
   /(?<=\\[nrt]|\b)nf[cop]_(?=[A-Za-z_]{0,35}\d)[A-Za-z0-9_]{36}(?!\w)/g,
   /(?<=(?:AccountKey|SharedAccessKey)(?:\\{0,3}["'])?\s{0,8}[=:]\s{0,8}(?:\\{0,3}["'])?)(?:[A-Za-z0-9+/]{86}==|[A-Za-z0-9+/]{43}=)(?![A-Za-z0-9+/=])/gi,
   /(?<=(?:[?&;]|\\{1,3}u0026|[ "']|^)sig=)(?:[A-Za-z0-9+/]|%2[BbFf]){43}(?:=|%3[Dd])|(?<=(?:[?&]|\\{1,3}u0026|&amp;)sv=1\.0(?:&|\\{1,3}u0026|&amp;)sig=)[A-Za-z0-9_-]{43}(?![\w-])/g, // signatures in Azure SAS URLs
@@ -129,7 +151,7 @@ const SECRET_PATTERNS = [
   /(?<=\\[nrt]|\b)fio-u-[A-Za-z0-9_=-]{64}(?![\w=-])/g,
   /(?<=\\[nrt]|\b)CLOJARS_[A-Za-z0-9]{60}(?!\w)/g,
   /(?<=\\[nrt]|\b)sha256~[A-Za-z0-9_-]{43}(?![\w-])/g, // OpenShift access tokens
-  /(?<=\\[nrt]|\b)LS0tLS1CRUdJTi(?:BQUklWQVRFIEtF|BSU0EgUFJJVkFURSBL|BFQyBQUklWQVRFIEtF|BPUEVOU1NIIFBSSVZBVEUgS0VZ|BFTkNSWVBURUQgUFJJVkFURSBL)[A-Za-z0-9+\/]{40,}={0,2}/g, // base64-encoded PEM private keys (kubeconfig, Kubernetes Secrets)
+  /(?<=\\[nrt]|\b)LS0tLS1CRUdJTi(?:BQUklWQVRFIEtF|BSU0EgUFJJVkFURSBL|BFQyBQUklWQVRFIEtF|BEU0EgUFJJVkFURSBL|BPUEVOU1NIIFBSSVZBVEUgS0VZ|BFTkNSWVBURUQgUFJJVkFURSBL|BFTkNSWVBURUQgU0lHU1RPUkUgUFJJVkFURSBL|BFTkNSWVBURUQgQ09TSUdOIFBSSVZBVEUgS0VZ)[A-Za-z0-9+\/]{40,}={0,2}/g, // base64-encoded PEM private keys (kubeconfig, Kubernetes Secrets)
   /(?<=\\[nrt]|\b)[A-Za-z0-9]{14}\.atlasv1\.[A-Za-z0-9]{67}(?!\w)/g,
   /(?<=\\[nrt]|\b)(?:sq[apu]_[0-9a-f]{40}|sqco_[A-Za-z0-9]{59})(?!\w)/g,
   /(?<=\\[nrt]|\b)tk-us-[\w-]{48}(?![\w-])/g,
@@ -197,8 +219,13 @@ function redactColored(s) {
     cursor += code[0].length;
   }
   keepUntil(s.length);
-  const spansIn = (view) => SECRET_PATTERNS.flatMap((re) =>
-    Array.from(view.matchAll(re), (match) => ({ start: match.index, end: match.index + match[0].length })));
+  const spansIn = (view) => SECRET_PATTERNS.flatMap((entry) => {
+    const re = entry instanceof RegExp ? entry : entry.regex;
+    const validate = entry instanceof RegExp ? null : entry.validate;
+    return Array.from(view.matchAll(re))
+      .filter((match) => !validate || validate(match[0], view, match.index))
+      .map((match) => ({ start: match.index, end: match.index + match[0].length }));
+  });
   const spans = [
     ...spansIn(separated),
     ...spansIn(visible).map(({ start, end }) => ({ start: positions[start], end: positions[end - 1] + 1 }))
@@ -215,7 +242,13 @@ function redactColored(s) {
 function redactSecrets(s) {
   let out = CFG.apiKey ? s.replaceAll(CFG.apiKey, REDACTED) : s;
   out = redactColored(out);
-  for (const re of SECRET_PATTERNS) out = out.replace(re, REDACTED);
+  for (const entry of SECRET_PATTERNS) {
+    if (entry instanceof RegExp) out = out.replace(entry, REDACTED);
+    else out = out.replace(entry.regex, (m, ...rest) => {
+      const offset = rest.find((v) => typeof v === 'number');
+      return entry.validate(m, out, offset) ? REDACTED : m;
+    });
+  }
   out = redactUriCredentials(out);
   out = out.replace(COOKIE_RE, `$1$2${REDACTED}`);
   return out.replace(QUOTED_KEYVALUE_RE, `$1${REDACTED}`).replace(KEYVALUE_RE, `$1${REDACTED}`);
