@@ -2,7 +2,7 @@ import { describe, it, expect, afterEach } from 'bun:test';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { extractAdvisorCallsFromJsonl, extractAdvisorCalls } from '../../src/shared/advisor-transcript.js';
+import { extractAdvisorCallsFromJsonl, extractAdvisorCalls, isPrivatePrompt } from '../../src/shared/advisor-transcript.js';
 
 function userLine(text: string): string {
   return JSON.stringify({
@@ -233,5 +233,17 @@ describe('extractAdvisorCalls', () => {
 
     const calls = extractAdvisorCalls(path, { currentTurnOnly: true, maxTailBytes: 1024 });
     expect(calls.map(c => c.toolUseId)).toEqual(['srvtoolu_late']);
+  });
+});
+
+describe('isPrivatePrompt', () => {
+  it('treats only prompts with a private tag and no remaining text as private', () => {
+    expect(isPrivatePrompt('<private>secret</private>')).toBe(true);
+    expect(isPrivatePrompt('Write the report <private>for the acquisition</private>')).toBe(false);
+    expect(isPrivatePrompt('explain how <private> works')).toBe(false);
+    expect(isPrivatePrompt('')).toBe(false);
+    expect(isPrivatePrompt('<system-reminder>notice</system-reminder>')).toBe(false);
+    expect(isPrivatePrompt('<memindex-context>history</memindex-context>')).toBe(false);
+    expect(isPrivatePrompt('<system-reminder>notice</system-reminder><private>secret</private>')).toBe(true);
   });
 });

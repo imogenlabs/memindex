@@ -54,6 +54,12 @@ export function stripMemoryTags(content: string): string {
   return stripTags(content).stripped;
 }
 
+/** A turn is private only when a balanced <private> block was removed and no user text remains. */
+export function stripPromptTags(prompt: string): { stripped: string; isPrivate: boolean } {
+  const { stripped, counts } = stripTags(prompt);
+  return { stripped, isPrivate: counts.private > 0 && stripped === '' };
+}
+
 /**
  * A tool name and its input as one log line, with no `<private>` block and no
  * secret, for the log, the viewer and a bug-report bundle. Memory tags are
